@@ -1,0 +1,11 @@
+node_modules/
+.venv/
+.tmp/
+__pycache__/
+.DS_Store
+.env*
+checks/
+*.blend*
+matched.json
+
+ref0.jpg
