@@ -1,0 +1,118 @@
+// Synthetic parameter sampling. Survey ranges describe coverage, not prevalence.
+import {relaxExtremes} from './guide-bend.js'
+import {production,footprint} from './follicles.js'
+import {clearance} from './clearance.js'
+import {timeDefaults,growthLedger} from './growth.js'
+import {partition, surface} from './grid.js'
+import {Vector3 as V} from 'three'
+const clamp=(x,a=0,b=1)=>Math.min(b,Math.max(a,x))
+const quant=(x,d)=>(Math.round(x/d)*d)
+export const presets=[42,72,109,151,206]
+export const draws={...timeDefaults,growthKey:0,lengthKey:0,freeHang:true}
+export const extra={...draws,scatter:0,texture:.72,growthSpread:0,slack:7}
+export const fields={diameter:[4,12],length:[30,250],growth:[3,21],rate:[0,.6],u:[-28,28],v:[-28,28]}
+function generator(k){
+ return ()=>{
+   k=(k+0x6d2b79f5)|0
+   let n=Math.imul(k^(k>>>15),k|1)
+   n^=n+Math.imul(n^n>>>7,n|61)
+   return ((n^n>>>14)>>>0)/4294967296
+ }
+}
+export function describe(s,local={}){
+ const global=generator(s.seed^0x6afe4a2)
+ const phase=global()*6.2832, drift=global()*6.2832
+ return partition(s).map(cell=>{
+   let [x,y,w,b]=cell.box
+   const edit=local[cell.id]||{},draw=generator(s.seed^Math.imul(cell.seed,2654435761))
+   const noise=()=>draw()*2-1
+   const field=.55*Math.sin(3*x+phase)*Math.cos(2.7*y+drift)+.45*Math.cos(1.4*x-3.5*y+phase)
+   const texture=s.texture||0,off=s.scatter||0
+   const dx=noise(),dy=noise()
+   const offset=[edit.u??(off*23*(dx*.67+field*.33)),edit.v??(off*23*(dy*.67-field*.33))]
+   let p=cell.p,n=cell.n
+   if(offset[0]||offset[1]){
+     const u=x+Math.abs(w)*offset[0]/100,v=y+b*offset[1]/100
+     p=surface(u,v).toArray()
+     n=surface(u+.006,v).sub(surface(u-.006,v)).cross(surface(u,v+.006).sub(surface(u,v-.006))).normalize().toArray()
+   }
+   let loose=clamp(s.growth*(1+(s.growthSpread||0)*(.31*field+.23*noise())),3,21)
+   // Counter-based draws leave the original random stream and every other trait alone.
+   const growthNoise=key=>2*generator(s.seed^Math.imul(cell.seed,1597334677)^Math.imul(key,3812015801))()-1
+   if(s.growthKey)loose=clamp(loose+s.growth*.22*growthNoise(s.growthKey),3,21)
+   let growthLength
+   if(s.lengthKey)growthLength=s.length*(1+s.lengthSpread*(.22*growthNoise(s.lengthKey^0x36ae61)+.052*Math.cos(y)+.045*field-.12*Math.max(-y-.12,0)))
+   const tufts=field*.62+noise()*.38
+   const vary=(x,t)=>clamp(x+texture*4*x*(1-x)*t)
+   const traits={growth:edit.growth??loose,texture,
+    frizz:vary(s.frizz,tufts*.4+noise()*.16),
+    curl:vary(s.curl,tufts*.39+noise()*.23),
+    tip:vary(s.tip,noise()*.46+tufts*.20),
+    finish:vary(s.finish,-tufts*.42+noise()*.11)}
+   const normal=new V(n[0]/s.width,n[1]/s.depth,n[2]).normalize().toArray()
+   let history=growthLedger(s,cell,traits.growth,edit)
+   const follicleCell={seed:(cell.seed+Math.imul(s.seed-2026,0x9e3779b1))>>>0}
+   if(s.arealRoots&&s.idlePct>0&&production(s,follicleCell,0).paused){
+     let i=1,n=footprint(cell,s).hairs
+     while(i<n&&production(s,follicleCell,i).paused)i++
+     if(i===n)history={...growthLedger(s,cell,traits.growth,{rate:0}),inactive:true}
+   }
+   // Preserve the original day-zero guides byte for byte.
+   const tracked=history.inactive||history.day>0||history.serviceDay>=0||s.rateSpread>0||
+     (s.rate!=null&&s.rate!==timeDefaults.rate)||edit.rate!=null
+   return {id:cell.id,growthLength,history:tracked?history:undefined,seed:cell.seed,p:[p[0]*s.width,(p[1]-8)*s.depth+8,p[2]],n:normal,box:cell.box,traits,offset,local:edit}
+ })
+}
+export function makeInventory(E,s,edits,legacyRest=false){
+ const inv=E.generate(describe(s,edits),{...s,patch:false})
+ if(s.freeHang&&s.refinePose&&(clearance(inv).overlap>.05||E.metrics(inv).maxSkinIntrusion>.05)){
+   const solver=E.dynamics(inv,s)
+   for(let i=0;i<3;i++){
+     solver.resolve()
+     if(clearance(inv).overlap<.05&&E.metrics(inv).maxSkinIntrusion<.05)break
+   }
+ }
+ if(s.arealRoots&&!legacyRest)relaxExtremes(inv,E,s)
+ for(let h of inv)h.rest=h.line.map(p=>p.slice())
+ // Day-zero contours are measured on the same settled head, including local edits.
+ // Omit the temporary geometry from the serialized case.
+ if(s.arealRoots&&(s.ageDays>0||s.serviceDay===0)){
+   const start=makeInventory(E,{...s,ageDays:0,serviceDay:-1,separationDay:-1},edits,legacyRest)
+   inv.forEach((h,i)=>Object.defineProperty(h,'_start',{value:start[i]}))
+ }
+ return inv
+}
+// The same seed never switches between the evaluation pool and development.
+export const splitFor=seed=>seed%5===4?'evaluation':'development'
+export function varied(s,locks,specs,key,onlySeed=false){
+ const rand=generator(key^0x4a51bef),r={...s,seed:key}
+ if(onlySeed)return r
+ const stage=Math.floor(rand()*5),pattern=Math.floor(rand()*3)
+ if(!locks.has('stage'))r.stage=stage
+ if(!locks.has('pattern'))r.pattern=pattern
+ for(let [k,[a,b,d]] of Object.entries(specs)){
+   let t=rand();if(locks.has(k))continue
+   const n=k==='length'?presets[r.stage]*(.84+.32*t):a+(b-a)*(.05+.90*t)
+   r[k]=+clamp(quant(n,d),a,b).toFixed(3)
+ }
+ return r
+}
+export function nextSeed(seed){return 1+Math.floor(generator(seed^0x1a367a)()*2147483645)}
+export function shuffleSeed(seed){
+ let key=nextSeed(seed)
+ while(splitFor(key)!=='development'||key===seed)key=nextSeed(key)
+ return key
+}
+export function plan(s,locks,specs,onlySeed,ids,edits){
+ const seen=new Set([s.seed]),cases=[]
+ let key=s.seed
+ for(let i=0;i<12;i++){
+   const split=i<6?'development':'evaluation'
+   do{key=nextSeed(key)}while(seen.has(key)||splitFor(key)!==split)
+   seen.add(key)
+   const r=varied(s,locks,specs,key,onlySeed)
+   const same=r.count===s.count&&r.pattern===s.pattern
+   cases.push({split,settings:r,locks:[...locks],edits:same?structuredClone(edits):{},pair:same?ids.slice():['L01.06','R01.06']})
+ }
+ return {version:'LocLab.Study.1',input:{...s},source:{locks:[...locks],pair:ids.slice(),edits:structuredClone(edits)},scope:onlySeed?'seeds':'unlocked',cases}
+}

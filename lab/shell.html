@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><link rel="icon" href="data:,"><title>LocLab · Loc simulator</title><style>/*css*/</style></head>
+<body>
+<header>
+<h1 class="logo"><svg viewBox="0 0 36 36" aria-hidden="true" fill="none"><rect width="36" height="36" rx="11" fill="#25392d"/><g stroke="#d2f68d" stroke-width="2.6" stroke-linecap="round"><path d="M7 23C14 22 9 9 18 7M9 28C20 25 13 10 24 8M15 29C26 25 19 13 29 12M22 29C28 27 26 21 30 19"/></g></svg>LocLab</h1>
+<div class="identity">Studio</div>
+<div id="specimen" class="seg" role="group" aria-label="Specimen"><button id="full" data-ico="head" class="on">Full head</button><button id="patch" data-ico="pair">Two locs</button></div>
+
+<div class="spacer"></div><button id="undo" title="Undo last edit" aria-label="Undo last edit" data-ico="undo" class="plain" disabled></button>
+<button id="shot" class="plain" data-ico="camera" title="Save view as PNG" aria-label="Save view as PNG"></button>
+<button id="help" title="Instructions" aria-label="Instructions" class="plain" data-ico="help"></button>
+<div class="rule"></div><button id="open" data-ico="folder">Load</button><input hidden type="file" id="file" accept=".json,application/json">
+<button class="dark" data-ico="download" id="save">Save case</button>
+<button id="expand" title="Hide settings" aria-label="Hide settings" data-ico="panel"></button>
+</header>
+<main>
+<section id="view" aria-label="3D work surface">
+<div id="stage">
+<canvas id="viewport" aria-label="Interactive head. Drag to orbit, double-click a loc to focus, use arrows or plus and minus." tabindex="0"></canvas>
+<div id="sceneTools">
+<div class="seg angles" role="group" aria-label="Camera views"><button id="threequarter" data-look="angle" title="Three-quarter view">3/4</button><button id="front" data-look="front">Front</button><button id="topview" data-look="top">Crown</button><button id="back" data-look="back">Back</button></div>
+ <div class="seg layers" role="group" aria-label="Visible geometry"><button data-layer="hair">Hair</button><button data-layer="roots">Roots</button><button data-layer="guide">Guides</button></div>
+</div>
+<div id="load">Building the 3D view…</div>
+<div id="side" role="group" aria-label="Framing">
+<button id="home" title="Fit this view (F)" aria-label="Fit this view" data-ico="home"></button>
+<button id="up" title="Zoom in" aria-label="Zoom in" data-ico="plus"></button>
+<button id="down" title="Zoom out" aria-label="Zoom out" data-ico="minus"></button>
+<button id="floor" aria-pressed="true" aria-label="Ground grid" title="Toggle ground grid · 25 mm" data-ico="grid"></button>
+</div>
+
+<div class="seg modes" aria-label="Tools" role="group">
+<button data-ico="orbit" data-mode="orbit" class="on" title="Orbit">Orbit</button>
+<button data-ico="hand" data-mode="pan" title="Pan camera">Pan</button>
+<button data-ico="pull" data-mode="pull" title="Move a loc">Pull loc</button>
+<button id="hairTool" data-ico="thread" title="Move one hair from the selected section" aria-pressed="false">Pull hair</button>
+<i></i><button id="stand" data-ico="upright" title="Reset orientation (R)" aria-keyshortcuts="R" aria-label="Reset orientation · Upright">Upright</button>
+</div>
+<div id="coords"><svg id="compass" viewBox="-32 -32 64 64" width="63" height="63" aria-label="World axes"><g color="#b55242"><line stroke="currentColor" stroke-width="2"/><circle r="8" fill="currentColor"/><text fill="white" text-anchor="middle" dy="3.3">X</text></g><g color="#208372"><line stroke="currentColor" stroke-width="2"/><circle r="8" fill="currentColor"/><text fill="white" text-anchor="middle" dy="3.3">Y</text></g><g color="#396dbd"><line stroke="currentColor" stroke-width="2"/><circle r="8" fill="currentColor"/><text fill="white" text-anchor="middle" dy="3.3">Z</text></g></svg><div id="ruler"></div></div>
+<div id="legend" role="button" tabindex="0" title="Show measurements"><i></i><span id="stat">Preparing model</span></div>
+<div id="locBar" hidden><button id="selected" title="Inspect this loc"></button><button id="jumpRoot">Root</button><button id="fitLoc">Fit loc</button><button id="deselect" aria-label="Dismiss selection">×</button></div>
+
+<div id="toast" role="status" hidden></div>
+<div id="bottom"><div id="transport">
+<button id="play" aria-label="Play">Play</button>
+<div class="seg gravity" role="group" aria-label="Pose and gravity"><button id="static" title="Restore the separated downward groom. Undo restores the last case.">Static<span> pose</span></button><button id="earth" title="Start at 9.81 m/s²">Earth<span> gravity</span></button></div>
+</div><div id="hint">Drag to orbit · Scroll to zoom</div></div>
+</div>
+</section>
+<aside aria-label="Model settings"><button id="sheet" aria-label="Toggle settings sheet" aria-expanded="true"></button>
+<div class="tabs"><button data-panel="shape" data-ico="design" class="tab on">Hair</button><button data-panel="time" data-ico="growing" class="tab">Growth</button><button data-panel="vary" data-ico="sliders" class="tab">Vary</button><button data-panel="test" data-ico="inspect" class="tab">Inspect</button><button data-panel="experiments" data-ico="flask" class="tab">Trials</button></div>
+<div id="panels">
+<section id="shape">
+<div id="library"><div class="row"><label for="presets">Preset</label><button id="reset" class="link" data-ico="reset">Reset all</button></div><div class="row"><select id="presets"><option value="3">Standard mature</option><option value="0">Starter coils</option><option value="1">Budding locs</option><option value="2">Teen locs</option><option value="4">Long rooted</option></select><button id="applyPreset">Apply</button></div><small id="presetNote"></small></div>
+<div class="row"><h2>Growth stage <button class="lock" data-lock="stage"></button></h2></div>
+<div id="stages"></div>
+<div class="fields" id="maincontrols"></div><div class="row"><label for="pattern">Part pattern</label> <button class="lock" data-lock="pattern"></button><select id="pattern"><option>Aligned</option><option>Staggered</option><option>Uneven</option></select></div><p>Count or pattern rebuilds the grid and clears individual overrides. Undo restores them.</p><details><summary>Material &amp; damping</summary><div class="fields" id="physical"></div></details>
+</section>
+<section id="time" hidden></section>
+<section id="vary" hidden>
+<h2>Natural variation</h2><p>Keep the settings you know. Each new seed changes the local differences between locs. Move a slider to adjust their spread.</p>
+<label class="row" for="organicShaft">Irregular shaft winding<input type="checkbox" id="organicShaft" checked></label>
+<p>Changes the direction, spacing and tone of outer fibres. The collision surface stays fixed.</p>
+<button id="rollInitial">Redraw starting lengths</button>
+<p><span id="startingKeys"></span>. Redraws unlocked start lengths and loose lengths. A loose draw also changes individual production.</p>
+<div class="fields" id="varcontrols"></div>
+<h2>Head proportions</h2><div class="fields" id="headcontrols"></div>
+</section>
+<section id="test" hidden><div class="row"><h2>Inspect the model</h2><button id="choosePair" class="link" hidden>Choose on head</button></div>
+<section id="strandsPanel" aria-label="Individual scalp hair">
+<div class="row"><h2 id="strandTitle">Individual hair</h2><button id="trackHair" class="link">Focus hair</button></div>
+<div class="row hairChoice"><label for="hairSerial">Hair number</label><div class="stepper"><button id="prevHair" aria-label="Previous hair">−</button><input type="number" id="hairSerial" min="1" value="1" step="1" required><button id="nextHair" aria-label="Next hair">+</button></div><small id="hairCount"></small></div>
+<div class="row"><button id="takeHair" class="primary">Pull this hair</button><button id="pickHair">Pick in view</button></div>
+<p id="hairInstruction">Select a loc in the model or by ID. This frees one scalp hair from its group.</p>
+<div id="strandInfo" hidden>
+<div class="row"><label for="heldHair">Free hairs</label><select id="heldHair"></select></div>
+<div class="field"><div class="row"><label for="hairGrip">Grip along hair</label><div class="entry"><input type="number" min="1" max="100" id="hairGripNum" value="100" aria-label="Grip percentage" required>%</div></div><input type="range" min="1" max="100" value="100" id="hairGrip"></div>
+<div class="row"><label for="material">Bending model</label><select id="material"><option value="illustrative">Flexible</option><option value="switchHair">Switch benchmark</option></select></div>
+
+<div class="row"><button id="releaseHair">Play release</button><button id="putHair" title="Return this hair to its original group">Regroup</button><button id="exportHair" data-ico="download">Data</button></div>
+<div id="hairMetrics"></div><details><summary>What moves</summary><p>The teal line tracks a single free-ended hair. Its original scalp point is fixed. Grip is rounded to a vertex by arclength. The amber dot marks the grip and the white dot marks the pin. These marks show through other hair.</p><p>Lengths follow raw production. A local tangent plane and other loc envelopes supply contact. The parent, other hairs and X01 have no two-way coupling. A commercial hair switch supplies the second bending estimate. It has no measured loc damping.</p></details>
+</div>
+<div class="row"><small id="tripLabel"></small><button id="findTrip" class="link">Find crossing</button></div>
+<p>Projected within the first 10 mm. Crossings stay unresolved.</p>
+</section><div class="options"><label>View<select id="display"><option value="hair">Natural hair</option><option value="roots">Parting & roots</option><option value="guide">Guides</option></select></label>
+<label>Cast shadows<input type="checkbox" id="shadows" checked></label>
+<label>Crossing X01<input type="checkbox" id="cross" checked></label>
+<label>Highlight crossing<input type="checkbox" id="trace"></label>
+<label>Loc ID<select id="idlist" aria-label="Loc ID"></select></label><label>Adjacent loc<select id="neighbor"></select></label></div>
+<div class="row"><button id="focus">Focus root</button><button id="pairfocus">Crown pair</button><button id="relax">Release pulls</button></div>
+<div class="row"><button id="xtool">Pull X01</button><button id="pass">Spread pair</button><button id="upright" title="Center and return upright, then fit the default view">Recenter</button></div>
+<details id="advanced"><summary>Advanced · Head motion</summary>
+<p>With physics playing, Orbit turns the model under gravity. Enable camera only to inspect it without applying motion.</p>
+<label class="camOption"><input type="checkbox" id="cameraOnly">Camera only during playback</label>
+<div class="row"><button data-mode="tilt" data-ico="tilt">Tilt head</button><button data-mode="move" data-ico="move">Move<span> head</span></button><button id="returnOrbit">Orbit</button></div>
+<p>Tilt and Move drive the model directly. Collapse Advanced to return to Orbit.</p></details>
+<details id="adjust"><summary id="which">Adjust this loc</summary>
+<p>Enter only the day-zero dimensions, offsets and growth rate to pin. Blank cells use the generator. Root offsets are percentages of the cell width and depth.</p>
+<div id="pins"></div>
+<div class="row"><button id="unpin">Clear this loc</button><button id="pin" class="primary">Apply to loc</button></div>
+<p>Applying rebuilds the groom. Count and pattern lock to keep this assignment.</p></details>
+<details id="fibres"><summary>Individual test hairs</summary>
+<label class="camOption"><input type="checkbox" id="showProbes"> Show F01 and F02</label><p id="ownership"></p><div class="row"><button data-mode="F01">Pull F01</button><button data-mode="F02">Pull F02</button><button id="letgo">Release</button></div>
+<p>Drag in the view to pull the highlighted tip. Play releases it under gravity. These thin chains follow their loc without pushing it back.</p></details>
+<div class="row"><h2>Measurements</h2><button class="link" id="settle">Settle contact</button></div>
+<div id="stats"></div>
+<p>Shaft gap uses tapered segments. Skin uses a sampled proxy. Both exclude surface fibres. X01 stays unresolved. No completed parts are inferred.</p>
+<button id="motion" disabled data-ico="download">Save last motion</button><p>Each Play interval records up to 30 simulated seconds. Replay the exported inputs with lab/replay.cjs.</p>
+
+</section>
+<section id="experiments" hidden>
+<button id="seriesTab">Compare growth on this head</button><div class="row"><h2>Repeatable trials</h2><button id="compare" class="link" disabled>Swap baseline</button></div>
+<p>Choose what can change. Randomize unlocked draws development seeds. Evaluation seeds open when you select a reserved trial. A lock holds a setting while local variation follows the seed.</p>
+<div class="options"><label>Change<select id="scope"><option value="unlocked">Unlocked settings</option><option value="seeds">Seed only</option></select></label></div>
+<div class="row"><button id="lockAll">Lock settings</button><button id="unlock">Unlock all</button><button id="pinBase">Set baseline</button></div>
+<p id="locknote"></p>
+<div class="row"><button id="plan" class="primary">Build 12 trials</button><button id="batch" data-ico="download">Save study</button></div>
+<p>Six development seeds and six reserved for evaluation. Each trial opens upright. Load restores a study or a saved case.</p>
+<div id="conflict" hidden><p id="mismatch"></p>
+<div class="row"><button id="override">Open saved trial</button><button id="replan">Rebuild using current locks</button></div></div>
+<div id="trials"></div>
+<h2>Current case</h2><div id="summary"></div><p>Seed families test repeatability and variation. They do not establish biological accuracy. Contact warnings require inspection.</p>
+</section></div>
+<div id="random"><div class="row draws"><button class="primary" id="growthRoll" data-ico="dice" title="Draw individual growth rates and paused hairs only">Randomize growth</button><button id="shuffle" title="Change the seed and unlocked settings">Randomize unlocked</button></div>
+<div class="row seedLine"><label for="seed">Seed</label><input type="number" id="seed" min="1" max="2147483646" step="1" value="2026"><button id="copy" title="Copy seed">Copy</button><small id="status"></small></div></div>
+</aside>
+</main>
+<dialog id="info" aria-labelledby="helpTitle"><div class="row"><h2 id="helpTitle">Using LocLab</h2><button id="close" autofocus>Close</button></div>
+<p><b>Orbit</b> to see the sides and back. Zoom with the wheel, a pinch or the + and − buttons. Pan to frame the roots. Double-click or double-tap a loc to zoom to that spot. Right-drag, Shift-drag or slide two fingers to pan. Use R to reset the model orientation, F to fit, the arrows to orbit and 1, 2, 3 for Front, Crown and Back. Grid lines are 25 mm apart. The floor is a reference surface only. Cast shadows can be switched off for visibility.</p>
+<p><b>Pull hair</b> frees a hair by its number in the current section. Drag anywhere or choose the grip along the teal hair. To pick another by sight, choose Pick in view and tap the hair near its root. Regroup returns the hair. Use Growth to compare production through time.</p><p><b>Pull loc</b> lets you grab a point and drag it in the screen plane. Roots stay fixed. Pause first to keep a pose. While playing, let go to release. Undo one pull or choose Inspect → Release pulls to return to the generated state. Changing the model settings resets manual pulls.</p>
+<p><b>Growth</b> changes the day and recomputes from the same starting follicles. Day 0 restores the starting material lengths. Projection and maintenance are assumptions. This rebuild clears dynamic pulls and free-tip poses. Undo restores the previous case. Inspect → Adjust this loc can pin an individual starting length or production rate, including zero.</p>
+<p><b>Randomize growth</b> redraws individual hair rates and paused hairs. It keeps the starting lengths, grid and configured rates, including individual pins. If every hair in a section pauses, its effective guide rate drops to zero until a draw has active hairs. Day 0 therefore looks unchanged. In Growth, expand Matched growth for specific draws, care comparisons and a CSV. Use Vary to redraw starting lengths separately. Each fifth hair draw is set aside. Avoid using a draw for evaluation once it informs an edit. Changing geometry rebuilds pulls and probes. <b>Randomize unlocked</b> draws a new seed and settings as configured in Trials. Starting presets load a reproducible 134-loc fixture from seed 2026. They clear edits and restore the aligned grid and Earth setting, with Undo available. These are illustrative design choices. The stage buttons adjust nominal length and coil amplitude in your existing case. New growth is separate. Count repartitions the scalp and resets selection. IDs are local to that layout. L01.06 and R01.06 always remain.</p>
+<p><b>Two locs</b> isolates the selected pair of adjacent guides from the current model. Inspect → Highlight crossing reveals a loose strand spanning their boundary.</p>
+<p><b>Save case</b> exports a JSON file with all parameters, current guides and the camera. Load restores a saved case or study. Trials can hold a full baseline pose for comparison. The camera icon saves the 3D view as a PNG.</p>
+<p><b>Static pose</b> restores the original separated, downward shape, with no motion. This clears live swings and pulls. Undo restores the prior case. <b>Earth gravity</b> starts live physics at 9.81 m/s². For a weightless trial enter 0 under Hair → Gravity and press Play. Orbit turns the model in a running simulation. In Static pose and while paused it moves only the camera. Inspect → Advanced provides a camera-only switch for live physics and direct Tilt and Move tools. Play runs a fixed-step synthetic guide model with approximate contact. Shape variations derive from a single CC0 Mint asset. The experiment presets are illustrative. Mechanics and grasp performance have no human calibration.</p>
+<p>Under Inspect → Advanced in Static pose, <b>Tilt head</b> and <b>Move</b> carry the held shape without swinging it. Play starts live physics. Pause in live mode holds the current frame. Gravity points down in the world. Pause retains velocity. Editing a paused guide clears its motion. Play in a crop settles it separately. Return to Full head to carry edits back. Choose <b>Reset orientation</b> (R, or Upright on compact screens) to clear tilt while keeping position, camera and the shape of the hair. Live playback pauses and clears momentum. Undo restores the prior frame. Inspect → Recenter also resets position and fits the default view.</p><p><b>Pull X01</b> lets you drag a highlighted test fibre with fixed connections. Spread pair is a scripted separation trial. X01 is a visual probe with no force response. F01 and F02 are free-ended test hairs in Inspect. All crossings stay unresolved.</p></dialog>
+<script>/*javascript*/</script>
+</body></html>

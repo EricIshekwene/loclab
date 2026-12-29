@@ -1,0 +1,19 @@
+{
+  "dependencies": {
+    "esbuild": "^0.25.9",
+    "three": "^0.179.1"
+  },
+  "devDependencies": {
+    "axe-core": "4.11.1",
+    "fast-check": "4.4.0"
+  },
+  "name": "loclab",
+  "private": true,
+  "scripts": {
+    "build": "node lab/build.mjs",
+    "test": "node lab/growth.test.cjs && node lab/timeline.test.cjs && node lab/filament.test.cjs && node lab/matched.test.cjs"
+  },
+  "engines": {
+    "node": ">=24"
+  }
+}
