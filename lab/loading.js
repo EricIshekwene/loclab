@@ -20,7 +20,10 @@ export function loading(canvas,renderer){
  function begin(label){
   if(task)return task.stats
   const start=performance.now()
-  task={start,stats:{action:label},state:'build'}
+  // Inert panels drop keyboard focus. Restore a slider only if focus
+  // was lost during the render and the same control is still available.
+  const focus=document.activeElement
+  task={start,stats:{action:label},state:'build',slider:focus?.type==='range'?focus:null}
   ready=new Promise(r=>{resolve=r})
   block(true)
   $('loadPair').hidden=!!history.length||label!=='Building the full head'
@@ -46,6 +49,9 @@ export function loading(canvas,renderer){
   if(history.length>120)history.shift()
   $('loadPair').hidden=true
   block(false);task=null;resolve(true)
+  if(job.slider?.isConnected&&document.activeElement===document.body&&!job.slider.disabled){
+    job.slider.focus({preventScroll:true})
+  }
  }
  function fail(e){
   if(failed)return

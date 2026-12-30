@@ -20,9 +20,11 @@ Both downloads run offline. Keep both in the same folder under their original na
 
 ## Edit several settings at once
 
-Choose **Hair → Edit together**. Enter the diameter, start length, loose length, grid size, pattern, gravity or head proportions. Changed fields light up. Select **Apply once** for one render. **Undo** restores the previous settings together. Use **Cancel** or Escape to discard a draft. Only a count or pattern change clears individual overrides.
+Choose **Hair → Edit together**. Enter the diameter, start length, loose length, grid size, pattern, gravity or head proportions. Changed fields light up. Select **Apply once** for one render. **Undo** restores the previous settings together. Use **Cancel** or Escape to discard a draft. Only a count or pattern change clears individual overrides. [See the grid warning on a small screen](media/edit-mobile.png).
 
 [![React editor with three pending changes to the same two locs](media/edit-together.png)](media/edit-together.png)
+
+Use the arrow keys on a slider for precise steps. Wait for the render to finish between steps. Keyboard focus returns to the slider or to **Edit together** after a batch.
 
 React manages the Hair and Vary fields. The existing Three.js scene and physics stay outside the React update cycle. In a Chromium test, applying 9.4 mm diameter, 154 mm start length and 10.5 mm loose length together produced the same serialized guides as three separate edits. Rendering work dropped from three builds to one. The hair density and growth calculations were unchanged.
 
