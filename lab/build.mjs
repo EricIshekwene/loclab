@@ -75,8 +75,8 @@ const workers = payload('bundleWorker', await bundle('lab/parting/worker.js'))
   + payload('fieldWorker', field)
   + payload('fieldWasm', encoded('lab/field/field.wasm'))
 
-const notices = escapeHTML(read('lab/THREE-LICENSE.txt') + '\n\n' + read('lab/DM-OFL.txt'))
-const licenses = '<details><summary>Third-party licenses</summary><p>Head model from Mint, CC0. Three.js and DM Sans notices follow.</p><pre style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px">' + notices + '</pre></details>'
+const notices = escapeHTML(read('lab/THREE-LICENSE.txt') + '\n\n' + read('lab/DM-OFL.txt') + '\n\n' + read('lab/REACT-LICENSE.txt'))
+const licenses = '<details><summary>Third-party licenses</summary><p>Head model from Mint, CC0. Three.js, React and DM Sans notices follow.</p><pre style="white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px">' + notices + '</pre></details>'
 const page = read('lab/shell.html')
   .replace('<script>/*javascript*/', () => workers + '<script>/*javascript*/')
   .replaceAll('<div id="fieldTray"></div>', () => '<div id="fieldTray">' + read('lab/field/tray.html') + '</div>')

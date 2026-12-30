@@ -10,3 +10,5 @@ matched.json
 
 ref0.jpg
 .cache/
+dist/
+.vercel/

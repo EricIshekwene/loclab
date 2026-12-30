@@ -1,3 +1,4 @@
+import {mountSettings} from './controls.jsx'
 import {uploader} from './upload.js'
 import {loading} from './loading.js'
 import {mountField} from './field/view.js'
@@ -495,10 +496,8 @@ function syncPins(){
 function showControls(){
  fieldStudy?.sync()
  syncRun();camButtons();syncPreset();hairPanel();syncTimeline(s,inventory,active());syncSeries(s,inventory,active(),edits)
- for(let k in specs){$(k).value=s[k];$(k+'Num').value=s[k];fill($(k))}
- $('pattern').selectedIndex=s.pattern;$('seed').value=s.seed
- for(let el of all('[data-lock]')){let on=locks.has(el.dataset.lock);el.classList.toggle('on',on);el.title=(on?'Unlock ':'Lock ')+el.dataset.lock+' for randomization';el.setAttribute('aria-label',el.title);el.setAttribute('aria-pressed',on);el.innerHTML=icon(on?'lock':'unlock')}
- for(let [i,b] of all('#stages button').entries())pressed(b,i===s.stage)
+ syncSettings(s,locks)
+ $('seed').value=s.seed
  pressed($('full'),!s.patch);pressed($('patch'),s.patch)
  $('cross').checked=s.cross;$('xtool').disabled=$('trace').disabled=!s.cross
  $('idlist').replaceChildren(...ss.map(h=>new Option(h.id,h.id)));$('idlist').value=active()
@@ -655,7 +654,7 @@ function toast(t){$('toast').classList.toggle('poseNotice',/^(H[0-9]+ ·|Hair dr
 const stock=stage=>({...base,stage,length:lengths[stage],diameter:[6,7,7.5,8,9][stage],curl:[.8,.63,.46,.3,.21][stage],patch:s.patch})
 function syncPreset(){
  const stage=+$('presets').value,r=stock(stage)
- $('presetNote').textContent='Preset · '+r.diameter+' mm ⌀  ·  '+r.length+' mm  ·  134 aligned  ·  Seed 2026'+(s.count!==134||s.pattern!==0?'  /  Current grid · '+s.count+' '+['aligned','staggered','uneven'][s.pattern]:'')
+ $('presetNote').textContent='Preset · '+r.diameter+' mm ⌀  ·  '+r.length+' mm · 134 aligned · Seed 2026'
 }
 $('presets').onchange=syncPreset
 function loadStock(i,reset=false){
@@ -675,16 +674,11 @@ $('rollInitial').onclick=()=>{
  if(resume)play()
  toast('Starting lengths redrawn · Pose reset · Undo available')
 }
-const specs={}
+const specs={},settingRows=[]
 function fill(el){el.style.setProperty('--fill',(el.value-el.min)/(el.max-el.min)*100+'%')}
 function field(group,k,title,min=0,max=1,step=.01,u=''){
- specs[k]=[min,max,step];let el=document.createElement('div');el.className='field'
- let attr=' min="'+min+'" max="'+max+'" step="'+step+'"'
- el.innerHTML='<div class=row><label for="'+k+'">'+title+'</label><button class=lock data-lock="'+k+'"></button><div class=entry><input type=number aria-label="'+title+' value" id="'+k+'Num"'+attr+'>'+u+'</div></div><input type=range id="'+k+'"'+attr+'>'
- $(group).append(el)
- $(k).oninput=()=>{$(k+'Num').value=$(k).value;fill($(k))}
- $(k).onchange=()=>update(k,+$(k).value)
- $(k+'Num').onchange=e=>{let n=e.target;if(!n.value||!n.validity.valid){toast('Choose '+min+'–'+max+' in steps of '+step);showControls()}else update(k,+n.value)}
+ specs[k]=[min,max,step]
+ settingRows.push({group,k,title,min,max,step,unit:u})
 }
 field('maincontrols','count',independent?'Source grid size':'Loc count',24,134,1)
 field('maincontrols','diameter','Diameter',4,12,.1,'mm')
@@ -697,10 +691,27 @@ field('headcontrols','width','Width scale',.92,1.08,.01)
 field('headcontrols','depth','Depth scale',.92,1.08,.01)
 field('physical','stiffness','Bending stiffness');field('physical','damping','Damping');field('physical','density','Bulk density',40,300,1,'kg/m³')
 for(let el of all('[data-ico]'))el.insertAdjacentHTML('afterbegin',icon(el.dataset.ico))
-for(let el of all('[data-lock]'))el.onclick=()=>{let k=el.dataset.lock;locks.has(k)?locks.delete(k):locks.add(k);showControls()}
-stages.forEach((name,i)=>{let el=document.createElement('button');el.innerHTML='<svg viewBox="0 0 28 32" fill="none" stroke="currentColor" stroke-linecap="round">'+[0,1,2].map(j=>'<path stroke-width="'+(1.8+i*.29)+'" d="M'+(6+8*j)+' 3 q-4 3 -1 7 t0 '+(4+i*3+j%2*2)+'"/>').join('')+'</svg>'+name;el.onclick=()=>update('stage',i);$('stages').append(el)})
+const syncSettings=mountSettings($('setup'),settingRows,stages,{
+ update,notify:toast,
+ toggle(key){locks.has(key)?locks.delete(key):locks.add(key);showControls()},
+ batch(patch){
+  let next
+  try{next=validateSettings({...s,...patch})}
+  catch{toast('Check the settings and try again');return false}
+  const reset=next.count!==s.count||next.pattern!==s.pattern
+  pause(false);mark();fieldStudy?.clear()
+  s=next
+  if(reset)edits={}
+  generate(true,reset)
+  // Loading briefly makes the toolbar inert, so native dialog close cannot
+  // restore focus to the launcher until the replacement frame is ready.
+  gate.ready.then(ok=>{
+   if(ok&&document.activeElement===document.body)$('editTogether').focus({preventScroll:true})
+  })
+  return true
+ }
+})
 for(let el of all('[data-panel]'))el.onclick=()=>{fold(false);if(el.dataset.panel!=='test')exitAdvanced();for(let b of all('[data-panel]')){$(b.dataset.panel).hidden=b!==el;b.classList.toggle('on',b===el)}$('deskName').textContent=el.dataset.panel==='experiments'?'Trials':'Studio';$('panels').scrollTop=0;document.querySelector("aside").scrollTop=0;}
-$('pattern').onchange=e=>update('pattern',e.target.selectedIndex)
 $('seed').onchange=e=>{if(!e.target.value||!e.target.validity.valid){toast('Use a positive whole seed up to 2147483646');showControls()}else{
  const next=+e.target.value
  if(next!==s.seed&&splitFor(next)==='evaluation')toast('Evaluation seed · entering it records this seed as opened')
@@ -1207,7 +1218,7 @@ canvas.addEventListener('wheel',e=>{
 },{passive:false})
 window.addEventListener('keydown',e=>{
  if(gate.busy)return
- if(e.target.matches('input,select,textarea')||e.metaKey||e.altKey||e.ctrlKey||$('info').open)return
+ if(e.target.matches('input,select,textarea')||e.metaKey||e.altKey||e.ctrlKey||document.querySelector('dialog[open]'))return
  const k=e.key.toLowerCase()
  if(['r','f','1','2','3','+','=','-','escape'].includes(k)){
    ({r:$('stand'),f:$('home'),'1':$('front'),'2':$('topview'),'3':$('back'),'+':$('up'),'=':$('up'),'-':$('down'),escape:$('deselect')})[k].click()

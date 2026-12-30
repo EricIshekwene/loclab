@@ -709,3 +709,55 @@ dialog::backdrop{background:#14241880}
 #experiments #conflict .row{display:grid;grid-template-columns:1fr 1fr}
 #experiments #conflict #override{grid-column:1/-1;white-space:normal;background:var(--ink);color:white}
 #experiments #conflict #override:focus-visible{outline-offset:1px}
+
+/* Settings can be drafted together without replacing the active frame. */
+#editTogether{
+  font-size:12px;color:var(--accent);background:var(--wash);min-height:32px;
+  padding:5px 9px;gap:5px;border-color:var(--rule)
+}
+#editTogether:hover{background:var(--tint)}
+#editTogether svg{width:15px;height:15px}
+#batchEditor{width:min(446px,94vw);padding:20px 23px 0;overscroll-behavior:contain}
+#batchEditor::backdrop{background:#152a2180}
+#batchEditor h2{font-size:21px;letter-spacing:-.04em}
+#batchEditor .plain{font-size:22px;min-height:32px;padding:2px 7px;color:var(--muted)}
+#editDescription{margin:5px 0 18px;max-width:38ch}
+.draft-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:15px 18px}
+.draft-grid label{display:grid;gap:6px;color:var(--muted);font-weight:600;font-size:12.5px}
+.draft-grid span,.draft-grid select{
+  min-width:0;height:41px;display:flex;align-items:center;gap:6px;color:var(--muted);
+  border:1px solid #d7dfd6;border-radius:9px;padding:0 10px;background:#fbfcfa;font-size:12px
+}
+#batchEditor span input[type=number],.draft-grid select{
+  height:41px;width:100%;color:var(--ink);font-weight:600;letter-spacing:-.01em;font-size:15px
+}
+#batchEditor span input[type=number]{border:none;background:transparent;border-radius:0;outline:none;padding:0;height:100%}
+.draft-grid .modified{color:var(--accent)}
+.draft-grid .modified :is(span,select){border-color:#8aa68b;background:#f2f9ee}
+.draft-grid span:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px #34673d20}
+.draft-grid span:has(:invalid){border-color:#b55a38}
+.grid-warning{padding:9px 12px;background:#fcf2e2;border-radius:9px;color:#71451a;font-size:12px}
+.draft-actions{border-top:1px solid var(--rule);background:white;padding:15px 0 18px;margin-top:21px}
+.draft-actions output{font-size:12px;font-weight:600;color:var(--muted);margin-right:auto}
+@media(max-width:520px){
+  #batchEditor{padding:15px 15px 0}
+  .draft-grid{gap:12px}
+  #batchEditor span input[type=number],.draft-grid select{font-size:16px}
+  .draft-actions button{padding:8px 10px;min-height:40px}
+}
+@media(max-width:360px){
+  #editTogether{padding:4px 6px}
+  #editTogether svg{display:none}
+}
+
+/* Keep the grid-reset warning in the reading order above Apply even when
+   the keyboard shortens the visible viewport. The footer never covers it. */
+@media(max-height:640px) {
+  #batchEditor{padding-top:10px;max-height:94dvh}
+  #editDescription{margin:1px 0 10px;line-height:1.35}
+  .draft-grid{gap:8px 12px}
+  .draft-grid label{gap:3px;line-height:1.25}
+  .draft-grid span,.draft-grid select{height:38px}
+  #batchEditor .grid-warning{margin:8px 0 0;padding:6px 9px;line-height:1.4}
+  .draft-actions{margin-top:10px;padding:9px 0 12px}
+}

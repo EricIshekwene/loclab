@@ -1,5 +1,7 @@
 # LocLab
 
+**[Open Full head](https://loclab-iota.vercel.app/)** · **[Open Two locs](https://loclab-iota.vercel.app/two-locs)**
+
 Explore how tightly coiled hair gathers into locs, from the whole head down to a single hair at the root. Switch to a curved two-loc crop to compare a part before and after maintenance, then follow the same two sections back onto the head.
 
 **[Download Full head](https://github.com/EricIshekwene/loclab/raw/refs/heads/main/LocLab.html)** · **[Download Two locs](https://github.com/EricIshekwene/loclab/raw/refs/heads/main/TwoLocs.html)** · [Growth video](media/growth.mp4) · [Motion video](media/motion.mp4) · [Blender workflow](CASE_RENDER.md)
@@ -8,13 +10,21 @@ Explore how tightly coiled hair gathers into locs, from the whole head down to a
 
 ## Choose a workspace
 
-Both downloads run offline. Save the HTML file, then open it in a current browser with WebGL 2, WebAssembly and hardware acceleration. **Two locs** is the quickest place to start. The standalone patch builds just two sections. You can run it without ever opening Full head.
+Both downloads run offline. Keep both in the same folder under their original names to switch between them. Each works on its own. Save the HTML file, then open it in a current browser with WebGL 2, WebAssembly and hardware acceleration. **Two locs** is the quickest place to start. The standalone patch builds just two sections. You can run it without ever opening Full head.
 
 | Full head · 83 staggered sections | Two locs · standard crown pair |
 | --- | --- |
 | [![Custom full head with the parting grid visible](media/staggered.png)](media/staggered.png) | [![Independent curved patch with the Growth controls](media/two-locs.png)](media/two-locs.png) |
 
 **Full head** starts with 134 aligned sections and 101,056 modeled root hairs. Set a count from 24 to 134. Use **Inspect → Crop selected pair** for a close-up that keeps the rest of the guides in memory. **Two locs** starts with 704 hairs in L01.06 and 700 in R01.06. It retains their IDs, pore locations and nominal measurements, then settles them on the curved patch without the neighboring guides. Expect the two poses to differ. Save and reload cases in their original workspace.
+
+## Edit several settings at once
+
+Choose **Hair → Edit together**. Enter the diameter, start length, loose length, grid size, pattern, gravity or head proportions. Changed fields light up. Select **Apply once** for one render. **Undo** restores the previous settings together. Use **Cancel** or Escape to discard a draft. Only a count or pattern change clears individual overrides.
+
+[![React editor with three pending changes to the same two locs](media/edit-together.png)](media/edit-together.png)
+
+React manages the Hair and Vary fields. The existing Three.js scene and physics stay outside the React update cycle. In a Chromium test, applying 9.4 mm diameter, 154 mm start length and 10.5 mm loose length together produced the same serialized guides as three separate edits. Rendering work dropped from three builds to one. The hair density and growth calculations were unchanged.
 
 ## Two roots over 90 days
 
@@ -72,12 +82,18 @@ The build writes `LocLab.html` and `TwoLocs.html`. It uses the included WebAssem
 
 [Rebuild this Blender scene](CASE_RENDER.md) · [Read the solver and growth assumptions](DYNAMICS.md)
 
+## Website deployment
+
+Vercel builds from `main` with the configuration in [vercel.json](vercel.json). The build copies the two self-contained pages into `dist/`, serves Full head at `/` and `/head`, and exposes the standalone patch at `/two-locs`. Both original HTML paths still work. No database or hosted simulation service is needed.
+
+The [release manifest](https://loclab-iota.vercel.app/release.json) records the commit and the SHA-256 hash of each document. After a deployment succeeds, run `npm run verify:live -- "$(git rev-parse HEAD)"` on a clean checkout to compare all five routes with the local pages.
+
 ## What the results mean
 
 LocLab is a research prototype. It combines modeled fibre production, a synthetic grooming rule and guide-based motion. A visible gap can still contain a crossing. **X01 stays unresolved** until separately verified. The solver does not certify a completed part, predict forces or reproduce biological growth for an individual. The example rates, retwist and motion have no longitudinal validation for maintained locs.
 
 ## Sources and credits
 
-- [Mint African Man Head](https://mint.gg/free-3d-models/african-man-head), CC0, scaled by 0.155 in Blender. [Three.js](lab/THREE-LICENSE.txt) under MIT and [DM Sans](lab/DM-OFL.txt) under the SIL Open Font License.
+- [Mint African Man Head](https://mint.gg/free-3d-models/african-man-head), CC0, scaled by 0.155 in Blender. [Three.js](lab/THREE-LICENSE.txt) and [React](lab/REACT-LICENSE.txt) under MIT and [DM Sans](lab/DM-OFL.txt) under the SIL Open Font License.
 - [Dr Locs](https://drlocs.com/blogs/articles/the-5-stages-of-locs) supplies the descriptive stage names. [Loussouarn, 2001](https://doi.org/10.1046/j.1365-2133.2001.04350.x) supplies the older example rate. The current 0.339 mm/day setting uses the Brazilian VI–VIII group in [Loussouarn et al., 2016](https://doi.org/10.1684/ejd.2015.2726). [Lifted Curls](https://www.tkim.graphics/LIFTED/) discusses tightly coiled fibre mechanics.
 - Related projects include [Tuft's moving scalp demo](https://github.com/britonbaker/tuft-three/blob/main/examples/braids.mjs), [Digital Salon](https://digital-salon.github.io/) and the [Code My Crown Natural Locs tutorial](https://assets.unileversolutions.com/v1/117113827.pdf#page=63). Their examples are separate from the LocLab recordings above.
