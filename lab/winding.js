@@ -29,7 +29,7 @@ export function winding(h,s,frames,row,phase,swirl,R){
    joint[2*k]=min(f/n*(h.line.length-1),h.line.length-1.0001);joint[2*k+1]=row
    const tint=(s.arealRoots?shade*1.28+.62:shade)*(varied?strand.tone(x):1+.23*cos(4*a-2*x)+.20*sin(x*1.82+drift))
    colors[k*3]=round(tint);colors[k*3+1]=round(tint*.86);colors[k*3+2]=round(tint*.78)
-   flow[k*4+3]=rad*min(1,max(0,(dist-s.growth*.45-start)/3.6),r/.77)
+   flow[k*4+3]=rad*min(1,max(0,(dist-s.growth+min(s.growth*.55,max(3,h.r*1.6))-start)/3.6),r/.77)
    if(f>0){indices[j++]=k-1;indices[j++]=k}
   }
  }

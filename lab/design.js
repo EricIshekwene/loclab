@@ -1,3 +1,4 @@
+import {sectionGrowth} from './section-growth.js'
 // Synthetic parameter sampling. Survey ranges describe coverage, not prevalence.
 import {relaxExtremes} from './guide-bend.js'
 import {production,footprint} from './follicles.js'
@@ -52,7 +53,9 @@ export function describe(s,local={},cells=partition(s)){
    const normal=new V(n[0]/s.width,n[1]/s.depth,n[2]).normalize().toArray()
    let history=growthLedger(s,cell,traits.growth,edit)
    const follicleCell={seed:(cell.seed+Math.imul(s.seed-2026,0x9e3779b1))>>>0}
-   if(s.arealRoots&&s.idlePct>0&&production(s,follicleCell,0).paused){
+   if(s.arealRoots&&s.cycling&&s.idlePct!==100){
+     history=sectionGrowth(s,{...cell,...follicleCell},traits.growth,history.rate)
+   }else if(s.arealRoots&&s.idlePct>0&&production(s,follicleCell,0).paused){
      let i=1,n=footprint(cell,s).hairs
      while(i<n&&production(s,follicleCell,i).paused)i++
      if(i===n)history={...growthLedger(s,cell,traits.growth,{rate:0}),inactive:true}

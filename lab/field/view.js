@@ -1,3 +1,4 @@
+import {capacity} from '../capacity.js'
 import {dimensions,pack} from './kernel.js'
 import * as T from 'three'
 const $=id=>document.getElementById(id),all=q=>[...document.querySelectorAll(q)]
@@ -65,6 +66,10 @@ export function mountField({model,read,prepare,draw,content,frameCurve,save,rows
   const {s,ss,ids,free}=read()
   if(free){status('Regroup individually released hairs first. Their edited poses have a different material history.',true);return}
   if(!s.arealRoots||!s.coherentRoots){status('Use grouped, area-based roots in Growth before running a contact trial.',true);return}
+  if(capacity(ss,s).points>42000000){
+    status('All root samples exceed the 32-bit field memory. Crop the selected pair to test its full geometry.',true)
+    return
+  }
   reset('',true)
   if(await prepare()===false)return
   const {gravity}=read()

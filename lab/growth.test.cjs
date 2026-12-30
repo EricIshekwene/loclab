@@ -1,7 +1,7 @@
 'use strict'
 const assert=require('node:assert/strict')
 const fc=require('fast-check')
-const {growthLedger,timeDefaults,timeBounds,maxElapsedDays,rootWindowDays}=require('./growth.js')
+const {growthLedger,timeDefaults,timeBounds,maxElapsedDays}=require('./growth.js')
 
 const config={seed:20260419,numRuns:1000}
 const seed=fc.integer({min:1,max:2147483646})
@@ -85,10 +85,10 @@ property('extreme settings and service at the boundaries',edges,cell,
     const g=growthLedger(s,c,base)
     assert(Object.values(g).every(Number.isFinite))
     assert(g.rate>=0 && g.rate<=.6 && g.produced<=.6*maxElapsedDays && g.added<=g.produced)
-    assert(g.loose>=3 && g.loose<=75)
+    assert(g.loose>=3 && g.loose<=base+g.added+1e-10)
     if(s.serviceDay===g.day && s.capture===1)near(g.loose,3)
     else assert.equal(g.bound,0)
-    near((g.rootBound??g.bound)+g.loose+(g.shaftGain??0),base+g.added)
+    near(g.bound+g.loose,base+g.added)
   })
 
 const c={seed:12}
@@ -110,26 +110,22 @@ console.log('PASS defaults, extrema, day-zero service and independent section dr
 const extended=fc.record({seed,ageDays:fc.integer({min:91,max:maxElapsedDays}),rate,
   projection:decimal(10,100,100),capture:decimal(0,100,100),
   serviceDay:fc.integer({min:-1,max:maxElapsedDays})})
-property('multi-year budget including events before, during and after the root window',extended,cell,start,(s,c,base)=>{
+property('no automatic capture at any duration, including multi-year retwists',extended,cell,start,(s,c,base)=>{
   const g=growthLedger(s,c,base),date=s.serviceDay
   const active=date>=0&&date<=s.ageDays
   assert.equal(g.day,s.ageDays)
   assert.equal(g.serviceDay,active?date:-1)
   near(g.produced,s.rate*s.ageDays)
-  near(g.rootProduced,s.rate*rootWindowDays)
-  near(g.shaftGain,(s.ageDays-rootWindowDays)*s.rate*s.projection)
-  near(g.loose+g.shaftGain+g.rootBound,base+g.added)
-  const before=Math.min(rootWindowDays,date)
-  const stillHere=Math.max(0,date-(s.ageDays-rootWindowDays))
-  near(g.bound,active?(base-3+before*s.rate*s.projection)*s.capture:0)
-  near(g.rootBound,active?(base-3+stillHere*s.rate*s.projection)*s.capture:0)
-  assert(g.rootBound<=g.bound+1e-10&&g.loose>=3-1e-10)
+  near(g.loose+g.bound,base+g.added)
+  near(g.bound,active?(base-3+date*s.rate*s.projection)*s.capture:0)
+  assert(g.loose>=3-1e-10)
+  assert(!('shaftGain' in g))
 })
-for(const d of [91,150,180,366,730,43829]){
+for(const d of [1,89,90,91,150,180,366,730,43829]){
   const s={...timeDefaults,ageDays:d,capture:1,serviceDay:d}
   const g=growthLedger(s,c,9)
   near(g.loose,3)
-  near(g.bound,g.rootBound)
+  near(g.bound,6+d*s.rate*s.projection)
   near(growthLedger({...s,serviceDay:d-1},c,9).loose,3+s.rate*s.projection)
-  near(growthLedger({...s,serviceDay:0},c,9).loose,3+rootWindowDays*s.rate*s.projection)
+  near(growthLedger({...s,serviceDay:0},c,9).loose,3+d*s.rate*s.projection)
 }

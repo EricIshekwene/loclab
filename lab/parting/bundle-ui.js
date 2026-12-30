@@ -26,7 +26,7 @@ export const bundlePanel=`
  <p id="bundleMotion" hidden></p>
  <div class="row"><button type="button" id="bundleHide" hidden>Hide bundle marks</button></div>
  <p>Amber marks the selected hair. Blue marks hairs linked to it. The marks show the test pose over the unchanged model. Pores stay pinned. All tips in the test are free of shaft support. Loads and the slip limit use synthetic units.</p>
- <p>The test carries sites by produced length between scans. A site beyond the displayed root leaves the test. There is no collision pass between dates. Changing the case, going back in time or leaving the page clears the test. Save trial data before leaving.</p>
+ <p>The test carries sites by produced length between scans. Grips leave the test when a site moves beyond the displayed root or the strand sheds. There is no collision pass between dates. Changing the case, going back in time or leaving the page clears the test. Save trial data before leaving.</p>
 </details>`
 
 export function mountBundle({container,content,draw,focus,read,hidePair}){
@@ -123,7 +123,7 @@ export function mountBundle({container,content,draw,focus,read,hidePair}){
      const dropped=action==='release'?near.value:null
      const initial=first?seedGrips(state,scan):grips
      const remaining=initial.filter(l=>l.id!==dropped)
-     const {hairs,links,departed}=trackGrips(state,remaining)
+     const {hairs,links,departed,shed}=trackGrips(state,remaining)
      const driver=action==='pull'?menu.value:null,chosen=menu.value
      const [a,b]=state.pair
      const axis=new T.Vector3(...a.p).sub(new T.Vector3(...b.p)).normalize()
@@ -138,13 +138,13 @@ export function mountBundle({container,content,draw,focus,read,hidePair}){
        day=today
        const gone=new Set([...departed,...result.slipped])
        grips=remaining.filter(g=>!gone.has(g.id))
-       const row={day,action,dropped,departed,...options,slipped:result.slipped,remaining:grips.length,
+       const row={day,action,dropped,departed,shed,...options,slipped:result.slipped,remaining:grips.length,
           maxEdgeErrorMm:result.maxEdgeErrorMm,maxPinDriftMm:result.maxPinDriftMm,residual:result.residual,
           iterations:result.iterations,ms:performance.now()-start,status:'unresolved'}
        history.push(row)
        frame={day,links,result,options}
        controls(chosen)
-       status('Day '+day+' · '+grips.length+' of '+original.length+' grips remain. This step had '+result.slipped.length+' slips and '+departed.length+' sites outside the root. Part unresolved.')
+       status('Day '+day+' · '+grips.length+' of '+original.length+' grips remain. This step had '+result.slipped.length+' slips, '+shed.length+' shed grips and '+(departed.length-shed.length)+' outside the root. Part unresolved.')
        el('Motion').hidden=!driver
        if(driver){
          const componentIDs=component(links,driver)

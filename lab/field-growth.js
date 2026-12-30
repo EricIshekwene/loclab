@@ -1,7 +1,6 @@
 // Kinematics of the exposed portion, in mm. These draws are illustrative.
 // Use a separate counter for each property so the groom's random stream,
 // identity, production, and section guide are independent of this switch.
-import {rootWindowDays} from './growth.js'
 import {wearState} from './wear.js'
 function draw(seed,index,salt){
  let a=seed^Math.imul(index+1,0x9e3779b1)^salt
@@ -17,10 +16,8 @@ function coil(h,tuft,serial){
 export function capturedNew(h,s,body){
  const service=h.history?.serviceDay??s.serviceDay
  if(!(service>0&&service<=s.ageDays))return 0
- const rate=body.rate??(body.produced/s.ageDays)
- // Intersect the material present at service with today's root window.
- const overlap=Math.max(0,service-Math.max(0,s.ageDays-rootWindowDays))
- return Math.min(body.produced,rate*overlap*s.capture)
+ const available=body.serviceMm??(body.rate??body.produced/s.ageDays)*service
+ return Math.min(body.produced,available*s.capture)
 }
 export function attachmentAdvance(h,s,body){
  if(!s.fieldGrowth||!s.coherentRoots||!s.wearDays)return Math.min(h.history.bound,body.produced*s.projection)
@@ -28,16 +25,16 @@ export function attachmentAdvance(h,s,body){
 }
 export function fieldOutgrowth(h,s,body,tuft,serial){
  const projection=s.projection??.60
- const base=s.growth+(body.produced-(h.history?.produced||0))*projection
+ const base=s.growth+(body.produced-(h.history?.attached??h.history?.produced??0))*projection
  if(!s.fieldGrowth||!s.coherentRoots||!s.wearDays)return Math.max(0,base)
  // Per-fibre extension varies only on exposed new contour. Any captured
  // amount remains carried on the shaft, with its original material budget.
  const open=Math.max(0,body.produced-capturedNew(h,s,body))
- const initial=h.history?.baseLoose
+ const initial=body.generation?0:h.history?.baseLoose
  const groomed=h.history?.serviceDay>=0&&h.history.serviceDay<=s.ageDays
  const fromStart=initial==null?base-open*projection:initial-(groomed?Math.max(0,initial-3)*s.capture:0)
  const local=Math.max(.05,Math.min(1,projection+(1-2*coil(h,tuft,serial))*.19))
- return groomed?Math.max(0,fromStart+open*local):Math.max(0,base+(local-projection)*open)
+ return groomed||body.generation?Math.max(0,fromStart+open*local):Math.max(0,base+(local-projection)*open)
 }
 
 // A group retains a common tendency as its individual hairs vary. Neither

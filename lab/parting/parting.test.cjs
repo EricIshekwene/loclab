@@ -133,3 +133,208 @@ assert.throws(()=>pull(separated))
 assert.throws(()=>pull(fixtureInput,{load:NaN}))
 assert.throws(()=>pull(fixtureInput,{limit:-1}))
 console.log('Parting checks passed. Compared 2,250 edge pairs to an independent distance search.')
+
+// Material observations are independent of the current contact list. Advect
+// a known crossing with unequal production, through a missing scan and a
+// different sample count. The expected positions follow from straight lines.
+const {scanMaterial,materialPaths}=require('./material.js')
+const {seedGrips,trackGrips}=require('./bridges.js')
+const {solveBundle}=require('./network.js')
+const {production}=require('../follicles.js')
+const trial=(ageDays,geometry,pair=owners,settings={})=>({
+ s:{ageDays,rate:0,serviceDay:-1,separationDay:-1,capture:.75,...settings},geometry,pair,edits:{}
+})
+const timed=owners.map((o,i)=>({...o,history:{rate:i?.5:.25}}))
+const initial=trial(89,cross(.05),timed)
+const day89=scanMaterial(initial)
+assert.equal(day89.material.sites.length,1)
+const first=day89.material.sites[0],saved=JSON.stringify(first)
+assert.equal(first.A.arcMm,2);assert.equal(first.B.arcMm,2)
+assert.equal(first.A.produced,22.25);assert.equal(first.B.produced,44.5)
+assert.equal(first.id,day89.scan.pairs[0].siteId)
+const changed=[ribbon([[[-2,0,0],[-1.75,0,0],[.12,0,0],[2,0,0]]]),
+ ribbon([[[0,-2,.35],[0,.4,.35],[0,2,.35]]])]
+const separatedDay=trial(90,changed,timed,{serviceDay:90,separationDay:90,capture:.95})
+assert.equal(caseKey(initial),caseKey(separatedDay))
+assert.notEqual(caseKey(initial),caseKey(trial(90,changed,timed,{cycling:true})))
+const day90=scanMaterial(separatedDay,day89.material)
+assert.equal(day90.scan.pairs.length,0)
+const retained=day90.material.sites[0],now=retained.current
+assert.equal(now.state,'apart')
+assert.equal(retained.status,'unresolved')
+assert.equal(now.A.edge,2);assert.equal(now.B.edge,1)
+assert(gap(now.A.at,[.25,0,0])<1e-12)
+assert(gap(now.B.at,[0,.5,.35])<1e-12)
+assert(abs(now.gapMm-(hypot(.25,.5,.35)-.1))<1e-12)
+assert.deepEqual(materialPaths(separatedDay,retained).map(p=>p.at),[now.A.at,now.B.at])
+assert.equal(day90.material.scans[1].serviceDay,90)
+assert.equal(day90.material.scans[1].separationDay,90)
+const day91=scanMaterial(trial(91,cross(.01),timed),day90.material)
+assert.equal(day91.scan.pairs.length,1)
+assert.deepEqual(day91.material.counts,{touching:1,apart:1,outside:0,shed:0})
+assert.equal(day91.material.sites[0].current.A.arcMm,2.5)
+assert.equal(day91.material.sites[0].current.B.arcMm,3)
+assert.equal(day91.scan.pairs[0].siteId,2) // same pores, different material
+assert.equal(JSON.stringify(first),saved)
+assert.throws(()=>scanMaterial(initial,day91.material),/earlier date/)
+const outside=scanMaterial(trial(365,cross(.4),timed),day91.material).material
+assert.equal(outside.counts.outside,2)
+assert.equal(outside.sites[0].current.A.arcMm,71)
+assert.equal(outside.sites[0].current.gapMm,null)
+const recovered=scanMaterial(trial(366,[ribbon([[[-2,0,0],[100,0,0]]]),
+ ribbon([[[0,-2,1],[0,200,1]]])],timed),outside).material
+assert.equal(recovered.counts.apart,2)
+assert.deepEqual(recovered.sites[0].changes.map(c=>c.state),['touching','apart','outside','apart'])
+assert.equal(recovered.sites[0].current.A.arcMm,71.25)
+assert.equal(recovered.sites[0].current.B.arcMm,140.5)
+
+// An original tip can differ slightly in a regenerated Float32 buffer.
+const tipPair=[ribbon([[[-2,0,0],[0,0,0]]]),cross(.01)[1]]
+const tip=scanMaterial(trial(0,tipPair))
+tipPair[0].attributes.position.array=Float32Array.from([-2,0,0,-2,0,0,-.000003,0,0,-.000003,0,0])
+const sampledTip=scanMaterial(trial(1,tipPair),tip.material).material.sites[0].current
+assert.equal(sampledTip.state,'touching')
+assert(abs(sampledTip.A.tipClampMm-.000003)<1e-10)
+
+// Three distinct intersections of the very same pair must survive reduction
+// to one optional grip. Repeat measurements do not create duplicate sites.
+const triple=[ribbon([[[-2,0,0],[2,0,0]]]),ribbon([[[-1,-1,0],[-1,1,0],[1,-1,0],[1,1,0]]])]
+const three=scanMaterial(trial(7,triple))
+assert.equal(three.scan.pairs.length,1)
+assert.equal(three.scan.edgeContacts,3)
+assert.deepEqual(three.material.sites.map(x=>x.A.arcMm).sort(),[1,2,3])
+const repeated=scanMaterial(trial(7,triple),three.material)
+assert.equal(repeated.material.sites.length,3)
+assert.equal(repeated.material.scans.at(-1).added,0)
+const displaced=[triple[0],ribbon([[[-1,-1,.4],[-1,1,.4],[1,-1,.4],[1,1,.4]]])]
+const sameDay=scanMaterial(trial(7,displaced,owners,{separationDay:7}),repeated.material)
+assert.equal(sameDay.material.counts.apart,3)
+const rejoined=scanMaterial(trial(1500,triple),sameDay.material)
+assert.equal(rejoined.material.sites.length,3)
+assert.equal(rejoined.material.counts.touching,3)
+assert.deepEqual(rejoined.material.sites[0].changes.map(c=>c.state),['touching','apart','touching'])
+assert.equal(rejoined.material.status,'unresolved')
+
+// Old material stays unresolved on turnover, even when the new strand at
+// that pore is placed on exactly the same path. One pinned partner survives.
+const renewalPair=owners.map((o,i)=>({...o,history:{rate:i?0:.256}}))
+const renew=ageDays=>trial(ageDays,cross(.02),renewalPair,{cycling:true})
+let turnover=0,p
+do{
+ p=production(renew(turnover).s,renewalPair[0],0)
+ if(!p.generation)turnover=p.nextPhaseDay
+}while(!p.generation)
+assert.equal(p.activeMm,0)
+const emptyPore=ribbon([[[0,0,0],[0,0,0]]],0)
+const noFibre=scanContacts(owners,[emptyPore,cross(.02)[1]])
+assert.equal(noFibre.edgeContacts,0)
+assert.deepEqual(noFibre.emptyPores,[1,0])
+assert.deepEqual(noFibre.hairs,[0,1])
+assert.throws(()=>scanContacts(owners,[ribbon([[[0,0,0],[0,0,1]]],0),cross(.02)[1]]),/width/)
+const before=renew(turnover-1),old=scanMaterial(before)
+const grips=seedGrips(before,old.scan)
+assert.equal(grips.length,1)
+const atShed=scanMaterial(renew(turnover),old.material)
+assert.equal(atShed.scan.pairs.length,0)
+assert.equal(atShed.material.counts.shed,1)
+const after=renew(turnover+1)
+const replacement=scanMaterial(after,atShed.material)
+assert.equal(replacement.scan.pairs.length,1)
+assert.equal(replacement.material.sites.length,2)
+const [lost,fresh]=replacement.material.sites
+assert.equal(lost.current.A.state,'shed')
+assert.equal(lost.current.gapMm,null)
+assert.equal(lost.current.A.arcMm,null)
+assert.equal(fresh.A.generation,1)
+assert.equal(fresh.current.state,'touching')
+assert.deepEqual(materialPaths(after,lost).map(p=>p.id),[lost.b])
+const expired=trackGrips(after,grips)
+assert.equal(expired.links.length,0)
+assert.deepEqual(expired.shed,[grips[0].id])
+assert.deepEqual(expired.departed,expired.shed)
+const next=scanMaterial(renew(turnover+9),replacement.material)
+const growth=production(renew(turnover+9).s,renewalPair[0],0).activeMm-
+ production(after.s,renewalPair[0],0).activeMm
+assert(abs(next.material.sites[1].current.A.arcMm-2-growth)<1e-10)
+assert.equal(next.material.sites[1].current.B.arcMm,2)
+assert.equal(next.material.sites[0].current.state,'shed')
+
+// A tracked observation applies no constraint. A separately imposed grip
+// uses the same remapped marks, slips and can be removed without loss of data.
+const imposed=seedGrips(initial,day89.scan)
+const tracked=trackGrips(separatedDay,imposed)
+const link=tracked.links[0]
+assert.equal(link.edgeA,now.A.edge);assert.equal(link.alpha,now.A.fraction)
+assert.equal(link.edgeB,now.B.edge);assert.equal(link.beta,now.B.fraction)
+const released=solveBundle(tracked.hairs,tracked.links,{limit:.0001})
+assert.deepEqual(released.slipped,[link.id])
+assert.equal(released.links[0].reactionMagnitude,0)
+assert.equal(trackGrips(separatedDay,imposed.filter(g=>!released.slipped.includes(g.id))).links.length,0)
+assert.equal(retained.current.state,'apart')
+console.log('Tracked independent material marks, resampling, care edits, gaps, turnover and grip slip.')
+
+// Rebuild the actual selected sections in both studios. The optional longer
+// run also exercises the full inventory and care edits at the same date.
+require('../../sim-engine.js')
+const {makePairInventory,makeInventory}=require('../design.js')
+const {geometryFor}=require('../individual.js')
+const example=require('../../examples/crown90.json')
+const extended=process.argv.includes('--extended')
+const schedule=extended?[[7],[89],[90],[91],[180],[180,180,180],[365]]:[[89],[90],[91]]
+for(const patch of extended?[true,false]:[true]){
+ let material,signature
+ for(const [ageDays,serviceDay=-1,separationDay=-1] of schedule){
+   const s={...example.settings,fieldGrowth:true,coherentRoots:true,cycling:true,wearDays:7,mixMm:6,
+     cross:false,patch,ageDays,serviceDay,separationDay}
+   const inv=(patch?makePairInventory:makeInventory)(globalThis.LabEngine,s,{})
+   const pair=example.pair.map(id=>inv.find(h=>h.id===id))
+   const geometry=pair.map(h=>geometryFor(h,s,patch))
+   const pose={s,pair,geometry,edits:{}}
+   signature??=caseKey(pose)
+   assert.equal(caseKey(pose),signature)
+   const start=performance.now()
+   const result=scanMaterial(pose,material)
+   const ms=Math.round(performance.now()-start)
+   const sites=result.material.sites
+   assert(sites.length>0)
+   assert.equal(Object.values(result.material.counts).reduce((a,b)=>a+b),sites.length)
+   for(const hit of result.scan.pairs){
+     const site=sites[hit.siteId-1]
+     assert.equal(site.a,hit.a);assert.equal(site.b,hit.b)
+     assert.equal(site.current.state,'touching')
+   }
+   // Reconstruct each position independently from its new buffer. No old
+   // sample indices, fractions or section-mean rates enter the calculation.
+   for(const old of material?.sites??[]){
+     const site=sites[old.id-1]
+     assert.equal(site.status,'unresolved')
+     let distance=0
+     for(const [side,mark] of ['A','B'].entries()){
+       assert.deepEqual(site[mark],old[mark])
+       const serial=side?old.serialB:old.serialA
+       const live=production(s,pair[side],serial),m=site.current[mark]
+       if(live.generation!==old[mark].generation){assert.equal(m.state,'shed');continue}
+       const goal=old[mark].arcMm+(live.produced-old[mark].produced)
+       assert(abs(m.arcMm-goal)<1e-10)
+       const g=geometry[side],p=g.attributes.position.array
+       let j=serial*(g.userData.N+1)*6
+       distance=0
+       for(let k=0;k<g.userData.N;k++,j+=6){
+         const length=hypot(p[j+6]-p[j],p[j+7]-p[j+1],p[j+8]-p[j+2])
+         if(distance+length>=goal&&length>0){
+           const at=lerp([...p.slice(j,j+3)],[...p.slice(j+6,j+9)],(goal-distance)/length)
+           assert(gap(m.at,at)<1e-7)
+           break
+         }
+         distance+=length
+       }
+     }
+     const {A,B,gapMm}=site.current
+     if(gapMm!=null)assert(abs(gapMm-(gap(A.at,B.at)-A.radiusMm-B.radiusMm))<1e-10)
+   }
+   material=result.material
+   console.log(JSON.stringify({patch,ms,...material.scans.at(-1)}))
+   geometry.forEach(g=>g.dispose())
+ }
+ assert(material.counts.apart>0)
+}

@@ -1,3 +1,4 @@
+import {sectionGrowth} from './section-growth.js'
 // Repeated measurements on one synthetic anatomy. Changing a production
 // draw never enters the partition, length, styling or shaft random streams.
 import {wearState} from './wear.js'
@@ -28,10 +29,10 @@ function comparison(s,h){
   ['retwist',arm([ageDays,ageDays])]
  ].map(([scenario,dates])=>{
   const settings={...s,...dates}
-  return {scenario,dates,ledger:growthLedger(settings,h,base,{rate}),lay:wearState(settings)}
+  return {scenario,dates,ledger:sectionGrowth(settings,h,base,rate),lay:wearState(settings)}
  })
 }
-const header='revision,head_seed,seed_group,start_length_draw,start_loose_draw,production_draw,draw_group,loc_id,day,retwist_day,separation_day,guide_rate_mm_day,guide_start_mm,guide_now_mm,start_loose_mm,loose_mm,gathered_mm,guide_axial_gain_mm,follicles,producing,paused,zero_unpaused,rate_capped,mean_all_mm_day,mean_producing_mm_day,mean_new_per_hair_mm,projection,capture_fraction,density_per_cm2,paused_pct,within_pct,between_fraction,grid_count,pattern,stage,organic_winding,configured_rate_mm_day,rate_pinned,fully_paused,root_grouping,half_loosening_days,lateral_reach_mm,modeled_loosening,lateral_target_mm,field_growth,separate_demo_x01,scenario,shaft_gain_mm,root_gathered_mm'
+const header='revision,head_seed,seed_group,start_length_draw,start_loose_draw,production_draw,draw_group,loc_id,day,retwist_day,separation_day,guide_rate_mm_day,guide_start_mm,guide_now_mm,start_loose_mm,loose_mm,gathered_mm,guide_axial_gain_mm,follicles,producing,paused,zero_unpaused,rate_capped,mean_all_mm_day,mean_producing_mm_day,mean_new_per_hair_mm,projection,capture_fraction,density_per_cm2,paused_pct,within_pct,between_fraction,grid_count,pattern,stage,organic_winding,configured_rate_mm_day,rate_pinned,fully_paused,root_grouping,half_loosening_days,lateral_reach_mm,modeled_loosening,lateral_target_mm,field_growth,separate_demo_x01,scenario,shaft_gain_mm,root_gathered_mm,cycles,mean_attached_growth_mm,mean_shed_mm,renewals'
 export function matchedRows(s,inventory,pins={}){
  const rows=[header],cells=new Map(partition(s).map(cell=>[cell.id,cell]))
  for(const h of inventory){
@@ -40,12 +41,12 @@ export function matchedRows(s,inventory,pins={}){
   const loose=h.history?.baseLoose??h.traits.growth
   const configured=growthLedger(s,cells.get(h.id),loose,pins[h.id]).rate
   for(const {scenario,dates:t,ledger:r,lay} of comparison(s,h)){
-   rows.push(['G5.2',s.seed,splitFor(s.seed),s.lengthKey,s.growthKey,s.productionKey,reserved(s.productionKey)?'reserved':'development',h.id,
+   rows.push(['G6.0',s.seed,splitFor(s.seed),s.lengthKey,s.growthKey,s.productionKey,reserved(s.productionKey)?'reserved':'development',h.id,
     t.ageDays,t.serviceDay,t.separationDay,r.rate,start,start+r.added,r.baseLoose,r.loose,r.bound,r.added,
-    f.hairs,f.growing,f.paused,f.hairs-f.growing-f.paused,clipped,f.meanRate,f.meanProducingRate??'',f.meanRate*t.ageDays,
+    f.hairs,f.growing,f.paused,f.hairs-f.growing-f.paused,clipped,f.meanRate,f.meanProducingRate??'',f.productionMm/f.hairs,
     s.projection,s.capture,s.fibreDensity,s.idlePct,s.hairSpreadPct,s.rateSpread,s.count,s.pattern,
     ['Starter','Budding','Teen','Mature','Rooted'][s.stage],Number(s.organicShaft),configured,Number(pins[h.id]?.rate!=null),Number(f.paused===f.hairs),+!!s.coherentRoots,s.wearDays??'',s.mixMm??'',lay.wear,lay.reach,+!!s.fieldGrowth,+!!s.cross,
-    scenario,r.shaftGain??0,r.rootBound??r.bound].join(','))
+    scenario,0,r.bound,+!!s.cycling,(f.activeMm??f.productionMm)/f.hairs,(f.shedMm??0)/f.hairs,f.renewals??0].join(','))
   }
  }
  return rows.join('\r\n')+'\r\n'
@@ -119,7 +120,7 @@ export function mountSeries({apply,download,notify}){
   if(!panel.open||!s)return
   const h=all.find(h=>h.id===current),f=sectionLedger(h,s)
   const start=h.history?.baseLength??h.L,rate=h.history?.rate??s.rate
-  $('seriesSummary').textContent=h.id+' · '+rate.toFixed(3)+' mm/day'+(h.history?.inactive?' (fully paused)':pins[h.id]?.rate!=null?' (pinned)':'')+' · '+f.growing+'/'+f.hairs+' growing. Mean new fibre at day '+s.ageDays+' is '+(f.meanRate*s.ageDays).toFixed(3)+' mm.'
+  $('seriesSummary').textContent=h.id+' · '+rate.toFixed(3)+' mm/day'+(h.history?.inactive?' (fully paused)':pins[h.id]?.rate!=null?' (pinned)':'')+' · '+f.growing+'/'+f.hairs+' growing. Mean new fibre at day '+s.ageDays+' is '+(f.productionMm/f.hairs).toFixed(3)+' mm.'
   $('matchedDay').textContent='Day '+s.ageDays+' · lengths in mm'
   const names={selected:'Selected',untreated:'Untreated',retwist:'Retwist'}
   $('matchedCare').innerHTML=comparison(s,h).map(({scenario,ledger:r})=>
@@ -151,11 +152,11 @@ export function mountSeries({apply,download,notify}){
   const reason=!s.arealRoots?'Load a current preset for individual growth.':
     s.idlePct===100?'All hairs are paused.':
     noRate?'All section rates are zero.':
-    !s.hairSpreadPct&&!s.idlePct?'Increase Paused hairs or Within each loc to vary production.':''
+    !s.cycling&&!s.hairSpreadPct&&!s.idlePct?'Increase Paused hairs or Within each loc to vary production.':''
   controls.disabled=!!reason
-  controls.title=reason||'Redraw individual rates and paused hairs. Keep starting lengths and settings. Entirely paused locs have no guide growth.'
+  controls.title=reason||'Redraw individual rates and paused hairs. Keep starting lengths and settings. A 100% pause holds every pore.'
   const idleCount=all.filter(h=>h.history?.inactive).length
-  $('seriesState').textContent=(reason||'Individual rates and paused hairs vary. Day 0 is fixed. Entirely paused locs have no guide growth.')+
+  $('seriesState').textContent=(reason||'Individual rates and paused hairs vary. Day 0 is fixed. A 100% pause holds every pore.')+
    (idleCount?' Fully paused sections · '+idleCount+' of '+all.length+'.':'')
   $('setDraw').disabled=$('drawNum').disabled=$('seriesCSV').disabled=!s.arealRoots
   render()

@@ -1,4 +1,4 @@
-import {maxElapsedDays,rootWindowDays} from './growth.js'
+import {maxElapsedDays} from './growth.js'
 
 // A case has no start date. Use the mean Gregorian year and store the
 // resulting whole day, so changing the display unit cannot change the case.
@@ -10,7 +10,7 @@ const hints={
   months:`Months average ${year} ÷ 12 days.`,
   years:`Years average ${year} days.`
 }
-export const extrapolationNote=`Beyond day ${rootWindowDays}, the model projects constant rates and moves older growth into the shaft. This extrapolation is unverified.`
+export const extrapolationNote='Only a retwist gathers growth. Elapsed time alone never locks a hair. Long runs are unvalidated.'
 
 export function resolveDuration(amount,unit){
   if(!Object.hasOwn(scale,unit))return {error:'Choose a duration unit.'}
@@ -63,7 +63,7 @@ export function mountDuration(form,apply){
     error.textContent=result.error||''
     const pending=result.days!=null&&result.days!==current
     node('durationEquivalent').textContent=pending?`Day ${current} → day ${result.days}`:`Day ${current}`
-    node('durationNote').hidden=current<=rootWindowDays&&!(result.days>rootWindowDays)
+    node('durationNote').hidden=current===0&&!result.days
     return result.days
   }
   function display(){

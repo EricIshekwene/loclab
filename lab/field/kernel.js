@@ -60,7 +60,7 @@ export async function field(wasm,sections,s,pair,{mock=false}={}){
  if(s.patch&&!mock&&s.count)support.boxes=partition(s).filter(h=>pair.includes(h.id)).map(h=>h.box)
  const cells=sections.map(row=>{const c={...row,offset:n,h0:h};n+=c.n;h+=c.hairs;return c})
  function check(x){
-  if(x)throw Error((['','Memory limit. Try a smaller area.','Invalid fibre offsets','Nonfinite geometry or invalid radius','Missing fibres','Outside ±245.76 mm field volume','Unstable displacement'][x]||'Solver failed')+' No partial sample was substituted.')
+  if(x)throw Error((['','Memory limit. Try a smaller area.','Invalid fibre offsets','Nonfinite geometry or invalid radius','Missing fibres','Contact grid could not cover the material bounds','Unstable displacement'][x]||'Solver failed')+' No partial sample was substituted.')
  }
  check(e.setup(n,h))
  const floats=(k,l,offset=0)=>new Float32Array(e.memory.buffer,address(k)+4*offset,l)

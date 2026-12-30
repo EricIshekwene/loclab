@@ -11,9 +11,8 @@ import build
 ROOT = Path(__file__).resolve().parent
 GATHER = ROOT/'lab'/'gather-export.cjs'
 ORIGIN = np.array([0., 8., 53.])
-# Match lab/growth.js. The root window limits exposed material only.
+# Match the calendar in lab/growth.js. Only explicit care gathers length.
 MAX_DAYS = round(120*365.2425)
-ROOT_DAYS = 90
 MAX_GUIDE_MM = 27_000
 MAX_COORD_MM = 30_000
 MAX_SHAFT_STEPS = 4096
@@ -33,7 +32,7 @@ def vec(x, shape, bound=2500):
 
 
 def validate_growth(st, opts):
-    """Check cumulative production and the material still in the root window."""
+    """Check conservation. The Node replay verifies per-pore cycle integration."""
     h = st['history']
     day = opts['ageDays']
     service = opts.get('serviceDay', -1)
@@ -44,23 +43,19 @@ def validate_growth(st, opts):
     rate = checked(h['rate'], 0, .6)
     base = checked(h['baseLoose'], 3, 21)
     start = checked(h['baseLength'], 5, 650)
-    produced = day*rate
-    added = produced*projection
-    root_produced = min(day, ROOT_DAYS)*rate
-    root_added = root_produced*projection
-
-    def gathered(days):
-        return 0 if service < 0 else capture*(base + rate*days*projection - 3)
-
-    # A service may be older than the currently exposed new fibre.
-    bound = gathered(min(service, ROOT_DAYS))
-    current = gathered(max(0, service-max(0, day-ROOT_DAYS)))
-    loose = base + root_added - current
+    if opts.get('cycling') and opts.get('arealRoots') and day and not h.get('inactive'):
+        attached = checked(h['attached'], 0, .6*day + 1.e-6)
+        shed = checked(h['shed'], 0, .6*day + 1.e-6)
+        produced = checked(attached + shed, 0, .6*day + 1.e-6)
+        added = attached*projection
+        bound = checked(h['bound'], 0, capture*(base-3+added)+1.e-6) if service >= 0 else 0
+    else:
+        produced = day*rate
+        added = produced*projection
+        bound = 0 if service < 0 else capture*(base + rate*service*projection - 3)
+    loose = base + added - bound
     expected = dict(day=day, serviceDay=service, produced=produced,
                     added=added, bound=bound, loose=loose)
-    if day > ROOT_DAYS:
-        expected.update(rootProduced=root_produced, rootAdded=root_added,
-                        rootBound=current, shaftGain=added-root_added)
     if (any(type(h.get(k)) not in (int, float) or not math.isclose(h[k], v, rel_tol=0, abs_tol=1.e-6)
             for k,v in expected.items()) or abs(st['L']-start-added) > 1.e-6
             or abs(st['traits']['growth']-loose) > 1.e-6):
@@ -72,8 +67,8 @@ def load(path):
         raise ValueError('Expected a local .json file')
     # A long full head can have 481 guide points per loc, each with a
     # separate rest position, current position and velocity.
-    if path.stat().st_size > 64_000_000:
-        raise ValueError('Expected an individual case no larger than 64 MB')
+    if path.stat().st_size > 268_435_456:
+        raise ValueError('Expected an individual case no larger than 256 MiB')
     data = json.loads(path.read_text(encoding='utf8'))
     opts, strands, cam = data['settings'], data['strands'], data['camera']
     for name, low, high in [('width', .5, 2), ('depth', .5, 2), ('stage', 0, 4),
@@ -108,13 +103,13 @@ def load(path):
                 raise ValueError(f'Invalid local traits at {label}')
             for key in ('growth','frizz','curl','tip','finish','texture'):
                 if key in traits:
-                    bounds = (3,75) if key == 'growth' else (0,1)
+                    bounds = (3,MAX_GUIDE_MM) if key == 'growth' else (0,1)
                     checked(traits[key], *bounds)
         checked(st['seed'], 0, 2**32-1)
         checked(st['L'], 5, MAX_GUIDE_MM)
         if 'history' in st:
             validate_growth(st, opts)
-        elif opts.get('ageDays', 0) > ROOT_DAYS:
+        elif opts.get('ageDays', 0) > 0:
             raise ValueError('Missing growth history for '+label)
         checked(st['r'], .1, 30)
         k = len(st['line'])
@@ -230,15 +225,15 @@ def validate_released(data):
             if abs(np.linalg.norm(q)-1) >= 1e-5:
                 raise ValueError(f'Invalid filament orientation at {key}')
         count = len(state['line']) if isinstance(state.get('line'),list) else 0
-        if not 2 <= count <= 1024:
-            raise ValueError(f'Expected 2–1024 samples at {key}')
+        if not 2 <= count <= 8192:
+            raise ValueError(f'Expected 2–8192 samples at {key}')
         normal = array(state.get('normal'), (3,))
         lengths = array(state.get('lengths'), (count-1,))
         line = array(state['line'], (count,3))
         rest = array(state.get('rest'), (count,3))
         velocity = array(state.get('velocity'), (count,3))
         if (abs(np.linalg.norm(normal)-1) > 1e-7 or np.any(lengths < 1e-7)
-                or not extra < sum(state['lengths']) <= 1000
+                or not extra < sum(state['lengths']) <= 2400
                 or not np.array_equal(line[0],rest[0]) or np.any(velocity[0])
                 or np.max(ll.norm(velocity)) > 2250+1e-6):
             raise ValueError(f'Invalid pin, velocity or length at {key}')
@@ -277,12 +272,17 @@ def browser_groom(data):
         def section(label):
             info = json.loads(stream.readline(4096))
             n,pts = info['n'],info['points']
-            if info['id'] != label or not 0 <= n <= info['total'] or not 2 <= pts <= 512:
+            if info['id'] != label or not 0 <= n <= info['total'] or not 2 <= pts <= 8192:
                 raise ValueError('Unexpected groom dimensions at '+label)
             meta = np.fromfile(stream,'<f8',n*9).reshape(n,9)
+            if info.get('generations'):
+                info['_generation'] = np.fromfile(stream,'<u4',n)
             xyzw = np.fromfile(stream,'<f4',n*pts*4).reshape(n,pts,4)
             omitted = {h['serial'] for h in data.get('released',[]) if h['owner'] == label}
-            expected = [k for k in range(info['total']) if k not in omitted]
+            missing = set(info.get('empty', []))
+            if missing.intersection(omitted):
+                raise ValueError('A released hair is absent at '+label)
+            expected = [k for k in range(info['total']) if k not in omitted and k not in missing]
             if (not np.array_equal(meta[:,0],expected) or not np.isfinite(meta).all()
                     or not np.isfinite(xyzw).all() or np.any(xyzw[:,:,3]<=0)
                     or np.any(xyzw[:,:,3] > meta[:,1,None]/2+1e-7)):
@@ -443,7 +443,11 @@ def gathered_curves(name,anchor,groom,fibres):
     ob.data.set_types(type='POLY')
     ob['source'] = 'LocLab.Gather.1'
     ob['follicles'] = info['total']
-    ob['released'] = info['total']-info['n']
+    ob['empty_pores'] = len(info.get('empty', []))
+    ob['released'] = info['total']-info['n']-ob['empty_pores']
+    if '_generation' in info:
+        gen = ob.data.attributes.new('generation','INT','CURVE')
+        gen.data.foreach_set('value',np.ascontiguousarray(info['_generation'], dtype=np.int32))
     ob['area_mm2'] = info['area']
     ob['day_zero_reference'] = info['hasStart']
     ob['max_budget_error_mm'] = info['maxMismatch']
@@ -461,7 +465,7 @@ def gathered_curves(name,anchor,groom,fibres):
     ob.data.attributes['position'].data.foreach_get('vector',pts)
     radii = np.empty(xyzw[:,:,3].size,np.float32)
     ob.data.attributes['radius'].data.foreach_get('value',radii)
-    if (np.max(ll.norm(pts.reshape(xyz.shape)*1000-xyz))>.0005 or
+    if (not positions_match(pts.reshape(xyz.shape)*1000,xyz) or
             np.max(np.abs(radii*1000-xyzw[:,:,3].ravel()))>1e-7):
         raise ValueError('Browser hair mismatch at '+name)
     return ob
@@ -527,6 +531,9 @@ def make_loc(rec, opts, tree, scale, collections, roots_only, groom=None):
             return texture*(values[k]+(values[k+1]-values[k])*ll.blend(f-k))
 
     def shaft_taper(t):
+        if opts.get('cycling'):
+            neck = min(opts['growth']*.56, max(3., r*1.6))
+            return ll.blend((t*length-opts['growth']+neck)/max(2.1, neck*1.22))
         return ll.blend((t*length-.44*opts['growth'])/max(2.1,.68*opts['growth']))
 
     def rad(t):
@@ -560,7 +567,7 @@ def make_loc(rec, opts, tree, scale, collections, roots_only, groom=None):
     root['box_rad'] = rec['box']
     for key,value in rec.get('history',{}).items():
         if key in ('baseLoose','baseLength','loose','bound','added','produced','day','serviceDay','rate',
-                   'rootProduced','rootAdded','rootBound','shaftGain'):
+                   'attached','shed','renewals','maxLive'):
             root['growth_'+key]=float(value)
     if traits:
         root['growth_mm'] = float(opts['growth'])

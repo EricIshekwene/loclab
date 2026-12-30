@@ -23,3 +23,10 @@ body.loading #stage{cursor:progress}
 body.loading header,body.loading aside,body.loading #stage>:not(#load){pointer-events:none!important}
 @media(prefers-reduced-motion:reduce){#load .spin{animation:none}}
 @media(max-height:550px){#load{padding:9px 14px;gap:6px 10px}}
+
+#largeBuild{max-width:min(430px,94vw);padding:23px;border:none;border-radius:20px;color:var(--ink);box-shadow:0 12px 80px #08251433;line-height:1.5}
+#largeBuild::backdrop{background:#0b201847}
+#largeBuild h2{font-size:19px;line-height:1.25;margin:0 0 14px}
+#largeBuild p{font-size:14px;margin-bottom:14px}
+#largeBuild button{width:100%;margin-top:7px}
+#largeBuild [hidden]{display:none}

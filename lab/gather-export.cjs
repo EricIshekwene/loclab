@@ -97,6 +97,13 @@ function exportCase(data){
    // A spread copy discards the non-enumerable day-zero reference. Keep the
    // regenerated object and swap in the saved, possibly hand-posed guide.
    h.line=saved.line
+   if(saved.feed)h.feed=saved.feed
+   if(s.cycling&&h.history){
+     for(const key of ['day','rate','produced','added','bound','loose','attached','shed','renewals']){
+       const n=h.history[key]
+       if(n!=null)check(Number.isFinite(saved.history?.[key])&&Math.abs(saved.history[key]-n)<1e-6,'growth '+key+' '+h.id)
+     }
+   }
    if(s.ageDays>0)check(h._start&&h._start.id===h.id,'missing day-zero geometry')
    const omitted=new Map((data.released||[]).filter(r=>r.owner===h.id).map(r=>[r.serial,r]))
    const total=footprint(h,s).hairs
@@ -104,9 +111,12 @@ function exportCase(data){
    const extra=s.organicShaft===true?shaftGeometry(h,s):null
    const g=extra?.gather??geometryFor(h,s,s.patch)
    const {hairs,N,area,excursions,lengths,maxMismatch}=g.userData
-   check(total===hairs&&N>0&&N<512,'geometry dimensions')
+   check(total===hairs&&N>0&&N<8192,'geometry dimensions')
    const exits=new Map(excursions.map(e=>[e.serial,e.mm]))
-   const n=hairs-omitted.size,points=N+1,flow=g.attributes.flow.array
+   const empty=[]
+   for(let k=0;k<hairs;k++)if(lengths[k]===0)empty.push(k)
+   const n=hairs-omitted.size-empty.length,points=N+1,flow=g.attributes.flow.array
+   const generations=s.cycling?new Uint32Array(n):null
    const metadata=new Float64Array(n*9)
    const xyzw=new Float32Array(n*points*4)
    for(let k=0,row=0;k<hairs;k++){
@@ -116,7 +126,9 @@ function exportCase(data){
          a.points[0].every((v,i)=>Math.abs(v-free.state.line[0][i])<1e-6),'released follicle '+free.id)
        continue
      }
-     const {paused,rate}=production(s,h,k)
+     if(!lengths[k])continue
+     const {paused,rate,generation}=production(s,h,k)
+     if(generations)generations[row]=generation
      metadata.set([k,a.diameterMm,rate,+paused,lengths[k],exits.get(k)??-1,...a.normal],row*9)
      for(let i=0;i<points;i++){
        const j=4*(row*points+i),p=a.points[i]
@@ -126,8 +138,9 @@ function exportCase(data){
      }
      row++
    }
-   header({id:h.id,total,n,points,area,maxMismatch,hasStart:!!h._start,wrap:extra?.wrap})
+   header({id:h.id,total,n,points,area,maxMismatch,empty,generations:!!generations,hasStart:!!h._start,wrap:extra?.wrap})
    write(metadata)
+   if(generations)write(generations)
    write(xyzw)
    if(extra)write(extra.rows)
    g.dispose()

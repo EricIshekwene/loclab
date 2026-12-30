@@ -1,3 +1,5 @@
+import {resolution} from './capacity.js'
+import {install,decode} from './transport.js'
 import * as T from 'three'
 import {footprint,production} from './follicles.js'
 import {regime,scratch,regrow,excursion} from './regrowth.js'
@@ -32,17 +34,12 @@ function measuredContours(start,s){
 }
 export function rootedFibres(h,s,curve,R=fibreSeed(h),measureOnly=false){
  const start=h._start
- // Work only on the contour still tracked as individual root hairs.
- // The full production ledger, actual wear clock and guide stay intact.
- const history=h.history
- if(history?.rootProduced!=null){
-   h={...h,_start:start,history:{...history,produced:history.rootProduced,
-     added:history.rootAdded,bound:history.rootBound}}
- }
+ // The pore persists across cycles. A replacement starts with no
+ // inherited distal contour. The old generation remains in the ledger.
  const reg=regime(h,s)
  // Contact can bend the entire section when only its neighbours grow.
  // Refit the stored contour budget even if this section produced nothing.
- const ageing=s.arealRoots&&start&&h.history&&(h.history.added>0||h.history.bound>0||
+ const ageing=s.arealRoots&&start&&h.history&&(h.history.added>0||h.history.bound>0||h.history.renewals>0||
    h.line.length!==start.line.length||h.line.some((p,i)=>p.some((x,j)=>x!==start.line[i][j])))
  const budget=ageing?measuredContours(start,s):null
  const [u0,v0,w,b]=h.box,axis=new V(...h.n),base=new V(...h.p)
@@ -60,8 +57,8 @@ export function rootedFibres(h,s,curve,R=fibreSeed(h),measureOnly=false){
  // The 39-step path only reconstructs old files for compatibility.
  // Gathering fibers into a retwist never removes the lengths that must
  // be sampled. Retain the untreated material resolution after care.
- const extent=s.growth+(s.coherentRoots&&s.wearDays?(h.history?.bound||0):0)
- const N=Math.ceil(((s.patch||s.arealRoots&&!s.legacyHeadRecord)?104:39)*Math.max(1,extent/17))
+ const N=resolution(h,s)
+ if(hairs*(N+1)>60000000)throw RangeError('Root geometry exceeds the single-section array budget. Use cycles or a shorter duration.')
  const n=measureOnly?0:hairs*(N+1)*2, p=new Float32Array(n*3),flow=new Float32Array(n*4),color=new Uint8Array(n*3)
  const index=new (n>65535?Uint32Array:Uint16Array)(measureOnly?0:6*N*hairs),joint=new Float32Array(n*2)
  const uv=new Float32Array(n*2)
@@ -92,7 +89,7 @@ export function rootedFibres(h,s,curve,R=fibreSeed(h),measureOnly=false){
  const span=max(1,round(.05*N))
  const exposed=max(0,s.growth-(h.history?.baseLoose??s.growth))
  const loosen=smooth(exposed/11)
- const resolution=max(1,s.growth/17)
+ const densityScale=max(1,s.growth/17)
  let ip=0,jp=0
  const limit=t=>max(-.487,min(.487,t)),wave=R()*6.28,hand=R()<.5?-1:1
  for(let tuft=0;tuft<clumps;tuft++){
@@ -107,7 +104,7 @@ export function rootedFibres(h,s,curve,R=fibreSeed(h),measureOnly=false){
    const tint=R()**2
    // Illustrative shared lay for neighbouring follicles. Reuse the original
    // tuft draws so adding winding never moves a follicle or recolours a hair.
-   const turns=min(5.25*resolution,(s.growth+5.7)/(4.1+.72*group-.48*s.curl))
+   const turns=min(5.25*densityScale,(s.growth+5.7)/(4.1+.72*group-.48*s.curl))
    const coilRadius=(.27+.23*spread+.15*s.texture+.17*s.curl+.16*loosen)*(1.18-.38*s.finish)
    const tuftFoot=center.clone().add(base).addScaledVector(axis,-.16)
    // Mature hairs in the same tuft share the exponent of the gathering path.
@@ -121,10 +118,10 @@ export function rootedFibres(h,s,curve,R=fibreSeed(h),measureOnly=false){
      rootNormal.toArray(follicles,3*serial)
      let foot=at.clone().addScaledVector(rootNormal,s.arealRoots?0:-.16)
      const body=production(s,h,serial)
-     if(body.rootProduced!=null)body.produced=body.rootProduced
-     const localExtra=body.produced-(h.history?.produced||0)
+     if(s.cycling)body.produced=body.activeMm
+     const localExtra=body.produced-(h.history?.attached??h.history?.produced??0)
      const outgrowth=fieldOutgrowth(h,s,body,tuft,serial)
-     const baby=R()<.047+.05*s.frizz
+     const baby=R()<.047+.05*s.frizz||!!(body.generation&&!(body.serviceMm*s.capture>0))
      const reach=max(min(.01,3/h.L),min(.79,(outgrowth+(ageing&&!baby?attachmentAdvance(h,s,body):0)+(baby?-2*R():2.7+R()*4.1))/h.L))
      const twist=turn+hand*(R()-.5)*.86,th=phi+.56*(R()-.5),wavePhase=phase+R()*1.38
      const curl=R()*15+12,amp=(.08+.33*R()+.23*s.frizz)*(1.3-.76*s.finish)*(baby?1.8:1)
@@ -237,8 +234,24 @@ export function rootedFibres(h,s,curve,R=fibreSeed(h),measureOnly=false){
      if(s.arealRoots){
        if(ageing||s.coherentRoots&&!measureOnly){
          if(s.coherentRoots&&s.wearDays&&reg.tight&&baby)ft[N].lerp(finish,reg.tight)
-         const f=regrow(Q,h,s,ft,idx,rootNormal,side,along,body,budget?.[serial],
+         const f=body.generation&&body.activeMm<1.2?
+           firstGrowth(ft,idx,foot,rootNormal,side,along,body.activeMm,phase,hand):
+           regrow(Q,h,s,ft,idx,rootNormal,side,along,body,body.generation?0:budget?.[serial],
            {phase,twist,wave:wavePhase,fu,fv,th,serial,baby,group,spread,tuft,reach},reg)
+         if(body.generation&&baby&&body.activeMm>=1.2&&body.activeMm<3.6){
+           // Blend emerging and free-tip tangents continuously without
+           // borrowing length from the day-zero generation.
+           const t=smooth((body.activeMm-1.2)/2.4),ds=body.activeMm/N
+           const root=Q.original
+           firstGrowth(root,idx,foot,rootNormal,side,along,body.activeMm,phase,hand)
+           const last=foot.clone(),d=new V(),e=new V()
+           for(let j=1;j<=N;j++){
+             d.subVectors(root[j],root[j-1]).normalize()
+             e.subVectors(ft[j],last).normalize()
+             last.copy(ft[j])
+             ft[j].copy(ft[j-1]).addScaledVector(d.lerp(e,t).normalize(),ds)
+           }
+         }
          target=f.length
          if(f.escape>.6&&!baby){freeEnds++;freeMask[serial]=1}
        }
@@ -256,7 +269,7 @@ export function rootedFibres(h,s,curve,R=fibreSeed(h),measureOnly=false){
      if(measureOnly)continue
      for(let i=0;i<=N;i++){
        const t=i/N,dir=direction.subVectors(ft[min(i+1,N)],ft[max(0,i-1)]).normalize()
-       const rad=radius*taper[i]*(baby?babyTip[i]:tip[i])
+       const rad=body.generation&&!body.activeMm?0:radius*taper[i]*(baby?babyTip[i]:tip[i])
        const level=ink*(.79+.23*sin(phase+t*16)+shades[round(t*26)]*.25)
        // A ribbon pair shares every attribute except UV and signed width.
        const pos=ip*3,f=ip*4,j=ip*2,pt=ft[i]
@@ -284,5 +297,22 @@ export function rootedFibres(h,s,curve,R=fibreSeed(h),measureOnly=false){
  g.setAttribute('flow',new T.BufferAttribute(flow,4))
  g.setAttribute('color',new T.BufferAttribute(color,3,true))
  g.userData={hairs,freeMask,sections:1,segments:N*hairs,area,N,follicles,diameters,excursions,lengths,freeEnds,maxMismatch}
+ if(h.feed&&h.rest&&h.line.every((p,i)=>p.every((v,k)=>v===h.rest[i][k])))
+   install(g,h,s,decode(h.feed.xyz,hairs*(N+1)))
  return g
+}
+
+// Unattached emergence, integrating one unit tangent per equal arc step.
+// A newly empty pore has zero contour and zero width until production starts.
+function firstGrowth(ft,idx,foot,n,u,v,length,phase,sign){
+ const count=ft.length-1,ds=length/count
+ u=u.clone().projectOnPlane(n).normalize();v=n.clone().cross(u).normalize()
+ ft[0].copy(foot);idx[0]=0
+ for(let i=1;i<=count;i++){
+   const x=(i-.5)*ds,tilt=.65*x,phi=phase+sign*1.7*(x-length)
+   ft[i].copy(ft[i-1]).addScaledVector(n,cos(tilt)*ds)
+     .addScaledVector(u,sin(tilt)*cos(phi)*ds).addScaledVector(v,sin(tilt)*sin(phi)*ds)
+   idx[i]=0
+ }
+ return {length,escape:1}
 }

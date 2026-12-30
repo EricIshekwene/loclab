@@ -14,10 +14,10 @@ const arc=line=>{
 }
 // Replace only sharp local reversals. Keep the terminal constraints, then
 // solve the common displacement amplitude again to restore material length.
-function deficit(p,s){
+export function deficit(p,s){
  const x=p.x/s.width,y=(p.y-8)/s.depth,z=p.z-53
  const yz=Math.sqrt(y*y+z*z),u=Math.atan2(x,yz),v=Math.atan2(y,z)
- if(u< -1.34||u>=1.34||v< -1.12||v>=2.20)return 0
+ if(u< -1.34||u>=1.34||v< -1.12||v>=2.20)return -Infinity
  const r=surface(u,v)
  return Math.sqrt(r.x*r.x+(r.y-8)**2+(r.z-53)**2)-Math.sqrt(x*x+yz*yz)+surfaceGuard(u,v)
 }
@@ -30,7 +30,7 @@ function clearSurface(q,line,idx,n,s,length,fit){
   lifts.fill(0)
   let any=false
   for(let i=1;i<N;i++){
-   const d=deficit(line[i],s)
+   const d=deficit(line[i],s)+(s.cycling?.049*smooth(i*length/(N*.32))*smooth((N-i)*length/(N*.32)):0)
    if(d<.006)continue
    any=true
    const radius=max(2,Math.ceil((1.1+2.5*d)*N/length))
@@ -141,11 +141,23 @@ export function tuftPath(q,h,s,ft,idx,n,side,along,body,budget,style,reg,fit){
      .addScaledVector(across,(c-.5)*(5.8+3.7*depth))
      .addScaledVector(n,min(length*.72,1.5+(2.2+4.3*b)*(.48+depth)))
    tip.lerp(displaced,max(migrate,smooth(drift/5)*.76))
+   if(s.cycling){
+    // Once an escape has sufficient contour, its own hanging tail can
+    // follow the bent guide with an independent lateral offset. A long
+    // fibre is not wound repeatedly onto a fixed point at the scalp.
+    const advance=body.produced*s.projection
+    const t=smooth((advance-7)/28),m=min(advance*(.56+.45*c),h.L*.98)*(h.line.length-1)/h.L
+    const at=Math.floor(m),sag=new V(...h.line[at]).lerp(new V(...h.line[at+1]),m-at)
+    sag.sub(root).multiplyScalar(.86).add(start)
+       .addScaledVector(border,min(length*.42,drift+1.5*b)).addScaledVector(across,4*(d-.5))
+    tip.lerp(sag,t)
+   }
   }
   end.lerp(tip,stray)
  }
  let height=probe.subVectors(end,start).dot(n)
- if(height<.1)end.addScaledVector(n,.1-height)
+ const hanging=s.cycling?smooth((body.produced*s.projection-12)/22):0
+ if(height<.1)end.addScaledVector(n,(.1-height)*(1-hanging))
  const desired=start.distanceTo(end),cap=length*(.992-.046*loose)
  if(desired>cap)end.lerp(start,1-cap/desired)
  if(hasWear){
@@ -166,6 +178,7 @@ export function tuftPath(q,h,s,ft,idx,n,side,along,body,budget,style,reg,fit){
  const lift=.63+.58*c+loose*(.72+1.05*b)
  const reachEnd=(h.line.length-1)*reach*(1-stray)*min(1,cap/max(.01,desired))
  const binding=hasWear?tight*(1-stray):0
+ const follow=s.cycling?smooth((body.produced*s.projection-10)/28):0
  const neckT=max(.18,min(.72,(s.growth*.8+radial.length()*.59)/length))
  const neckJ=min(reachEnd*.75,max(.05,s.growth*.83*(h.line.length-1)/h.L))
  const helix=new V(),joint=new V(),finishOffset=new V()
@@ -181,7 +194,13 @@ export function tuftPath(q,h,s,ft,idx,n,side,along,body,budget,style,reg,fit){
   const dist=sw*early*feather
   // A low excursion, followed by gathering or escape. It is limited by
   // the contour budget below, including for hairs that produced nothing.
-  const lobeShift=drift*(1-.47*stray)*sw*early*(1.62+.49*group)
+  // The scalp neighbourhood is a physical distance from the pore.
+  // Defining the whole zone as a fraction of the total path previously
+  // pulled the lateral excursion away from the part on long hairs.
+  const arclength=t*length
+  const prox=s.cycling?smooth(arclength/(6+4*b))*(1-smooth((arclength-13)/22))*smooth((length-arclength)/9):0
+  const localDrift=sw*early+(1-sw*early)*prox*smooth((length-18)/42)
+  const lobeShift=drift*(1-.47*stray)*localDrift*(1.62+.49*group)
   const bow=sw*early*(reg.wear||0)*(1+depth)*(.55+1.16*b)
   const z=height*t*(1-t)*(.69*tension+.12)+sw*.19*height*(1-t)
   const point=broad[i].lerpVectors(start,end,u)
@@ -201,6 +220,16 @@ export function tuftPath(q,h,s,ft,idx,n,side,along,body,budget,style,reg,fit){
        .addScaledVector(n,sw*(.22+1.26*stray+.19*loose)*cos(1.15*w+th))
        .addScaledVector(border,sw*stray*.97*cos(1.42*w+phase))
   idx[i]=(baby&&loose===0?idx[i]:reachEnd*u)
+  if(follow){
+   // Transport the path along the bent guide. Subtract the corresponding
+   // chord so neither endpoint changes. The coefficient at each material
+   // point stays continuous while hair is fed at the root.
+   const m=(h.line.length-1)*reach*min(1,cap/max(.01,desired))
+   const t0=guide(helix,m*u),t1=guide(finishOffset,m)
+   t0.sub(root).addScaledVector(t1.sub(root),-u)
+   point.addScaledVector(t0,follow*(1-.45*stray))
+   if(binding>0)finishOffset.subVectors(end,guide(helix,reachEnd))
+  }
   if(binding>0){
    // Put the gathered length along the shaft. Both the angular offset
    // and the radial distance vanish at the start of the carried part.
@@ -216,7 +245,7 @@ export function tuftPath(q,h,s,ft,idx,n,side,along,body,budget,style,reg,fit){
   }
   const rise=probe.subVectors(point,start).dot(n)
   const floor=.18*smooth(t/.12)*smooth((1-t)/.14)
-  if(rise<floor)point.addScaledVector(n,floor-rise)
+  if(rise<floor)point.addScaledVector(n,(floor-rise)*(1-hanging*smooth((t*length-3)/4)))
   original[i].lerpVectors(start,end,t)
  }
  broad[0].copy(start);broad[N].copy(end)
@@ -243,7 +272,7 @@ export function tuftPath(q,h,s,ft,idx,n,side,along,body,budget,style,reg,fit){
   turns=min(N/8,existing+body.produced/pitch*(.94+.38*coil+.12*tight))
   feed=2*PI*(turns-existing)
  }
- const span=max(2,Math.round(N*.036))
+ const span=max(2,Math.round(N*min(.036,2/max(1,length))))
  for(let i=0;i<=N;i++){
   const t=i/N,phi=2*PI*t
   T.subVectors(broad[min(N,i+span)],broad[max(0,i-span)]).normalize()
@@ -252,8 +281,18 @@ export function tuftPath(q,h,s,ft,idx,n,side,along,body,budget,style,reg,fit){
   if(A.lengthSq()<1e-8)A.crossVectors(T,n)
   A.normalize()
   B.crossVectors(T,A).normalize()
-  const twistAngle=phase+.43*(wave-phase)+sign*(turns*phi-feed+.65*sin(1.57*phi+phase)+.42*sin(3.27*phi+th)+.45*stray*cos(2.3*phi+wave))
-  const z=probe.subVectors(broad[i],start).dot(n)
+  // The signed material coordinate stays fixed on a surviving turn
+  // as contour is inserted at the pore. Keep day-zero and new pitch
+  // separate so a new section cannot stretch every older turn.
+  let winding=turns*phi-feed
+  if(s.cycling&&coil!=null&&body.produced>0){
+   const x=t*length-body.produced,prior=length-body.produced
+   const oldDensity=prior>1e-6?(.7/prior+1/pitch)*profile:0
+   winding=2*PI*(max(0,x)*oldDensity+min(0,x)*(.94+.38*coil+.12*tight)/pitch)
+  }
+  const twistAngle=phase+.43*(wave-phase)+sign*(winding+.65*sin(1.57*phi+phase)+.42*sin(3.27*phi+th)+.45*stray*cos(2.3*phi+wave))
+  const lift=probe.subVectors(broad[i],start).dot(n)
+  const z=lift+(2-lift)*hanging*smooth((t*length-3)/4)
   const release=smooth(t/.124)*smooth((1-t)/.127)*(.27+.73*smooth(z/(.82+.32*loose)))
   const radius=release*(.89+.205*cos(2.28*phi+phase)+.17*sin(3*phi+wave)+.094*cos(4.72*phi+th))*(1-.32*tight*smooth(t/.45))
   curl[i].copy(A).multiplyScalar(radius*cos(twistAngle))
@@ -266,7 +305,7 @@ export function tuftPath(q,h,s,ft,idx,n,side,along,body,budget,style,reg,fit){
   const z=probe.subVectors(p,start).dot(n)
   if(z<.28){
    const floor=.03+.25*Math.exp((z-.28)/.25)
-   p.addScaledVector(n,floor-z);contact=true
+   p.addScaledVector(n,(floor-z)*(1-hanging*smooth((i*length/N-3)/4)));contact=true
   }
  }
  if(contact){

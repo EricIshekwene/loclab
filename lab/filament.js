@@ -6,7 +6,7 @@ const pivot = new V(0,8,53)
 const vec = a => new V().fromArray(a)
 const sum = a => a.reduce((s,h) => s+h,0)
 const clamp = (x,lo,hi) => Math.max(lo,Math.min(hi,x))
-const maxSpeed = 2250, maxPoints = 1024
+const maxSpeed = 2250, maxPoints = 8192
 const copyHead = h => ({position:h.position.slice(),quaternion:h.quaternion.slice()})
 const finite = (a,n=3,limit=2500) => Array.isArray(a) && a.length===n &&
   Array.from(a).every(x => Number.isFinite(x) && Math.abs(x)<=limit)
@@ -133,7 +133,7 @@ export function validateFilament(f) {
       }
     }
   }
-  return sum(f.lengths)<=1000 && sum(f.lengths)>f.looseMm
+  return sum(f.lengths)<=2400 && sum(f.lengths)>f.looseMm
 }
 
 // A tapered obstacle is the convex hull of its endpoint balls. For a point

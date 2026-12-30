@@ -59,6 +59,7 @@ console.error(e)
 }
 
 const app = await bundle('lab/app.js')
+let feed = await bundle('lab/feed-worker.js')
 let section = await bundle('lab/section-worker.js')
 let field = await bundle('lab/field/worker.js')
 let pair = app
@@ -67,11 +68,13 @@ for (const [i, entry] of raw.entries()) {
   if (typeof entry !== 'string' || entry.length <= 100) continue
   // Only the contact worker needs the mesh vertices and triangle indices.
   if (i !== 0 && i !== 3) field = field.replaceAll(entry, '')
+  feed = feed.replaceAll(entry, '')
   section = section.replaceAll(entry, '')
   pair = pair.replaceAll(entry, '')
 }
 const workers = payload('bundleWorker', await bundle('lab/parting/worker.js'))
   + payload('sectionWorker', section)
+  + payload('feedWorker', feed)
   + payload('fieldWorker', field)
   + payload('fieldWasm', encoded('lab/field/field.wasm'))
 

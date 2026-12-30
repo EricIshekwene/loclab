@@ -1,5 +1,6 @@
+import {sectionGrowth} from './section-growth.js'
 import {wearState,wearBounds} from './wear.js'
-import {growthLedger,rootWindowDays,timeDefaults,timeBounds} from './growth.js'
+import {growthLedger,timeDefaults,timeBounds} from './growth.js'
 import {extrapolationNote,mountDuration} from './duration.js'
 import {cohortRates,cohortComparison,sectionLedger} from './follicles.js'
 
@@ -8,7 +9,7 @@ const labels={
   wearDays:['Half loosening','days'],mixMm:['Lateral reach','mm'],
   projection:['Axial projection',''],rateSpread:['Between locs',''],
   serviceDay:['Retwist day','days'],separationDay:['Separation day','days'],capture:['Fraction gathered',''],
-  idlePct:['Paused hairs','%'],hairSpreadPct:['Within each loc','%'],
+  idlePct:['Initially paused','%'],hairSpreadPct:['Within each loc','%'],
   fibreDensity:['Hair density','/cm²']
 }
 function field(key){
@@ -85,7 +86,7 @@ function signed(x,digits){
 const text=(node,value)=>{if(node.textContent!==value)node.textContent=value}
 function section(s,h){
   const history=h.history??{...growthLedger(s,h,h.traits.growth),baseLength:h.L}
-  return {id:h.id,...history,currentLength:h.L}
+  return {id:h.id,...(s.cycling?{seed:h.seed,box:h.box}:{}),...history,currentLength:h.L}
 }
 
 // The active section can change without regenerating the inventory. Keep
@@ -94,7 +95,7 @@ function section(s,h){
 const cached=new WeakMap()
 function readSection(h,s,withSamples){
   if(withSamples)return sectionLedger(h,s)
-  const key=[s.arealRoots,s.width,s.depth,s.fibreDensity,s.growthKey,s.productionKey,s.ageDays,
+  const key=[s.cycling,s.serviceDay,s.arealRoots,s.width,s.depth,s.fibreDensity,s.growthKey,s.productionKey,s.ageDays,
     s.rate,h.history?.rate,s.idlePct,s.hairSpreadPct,h.seed,...h.box].join('|')
   const prior=cached.get(h)
   if(prior?.key===key)return prior.summary
@@ -106,6 +107,7 @@ function readSection(h,s,withSamples){
 export function growthReport(s,all,selected,withSamples=true){
   const sections=all.map(h=>({...section(s,h),follicles:readSection(h,s,withSamples)}))
   const total={areaMm2:0,hairs:0,paused:0,growing:0,productionMm:0}
+  if(s.cycling)Object.assign(total,{activeMm:0,shedMm:0,renewals:0,anagen:0,catagen:0,telogen:0,pinned:0})
   const fields=Object.keys(total)
   for(const {follicles} of sections)for(const k of fields)total[k]+=follicles[k]
   const daily=sections.reduce((n,{follicles:f})=>n+f.meanRate*f.hairs,0)
@@ -123,26 +125,26 @@ export function growthReport(s,all,selected,withSamples=true){
       wear:'Relaxation and lateral reach are synthetic controls. The spread parameter is not a crossing count. Root ID and pore positions remain fixed.',
       coverage:all.length===2?'Only the two independently simulated sections.':'All sections of the designed head, including those outside the current crop.',
       area:s.arealRoots?'Curved cell area in mm², sampled on a 10 × 10 grid. Counts rounded in groups of four.':'Legacy width × height approximation in mm². Fixed legacy sampling.',
-      production:'Modelled length added per scalp hair before coiling. Paused hairs remain paused for the entire interval. A zero rate also produces no hair.',
-      projection:'Guide growth uses the representative section rate before projection. No measured law links that projection to loc length.',
-      ...(s.ageDays>rootWindowDays?{duration:extrapolationNote+' The gathered amount records the event. Only the part remaining at the root reduces current loose length.'}:{}),
+      production:s.cycling?'Each follicle has a seeded cycle. Produced is cumulative. Active and shed lengths are separate. No automatic shaft transfer.':'Fixed individual rates, including paused hairs. No renewal.',
+      projection:s.cycling?'The extra guide length is the projection of the mean currently attached new contour. Detached portions are tracked separately.':'Guide growth uses the representative section rate before projection. No measured law links that projection to loc length.',
+      duration:extrapolationNote,
       comparison:'Model minus published mean. The guide rate averages sections equally. The producing rate averages positive-rate hairs. Linear differences assume constant production over elapsed days.',
       study:'Loussouarn et al. (2016), DOI 10.1684/ejd.2015.2726. West Africa denotes participants recruited in Paris. Brazil VI–VIII subset size unspecified. Group data do not validate a loc or a person.'
     }
   }
 }
 
-// Bound the sample count independently of the horizon. Include exact root
-// window boundaries and both sides of a retwist at the same chart position.
+// Draw both sides of a care event. Sampling the plot never alters the solver.
 export function looseTrend(s,row){
   const end=row.day,steps=Math.min(64,end)
-  const days=new Set([0,end,rootWindowDays])
+  const days=new Set([0,end])
   if(s.serviceDay>=0){
     days.add(s.serviceDay)
-    days.add(s.serviceDay+rootWindowDays)
   }
   for(let i=1;i<steps;i++)days.add(Math.round(end*i/steps))
-  const at=(ageDays,serviceDay)=>growthLedger({...s,ageDays,serviceDay},row,row.baseLoose,{rate:row.rate}).loose
+  const at=(ageDays,serviceDay)=>s.cycling?
+    sectionGrowth({...s,ageDays,serviceDay},row,row.baseLoose,row.rate,row.follicles.hairs).loose:
+    growthLedger({...s,ageDays,serviceDay},row,row.baseLoose,{rate:row.rate}).loose
   const points=[]
   for(const day of [...days].sort((a,b)=>a-b)){
     if(day>end)break
@@ -153,7 +155,10 @@ export function looseTrend(s,row){
 }
 
 function trend(s,row,svg){
+  const key=JSON.stringify([s,row.id,row.seed,row.baseLoose,row.rate,row.follicles.hairs])
+  if(svg._key===key)return svg._event
   const points=looseTrend(s,row)
+  svg._key=key
   const peak=Math.max(...points.map(([,v])=>v))
   const ceiling=Math.max(5,Math.ceil(peak/5)*5)
   const x=d=>row.day?32+230*d/row.day:147,y=v=>57-46*v/ceiling
@@ -171,6 +176,7 @@ function trend(s,row,svg){
   const care=event<0?'':` Retwist on day ${s.serviceDay} changed loose length from ${fixed(points[event][1])} to ${fixed(points[event+1][1])} mm.`
   const end=row.day?` Day ${row.day}, ${fixed(row.loose)} mm.`:''
   svg.setAttribute('aria-label',`Loose length at the start, ${fixed(points[0][1])} mm.${care}${end}`)
+  svg._event=care
   return care
 }
 
@@ -188,9 +194,12 @@ export function mountTimeline({container,apply,download}){
       <h2>Growth and parting</h2>
       <button class="link" id="tripPreview" disabled>Inspect part</button>
       <p id="weekSummary"></p>
+      <label class="tog" for="cycling">Follicle cycles<input type="checkbox" id="cycling"></label>
+      <p id="growthAdvance" class="line-note" role="status" hidden></p>
+      <p id="cycleNote"></p>
       <label class="tog" for="fieldGrowth">Vary coil and loosening by tuft<input type="checkbox" id="fieldGrowth"></label>
       <p id="growthMode"></p>
-      <div class="field-links"><button class="link" id="jumpField">Check contact</button></div>
+      <div class="field-links"><button class="link" id="jumpField">Open the contact trial in Trials</button></div>
       <details id="wearOptions">
        <summary>Adjust rate and root spread</summary>
        ${field('rate')}
@@ -229,11 +238,11 @@ export function mountTimeline({container,apply,download}){
         </tbody>
       </table>
       <dl>
-        <div><dt>Base fibre</dt><dd id="rawGrowth"></dd></div>
+        <div><dt>Production</dt><dd id="rawGrowth"></dd></div>
         <div><dt>Axial gain</dt><dd id="axialGain"></dd></div>
         <div><dt>Gathered</dt><dd id="boundGrowth"></dd></div>
       </dl>
-      <p id="shaftGain" hidden></p>
+      <p id="attachedSummary" hidden></p>
       <p id="hairCounts" class="line-note"></p>
       <p id="meanGrowth"></p>
       <details class="plot">
@@ -251,7 +260,7 @@ export function mountTimeline({container,apply,download}){
     </section>
     <details id="follicleControls">
       <summary>Individual growth and density</summary>
-      <p>Each hair keeps its assigned rate for the full interval. Paused hairs produce no new length.</p>
+      <p>Set the initial resting fraction. At 100% all pores stay paused. The pore ID stays fixed. A replacement starts a new generation.</p>
       ${field('idlePct')}
       ${field('hairSpreadPct')}
       <p id="hairFactors"></p>
@@ -261,7 +270,7 @@ export function mountTimeline({container,apply,download}){
     </details>
     <details id="guideControls">
       <summary>Guide length and variation</summary>
-      <p>Guide length follows the loc’s representative rate. Each individual hair gets its own length before coiling.</p>
+      <p>With cycles, guide length follows the projected mean of attached growth. Each hair retains its own contour before coiling.</p>
       ${field('projection')}
       ${field('rateSpread')}
       <p id="timeFactors"></p>
@@ -275,12 +284,12 @@ export function mountTimeline({container,apply,download}){
           <tbody>${comparisonRows}</tbody>
         </table>
       </div>
-      <p class="help">The gap is the mean for growing hairs on this head minus the study mean. The last column extends the daily gap over the selected time before rounding. A dash means no hair is growing.</p>
+      <p class="help">The gap is the mean for growing hairs on this head minus the study mean. The last column projects today’s gap at constant rates. The ledger integrates actual model rates over time. A dash means no hair is growing.</p>
       <p class="help">These studies measured scalp hair. They cannot establish how much of a loc will be retained or how it will move.</p>
       <details class="footnotes">
         <summary>Sources and assumptions</summary>
         <p>Loussouarn (2001) reported 0.256 ± 0.044 mm/day for 38 adults. DOI 10.1046/j.1365-2133.2001.04350.x</p>
-        <p>Loussouarn et al. (2016) reported rates for South Africa (114), Western Africa in Paris (152) and Chicago (64). All three groups averaged 12% in a resting phase at observation. This simulator holds an assumed paused fraction fixed. It does not simulate a growth cycle.</p>
+        <p>Loussouarn et al. (2016) reported rates for South Africa (114), Western Africa in Paris (152) and Chicago (64). All three groups averaged 12% in a resting phase at observation. The initial resting fraction is adjustable. Phase lengths and individual rate drift are illustrative, independent of the rate preset.</p>
         <p>Their Brazilian curl types VI–VIII averaged 0.339 ± 0.054 mm/day and 194 ± 66 hairs/cm². The subgroup size was unspecified. DOI 10.1684/ejd.2015.2726</p>
         <p>Rate variation, projection, retwist capture and root spreading are model assumptions. A rate preset changes only the base growth rate. Individual loc overrides stay in place.</p>
       </details>
@@ -311,6 +320,7 @@ export function mountTimeline({container,apply,download}){
     }
     box.onkeydown=e=>{if(e.key==='Enter')box.blur()}
   }
+  node('cycling').onchange=e=>commit('cycling',e.target.checked)
   node('fieldGrowth').onchange=e=>commit('fieldGrowth',e.target.checked)
   node('rootModel').onchange=e=>commit('coherentRoots',e.target.checked)
   node('studyRate').onchange=e=>{
@@ -329,6 +339,9 @@ export function mountTimeline({container,apply,download}){
     // entered in the future and survive scrubbing back before the event.
     for(const key of ['serviceDay','separationDay'])node(key).max=Math.max(1,s.ageDays,s[key])
     for(const key of Object.keys(labels))display(key,s[key]<0?s.ageDays:s[key])
+    node('cycling').checked=!!s.cycling
+    node('cycling').disabled=!s.arealRoots
+    show('cycleNote',s.cycling?'Each follicle grows, pauses and renews on a seeded schedule. Shed length is tracked separately.':'Fixed-rate comparison. The same hairs stay paused. No shedding or renewal.')
     node('enableService').checked=service
     node('serviceInputs').hidden=!service
     node('enableSeparation').checked=separation
@@ -337,9 +350,9 @@ export function mountTimeline({container,apply,download}){
     show('saveLedger',`Save ledger · ${all.length} locs · JSON`)
     node('saveLedger').disabled=!all.length
     const variation=s.rateSpread?`Loc rates vary by up to ${Math.round(s.rateSpread*100)}% either way, capped at 0.600 mm/day.`:'No random variation between loc rates.'
-    show('timeFactors',`Each guide gains ${Math.round(s.projection*100)}% of the base fibre length. ${variation}`)
+    show('timeFactors',`Each guide gains ${Math.round(s.projection*100)}% of ${s.cycling?"mean attached growth":"the base fibre length"}. ${variation}`)
     show('captureNote',`Gather ${Math.round(s.capture*100)}% of loose length above 3 mm on day ${service?s.serviceDay:s.ageDays}. The retwist only gathers hair at the root on that day.`)
-    show('hairFactors',s.hairSpreadPct?`Growing hairs vary by up to ${s.hairSpreadPct}% either side of their loc rate. The upper limit is 0.600 mm/day.`:'Growing hairs follow their loc rate.')
+    show('hairFactors',s.cycling?`Starting rates vary by ±${s.hairSpreadPct}%. Active rates also drift by up to 8% with a 0.600 mm/day ceiling.`:s.hairSpreadPct?`Growing hairs vary by up to ${s.hairSpreadPct}% either side of their loc rate. The upper limit is 0.600 mm/day.`:'Growing hairs follow their loc rate.')
     for(const key of ['fibreDensity','idlePct','hairSpreadPct','separationDay']){
       node(key).disabled=node(key+'Num').disabled=!s.arealRoots
     }
@@ -360,28 +373,28 @@ export function mountTimeline({container,apply,download}){
     show('rawGrowth',fixed(row.produced)+' mm')
     show('axialGain',fixed(row.added)+' mm')
     show('boundGrowth',fixed(row.bound)+' mm')
-    node('shaftGain').hidden=row.day<=rootWindowDays
-    if(row.day>rootWindowDays)show('shaftGain',`${fixed(row.shaftGain)} mm of axial gain has moved into the shaft. ${fixed(row.rootBound)} mm remains gathered at the root.`)
+    node('attachedSummary').hidden=!s.cycling
+    if(s.cycling)show('attachedSummary',`Per pore · ${fixed(row.follicles.activeMm/row.follicles.hairs)} mm attached growth · ${fixed(row.follicles.shedMm/row.follicles.hairs)} mm shed. ${count(row.follicles.renewals)} renewals in this section.`)
     show('trendTitle',row.day?'Loose length through day '+row.day:'Loose length on day 0')
     const event=trend(s,row,container.querySelector('.trend'))
     show('timeTrend','Loose length in mm. The dot marks day '+row.day+'.'+event)
     const care=[]
-    if(service)care.push(row.serviceDay<0?`Retwist planned for day ${s.serviceDay}.`:`Retwist on day ${row.serviceDay} gathered ${fixed(row.bound)} mm.`)
+    if(service)care.push(row.serviceDay<0?`Retwist planned for day ${s.serviceDay}.`:`Retwist on day ${row.serviceDay} · ${fixed(row.bound)} mm still gathered.`)
     if(separation)care.push(s.separationDay>s.ageDays?`Separation planned for day ${s.separationDay}.`:!s.coherentRoots&&s.serviceDay===s.separationDay&&row.added<=row.bound?'The retwist already gathers all projected new length. Separation adds no effect in this case.':`Separation requested on day ${s.separationDay}. Check the part for remaining crossings.`)
     show('timeService',(care.join(' ')||'No maintenance scheduled.')+
       (s.arealRoots?'':' Apply a new preset for individual growth and separation.'))
     const rootLay=wearState(s)
     node('fieldGrowth').checked=!!s.fieldGrowth
     node('fieldGrowth').disabled=!s.coherentRoots||!s.wearDays
-    show('growthMode',node('fieldGrowth').disabled?'Enable grouped roots and loosening to vary the set.':s.fieldGrowth?'Loosening and spread above are nominal. Curl and release timing vary by tuft. Each day rebuilds a pose.':'Uniform timing from the previous model. Each day is a new pose.')
+    show('growthMode',node('fieldGrowth').disabled?'Enable grouped roots and loosening to vary the set.':s.fieldGrowth?'Loosening and spread above are nominal. Curl and release timing vary by tuft. New length enters at the pore.':'Uniform timing from the previous model. The part remains unresolved.')
     node('rootModel').checked=!!s.coherentRoots
     node('wearFields').hidden=!s.coherentRoots
-    show('weekSummary',rateText(row.rate)+' mm/day'+(row.rate===.339?' (VI–VIII example)':'')+' · '+fixed(row.produced)+' mm new fiber · '+fixed(row.added)+' mm axial gain. '+(s.coherentRoots?'Loosening '+Math.round(100*rootLay.wear)+'% · spread target '+fixed(rootLay.reach)+' mm.':'Earlier root model.'))
+    show('weekSummary',rateText(row.rate)+' mm/day'+(row.rate===.339?' (VI–VIII example)':'')+' · '+fixed(row.produced)+' mm new fibre · '+fixed(row.added)+' mm axial gain. '+(s.coherentRoots?'Loosening '+Math.round(100*rootLay.wear)+'% · spread target '+fixed(rootLay.reach)+' mm.':'Earlier root model.'))
     const f=row.follicles
     const zeroRate=f.hairs-f.growing-f.paused
-    show('hairCounts',`${count(f.hairs)} hairs · ${count(f.growing)} growing · ${count(f.paused)} paused`+(zeroRate?' · '+count(zeroRate)+' at zero rate':''))
+    show('hairCounts',`${count(f.hairs)} pores · ${count(f.growing)} growing · ${count(f.paused)} paused`+(zeroRate?' · '+count(zeroRate)+' at zero rate':''))
     show('meanGrowth',`${fixed(f.productionMm/f.hairs)} mm added per hair on average, including paused hairs.`)
-    show('wholeCounts',`${all.length===2?'Two locs':'Whole head'} · ${count(t.hairs)} hairs at ${t.densityPerCm2.toFixed(1)}/cm². ${count(t.growing)} growing · ${count(t.paused)} paused`+
+    show('wholeCounts',`${all.length===2?'Two locs':'Whole head'} · ${count(t.hairs)} pores at ${t.densityPerCm2.toFixed(1)}/cm². ${count(t.growing)} growing · ${count(t.paused)} paused`+
       (t.growing+t.paused===t.hairs?'':' · '+count(t.hairs-t.growing-t.paused)+' at zero rate'))
     const rate=t.meanProducingRate==null?'No hairs are growing.':`Growing hairs average ${rateText(t.meanProducingRate)} mm/day.`
     show('rateSummary',`${rate} Mean section rate across ${all.length===2?'this pair':'the whole head'} is ${rateText(comparison.meanSectionRate)} mm/day.`)

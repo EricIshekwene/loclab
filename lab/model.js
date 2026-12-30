@@ -362,7 +362,7 @@ export function makeModel(scene,redraw,independent=false){
   const plan=ss.map((h,row)=>{
     const signature=sourceKey(h)
     const item=saved.get(h.id)
-    if(item&&item.signature!==signature)evict(h.id)
+    if(item&&(item.signature!==signature||item.feed!==h.feed))evict(h.id)
     const existing=saved.get(h.id)
     const hit=existing&&(existing.mode===mode||existing.mode==='hair'&&mode==='roots')
     return {h,s,mode,quality,row,signature,parts:hit?existing.parts:null}
@@ -378,7 +378,7 @@ export function makeModel(scene,redraw,independent=false){
       old.row=j.row
      }else if(mode!=='guide'){
        evict(j.h.id)
-       saved.set(j.h.id,{parts:j.parts,mode,row:j.row,signature:j.signature})
+       saved.set(j.h.id,{parts:j.parts,mode,row:j.row,signature:j.signature,feed:j.h.feed})
      }
      geoCache.set(j.h.id,j.parts)
    }
@@ -521,5 +521,5 @@ export function makeModel(scene,redraw,independent=false){
    }
    localShade.refresh(records)
  }
- return {strands,slots,transform,updateCrossing,prepare,detail,reserve,raw:id=>geoCache.get(id)?.[1],gather:id=>unpackSections(geoCache.get(id)),rootData:id=>geoCache.get(id)?.[1]?.userData,get targets(){return targets},get crossing(){return crossing},head,patch}
+ return {remember:h=>{const item=saved.get(h.id);if(item)item.feed=h.feed},strands,slots,transform,updateCrossing,prepare,detail,reserve,raw:id=>geoCache.get(id)?.[1],gather:id=>unpackSections(geoCache.get(id)),rootData:id=>geoCache.get(id)?.[1]?.userData,get targets(){return targets},get crossing(){return crossing},head,patch}
 }

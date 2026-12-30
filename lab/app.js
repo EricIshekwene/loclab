@@ -1,7 +1,9 @@
+import {capacity,chooseSize} from './capacity.js'
 import {mountSettings} from './controls.jsx'
 import {uploader} from './upload.js'
 import {loading} from './loading.js'
 import {mountField} from './field/view.js'
+import {reference,continueGrowth} from './continuation.js'
 import {mountParting} from './parting/view.js'
 let fieldStudy=null,parting=null
 import {drawPlan,firstUnused,checkedViews,trialKey} from './draw-study.js'
@@ -24,7 +26,7 @@ import {makeModel,pair} from './model.js'
 import {adjacent} from './grid.js'
 const $=id=>document.getElementById(id), all=s=>[...document.querySelectorAll(s)], V=T.Vector3,Q=T.Quaternion,E=window.LabEngine
 const {min,max,abs,sin,cos,PI,round}=Math,clamp=(x,a,b)=>min(b,max(a,x)),v=a=>new V(...a)
-const base={...extra,...rootDefaults,productionKey:0,fieldGrowth:true,coherentRoots:true,organicShaft:true,refinePose:true,taperRoot:true,arealRoots:true,idlePct:12,hairSpreadPct:24,fibreDensity:194,count:134,stage:3,diameter:8,length:151,growth:9,gravity:9.81,seed:2026,variation:.75,part:.35,bend:.5,patch:false,width:1,depth:1,frizz:.65,cross:false,finish:.7,curl:.3,tip:.45,pattern:0,lengthSpread:.75,diameterSpread:.75,stiffness:.52,damping:.4,density:130}
+const base={...extra,...rootDefaults,cycling:true,productionKey:0,fieldGrowth:true,coherentRoots:true,organicShaft:true,refinePose:true,taperRoot:true,arealRoots:true,idlePct:12,hairSpreadPct:24,fibreDensity:194,count:134,stage:3,diameter:8,length:151,growth:9,gravity:9.81,seed:2026,variation:.75,part:.35,bend:.5,patch:false,width:1,depth:1,frizz:.65,cross:false,finish:.7,curl:.3,tip:.45,pattern:0,lengthSpread:.75,diameterSpread:.75,stiffness:.52,damping:.4,density:130}
 const independent=document.body.dataset.workspace==='pair'
 const workspace=independent?'pair':'head'
 const inventoryFor=(settings,pins,pairIDs,legacy=false)=>independent?
@@ -78,7 +80,10 @@ function replant(resetIDs){
    if(resetIDs||!h||r.serial>=footprint(h,s).hairs)continue
    const key=h.id+'/'+r.patch
    if(!cache.has(key))cache.set(key,geometryFor(h,s,r.patch))
-   next.push(free(h,r.serial,cache.get(key),s,headState(),r.material,r.patch))
+   const current=production(s,h,r.serial)
+   if((current.generation??0)!==(r.generation??0)||current.generation&&!current.activeMm)continue
+   try{next.push(free(h,r.serial,cache.get(key),s,headState(),r.material,r.patch))}
+   catch{toast('A released hair could not be carried forward. Undo restores the previous case.')}
  }
  for(const g of cache.values())g.dispose()
  if(next.length!==released.length)toast('Changed follicles regrouped · Undo restores them')
@@ -100,10 +105,17 @@ function hairPanel(){
  $('strandTitle').textContent=h.id+' · Scalp hair'
  $('strandsPanel').classList.toggle('active',!!f);pressed($('hairTool'),mode==='hair'||mode==='pickhair');pressed($('pickHair'),mode==='pickhair')
  const serial=+input.value-1,stats=production(s,h,serial)
- $('hairInstruction').textContent=hairId(h,serial)+' · '+(stats.paused?'Paused':stats.rate.toFixed(3)+' mm/day')+' · '+stats.produced.toFixed(2)+' mm new fibre'+(stats.rootProduced!=null?' · '+stats.rootProduced.toFixed(2)+' mm of that in the root model':'')
+ $('hairInstruction').textContent=hairId(h,serial)+' · '+(stats.phase?stats.phase+' · generation '+(stats.generation+1)+' · ':'')+
+   (stats.paused?'Paused':stats.rate.toFixed(3)+' mm/day')+' · '+(stats.activeMm??stats.produced).toFixed(2)+' mm new growth'+
+   (stats.generation?' · '+stats.shedMm.toFixed(2)+' mm previously shed':'')
  $('strandInfo').hidden=!list.length||!!hairPreview
  const menu=$('heldHair')
  menu.replaceChildren(...list.map(p=>new Option(p.id,p.id)))
+ if(!f&&list.length){
+   const empty=new Option('Select a free hair','')
+   empty.disabled=true
+   menu.prepend(empty)
+ }
  menu.value=f?.id||''
  const trips=crossings()
  $('findTrip').disabled=!trips.length
@@ -147,6 +159,7 @@ async function take(k,zoom=true){
  if(!g||!Number.isInteger(k)||k<0||k>=g.userData.hairs){toast('Select a valid hair number');return}
  let f=released.find(r=>r.id===hairId(h,k))
  if(!f){
+   if(!g.userData.lengths?.[k]&&s.arealRoots){toast('This pore just shed. Advance time for new growth.');return}
    if(released.length>=32){toast('Regroup one of the 32 free hairs first');return}
    try{f=releasePose(h,k,g,s,headState(),$('material').value,ss.filter(t=>t!==h))}catch(e){toast('Unable to release this hair · check its shape');return}
    mark();released.push(f)
@@ -436,8 +449,30 @@ function alignLight(){
  Object.assign(L.shadow.camera,{left:-r,right:r,top:r,bottom:-r})
  L.shadow.camera.updateProjectionMatrix()
 }
-let working=false,paintQueued=false
+let working=false,paintQueued=false,pendingFeed=null,feedStats=null
+function feedReadout(){
+ const el=$('growthAdvance'),a=feedStats
+ el.hidden=!s.cycling
+ el.textContent=a?('Day '+a.from+' → '+a.day+' · '+a.owners.join(' + ')+'. '+a.carried.toLocaleString()+' paths carried forward, '+a.renewed+' pores renewed. '+a.remaining.pairs+' hair pairs still touching after the contact step. The part remains unresolved.'):
+  'Advance time from a still Hair or Roots view to follow the selected pair. Regroup released hairs first. One contact step per date you apply.'
+}
+let approvedPoints=0
 function paint(reuse=false){
+ if(!working&&!reuse&&$('display').value!=='guide'&&s.arealRoots){
+   const cost=capacity(ss,s)
+   if((cost.points>32000000&&cost.points>approvedPoints)||cost.largest>60000000){
+     working=true
+     if(!gate.busy)gate.begin('Checking memory')
+     chooseSize(cost,!s.patch).then(value=>{
+       working=false
+       if(value==='guide'){$('display').value='guide';pendingFeed=null}
+       else if(value==='patch'){s.patch=true;crop();showControls();measure();if(autoFit)frame()}
+       else approvedPoints=cost.points
+       paint()
+     }).catch(gate.fail)
+     return
+   }
+ }
  if(working){paintQueued=true;return}
  parting?.clear()
  fieldStudy?.clear()
@@ -451,8 +486,18 @@ function paint(reuse=false){
  function finish(){
    working=false
    if(paintQueued){paintQueued=false;paint();return}
-   gate.assembled();parting?.sync()
+   gate.assembled();feedReadout();parting?.sync()
    showProbes();hairPanel();fieldStudy?.sync();draw()
+ }
+ if(pendingFeed){
+   const previous=pendingFeed
+   pendingFeed=null
+   work=Promise.resolve(work).then(async()=>{
+     if(paintQueued)return
+     $('loadTitle').textContent='Following growth'
+     $('loadDetail').textContent='Checking contact between '+ids.join(' and ')+'…'
+     feedStats=await continueGrowth(previous,model,s,relevant())
+   })
  }
  if(work){
    working=true
@@ -533,7 +578,8 @@ function play(){
  if(s.patch&&autoFit)tracking=ticks+220
  playing=true;changed=true;clock=0;last=performance.now();syncRun();setMode(mode);measure()
 }
-function generate(fit=true,resetIDs=false){
+function generate(fit=true,resetIDs=false,before=null){
+ feedStats=null;pendingFeed=before
  tracking=0
  if(s.gravity!==9.81)staticPose=false
  pause(false);ticks=0;shift=[0,0,0];action=null;peaks={};changed=false;generatedAt=s.gravity
@@ -1241,7 +1287,7 @@ function file(name,data){let url=URL.createObjectURL(new Blob([JSON.stringify(da
 function snapshot(){
  checkpoint()
  for(let [key,group] of archive)anchor(group.probes,key.split(',').map(id=>inventory.find(h=>h.id===id)),headState())
- return {version:'LocLab.3',...(independent?{independentPair:true}:{}),released,hairIdNow,gripPercent:gripValue(),showProbes:$('showProbes').checked,staticPose,settings:{...s},scope:$('scope').value,generatedAt,changed,locks:[...locks],edits,pair:ids.slice(),shift,selected,strands:ss,background:s.patch?inventory.filter(h=>!ids.includes(h.id)):[],head:headState(),ticks,camera:{cameraOnly:$('cameraOnly').checked,yaw,pitch,height,center:center.toArray(),aspect,autoFit,look,shadows:$('shadows').checked,grid:ground.enabled},crossing:model.crossing,probes,archive:[...archive],metrics:{...E.metrics(ss),clearance:clearance(ss)},peaks,display:$('display').value,trace:$('trace').checked}
+ return {version:'LocLab.3',...(feedStats?{feedStats}:{}),...(independent?{independentPair:true}:{}),released,hairIdNow,gripPercent:gripValue(),showProbes:$('showProbes').checked,staticPose,settings:{...s},scope:$('scope').value,generatedAt,changed,locks:[...locks],edits,pair:ids.slice(),shift,selected,strands:ss,background:s.patch?inventory.filter(h=>!ids.includes(h.id)):[],head:headState(),ticks,camera:{cameraOnly:$('cameraOnly').checked,yaw,pitch,height,center:center.toArray(),aspect,autoFit,look,shadows:$('shadows').checked,grid:ground.enabled},crossing:model.crossing,probes,archive:[...archive],metrics:{...E.metrics(ss),clearance:clearance(ss)},peaks,display:$('display').value,trace:$('trace').checked}
 }
 $('save').onclick=()=>{pause();file('LocLab-'+s.seed+(s.patch?'-crop':''),snapshot());toast('Case saved · pose and velocity preserved')}
 $('motion').onclick=()=>{pause();if(recording?.end)file('Motion-'+recording.start.settings.seed,recording)}
@@ -1249,10 +1295,14 @@ function replaceGrowth(partial,message){
  const next={...s,...partial}
  if(equalState(s,next))return
  const validated=validateSettings(next)
+ const carry=s.cycling&&s.arealRoots&&s.coherentRoots&&!changed&&!playing&&
+   !released.length&&Object.keys(partial).length===1&&partial.ageDays>s.ageDays&&
+   $('display').value!=='guide'&&ids.every(id=>model.raw(id)?.userData?.hairs)
+ const before=carry?reference(model,s,relevant()):null
  pause(false);mark();s=validated
- generate(false)
+ generate(false,false,before)
  if(autoFit&&('ageDays' in partial||'serviceDay' in partial||'separationDay' in partial))frame()
- toast(message||'Day '+s.ageDays+' · Regenerated from start · Undo available')
+ toast(message||'Day '+s.ageDays+' · Growth updated · Undo available')
 }
 const syncTimeline=mountTimeline({container:$('time'),download:file,apply:replaceGrowth})
 $('tripPreview').onclick=previewTrip
@@ -1262,7 +1312,7 @@ $('open').onclick=()=>$('file').click()
 function check(t){if(!t)throw Error('Invalid case')}
 function vec(a,n=3,limit=3000){check(Array.isArray(a)&&a.length===n&&a.every(x=>Number.isFinite(x)&&abs(x)<=limit));return a}
 function validateSettings(r){
- r={...draws,wearDays:7,mixMm:6,productionKey:0,fieldGrowth:false,coherentRoots:false,organicShaft:false,refinePose:false,taperRoot:false,arealRoots:false,...r}
+ r={...draws,cycling:false,wearDays:7,mixMm:6,productionKey:0,fieldGrowth:false,coherentRoots:false,organicShaft:false,refinePose:false,taperRoot:false,arealRoots:false,...r}
  let newSettings={}
  for(let [k,val] of Object.entries(base)){
   let x=r[k];check(typeof x===typeof val)
@@ -1357,6 +1407,13 @@ function restore(o){
    check(a.rest.length===h.rest.length&&a.rest.every((p,i)=>equal(p,h.rest[i])))
    if(a.velocity!=null)h.velocity=vec(a.velocity,3*a.line.length,2251)
   }
+  if(a.feed){
+    check(r.cycling&&r.arealRoots&&a.feed.version===1&&a.feed.day===r.ageDays&&Number.isInteger(a.feed.from)&&
+      a.feed.from>=0&&a.feed.from<a.feed.day&&typeof a.feed.xyz==='string'&&a.feed.xyz.length<=240000000)
+    h.feed={version:1,from:a.feed.from,day:a.feed.day,xyz:a.feed.xyz}
+    const test=geometryFor(h,r,r.patch)
+    test.dispose()
+  }
   h.line=a.line
  }
  const owners=o.pair.map(id=>inv.find(h=>h.id===id))
@@ -1375,6 +1432,11 @@ function restore(o){
  check(o.hairIdNow==null||o.hairIdNow===''||(o.released||[]).some(f=>f.id===o.hairIdNow))
  check(o.gripPercent==null||Number.isInteger(o.gripPercent)&&o.gripPercent>=1&&o.gripPercent<=100)
  check(o.showProbes==null||typeof o.showProbes==='boolean')
+ const stored=o.feedStats
+ if(stored)check(stored.day===r.ageDays&&Array.isArray(stored.owners)&&stored.owners.length===2&&
+   stored.owners.every(id=>inv.find(h=>h.id===id)?.feed?.from===stored.from)&&
+   [stored.carried,stored.renewed,stored.remaining?.pairs].every(x=>Number.isSafeInteger(x)&&x>=0))
+ feedStats=stored||null;pendingFeed=null
  pause(false);undo=null;action=null;inventory=inv;s=r;staticPose=o.staticPose??(!o.changed&&o.ticks===0&&r.gravity===9.81);ids=o.pair;shift=o.shift;ticks=o.ticks;locks=new Set(o.locks);selected=o.selected||''
  $('scope').value=o.scope??'unlocked';edits=pins;generatedAt=g;changed=legacy?true:!!o.changed;peaks=legacy?{}:o.peaks;archive=saved
  pos.fromArray(o.head.position);rot.fromArray(o.head.quaternion);pause();pose();crop()
@@ -1409,7 +1471,7 @@ $('time').querySelector('.rootWear').after(partMount)
 parting=mountParting({container:partMount,content,focus:frameCurve,draw,save:file,
  read:()=>({s,edits,changed,playing,field:fieldStudy?.active,released,
    pair:relevant(),geometry:ids.map(id=>model.gather(id))})})
-window.LocLab={workspace,parting:()=>parting.inspect(),timing:gate.history,ready:()=>gate.ready,field:()=>fieldStudy.inspect(),excursions:()=>clone(crossings()),hairCounts:()=>ss.map(h=>{const m=model.rootData(h.id);return {id:h.id,hairs:m?.hairs,reserved:m?.hidden?.size,freeEnds:m?.freeEnds,partExcursions:m?.excursions.length,maxMismatch:m?.maxMismatch}}),snapshot:()=>clone(snapshot()),restore:o=>ingest(clone(o)),study:()=>clone(studyRecord()),inspect:()=>({playing,staticPose,mode,flight:!!flight,detail:model.detail(),grid:ground.enabled,metrics:info,geometries:renderer.info.memory.geometries,calls:renderer.info.render.calls,triangles:renderer.info.render.triangles}),screen:(id,i)=>content.localToWorld(v(ss.find(h=>h.id===id).line[i])).project(camera).toArray()}
+window.LocLab={workspace,transport:()=>clone(feedStats),parting:()=>parting.inspect(),timing:gate.history,ready:()=>gate.ready,field:()=>fieldStudy.inspect(),excursions:()=>clone(crossings()),hairCounts:()=>ss.map(h=>{const m=model.rootData(h.id);return {id:h.id,hairs:m?.hairs,reserved:m?.hidden?.size,freeEnds:m?.freeEnds,partExcursions:m?.excursions.length,maxMismatch:m?.maxMismatch}}),snapshot:()=>clone(snapshot()),restore:o=>ingest(clone(o)),study:()=>clone(studyRecord()),inspect:()=>({playing,staticPose,mode,flight:!!flight,detail:model.detail(),grid:ground.enabled,metrics:info,geometries:renderer.info.memory.geometries,calls:renderer.info.render.calls,triangles:renderer.info.render.triangles}),screen:(id,i)=>content.localToWorld(v(ss.find(h=>h.id===id).line[i])).project(camera).toArray()}
 const durationRoute=independent||location.hash==='#growth'||location.hash==='#pair-growth'
 const headTrial=!independent&&location.hash==='#head7',fieldRoute=location.hash==='#contact',trialRoute=location.hash==='#trials',matched=location.hash==='#series'||location.hash==='#week'||trialRoute
 if(fieldRoute||matched||location.hash==='#pair-growth'||location.hash==='#pair'||location.hash==='#growth90')s.patch=true

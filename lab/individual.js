@@ -18,10 +18,10 @@ export function geometryFor(h,s,patch){
 }
 export function free(h,k,g,s,head,material='illustrative',patch=s.patch){
  const {points,normal,diameterMm}=sample(h,k,g)
- const {paused,rate}=production(s,h,k)
+ const {paused,rate,generation}=production(s,h,k)
  const state=makeFilament(points,normal,0,filamentFlexure[material],diameterMm)
  resetFilament(state,head)
- return {id:hairId(h,k),owner:h.id,serial:k,diameterMm,paused,rate,material,state,patch}
+ return {id:hairId(h,k),owner:h.id,serial:k,diameterMm,paused,rate,...(s.cycling?{generation}:{}),material,state,patch}
 }
 export const materialLength=r=>r.state.lengths.reduce((a,b)=>a+b,0)
 export function gripAt(r,percent){
@@ -49,7 +49,7 @@ export function checkRecords(list,inv,s,check){
    if(!cache.has(key))cache.set(key,geometryFor({...h,_start:h._start,line:h.rest},{...s,legacyHeadRecord},r.patch))
    const g=cache.get(key),a=sample(h,r.serial,g),p=production(s,h,r.serial)
    check(a.diameterMm===r.diameterMm&&r.diameterMm===r.state.diameterMm&&r.state.looseMm===0)
-   check(r.rate===p.rate&&r.paused===p.paused&&r.state.line.length===a.points.length)
+   check((r.generation??0)===(p.generation??0)&&r.rate===p.rate&&r.paused===p.paused&&r.state.line.length===a.points.length)
    check(v(a.normal).normalize().distanceTo(v(r.state.normal))<1e-6&&v(a.points[0]).distanceTo(v(r.state.line[0]))<1e-6)
    // A live pose changes the shape at release, not the material budget.
    if(s.arealRoots)

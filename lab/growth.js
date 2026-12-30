@@ -1,9 +1,6 @@
 // Illustrative length accounting in days and mm. Projection and capture are
 // independent assumptions. They imply neither a growth stage nor a photo fit.
-// Engineering limits in whole days. The root window is a scenario assumption,
-// not an observation of when fibres lock. Production itself runs for the full
-// duration. Keep the original cases through day 90 byte-compatible.
-export const rootWindowDays=90
+// The timeline accepts whole days. Only explicit care gathers loose material.
 export const maxElapsedDays=Math.round(120*365.2425)
 export const timeDefaults={
   separationDay:-1,ageDays:0,rate:.256,projection:.6,rateSpread:0,serviceDay:-1,capture:.75,idlePct:0,hairSpreadPct:0,fibreDensity:196
@@ -37,21 +34,11 @@ export function growthLedger(settings,cell,baseLoose,edit={}){
     nominal*(1+spread*rateNoise(settings.seed,cell.seed)))
   const produced=rate*day,added=produced*projection
 
-  // The event can gather the baseline above 3 mm and only material in
-  // the root at service. Do not count an old capture a second time when
-  // the same material subsequently moves into the shaft.
+  // Constant-rate control. The cycling case integrates each follicle in
+  // section-growth.js, including its own state on the date of maintenance.
   baseLoose=Number.isFinite(baseLoose)?Math.max(3,baseLoose):3
-  const gather=days=>serviceDay<0?0:bounded('capture',settings.capture)*
-    Math.max(0,baseLoose+rate*days*projection-3)
-  const bound=gather(Math.min(rootWindowDays,serviceDay))
-  if(day<=rootWindowDays){
-    const loose=baseLoose+added-bound
-    return {day,rate,produced,added,baseLoose,bound,loose,serviceDay}
-  }
-  const rootProduced=rate*rootWindowDays,rootAdded=rootProduced*projection
-  const shaftGain=added-rootAdded
-  const rootBound=gather(Math.max(0,serviceDay-(day-rootWindowDays)))
-  const loose=baseLoose+rootAdded-rootBound
-  return {day,rate,produced,added,baseLoose,bound,loose,serviceDay,
-    shaftGain,rootProduced,rootAdded,rootBound}
+  const bound=serviceDay<0?0:bounded('capture',settings.capture)*
+    Math.max(0,baseLoose-3+rate*serviceDay*projection)
+  const loose=Math.max(3,baseLoose+added-bound)
+  return {day,rate,produced,added,baseLoose,bound,loose,serviceDay}
 }

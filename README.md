@@ -28,7 +28,13 @@ Use the arrow keys on a slider for precise steps. Wait for the render to finish 
 
 React manages the Hair and Vary fields. The existing Three.js scene and physics stay outside the React update cycle. In a Chromium test, applying 9.4 mm diameter, 154 mm start length and 10.5 mm loose length together produced the same serialized guides as three separate edits. Rendering work dropped from three builds to one. The hair density and growth calculations were unchanged.
 
-## Two roots over 90 days
+## Growth beyond day 90
+
+[![Day 91 in the independent crown patch, showing growth cycles, material transport and remaining contacts](media/continued-growth.png)](media/continued-growth.png)
+
+With seed 2026, apply days 89, 90, 91 and 180 in **Two locs** without retwisting. In the default case, the loose guide length for L01.06 was 25.29, 25.48, 25.66 and 41.74 mm. The amount gathered stayed at 0.00 mm. The screenshot shows the day-91 contact step. The 688 contacting pairs are a simulation result for that sequence. They remain unresolved.
+
+## Earlier comparison through day 90
 
 These earlier recordings use the legacy growth settings. The crown pair stays **L01.06** and **R01.06** throughout. Watch the open part between the two sections as the loose fibres lengthen and spread. The last shot applies a modeled retwist on the same day. Both states retain the same amount of hair produced.
 
@@ -62,9 +68,13 @@ While a new frame builds, the old frame stays visible. The progress indicator fo
 
 ## Test growth and contact
 
-A mean year is 365.2425 days and a month is one twelfth of a year. The model rounds the duration to a whole day between 0 and 43,829. The latest 90 days contribute to the exposed root layer. Older production contributes to the shaft. Long timelines extrapolate the selected rates and can produce overlaps.
+Enter days, weeks, months or years. The simulator uses a mean year of 365.2425 days, divides that year into twelve months and rounds once to a whole day between 0 and 43,829. **No calendar date transfers hair into the shaft.**
 
-- In **Growth → Test a strand across the part**, scan contacts and pick an individual hair. **Stress test a stuck bundle** can impose grips on the contacts. Pull one hair, release a grip, advance a day and scan again. Save trial data separately. New contacts never automatically become knots. Every crossing remains unresolved.
+- **Follicle cycles** is on for new cases. Rates drift during growth, pause through regression and rest, then restart with a new generation at the same pore. The ledger separates total production, currently attached growth and shed material. Turn cycles off to compare constant rates. [See the source studies and assumptions](CYCLES.md).
+- **Retwist once** gathers a fraction of the material present on the chosen day. A later replacement inherits none of that capture. **Separate roots once** changes their lateral spread. Neither action certifies a clean part.
+- **Growth → Scan contacts across the part** follows specific material sites through coil changes, gaps and shedding. Try scanning on day 89, then apply days 90 and 91 and scan each. From a still Hair or Roots view with no released hairs, advancing time applies a contact and friction step across the selected pair. Save the case to retain the resulting paths. Export scan history separately before changing pairs or going backwards.
+- **Stress test a stuck bundle** tests imposed grips. A contact or grip does not establish that hairs have knotted. The underlying loc shaft remains a modeled support, even when original hairs have shed. The model cannot predict spontaneous matting or how much shed hair a real loc retains.
+- Full heads with long growth can require several GB. The memory prompt offers the selected pair, guide paths, or the full fibres when array limits allow. No fibre samples are silently removed. The separate contact trial supports at most 42 million root points.
 - In **Trials → Trial plans**, compare six development cases and six reserved cases. Opening a reserved case requires confirmation. Export the plan after testing to retain its opened IDs. Use the same workspace when reloading it.
 - In **Trials → Root contact**, compare a simulated press and release with an unpressed control. Legacy cases such as the examples above open in Full head. Apply a current preset before running a contact study on a new groom.
 

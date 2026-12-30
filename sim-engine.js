@@ -299,7 +299,7 @@
       project(s);project(s);
       // Residual stretch can accumulate along a long, nearly vertical
       // chain. Finish with the same anchored reconstruction as a drag.
-      if(s.history?.shaftGain>0)reconstruct(s,1);
+      if(s.history?.added>0 && (s.history.attached!=null || s.history.added>2*(19+1.25*s.r+.22*s.history.baseLoose)))reconstruct(s,1);
     }
   }
   // Extend the rest curve from its last tangent. Decay its angle to the
@@ -329,12 +329,12 @@
       }
     };
   }
-  // Add material at the proximal end. Only recent growth stretches the
-  // short launch region. Older material follows the hanging rest curve.
+  // Add material at the proximal end. The launch bend follows a finite
+  // tangent decay length in mm; this never assigns material to the shaft.
   // Diameter stays in material coordinates measured from the original tip.
   function grow(h,ledger,o){
     if(!ledger)return h;
-    const {added,baseLoose,loose,bound,shaftGain=0}=ledger,baseLength=h.L;
+    const {added,baseLoose,loose,bound}=ledger,baseLength=h.L;
     h.history={...ledger,baseLength};
     h.traits={...h.traits,growth:loose};
     if(!added&&!bound)return h;
@@ -343,9 +343,11 @@
     // sampling at the budget limit while preserving the full length.
     const n=min(480,Math.ceil(L/clip(h.r*1.35,3.5,5))),step=L/n;
     const path=[h.p.slice()],radii=[h.radii[0]];
-    const recent=ledger.rootAdded??(added-shaftGain);
+    const bendLength=(19+1.25*h.r+.22*baseLoose)/Math.sqrt(Math.max(.01,o.gravity/9.81));
+    const onset=ledger.attached==null?2*bendLength:0;
+    const recent=min(added,onset)+bendLength*(-Math.expm1(-max(0,added-onset)/bendLength));
     const seam=baseLoose+added,launch=baseLoose+recent;
-    const ext=shaftGain>0?extension(h,o,step):null;
+    const ext=recent<added?extension(h,o,step):null;
     const source=x=>x>launch?x-recent:x*baseLoose/launch;
     const at=x=>{
       const t=clip(x*n0/baseLength,0,n0),j=min(n0-1,floor(t));
@@ -362,7 +364,7 @@
       // A service event moves only the gathering boundary. Previously
       // incorporated material keeps its distance from the tip.
       let radius=x>=seam?at(x-added):min(x*.76,at(baseLoose*min(1,x/loose)));
-      if(ext&&x>launch&&x<seam){
+      if(ext&&x>launch&&x>=loose&&x<seam){
         const blend=smooth(min(x-launch,seam-x)/(2*h.r));
         radius+=blend*(ext.radius(x-added)-radius);
       }

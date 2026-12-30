@@ -2,15 +2,27 @@
 
 ## Two clocks
 
-The motion solver advances in seconds. Growth compares regenerated states in days. Changing the day returns to the same starting material and care dates. Playing the motion solver leaves the calendar unchanged.
+The motion solver advances in seconds. Growth integrates production in whole days. Changing the calendar preserves the seed and care dates. Moving forward can also carry the selected pair’s material paths between dates. Playing the motion solver leaves the calendar unchanged.
 
 A section tracks a representative guide, anchored hairs and outer winding curves. The guide carries the bundle and controls its centerline. Each root hair has a stable ID, a modelled growing or paused state and a length budget. The exposed segment can be selected. Inside a shaft, the winding curves represent the visible surface. The solver does not resolve every internal fibre moving against its neighbors.
 
 ## Current preset
 
-The default nominal rate is 0.339 mm/day, an example from [Loussouarn et al., 2016](https://doi.org/10.1684/ejd.2015.2726). At that rate a growing hair produces 30.51 mm of contour in 90 days. A coiled hair can gain much less visible height. The default simulation uses 194 hairs per cm², synthetic grouping, individual rate variation and a paused subset. A measured group average cannot predict an individual's growth or loc formation.
+The default nominal rate is 0.339 mm/day, an example from [Loussouarn et al., 2016](https://doi.org/10.1684/ejd.2015.2726). Holding that rate constant for 90 days gives 30.51 mm of contour. Current presets instead integrate each follicle’s rate history. A coiled hair can gain much less visible height. The default simulation uses 194 hairs per cm², synthetic grouping, individual rate variation and a paused subset. A measured group average cannot predict an individual's growth or loc formation.
 
-After 90 days the ledger shifts older production to the shaft. The cutoff, twist capture and section spread are modeling choices. A scan measures intersections in a generated pose. Optional grips constrain pairs of material points in a separate experiment. Neither a projected crossing nor an imposed grip establishes spontaneous locking.
+The [cycle model](CYCLES.md) separates active and detached contour. New contour enters at the pore. For a surviving original fibre the target is its measured day-zero contour plus attached new growth. A replacement starts at zero. The section guide gains the mean attached growth times the selected projection. A retwist gathers only the eligible material at that instant, with a 3 mm guide remainder. Its contribution decays as those specific hairs shed. There is no automatic shaft transfer, including at day 90.
+
+The support guide retains its starting length even when the original population turns over. Without a retwist, replacement tips remain free. This is a limitation for long runs. The simulator does not know which detached fibres stay entangled or when new hairs become incorporated. The initial shaft, its winding and its guide dynamics stay separate from that question.
+
+## Moving between dates
+
+The guide and fibre builder creates a target pose for the requested date. It follows each tuft’s seeded pitch, physical distance from the pore, lateral reach and maintenance history. A portion of the bend follows the hanging guide as contour increases. Bend length is a geometric parameter in millimetres, independent of the material ledger.
+
+In the current preset, advance from a still **Hair** or **Roots** pose with all hairs regrouped. [The continuation solver](lab/transport.js) follows both selected sections in the head or the independent crop. It measures arclength on each previous path. Subtracting the production increment from a new arclength locates surviving material, including across changes of sample count. Newly emerged material and replacements have no inherited motion. The predictor blends previous positions toward the generated pose, attenuating abrupt shape changes. The endpoint constraints remain fixed at the new target.
+
+The solver checks tapered segment contacts across the part, applies up to two projection sweeps and measures contacts again. Tangential correction is bounded by 0.28 times the normal correction. The 9-day relaxation time, displacement damping and friction factor are illustrative. The solver restores each fibre’s total length after projection. It checks the radial scalp at mobile samples within the modeled scalp area. Residual overlaps, sharp local bends, surface intrusion and passage through other hairs are possible. The pressure experiment in **Trials** separately solves within-section, self and cross-section contacts in short physical time steps.
+
+There is one continuation step per forward date applied, with no collision sampling inside skipped intervals. A jump from 0 to 180 days and a sequence of daily steps have the same production for the same settings. Geometry can differ. Other head sections use the generated target. Going back, changing growth settings or advancing from Guides, a live pose or individually released hairs rebuilds the target without that step. **Save case** includes the continued paths in Float32 millimetres, alongside the guide pose. The worker checks endpoints and contour on replay. The Blender case exporter reads these paths on the corresponding rest pose. Save contact history separately through the scan panel. Contact sites can become separated or shed without becoming a completed part.
 
 ## Legacy example cases
 
@@ -18,7 +30,7 @@ The earlier base rate of 0.256 mm/day comes from the mean of a [38-person study]
 
 One day 90 retwist gathers 75% of the loose length above a 3 mm remainder. That transfers 14.868 mm into the bundle, leaving 7.956 mm loose. The fibre produced does not change. Separation adjusts lateral spread. Neither operation marks a crossing resolved.
 
-The projection, retwist fraction, remainder, 12% paused fraction, ±24% individual rate spread, synthetic root density and stage dimensions are scenario parameters. The model compares constant production rates. It does not infer actual follicle cycles, matting kinetics, breakage, washing or a schedule for maintenance. The series CSV separates the guide from the mean across all hairs, including paused hairs.
+The projection, retwist fraction, remainder, 12% paused fraction, ±24% individual rate spread, synthetic root density and stage dimensions are scenario parameters. Earlier cases compare constant production rates and retain fixed pause draws. Existing saved poses made after day 90 with the former rule can have incompatible lengths. Recreate those from their settings. The current model has no measured matting kinetics, breakage, washing or schedule for maintenance. The series CSV separates the guide from the mean across all hairs, including paused hairs.
 
 ## Guide dynamics
 

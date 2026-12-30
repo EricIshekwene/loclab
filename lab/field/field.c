@@ -69,15 +69,18 @@ API int reset(){
   if(r->start!=n||r->end<r->start+1||r->end>=M)return 2;
   for(int i=r->start;i<=r->end;i++){
    owner[i]=h;last[i]=pos[i]=orig[i];arc[i]=a;
-   if(!(sq(read(pos[i]))<1200.*1200.&&radius[i]>0&&radius[i]<.15))return 3;
+   if(!__builtin_isfinite(sq(read(pos[i])))||!(radius[i]>=0&&radius[i]<.15))return 3;
    len[i]=i<r->end?norm(sub(read(pos[i]),read(orig[i+1]))):0;
    a+=len[i];n++;
   }
-  r->total=a;
+  // A pore immediately after shedding has no material. Require every
+  // width to agree with that state, and never solve phantom contacts.
+  for(int i=r->start;i<=r->end;i++)if((a>0)!=(radius[i]>0))return 3;
+  r->total=a;if(!__builtin_isfinite(r->total))return 3;
  }
  return n!=M?4:0;
 }
-INL int movable(int i){Hair *r=hair+owner[i];return i!=r->start&&(r->free||i!=r->end);}
+INL int movable(int i){Hair *r=hair+owner[i];return r->total>0&&i!=r->start&&(r->free||i!=r->end);}
 INL void sum(int i,Vec d,double w){
  if(w==0)return;
  Four *q=delta+i;q->x+=d.x*w;q->y+=d.y*w;q->z+=d.z*w;q->w+=w*w;
@@ -135,26 +138,50 @@ INL void test(int i,int j,double bound){
 }
 #define DIM 1536
 #define S 3.125
-INL int cell(double q){return (int)__builtin_floor(q*S)+DIM/2;}
+typedef struct {double center,scale;} Axis;
+INL Axis fit(double lo,double hi){
+ // Keep the original grid (including traversal order) wherever it fits.
+ if(lo*S>=-DIM/2&&hi*S<DIM/2)return (Axis){0,S};
+ // Recenter first. Only widen bins on axes that need it. Leave room for
+ // roundoff at both outer faces, including the exclusive upper boundary.
+ return (Axis){(lo+hi)*.5,mn(S,(DIM-2)/mx(hi-lo,EPS))};
+}
+INL int cell(Axis axis,double q){return (int)__builtin_floor((q-axis.center)*axis.scale)+DIM/2;}
 INL double pad(int i){return mx(radius[i],radius[i+1])+.0005001;}
 static int xy[DIM*DIM],counts[DIM],start[DIM+1],touched[DIM*DIM];
 /* Sort by overlapping z slices, then linked lists in the xy plane. A pair
    belongs to the first cell of its common box. A long segment visits every
-   cell it spans. An out-of-domain position aborts the run visibly. */
+   cell it spans. Only the broad phase uses the fitted grid. */
 static int contacts(){
  top=base;ZERO(counts,DIM);nh=0;
- for(int h=0;h<H;h++)for(int i=hair[h].start;i<hair[h].end;i++){
+ // Fit the exact padded segment boxes anew after each motion. Empty pores
+ // contribute neither an envelope nor candidates.
+ Vec lo=v(__builtin_inf(),__builtin_inf(),__builtin_inf()),hi=mul(lo,-1);
+ for(int h=0;h<H;h++)if(hair[h].total>0)for(int i=hair[h].start;i<hair[h].end;i++){
   double r=pad(i);V3 a=pos[i],b=pos[i+1];
-  int begin=cell(mn(a.z,b.z)-r),end=cell(mx(a.z,b.z)+r);
+  if(!__builtin_isfinite((double)a.x+a.y+a.z+b.x+b.y+b.z))return 6;
+  lo.x=mn(lo.x,mn(a.x,b.x)-r);hi.x=mx(hi.x,mx(a.x,b.x)+r);
+  lo.y=mn(lo.y,mn(a.y,b.y)-r);hi.y=mx(hi.y,mx(a.y,b.y)+r);
+  lo.z=mn(lo.z,mn(a.z,b.z)-r);hi.z=mx(hi.z,mx(a.z,b.z)+r);
+ }
+ if(lo.x>hi.x){hitbase=top;return 0;}
+ Axis X=fit(lo.x,hi.x),Y=fit(lo.y,hi.y),Z=fit(lo.z,hi.z);
+ for(int h=0;h<H;h++)if(hair[h].total>0)for(int i=hair[h].start;i<hair[h].end;i++){
+  double r=pad(i);V3 a=pos[i],b=pos[i+1];
+  int begin=cell(Z,mn(a.z,b.z)-r),end=cell(Z,mx(a.z,b.z)+r);
   if(begin<0||end>=DIM)return 5;
   for(int z=begin;z<=end;z++)counts[z]++;
  }
  start[0]=0;
- for(int z=0;z<DIM;z++){start[z+1]=start[z]+counts[z];counts[z]=start[z];}
+ for(int z=0;z<DIM;z++){
+  // Many long edges can exhaust the index buffer before link allocation.
+  if(counts[z]>__INT_MAX__-start[z])return 1;
+  start[z+1]=start[z]+counts[z];counts[z]=start[z];
+ }
  int *edges=SPACE(int,start[DIM]);if(failed)return 1;
- for(int h=0;h<H;h++)for(int i=hair[h].start;i<hair[h].end;i++){
+ for(int h=0;h<H;h++)if(hair[h].total>0)for(int i=hair[h].start;i<hair[h].end;i++){
   double r=pad(i);V3 a=pos[i],b=pos[i+1];
-  int begin=cell(mn(a.z,b.z)-r),end=cell(mx(a.z,b.z)+r);
+  int begin=cell(Z,mn(a.z,b.z)-r),end=cell(Z,mx(a.z,b.z)+r);
   for(int z=begin;z<=end;z++)edges[counts[z]++]=i;
  }
  // Bound link storage using the actual occupied area of the busiest slice.
@@ -166,7 +193,7 @@ static int contacts(){
   int used=0;U size=1;
   for(int k=start[z];k<start[z+1];k++){
    int i=edges[k];double r=pad(i);V3 a=pos[i],b=pos[i+1];
-   int x0=cell(mn(a.x,b.x)-r),x1=cell(mx(a.x,b.x)+r),y0=cell(mn(a.y,b.y)-r),y1=cell(mx(a.y,b.y)+r);
+   int x0=cell(X,mn(a.x,b.x)-r),x1=cell(X,mx(a.x,b.x)+r),y0=cell(Y,mn(a.y,b.y)-r),y1=cell(Y,mx(a.y,b.y)+r);
    if(x0<0||x1>=DIM||y0<0||y1>=DIM)return 5;
    if(size+(x1-x0+1)*(y1-y0+1)>cap){
     U more=cap+(x1-x0+1)*(y1-y0+1);
@@ -175,7 +202,7 @@ static int contacts(){
     for(U l=nh;l>0;l--)*(Hit*)(hitbase+offset+(l-1)*32)=*(Hit*)(hitbase+(l-1)*32);
     hitbase+=offset;cap+=more;
    }
-   int z0=cell(mn(a.z,b.z)-r);
+   int z0=cell(Z,mn(a.z,b.z)-r);
    for(int y=y0;y<=y1;y++)for(int x=x0;x<=x1;x++){
     int bin=y*DIM+x;
     for(int l=xy[bin];l;l=links[l].next){
@@ -185,7 +212,7 @@ static int contacts(){
      if(mn(c.x,d.x)>mx(a.x,b.x)+m||mn(a.x,b.x)>mx(c.x,d.x)+m||
         mn(c.y,d.y)>mx(a.y,b.y)+m||mn(a.y,b.y)>mx(c.y,d.y)+m||
         mn(c.z,d.z)>mx(a.z,b.z)+m||mn(a.z,b.z)>mx(c.z,d.z)+m)continue;
-     if((x0!=x&&cell(mn(c.x,d.x)-w)!=x)||(y0!=y&&cell(mn(c.y,d.y)-w)!=y)||(z0!=z&&cell(mn(c.z,d.z)-w)!=z))continue;
+     if((x0!=x&&cell(X,mn(c.x,d.x)-w)!=x)||(y0!=y&&cell(Y,mn(c.y,d.y)-w)!=y)||(z0!=z&&cell(Z,mn(c.z,d.z)-w)!=z))continue;
      test(i,j,m);
     }
     if(!xy[bin])touched[used++]=bin;
@@ -216,7 +243,7 @@ INL double wall(int i){
 #include "length.h"
 static void project(){
  for(int h=0;h<H;h++){
-  Hair r=hair[h];
+  Hair r=hair[h];if(r.total==0)continue;
   for(int i=r.start+1;i<=r.end;i++)if(movable(i)){
     Four u=delta[i];
     if(u.w>0)pos[i]=pack(madd(read(pos[i]),limited(mul(v(u.x,u.y,u.z),1/mx(1,u.w)),.018),1));

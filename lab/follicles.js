@@ -1,6 +1,4 @@
-// The material ledger for a real rendered follicle. A frozen binary mixture
-// is a scenario for the requested interval, never a daily transition law.
-import {rootWindowDays} from './growth.js'
+import {uniform,cycleProduction} from './cycles.js'
 import {surface} from './grid.js'
 import {Vector3 as V} from 'three'
 export const cohortRates=[
@@ -9,12 +7,6 @@ export const cohortRates=[
  {group:'Chicago',n:64,rate:.312,sd:.050},
  {group:'Brazil VI–VIII',n:null,rate:.339,sd:.054}
 ]
-function uniform(seed,index,salt){
- let a=seed^Math.imul(index+1,0x9e3779b1)^salt
- a=Math.imul(a^(a>>>16),0x7feb352d)
- a=Math.imul(a^(a>>>15),0x846ca68b)
- return ((a^(a>>>16))>>>0)/4294967296
-}
 export const hairId=(h,k)=>h.id+'/H'+String(k+1).padStart(4,'0')
 export function production(s,h,k){
  const representative=h.history?.rate??s.rate??.256
@@ -23,14 +15,15 @@ export function production(s,h,k){
  const key=h.seed^Math.imul(s.growthKey||0,0x5319af5b)^Math.imul(s.productionKey||0,0xa20f7b3d)
  const paused=uniform(key,k,0x126bf981)<(s.idlePct??0)*.01
  const noise=uniform(key,k,0x9dcb7489)*2-1
- const raw=paused?0:representative*(1+noise*.01*(s.hairSpreadPct??0))
- const rate=Math.min(.60,raw)
- const body={paused,rate,produced:rate*(s.ageDays||0),clipped:raw>.60}
- if(s.ageDays>rootWindowDays){
-  body.rootProduced=rate*rootWindowDays
-  body.shaftProduced=body.produced-body.rootProduced
+ const base=representative*(1+noise*.01*(s.hairSpreadPct??0))
+ if(s.cycling===true){
+  const day=s.ageDays??0
+  if(!Number.isSafeInteger(day)||day<0)throw RangeError('Expected a nonnegative whole day')
+  return cycleProduction(day,s.serviceDay??h.history?.serviceDay,key,k,base,paused,s.idlePct===100)
  }
- return body
+ // Old cases keep their single fixed draw for the whole interval.
+ const raw=paused?0:base,rate=Math.min(.60,raw)
+ return {paused,rate,produced:rate*(s.ageDays||0),clipped:raw>.60}
 }
 function xyz(s,u,v){
  const p=surface(u,v)
@@ -63,15 +56,22 @@ export function footprint(h,s){
 export function sectionLedger(h,s){
  const {area,hairs}=footprint(h,s)
  let paused=0,total=0,growing=0,productionMm=0
+ const cycles=s.cycling===true?{activeMm:0,shedMm:0,renewals:0,anagen:0,catagen:0,telogen:0,pinned:0}:null
  const samples=[]
  for(let k=0;k<hairs;k++){
   const p=production(s,h,k)
   paused+=Number(p.paused);total+=p.rate;productionMm+=p.produced
   if(p.rate>0)growing++
+  if(cycles){
+   cycles.activeMm+=p.activeMm
+   cycles.shedMm+=p.shedMm
+   cycles.renewals+=p.generation
+   cycles[p.phase==='paused'?'pinned':p.phase]++
+  }
   samples.push({id:hairId(h,k),...p})
  }
  return {section:h.id,day:s.ageDays,areaMm2:area,hairs,paused,growing,productionMm,meanRate:total/hairs,
-         meanProducingRate:growing?total/growing:null,samples}
+         meanProducingRate:growing?total/growing:null,...cycles,samples}
 }
 // Mean over locs weights each guide equally. The active-hair mean weights
 // producing hairs equally, excluding the idle fraction and zero-rate pins.

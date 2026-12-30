@@ -13,6 +13,8 @@ Open `checks/case-Day90.blend` with Blender 4.5 LTS or inspect `checks/case-Day9
 
 The exporter reads the saved guides, head transform and camera. Node regenerates the detailed root and winding paths and their radii. Blender converts millimetres to metres and creates editable curve data. Tip detail, halo, shaders, light and shadows can differ from the browser. The resulting scene is a static snapshot. Return to the browser to change growth or run motion, then export another case.
 
+For current cases, the exporter recomputes the follicle history, checks the guide ledger and reads any saved continuation paths at the matching rest pose. Each curve carries its original zero-based serial and, with cycles enabled, its zero-based generation. Look up hair H0001 using serial 0. A newly shed pore with zero length is counted under `empty_pores` and has no curve until its replacement grows. The file size limit is 256 MiB. The Blender scene preserves the selected pose. It does not solve further growth.
+
 ## Original head and crop fixtures
 
 Run these commands in order for the editable baseline fixtures. They use the 0.155 asset scale and the same two crown IDs. Existing generated files with the same names will be replaced.

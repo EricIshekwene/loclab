@@ -26,7 +26,7 @@ export function makeHair(h,s,mode,hq,row,timing=null){
   const tone=(s.arealRoots?.77:.68)+R()*.42,phase=R()*PI*2
   const pitch=.19+R()*.41,rate=.41+R()*.32,tail=R(),delta=.34+.94*R(),alt=6.283*R()
   const gain=s.arealRoots?(h.history?.added||0):0
-  const rootGain=s.arealRoots?(h.history?.rootAdded??gain):0
+  const rootGain=max(0,gain-(h.history?.bound||0))
   const swirl=x=>x*pitch+.67*sin(.25*x+phase)+.41*cos(.13*x+alt)
   const field=x=>sin(.13*x+phase)*.54+sin(.46*x+alt)*.34+cos(.84*x+phase)*.12
   let u,prev
@@ -37,7 +37,12 @@ export function makeHair(h,s,mode,hq,row,timing=null){
     else u=u.clone().addScaledVector(w,-w.dot(u)).normalize()
     let v=w.clone().cross(u).normalize()
     let r=geom?.54:(radii[k]+(radii[k+1]-radii[k])*(f-k))*(.977+.026*sin(phase+x*.65)+s.texture*.085*field(x))
-    if(!geom)r*=smooth((dist-.44*s.growth)/max(2.1,s.growth*.68))
+    if(!geom){
+      // The dense core begins only where the loose hairs gather. The
+      // transition width is local, so a long loose interval stays fibrous.
+      const neck=min(s.growth*.56,max(3,h.r*1.6))
+      r*=smooth((dist-s.growth+neck)/max(2.1,neck*1.22))
+    }
     if(!geom&&s.arealRoots&&h.history?.bound>0){
       const tightening=smooth(h.history.bound/5)*(1-smooth((h.history.day-h.history.serviceDay)*h.history.rate/15))
       const neck=smooth(dist/max(1,s.growth*.68))*(1-smooth((dist-s.growth*.86)/max(6,h.r*2.7)))

@@ -52,7 +52,7 @@ function fit(base,detail,target,Q){
  }
  let lo=0,hi=1
  while(arc(hi)<target&&hi<128)hi*=2
- for(let k=0;k<18;k++){
+ for(let k=0;k<25;k++){
   const m=(lo+hi)*.5
   if(arc(m)<target)lo=m;else hi=m
  }

@@ -48,10 +48,23 @@ function bounds(geometry){
  if(!Number.isSafeInteger(N)||!Number.isSafeInteger(hairs)||N<1||hairs<1||
     p.length!==count*6||f.length!==count*8)throw Error('Incomplete root geometry.')
  const lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity]
- let cell=.5
+ const empty=new Uint8Array(hairs)
+ let cell=.5,live=hairs
  for(let h=0;h<count;h++){
    const r=Math.abs(f[h*8+3])
-   if(!Number.isFinite(r)||r<=0)throw Error('Missing fibre width.')
+   if(!Number.isFinite(r))throw Error('Missing fibre width.')
+   if(!r){
+     // On the exact day of turnover a new follicle has no path yet.
+     // Never insert N copies of the pore into the spatial index.
+     if(h%(N+1))throw Error('Missing fibre width.')
+     for(let i=h;i<=h+N;i++){
+       if(f[i*8+3]!==0)throw Error('Missing fibre width.')
+       for(let k=0;k<3;k++)if(!Number.isFinite(p[i*6+k])||p[i*6+k]!==p[h*6+k])
+         throw Error('A nonempty fibre has no width.')
+     }
+     empty[h/(N+1)]=1;live--;h+=N
+     continue
+   }
    for(let k=0;k<3;k++){
      const j=h*6+k,x=p[j]
      if(!Number.isFinite(x))throw Error('Invalid root position.')
@@ -59,13 +72,15 @@ function bounds(geometry){
      if(h%(N+1))cell=max(cell,Math.abs(x-p[j-6])/3,r)
    }
  }
- return {p,f,lo,hi,hairs,N,count,cell}
+ return {p,f,lo,hi,hairs,N,count,cell,empty,live}
 }
 
-export function scanContacts(pair,geometry){
+// The material tracker needs every witness before reduction to one
+// candidate grip per pair. It can reject an empty replacement follicle.
+export function scanContacts(pair,geometry,observe){
  if(!pair[0]?.id||!pair[1]?.id||pair[0].id===pair[1].id)throw Error('Choose two different sections.')
  const A=bounds(geometry[0]),B=bounds(geometry[1])
- const scan={owners:pair.map(t=>t.id),hairs:[A.hairs,B.hairs],segments:[A.N*A.hairs,B.N*B.hairs],
+ const scan={owners:pair.map(t=>t.id),hairs:[A.live,B.live],emptyPores:[A.hairs-A.live,B.hairs-B.live],segments:[A.N*A.live,B.N*B.live],
    edgeContacts:0,pairs:[],status:'unresolved'}
  const cell=max(A.cell,B.cell)
  const lo=A.lo.map((x,k)=>max(x,B.lo[k])),hi=A.hi.map((x,k)=>min(x,B.hi[k]))
@@ -74,8 +89,8 @@ export function scanContacts(pair,geometry){
  if(!Number.isSafeInteger(size[0]*size[1]*size[2]))throw Error('Root positions out of range.')
  // Clip the spatial index to the common box. A linear taper has extreme
  // extents at its endpoints. Each edge is inserted into every bin it spans.
- function visit({p,f,hairs,N},fn){
-   for(let k=0;k<hairs;k++)for(let t=0;t<N;t++){
+ function visit({p,f,hairs,N,empty},fn){
+   for(let k=0;k<hairs;k++)if(!empty[k])for(let t=0;t<N;t++){
      const h=k*(N+1)+t,i=6*h
      const r=Math.abs(f[h*8+3]),s=Math.abs(f[h*8+11])
      const x=min(p[i]-r,p[i+6]-s),X=max(p[i]+r,p[i+6]+s)
@@ -105,8 +120,9 @@ export function scanContacts(pair,geometry){
      tested[j]=h+1
      const hit=witness(A.p,A.f,6*h,B.p,B.f,6*j)
      if(!hit)continue
-     scan.edgeContacts++
      const serialB=floor(j/(B.N+1)),edgeB=j%(B.N+1)
+     if(observe?.(serialA,serialB,edgeA,edgeB,hit)===false)continue
+     scan.edgeContacts++
      const id=serialA*B.hairs+serialB,prior=hits.get(id)
      if(prior){
        prior.edgeContacts++
@@ -123,8 +139,8 @@ export function scanContacts(pair,geometry){
 
 export const keyOf=hit=>hit.a+'|'+hit.b
 
-// Each date is an independent regenerated pose. Preserve observations of
-// both stable IDs, never an old contact location, edge index, or force.
+// The scan log compares the current pose with the previous scanned day.
+// Material positions and same-day changes are recorded in material.js.
 export function addScan(history,day,scan){
  if(history.length&&day<history.at(-1).day)history.length=0
  if(history.at(-1)?.day===day)history.pop()
