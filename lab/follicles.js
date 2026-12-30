@@ -8,7 +8,7 @@ export const cohortRates=[
  {group:'Brazil VI–VIII',n:null,rate:.339,sd:.054}
 ]
 export const hairId=(h,k)=>h.id+'/H'+String(k+1).padStart(4,'0')
-export function production(s,h,k){
+export function production(s,h,k,retired){
  const representative=h.history?.rate??s.rate??.256
  // Keep the starting loose length and the historic case key unchanged.
  // Only the per-follicle pass receives the additional growth draw.
@@ -19,7 +19,7 @@ export function production(s,h,k){
  if(s.cycling===true){
   const day=s.ageDays??0
   if(!Number.isSafeInteger(day)||day<0)throw RangeError('Expected a nonnegative whole day')
-  return cycleProduction(day,s.serviceDay??h.history?.serviceDay,key,k,base,paused,s.idlePct===100)
+  return cycleProduction(day,s.serviceDay??h.history?.serviceDay,key,k,base,paused,s.idlePct===100,retired)
  }
  // Old cases keep their single fixed draw for the whole interval.
  const raw=paused?0:base,rate=Math.min(.60,raw)

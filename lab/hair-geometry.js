@@ -26,7 +26,7 @@ export function makeHair(h,s,mode,hq,row,timing=null){
   const tone=(s.arealRoots?.77:.68)+R()*.42,phase=R()*PI*2
   const pitch=.19+R()*.41,rate=.41+R()*.32,tail=R(),delta=.34+.94*R(),alt=6.283*R()
   const gain=s.arealRoots?(h.history?.added||0):0
-  const rootGain=max(0,gain-(h.history?.bound||0))
+  const rootGain=max(0,gain-(h.history?.bound||0)-(h.history?.natural||0))
   const swirl=x=>x*pitch+.67*sin(.25*x+phase)+.41*cos(.13*x+alt)
   const field=x=>sin(.13*x+phase)*.54+sin(.46*x+alt)*.34+cos(.84*x+phase)*.12
   let u,prev

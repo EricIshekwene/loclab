@@ -1,25 +1,37 @@
 // Deterministic, constrained shape hypothesis for a group of four neighbours.
 // Internal units are mm. The production ledger and the pin never come from a
 // style control. A length-constrained swept path is not a growth observation.
+import {lockPath} from './lock-path.js'
 import {surface} from './grid.js'
 import {surfaceGuard} from './skin-correction.js'
 import {Vector3 as V} from 'three'
 const {sin,cos,PI,min,max,abs}=Math
 const smooth=x=>(x=min(1,max(0,x)),x*x*(3-2*x))
 const noise=x=>{const a=sin(x)*43758.5453;return a-Math.floor(a)}
+// Shared with the material transport pass. The same family gets the
+// same nominal curl pitch in the display worker and on a forward step.
+export const pitchMm=(h,s,tuft)=>5.51+1.44*noise(h.seed*.373+tuft*10.716+13)-1.24*(h.traits?.curl??s.curl)
+export const curlWindow=(N,pitch,length)=>pitch?max(1,Math.round(N*pitch*.36/max(.001,length))):0
 const arc=line=>{
  let l=0
  for(let i=1;i<line.length;i++)l+=line[i-1].distanceTo(line[i])
  return l
 }
-// Replace only sharp local reversals. Keep the terminal constraints, then
-// solve the common displacement amplitude again to restore material length.
+// Support in the scalp parameterization. A root on a cut-out can hang
+// freely past the rim or below the underside of the 2.5 mm patch.
 export function deficit(p,s){
  const x=p.x/s.width,y=(p.y-8)/s.depth,z=p.z-53
  const yz=Math.sqrt(y*y+z*z),u=Math.atan2(x,yz),v=Math.atan2(y,z)
  if(u< -1.34||u>=1.34||v< -1.12||v>=2.20)return -Infinity
+ const boxes=s.patchBoxes
+ if(boxes?.length){
+   let inside=false
+   for(const b of boxes)if(abs(u-b[0])<=abs(b[2])*.5+1e-8&&abs(v-b[1])<=abs(b[3])*.5+1e-8){inside=true;break}
+   if(!inside)return -Infinity
+ }
  const r=surface(u,v)
- return Math.sqrt(r.x*r.x+(r.y-8)**2+(r.z-53)**2)-Math.sqrt(x*x+yz*yz)+surfaceGuard(u,v)
+ const d=Math.sqrt(r.x*r.x+(r.y-8)**2+(r.z-53)**2)-Math.sqrt(x*x+yz*yz)+surfaceGuard(u,v)
+ return boxes?.length&&d>2.5?-Infinity:d
 }
 // Corrections are localized along arc length and use a smooth lift, so
 // a curved scalp does not introduce a hard corner at the contact node.
@@ -63,6 +75,10 @@ function resample(q,ft,idx,N){
 }
 function soften(line,start,end,n,q,target,fit,idx){
  const N=line.length-1,{probe,broad,curl}=q,a=new V(),b=new V()
+ // Restore lost contour on the scale of a curl. Scaling the distance
+ // from the pin-to-tip chord also scales the bend of the entire loc
+ // after every smoothing pass and can pull a bound hair off its support.
+ const window=curlWindow(N,q.pitch,target)
  for(let pass=0;pass<75;pass++){
   let changed=false
   for(let i=1;i<N;i++){
@@ -79,7 +95,15 @@ function soften(line,start,end,n,q,target,fit,idx){
   }
   if(!changed&&pass>0)break
   if(pass%6===5)resample(q,line,idx,N)
-  for(let i=0;i<=N;i++){
+  if(window){
+   // Positive local averaging preserves the end constraints. Its
+   // support shrinks to zero at the follicle and at the free tip.
+   for(let i=0;i<=N;i++){
+     const j=min(window,i,N-i)
+     broad[i].lerpVectors(line[i-j],line[i+j],.5)
+     curl[i].copy(line[i]).sub(broad[i])
+   }
+  }else for(let i=0;i<=N;i++){
    broad[i].lerpVectors(start,end,i/N)
    curl[i].copy(line[i]).sub(broad[i])
    const z=curl[i].dot(n)
@@ -128,9 +152,14 @@ export function tuftPath(q,h,s,ft,idx,n,side,along,body,budget,style,reg,fit){
  const migrate=candidate*releaseGate
  const drift=reachMm*edgeZone*(.32+.76*lane)*(.78+.37*b)
  const depth=Math.min(1.65,body.produced/22)
+ // Loose material deflects around other hairs and is less free to escape
+ // out of a clump than the isolated strand comparison. The same pore
+ // keeps its tendency and angular phase when the date changes.
+ const flight=body.felt?.weave?.weight??0
+ const cohesion=body.felt?(1-.52*smooth(s.cohesion/1.4))*(1-.66*flight):1
  const free=loose*smooth((.07+.095*edge+.060*group+.04*d-a)/.112)*min(1,.28+body.produced/23)
- const escape=1-(1-free)*(1-migrate)
- const stray=baby?max(loose,escape):escape
+ const escape=cohesion*(1-(1-free)*(1-migrate))
+ const stray=baby?max(loose*cohesion,escape):escape
  if(stray>0){
   const tip=start.clone().addScaledVector(border,.32+feather*(2.9+1.6*b))
      .addScaledVector(lay,2.6+4.3*c).addScaledVector(across,3.9*(b-.5))
@@ -156,7 +185,7 @@ export function tuftPath(q,h,s,ft,idx,n,side,along,body,budget,style,reg,fit){
   end.lerp(tip,stray)
  }
  let height=probe.subVectors(end,start).dot(n)
- const hanging=s.cycling?smooth((body.produced*s.projection-12)/22):0
+ const hanging=s.cycling||body.felt?smooth((body.produced*s.projection-12)/22):0
  if(height<.1)end.addScaledVector(n,(.1-height)*(1-hanging))
  const desired=start.distanceTo(end),cap=length*(.992-.046*loose)
  if(desired>cap)end.lerp(start,1-cap/desired)
@@ -170,7 +199,7 @@ export function tuftPath(q,h,s,ft,idx,n,side,along,body,budget,style,reg,fit){
   }
  }
  height=probe.subVectors(end,start).dot(n)
- const chord=start.distanceTo(end),room=max(0,length-chord)
+ let chord=start.distanceTo(end),room=max(0,length-chord)
  const tension=(1-.48*loose)*(.68+.32*s.finish)
  const breeze=(baby?.52:1)*(1-.75*escape)
  const shoulder=(.132+.145*a+.062*s.texture+.12*s.part)*tension*breeze*(1-.6*relaxation*edgeZone)
@@ -178,7 +207,7 @@ export function tuftPath(q,h,s,ft,idx,n,side,along,body,budget,style,reg,fit){
  const lift=.63+.58*c+loose*(.72+1.05*b)
  const reachEnd=(h.line.length-1)*reach*(1-stray)*min(1,cap/max(.01,desired))
  const binding=hasWear?tight*(1-stray):0
- const follow=s.cycling?smooth((body.produced*s.projection-10)/28):0
+ const follow=s.cycling||body.felt?smooth((body.produced*s.projection-10)/28):0
  const neckT=max(.18,min(.72,(s.growth*.8+radial.length()*.59)/length))
  const neckJ=min(reachEnd*.75,max(.05,s.growth*.83*(h.line.length-1)/h.L))
  const helix=new V(),joint=new V(),finishOffset=new V()
@@ -200,7 +229,7 @@ export function tuftPath(q,h,s,ft,idx,n,side,along,body,budget,style,reg,fit){
   const arclength=t*length
   const prox=s.cycling?smooth(arclength/(6+4*b))*(1-smooth((arclength-13)/22))*smooth((length-arclength)/9):0
   const localDrift=sw*early+(1-sw*early)*prox*smooth((length-18)/42)
-  const lobeShift=drift*(1-.47*stray)*localDrift*(1.62+.49*group)
+  const lobeShift=cohesion*drift*(1-.47*stray)*localDrift*(1.62+.49*group)
   const bow=sw*early*(reg.wear||0)*(1+depth)*(.55+1.16*b)
   const z=height*t*(1-t)*(.69*tension+.12)+sw*.19*height*(1-t)
   const point=broad[i].lerpVectors(start,end,u)
@@ -249,9 +278,11 @@ export function tuftPath(q,h,s,ft,idx,n,side,along,body,budget,style,reg,fit){
   original[i].lerpVectors(start,end,t)
  }
  broad[0].copy(start);broad[N].copy(end)
+ const anchored=body.felt?lockPath(ft,q,h,s,idx,body,length,style,reg):0
+ if(anchored){chord=start.distanceTo(end);room=max(0,length-chord)}
  // Reserve contour for actual fibre turns. Never create extra material to
  // accommodate a displaced neck or a more distant tip.
- const allowance=chord+room*(.49+.14*tension+.16*relaxation*edgeZone)
+ const allowance=chord+room*max(.49+.14*tension+.16*relaxation*edgeZone,.84*anchored)
  if(arc(broad)>allowance){
   for(let i=0;i<=N;i++)broad[i].sub(original[i])
   const k=fit(original,broad,allowance,q)
@@ -261,7 +292,8 @@ export function tuftPath(q,h,s,ft,idx,n,side,along,body,budget,style,reg,fit){
  // lay, and pitch are mostly shared within a tuft. Hair-specific deviations
  // grow smoothly with new length. The floor limits the first low turns.
  const A=new V().copy(side),B=new V(),T=new V()
- const pitch=5.51+1.44*b-1.24*s.curl
+ const pitch=pitchMm(h,s,tuft)
+ q.pitch=body.felt?.hold?pitch:0
  const profile=.95+.11*spread+.04*d
  let turns=min(N/8,(.7+length/pitch)*(profile+.12*tight)),feed=0
  if(coil!=null){
@@ -325,7 +357,22 @@ export function tuftPath(q,h,s,ft,idx,n,side,along,body,budget,style,reg,fit){
  // Sample the coil uniformly in material coordinates and transport the
  // existing guide weights with it. Refitting restores sub-sample arc loss.
  resample(q,ft,idx,N)
+ // Relax curvature reversals in physical units. On a short replacement
+ // fibre the same turn can cover many more samples than on its neighbours.
+ // Use a small tangent stencil on each scale, then restore contour.
+ if(body.felt&&length>1.2){
+  for(const width of [.47,.32,.19]){
+   const w=max(1,min(Math.floor(N/7),Math.round(width*N/length)))
+   for(let i=0;i<=N;i++)original[i].copy(ft[i])
+   for(let i=1;i<N;i++){
+    const j=min(w,i,N-i)
+    const a=original[i-j],b=original[i+j],p=original[i]
+    const bend=1-curl[i].subVectors(p,a).normalize().dot(probe.subVectors(b,p).normalize())
+    if(bend>.13)ft[i].lerp(probe.lerpVectors(a,b,.5),.45*smooth((bend-.13)/.97))
+   }
+  }
+ }
  soften(ft,start,end,n,q,length,fit,idx)
  if(hasWear)clearSurface(q,ft,idx,n,s,length,fit)
- return {length,escape}
+ return {length,escape:escape*(1-anchored)}
 }

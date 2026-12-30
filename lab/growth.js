@@ -1,6 +1,6 @@
 // Illustrative length accounting in days and mm. Projection and capture are
 // independent assumptions. They imply neither a growth stage nor a photo fit.
-// The timeline accepts whole days. Only explicit care gathers loose material.
+// The timeline accepts whole days. Natural incorporation is calculated by section-growth.js.
 export const maxElapsedDays=Math.round(120*365.2425)
 export const timeDefaults={
   separationDay:-1,ageDays:0,rate:.256,projection:.6,rateSpread:0,serviceDay:-1,capture:.75,idlePct:0,hairSpreadPct:0,fibreDensity:196

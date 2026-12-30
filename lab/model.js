@@ -1,4 +1,5 @@
 import {packSections,unpackSections} from './storage.js'
+import {rootBounds,rootPlanes,rootVisible,sameCentres} from './root-bounds.js'
 import {ribbon} from './winding.js'
 import {rootLight} from './scalp-light.js'
 import {makeHair,rng,geometry} from './hair-geometry.js'
@@ -333,8 +334,8 @@ export function makeModel(scene,redraw,independent=false){
   saved.delete(id)
  }
  function sourceKey(h){
-  const source=x=>x&&[x.id,x.seed,x.box,x.p,x.n,x.line,x.L,x.r,x.radii,x.traits,x.history]
-  return JSON.stringify([source(h),source(h._start)])
+  const source=x=>x&&[x.id,x.seed,x.box,x.p,x.n,x.line,x.L,x.r,x.radii,x.traits,x.history,x.links,x._mat?.interfaces]
+  return JSON.stringify([source(h),source(h._start),h.history?.day?h.patchBoxes:null])
  }
  function setRow(parts,row){
   // The guide table is indexed by the current crop order. The shared root
@@ -390,7 +391,12 @@ export function makeModel(scene,redraw,independent=false){
    commit();return
   }
   for(const j of jobs)evict(j.h.id)
-  return buildSections(jobs,progress,stats,opt.stageBuffers).then(commit)
+  // Measure each root as its worker returns, so the first macro zoom
+  // never has to scan an entire head in a single animation frame.
+  return buildSections(jobs,progress,stats,(parts,timing)=>{
+    if(!s.patch&&parts[1]?.userData.hairs)rootBounds(parts[1],joints)
+    opt.stageBuffers?.(parts,timing)
+  }).then(commit)
  }
  function assemble(ss,s,opt){
   const {pairIDs=pair,mode='hair',chosen='',trace=false}=opt
@@ -442,7 +448,22 @@ export function makeModel(scene,redraw,independent=false){
    coverage.value=px
    const narrow=px*.10<=1
    let view=new T.Matrix4().multiplyMatrices(camera.matrixWorldInverse,scene.matrixWorld)
-   const pool=[],remove=[]
+   const pool=[],remove=[],roots=[]
+   const planes=rootPlanes(camera,view,scene,px)
+   // Release obsolete ribbon copies before expanding any new ones.
+   // Keep the selected pair and any released-hair index masks intact.
+   for(let row=0;row<ss.length;row++){
+     const id=ss[row].id,parts=geoCache.get(id),g=parts?.[1]
+     if(!g?.userData.hairs)continue
+     const bounds=rootBounds(g,joints)
+     const visible=rootVisible(bounds,planes,moved?transforms:null,row,joints)
+     roots[row]={bounds,visible}
+     if((narrow||!visible)&&!g.userData.packed&&!watch.includes(id)&&!g.userData.hidden?.size){
+       packSections(parts)
+       sameCentres(g,bounds)
+     }
+   }
+   let shadowChanged=false
    for(const l of hair.children){
     if(l.userData.solidWrap)continue
     if(l.userData.wrap){
@@ -468,27 +489,22 @@ export function makeModel(scene,redraw,independent=false){
      continue
     }
     if(l.material===filamentMat||l.material===rootLine){
-      // The depth pass projects the attached curve away from the view.
-      let isStroke=l.material===rootLine
-      l.visible=isStroke===narrow
-      l.castShadow=true
-      // Cull only a root whose complete motion envelope lies outside the frame.
-      if(l.visible){
-       const h=ss[l.userData.row]
-       const mid=vector(h.p).applyMatrix4(view)
-       const extent=1.5*Math.sqrt(l.geometry.userData.area)+28+h.traits.growth
-       if(Math.abs(mid.x)>camera.right+extent||Math.abs(mid.y)>camera.top+extent)l.visible=false
-       if(l.visible&&!isStroke)unpackSections(geoCache.get(h.id))
+      const {row,id}=l.userData,cell=roots[row]
+      const isStroke=l.material===rootLine
+      const visible=isStroke===narrow&&cell?.visible!==false
+      if(visible!==l.visible)shadowChanged=true
+      l.visible=visible;l.castShadow=true
+      if(visible&&!isStroke&&l.geometry.userData.packed){
+        unpackSections(geoCache.get(id))
+        sameCentres(l.geometry,cell?.bounds)
       }
     }
    }
    for(const obj of remove)hair.remove(obj)
    for(const obj of pool)hair.add(obj)
-   // Only magnified, inspected and released ribbons need two sides in
-   // memory. Preserve the raw coordinates when the view changes scale.
-   if(narrow)for(const [id,gs] of geoCache){
-    if(gs[1]&&!gs[1].userData.packed&&!watch.includes(id))packSections(gs)
-   }
+   // The app caches shadow maps between camera moves. If the caster
+   // set changes the next render must refresh the depth pass as well.
+   if(shadowChanged)redraw?.()
  }
  // The same roots, coils and flyaways stay on screen even when in motion.
  function detail(){

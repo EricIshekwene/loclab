@@ -15,6 +15,7 @@ require('../sim-engine.js')
 function check(ok,detail){
  if(!ok)throw new Error('Cannot reconstruct scalp geometry: '+detail)
 }
+const {sameLinks}=require('./felting.js')
 function write(array){
  const bytes=Buffer.from(array.buffer,array.byteOffset,array.byteLength)
  for(let n=0;n<bytes.length;)n+=fs.writeSync(1,bytes,n,bytes.length-n)
@@ -96,10 +97,14 @@ function exportCase(data){
    }
    // A spread copy discards the non-enumerable day-zero reference. Keep the
    // regenerated object and swap in the saved, possibly hand-posed guide.
+   if(s.patch)h.patchBoxes=strands.map(r=>sections.get(r.id).box)
    h.line=saved.line
    if(saved.feed)h.feed=saved.feed
-   if(s.cycling&&h.history){
-     for(const key of ['day','rate','produced','added','bound','loose','attached','shed','renewals']){
+   if(s.naturalLocking){
+     check(sameLinks(h.links??[],saved.links??[]),'shared roots '+h.id)
+   }
+   if((s.cycling||s.naturalLocking)&&h.history){
+     for(const key of ['day','rate','produced','added','bound','loose','attached','shed','renewals','retained','natural','manualRetained','encounters']){
        const n=h.history[key]
        if(n!=null)check(Number.isFinite(saved.history?.[key])&&Math.abs(saved.history[key]-n)<1e-6,'growth '+key+' '+h.id)
      }
@@ -146,4 +151,5 @@ function exportCase(data){
    g.dispose()
  }
 }
-exportCase(JSON.parse(fs.readFileSync(0,'utf8')))
+if(require.main===module)exportCase(JSON.parse(fs.readFileSync(0,'utf8')))
+module.exports={validate}

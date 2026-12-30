@@ -1,3 +1,4 @@
+import {feltEnabled,bridges,distribute,neighbours} from './felting.js'
 import {sectionGrowth} from './section-growth.js'
 // Synthetic parameter sampling. Survey ranges describe coverage, not prevalence.
 import {relaxExtremes} from './guide-bend.js'
@@ -53,8 +54,9 @@ export function describe(s,local={},cells=partition(s)){
    const normal=new V(n[0]/s.width,n[1]/s.depth,n[2]).normalize().toArray()
    let history=growthLedger(s,cell,traits.growth,edit)
    const follicleCell={seed:(cell.seed+Math.imul(s.seed-2026,0x9e3779b1))>>>0}
-   if(s.arealRoots&&s.cycling&&s.idlePct!==100){
-     history=sectionGrowth(s,{...cell,...follicleCell},traits.growth,history.rate)
+   const record={}
+   if(s.arealRoots&&(s.cycling||feltEnabled(s))&&s.idlePct!==100){
+     history=sectionGrowth(s,{...cell,...follicleCell,traits,local:edit},traits.growth,history.rate,undefined,record)
    }else if(s.arealRoots&&s.idlePct>0&&production(s,follicleCell,0).paused){
      let i=1,n=footprint(cell,s).hairs
      while(i<n&&production(s,follicleCell,i).paused)i++
@@ -63,7 +65,7 @@ export function describe(s,local={},cells=partition(s)){
    // Preserve the original day-zero guides byte for byte.
    const tracked=history.inactive||history.day>0||history.serviceDay>=0||s.rateSpread>0||
      (s.rate!=null&&s.rate!==timeDefaults.rate)||edit.rate!=null
-   return {id:cell.id,growthLength,history:tracked?history:undefined,seed:cell.seed,p:[p[0]*s.width,(p[1]-8)*s.depth+8,p[2]],n:normal,box:cell.box,traits,offset,local:edit}
+   return {_mat:record.active,id:cell.id,growthLength,history:tracked?history:undefined,seed:cell.seed,p:[p[0]*s.width,(p[1]-8)*s.depth+8,p[2]],n:normal,box:cell.box,traits,offset,local:edit}
  })
 }
 export function makeInventory(E,s,edits,legacyRest=false){
@@ -79,7 +81,18 @@ export function makePairInventory(E,s,edits,ids=['L01.06','R01.06'],legacyRest=f
 }
 function buildInventory(E,s,edits,legacyRest,cells){
  const options=cells?{...s,patchBoxes:cells.map(c=>c.box.slice())}:{...s,patch:false}
- const inv=E.generate(describe(s,edits,cells),options)
+ const slots=describe(s,edits,cells)
+ const inv=E.generate(slots,options)
+ for(const h of inv){
+   const mat=slots.find(t=>t.id===h.id)?._mat
+   if(mat)Object.defineProperty(h,'_mat',{value:mat})
+ }
+ bridges(inv,s)
+ distribute(inv)
+ if(inv.some(h=>h.links?.length))E.join(inv,s)
+ // New controls keep the same unsupported-arm gravity law in both arms.
+ // Preserve stored poses of cases made before this option existed.
+ if(cells&&(s.balancedOverhang||feltEnabled(s))&&s.ageDays)E.settleOverhang(inv,options)
  if(s.freeHang&&s.refinePose&&(clearance(inv).overlap>.05||E.metrics(inv).maxSkinIntrusion>.05)){
    const solver=E.dynamics(inv,s)
    for(let i=0;i<3;i++){
@@ -89,6 +102,7 @@ function buildInventory(E,s,edits,legacyRest,cells){
  }
  if(s.arealRoots&&!legacyRest)relaxExtremes(inv,E,s)
  for(let h of inv)h.rest=h.line.map(p=>p.slice())
+ neighbours(inv,E.jointStats?.(inv,s))
  // Day-zero contours use the same support, active sections and edits.
  // Omit the temporary geometry from the serialized case.
  if(s.arealRoots&&(s.ageDays>0||s.serviceDay===0)){

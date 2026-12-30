@@ -9,10 +9,8 @@ const V=T.Vector3,{sin,cos,PI,min,max,round}=Math
 const smooth=t=>(t=min(1,max(0,t)),t*t*(3-2*t))
 // One swept, tapered ribbon per hair, with world-space width in mm. Distribution
 // and curl draws are linked to the section, independent of zoom and view.
-export function fibreSeed(h){
- let x=h.seed^0x6fd8ab
- return ()=>{x=x+0x6D2B79F5|0;let t=Math.imul(x^x>>>15,x|1);t^=t+Math.imul(t^t>>>7,t|61);return ((t^t>>>14)>>>0)/4294967296}
-}
+import {family,fibreSeed,pore,shadeDraws} from './tuft-seed.js'
+export {fibreSeed} from './tuft-seed.js'
 // A worker can process the same section at several ages. Cache only the
 // measured, pre-regrowth contour, never a length from the rendered ribbon.
 // Include the settled guide (which can move when another section is edited)
@@ -33,6 +31,7 @@ function measuredContours(start,s){
  return lengths
 }
 export function rootedFibres(h,s,curve,R=fibreSeed(h),measureOnly=false){
+ if(s.patch&&h.patchBoxes)s={...s,patchBoxes:h.patchBoxes}
  const start=h._start
  // The pore persists across cycles. A replacement starts with no
  // inherited distal contour. The old generation remains in the ledger.
@@ -75,7 +74,7 @@ export function rootedFibres(h,s,curve,R=fibreSeed(h),measureOnly=false){
  const direction=new V(),normal=new V(),binormal=new V(),delta=new V(),midpoint=new V()
  // The material sampling and taper are identical for all hairs here.
  const taper=new Float64Array(N+1),tip=new Float64Array(N+1),babyTip=new Float64Array(N+1)
- const shades=new Float64Array(27),matureProgress=new Float64Array(N+1),babyProgress=new Float64Array(N+1)
+ const shades=new Float64Array(shadeDraws),matureProgress=new Float64Array(N+1),babyProgress=new Float64Array(N+1)
  const liftProfile=new Float64Array(N+1),inwardProfile=new Float64Array(N+1),sine=new Float64Array(N+1)
  for(let i=0;i<=N;i++){
    const t=i/N
@@ -91,17 +90,13 @@ export function rootedFibres(h,s,curve,R=fibreSeed(h),measureOnly=false){
  const loosen=smooth(exposed/11)
  const densityScale=max(1,s.growth/17)
  let ip=0,jp=0
- const limit=t=>max(-.487,min(.487,t)),wave=R()*6.28,hand=R()<.5?-1:1
+ const wave=R()*6.28,hand=R()<.5?-1:1
  for(let tuft=0;tuft<clumps;tuft++){
    // Related neighbours with small independent offsets, slightly softened corners.
-   const a=2*((tuft*.618033989+.067*R())%1)-1,c=2*((tuft*.414213562+.062*R())%1)-1,spread=R()
-   const u=a*edge*(1-.066*c*c)+.011*sin(9*c+wave)
-   const v=c*edge*(1-.065*a*a)+.013*cos(8*a-wave)
-   const phase=R()*2*PI,turn=(.82+R()*1.48)*hand,high=.7+R()*1.8,group=R()*2-1
+   const {u,v,phase,turn,high,group,spread,tint}=family(R,tuft,edge,wave,hand)
    const center=coord(u,v).sub(base)
    const phi=Math.atan2(center.dot(along),center.dot(side))
    const rise=1.06+group*(.19+.16*s.texture)-s.finish*.15
-   const tint=R()**2
    // Illustrative shared lay for neighbouring follicles. Reuse the original
    // tuft draws so adding winding never moves a follicle or recolours a hair.
    const turns=min(5.25*densityScale,(s.growth+5.7)/(4.1+.72*group-.48*s.curl))
@@ -111,7 +106,7 @@ export function rootedFibres(h,s,curve,R=fibreSeed(h),measureOnly=false){
    let haveProgress=false
    for(let k=0;k<4;k++){
      const variation=(.61+.66*spread+.26*(1-s.finish))
-     let fu=limit(u+(R()+R()-1)*variation/max(4,width)),fv=limit(v+(R()+R()-1)*variation/max(4,height))
+     const {fu,fv}=pore(R,u,v,variation,width,height)
      const serial=tuft*4+k
      const at=coord(fu,fv),du=coord(fu+.0002,fv).sub(coord(fu-.0002,fv)),dv=coord(fu,fv+.0002).sub(coord(fu,fv-.0002))
      const rootNormal=du.cross(dv).normalize().multiplyScalar(Math.sign(w))
@@ -119,10 +114,21 @@ export function rootedFibres(h,s,curve,R=fibreSeed(h),measureOnly=false){
      let foot=at.clone().addScaledVector(rootNormal,s.arealRoots?0:-.16)
      const body=production(s,h,serial)
      if(s.cycling)body.produced=body.activeMm
+     if(h._mat&&!measureOnly){
+       const held=h._mat.held[serial],manual=h._mat.manual[serial]
+       const hold=1-Math.exp(-(held+manual)/10)
+       const seam=h._mat.interfaces?.find(e=>e.link.tufts.includes(tuft))
+       body.felt={held,manual,hold,seam,weave:h._mat.weave?.[tuft]}
+     }
      const localExtra=body.produced-(h.history?.attached??h.history?.produced??0)
      const outgrowth=fieldOutgrowth(h,s,body,tuft,serial)
-     const baby=R()<.047+.05*s.frizz||!!(body.generation&&!(body.serviceMm*s.capture>0))
-     const reach=max(min(.01,3/h.L),min(.79,(outgrowth+(ageing&&!baby?attachmentAdvance(h,s,body):0)+(baby?-2*R():2.7+R()*4.1))/h.L))
+     const wispy=R()<.047+.05*s.frizz
+     const newborn=!!(body.generation&&!(body.serviceMm*s.capture>0))
+     const baby=wispy||newborn
+     const freeFraction=baby?1-(body.felt?.hold??0):0
+     // A replacement begins with a free tip. Its path blends continuously
+     // into the carrier using its own contact history, even without care.
+     const reach=max(min(.01,3/h.L),min(.79,(outgrowth+(ageing&&(!baby||body.felt)?attachmentAdvance(h,s,body):0)+(baby?-2*R():2.7+R()*4.1))/h.L))
      const twist=turn+hand*(R()-.5)*.86,th=phi+.56*(R()-.5),wavePhase=phase+R()*1.38
      const curl=R()*15+12,amp=(.08+.33*R()+.23*s.frizz)*(1.3-.76*s.finish)*(baby?1.8:1)
      const gain=h.history?min(1,h.history.added/14):0
@@ -255,7 +261,7 @@ export function rootedFibres(h,s,curve,R=fibreSeed(h),measureOnly=false){
          target=f.length
          if(f.escape>.6&&!baby){freeEnds++;freeMask[serial]=1}
        }
-       if(baby){freeEnds++;freeMask[serial]=1}
+       if(freeFraction>.6){freeEnds++;freeMask[serial]=1}
        let length=0
        for(let i=1;i<=N;i++)length+=ft[i].distanceTo(ft[i-1])
        lengths[serial]=length
@@ -265,11 +271,11 @@ export function rootedFibres(h,s,curve,R=fibreSeed(h),measureOnly=false){
          if(crossing)excursions.push({serial,...crossing})
        }
      }
-     for(let i=0;i<27;i++)shades[i]=R()
+     for(let i=0;i<shadeDraws;i++)shades[i]=R()
      if(measureOnly)continue
      for(let i=0;i<=N;i++){
        const t=i/N,dir=direction.subVectors(ft[min(i+1,N)],ft[max(0,i-1)]).normalize()
-       const rad=body.generation&&!body.activeMm?0:radius*taper[i]*(baby?babyTip[i]:tip[i])
+       const rad=body.generation&&!body.activeMm?0:radius*taper[i]*(freeFraction===1?babyTip[i]:tip[i]+(babyTip[i]-tip[i])*freeFraction)
        const level=ink*(.79+.23*sin(phase+t*16)+shades[round(t*26)]*.25)
        // A ribbon pair shares every attribute except UV and signed width.
        const pos=ip*3,f=ip*4,j=ip*2,pt=ft[i]

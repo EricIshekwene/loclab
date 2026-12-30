@@ -2,10 +2,12 @@
 // paths retain their own contour lengths. A shed segment is accounted for
 // separately and never silently becomes locked hair.
 import {production,footprint} from './follicles.js'
+import {feltEnabled,incorporation} from './felting.js'
 import {growthLedger} from './growth.js'
 
-export function sectionGrowth(s,h,baseLoose,rate,count=footprint(h,s).hairs){
+export function sectionGrowth(s,h,baseLoose,rate,count=footprint(h,s).hairs,record){
  const g=growthLedger(s,h,baseLoose,{rate})
+ if(feltEnabled(s)&&g.day)return incorporation(h,s,g.baseLoose,g,count,record)
  if(!s.cycling||!s.arealRoots||!g.day)return g
  const owner={seed:h.seed,history:{rate:g.rate}}
  let total=0,shed=0,live=0,atCare=0,renewals=0,unreplaced=0,maxLive=0

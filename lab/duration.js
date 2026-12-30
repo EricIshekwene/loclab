@@ -10,7 +10,7 @@ const hints={
   months:`Months average ${year} ÷ 12 days.`,
   years:`Years average ${year} days.`
 }
-export const extrapolationNote='Only a retwist gathers growth. Elapsed time alone never locks a hair. Long runs are unvalidated.'
+export const extrapolationNote='Locking and shared roots are model estimates. Long runs are unvalidated.'
 
 export function resolveDuration(amount,unit){
   if(!Object.hasOwn(scale,unit))return {error:'Choose a duration unit.'}

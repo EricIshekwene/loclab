@@ -221,21 +221,25 @@
     }
     return {points,radius,owner,index,shape,next:new Int32Array(points.length),maxR};
   }
-  function contact(c,margin,move) {
+  function contact(c,margin,move,links=null) {
     const {points,radius,owner,index,shape,next,maxR}=c;
     const inv=1/(maxR*2+margin*2+.001);
     cells.fill(-1);
     let maxOverlap=0,maxSkinIntrusion=0,overlapSamples=0;
     for(let i=0;i<points.length;i++){
       const p=points[i],r=radius[i];
-      if(index[i]>0)maxSkinIntrusion=max(maxSkinIntrusion,support(p,r+margin,shape,move));
+      const weight=c.drive?c.drive[owner[i]]:1;
+      if(index[i]>0&&weight)maxSkinIntrusion=max(maxSkinIntrusion,support(p,r+margin*weight,shape,move));
       const X=floor(p[0]*inv),Y=floor(p[1]*inv),Z=floor(p[2]*inv);
       for(let z=Z-1;z<=Z+1;z++)for(let y=Y-1;y<=Y+1;y++)for(let x=X-1;x<=X+1;x++){
         for(let j=cells[hash(x,y,z)];j>=0;j=next[j]){
           if(owner[j]===owner[i])continue;
           const q=points[j],dx=p[0]-q[0],dy=p[1]-q[1],dz=p[2]-q[2];
-          const need=r+radius[j]+2*margin,dd=dx*dx+dy*dy+dz*dz;
+          const load=c.drive?max(weight,c.drive[owner[j]]):1;
+          if(!load)continue;
+          const need=r+radius[j]+(links?links.gap(c,i,j,2*margin*load):2*margin),dd=dx*dx+dy*dy+dz*dz;
           if(dd>=need*need)continue;
+          if(c.drive)c.drive[owner[i]]=c.drive[owner[j]]=load;
           const d=sqrt(dd)||1e-8;
           maxOverlap=max(maxOverlap,need-d);overlapSamples++;
           if(!move)continue;
@@ -289,10 +293,260 @@
       }
     }
   }
-  function relax(strands,iterations,margin) {
+  // Only an explicit reciprocal link couples two guides. A crossing in a
+  // rendered view supplies no such evidence. Stations follow material
+  // distance on both rods, even when the node spacing and radii differ.
+  function sharedRoots(strands,settings,forming=false,report=null) {
+    if(!strands.some(h=>h.links?.length))return null;
+    const byId=new Map(strands.map((h,i)=>[h.id,i])),rods=new Map(),stations=[];
+    const reach=max(.5,settings?.mixMm??6);
+    const group=new Map(),groups=new Set();
+    const spans=new Map(),count=strands.length,drive=forming?new Float64Array(count):null;
+    const key=(i,j)=>min(i,j)*count+max(i,j);
+    function sample(h,step,x){
+      const t=x/step,i=min(h.line.length-2,floor(t)),b=t-i,a=1-b;
+      const inv=1/(step*h.r*h.r),u=i?a*inv:0,v=b*inv;
+      const rest=h.rest||h.line;
+      return {p:h.line[i],q:h.line[i+1],a,b,u,v,w:a*u+b*v,
+        radius:h.radii?a*h.radii[i]+b*h.radii[i+1]:h.r,
+        at:rest[i].map((y,k)=>y*a+rest[i+1][k]*b)};
+    }
+    for(let i=0;i<count;i++){
+      const a=strands[i];
+      for(const link of a.links||[]){
+        const j=byId.get(link.id);
+        if(!(j>i)||spans.has(key(i,j)))continue;
+        const b=strands[j],back=b.links?.find(l=>l.id===a.id);
+        if(!back)continue;
+        const strength=min(1,link.strength,back.strength),ha=a.L/(a.line.length-1),hb=b.L/(b.line.length-1);
+        const span=min(link.span,back.span,a.L-ha,b.L-hb);
+        const row=report?{a:a.id,b:b.id,stations:0,closestMm:Infinity,effective:0,extentMm:0}:null;
+        if(!(span>0)){
+          if(row){
+            const A=sample(a,ha,0),B=sample(b,hb,0);
+            row.closestMm=distance(A.at,B.at)-A.radius-B.radius;
+            report.push(row);spans.set(key(i,j),null);
+          }
+          continue;
+        }
+        if(!(strength>0||report))continue;
+        // Integrate over material distance. Adding a final station must
+        // never remap every existing sample when the contact band grows.
+        const step=2.5;
+        const begin=stations.length,n=max(1,Math.ceil(span/step));
+        let peak=0;
+        for(let l=1;l<=n;l++){
+          const dx=min(step,span-step*(l-1));
+          const x=step*(l-1)+dx*.5,A=sample(a,ha,x),B=sample(b,hb,x);
+          // Every station is a compliant three-axis shear connection in the
+          // head frame. The actual post-contact rest offset prevents a snap
+          // when the held pose changes to a live solve. Fixed pores and the
+          // two free ends never receive a direct link impulse.
+          const ref=A.at.map((v,k)=>v-B.at[k]),tip=1-.62*smooth((x/span-.74)/.26);
+          // A requested span is an upper limit. Where obstacles kept the
+          // shafts apart, the coupling falls to zero over the reach of
+          // loose hair. A candidate crossing can remain mechanically open.
+          const gap=Math.hypot(...ref)-A.radius-B.radius;
+          const engage=forming?1:smooth((reach-gap)/(.8*reach));
+          const weight=strength*smooth(x/max(ha,hb))*tip*engage;
+          if(row)row.closestMm=min(row.closestMm,gap);
+          if(weight>0){
+            peak=max(peak,weight*dx/step);
+            if(row){row.stations++;row.effective=peak;row.extentMm=x;row.load=(row.load||0)+weight*dx/max(ha,hb)}
+            stations.push({A,B,weight:weight*dx/max(ha,hb),ref,old:ref.slice()});
+          }
+        }
+        if(row){report.push(row);spans.set(key(i,j),null);continue}
+        if(stations.length===begin)continue;
+        // The contact allowance fades continuously with the transmitted
+        // load. Preserve the original safety margin at vanishing strength.
+        const response=smooth(peak/.60);
+        spans.set(key(i,j),{range:span+max(ha,hb),response});
+        if(forming){
+          drive[i]=max(drive[i],response);drive[j]=max(drive[j],response);
+        }
+        for(const h of [a,b]){
+          if(!rods.has(h))rods.set(h,new Float64Array(h.line.length));
+          const influence=rods.get(h),step=h.L/(h.line.length-1);
+          for(let n=1;n<influence.length&&n*step<span+12;n++)
+            influence[n]=max(influence[n],response*smooth((span+12-n*step)/10));
+        }
+        // Keep the energy of disconnected groups independent.
+        const g=group.get(a)||{hairs:new Set([a]),springs:[]},other=group.get(b);
+        if(other&&other!==g){
+          for(const h of other.hairs){g.hairs.add(h);group.set(h,g)}
+          g.springs.push(...other.springs);
+          groups.delete(other);
+        }
+        g.response=max(response,g.response||0,other?.response||0);
+        g.hairs.add(b);group.set(a,g);group.set(b,g);groups.add(g);
+        for(let k=begin;k<stations.length;k++)g.springs.push(stations[k]);
+      }
+    }
+    if(!stations.length)return null;
+    function gap(c,i,j,normal){
+      const a=c.owner[i],b=c.owner[j],joint=spans.get(key(a,b));
+      if(joint&&c.index[i]*strands[a].L/(strands[a].line.length-1)<=joint.range&&
+        c.index[j]*strands[b].L/(strands[b].line.length-1)<=joint.range)
+        return normal-joint.response*max(0,normal-.44);
+      return normal;
+    }
+    function offset(A,B,d){
+      return A.a*A.p[d]+A.b*A.q[d]-B.a*B.p[d]-B.b*B.q[d];
+    }
+    function remember(){
+      for(const {A,B,old} of stations)for(let d=0;d<3;d++)old[d]=offset(A,B,d);
+    }
+    function energy(group){
+      let e=0;
+      for(const {A,B,weight,ref} of group.springs){
+        let squared=0;
+        for(let d=0;d<3;d++)squared+=(offset(A,B,d)-ref[d])**2;
+        e+=weight*squared/(A.w+B.w);
+      }
+      return e;
+    }
+    function apply(rate,damping=0){
+      const delta=[0,0,0];
+      for(const {A,B,weight,ref,old} of stations){
+        for(let d=0;d<3;d++){
+          const x=offset(A,B,d);
+          delta[d]=forming?x:rate*(x-ref[d])+damping*(x-old[d]);
+        }
+        const len=sqrt(delta[0]**2+delta[1]**2+delta[2]**2);
+        if(len<1e-10)continue;
+        const error=forming?max(0,len-A.radius-B.radius-.71)*rate:len;
+        const k=weight*min(1.32,error)/(len*(A.w+B.w));
+        for(let d=0;d<3;d++){
+          const q=delta[d]*k;
+          A.p[d]-=A.u*q;A.q[d]-=A.v*q;B.p[d]+=B.u*q;B.q[d]+=B.v*q;
+        }
+      }
+    }
+    return {rods,apply,gap,remember,energy,groups,drive};
+  }
+  // Include proposed pairs that never came within reach. Distances refer
+  // to the sampled stations on the final rest guides, in millimetres.
+  function jointStats(strands,settings={}) {
+    const rows=[];
+    sharedRoots(strands,settings,false,rows);
+    return rows;
+  }
+  // Rebalance free arms after the two-loc fixture loses its surrounding
+  // support. The original styling already includes ordinary hang. Only
+  // additional tension from growth and engaged stations enters
+  // here. On the full scalp neighbouring rods still support those arms.
+  function settleOverhang(strands,settings){
+    if(!settings.freeHang||!strands[0]?.patchBoxes?.length||!(settings.gravity>0))return;
+    const rows=jointStats(strands,settings);
+    let changed=false;
+    for(const h of strands){
+      const joint=rows.find(r=>r.stations&&(r.a===h.id||r.b===h.id));
+      const gain=h.history?.added||0;
+      if(!gain&&!joint)continue;
+      changed=true;
+      const line=h.line,n=line.length-1,ds=h.L/n;
+      const rho=settings.density??130,s=settings.stiffness??.52;
+      // Weight per millimetre in newtons, bending rigidity in N mm².
+      // Both the effective rigidity and memory length are assumptions.
+      const weight=1e-9*PI*h.r*h.r*rho*settings.gravity;
+      const B=5.9*(.32+2.25*s*s)*(h.r/4)**4;
+      const bend=B/(ds*ds),memory=B/(8*h.r)**2;
+      // In a uniformly loaded arm the gravitational moment scales
+      // with length squared. Interpolate by the added moment fraction
+      // and the fraction of opposing station loads transmitted.
+      const transfer=joint?.load?1-exp(-joint.load):0;
+      const engaged=1-(1-transfer)*(1-gain/h.L)**2;
+      const edge=max(2*h.r,.54*(joint?.extentMm||0));
+      const preferred=line.map((p,i)=>i?p.map((v,k)=>(v-line[i-1][k])/ds):[0,0,0]);
+      const tangent=preferred.map(t=>t.slice()),target=[0,0,0];
+      // Minimize changes in curvature and lay plus gravitational energy
+      // for inextensible segments. The free tip has only one neighbour.
+      for(let iter=0;iter<128;iter++){
+        let residual=0;
+        for(let z=1;z<=n;z++){
+          const i=iter%2?z:n-z+1,arc=(i-.5)*ds;
+          if(arc<=edge)continue;
+          const t=tangent[i];
+          for(let k=0;k<3;k++){
+            const correction=(tangent[i-1][k]-preferred[i-1][k])+
+              (i<n?tangent[i+1][k]-preferred[i+1][k]:0);
+            target[k]=(memory+(i<n?2:1)*bend)*preferred[i][k]+bend*correction;
+          }
+          target[2]-=weight*(h.L-arc)*engaged*smooth((arc-edge)/(3*h.r));
+          const scale=1/(Math.hypot(...target)||1);
+          for(let k=0;k<3;k++){
+            const a=target[k]*scale;
+            residual=max(residual,abs(a-t[k]));t[k]=a;
+          }
+        }
+        if(residual<1e-8)break;
+      }
+      for(let i=1;i<=n;i++)for(let k=0;k<3;k++)line[i][k]=line[i-1][k]+ds*tangent[i][k];
+    }
+    if(changed){
+      const solver=dynamics(strands,settings);
+      for(let pass=0;pass<4;pass++)solver.resolve();
+    }
+  }
+  // Establish a relaxed proximal contact region once, before recording
+  // the rest pose. Limit each approach increment and smooth bending over
+  // the neighbouring stations. Contact and fixed segment lengths take
+  // precedence if the proposed span cannot be brought together.
+  function join(strands,settings={}) {
+    const links=sharedRoots(strands,settings,true);
+    if(!links)return strands;
+    const c=cloud(strands);
+    if(settings.freeHang&&!c.shape.patch&&!c.shape.patchBoxes?.length)
+      c.shape={width:c.shape.width,depth:c.shape.depth,meshField:true};
+    // Only touched guides participate. Initial bends are their own
+    // reference, so an unforced bend is never straightened just because
+    // a different pair acquired a candidate link.
+    const drive=c.drive=links.drive;
+    const restBend=strands.map(h=>{
+      const line=h.line,v=new Float64Array(line.length),step=h.L/(line.length-1);
+      for(let i=1;i<line.length-1;i++){
+        let b=0;
+        for(let d=0;d<3;d++)b+=(line[i][d]-.5*(line[i-1][d]+line[i+1][d]))**2;
+        v[i]=max(.24,sqrt(b)/step);
+      }
+      return v;
+    });
+    for(let j=0;j<88;j++){
+      const phase=1-smooth((j-59)/14);
+      if(phase)links.apply(.47*phase);
+      for(let k=0;k<strands.length;k++)if(drive[k]){
+        const h=strands[k],influence=links.rods.get(h);
+        const line=h.line,step=h.L/(line.length-1);
+        for(let u=1;u<line.length-1;u++){
+          const i=j%2?u:line.length-1-u;
+          const x=line[i][0]-.5*(line[i-1][0]+line[i+1][0]);
+          const y=line[i][1]-.5*(line[i-1][1]+line[i+1][1]);
+          const z=line[i][2]-.5*(line[i-1][2]+line[i+1][2]);
+          const bend=sqrt(x*x+y*y+z*z)/step;
+          const w=max(.43*phase*(influence?.[i]||0),.78*smooth((bend-restBend[k][i])/.32));
+          if(w){line[i][0]-=w*x;line[i][1]-=w*y;line[i][2]-=w*z}
+        }
+      }
+      contact(c,settings.freeHang?.61:.78,true,links);
+      for(let i=0;i<strands.length;i++)if(drive[i]){project(strands[i]);lengths(strands[i],2)}
+    }
+    for(let i=0;i<strands.length;i++)if(drive[i]){
+      const h=strands[i];
+      project(h);project(h);reconstruct(h,1);
+      if(settings.taperRoot)protectStatic(h);
+    }
+    // Refine interval contact before the rest pose is sampled. This
+    // prevents residual midpoint corrections from launching the pair.
+    const solver=dynamics(strands,settings,drive);
+    for(let pass=0;pass<4;pass++)solver.resolve();
+    return strands;
+  }
+  function relax(strands,iterations,margin,links=null) {
     const c=cloud(strands);
     for(let j=0;j<iterations;j++){
-      contact(c,margin*(1-.75*smooth((j/iterations-.6)/.4)),true);
+      if(links)links.apply(.35);
+      contact(c,margin*(1-.75*smooth((j/iterations-.6)/.4)),true,links);
       for(let i=0;i<strands.length;i++){project(strands[i]);lengths(strands[i],2)}
     }
     for(const s of strands){
@@ -343,7 +597,14 @@
     // sampling at the budget limit while preserving the full length.
     const n=min(480,Math.ceil(L/clip(h.r*1.35,3.5,5))),step=L/n;
     const path=[h.p.slice()],radii=[h.radii[0]];
-    const bendLength=(19+1.25*h.r+.22*baseLoose)/Math.sqrt(Math.max(.01,o.gravity/9.81));
+    // Load transferred to a longer shaft shortens the root bend
+    // distance. Bending length scales with sqrt(EI/tension). For
+    // similar packing, EI scales as r^4 and line mass as r^2.
+    // The independent cutout solves its unsupported arms separately.
+    const gathered=ledger.natural||0,wear=1-exp(-gathered/max(1,6*h.r));
+    const relativeRadius=h.r/max(1,.5*o.diameter);
+    const loading=o.patch?1:1+wear*(clip(relativeRadius,.62,1.42)*sqrt(baseLength/L)-1);
+    const bendLength=(19+1.25*h.r+.22*baseLoose)*loading/Math.sqrt(Math.max(.01,o.gravity/9.81));
     const onset=ledger.attached==null?2*bendLength:0;
     const recent=min(added,onset)+bendLength*(-Math.expm1(-max(0,added-onset)/bendLength));
     const seam=baseLoose+added,launch=baseLoose+recent;
@@ -359,6 +620,17 @@
       const vec=[0,0,0],p=path[i-1];
       if(ext&&mid>baseLength)ext.tangent(vec,mid-baseLength);
       else for(let q=0;q<3;q++)vec[q]=(1-a)*(h.line[k+1][q]-h.line[k][q])+a*(h.line[k+2][q]-h.line[k+1][q]);
+      // Newly incorporated contour can relax the original side sweep.
+      // Retain each section's seeded curl, finish and launch direction.
+      if(wear>0&&!o.patch&&mid<=baseLength){
+        const flex=(1+.62*(h.traits.curl-o.curl)+.5*(o.finish-h.traits.finish));
+        const loosen=wear*smooth((x-1.5)/16);
+        const swivel=loosen*o.variation*(h.traits.curl-o.curl+h.traits.frizz-o.frizz)*1.45;
+        const dx=vec[0],dy=vec[1];
+        vec[0]=dx*cos(swivel)-dy*sin(swivel);
+        vec[1]=dy*cos(swivel)+dx*sin(swivel);
+        vec[2]-=loosen*(o.gravity/9.81)*(.16+.40*(1-loading))*flex;
+      }
       const scale=step/(sqrt(vec[0]**2+vec[1]**2+vec[2]**2)||1);
       path.push(p.map((y,q)=>y+vec[q]*scale));
       // A service event moves only the gathering boundary. Previously
@@ -437,6 +709,7 @@
   function pull(strands,id,index,target,settings) {
     const s=strands.find(s=>s.id===id);
     if(!s || !Number.isFinite(index) || !Array.isArray(target) || target.length!==3 || !target.every(Number.isFinite) || !(index>0))return strands;
+    const links=sharedRoots(strands,settings);
     const pts=s.line,n=pts.length-1,i=clip(Math.round(index),1,n);
     const reach=i*s.L/n,fac=min(1,reach/(distance(s.p,target)||1));
     const goal=target.map((t,k)=>s.p[k]+(t-s.p[k])*fac);
@@ -449,9 +722,13 @@
     for(let iter=0;iter<12;iter++){
       for(let k=0;k<3;k++)pts[i][k]+=(goal[k]-pts[i][k])*.65;
       for(let j=1;j<=n;j++)support(pts[j],(s.radii?.[j]??s.r)+.25,shape,true);
+      if(links){
+        links.apply(.46);
+        for(const h of links.rods.keys())if(h!==s)project(h);
+      }
       project(s);lengths(s,4);
     }
-    relax(strands,4,.48);
+    relax(strands,4,.48,links);
     if(settings?.freeHang)dynamics(strands,settings).resolve();
     else if(settings?.taperRoot===true)for(const h of strands)protectStatic(h);
     return strands;
@@ -475,7 +752,7 @@
   // Optional extra solve at the end of a drag. Release the kinematic
   // point constraint while retaining all root pins and the displaced pose.
   function settle(strands,settings={}) {
-    relax(strands,30,.72);
+    relax(strands,30,.72,sharedRoots(strands,settings));
     if(settings.freeHang)dynamics(strands,settings).resolve();
     else if(settings.taperRoot===true)for(const h of strands)protectStatic(h);
     return strands;
@@ -483,8 +760,8 @@
   // Moving-frame position-based dynamics. Preserve velocities and previous
   // particle positions in inertial world coordinates. All constraints are
   // solved in the current head frame. Positions use mm and time uses seconds.
-  function dynamics(strands,settings={}) {
-    const c=cloud(strands),pts=c.points,N=pts.length;
+  function dynamics(strands,settings={},drive=null) {
+    const c=cloud(strands),pts=c.points,N=pts.length,links=sharedRoots(strands,settings);
     if(settings.freeHang&&!c.shape.patch&&!c.shape.patchBoxes?.length)c.shape={width:c.shape.width,depth:c.shape.depth,meshField:true};
     const M=new Float64Array(9),origin=[0,8,53],rest=new Float64Array(3*N);
     const world=new Float64Array(3*N),v=new Float64Array(3*N);
@@ -508,6 +785,31 @@
         if(j && j<s.line.length-1)
           curvature[3*i+k]=p[k]-(line[j-1][k]+line[j+1][k])*.5;
       }
+    }
+    // Position projections can inject kinetic energy into a long chain
+    // through its bent, coupled base. During unforced release with fixed
+    // pins, cap the kinetic energy by the preceding damped kinetic energy
+    // plus work from gravity, local bending and joint elasticity. The
+    // common density factor and 1/2 cancel in this comparison.
+    function energy(group,g,ratio,rate){
+      let kinetic=0,potential=3*rate*links.energy(group);
+      for(const h of group.hairs){
+        const first=start.get(h.id),n=h.line.length;
+        const mass=h.r*h.r*h.L/(n-1);
+        for(let j=1;j<n;j++){
+          const i=first+j,a=i*3;
+          const p=pts[i],z=M[6]*p[0]+M[7]*(p[1]-8)+M[8]*(p[2]-53);
+          let speed=0,root=0,bend=0;
+          for(let k=0;k<3;k++){
+            speed+=v[a+k]*v[a+k];
+            root+=(p[k]-rest[a+k])**2;
+            if(j<n-1)bend+=(p[k]-(pts[i-1][k]+pts[i+1][k])*.5-curvature[a+k])**2;
+          }
+          kinetic+=mass*speed;
+          potential+=mass*(2*g*z+ratio*(21500*rootWeight[i]*root+3*88000*bend));
+        }
+      }
+      return {kinetic,potential};
     }
     const pairs=[],near=[];
     const last=new Float64Array(3*N),diag=new Float64Array(N),pressure=new Float64Array(N);
@@ -567,15 +869,19 @@
       }
       for(let k=0;k<near.length;k++){
         const i=near[k],p=pts[i],x=p[0],y=p[1],z=p[2];
-        const depth=support(p,c.radius[i]+margin,c.shape,true);
+        if(drive&&!drive[c.owner[i]])continue;
+        const depth=support(p,c.radius[i]+margin*(drive?drive[c.owner[i]]:1),c.shape,true);
         if(mu&&depth>0)pressure[i]+=depth;
         if(mu&&depth>0)friction(i,-1,(p[0]-x)/depth,(p[1]-y)/depth,(p[2]-z)/depth,mu*depth);
       }
       for(let k=0;k<pairs.length;k+=2){
         const i=pairs[k],j=pairs[k+1];
         const p=pts[i],q=pts[j],dx=p[0]-q[0],dy=p[1]-q[1],dz=p[2]-q[2];
-        const need=c.radius[i]+c.radius[j]+2*margin,dd=dx*dx+dy*dy+dz*dz;
+        const load=drive?max(drive[c.owner[i]],drive[c.owner[j]]):1;
+        if(!load)continue;
+        const need=c.radius[i]+c.radius[j]+(links?links.gap(c,i,j,2*margin*load):2*margin*load),dd=dx*dx+dy*dy+dz*dz;
         if(dd>=need*need)continue;
+        if(drive)drive[c.owner[i]]=drive[c.owner[j]]=load;
         const d=sqrt(dd)||1e-7;
         const wi=inv[i],wj=inv[j],a=.78*(need-d)/(d*(wi+wj||1));
         if(wi) {p[0]+=a*wi*dx;p[1]+=a*wi*dy;p[2]+=a*wi*dz}
@@ -610,6 +916,8 @@
     function enforceLengths(skin,rods=strands) {
       // Follow each rod from the anchored end and keep segment lengths exact.
       for(const s of rods) {
+        const load=drive?drive[c.owner[start.get(s.id)]]:1;
+        if(!load)continue;
         const nodes=s.line,h=s.L/(nodes.length-1);
         for(let j=1;j<nodes.length;j++) {
           const a=nodes[j-1],p=nodes[j];
@@ -621,7 +929,7 @@
             }
             const scale=h/(d<1e-8?(distance(a,p)||1):d);
             for(let k=0;k<3;k++)p[k]=a[k]+(p[k]-a[k])*scale;
-            if(!skin || q===2 || !support(p,(s.radii?.[j]??s.r)+.15,c.shape,true))break;
+            if(!skin || q===2 || !support(p,(s.radii?.[j]??s.r)+.15*load,c.shape,true))break;
           }
           if(j===1&&skin&&settings.taperRoot===true)protectLaunch(s,h);
         }
@@ -633,6 +941,8 @@
     const mid=[0,0,0];
     function shellPass(rods=strands) {
       for(const s of rods) {
+        const load=drive?drive[c.owner[start.get(s.id)]]:1;
+        if(!load)continue;
         const line=s.line,h=s.L/(line.length-1);
         let active=false;
         for(let j=1;j<line.length;j++) {
@@ -643,10 +953,10 @@
               const ratio=h/(distance(a,b)||1);
               for(let l=0;l<3;l++)b[l]=a[l]+(b[l]-a[l])*ratio;
               if(k===4)break;
-              if(support(b,r+.09,c.shape,true))continue;
+              if(support(b,r+.09*load,c.shape,true))continue;
             }
             for(let l=0;l<3;l++)mid[l]=(a[l]+b[l])*.5;
-            if(!support(mid,rad+.025,c.shape,true))break;
+            if(!support(mid,rad+.025*load,c.shape,true))break;
             for(let l=0;l<3;l++)b[l]=2*mid[l]-a[l];
             active=true;
           }
@@ -660,6 +970,8 @@
       const touched=new Set();
       for(let k=0;k<pairs.length;k+=2){
         const i=pairs[k],j=pairs[k+1],p=pts[i],q=pts[j];
+        const load=drive?max(drive[c.owner[i]],drive[c.owner[j]]):1;
+        if(!load)continue;
         const rr=c.radius[i]+c.radius[j];
         if(distance(p,q)>rr+1.95)continue;
         const ia=c.index[i]?i-1:i,ja=c.index[j]?j-1:j;
@@ -668,9 +980,10 @@
           const dx=(p[0]+pts[a][0]-q[0]-pts[b][0])*.5;
           const dy=(p[1]+pts[a][1]-q[1]-pts[b][1])*.5;
           const dz=(p[2]+pts[a][2]-q[2]-pts[b][2])*.5;
-          const need=.5*(rr+c.radius[a]+c.radius[b])+.28;
+          const need=.5*(rr+c.radius[a]+c.radius[b])+.28*load;
           const dd=dx*dx+dy*dy+dz*dz;
           if(dd>=need*need)continue;
+          if(drive)drive[c.owner[i]]=drive[c.owner[j]]=load;
           const d=sqrt(dd)||1e-7,w=(need-d)/d*.93/(inv[i]+inv[j]||1);
           for(let side=0;side<2;side++){
             const h=side?j:i;
@@ -743,6 +1056,12 @@
       const drag=exp(-(settings.freeHang?1.7+15*damping:1.65+13*damping)*dt);
       const stiffnessRatio=130/density*(.32+2.25*stiffness*stiffness);
       if(settings.freeHang)remember();
+      if(links)links.remember();
+      const linkRate=links?1000*130/density:0;
+      const free=links&&settings.freeHang&&oldX.every((x,k)=>x===position[k])&&oldQ.every((x,k)=>x===quaternion[k]);
+      if(free)for(const group of links.groups){
+        group.prior=grab&&[...group.hairs].some(h=>h.id===grab.id)?null:energy(group,g,stiffnessRatio,linkRate);
+      }
       // Inertial prediction in world space, transformed back into the new
       // local frame. Absolute root positions always follow the prescribed head.
       for(let i=0,k=0;i<N;i++,k+=3) {
@@ -778,6 +1097,7 @@
         goal=s.p.map((a,k)=>a+(grab.target[k]-a)*scale);
         support(goal,c.radius[grabbed]+.25,c.shape,true);
       }
+      const linkStep=1-exp(-linkRate*dt2),linkDamp=1-exp(-2*sqrt(linkRate/3)*dt);
       const bend=dt2*stiffnessRatio*(settings.freeHang?88000:14000),relax=bend/(1+1.5*bend);
       for(let pass=0;pass<3;pass++){
         // Second-difference bend constraint, relaxed toward stored curvature.
@@ -807,6 +1127,7 @@
             else p[k]+=step;
           }
         }
+        if(links)links.apply(linkStep,linkDamp);
         collisions(settings.freeHang?.55:.76,pass===0,settings.freeHang?.34:0);
         for(let j=0;j<strands.length;j++)project(strands[j]);
       }
@@ -821,7 +1142,7 @@
         for(let k=0;k<pairs.length;k+=2){
           const i=pairs[k],j=pairs[k+1],p=pts[i],q=pts[j];
           const dx=p[0]-q[0],dy=p[1]-q[1],dz=p[2]-q[2];
-          const dd=dx*dx+dy*dy+dz*dz,need=c.radius[i]+c.radius[j]+.94;
+          const dd=dx*dx+dy*dy+dz*dz,need=c.radius[i]+c.radius[j]+(links?links.gap(c,i,j,.94):.94);
           if(dd>=need*need) continue;
           const d=sqrt(dd)||1e-7,a=(need-d)/d*.72/(inv[i]+inv[j]||1);
           for(let u=0;u<2;u++){
@@ -861,10 +1182,22 @@
       }
       commit(dt);
       if(settings.freeHang)dissipate(dt,damping);
+      if(free)for(const group of links.groups){
+        if(!group.prior)continue;
+        const prior=group.prior,now=energy(group,g,stiffnessRatio,linkRate);
+        const allowed=max(0,prior.kinetic*drag**2+prior.potential-now.potential);
+        if(now.kinetic>allowed){
+          const f=1-group.response*(1-sqrt(allowed/now.kinetic));
+          for(const h of group.hairs){
+            const base=3*start.get(h.id);
+            for(let k=3;k<3*h.line.length;k++)v[base+k]*=f;
+          }
+        }
+      }
       return strands;
     }
     reset();
     return {step,reset,checkpoint,resolve,get massKg(){return totalVolume*clip(settings.density??130,40,300)}};
   }
-  global.LabEngine={generate,pull,metrics,settle,dynamics};
+  global.LabEngine={generate,pull,metrics,settle,dynamics,join,jointStats,settleOverhang};
 })(typeof window==='undefined'?globalThis:window);

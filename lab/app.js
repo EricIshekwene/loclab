@@ -1,3 +1,4 @@
+import {sameLinks} from './felting.js'
 import {capacity,chooseSize} from './capacity.js'
 import {mountSettings} from './controls.jsx'
 import {uploader} from './upload.js'
@@ -26,7 +27,7 @@ import {makeModel,pair} from './model.js'
 import {adjacent} from './grid.js'
 const $=id=>document.getElementById(id), all=s=>[...document.querySelectorAll(s)], V=T.Vector3,Q=T.Quaternion,E=window.LabEngine
 const {min,max,abs,sin,cos,PI,round}=Math,clamp=(x,a,b)=>min(b,max(a,x)),v=a=>new V(...a)
-const base={...extra,...rootDefaults,cycling:true,productionKey:0,fieldGrowth:true,coherentRoots:true,organicShaft:true,refinePose:true,taperRoot:true,arealRoots:true,idlePct:12,hairSpreadPct:24,fibreDensity:194,count:134,stage:3,diameter:8,length:151,growth:9,gravity:9.81,seed:2026,variation:.75,part:.35,bend:.5,patch:false,width:1,depth:1,frizz:.65,cross:false,finish:.7,curl:.3,tip:.45,pattern:0,lengthSpread:.75,diameterSpread:.75,stiffness:.52,damping:.4,density:130}
+const base={...extra,...rootDefaults,balancedOverhang:true,naturalLocking:true,joinRoots:true,cohesion:1,cycling:true,productionKey:0,fieldGrowth:true,coherentRoots:true,organicShaft:true,refinePose:true,taperRoot:true,arealRoots:true,idlePct:12,hairSpreadPct:24,fibreDensity:194,count:134,stage:3,diameter:8,length:151,growth:9,gravity:9.81,seed:2026,variation:.75,part:.35,bend:.5,patch:false,width:1,depth:1,frizz:.65,cross:false,finish:.7,curl:.3,tip:.45,pattern:0,lengthSpread:.75,diameterSpread:.75,stiffness:.52,damping:.4,density:130}
 const independent=document.body.dataset.workspace==='pair'
 const workspace=independent?'pair':'head'
 const inventoryFor=(settings,pins,pairIDs,legacy=false)=>independent?
@@ -39,8 +40,22 @@ const headState=()=>({position:pos.toArray(),quaternion:rot.toArray()})
 const clone=x=>structuredClone(x)
 const canvas=$('viewport'),scene=new T.Scene(),camera=new T.OrthographicCamera(-1,1,1,-1,.5,4000)
 camera.up.set(0,0,1)
-const renderer=new T.WebGLRenderer({canvas,alpha:true,antialias:true,preserveDrawingBuffer:true})
-renderer.setPixelRatio(devicePixelRatio);renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFShadowMap
+// Native MSAA on Mesa llvmpipe leaves bright 64 px tile boundaries in
+// dense line passes. Resolve four subpixels in the compositor on that
+// driver. Keep native MSAA on other GPUs, including HiDPI Macs.
+function tileWorkaround(){
+ const probe=document.createElement('canvas')
+ probe.width=probe.height=1
+ const gl=probe.getContext('webgl2')
+ if(!gl)return false
+ try{
+   const info=gl.getExtension('WEBGL_debug_renderer_info')
+   return !!info&&/llvmpipe/i.test(gl.getParameter(info.UNMASKED_RENDERER_WEBGL))
+ }finally{gl.getExtension('WEBGL_lose_context')?.loseContext()}
+}
+const supersample=tileWorkaround()
+const renderer=new T.WebGLRenderer({canvas,alpha:true,antialias:!supersample,preserveDrawingBuffer:true})
+renderer.setPixelRatio(devicePixelRatio*(supersample?2:1));renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFShadowMap
 const pivot=new T.Group(),content=new T.Group(),C=new V(0,8,53),pos=new V(),rot=new Q(),targetP=new V(),targetQ=new Q()
 scene.add(pivot);pivot.add(content);content.position.copy(C).negate()
 renderer.shadowMap.autoUpdate=false
@@ -453,7 +468,7 @@ let working=false,paintQueued=false,pendingFeed=null,feedStats=null
 function feedReadout(){
  const el=$('growthAdvance'),a=feedStats
  el.hidden=!s.cycling
- el.textContent=a?('Day '+a.from+' → '+a.day+' · '+a.owners.join(' + ')+'. '+a.carried.toLocaleString()+' paths carried forward, '+a.renewed+' pores renewed. '+a.remaining.pairs+' hair pairs still touching after the contact step. The part remains unresolved.'):
+ el.textContent=a?('Day '+a.from+' → '+a.day+' · '+a.owners.join(' + ')+'. '+a.carried.toLocaleString()+' paths carried forward, '+(a.previouslyEmpty?a.previouslyEmpty+' previously empty, ':'')+a.renewed+(a.renewed===1?' pore renewed. ':' pores renewed. ')+a.remaining.pairs.toLocaleString()+(a.remaining.pairs===1?' pair touching':' pairs touching')+(a.stop&&Number.isFinite(a.remaining.peakMm)?' after '+a.sweeps+' passes ('+a.stop+'). Peak overlap '+(a.remaining.peakMm*1000).toFixed(1)+' µm.':'.')+' The part remains unresolved.'):
   'Advance time from a still Hair or Roots view to follow the selected pair. Regroup released hairs first. One contact step per date you apply.'
 }
 let approvedPoints=0
@@ -1005,10 +1020,10 @@ if(independent){
  canvas.setAttribute('aria-label','Interactive two-loc patch. Drag to orbit or double-click to focus.')
 }else $('patch').title='Open a separate two-loc test in its own tab'
 
-function frameCurve(points,rootId){
+function frameCurve(points,rootId,axis=null){
  cameraLoad()
  autoFit=false;flight=null;look='';camButtons()
- const h=ss.find(h=>h.id===rootId)||ss[0],n=v(h.n).applyQuaternion(rot)
+ const h=ss.find(h=>h.id===rootId)||ss[0],n=(axis||v(h.n)).applyQuaternion(rot)
  pitch=Math.asin(clamp(n.z,-.99999,.99999));yaw=Math.atan2(n.x,-n.y)
  cameraUpdate()
  const inv=camera.quaternion.clone().invert(),bounds=new T.Box3()
@@ -1075,7 +1090,7 @@ $('static').onclick=()=>{
  staticPose=true;s.gravity=9.81;mode='orbit'
  generate(false)
  if(autoFit)frame()
- toast('Static pose · separated shape restored · Undo available')
+ toast('Static pose · settled shape restored · Undo available')
 }
 $('earth').onclick=()=>{
  s.gravity=9.81;s.freeHang=true
@@ -1304,7 +1319,32 @@ function replaceGrowth(partial,message){
  if(autoFit&&('ageDays' in partial||'serviceDay' in partial||'separationDay' in partial))frame()
  toast(message||'Day '+s.ageDays+' · Growth updated · Undo available')
 }
-const syncTimeline=mountTimeline({container:$('time'),download:file,apply:replaceGrowth})
+function frameJoin(a,b,extent){
+ // Show the fork from the side of the part. Looking straight down a
+ // converged guide hides the seam behind the first overlying shaft.
+ const n=v(a.n).add(v(b.n)).normalize()
+ const axis=v(b.p).sub(v(a.p)).cross(n).normalize()
+ if(axis.y>0)axis.negate()
+ axis.addScaledVector(n,.57).normalize()
+ const visible=h=>h.line.slice(0,2+Math.ceil((extent+12)*(h.line.length-1)/h.L))
+ frameCurve([...visible(a),...visible(b)],a.id,axis)
+}
+function inspectJoin(a,b){
+ if(working||gate.busy)return
+ const first=inventory.find(h=>h.id===a)
+ const joint=first?.links?.find(l=>l.id===b&&l.loading?.stations)
+ if(!joint)return
+ pause(false)
+ if(!s.patch){
+   changePair([a,b]);selected=a
+   $('display').value='hair'
+   switchPatch(true)
+ }else if($('display').value!=='hair'){
+   $('display').value='hair';paint()
+ }
+ frameJoin(first,inventory.find(h=>h.id===b),joint.loading.extentMm)
+}
+const syncTimeline=mountTimeline({container:$('time'),download:file,apply:replaceGrowth,inspectJoin})
 $('tripPreview').onclick=previewTrip
 const syncSeries=mountSeries({apply:replaceGrowth,download,notify:toast})
 $('shot').onclick=()=>{renderer.render(scene,camera);download('LocLab-'+s.seed+'.png',canvas.toDataURL())}
@@ -1312,12 +1352,12 @@ $('open').onclick=()=>$('file').click()
 function check(t){if(!t)throw Error('Invalid case')}
 function vec(a,n=3,limit=3000){check(Array.isArray(a)&&a.length===n&&a.every(x=>Number.isFinite(x)&&abs(x)<=limit));return a}
 function validateSettings(r){
- r={...draws,cycling:false,wearDays:7,mixMm:6,productionKey:0,fieldGrowth:false,coherentRoots:false,organicShaft:false,refinePose:false,taperRoot:false,arealRoots:false,...r}
+ r={...draws,balancedOverhang:false,naturalLocking:false,joinRoots:true,cohesion:1,cycling:false,wearDays:7,mixMm:6,productionKey:0,fieldGrowth:false,coherentRoots:false,organicShaft:false,refinePose:false,taperRoot:false,arealRoots:false,...r}
  let newSettings={}
  for(let [k,val] of Object.entries(base)){
   let x=r[k];check(typeof x===typeof val)
   if(typeof val==='number'){
-   let [a,b,d]=specs[k]||timeBounds[k]||wearBounds[k]||({stage:[0,4,1],pattern:[0,2,1],lengthKey:[0,2147483646,1],growthKey:[0,2147483646,1],productionKey:[0,2147483646,1],seed:[1,2147483646,1]})[k]
+   let [a,b,d]=specs[k]||timeBounds[k]||wearBounds[k]||({cohesion:[0,2,.05],stage:[0,4,1],pattern:[0,2,1],lengthKey:[0,2147483646,1],growthKey:[0,2147483646,1],productionKey:[0,2147483646,1],seed:[1,2147483646,1]})[k]
    check(x>=a&&x<=b&&abs((x-a)/d-round((x-a)/d))<1e-6)
   }
   newSettings[k]=x
@@ -1403,6 +1443,7 @@ function restore(o){
   }
   if(!legacy){
    check((!h.history&&!a.history)||equalState(h.history,a.history))
+   check(sameLinks(h.links??[],a.links??[]))
    check(equal(a.offset,h.offset)&&Object.keys(h.traits).every(k=>same(a.traits[k],h.traits[k])))
    check(a.rest.length===h.rest.length&&a.rest.every((p,i)=>equal(p,h.rest[i])))
    if(a.velocity!=null)h.velocity=vec(a.velocity,3*a.line.length,2251)
@@ -1472,7 +1513,12 @@ parting=mountParting({container:partMount,content,focus:frameCurve,draw,save:fil
  read:()=>({s,edits,changed,playing,field:fieldStudy?.active,released,
    pair:relevant(),geometry:ids.map(id=>model.gather(id))})})
 window.LocLab={workspace,transport:()=>clone(feedStats),parting:()=>parting.inspect(),timing:gate.history,ready:()=>gate.ready,field:()=>fieldStudy.inspect(),excursions:()=>clone(crossings()),hairCounts:()=>ss.map(h=>{const m=model.rootData(h.id);return {id:h.id,hairs:m?.hairs,reserved:m?.hidden?.size,freeEnds:m?.freeEnds,partExcursions:m?.excursions.length,maxMismatch:m?.maxMismatch}}),snapshot:()=>clone(snapshot()),restore:o=>ingest(clone(o)),study:()=>clone(studyRecord()),inspect:()=>({playing,staticPose,mode,flight:!!flight,detail:model.detail(),grid:ground.enabled,metrics:info,geometries:renderer.info.memory.geometries,calls:renderer.info.render.calls,triangles:renderer.info.render.triangles}),screen:(id,i)=>content.localToWorld(v(ss.find(h=>h.id===id).line[i])).project(camera).toArray()}
-const durationRoute=independent||location.hash==='#growth'||location.hash==='#pair-growth'
+// Share an unmaintained baseline at any whole elapsed day. The hash
+// initializes only the clock, with the same solver and memory checks.
+const dateMatch=/^#growth-(\d{1,5})$/.exec(location.hash)
+const dated=dateMatch&&Number(dateMatch[1])<=timeBounds.ageDays[1]
+if(dated)s.ageDays=Number(dateMatch[1])
+const durationRoute=dated||independent||location.hash==='#growth'||location.hash==='#pair-growth'
 const headTrial=!independent&&location.hash==='#head7',fieldRoute=location.hash==='#contact',trialRoute=location.hash==='#trials',matched=location.hash==='#series'||location.hash==='#week'||trialRoute
 if(fieldRoute||matched||location.hash==='#pair-growth'||location.hash==='#pair'||location.hash==='#growth90')s.patch=true
 if(fieldRoute||matched||location.hash==='#growth90')s.ageDays=location.hash==='#week'?7:90
@@ -1480,9 +1526,12 @@ if(headTrial)s.ageDays=7
 resize();generate();home()
 if(headTrial)$('jumpField').click()
 if(durationRoute)document.querySelector('[data-panel=time]').click()
-if(fieldRoute||matched||location.hash==='#growth90'){
+if(fieldRoute||matched||location.hash==='#growth90'||dated&&independent){
  flight=null;look='';autoFit=false
- macroFit();camButtons()
+ const load=dated&&independent&&ss[0]?.links?.[0]?.loading
+ if(load?.stations)frameJoin(ss[0],ss[1],load.extentMm)
+ else macroFit()
+ camButtons()
  document.querySelector('[data-panel=time]').click()
  if(fieldRoute)$('jumpField').click()
  if(matched)$('growthSeries').open=true

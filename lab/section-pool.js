@@ -47,7 +47,7 @@ export async function buildSections(jobs,progress,stats,stage){
    const j=jobs[next++],{h,s,mode,quality,row}=j
    let files,parts,timing={}
    if(!noWorker){
-    try{files=await send(worker(i),{h:{...h,_start:h._start},s,mode,quality,row})}
+    try{files=await send(worker(i),{h:{...h,_mat:h._mat,_start:h._start},s,mode,quality,row})}
     catch{if(stop)return;noWorker=true;stats.fallback=true}
     if(stop)return
    }

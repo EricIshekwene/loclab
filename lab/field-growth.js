@@ -14,22 +14,31 @@ function coil(h,tuft,serial){
 // Capture only material that was already present on the day of service.
 // The 3 mm residual on the guide comes from the starting loose length.
 export function capturedNew(h,s,body){
+ if(body.felt)return body.felt.manual
  const service=h.history?.serviceDay??s.serviceDay
  if(!(service>0&&service<=s.ageDays))return 0
  const available=body.serviceMm??(body.rate??body.produced/s.ageDays)*service
  return Math.min(body.produced,available*s.capture)
 }
 export function attachmentAdvance(h,s,body){
+ if(body.felt)return (body.felt.held+body.felt.manual)*s.projection
  if(!s.fieldGrowth||!s.coherentRoots||!s.wearDays)return Math.min(h.history.bound,body.produced*s.projection)
  return capturedNew(h,s,body)*s.projection
 }
 export function fieldOutgrowth(h,s,body,tuft,serial){
  const projection=s.projection??.60
+ if(body.felt){
+   const {held,manual}=body.felt
+   const base=body.generation?0:h.history.baseLoose
+   const start=h.history.serviceDay>=0?base-s.capture*Math.max(0,base-3):base
+   const local=s.fieldGrowth?Math.max(.05,Math.min(1,projection+(1-2*coil(h,tuft,serial))*.19)):projection
+   return start+Math.max(0,body.produced-held-manual)*local
+ }
  const base=s.growth+(body.produced-(h.history?.attached??h.history?.produced??0))*projection
  if(!s.fieldGrowth||!s.coherentRoots||!s.wearDays)return Math.max(0,base)
  // Per-fibre extension varies only on exposed new contour. Any captured
  // amount remains carried on the shaft, with its original material budget.
- const open=Math.max(0,body.produced-capturedNew(h,s,body))
+ const open=Math.max(0,body.produced-capturedNew(h,s,body)-(body.felt?.held||0))
  const initial=body.generation?0:h.history?.baseLoose
  const groomed=h.history?.serviceDay>=0&&h.history.serviceDay<=s.ageDays
  const fromStart=initial==null?base-open*projection:initial-(groomed?Math.max(0,initial-3)*s.capture:0)
@@ -57,7 +66,7 @@ export function fieldLay(h,s,body,{tuft,serial},reg){
  }
  const {wear,spread,reach}=wearState(s,half,retained,response)
  const tight=reg.tight*(c>0?Math.min(1,response/c):1)
- const exposed=Math.max(0,body.produced-capturedNew(h,s,body))
+ const exposed=Math.max(0,body.produced-capturedNew(h,s,body)-(body.felt?.held||0))
  const open=Math.min(1,exposed*s.projection/(9.4+2.3*s.finish))
  // The second, slower effect recruits additional edge tufts only if new
  // material is available and there is sideways freedom. A paused hair can

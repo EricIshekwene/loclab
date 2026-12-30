@@ -13,7 +13,7 @@
   "private": true,
   "scripts": {
     "build": "node lab/build.mjs && node lab/site.mjs",
-    "test": "node --no-warnings lab/growth.test.cjs && node --no-warnings lab/timeline.test.cjs && node --no-warnings lab/filament.test.cjs && node --no-warnings lab/draw-study.test.cjs && node --no-warnings lab/history.test.cjs && node --no-warnings lab/parting/parting.test.cjs && node --no-warnings lab/matched.test.cjs && node --no-warnings lab/cycles.test.cjs && node --no-warnings --test lab/field/extent.test.mjs && node --no-warnings lab/continuous.test.cjs",
+    "test": "node --no-warnings lab/growth.test.cjs && node --no-warnings lab/timeline.test.cjs && node --no-warnings lab/filament.test.cjs && node --no-warnings lab/draw-study.test.cjs && node --no-warnings lab/history.test.cjs && node --no-warnings lab/parting/parting.test.cjs && node --no-warnings lab/matched.test.cjs && node --no-warnings lab/cycles.test.cjs && node --no-warnings --test lab/field/extent.test.mjs && node --no-warnings lab/continuous.test.cjs && node --no-warnings lab/root-bounds.test.cjs && node --no-warnings lab/felting.test.cjs",
     "verify:live": "node lab/verify-live.mjs"
   },
   "engines": {

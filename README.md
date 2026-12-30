@@ -28,11 +28,31 @@ Use the arrow keys on a slider for precise steps. Wait for the render to finish 
 
 React manages the Hair and Vary fields. The existing Three.js scene and physics stay outside the React update cycle. In a Chromium test, applying 9.4 mm diameter, 154 mm start length and 10.5 mm loose length together produced the same serialized guides as three separate edits. Rendering work dropped from three builds to one. The hair density and growth calculations were unchanged.
 
-## Growth beyond day 90
+## Growth without retwisting
 
-[![Day 91 in the independent crown patch, showing growth cycles, material transport and remaining contacts](media/continued-growth.png)](media/continued-growth.png)
+[Day 25](https://loclab-iota.vercel.app/two-locs#growth-25) · [Day 52](https://loclab-iota.vercel.app/two-locs#growth-52) · [Day 90](https://loclab-iota.vercel.app/two-locs#growth-90) · [Day 180](https://loclab-iota.vercel.app/two-locs#growth-180) · [Day 270](https://loclab-iota.vercel.app/two-locs#growth-270) · [One year](https://loclab-iota.vercel.app/two-locs#growth-365) · [18 months](https://loclab-iota.vercel.app/two-locs#growth-548) · [Two years](https://loclab-iota.vercel.app/two-locs#growth-730)
 
-With seed 2026, apply days 89, 90, 91 and 180 in **Two locs** without retwisting. In the default case, the loose guide length for L01.06 was 25.29, 25.48, 25.66 and 41.74 mm. The amount gathered stayed at 0.00 mm. The screenshot shows the day-91 contact step. The 688 contacting pairs are a simulation result for that sequence. They remain unresolved.
+**Natural locking** lets coiled growth collect into an established loc between services. **Allow shared roots** lets neighbouring sections form a connection that can transmit a pull. Select a pair under **Growth** to inspect its shared base. Compare the same time and seed with shared roots disabled, a one-time separation, or a retwist.
+
+[See the evidence, reference links, equations and limitations](NATURAL-LOCKING.md). In the two-year example the L01.06 loose region falls from 115.65 mm in the earlier model to 24.41 mm with natural locking. Its follicles produce the same amount in both runs. These outputs describe a simulation with assumed friction and retention. No duration guarantees that two actual locs will marry.
+
+[![Crown pair at nine dates between day 0 and day 730](media/locking-timeline.png)](media/locking-timeline.png)
+
+[![Day 180 with no service, one root separation or one retwist](media/care-day180.png)](media/care-day180.png)
+
+| [Full head at two years](https://loclab-iota.vercel.app/head#growth-730) | Crown of the same head |
+| --- | --- |
+| [![134 locs at two years without service](media/head-730.png)](media/head-730.png) | [![Two-year crown with partial obscuration of the grid](media/crown-730.png)](media/crown-730.png) |
+
+The independent [two-loc case](examples/crown-730.json) contains the original crown addresses. Download the JSON and use **Load** in Two locs. The full head includes 132 additional guides. A neighbour can take up material that would have crossed the central part on the isolated patch. Long full-head views require substantial memory. Use Two locs for a quick inspection.
+
+The nine frames are direct queries at the labeled days. Advancing a pair in **Hair** or **Roots** can also carry the material between visits. The solver reports residual overlap and leaves the part unresolved. [Check physical contacts and track the same points along both hairs](NATURAL-LOCKING.md#contact-and-motion-checks).
+
+### Earlier comparison with natural locking off
+
+[![Day 91 in the earlier cycling model with material transport and unresolved contacts](media/continued-growth.png)](media/continued-growth.png)
+
+The earlier no-service cycling model kept new growth loose until a retwist. This screenshot records its day-91 continuation test. The measured contacts remain unresolved.
 
 ## Earlier comparison through day 90
 
@@ -63,7 +83,7 @@ While a new frame builds, the old frame stays visible. The progress indicator fo
 1. Start at **Standard mature** with 134 sections, 8 mm nominal diameter and seed 2026. Choose Starter, Budding, Teen, Mature or Rooted. Stage and days since maintenance are independent.
 2. Choose **Crown**, then **Roots** to inspect the parting. Choose **Two locs** for an independent experiment. The standard head represents 101,056 root hairs. The crown pair has 704 on the left and 700 on the right.
 3. Open **Growth**. Enter days, weeks, months or years and choose **Apply**. Try a 90-day comparison before and after a retwist. **Randomize growth** changes individual production rates and paused hairs while preserving the starting head and settings. **Randomize unlocked** has a broader effect.
-4. **Static pose** restores the separated, downward groom. **Earth gravity** starts live motion at 9.81 m/s². Orbit then turns the model under gravity. For a camera move, enable **Camera only during playback** in Inspect. Use **R** to reset orientation or **F** to fit. For a zero-gravity experiment set gravity to 0 and use Play.
+4. **Static pose** restores the settled groom with its current root connections. **Earth gravity** starts live motion at 9.81 m/s². Orbit then turns the model under gravity. For a camera move, enable **Camera only during playback** in Inspect. Use **R** to reset orientation or **F** to fit. For a zero-gravity experiment set gravity to 0 and use Play.
 5. Compare **Pull loc** with **Pull hair**. The latter moves an identified exposed hair. Use **Save case** to keep the configuration and pose. Try loading [a day 90 case](examples/day90-draw1.json) or inspect its [670-row comparison table](examples/day90-draw1.csv).
 
 ## Test growth and contact
@@ -71,9 +91,9 @@ While a new frame builds, the old frame stays visible. The progress indicator fo
 Enter days, weeks, months or years. The simulator uses a mean year of 365.2425 days, divides that year into twelve months and rounds once to a whole day between 0 and 43,829. **No calendar date transfers hair into the shaft.**
 
 - **Follicle cycles** is on for new cases. Rates drift during growth, pause through regression and rest, then restart with a new generation at the same pore. The ledger separates total production, currently attached growth and shed material. Turn cycles off to compare constant rates. [See the source studies and assumptions](CYCLES.md).
-- **Retwist once** gathers a fraction of the material present on the chosen day. A later replacement inherits none of that capture. **Separate roots once** changes their lateral spread. Neither action certifies a clean part.
+- **Retwist once** gathers a fraction of the loose material on the chosen day. A replacement starts a new contour. **Separate roots once** changes lateral spread and can weaken shared roots. Neither action certifies a clean part.
 - **Growth → Scan contacts across the part** follows specific material sites through coil changes, gaps and shedding. Try scanning on day 89, then apply days 90 and 91 and scan each. From a still Hair or Roots view with no released hairs, advancing time applies a contact and friction step across the selected pair. Save the case to retain the resulting paths. Export scan history separately before changing pairs or going backwards.
-- **Stress test a stuck bundle** tests imposed grips. A contact or grip does not establish that hairs have knotted. The underlying loc shaft remains a modeled support, even when original hairs have shed. The model cannot predict spontaneous matting or how much shed hair a real loc retains.
+- **Stress test a stuck bundle** tests imposed grips. A contact or grip does not establish that hairs have knotted. The underlying loc shaft remains a modeled support, even when original hairs have shed. Real-world timing, strength and retention remain uncalibrated.
 - Full heads with long growth can require several GB. The memory prompt offers the selected pair, guide paths, or the full fibres when array limits allow. No fibre samples are silently removed. The separate contact trial supports at most 42 million root points.
 - In **Trials → Trial plans**, compare six development cases and six reserved cases. Opening a reserved case requires confirmation. Export the plan after testing to retain its opened IDs. Use the same workspace when reloading it.
 - In **Trials → Root contact**, compare a simulated press and release with an unpressed control. Legacy cases such as the examples above open in Full head. Apply a current preset before running a contact study on a new groom.

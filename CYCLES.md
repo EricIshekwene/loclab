@@ -37,11 +37,11 @@ The section rate and a fixed, uniform within-section variation give each pore a 
 | `generationDay`, `phaseDay` | Elapsed days in this generation or phase observed since the case began. |
 | `nextPhaseDay` | Absolute day of the next transition, or `null` under a zero control. |
 | `activeMm` | Current generation's new contour, including during regression and rest. |
-| `shedMm` | Cumulative detached new contour. Its retention in or loss from the loc is unresolved. |
+| `shedMm` | Cumulative detached new contour. The natural locking model estimates the portion retained by the bundle separately. |
 | `produced` | `activeMm + shedMm`. A renewal moves the previous attached amount into the detached total exactly once. |
 | `serviceMm` | Current generation's new contour at the retwist date, before applying the capture fraction. Zero for absent, future or earlier-generation service. |
 
-Section totals count renewal **events**, so a single pore may contribute more than one. Current rates average either all pores or those growing now. The guide uses a projected mean of attached growth. Shed contour receives no automatic credit toward the shaft. With cycles off, older cases keep the same fixed rates and pause draws for their entire duration.
+Section totals count renewal **events**, so a single pore may contribute more than one. Current rates average either all pores or those growing now. With [natural locking](NATURAL-LOCKING.md) enabled, the guide uses the projected mean of attached growth plus new contour that was already caught at shedding. Retained material stays in the bulk estimate. The replacement strand starts at zero. With natural locking off, only attached growth contributes to the cycling guide. With cycles off, older cases keep the same fixed rates and pause draws for their entire duration.
 
 ## Replay and checks
 

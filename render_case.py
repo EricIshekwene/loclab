@@ -11,7 +11,7 @@ import build
 ROOT = Path(__file__).resolve().parent
 GATHER = ROOT/'lab'/'gather-export.cjs'
 ORIGIN = np.array([0., 8., 53.])
-# Match the calendar in lab/growth.js. Only explicit care gathers length.
+# Match the calendar in lab/growth.js. Distinguish natural retention and service capture.
 MAX_DAYS = round(120*365.2425)
 MAX_GUIDE_MM = 27_000
 MAX_COORD_MM = 30_000
@@ -43,17 +43,24 @@ def validate_growth(st, opts):
     rate = checked(h['rate'], 0, .6)
     base = checked(h['baseLoose'], 3, 21)
     start = checked(h['baseLength'], 5, 650)
-    if opts.get('cycling') and opts.get('arealRoots') and day and not h.get('inactive'):
+    natural = (opts.get('naturalLocking') and opts.get('coherentRoots')
+               and opts.get('arealRoots') and opts.get('cohesion', 0) > 0)
+    incorporated = 0
+    if (opts.get('cycling') or natural) and opts.get('arealRoots') and day and not h.get('inactive'):
         attached = checked(h['attached'], 0, .6*day + 1.e-6)
         shed = checked(h['shed'], 0, .6*day + 1.e-6)
         produced = checked(attached + shed, 0, .6*day + 1.e-6)
-        added = attached*projection
-        bound = checked(h['bound'], 0, capture*(base-3+added)+1.e-6) if service >= 0 else 0
+        retained = checked(h['retained'], 0, shed + 1.e-6) if natural else 0
+        added = (attached + retained)*projection
+        if natural:
+            incorporated = checked(h['natural'], 0, added + 1.e-6)
+        limit = min(added-incorporated+capture*(base-3), capture*(base-3+produced*projection)) if natural else capture*(base-3+added)
+        bound = checked(h['bound'], 0, max(0, limit)+1.e-6) if service >= 0 else 0
     else:
         produced = day*rate
         added = produced*projection
         bound = 0 if service < 0 else capture*(base + rate*service*projection - 3)
-    loose = base + added - bound
+    loose = base + added - bound - incorporated
     expected = dict(day=day, serviceDay=service, produced=produced,
                     added=added, bound=bound, loose=loose)
     if (any(type(h.get(k)) not in (int, float) or not math.isclose(h[k], v, rel_tol=0, abs_tol=1.e-6)
@@ -75,6 +82,11 @@ def load(path):
                             ('gravity', 0, 40), ('frizz', 0, 2), ('part', 0, 2),
                             ('variation', 0, 2), ('growth', 0, 50)]:
         checked(opts[name], low, high)
+    if 'cohesion' in opts:
+        checked(opts['cohesion'], 0, 2)
+    for key in ('naturalLocking','joinRoots','balancedOverhang'):
+        if key in opts and type(opts[key]) is not bool:
+            raise ValueError('Invalid locking flag')
     for key in ('curl','finish','tip'):
         if key in opts:
             checked(opts[key], 0, 1)
@@ -496,6 +508,65 @@ def positions_match(actual, expected):
     return np.all(ll.norm(actual-expected) <= tolerance)
 
 
+def compact_fibres(name, seed, shell, centre, rings, radius, base_radius, fibres):
+    """Short exposed intervals of compacted material in macro views.
+
+    Walk directly on the actual distorted shell grid. Both ends disappear
+    beneath it. No extra follicles, growth credits or physical bonds result.
+    """
+    random = np.random.default_rng(seed ^ 0x5BE19D11)
+    steps, sides = shell.shape[:2]
+    # Sample by lateral area. The polygonal radius can vary strongly at a
+    # taper or bud. Never seed the open area between scalp and shaft.
+    edges = np.linalg.norm(np.roll(shell,-1,axis=1)-shell,axis=2)
+    bands = .5*(edges[1:]+edges[:-1]).sum(axis=1)*np.diff(rings)
+    area = float(bands.sum())
+    if area < 1:
+        return
+    # Render detail represents short exposed pieces, not complete hairs.
+    count = int(math.ceil(2.1*area))
+    order = random.choice(steps-1, count, p=bands/area)
+    def draw(a,b):
+        return random.uniform(a,b,(count,1))
+    start = .5*(rings[order]+rings[order+1])[:,None]
+    phase = draw(0,2*np.pi)
+    direction = draw(.20,1.52)*np.where(draw(0,1)<.29,-1,1)
+    time = np.linspace(-.5,.5,41)[None,:]
+    x = draw(4.,9.5)*time
+    local_r = np.maximum(.5*base_radius,np.interp(start,rings,radius))
+    curl = phase+x*draw(1.08,2.94)
+    flex = draw(.10,.43)*np.sin(curl)+.053*np.sin(2.71*curl+phase)
+    along = x*np.cos(direction)+flex*np.sin(direction)
+    around = x*np.sin(direction)-flex*np.cos(direction)
+    s = start+along
+    u = np.interp(s,rings,np.arange(steps))
+    a = np.minimum(u.astype(int),steps-2)
+    q = (u-a)[...,None]
+    # The angular stride includes each particular shaft's helical drift.
+    j = draw(0,sides)+sides*around/(2*np.pi*local_r)
+    b = np.floor(j).astype(int)
+    h = (j-b)[...,None]
+    b %= sides
+    d = (b+1)%sides
+    surface = ((1-h)*shell[a,b]+h*shell[a,d])*(1-q)+((1-h)*shell[a+1,b]+h*shell[a+1,d])*q
+    axis = centre[a]*(1-q)+centre[a+1]*q
+    normal = ll.unit(surface-axis)
+    embed = ll.blend((.5-np.abs(time))/.17)
+    lift = (.065+draw(.03,.125)*np.cos(curl)+.025*np.cos(2.43*curl))
+    scale = ll.blend(np.interp(s,rings,radius)/max(.1,.56*base_radius))
+    offset = scale*(embed*lift-.14*(1-embed))
+    xyz = surface+normal*offset[...,None]
+    widths = draw(.026,.043)*scale*(.46+.54*embed)
+    valid = (s.min(axis=1)>rings[0]) & (s.max(axis=1)<rings[-1]) & (widths.min(axis=1)>.002)
+    if not valid.any():
+        return
+    ob = ll.curves('Compacted '+name,xyz[valid],widths[valid],'Filament',fibres)
+    ob['source']='Synthetic short intervals on the packed shaft surface'
+    ob['follicles']=0
+    ob['section']=name
+    return ob
+
+
 def make_loc(rec, opts, tree, scale, collections, roots_only, groom=None):
     roots, shafts, fibres, guides, parts = collections
     name = rec['id']
@@ -531,7 +602,7 @@ def make_loc(rec, opts, tree, scale, collections, roots_only, groom=None):
             return texture*(values[k]+(values[k+1]-values[k])*ll.blend(f-k))
 
     def shaft_taper(t):
-        if opts.get('cycling'):
+        if opts.get('cycling') or rec.get('history', {}).get('natural', 0):
             neck = min(opts['growth']*.56, max(3., r*1.6))
             return ll.blend((t*length-opts['growth']+neck)/max(2.1, neck*1.22))
         return ll.blend((t*length-.44*opts['growth'])/max(2.1,.68*opts['growth']))
@@ -565,9 +636,11 @@ def make_loc(rec, opts, tree, scale, collections, roots_only, groom=None):
     root['target_mm'] = length
     root['diameter_mm'] = 2*r
     root['box_rad'] = rec['box']
+    if rec.get('links'):
+        root['shared_roots_json'] = json.dumps(rec['links'], separators=(',', ':'))
     for key,value in rec.get('history',{}).items():
         if key in ('baseLoose','baseLength','loose','bound','added','produced','day','serviceDay','rate',
-                   'attached','shed','renewals','maxLive'):
+                   'attached','shed','renewals','maxLive','retained','natural','manualRetained','encounters'):
             root['growth_'+key]=float(value)
     if traits:
         root['growth_mm'] = float(opts['growth'])
@@ -619,6 +692,12 @@ def make_loc(rec, opts, tree, scale, collections, roots_only, groom=None):
     if not len(rings):
         raise ValueError('No positive shaft radius for '+name)
     first, last = int(rings[0]), int(rings[-1])
+    if patch and not roots_only and opts.get('naturalLocking') and groom is not None:
+        # Use the compacted interior only, without displacing any exported
+        # root paths, windings, guide points or measured hair endpoints.
+        exposed = compact_fibres(name,seed,shell,c,t*length,radius,r,fibres)
+        if exposed is not None:
+            child(exposed)
     shell = shell[first:last+1].reshape(-1,3)
     faces = ll.quads(last-first+1,sides,True)
     for root_end, tapered, base in [(True,first>0,0),(False,last<count-1,(last-first)*sides)]:

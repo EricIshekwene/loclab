@@ -51,7 +51,7 @@ function contour(seed,base,interval,start,end){
  return mm
 }
 
-export function cycleProduction(day,service,seed,k,base,initiallyPaused,hold){
+export function cycleProduction(day,service,seed,k,base,initiallyPaused,hold,retired){
  if(hold||base===0)return {
   paused:true,rate:0,clipped:false,produced:0,activeMm:0,shedMm:0,serviceMm:0,
   phase:'paused',generation:0,generationDay:day,phaseDay:day,nextPhaseDay:null
@@ -74,6 +74,8 @@ export function cycleProduction(day,service,seed,k,base,initiallyPaused,hold){
   const activeMm=contour(key,base,interval,from,Math.min(age,anagen))
   if(age>=end){
    // Shed the old generation exactly once. Its fate in the loc is unknown.
+   if(retired)retired.push({mm:activeMm,serviceMm:service>Math.max(0,origin)&&service<origin+end?
+     contour(key,base,interval,from,Math.min(service-origin,anagen)):0})
    shedMm+=activeMm
    origin+=end
    continue

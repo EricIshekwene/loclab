@@ -46,7 +46,7 @@ export function checkRecords(list,inv,s,check){
    // gets the canonical samples regardless of whether it is on a crop.
    const legacyHeadRecord=!r.patch&&r.state.line.length===Math.ceil(39*Math.max(1,h.traits.growth/17))+1
    const key=h.id+'/'+r.patch+'/'+legacyHeadRecord
-   if(!cache.has(key))cache.set(key,geometryFor({...h,_start:h._start,line:h.rest},{...s,legacyHeadRecord},r.patch))
+   if(!cache.has(key))cache.set(key,geometryFor({...h,_mat:h._mat,_start:h._start,line:h.rest},{...s,legacyHeadRecord},r.patch))
    const g=cache.get(key),a=sample(h,r.serial,g),p=production(s,h,r.serial)
    check(a.diameterMm===r.diameterMm&&r.diameterMm===r.state.diameterMm&&r.state.looseMm===0)
    check((r.generation??0)===(p.generation??0)&&r.rate===p.rate&&r.paused===p.paused&&r.state.line.length===a.points.length)
