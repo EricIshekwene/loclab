@@ -1,15 +1,18 @@
-import {growthLedger,timeDefaults,timeBounds} from './growth.js'
+import {wearState,wearBounds} from './wear.js'
+import {growthLedger,rootWindowDays,timeDefaults,timeBounds} from './growth.js'
+import {extrapolationNote,mountDuration} from './duration.js'
 import {cohortRates,cohortComparison,sectionLedger} from './follicles.js'
 
 const labels={
-  ageDays:['Elapsed days','days'],rate:['Base growth rate','mm/day'],
+  rate:['Growth rate','mm/day'],
+  wearDays:['Half loosening','days'],mixMm:['Lateral reach','mm'],
   projection:['Axial projection',''],rateSpread:['Between locs',''],
   serviceDay:['Retwist day','days'],separationDay:['Separation day','days'],capture:['Fraction gathered',''],
   idlePct:['Paused hairs','%'],hairSpreadPct:['Within each loc','%'],
   fibreDensity:['Hair density','/cm²']
 }
 function field(key){
-  const [title,unit]=labels[key],[low,high,step]=timeBounds[key]
+  const [title,unit]=labels[key],[low,high,step]=timeBounds[key]||wearBounds[key]
   const limits=`min="${Math.max(0,low)}" max="${high}" step="${step}"`
   return `<div class="field">
     <div class="row">
@@ -26,10 +29,6 @@ const style=`
 .loc-time p{font-size:12.5px;color:#4b5e56;line-height:1.5;margin:7px 0 12px}
 .loc-time .entry{display:flex;align-items:center;white-space:nowrap;min-height:30px;border-color:#adbab4;color:#455d53}
 .loc-time .entry input{width:55px;height:100%;background:transparent;font-variant-numeric:tabular-nums}
-.loc-time .steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;margin:6px 0 10px}
-.loc-time .steps button{padding:6px 2px;min-width:0;font-size:12px}
-.loc-time .steps button:not(:first-child){background:#edf5f0;color:#075849;border-color:#c3dad1}
-.loc-time .steps button:not(:first-child):hover:not(:disabled){background:#d8ebe3}
 .loc-time .result{border:1px solid #d5e2dc;border-radius:14px;background:#f2f7f4;padding:12px;margin:10px 0 15px}
 .loc-time .result h2{margin:0;font-size:14px;color:#075849}
 .loc-time .result .row{display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:4px}
@@ -48,7 +47,6 @@ const style=`
 .loc-time .plot summary{font-size:12px}
 .loc-time .result .plot{padding-bottom:0}
 .loc-time .plot summary,.loc-time .tog{cursor:pointer}
-.loc-time .steps button:disabled{opacity:.5}
 .loc-time .help{font-size:12px}
 .loc-time .footnotes{overflow-wrap:anywhere}
 .loc-time #timeService{margin:0 0 5px}
@@ -72,7 +70,7 @@ const style=`
 .loc-time .field+.field{margin-top:9px}
 .loc-time .export{width:100%;margin:3px 0 4px}
 .loc-time summary{font-size:13px;font-weight:600}
-@media(max-width:810px){.loc-time .entry input{font-size:16px}.loc-time .steps button{min-height:39px}}
+@media(max-width:810px){.loc-time .entry input{font-size:16px}}
 `
 
 const fixed=x=>x.toFixed(2)
@@ -118,38 +116,62 @@ export function growthReport(s,all,selected,withSamples=true){
   const comparison=cohortComparison(all,s,meanProducingRate)
   return {
     version:'LocLab.Growth.1',units:{length:'mm',rate:'mm/day',time:'days'},
-    settings:{...s},sections,
+    settings:{...s},rootLay:wearState(s),sections,
     selected:sections.find(row=>row.id===selected)?.id??sections[0]?.id??null,
     hairTotals,comparison,
     notes:{
-      coverage:'All sections of the designed head, including those outside the current crop.',
+      wear:'Relaxation and lateral reach are synthetic controls. The spread parameter is not a crossing count. Root ID and pore positions remain fixed.',
+      coverage:all.length===2?'Only the two independently simulated sections.':'All sections of the designed head, including those outside the current crop.',
       area:s.arealRoots?'Curved cell area in mm², sampled on a 10 × 10 grid. Counts rounded in groups of four.':'Legacy width × height approximation in mm². Fixed legacy sampling.',
       production:'Modelled length added per scalp hair before coiling. Paused hairs remain paused for the entire interval. A zero rate also produces no hair.',
       projection:'Guide growth uses the representative section rate before projection. No measured law links that projection to loc length.',
+      ...(s.ageDays>rootWindowDays?{duration:extrapolationNote+' The gathered amount records the event. Only the part remaining at the root reduces current loose length.'}:{}),
       comparison:'Model minus published mean. The guide rate averages sections equally. The producing rate averages positive-rate hairs. Linear differences assume constant production over elapsed days.',
       study:'Loussouarn et al. (2016), DOI 10.1684/ejd.2015.2726. West Africa denotes participants recruited in Paris. Brazil VI–VIII subset size unspecified. Group data do not validate a loc or a person.'
     }
   }
 }
 
-// The service can create one discontinuity. Draw its before/after values at
-// the same x coordinate so the chart never implies a gradual loss of length.
+// Bound the sample count independently of the horizon. Include exact root
+// window boundaries and both sides of a retwist at the same chart position.
+export function looseTrend(s,row){
+  const end=row.day,steps=Math.min(64,end)
+  const days=new Set([0,end,rootWindowDays])
+  if(s.serviceDay>=0){
+    days.add(s.serviceDay)
+    days.add(s.serviceDay+rootWindowDays)
+  }
+  for(let i=1;i<steps;i++)days.add(Math.round(end*i/steps))
+  const at=(ageDays,serviceDay)=>growthLedger({...s,ageDays,serviceDay},row,row.baseLoose,{rate:row.rate}).loose
+  const points=[]
+  for(const day of [...days].sort((a,b)=>a-b)){
+    if(day>end)break
+    if(day===s.serviceDay)points.push([day,at(day,-1)])
+    points.push([day,at(day,s.serviceDay)])
+  }
+  return points
+}
+
 function trend(s,row,svg){
-  const at=ageDays=>growthLedger({...s,ageDays},row,row.baseLoose,{rate:row.rate}).loose
-  const end=at(90),peak=s.serviceDay<0?end:
-    Math.max(end,row.baseLoose+row.rate*s.serviceDay*s.projection)
+  const points=looseTrend(s,row)
+  const peak=Math.max(...points.map(([,v])=>v))
   const ceiling=Math.max(5,Math.ceil(peak/5)*5)
-  const x=d=>34+2.6*d,y=v=>57-46*v/ceiling
-  const points=[[0,row.baseLoose]]
-  if(s.serviceDay>=0)points.push([s.serviceDay,row.baseLoose+row.rate*s.serviceDay*s.projection],
-    [s.serviceDay,at(s.serviceDay)])
-  points.push([90,end])
+  const x=d=>row.day?32+230*d/row.day:147,y=v=>57-46*v/ceiling
   svg.querySelector('polyline').setAttribute('points',points.map(([d,v])=>x(d)+','+y(v)).join(' '))
   const dot=svg.querySelector('circle')
   dot.setAttribute('cx',x(row.day))
   dot.setAttribute('cy',y(row.loose))
   text(svg.querySelector('text'),String(ceiling))
-  svg.setAttribute('aria-label',`Loose length over 90 days. Day 0, ${fixed(at(0))} mm. Day 30, ${fixed(at(30))} mm. Day 90, ${fixed(end)} mm.`)
+  const ticks=[...new Set([0,Math.round(row.day/3),Math.round(2*row.day/3),row.day])]
+  svg.querySelectorAll('.ticks text').forEach((tick,i)=>{
+    tick.setAttribute('x',x(ticks[i]??0))
+    text(tick,ticks[i]==null?'':String(ticks[i]))
+  })
+  const event=points.findIndex(([day])=>day===s.serviceDay)
+  const care=event<0?'':` Retwist on day ${s.serviceDay} changed loose length from ${fixed(points[event][1])} to ${fixed(points[event+1][1])} mm.`
+  const end=row.day?` Day ${row.day}, ${fixed(row.loose)} mm.`:''
+  svg.setAttribute('aria-label',`Loose length at the start, ${fixed(points[0][1])} mm.${care}${end}`)
+  return care
 }
 
 const bases=[{group:'2001 study',rate:timeDefaults.rate},...cohortRates]
@@ -161,14 +183,30 @@ const comparisonRows=cohortRates.map(({group,rate},i)=>
 export function mountTimeline({container,apply,download}){
   container.innerHTML=`<style>${style}</style>
   <div class="loc-time">
-    ${field('ageDays')}
-    <div class="line-note">Jump to a day and keep care dates</div>
-    <div class="steps">
-      <button id="dayZero">Day 0</button>
-      <button id="weekLater">+7 days</button>
-      <button id="monthLater">+30 days</button>
-      <button id="dayNinety">Day 90</button>
-    </div>
+    <form id="durationForm" novalidate></form>
+    <section class="rootWear">
+      <h2>Growth and parting</h2>
+      <button class="link" id="tripPreview" disabled>Inspect part</button>
+      <p id="weekSummary"></p>
+      <label class="tog" for="fieldGrowth">Vary coil and loosening by tuft<input type="checkbox" id="fieldGrowth"></label>
+      <p id="growthMode"></p>
+      <div class="field-links"><button class="link" id="jumpField">Check contact</button></div>
+      <details id="wearOptions">
+       <summary>Adjust rate and root spread</summary>
+       ${field('rate')}
+       <div class="rates">
+        <label for="studyRate">Rate preset</label>
+        <select id="studyRate"><option value="" disabled>Custom rate</option>${options}</select>
+       </div>
+       <p>These rates describe individual scalp hairs. The VI–VIII example comes from a Brazilian subgroup in a 2016 study.</p>
+       <label class="tog" for="rootModel">Model loosening<input type="checkbox" id="rootModel"></label>
+       <div id="wearFields">
+        ${field('wearDays')}
+        ${field('mixMm')}
+        <p>Half loosening sets when the root sweep relaxes halfway. Lateral reach sets how far a loose tuft tries to spread. Material length limits reach. Both settings are assumptions.</p>
+       </div>
+      </details>
+    </section>
     <label class="tog" for="enableService">Retwist once<input type="checkbox" id="enableService" aria-controls="serviceInputs"></label>
     <div class="service" id="serviceInputs" hidden>
       ${field('serviceDay')}
@@ -195,28 +233,22 @@ export function mountTimeline({container,apply,download}){
         <div><dt>Axial gain</dt><dd id="axialGain"></dd></div>
         <div><dt>Gathered</dt><dd id="boundGrowth"></dd></div>
       </dl>
+      <p id="shaftGain" hidden></p>
       <p id="hairCounts" class="line-note"></p>
       <p id="meanGrowth"></p>
       <details class="plot">
-        <summary>Loose length over 90 days</summary>
-        <svg viewBox="0 0 280 78" class="trend" role="img" aria-label="Loose length over 90 days">
-          <path d="M34 11H268 M34 34H268 M34 57H268" fill="none" stroke="#c1d4cb"/>
-          <g text-anchor="end"><text x="27" y="15"></text><text x="27" y="61">0</text></g>
-          <g text-anchor="middle"><text x="34" y="74">0</text><text x="112" y="74">30</text>
-            <text x="190" y="74">60</text><text x="268" y="74">90</text></g>
+        <summary id="trendTitle">Loose length at root</summary>
+        <svg viewBox="0 0 286 78" class="trend" role="img" aria-label="Loose length at root">
+          <path d="M32 11H262 M32 34H262 M32 57H262" fill="none" stroke="#c1d4cb"/>
+          <g text-anchor="end"><text x="25" y="15"></text><text x="25" y="61">0</text></g>
+          <g class="ticks" text-anchor="middle" transform="translate(0 74)">
+            <text></text><text></text><text></text><text></text></g>
           <polyline fill="none" stroke="#096956" stroke-width="2" stroke-linejoin="round"/>
           <circle r="4.5" stroke="white" stroke-width="1.5" fill="#075849"/>
         </svg>
         <p id="timeTrend"></p>
       </details>
     </section>
-    ${field('rate')}
-    <div class="rates">
-      <label for="studyRate">Rate preset</label>
-      <select id="studyRate">
-        <option value="" disabled>Custom rate</option>${options}
-      </select>
-    </div>
     <details id="follicleControls">
       <summary>Individual growth and density</summary>
       <p>Each hair keeps its assigned rate for the full interval. Paused hairs produce no new length.</p>
@@ -254,10 +286,11 @@ export function mountTimeline({container,apply,download}){
       </details>
     </details>
     <button class="primary export" id="saveLedger">Save growth ledger</button>
-    <p class="line-note">The JSON file includes the whole head, every hair ID and the study comparison.</p>
+    <p class="line-note">The JSON file includes all modeled sections, hair IDs and the study comparison.</p>
   </div>`
   const node=id=>container.querySelector('#'+id)
   const show=(id,value)=>text(node(id),value)
+  const syncDuration=mountDuration(node('durationForm'),apply)
   let s=timeDefaults,all=[],selected
   function commit(key,value){
     if(s[key]!==value)apply({[key]:value})
@@ -278,10 +311,8 @@ export function mountTimeline({container,apply,download}){
     }
     box.onkeydown=e=>{if(e.key==='Enter')box.blur()}
   }
-  node('dayZero').onclick=()=>commit('ageDays',0)
-  node('weekLater').onclick=()=>commit('ageDays',Math.min(90,s.ageDays+7))
-  node('monthLater').onclick=()=>commit('ageDays',Math.min(90,s.ageDays+30))
-  node('dayNinety').onclick=()=>commit('ageDays',90)
+  node('fieldGrowth').onchange=e=>commit('fieldGrowth',e.target.checked)
+  node('rootModel').onchange=e=>commit('coherentRoots',e.target.checked)
   node('studyRate').onchange=e=>{
     if(e.target.value!=='')commit('rate',Number(e.target.value))
   }
@@ -293,18 +324,21 @@ export function mountTimeline({container,apply,download}){
     s={...timeDefaults,...settings}
     all=inventory
     const service=s.serviceDay>=0,separation=s.separationDay>=0
+    syncDuration(s.ageDays)
+    // Keep sliders precise for short spans. Numeric care dates can also be
+    // entered in the future and survive scrubbing back before the event.
+    for(const key of ['serviceDay','separationDay'])node(key).max=Math.max(1,s.ageDays,s[key])
     for(const key of Object.keys(labels))display(key,s[key]<0?s.ageDays:s[key])
     node('enableService').checked=service
     node('serviceInputs').hidden=!service
     node('enableSeparation').checked=separation
     node('separationInputs').hidden=!separation
-    node('weekLater').disabled=node('monthLater').disabled=node('dayNinety').disabled=s.ageDays===90
     node('studyRate').value=bases.some(x=>x.rate===s.rate)?String(s.rate):''
     show('saveLedger',`Save ledger · ${all.length} locs · JSON`)
     node('saveLedger').disabled=!all.length
     const variation=s.rateSpread?`Loc rates vary by up to ${Math.round(s.rateSpread*100)}% either way, capped at 0.600 mm/day.`:'No random variation between loc rates.'
     show('timeFactors',`Each guide gains ${Math.round(s.projection*100)}% of the base fibre length. ${variation}`)
-    show('captureNote',`Gather ${Math.round(s.capture*100)}% of loose length above 3 mm on day ${service?s.serviceDay:s.ageDays}. Later growth stays loose.`)
+    show('captureNote',`Gather ${Math.round(s.capture*100)}% of loose length above 3 mm on day ${service?s.serviceDay:s.ageDays}. The retwist only gathers hair at the root on that day.`)
     show('hairFactors',s.hairSpreadPct?`Growing hairs vary by up to ${s.hairSpreadPct}% either side of their loc rate. The upper limit is 0.600 mm/day.`:'Growing hairs follow their loc rate.')
     for(const key of ['fibreDensity','idlePct','hairSpreadPct','separationDay']){
       node(key).disabled=node(key+'Num').disabled=!s.arealRoots
@@ -326,21 +360,31 @@ export function mountTimeline({container,apply,download}){
     show('rawGrowth',fixed(row.produced)+' mm')
     show('axialGain',fixed(row.added)+' mm')
     show('boundGrowth',fixed(row.bound)+' mm')
-    trend(s,row,container.querySelector('.trend'))
-    show('timeTrend','Loose length in mm. The dot marks day '+row.day+'.')
+    node('shaftGain').hidden=row.day<=rootWindowDays
+    if(row.day>rootWindowDays)show('shaftGain',`${fixed(row.shaftGain)} mm of axial gain has moved into the shaft. ${fixed(row.rootBound)} mm remains gathered at the root.`)
+    show('trendTitle',row.day?'Loose length through day '+row.day:'Loose length on day 0')
+    const event=trend(s,row,container.querySelector('.trend'))
+    show('timeTrend','Loose length in mm. The dot marks day '+row.day+'.'+event)
     const care=[]
     if(service)care.push(row.serviceDay<0?`Retwist planned for day ${s.serviceDay}.`:`Retwist on day ${row.serviceDay} gathered ${fixed(row.bound)} mm.`)
-    if(separation)care.push(s.separationDay>s.ageDays?`Separation planned for day ${s.separationDay}.`:s.serviceDay===s.separationDay&&row.added<=row.bound?'The retwist already gathers all projected new length. Separation adds no effect in this case.':`Separation requested on day ${s.separationDay}. Check the part for remaining crossings.`)
+    if(separation)care.push(s.separationDay>s.ageDays?`Separation planned for day ${s.separationDay}.`:!s.coherentRoots&&s.serviceDay===s.separationDay&&row.added<=row.bound?'The retwist already gathers all projected new length. Separation adds no effect in this case.':`Separation requested on day ${s.separationDay}. Check the part for remaining crossings.`)
     show('timeService',(care.join(' ')||'No maintenance scheduled.')+
       (s.arealRoots?'':' Apply a new preset for individual growth and separation.'))
+    const rootLay=wearState(s)
+    node('fieldGrowth').checked=!!s.fieldGrowth
+    node('fieldGrowth').disabled=!s.coherentRoots||!s.wearDays
+    show('growthMode',node('fieldGrowth').disabled?'Enable grouped roots and loosening to vary the set.':s.fieldGrowth?'Loosening and spread above are nominal. Curl and release timing vary by tuft. Each day rebuilds a pose.':'Uniform timing from the previous model. Each day is a new pose.')
+    node('rootModel').checked=!!s.coherentRoots
+    node('wearFields').hidden=!s.coherentRoots
+    show('weekSummary',rateText(row.rate)+' mm/day'+(row.rate===.339?' (VI–VIII example)':'')+' · '+fixed(row.produced)+' mm new fiber · '+fixed(row.added)+' mm axial gain. '+(s.coherentRoots?'Loosening '+Math.round(100*rootLay.wear)+'% · spread target '+fixed(rootLay.reach)+' mm.':'Earlier root model.'))
     const f=row.follicles
     const zeroRate=f.hairs-f.growing-f.paused
     show('hairCounts',`${count(f.hairs)} hairs · ${count(f.growing)} growing · ${count(f.paused)} paused`+(zeroRate?' · '+count(zeroRate)+' at zero rate':''))
     show('meanGrowth',`${fixed(f.productionMm/f.hairs)} mm added per hair on average, including paused hairs.`)
-    show('wholeCounts',`Whole head · ${count(t.hairs)} hairs at ${t.densityPerCm2.toFixed(1)}/cm². ${count(t.growing)} growing · ${count(t.paused)} paused`+
+    show('wholeCounts',`${all.length===2?'Two locs':'Whole head'} · ${count(t.hairs)} hairs at ${t.densityPerCm2.toFixed(1)}/cm². ${count(t.growing)} growing · ${count(t.paused)} paused`+
       (t.growing+t.paused===t.hairs?'':' · '+count(t.hairs-t.growing-t.paused)+' at zero rate'))
     const rate=t.meanProducingRate==null?'No hairs are growing.':`Growing hairs average ${rateText(t.meanProducingRate)} mm/day.`
-    show('rateSummary',`${rate} Mean section rate across the whole head is ${rateText(comparison.meanSectionRate)} mm/day.`)
+    show('rateSummary',`${rate} Mean section rate across ${all.length===2?'this pair':'the whole head'} is ${rateText(comparison.meanSectionRate)} mm/day.`)
     show('gapDay',`${s.ageDays} d · mm`)
     comparison.studies.forEach((study,i)=>{
       show('diff'+i,signed(study.producingDifferenceMmDay,3))

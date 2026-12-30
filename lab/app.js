@@ -1,14 +1,21 @@
+import {uploader} from './upload.js'
+import {loading} from './loading.js'
+import {mountField} from './field/view.js'
+import {mountParting} from './parting/view.js'
+let fieldStudy=null,parting=null
+import {drawPlan,firstUnused,checkedViews,trialKey} from './draw-study.js'
 import {mountSeries} from './series.js'
 import {releasePose} from './release-pose.js'
 import {individualScene,sample,free,gripAt,materialLength,checkRecords,closestHair,geometryFor,trace} from './individual.js'
-import {footprint,production,hairId} from './follicles.js'
+import {footprint,production,hairId,sectionLedger} from './follicles.js'
 import {resetFilament,poseFilament,filamentFlexure} from './filament.js'
 import {advanceReleased} from './filament-motion.js'
 import {mountTimeline} from './timeline.js'
+import {rootDefaults,wearBounds} from './wear.js'
 import {timeBounds} from './growth.js'
 import * as T from 'three'
 import {referencePlane, axes} from './navigation.js'
-import {draws, extra, fields, makeInventory, varied, shuffleSeed, plan, splitFor} from './design.js'
+import {draws, extra, fields, makeInventory, makePairInventory, varied, shuffleSeed, plan, splitFor, unusedRound} from './design.js'
 import {clearance} from './clearance.js'
 import {makeProbes, advance, anchor, poseTip, validateProbes} from './probes.js'
 import {partition} from './grid.js'
@@ -16,9 +23,13 @@ import {makeModel,pair} from './model.js'
 import {adjacent} from './grid.js'
 const $=id=>document.getElementById(id), all=s=>[...document.querySelectorAll(s)], V=T.Vector3,Q=T.Quaternion,E=window.LabEngine
 const {min,max,abs,sin,cos,PI,round}=Math,clamp=(x,a,b)=>min(b,max(a,x)),v=a=>new V(...a)
-const base={...extra,productionKey:0,organicShaft:true,refinePose:true,taperRoot:true,arealRoots:true,idlePct:12,hairSpreadPct:24,fibreDensity:194,count:134,stage:3,diameter:8,length:151,growth:9,gravity:9.81,seed:2026,variation:.75,part:.35,bend:.5,patch:false,width:1,depth:1,frizz:.65,cross:true,finish:.7,curl:.3,tip:.45,pattern:0,lengthSpread:.75,diameterSpread:.75,stiffness:.52,damping:.4,density:130}
+const base={...extra,...rootDefaults,productionKey:0,fieldGrowth:true,coherentRoots:true,organicShaft:true,refinePose:true,taperRoot:true,arealRoots:true,idlePct:12,hairSpreadPct:24,fibreDensity:194,count:134,stage:3,diameter:8,length:151,growth:9,gravity:9.81,seed:2026,variation:.75,part:.35,bend:.5,patch:false,width:1,depth:1,frizz:.65,cross:false,finish:.7,curl:.3,tip:.45,pattern:0,lengthSpread:.75,diameterSpread:.75,stiffness:.52,damping:.4,density:130}
+const independent=document.body.dataset.workspace==='pair'
+const workspace=independent?'pair':'head'
+const inventoryFor=(settings,pins,pairIDs,legacy=false)=>independent?
+ makePairInventory(E,settings,pins,pairIDs,legacy):makeInventory(E,settings,pins,legacy)
 const defaults=['gravity','density','damping','stiffness','width','depth'],stages=['Starter','Budding','Teen','Mature','Rooted'],lengths=[42,72,109,151,206]
-let s={...base},locks=new Set(defaults),ss=[],inventory=[],ids=pair.slice(),mode='orbit',selected='',shift=[0,0,0],undo=null,action=null
+let s={...base,patch:independent},locks=new Set(defaults),ss=[],inventory=[],ids=pair.slice(),mode='orbit',selected='',shift=[0,0,0],undo=null,action=null
 let edits={},probes=[],archive=new Map(),study=null,baseline=null,peaks={},generatedAt=9.81,changed=false,pendingTrial=null
 const active=()=>ids.includes(selected)?selected:ids[0], other=()=>ids.find(x=>x!==active())
 const headState=()=>({position:pos.toArray(),quaternion:rot.toArray()})
@@ -31,8 +42,9 @@ const pivot=new T.Group(),content=new T.Group(),C=new V(0,8,53),pos=new V(),rot=
 scene.add(pivot);pivot.add(content);content.position.copy(C).negate()
 renderer.shadowMap.autoUpdate=false
 renderer.shadowMap.needsUpdate=true
+const gate=loading(canvas,renderer),stageBuffers=uploader(renderer)
 const ground=referencePlane(scene)
-const model=makeModel(content,()=>{renderer.shadowMap.needsUpdate=true;draw()}),ray=new T.Raycaster()
+const model=makeModel(content,()=>{renderer.shadowMap.needsUpdate=true;draw()},independent),ray=new T.Raycaster()
 scene.add(new T.HemisphereLight(0xfff7ed,0xe9e7f5,1.37))
 let released=[],hairIdNow='',hairGrab=null
 let hairPreview=null
@@ -51,6 +63,12 @@ function resetHairFrames(hard=true){
  const frame=headState()
  for(const r of released)if(hard||!equalState(frame,r.state.frame))resetFilament(r.state,frame)
 }
+// A serial only names a specific follicle within its original seeded grid.
+function resetHandling(){
+ released=[];hairIdNow='';hairPreview=null;hairGrab=null
+ $('hairSerial').dataset.owner=''
+ if(mode==='hair'||mode==='pickhair')mode='orbit'
+}
 function replant(resetIDs){
  if(!released.length)return
  const cache=new Map(),next=[]
@@ -67,12 +85,12 @@ function replant(resetIDs){
  if(!currentHair()){hairIdNow='';if(mode==='hair')mode='orbit'}
 }
 function crossings(){
- return relevant().flatMap((h,i,owners)=>trace(h,model.gather(h.id),owners[1-i],released))
+ return relevant().flatMap((h,i,owners)=>trace(h,model.raw(h.id),owners[1-i],released,s))
 }
 function hairPanel(){
- if(!ss.length)return
+ if(!ss.length||gate.pending)return
  const h=selectedOwner(),f=currentHair(),list=visibleHairs()
- const g=model.gather(h.id),total=g?.userData.hairs||footprint(h,s).hairs
+ const g=model.raw(h.id),total=g?.userData.hairs||footprint(h,s).hairs
  const input=$('hairSerial')
  if(input.dataset.owner!==h.id){input.dataset.owner=h.id;input.value=f?.owner===h.id?f.serial+1:1}
  input.max=total;input.value=clamp(round(+input.value),1,total)
@@ -81,14 +99,21 @@ function hairPanel(){
  $('strandTitle').textContent=h.id+' · Scalp hair'
  $('strandsPanel').classList.toggle('active',!!f);pressed($('hairTool'),mode==='hair'||mode==='pickhair');pressed($('pickHair'),mode==='pickhair')
  const serial=+input.value-1,stats=production(s,h,serial)
- $('hairInstruction').textContent=hairId(h,serial)+' · '+(stats.paused?'Paused':stats.rate.toFixed(3)+' mm/day')+' · '+stats.produced.toFixed(2)+' mm new fibre'
+ $('hairInstruction').textContent=hairId(h,serial)+' · '+(stats.paused?'Paused':stats.rate.toFixed(3)+' mm/day')+' · '+stats.produced.toFixed(2)+' mm new fibre'+(stats.rootProduced!=null?' · '+stats.rootProduced.toFixed(2)+' mm of that in the root model':'')
  $('strandInfo').hidden=!list.length||!!hairPreview
  const menu=$('heldHair')
  menu.replaceChildren(...list.map(p=>new Option(p.id,p.id)))
  menu.value=f?.id||''
  const trips=crossings()
  $('findTrip').disabled=!trips.length
- $('findTrip').title='Candidates from the generated roots within 10 mm of the scalp. Inspect the hair after pulling to check its current position.'
+ const range=s.coherentRoots?'the full generated root hair':'the first 10 mm'
+ $('findTrip').title='Check '+range+'. Inspect the hair after pulling to see its current position.'
+ $('tripScope').textContent='Projected along '+range+'. Candidates remain unresolved after a pull.'
+ $('tripExport').disabled=!trips.length
+ $('tripPreview').disabled=!trips.length
+ $('tripPreview').textContent=trips.length?trips.length+' hairs project into the other section  →':'No projected entries between these roots'
+ if(s.cross)$('tripPreview').textContent+=' · excludes X01'
+ $('tripPreview').title=ids.join(' and ')+' · Generated paths only · Click to inspect a candidate'
  $('tripLabel').textContent=g?trips.length+' initial candidates':'Hair view required'
  $('takeHair').textContent=released.some(r=>r.id===hairId(h,serial))?'Resume pull':'Pull this hair'
  $('material').disabled=$('putHair').disabled=$('releaseHair').disabled=$('exportHair').disabled=!f
@@ -105,14 +130,18 @@ function revealPanel(){
  expand(false);document.querySelector('[data-panel=test]').click()
  $('strandsPanel').scrollIntoView({block:'start'})
 }
-function enableGather(){
+async function enableGather(){
+ if(gate.busy&&!await gate.ready)return false
+ parting?.clear()
+ fieldStudy?.clear()
  pause(false)
  if($('display').value==='guide')$('display').value='hair'
  // Refresh the material buffer at the actual paused guide pose before picking.
- if(!model.gather(active())||changed)paint()
+ if(!model.raw(active())||changed)paint()
+ return gate.ready
 }
-function take(k,zoom=true){
- enableGather()
+async function take(k,zoom=true){
+ if(!await enableGather())return
  const h=selectedOwner(),g=model.gather(h.id)
  if(!g||!Number.isInteger(k)||k<0||k>=g.userData.hairs){toast('Select a valid hair number');return}
  let f=released.find(r=>r.id===hairId(h,k))
@@ -138,9 +167,9 @@ function pickOne(e){
 }
 $('hairTool').onclick=()=>take(+$('hairSerial').value-1)
 $('takeHair').onclick=$('hairTool').onclick
-$('pickHair').onclick=()=>{enableGather();selected=active();focus();setMode('pickhair');toast('Tap a scalp hair in '+selected)}
-$('trackHair').onclick=()=>{
- enableGather()
+$('pickHair').onclick=async()=>{if(!await enableGather())return;selected=active();focus();setMode('pickhair');toast('Tap a scalp hair in '+selected)}
+$('trackHair').onclick=async()=>{
+ if(!await enableGather())return
  const h=selectedOwner(),k=+$('hairSerial').value-1,r=released.find(r=>r.id===hairId(h,k))
  if(r){hairIdNow=r.id;setMode('hair');frameCurve(r.state.line,h.id)}
  else{
@@ -162,9 +191,19 @@ function changeSerial(){
 }
 $('hairSerial').onchange=changeSerial
 for(const [id,dx] of [['prevHair',-1],['nextHair',1]])$(id).onclick=()=>{$('hairSerial').value=+$('hairSerial').value+dx;changeSerial()}
+let lastTrip=''
+$('tripExport').onclick=()=>file('LocLab-crossings-'+s.seed+'-day-'+s.ageDays,{
+ version:'LocLab.Part.1',pair:ids.slice(),settings:{...s},edits,scope:s.coherentRoots?'generated root paths':'first 10 mm',
+ notes:'Angular projection of generated geometry. First sample distance in mm from the pore. Pulls do not certify separation. X01 is a separate optional crossing.',
+ status:'unresolved',entries:crossings()})
+function previewTrip(){
+ document.querySelector('[data-panel=test]').click()
+ $('findTrip').click()
+}
 $('findTrip').onclick=()=>{
- const list=crossings(),entry=list.find(r=>!r.released)||list[0]
+ const list=crossings(),entry=list[(list.findIndex(e=>e.id===lastTrip)+1)%list.length]
  if(!entry)return
+ lastTrip=entry.id
  choose(entry.owner)
  $('hairSerial').value=entry.serial+1;hairPanel();$('trackHair').click()
  toast(entry.id+' · projected excursion · unresolved')
@@ -180,7 +219,7 @@ $('hairGripNum').onchange=e=>{
  hairPanel();draw()
 }
 $('hairGrip').oninput=()=>{hairPanel();draw()}
-$('releaseHair').onclick=()=>{hairGrab=null;setMode('hair');play()}
+$('releaseHair').onclick=()=>{if(playing){pause();return}hairGrab=null;setMode('hair');play()}
 $('putHair').onclick=()=>{
  pause(false);mark();released=released.filter(r=>r.id!==hairIdNow)
  hairIdNow=visibleHairs()[0]?.id||''
@@ -188,7 +227,7 @@ $('putHair').onclick=()=>{
 }
 $('exportHair').onclick=()=>{
  const f=currentHair()
- if(f)file(f.id.replace('/','-'),{version:'LocLab.Fibre.1',units:'mm',head:headState(),day:s.ageDays,gripPercent:gripValue(),record:f})
+ if(f)file(f.id.replace('/','-'),{version:'LocLab.Fibre.1',units:'mm',head:headState(),day:s.ageDays,production:production(s,inventory.find(h=>h.id===f.owner),f.serial),gripPercent:gripValue(),record:f})
 }
 
 let keyLight
@@ -235,14 +274,19 @@ let autoFit=true,look='angle',flight=null,tracking=0
 const reduce=matchMedia('(prefers-reduced-motion: reduce)')
 function draw(){dirty=true}
 function pose(){pivot.position.copy(C).add(pos);pivot.quaternion.copy(rot);pivot.updateMatrixWorld(true)}
+// Give the camera room to inspect a long guide end-on as well as side-on.
+const maxView=260000,panLimit=200000
 function cameraUpdate(){
  let h=height/2,w=h*aspect
  Object.assign(camera,{left:-w,right:w,top:h,bottom:-h})
- camera.position.set(sin(yaw)*cos(pitch),-cos(yaw)*cos(pitch),sin(pitch)).multiplyScalar(1100).add(center)
+ const radius=ss.reduce((m,h)=>max(m,h.L),0)+center.distanceTo(C)+pos.length()+210
+ const distance=max(1100,radius)
+ camera.far=max(4000,2*distance+800)
+ camera.position.set(sin(yaw)*cos(pitch),-cos(yaw)*cos(pitch),sin(pitch)).multiplyScalar(distance).add(center)
  camera.lookAt(center);camera.updateProjectionMatrix();camera.updateMatrixWorld()
  axes($('compass'),camera)
  const unit=height/canvas.clientHeight
- const step=[.1,.2,.5,1,2,5,10,20,25,50,100,200,500].filter(n=>n/unit<=78).pop()||.1
+ const step=[.1,.2,.5,1,2,5,10,20,25,50,100,200,500,1000,2000,5000,10000,20000,50000].filter(n=>n/unit<=78).pop()||.1
  $('ruler').textContent=step+' mm';$('ruler').style.width=step/unit+'px'
  draw()
 }
@@ -280,16 +324,24 @@ function resize(){
  // the inspector must not magnify the crown or cut off the outside edges.
  if(!autoFit&&aspect&&aspect!==w/h){
    const k=min(1,aspect)/min(1,w/h)
-   if(k!==1){height=clamp(height*k,12,1700);flight=null}
+   if(k!==1){height=clamp(height*k,12,maxView);flight=null}
  }
  if(studyCamera)studyCamera.height=height
  aspect=w/h;renderer.setSize(w,h,false)
  if(autoFit&&ss.length)frame();else cameraUpdate()
 }
+function cameraLoad(){
+ if(!s.patch&&!playing&&!gate.busy){
+   gate.begin('Framing the full head')
+   gate.assembled()
+ }
+}
 function fly(fn,animate){
  const a={pitch,yaw,height,center:center.clone()};flight=null
  fn();cameraUpdate();camButtons()
- if(!animate||reduce.matches)return
+ if(!s.patch)cameraLoad()
+ // A single final view avoids queuing many expensive, superseded frames.
+ if(!animate||reduce.matches||gate.busy)return
  const b={pitch,yaw,height,center:center.clone()}
  a.yaw=b.yaw+Math.atan2(sin(a.yaw-b.yaw),cos(a.yaw-b.yaw))
  flight={a,b,t:performance.now()};glide(flight.t)
@@ -319,7 +371,7 @@ function frame(one=null){
  const bottom=short?58:small?116:bar?117:102
  const room=max(short?.28:small?.33:.53,1-(top+bottom)/canvas.clientHeight)
  const margins=small?(short?36:120):short?124:184
- height=clamp(max((size.x+pad)/aspect/max(.48,1-margins/canvas.clientWidth),(size.y+pad)/room,one?54:56),20,1700)
+ height=clamp(max((size.x+pad)/aspect/max(.48,1-margins/canvas.clientWidth),(size.y+pad)/room,one?54:56),20,maxView)
  center.copy(B.getCenter(new V()).applyQuaternion(camera.quaternion)).addScaledVector(new V(0,1,0).applyQuaternion(camera.quaternion),(top-bottom)*.5*height/canvas.clientHeight)
  cameraUpdate()
 }
@@ -344,8 +396,8 @@ function rayOffset(x,y,z=height){
 function zoom(a,from,to=from){
  flight=null;autoFit=false
  const start=height
- height=clamp(height*a,12,1700)
- if(from)center.add(rayOffset(from.x,from.y,start)).sub(rayOffset(to.x,to.y)).clampLength(0,2350)
+ height=clamp(height*a,12,maxView)
+ if(from)center.add(rayOffset(from.x,from.y,start)).sub(rayOffset(to.x,to.y)).clampLength(0,panLimit)
  cameraUpdate()
 }
 function relevant(){return ids.map(id=>inventory.find(h=>id===h.id))}
@@ -361,7 +413,11 @@ function changePair(pairIDs){
  probes=saved?.probes||makeProbes(relevant());shift=saved?.shift||[0,0,0]
  anchor(probes,relevant(),headState())
  if(mode==='x'||mode[0]==='F'||mode==='hair'||mode==='pickhair')setMode('orbit')
- if(resume){selected=ids[0];paint();play();toast('New pair · started a new motion recording')}
+ if(s.cross&&!s.patch){
+  model.updateCrossing(ss,s,ids,$('trace').checked,shift)
+  renderer.shadowMap.needsUpdate=true;draw()
+ }
+ if(resume){selected=ids[0];play();toast('New pair · started a new motion recording')}
 }
 function crop(){
  for(let h of inventory){h.patch=false;delete h.patchBoxes}
@@ -379,10 +435,29 @@ function alignLight(){
  Object.assign(L.shadow.camera,{left:-r,right:r,top:r,bottom:-r})
  L.shadow.camera.updateProjectionMatrix()
 }
+let working=false,paintQueued=false
 function paint(reuse=false){
+ if(working){paintQueued=true;return}
+ parting?.clear()
+ fieldStudy?.clear()
  hairPreview=null;renderer.shadowMap.needsUpdate=true;camButtons()
- model.strands(ss,s,{chosen:selected,mode:$('display').value,quality:true,pairIDs:ids,trace:$('trace').checked,shift,only:reuse&&!playing?'selection':null})
- showProbes();hairPanel();draw()
+ const title=s.patch?'Preparing the patch':'Updating the view'
+ const stats=gate.stats||(!reuse&&!playing&&!action?gate.begin(title):{action:title})
+ renderer.renderLists.dispose()
+ let work
+ try{work=model.strands(ss,s,{chosen:selected,mode:$('display').value,quality:true,pairIDs:ids,
+   trace:$('trace').checked,shift,progress:gate.progress,stats,stageBuffers:s.patch?null:stageBuffers})}catch(e){gate.fail(e);return}
+ function finish(){
+   working=false
+   if(paintQueued){paintQueued=false;paint();return}
+   gate.assembled();parting?.sync()
+   showProbes();hairPanel();fieldStudy?.sync();draw()
+ }
+ if(work){
+   working=true
+   if(!gate.busy)Object.assign(gate.begin(stats.action),stats)
+   work.then(()=>{Object.assign(gate.stats,stats);finish()}).catch(gate.fail)
+ }else finish()
 }
 function rows(id,data){
  $(id).replaceChildren(...data.map(([k,x])=>{
@@ -403,7 +478,7 @@ function measure(){
  $('stat').textContent=ss.length+' locs · '+(staticPose?'Static pose':s.gravity+' m/s²')+(ticks?' · '+(ticks/90).toFixed(2)+' s':'')+(warn?' · Check contact':peaks.overlap>.1||peaks.skin>.1?' · Earlier contact':'')
  let h=inventory.find(h=>h.id===active()),gap=v(h.p).distanceTo(v(inventory.find(t=>t.id===other()).p))
  rows('stats',[['Root spacing',gap.toFixed(2)+' mm'],[h.id+' length',h.L.toFixed(2)+' mm'],['Nominal diameter',(2*h.r).toFixed(2)+' mm'],['Root drift',maxDrift.toFixed(4)+' mm'],['Max length error',(100*maxLengthError).toFixed(3)+' %'],['Worst segment strain',(c.strain*100).toFixed(3)+' %'],['Mean drop, head axes',meanDrop.toFixed(2)+' mm'],['Nearest shaft gap',c.gap==null?'> 2 mm':c.gap.toFixed(3)+' mm'],...(c.ids.length?[['Nearest pair',c.ids.join(' + ')]]:[]),['Shell intrusion',maxSkinIntrusion.toFixed(3)+' mm'],['Peak overlap sampled',peaks.overlap.toFixed(3)+' mm'],['Peak skin intrusion',peaks.skin.toFixed(3)+' mm'],['Crossing X01',s.cross?'Unresolved':'Disabled'],['Simulation time',(ticks/90).toFixed(3)+' s']])
- rows('summary',[['Seed',s.seed],['Family',splitFor(s.seed)],['Pair',ids.join(' + ')],['Locs on head',s.count],['Stage',stages[s.stage]],['Individual overrides',Object.keys(edits).length],['Mean drop',meanDrop.toFixed(2)+' mm'],['Peak skin intrusion',peaks.skin.toFixed(3)+' mm'],['Peak segment strain',(peaks.strain*100).toFixed(3)+' %']])
+ rows('summary',[['Seed',s.seed],['Family',splitFor(s.seed)],['Pair',ids.join(' + ')],[independent?'Source grid size':'Locs on head',s.count],['Stage',stages[s.stage]],['Individual overrides',Object.keys(edits).length],['Mean drop',meanDrop.toFixed(2)+' mm'],['Peak skin intrusion',peaks.skin.toFixed(3)+' mm'],['Peak segment strain',(peaks.strain*100).toFixed(3)+' %']])
 }
 function syncPins(){
  let h=inventory.find(t=>t.id===active()),pins=edits[h.id]||{}
@@ -418,6 +493,7 @@ function syncPins(){
  $('ownership').textContent='F01 on '+ids[0]+' · F02 on '+ids[1]+'. Both attach at guide sample 1, just above the root.'
 }
 function showControls(){
+ fieldStudy?.sync()
  syncRun();camButtons();syncPreset();hairPanel();syncTimeline(s,inventory,active());syncSeries(s,inventory,active(),edits)
  for(let k in specs){$(k).value=s[k];$(k+'Num').value=s[k];fill($(k))}
  $('pattern').selectedIndex=s.pattern;$('seed').value=s.seed
@@ -426,7 +502,9 @@ function showControls(){
  pressed($('full'),!s.patch);pressed($('patch'),s.patch)
  $('cross').checked=s.cross;$('xtool').disabled=$('trace').disabled=!s.cross
  $('idlist').replaceChildren(...ss.map(h=>new Option(h.id,h.id)));$('idlist').value=active()
- $('neighbor').replaceChildren(...ss.filter(h=>adjacent(inventory.find(t=>t.id===active()),h)).map(h=>new Option(h.id,h.id)));$('neighbor').value=other();$('choosePair').hidden=!s.patch;syncPins();syncTrials()
+ $('neighbor').replaceChildren(...ss.filter(h=>adjacent(inventory.find(t=>t.id===active()),h)).map(h=>new Option(h.id,h.id)));$('neighbor').value=other();$('choosePair').hidden=independent
+ $('choosePair').textContent=s.patch?'Return to head':'Crop selected pair'
+ syncPins();syncTrials()
  $('undo').disabled=!undo;$('locBar').hidden=!selected&&!s.patch&&mode!='x'&&mode[0]!=='F'
  $('selected').textContent=(s.patch?active()+' + '+other():active())+(mode==='x'?'   X01 · unresolved':mode[0]==='F'?'   '+mode+' · free tip':'')
 }
@@ -435,6 +513,7 @@ function syncRun(){
  $('play').title=playing?'Pause the current motion':staticPose?'Start live gravity from the held pose':'Resume live physics'
  $('play').textContent=playing?'Pause':'Play';$('play').dataset.action=playing?'pause':'play'
  $('play').setAttribute('aria-label',playing?'Pause':'Play');$('play').setAttribute('aria-pressed',String(playing))
+ $('releaseHair').textContent=playing?'Pause release':'Play release'
  $('legend').classList.toggle('running',playing)
 }
 function checkpoint(){solver?.checkpoint()}
@@ -448,6 +527,8 @@ function pause(rebuild=true){
 }
 function play(){
  if(playing)return
+ parting?.clear()
+ fieldStudy?.clear()
  if(hairPreview)setMode('orbit')
  staticPose=false;recordStart();solver=E.dynamics(ss,s);solver.reset(pos.toArray(),rot.toArray(),true)
  if(s.patch&&autoFit)tracking=ticks+220
@@ -457,7 +538,12 @@ function generate(fit=true,resetIDs=false){
  tracking=0
  if(s.gravity!==9.81)staticPose=false
  pause(false);ticks=0;shift=[0,0,0];action=null;peaks={};changed=false;generatedAt=s.gravity
- model.slots(s);inventory=makeInventory(E,s,edits);archive.clear()
+ const stats=gate.begin(s.patch?'Updating the patch':'Building the full head')
+ const start=performance.now()
+ if(independent)s.patch=true
+ inventory=inventoryFor(s,edits,resetIDs?pair:ids);archive.clear()
+ stats.guides=inventory.length
+ stats.inventoryMs=performance.now()-start
  if(resetIDs){ids=pair.slice();selected=''}
  if(mode==='x'||mode[0]==='F')mode='orbit'
  crop();replant(resetIDs);probes=makeProbes(relevant());anchor(probes,relevant(),headState())
@@ -469,6 +555,7 @@ function mark(){
 }
 function update(k,val){
  if(val===s[k]){showControls();return}
+ fieldStudy?.clear()
  const dynamic=['gravity','stiffness','damping','density'].includes(k)
  if(dynamic&&(k!=='gravity'||playing||changed)){
   if(k==='gravity')staticPose=false
@@ -483,6 +570,7 @@ function update(k,val){
  }
  let reset=['count','pattern'].includes(k)
  if(reset){edits={};toast('New grid · crown pair restored · Undo returns to the previous case')}
+ if(k==='seed')resetHandling()
  if(k==='slack'){s[k]=val;showControls();paint();measure();return}
  s[k]=val;generate(reset||['length','gravity','stage'].includes(k),reset)
 }
@@ -509,8 +597,12 @@ function integrate(){
  }
 }
 function tick(now){
- if(flight)glide(now)
- if(playing){
+ if(gate.failed)return
+ if(gate.pending||gate.busy&&gate.stats?.frameMs!=null){
+  last=now;requestAnimationFrame(tick);return
+ }
+ if(flight)glide(gate.busy?flight.t+270:now)
+ if(playing&&!gate.busy){
   clock=min(.067,clock+(now-last)/1000)
   while(clock>=1/90&&playing){clock-=1/90;integrate()}
   const turning=action?.type==='orbit'&&action.drive
@@ -523,9 +615,20 @@ function tick(now){
  }
  last=now
  if(dirty){
-   refreshHairGeometry();alignLight();model.prepare(camera,ss,canvas.height/height)
+   if(gate.busy&&!gate.stats.scheduled){
+    gate.stats.scheduled=true
+    requestAnimationFrame(tick);return
+   }
+   try{
+   const start=performance.now()
+   refreshHairGeometry();alignLight();model.prepare(camera,ss,canvas.height/height,ids)
+   if(gate.busy)gate.stats.lightingMs=performance.now()-start
    ground.update(pivot,s.patch,pitch,height)
    renderer.render(scene,camera);dirty=false
+   if(gate.busy){
+    gate.stats.frameMs=performance.now()-start;gate.presented()
+   }
+   }catch(e){gate.fail(e);return}
  }
  requestAnimationFrame(tick)
 }
@@ -548,7 +651,7 @@ function fold(flag){document.body.classList.toggle('folded',flag);$('sheet').set
 $('sheet').onclick=()=>fold(!document.body.classList.contains('folded'))
 function icon(i){return '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="'+paths[i]+'"/></svg>'}
 let timeout
-function toast(t){$('toast').classList.toggle('poseNotice',/^(Earth gravity ·|Static pose ·|Orientation reset|Model recentered|Already upright|Model is already upright)/.test(t));$('toast').textContent=t;$('toast').hidden=false;clearTimeout(timeout);timeout=setTimeout(()=>$('toast').hidden=true,3200)}
+function toast(t){$('toast').classList.toggle('poseNotice',/^(H[0-9]+ ·|Hair draw [0-9]+ ·|Earth gravity ·|Static pose ·|Orientation reset|Model recentered|Already upright|Model is already upright)/.test(t));$('toast').textContent=t;$('toast').hidden=false;clearTimeout(timeout);timeout=setTimeout(()=>$('toast').hidden=true,3200)}
 const stock=stage=>({...base,stage,length:lengths[stage],diameter:[6,7,7.5,8,9][stage],curl:[.8,.63,.46,.3,.21][stage],patch:s.patch})
 function syncPreset(){
  const stage=+$('presets').value,r=stock(stage)
@@ -556,10 +659,10 @@ function syncPreset(){
 }
 $('presets').onchange=syncPreset
 function loadStock(i,reset=false){
- pause(false);mark();staticPose=true;s=stock(i);if(reset)s.patch=false
+ pause(false);mark();staticPose=true;s=stock(i);if(reset)s.patch=independent
  edits={};locks=new Set(defaults);$('display').value='hair';$('trace').checked=false;$('scope').value='unlocked'
  $('presets').value=i
- selected='';mode='orbit';pos.set(0,0,0);rot.identity();pause();pose();generate(false,true);home()
+ selected='';mode='orbit';pos.set(0,0,0);rot.identity();pause();pose();generate(false,true);home();$('durationForm').reset()
  if(!reset)toast('Preset loaded · original grid and default locks restored · Undo available')
 }
 $('applyPreset').onclick=()=>loadStock(+$('presets').value)
@@ -583,7 +686,7 @@ function field(group,k,title,min=0,max=1,step=.01,u=''){
  $(k).onchange=()=>update(k,+$(k).value)
  $(k+'Num').onchange=e=>{let n=e.target;if(!n.value||!n.validity.valid){toast('Choose '+min+'–'+max+' in steps of '+step);showControls()}else update(k,+n.value)}
 }
-field('maincontrols','count','Loc count',24,134,1)
+field('maincontrols','count',independent?'Source grid size':'Loc count',24,134,1)
 field('maincontrols','diameter','Diameter',4,12,.1,'mm')
 field('maincontrols','length','Start length',30,250,1,'mm')
 field('maincontrols','growth','Loose at start',4,18,.5,'mm')
@@ -596,9 +699,13 @@ field('physical','stiffness','Bending stiffness');field('physical','damping','Da
 for(let el of all('[data-ico]'))el.insertAdjacentHTML('afterbegin',icon(el.dataset.ico))
 for(let el of all('[data-lock]'))el.onclick=()=>{let k=el.dataset.lock;locks.has(k)?locks.delete(k):locks.add(k);showControls()}
 stages.forEach((name,i)=>{let el=document.createElement('button');el.innerHTML='<svg viewBox="0 0 28 32" fill="none" stroke="currentColor" stroke-linecap="round">'+[0,1,2].map(j=>'<path stroke-width="'+(1.8+i*.29)+'" d="M'+(6+8*j)+' 3 q-4 3 -1 7 t0 '+(4+i*3+j%2*2)+'"/>').join('')+'</svg>'+name;el.onclick=()=>update('stage',i);$('stages').append(el)})
-for(let el of all('[data-panel]'))el.onclick=()=>{fold(false);if(el.dataset.panel!=='test')exitAdvanced();for(let b of all('[data-panel]')){$(b.dataset.panel).hidden=b!==el;b.classList.toggle('on',b===el)}$('panels').scrollTop=0;document.querySelector("aside").scrollTop=0;}
+for(let el of all('[data-panel]'))el.onclick=()=>{fold(false);if(el.dataset.panel!=='test')exitAdvanced();for(let b of all('[data-panel]')){$(b.dataset.panel).hidden=b!==el;b.classList.toggle('on',b===el)}$('deskName').textContent=el.dataset.panel==='experiments'?'Trials':'Studio';$('panels').scrollTop=0;document.querySelector("aside").scrollTop=0;}
 $('pattern').onchange=e=>update('pattern',e.target.selectedIndex)
-$('seed').onchange=e=>{if(!e.target.value||!e.target.validity.valid){toast('Use a positive whole seed up to 2147483646');showControls()}else update('seed',+e.target.value)}
+$('seed').onchange=e=>{if(!e.target.value||!e.target.validity.valid){toast('Use a positive whole seed up to 2147483646');showControls()}else{
+ const next=+e.target.value
+ if(next!==s.seed&&splitFor(next)==='evaluation')toast('Evaluation seed · entering it records this seed as opened')
+ update('seed',next)
+}}
 $('copy').onclick=async()=>{try{await navigator.clipboard.writeText(String(s.seed));toast('Seed copied')}catch{$('seed').select();document.execCommand('copy');toast('Seed selected')}}
 const lockNames=()=>['stage','pattern',...Object.keys(specs)]
 function equalState(x,y){
@@ -606,52 +713,118 @@ function equalState(x,y){
  if(!x||!y||typeof x!=='object'||typeof y!=='object')return false
  return Object.keys(x).length===Object.keys(y).length&&Object.keys(x).every(k=>Object.hasOwn(y,k)&&equalState(x[k],y[k]))
 }
+const openedDraws=new Set(),openedSeeds=new Set(),planLabels={unlocked:'Unlocked settings',seeds:'Seed only',growth:'Growth only'}
+const sameLocks=keys=>equalState([...locks].sort(),[...keys].sort())
+function matchesCase(t){
+ return sameLocks(t.locks)&&equalState(t.edits,edits)&&equalState(t.pair,ids)&&equalState(t.settings,s)
+}
+function matchesPlan(){
+ return study&&study.scope===$('scope').value&&(matchesCase({...study.source,settings:study.input})||study.cases.some(matchesCase))
+}
+const historyFor=study=>study.scope==='growth'?openedDraws:openedSeeds
+const trialSeen=t=>historyFor(study).has(trialKey(study,t))
+const seenInPlan=()=>study.cases.filter(trialSeen).map(t=>trialKey(study,t))
+const gridLabel=b=>independent?'grid size '+b.count:b.count+' locs'
+function describePlan(){
+ if(!study)return ''
+ const b=study.input
+ return 'Plan source · '+planLabels[study.scope]+' · seed '+b.seed+' · day '+b.ageDays+' · '+b.diameter+' mm · '+gridLabel(b)+' · H'+b.productionKey+' · '+study.source.locks.length+' locked'
+}
 function syncTrials(){
- pendingTrial=null;$('conflict').hidden=true
- const n=locks.size,rule=$('scope').value==='seeds'?'Seed only':n+' settings locked'
+ openedDraws.add(s.productionKey);openedSeeds.add(s.seed)
+ pendingTrial=null;$('conflict').hidden=true;$('exportChoice').hidden=true
+ const scope=$('scope').value,n=locks.size,growth=scope==='growth'
  $('status').textContent=(s.productionKey?'H'+s.productionKey+' · ':'')+n+' locked'
  $('startingKeys').textContent='Length draw '+s.lengthKey+' · Loose draw '+s.growthKey
- $('status').title='Individual hair draw '+s.productionKey+' · '+rule+' · '+splitFor(s.seed)+' seed'
- $('shuffle').textContent=$('scope').value==='seeds'?'Randomize seed':'Randomize unlocked'
+ $('status').title='Individual hair draw '+s.productionKey+' · '+planLabels[scope]+' · '+splitFor(s.seed)+' seed'
+ $('shuffle').textContent=scope==='seeds'?'Randomize seed':'Randomize unlocked'
+ $('shuffle').title=scope==='seeds'?'Change only the head seed':'Change the seed and unlocked settings'
  $('rollInitial').disabled=(locks.has('length')||s.lengthSpread===0)&&locks.has('growth')
- $('rollInitial').title=$('rollInitial').disabled?'Unlock Loose at start or allow length variation':'Redraw unlocked lengths and root growth. New growth also redraws individual rates and paused hairs.'
- $('locknote').textContent=n+' of '+lockNames().length+' settings locked. '+(!locks.has('count')||!locks.has('pattern')?'New grids clear assigned IDs and edits.':'Section IDs stay fixed. Root positions can vary.')
+ $('rollInitial').title=$('rollInitial').disabled?'Unlock Loose at start or allow length variation':'Redraw starting lengths and loose roots without changing the production draw.'
+ $('locknote').textContent=growth?'This plan holds every setting, local edit and head seed fixed. Only hair production and pauses vary.':scope==='seeds'?'Only the head seed changes. All settings and local edits stay fixed.':n+' of '+lockNames().length+' settings locked. '+(!locks.has('count')||!locks.has('pattern')?'New grids clear assigned IDs and edits.':'Section IDs stay fixed. Root positions can vary.')
+ $('trialHint').textContent=growth?
+   (!s.arealRoots?'This older case has no individual root model. Apply a preset to enable growth trials.':
+    !s.ageDays?'Day 0 shows the starting lengths. Choose a later day in Growth to see the differences.':
+    s.idlePct===100?'All hairs are paused. These draws will produce no new length.':
+    !s.hairSpreadPct&&s.idlePct===0?'All hairs share their assigned rates. Set a spread or pause fraction in Growth to get variation.':
+    'Compare on day '+s.ageDays+' with one starting head. Each H number identifies one draw. A new trial resets pulls.'):
+   'Each trial starts upright. New head seeds change the local variation.'
+ $('plan').disabled=growth&&!s.arealRoots
+ $('batch').disabled=!study&&$('plan').disabled
+ $('planStatus').hidden=!study
+ $('trialReading').hidden=true
+ if(study?.scope==='growth'&&matchesPlan()){
+  const h=inventory.find(item=>item.id===active())
+  if(h){
+   const f=sectionLedger(h,s)
+   $('trialReading').textContent='Now · '+h.id+'  ·  H'+s.productionKey+'  ·  '+f.growing+'/'+f.hairs+' growing. Mean new length '+(f.productionMm/f.hairs).toFixed(3)+' mm per hair.'
+   $('trialReading').hidden=false
+  }
+ }
+ if(study){
+  const stale=!matchesPlan(),title=describePlan()
+  $('planStatus').classList.toggle('stale',stale)
+  $('planTitle').textContent=title
+  const seen=study.cases.filter(t=>t.split==='evaluation'&&trialSeen(t)).length
+  const sourceNote=study.legacySupport?'Older study · source support unknown. ':''
+  const historyNote=study.legacyHistory?'Older file · earlier views unknown. ':''
+  const current='Current · seed '+s.seed+' · '+gridLabel(s)+' · H'+s.productionKey+'. '
+  const count=seenInPlan().length+' of 12 opened, including '+seen+' of 6 reserved.'
+  $('planMessage').textContent=sourceNote+historyNote+current+count+(stale?' Rebuild for the current settings.':'')
+ }
  $('compare').disabled=!baseline
  for(const el of all('[data-trial]')){
-  let rec=study.cases[Number(el.dataset.trial)]
-  let same=equalState(rec.settings,s)&&equalState(rec.edits,edits)&&equalState(rec.pair,ids)&&equalState([...locks].sort(),rec.locks.slice().sort())
-  el.classList.toggle('on',same)
+  const rec=study.cases[Number(el.dataset.trial)],same=matchesCase(rec)
+  const viewed=trialSeen(rec),held=rec.split==='evaluation'
+  el.classList.toggle('on',same);el.setAttribute('aria-pressed',String(same))
+  const status=same?'Current':viewed?'Opened':held?'Reveal…':'Open'
+  el.querySelector('small').textContent=status
+  const title=stages[rec.settings.stage]+' · '+gridLabel(rec.settings)
+  el.title=title
+  el.setAttribute('aria-label',(study.scope==='growth'?'Hair draw ':'Seed ')+trialKey(study,rec)+' · '+status+' · '+title)
  }
 }
 function applyTrial(t){
+ // A study stores inputs. A posed case, including released hairs, lives in
+ // Save case or Undo. Trial results must be independent of the last pull.
  pause(false);mark()
  const same=s.count===t.settings.count&&s.pattern===t.settings.pattern
+ if(study?.cases.includes(t))$('scope').value=study.scope
  s={...t.settings};locks=new Set(t.locks);ids=t.pair.slice();edits=clone(t.edits);selected=''
+ resetHandling();mode='orbit';staticPose=s.gravity===9.81
  pos.set(0,0,0);rot.identity();pause();pose();generate()
  home();if(!same)toast('Repartitioned · previous edits available with Undo')
 }
+function promptTrial(t,messages,confirmLabel){
+ pendingTrial=t;$('mismatch').textContent=messages.join(' ')
+ $('override').textContent=confirmLabel;$('replan').disabled=$('plan').disabled
+ $('conflict').hidden=false
+ $('cancelTrial').focus({preventScroll:true});$('conflict').scrollIntoView({block:'start'})
+}
 function selectTrial(t){
- const lockConflict=[...locks].filter(k=>!t.locks.includes(k)||!equalState(t.settings[k],s[k]))
- const pinsChanged=!equalState(t.edits,edits),otherPair=(s.patch||changed)&&!equalState(t.pair,ids)
- const differingLocks=t.locks.filter(k=>!locks.has(k))
- if(lockConflict.length||pinsChanged||otherPair||differingLocks.length){
-   pendingTrial=t
-   const conflicts=[...new Set([...lockConflict,...differingLocks,...(pinsChanged?['loc overrides']:[]),...(otherPair?['active pair']:[])])]
-   $('mismatch').textContent='Trial '+t.settings.seed+' replaces your current '+conflicts.map(k=>$(k)?.labels?.[0]?.textContent?.trim().toLowerCase()||k).join(', ')+'. Open its saved settings or rebuild using this case.'
-   $('conflict').hidden=false;$('conflict').scrollIntoView({block:'nearest'});return
- }
+ syncTrials()
+ const messages=[],isGrowth=study.scope==='growth'
+ const savedDifferent=$('scope').value!==study.scope
+ const aligned=isGrowth?matchesCase({...t,settings:{...t.settings,productionKey:s.productionKey}}):matchesPlan()
+ if(!aligned||savedDifferent)messages.push('This will restore the saved plan’s settings, local edits, pair and locks. '+describePlan()+'.')
+ if(study.legacySupport)messages.push('This older file omits its original support. Run it here as '+(independent?'an independently settled pair?':'a crop supported by the head?'))
+ const unseen=t.split==='evaluation'&&!trialSeen(t)
+ const label=(isGrowth?'H':'Seed ')+trialKey(study,t)
+ if(unseen)messages.push(label+' is reserved for evaluation. Reveal it after tuning. This will mark it as opened.')
+ if(messages.length){promptTrial(t,messages,unseen?'Reveal '+label:'Open saved trial');return}
  applyTrial(t)
 }
 $('override').onclick=()=>{if(pendingTrial)applyTrial(pendingTrial)}
 $('replan').onclick=()=>$('plan').click()
+$('cancelTrial').onclick=()=>{const i=study.cases.indexOf(pendingTrial);syncTrials();document.querySelector('[data-trial="'+i+'"]')?.focus()}
 function showStudy(){
- $('trials').replaceChildren()
+ $('trialCards').replaceChildren()
  study.cases.forEach((t,i)=>{
-   if(i%6===0){let h=document.createElement('strong');h.textContent=i===0?'Development':'Evaluation';$('trials').append(h)}
-   let b=document.createElement('button'),line=document.createElement('small')
-   b.dataset.trial=i;b.textContent=String(t.settings.seed);line.textContent=stages[t.settings.stage]+' · '+t.settings.count
-   b.append(line);b.onclick=()=>selectTrial(t)
-   $('trials').append(b)
+  if(i%6===0){let h=document.createElement('strong');h.textContent=i===0?'Development':'Evaluation · reserved';$('trialCards').append(h)}
+  let b=document.createElement('button'),line=document.createElement('small')
+  b.dataset.trial=i;b.textContent=study.scope==='growth'?'H'+t.settings.productionKey:String(t.settings.seed)
+  b.append(line);b.onclick=()=>selectTrial(t)
+  $('trialCards').append(b)
  })
  syncTrials()
 }
@@ -659,13 +832,40 @@ $('lockAll').onclick=()=>{locks=new Set(lockNames());showControls()}
 $('unlock').onclick=()=>{locks=new Set();showControls()}
 $('pinBase').onclick=()=>{baseline=clone(snapshot());syncTrials();toast('Baseline held until this tab closes')}
 $('compare').onclick=()=>{let previous=clone(snapshot());restore(baseline);baseline=previous;syncTrials()}
+$('jumpPlans').onclick=()=>{
+ $('scope').focus({preventScroll:true})
+ $('planControls').scrollIntoView({block:'start'})
+}
 $('scope').onchange=syncTrials
-$('plan').onclick=()=>{
- study=plan(s,locks,specs,$('scope').value==='seeds',ids,edits)
+function buildTrials(){
+ const scope=$('scope').value
+ if(scope==='growth'&&!s.arealRoots)return false
+ study=scope==='growth'?drawPlan(s,locks,ids,edits,firstUnused(s.productionKey,openedDraws)):plan(s,locks,specs,scope==='seeds',ids,edits,unusedRound(s.seed,openedSeeds))
  if(!baseline)baseline=clone(snapshot())
  showStudy()
+ return true
 }
-$('batch').onclick=()=>{if(!study)$('plan').click();file('LocLab-study-'+study.input.seed,study)}
+$('plan').onclick=()=>{if(buildTrials())$('planStatus').scrollIntoView({block:'nearest'})}
+function studyRecord(){
+ return study?{...study,workspace,opened:seenInPlan()}:null
+}
+function exportStudy(){
+ const growth=study.scope==='growth',data=studyRecord()
+ file('LocLab-study-'+study.input.seed+'-'+study.scope+(growth?'-B'+study.block:'-R'+(study.round||0))+'-'+workspace,data)
+ $('exportChoice').hidden=true
+ toast('Study saved · '+planLabels[study.scope]+' · 12 cases')
+}
+$('batch').onclick=()=>{
+ if(!study&&!buildTrials())return
+ if(matchesPlan()){exportStudy();return}
+ syncTrials()
+ $('exportSummary').textContent='Existing · '+describePlan()+'. Current · '+planLabels[$('scope').value]+' · seed '+s.seed+' · day '+s.ageDays+' · '+s.diameter+' mm · '+gridLabel(s)+' · H'+s.productionKey+' · '+locks.size+' locked.'
+ $('exportChoice').hidden=false;$('currentPlan').disabled=$('plan').disabled
+ $('cancelSave').focus({preventScroll:true});$('exportChoice').scrollIntoView({block:'start'})
+}
+$('priorPlan').onclick=exportStudy
+$('currentPlan').onclick=()=>{if(buildTrials())exportStudy()}
+$('cancelSave').onclick=()=>{$('exportChoice').hidden=true;$('batch').focus()}
 $('shuffle').onclick=()=>{
  const r=varied(s,locks,specs,shuffleSeed(s.seed),$('scope').value==='seeds')
  let same=s.count===r.count&&s.pattern===r.pattern
@@ -709,7 +909,10 @@ function castShadows(on){
  for(const mat of dirtyMaterials)mat.needsUpdate=true
  draw()
 }
-$('shadows').onchange=()=>castShadows($('shadows').checked)
+$('shadows').onchange=()=>{
+ if(!playing&&!gate.busy){gate.begin('Updating shadows');gate.assembled()}
+ castShadows($('shadows').checked)
+}
 function choose(id,b){
  if((mode==='hair'||hairPreview)&&id!==active())setMode('orbit')
  let h=inventory.find(t=>t.id===id)
@@ -718,17 +921,35 @@ function choose(id,b){
  let second=near.find(t=>t.id===b)||near.find(t=>ids.includes(t.id))||near[0]
  const same=ids.includes(id)&&ids.includes(second.id)
  if(!same)changePair([id,second.id])
- selected=id;showControls();paint(same);measure()
+ selected=id;showControls()
+ // A selection changes only the inspector on a resting full head without
+ // the X01 demo. No geometry, lighting or camera has changed.
+ if(action?.type==='pull'){parting?.clear();draw()}
+ else if($('display').value==='guide'||(!same&&s.patch))paint(same)
+ else{parting?.clear();parting?.sync()}
+ measure()
 }
 $('idlist').onchange=e=>choose(e.target.value)
 $('neighbor').onchange=e=>choose(active(),e.target.value)
 function switchPatch(flag){
+ if(independent)return
  if(s.patch===flag)return
  pause(false);s.patch=flag;peaks={};crop();resetHairFrames(false);paint();showControls();measure();home()
  toast(flag?'Exact crop · Play to settle in isolation':'Full head · pair edits preserved')
 }
-$('patch').onclick=()=>switchPatch(true);$('full').onclick=()=>switchPatch(false)
+// Standalone documents share code and seed definitions only. The separate
+// crop command is the only way to retain a full head's neighbouring guides.
+function openWorkspace(file){window.open(file,'_blank','noopener')}
+$('patch').onclick=()=>{if(!independent)openWorkspace('TwoLocs.html')}
+$('full').onclick=()=>{if(independent)openWorkspace('LocLab.html');else switchPatch(false)}
+if(independent){
+ $('full').title='Open Full head in its own tab'
+ $('patch').title='Two locs · independent test'
+ canvas.setAttribute('aria-label','Interactive two-loc patch. Drag to orbit or double-click to focus.')
+}else $('patch').title='Open a separate two-loc test in its own tab'
+
 function frameCurve(points,rootId){
+ cameraLoad()
  autoFit=false;flight=null;look='';camButtons()
  const h=ss.find(h=>h.id===rootId)||ss[0],n=v(h.n).applyQuaternion(rot)
  pitch=Math.asin(clamp(n.z,-.99999,.99999));yaw=Math.atan2(n.x,-n.y)
@@ -741,13 +962,16 @@ function frameCurve(points,rootId){
  cameraUpdate()
 }
 function focus(index=0){
+ cameraLoad()
  flight=null;autoFit=false;look="";camButtons()
  const h=inventory.find(t=>t.id===active());center.copy(content.localToWorld(v(h.line[index])));let n=v(h.n).applyQuaternion(rot)
  pitch=Math.asin(clamp(n.z,-.99999,.99999));yaw=Math.atan2(n.x,-n.y);height=index?min(height,86):min(height,52);cameraUpdate()
 }
 $('focus').onclick=()=>{choose(active(),other());focus()}
-$('pairfocus').onclick=()=>{pause(false);changePair(pair);selected=ids[0];crop();paint();showControls();measure();focus()}
-$('choosePair').onclick=()=>switchPatch(false)
+$('pairfocus').onclick=()=>{pause(false)
+ if(independent&&!pair.every(id=>ids.includes(id))){mark();generate(false,true);focus();return}
+ changePair(pair);selected=ids[0];crop();paint();showControls();measure();focus()}
+$('choosePair').onclick=()=>switchPatch(!s.patch)
 $('legend').onclick=()=>{expand(false);document.querySelector('[data-panel=test]').click();$('stats').scrollIntoView({block:'nearest'})}
 $('legend').onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();$('legend').click()}}
 $('up').onclick=()=>zoom(.78);$('down').onclick=()=>zoom(1.28)
@@ -786,7 +1010,7 @@ $('fitLoc').onclick=()=>{
  if($('display').value==='roots'){$('display').value='hair';paint()}
  autoFit=false;fly(()=>frame(h),true)
 }
-$('deselect').onclick=()=>{selected='';setMode('orbit');paint(true);$('locBar').hidden=true}
+$('deselect').onclick=()=>{selected='';setMode('orbit');if($('display').value==='guide')paint(true);$('locBar').hidden=true}
 // The original gravity-loaded guide set is a static inspection fixture.
 $('static').onclick=()=>{
  if(staticPose&&!changed){setMode('orbit');toast('Static pose · hair stays fixed');return}
@@ -840,6 +1064,7 @@ function turnModel(start,dx,dy){
  targetQ.copy(start).premultiply(new Q().setFromAxisAngle(new V(0,0,1),dx)).premultiply(new Q().setFromAxisAngle(right,-dy)).normalize()
 }
 function setMode(m){
+ if(!['orbit','pan'].includes(m))fieldStudy?.clear()
  hairPreview=null;mode=m
  for(let b of all('[data-mode]'))pressed(b,b.dataset.mode===m)
  canvas.classList.toggle('pull',['pull','x','F01','F02','hair','pickhair'].includes(m))
@@ -855,7 +1080,7 @@ for(let b of all('[data-mode]'))b.onclick=()=>{
  setMode(m)
 }
 $('letgo').onclick=()=>{probeGrab=null;play()}
-$('xtool').onclick=()=>{pause();setMode('x');$('trace').checked=true;paint(true);frameCurve(model.crossing.line,ids[0])}
+$('xtool').onclick=async()=>{pause();setMode('x');$('trace').checked=true;paint(true);if(await gate.ready&&model.crossing)frameCurve(model.crossing.line,ids[0])}
 const pointers=new Map()
 function pick(e){
  let r=canvas.getBoundingClientRect()
@@ -930,7 +1155,7 @@ canvas.onpointermove=e=>{
  case 'orbit':
   if(a.drive){if(drivenOrbit())turnModel(a.q,dx*sensitivity,dy*sensitivity);break}
   yaw=(a.yaw-dx*sensitivity)%(2*PI);pitch=clamp(a.pitch+dy*sensitivity,-1.566,1.566);cameraUpdate();break
- case 'pan':center.copy(a.center).sub(d).clampLength(0,2350);cameraUpdate();break
+ case 'pan':center.copy(a.center).sub(d).clampLength(0,panLimit);cameraUpdate();break
  case 'tilt':targetQ.copy(a.q).premultiply(new Q().setFromAxisAngle(new V(1,0,0).applyQuaternion(camera.quaternion),-dy*.009)).premultiply(new Q().setFromAxisAngle(new V(0,0,1),dx*.009));if(staticPose)carryStill();break
  case 'move':targetP.copy(a.p).add(d).clampLength(0,240);if(staticPose)carryStill();break
  case 'hair':{
@@ -981,6 +1206,7 @@ canvas.addEventListener('wheel',e=>{
  zoom(Math.exp(clamp(delta*(e.ctrlKey?.0058:.00115),-.45,.45)),{x:e.clientX,y:e.clientY})
 },{passive:false})
 window.addEventListener('keydown',e=>{
+ if(gate.busy)return
  if(e.target.matches('input,select,textarea')||e.metaKey||e.altKey||e.ctrlKey||$('info').open)return
  const k=e.key.toLowerCase()
  if(['r','f','1','2','3','+','=','-','escape'].includes(k)){
@@ -1004,7 +1230,7 @@ function file(name,data){let url=URL.createObjectURL(new Blob([JSON.stringify(da
 function snapshot(){
  checkpoint()
  for(let [key,group] of archive)anchor(group.probes,key.split(',').map(id=>inventory.find(h=>h.id===id)),headState())
- return {version:'LocLab.3',released,hairIdNow,gripPercent:gripValue(),showProbes:$('showProbes').checked,staticPose,settings:{...s},scope:$('scope').value,generatedAt,changed,locks:[...locks],edits,pair:ids.slice(),shift,selected,strands:ss,background:s.patch?inventory.filter(h=>!ids.includes(h.id)):[],head:headState(),ticks,camera:{cameraOnly:$('cameraOnly').checked,comparison:null,yaw,pitch,height,center:center.toArray(),aspect,autoFit,look,shadows:$('shadows').checked,grid:ground.enabled},crossing:model.crossing,probes,archive:[...archive],metrics:{...E.metrics(ss),clearance:clearance(ss)},peaks,display:$('display').value,trace:$('trace').checked}
+ return {version:'LocLab.3',...(independent?{independentPair:true}:{}),released,hairIdNow,gripPercent:gripValue(),showProbes:$('showProbes').checked,staticPose,settings:{...s},scope:$('scope').value,generatedAt,changed,locks:[...locks],edits,pair:ids.slice(),shift,selected,strands:ss,background:s.patch?inventory.filter(h=>!ids.includes(h.id)):[],head:headState(),ticks,camera:{cameraOnly:$('cameraOnly').checked,yaw,pitch,height,center:center.toArray(),aspect,autoFit,look,shadows:$('shadows').checked,grid:ground.enabled},crossing:model.crossing,probes,archive:[...archive],metrics:{...E.metrics(ss),clearance:clearance(ss)},peaks,display:$('display').value,trace:$('trace').checked}
 }
 $('save').onclick=()=>{pause();file('LocLab-'+s.seed+(s.patch?'-crop':''),snapshot());toast('Case saved · pose and velocity preserved')}
 $('motion').onclick=()=>{pause();if(recording?.end)file('Motion-'+recording.start.settings.seed,recording)}
@@ -1018,18 +1244,19 @@ function replaceGrowth(partial,message){
  toast(message||'Day '+s.ageDays+' · Regenerated from start · Undo available')
 }
 const syncTimeline=mountTimeline({container:$('time'),download:file,apply:replaceGrowth})
+$('tripPreview').onclick=previewTrip
 const syncSeries=mountSeries({apply:replaceGrowth,download,notify:toast})
 $('shot').onclick=()=>{renderer.render(scene,camera);download('LocLab-'+s.seed+'.png',canvas.toDataURL())}
 $('open').onclick=()=>$('file').click()
 function check(t){if(!t)throw Error('Invalid case')}
 function vec(a,n=3,limit=3000){check(Array.isArray(a)&&a.length===n&&a.every(x=>Number.isFinite(x)&&abs(x)<=limit));return a}
 function validateSettings(r){
- r={...draws,productionKey:0,organicShaft:false,refinePose:false,taperRoot:false,arealRoots:false,...r}
+ r={...draws,wearDays:7,mixMm:6,productionKey:0,fieldGrowth:false,coherentRoots:false,organicShaft:false,refinePose:false,taperRoot:false,arealRoots:false,...r}
  let newSettings={}
  for(let [k,val] of Object.entries(base)){
   let x=r[k];check(typeof x===typeof val)
   if(typeof val==='number'){
-   let [a,b,d]=specs[k]||timeBounds[k]||({stage:[0,4,1],pattern:[0,2,1],lengthKey:[0,2147483646,1],growthKey:[0,2147483646,1],productionKey:[0,2147483646,1],seed:[1,2147483646,1]})[k]
+   let [a,b,d]=specs[k]||timeBounds[k]||wearBounds[k]||({stage:[0,4,1],pattern:[0,2,1],lengthKey:[0,2147483646,1],growthKey:[0,2147483646,1],productionKey:[0,2147483646,1],seed:[1,2147483646,1]})[k]
    check(x>=a&&x<=b&&abs((x-a)/d-round((x-a)/d))<1e-6)
   }
   newSettings[k]=x
@@ -1051,35 +1278,49 @@ function validated(o,legacy=false){
  return {settings:r,edits:pins,locks:o.locks,pair:o.pair}
 }
 function studyLoad(o){
- check(o.version==='LocLab.Study.1'&&['seeds','unlocked'].includes(o.scope)&&Array.isArray(o.cases)&&o.cases.length===12)
- const input=validateSettings(o.input),seen=new Set([input.seed])
+ const growth=o.version==='LocLab.Study.2'
+ check((growth?o.scope==='growth':o.version==='LocLab.Study.1'&&['seeds','unlocked'].includes(o.scope))&&Array.isArray(o.cases)&&o.cases.length===12)
+ const input=validateSettings(o.input)
+ const tagged=Object.hasOwn(o,'workspace')
+ if(tagged)check(o.workspace==='head'||o.workspace==='pair')
+ if(o.workspace==='pair')check(input.patch)
+ // Old files may contain a cropped view without identifying the support.
+ const legacySupport=(!tagged&&input.patch)||o.legacySupport===true
+ const legacyHistory=(!growth&&!Object.hasOwn(o,'opened'))||o.legacyHistory===true
+ const origin=tagged?o.workspace:input.patch?workspace:'head'
+ if(origin!==workspace){
+  toast('Open this study in '+(origin==='pair'?'Two locs.':'Full head.'))
+  return
+ }
  const source=validated({settings:input,locks:o.source.locks,edits:o.source.edits,pair:o.source.pair})
- const expected=plan(input,new Set(source.locks),specs,o.scope==='seeds',source.pair,source.edits)
+ if(growth)check(input.arealRoots&&Number.isSafeInteger(o.block))
+ const expected=growth?drawPlan(input,new Set(source.locks),source.pair,source.edits,o.block):plan(input,new Set(source.locks),specs,o.scope==='seeds',source.pair,source.edits,Object.hasOwn(o,'round')?o.round:0)
+ const opened=checkedViews(expected,!growth&&!Object.hasOwn(o,'opened')?[]:o.opened)
  const cases=o.cases.map((c,i)=>{
-  const t=validated(c),seed=t.settings.seed
-  check(!seen.has(seed)&&splitFor(seed)===c.split&&c.split===(i<6?'development':'evaluation'))
-  check((o.scope==='seeds'?Object.keys(input).filter(k=>k!=='seed'):t.locks).every(k=>t.settings[k]===input[k]))
+  const t=validated(c)
   check(equalState({...t,split:c.split},expected.cases[i]))
-  seen.add(seed);return {...t,split:c.split}
+  return {...t,split:c.split}
  })
- study={...expected,cases};$('scope').value=o.scope
  if(!baseline)baseline=clone(snapshot())
- document.querySelector('[data-panel=experiments]').click();showStudy();toast('Study loaded · choose a trial')
+ for(const key of opened)historyFor(expected).add(key)
+ study={...expected,cases,...(legacySupport?{legacySupport:true}:{}),...(legacyHistory?{legacyHistory:true}:{})};$('scope').value=o.scope
+ document.querySelector('[data-panel=experiments]').click();showStudy();$('planStatus').scrollIntoView({block:'start'});toast('Study loaded · choose a trial')
 }
 function restore(o){
  const legacy=o.version==='LocLab.2'
  check(legacy||o.version==='LocLab.3')
  let {settings:r,edits:pins}=validated(o,legacy),c=o.camera
- vec(c.center);check(Number.isFinite(c.height)&&c.height>=10&&c.height<=5000&&Number.isFinite(c.pitch)&&abs(c.pitch)<PI/2&&Number.isFinite(c.yaw)&&abs(c.yaw)<1e6)
+ vec(c.center,3,panLimit);check(Number.isFinite(c.height)&&c.height>=10&&c.height<=maxView&&Number.isFinite(c.pitch)&&abs(c.pitch)<PI/2&&Number.isFinite(c.yaw)&&abs(c.yaw)<1e6)
  vec(o.head.position,3,241);check(abs(new Q(...vec(o.head.quaternion,4,1.001)).length()-1)<1e-5);vec(o.shift,3,61)
  check(Number.isSafeInteger(o.ticks)&&o.ticks>=0&&o.ticks<1e12)
  for(const key of ['grid','shadows','autoFit','cameraOnly'])check(c[key]==null||typeof c[key]==='boolean')
  check(o.staticPose==null||typeof o.staticPose==='boolean'&&(!o.staticPose||r.gravity===9.81&&o.ticks===0))
  const g=legacy?r.gravity:o.generatedAt
  check(Number.isFinite(g)&&g>=0&&g<=19.62)
- check(['unlocked','seeds'].includes(o.scope??'unlocked'))
- let inv=makeInventory(E,{...r,gravity:g},pins)
- check(Array.isArray(o.strands)&&Array.isArray(o.background)&&o.strands.length===(r.patch?2:r.count)&&o.background.length===r.count-o.strands.length)
+ check(['unlocked','seeds','growth'].includes(o.scope??'unlocked'))
+ check((o.independentPair===true)===independent&&(!independent||r.patch))
+ let inv=inventoryFor({...r,gravity:g},pins,o.pair)
+ check(Array.isArray(o.strands)&&Array.isArray(o.background)&&o.strands.length===(r.patch?2:r.count)&&o.background.length===inv.length-o.strands.length)
  let map=new Map([...o.strands,...o.background].map(h=>[h.id,h]))
  const same=(a,b)=>Number.isFinite(a)&&abs(a-b)<1e-6
  const equal=(a,b)=>Array.isArray(a)&&a.length===b.length&&a.every((x,k)=>same(x,b[k]))
@@ -1088,16 +1329,16 @@ function restore(o){
  if(r.arealRoots&&!legacy&&inv.some(h=>{
   const r=map.get(h.id)?.rest
   return Array.isArray(r)&&h.rest.some((p,i)=>!equal(p,r[i]))
- }))inv=makeInventory(E,{...r,gravity:g},pins,true)
+ }))inv=inventoryFor({...r,gravity:g},pins,o.pair,true)
  for(let h of inv){
   let a=map.get(h.id)
   check(a&&a.seed===h.seed&&a.line.length===h.line.length&&same(a.L,h.L)&&same(a.r,h.r))
   for(let key of ['p','n','box','radii'])check(equal(a[key],h[key]))
-  for(let p of a.line)vec(p)
+  for(let p of a.line)vec(p,3,max(3000,h.L+700))
   check(equal(a.line[0],h.p)&&(!r.patch||o.pair.includes(h.id)===o.strands.includes(a)))
   for(let i=1;i<a.line.length;i++){
     const len=v(a.line[i]).distanceTo(v(a.line[i-1]))
-    check(len>.0001&&len<20)
+    check(len>.0001&&len<max(20,2*h.L/(h.line.length-1)))
   }
   if(!legacy){
    check((!h.history&&!a.history)||equalState(h.history,a.history))
@@ -1125,31 +1366,59 @@ function restore(o){
  check(o.showProbes==null||typeof o.showProbes==='boolean')
  pause(false);undo=null;action=null;inventory=inv;s=r;staticPose=o.staticPose??(!o.changed&&o.ticks===0&&r.gravity===9.81);ids=o.pair;shift=o.shift;ticks=o.ticks;locks=new Set(o.locks);selected=o.selected||''
  $('scope').value=o.scope??'unlocked';edits=pins;generatedAt=g;changed=legacy?true:!!o.changed;peaks=legacy?{}:o.peaks;archive=saved
- pos.fromArray(o.head.position);rot.fromArray(o.head.quaternion);pause();pose();model.slots(s);crop()
+ pos.fromArray(o.head.position);rot.fromArray(o.head.quaternion);pause();pose();crop()
  released=o.released||[];hairIdNow=o.hairIdNow||'';$('hairGrip').value=o.gripPercent??100;$('showProbes').checked=o.showProbes??false
  $('hairSerial').dataset.owner=''
  probes=legacy?makeProbes(relevant()):o.probes
  if(legacy)anchor(probes,relevant(),headState())
  $('display').value=['hair','roots','guide'].includes(o.display)?o.display:'hair';$('trace').checked=s.cross&&!!o.trace
  $('cameraOnly').checked=c.cameraOnly===true
- flight=null;autoFit=c.autoFit??(s.patch&&c.height>100);look=['front','top','back','angle'].includes(c.look)?c.look:'';$('shadows').checked=c.shadows??true;castShadows($('shadows').checked);ground.toggle(c.grid??true);pressed($('floor'),ground.enabled);setMode('orbit');center.fromArray(c.center);yaw=c.yaw;pitch=c.pitch;height=c.height;cameraUpdate();paint();measure();showControls()
+ flight=null;autoFit=c.autoFit??(s.patch&&c.height>100);look=['front','top','back','angle'].includes(c.look)?c.look:'';$('shadows').checked=c.shadows??true;castShadows($('shadows').checked);ground.toggle(c.grid??true);pressed($('floor'),ground.enabled);setMode('orbit');center.fromArray(c.center);yaw=c.yaw;pitch=c.pitch;height=c.height;cameraUpdate();paint();measure();showControls();$('durationForm').reset()
 }
-function ingest(o){if(o.version==='LocLab.Study.1')studyLoad(o);else{restore(o);toast('Restored · paused')}}
+function ingest(o){if(o.version==='LocLab.Field.1'){restore(o.input);fieldStudy.importTrial(o);return}if(['LocLab.Study.1','LocLab.Study.2'].includes(o.version))studyLoad(o);else{restore(o);toast('Restored · paused')}}
 $('file').onchange=async e=>{
- try{let f=e.target.files[0];check(f.size<=12000000);ingest(JSON.parse(await f.text()))}
+ try{let f=e.target.files[0];check(f.size<=268435456);const data=JSON.parse(await f.text())
+  const model=data.version==='LocLab.Field.1'?data.input:data
+  if(model?.strands&&(model.independentPair===true)!==independent){
+    toast(independent?'Open this case in Full head.':'Open this case in Two locs.');return
+  }
+  ingest(data)}
  catch(err){toast('Invalid case or study · keeping your current model')}
- e.target.value=''
+ finally{e.target.value=''}
 }
 $('showProbes').onchange=()=>{showProbes();draw()}
-window.LocLab={excursions:()=>clone(crossings()),hairCounts:()=>ss.map(h=>{const m=model.gather(h.id)?.userData;return {id:h.id,hairs:m?.hairs,reserved:m?.hidden?.size,freeEnds:m?.freeEnds,partExcursions:m?.excursions.length,maxMismatch:m?.maxMismatch}}),snapshot:()=>clone(snapshot()),restore:o=>ingest(clone(o)),study:()=>clone(study),inspect:()=>({playing,staticPose,mode,flight:!!flight,detail:model.detail(),grid:ground.enabled,metrics:info,geometries:renderer.info.memory.geometries,calls:renderer.info.render.calls,triangles:renderer.info.render.triangles}),screen:(id,i)=>content.localToWorld(v(ss.find(h=>h.id===id).line[i])).project(camera).toArray()}
-const matched=location.hash==='#series'
-if(matched||location.hash==='#pair'||location.hash==='#growth90')s.patch=true
-if(matched||location.hash==='#growth90')s.ageDays=90
+fieldStudy=mountField({
+ model,content,frameCurve,save:file,rows,notify:toast,snapshot,reveal:()=>expand(false),
+ draw:()=>{renderer.shadowMap.needsUpdate=true;draw()},
+ read:()=>({ss,s,ids,gravity:new V(0,0,-s.gravity).applyQuaternion(rot.clone().invert()).toArray(),free:visibleHairs().length}),
+ prepare:async()=>{parting?.clear();pause(false);setMode('orbit');if($('display').value==='guide')$('display').value='hair';if(!model.raw(active())||changed)paint();showControls();return gate.ready}
+})
+const partMount=document.createElement('div')
+$('time').querySelector('.rootWear').after(partMount)
+parting=mountParting({container:partMount,content,focus:frameCurve,draw,save:file,
+ read:()=>({s,edits,changed,playing,field:fieldStudy?.active,released,
+   pair:relevant(),geometry:ids.map(id=>model.gather(id))})})
+window.LocLab={workspace,parting:()=>parting.inspect(),timing:gate.history,ready:()=>gate.ready,field:()=>fieldStudy.inspect(),excursions:()=>clone(crossings()),hairCounts:()=>ss.map(h=>{const m=model.rootData(h.id);return {id:h.id,hairs:m?.hairs,reserved:m?.hidden?.size,freeEnds:m?.freeEnds,partExcursions:m?.excursions.length,maxMismatch:m?.maxMismatch}}),snapshot:()=>clone(snapshot()),restore:o=>ingest(clone(o)),study:()=>clone(studyRecord()),inspect:()=>({playing,staticPose,mode,flight:!!flight,detail:model.detail(),grid:ground.enabled,metrics:info,geometries:renderer.info.memory.geometries,calls:renderer.info.render.calls,triangles:renderer.info.render.triangles}),screen:(id,i)=>content.localToWorld(v(ss.find(h=>h.id===id).line[i])).project(camera).toArray()}
+const durationRoute=independent||location.hash==='#growth'||location.hash==='#pair-growth'
+const headTrial=!independent&&location.hash==='#head7',fieldRoute=location.hash==='#contact',trialRoute=location.hash==='#trials',matched=location.hash==='#series'||location.hash==='#week'||trialRoute
+if(fieldRoute||matched||location.hash==='#pair-growth'||location.hash==='#pair'||location.hash==='#growth90')s.patch=true
+if(fieldRoute||matched||location.hash==='#growth90')s.ageDays=location.hash==='#week'?7:90
+if(headTrial)s.ageDays=7
 resize();generate();home()
-if(matched||location.hash==='#growth90'){
+if(headTrial)$('jumpField').click()
+if(durationRoute)document.querySelector('[data-panel=time]').click()
+if(fieldRoute||matched||location.hash==='#growth90'){
  flight=null;look='';autoFit=false
  macroFit();camButtons()
  document.querySelector('[data-panel=time]').click()
+ if(fieldRoute)$('jumpField').click()
  if(matched)$('growthSeries').open=true
+ if(trialRoute){
+  $('scope').value='growth'
+  document.querySelector('[data-panel=experiments]').click()
+  buildTrials()
+  requestAnimationFrame(()=>$('planStatus').scrollIntoView({block:'start'}))
+ }
 }
-new ResizeObserver(resize).observe(canvas);$('load').hidden=true;requestAnimationFrame(tick)
+new ResizeObserver(resize).observe(canvas)
+requestAnimationFrame(tick)

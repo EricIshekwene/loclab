@@ -9,3 +9,4 @@ checks/
 matched.json
 
 ref0.jpg
+.cache/

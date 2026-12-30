@@ -1,0 +1,155 @@
+// Identical CPU geometry code in the offline worker and the local fallback.
+// No DOM, renderer, camera or timing-dependent random draws.
+import {winding} from './winding.js'
+import {rootedFibres} from './groom.js'
+import * as T from 'three'
+const {sin,cos,PI,max,min,abs,round,sqrt}=Math
+const V=T.Vector3, vector=a=>new V(...a),smooth=t=>(t=min(1,max(0,t)),t*t*(3-2*t))
+export function rng(seed){let x=seed|0;return ()=>{x=x+0x6D2B79F5|0;let t=Math.imul(x^x>>>15,x|1);t^=t+Math.imul(t^t>>>7,t|61);return ((t^t>>>14)>>>0)/4294967296}}
+export function geometry(pos,idx,uv,colors){
+ let g=new T.BufferGeometry()
+ g.setAttribute('position',new T.Float32BufferAttribute(pos,3))
+ if(idx){g.setIndex(idx);g.computeVertexNormals()}
+ if(uv)g.setAttribute('uv',new T.Float32BufferAttribute(uv,2))
+ if(colors)g.setAttribute('color',new T.Float32BufferAttribute(colors,3))
+ return g
+}
+export function makeHair(h,s,mode,hq,row,timing=null){
+  const started=performance.now()
+  s={...s,...h.traits}
+  let R=rng(h.seed^0x2342),p=h.line.map(vector),curve=new T.CatmullRomCurve3(p)
+  let root=mode==='roots',geom=mode==='guide',detail=hq,stops=root?min(1,(s.growth+1.4)/h.L):1
+  // A multi-metre extrapolation changes sampling distance, never the
+  // requested length, root contours, number of windings or follicle IDs.
+  const n=geom?p.length-1:min(4095,max(6,Math.ceil(h.L*stops/((s.arealRoots||s.patch)?.22:.69)))),m=geom?6:21
+  let vs=[],ns=[],uv=[],idx=[],colors=[],frames=[],radii=h.radii
+  const tone=(s.arealRoots?.77:.68)+R()*.42,phase=R()*PI*2
+  const pitch=.19+R()*.41,rate=.41+R()*.32,tail=R(),delta=.34+.94*R(),alt=6.283*R()
+  const gain=s.arealRoots?(h.history?.added||0):0
+  const rootGain=s.arealRoots?(h.history?.rootAdded??gain):0
+  const swirl=x=>x*pitch+.67*sin(.25*x+phase)+.41*cos(.13*x+alt)
+  const field=x=>sin(.13*x+phase)*.54+sin(.46*x+alt)*.34+cos(.84*x+phase)*.12
+  let u,prev
+  for(let j=0;j<=n;j++){
+    let t=j/n*stops,dist=t*h.L,x=dist-gain,f=t*(radii.length-1),k=min(radii.length-2,Math.floor(f))
+    const center=geom?p[j].clone():curve.getPoint(t),w=curve.getTangent(t)
+    if(!u)u=new V().crossVectors(w,abs(w.y)<.9?new V(0,1,0):new V(1,0,0)).normalize()
+    else u=u.clone().addScaledVector(w,-w.dot(u)).normalize()
+    let v=w.clone().cross(u).normalize()
+    let r=geom?.54:(radii[k]+(radii[k+1]-radii[k])*(f-k))*(.977+.026*sin(phase+x*.65)+s.texture*.085*field(x))
+    if(!geom)r*=smooth((dist-.44*s.growth)/max(2.1,s.growth*.68))
+    if(!geom&&s.arealRoots&&h.history?.bound>0){
+      const tightening=smooth(h.history.bound/5)*(1-smooth((h.history.day-h.history.serviceDay)*h.history.rate/15))
+      const neck=smooth(dist/max(1,s.growth*.68))*(1-smooth((dist-s.growth*.86)/max(6,h.r*2.7)))
+      r*=1-.46*tightening*neck
+    }
+    if(!geom&&!root&&t>.82){
+      const end=(1-t)*h.L,blunt=.95-s.tip*.54+.23*tail
+      if(s.arealRoots){
+        const taper=1.1+h.r*(.63+1.45*tail+1.75*s.tip+(.9*(s.stage===0)))
+        const low=.19+.45*(1-s.tip)+.18*(1-tail)
+        r*=low+(1-low)*smooth(end/taper)
+        r=max(r,h.r*blunt*(.49+.39*tail)*smooth(end/max(1.4,taper*.56)))
+      }else r=max(r,h.r*blunt*smooth(end/max(.75,h.r*(1.22-blunt*.79))))
+    }
+    const angle=phase+x*rate+.91*sin(.188*x+alt)
+    const coil=geom?0:s.curl*(s.stage===0?1.45:.66)*smooth(dist/12)*delta*(1+1.65*t*t)*(.8+.34*field(x))
+    center.addScaledVector(u,coil*cos(angle)).addScaledVector(v,coil*sin(angle));if(!geom&&s.arealRoots){
+      const uEnd=smooth(1-(h.L-dist)/(h.r*(3+2*tail)))
+      const curlEnd=uEnd*(s.tip+.18)*(s.stage===0?1.6:1.04)
+      center.addScaledVector(u,curlEnd*sin(phase+x*.65)).addScaledVector(v,curlEnd*cos(phase+x*.65))
+    }
+    frames.push({center,u,v,r,x:dist,w,material:x})
+    for(let i=0;i<=m;i++){
+      let a=i/m*PI*2+.012*x+phase
+      let d=geom?1:1+.017*sin(phase+x*1.4)+.039*sin(3*a+.14*x)+.033*cos(a*5-.23*x)+.022*sin(7*a+x*.7)+s.texture*(.044*cos(2*a-swirl(x))+.022*sin(7*a+1.2*x+alt))
+      let q=center.clone().addScaledVector(u,r*cos(a)*d).addScaledVector(v,r*sin(a)*d)
+      vs.push(q.x,q.y,q.z);ns.push(min(f,radii.length-1.0001),row);uv.push(i/m,x*.025)
+      let col=tone*(.64+R()*.72)*min(1,.55+dist/42)*(1+.18*sin(a*3+swirl(x)))
+      colors.push(col,col,col)
+      if(j&&i){let l=j*(m+1)+i;idx.push(l-m-2,l-m-1,l,l-m-2,l,l-1)}
+    }
+  }
+  let core=geometry(vs,idx,uv,colors),na=core.attributes.normal
+  for(let j=0;j<=n;j++){let i=j*(m+1),a=new V().fromBufferAttribute(na,i).add(new V().fromBufferAttribute(na,i+m)).normalize()
+    na.setXYZ(i,a.x,a.y,a.z);na.setXYZ(i+m,a.x,a.y,a.z)}
+  core.setAttribute('labIndex',new T.Float32BufferAttribute(ns,2));if(geom||!hq)return [core]
+  let lines=[],lc=[],flies=[],fc=[],fsi=[],lsi=[]
+  function add(A,B,color,loose=false,ta=0,tb=0){
+    let arr=loose?fsi:lsi, hi=radii.length-1
+    arr.push(min(hi-.0001,max(0,ta*hi)),row,min(hi-.0001,max(0,tb*hi)),row)
+    let xyz=loose?flies:lines,c=loose?fc:lc
+    xyz.push(A.x,A.y,A.z,B.x,B.y,B.z)
+    c.push(color,color*.81,color*.70,color,color*.81,color*.70)
+  }
+  const beforeRoot=performance.now()
+  const gather=rootedFibres(h,{...s,row},curve,rng(h.seed^0x6fd8ab))
+  const afterRoot=performance.now()
+  if(!root){
+   R=rng(h.seed^0x32ab6)
+   for(let j=0;j<28;j++){
+    let theta=R()*PI*2,wave=.3+R()*.54,shade=.004+R()**3*.065
+    let prev
+    for(let {center,u,v,r,x,material} of frames){
+     let a=theta+material*wave+.28*sin(theta+material*.65)+.07*sin(theta+material*2.34)+.16*sin(alt+material*1.25)
+     let radius=r*(1.038+.054*sin(theta+x*.52)+.048*cos(x*1.2+theta))
+     let pt=center.clone().addScaledVector(u,radius*cos(a)).addScaledVector(v,radius*sin(a))
+     if(prev)add(prev,pt,shade,true,x/h.L-1/n,x/h.L)
+     prev=pt
+    }
+   }
+   R=rng(h.seed^0x331de62)
+   let loops=round(min(900,h.L-rootGain)*1.23*(.35+1.1*s.frizz)*[.83,1.4,1.3,1,.94][s.stage])
+   for(let j=0;j<loops;j++){
+     const tip=j<loops*(.045+s.tip*.19),theta=R()*2*PI,span=3+R()*11,begin=tip?h.L-span*(.99-s.tip*.47*tail):rootGain+R()*(h.L-rootGain-span)
+     const shade=.004+R()**4*.087,rate=R()*2-1,height=(.28+R()**2*4.1)*s.frizz,free=R()<.42,curls=11+R()*18
+     let prev
+     for(let l=0,N=(s.arealRoots||s.patch)?67:29;l<=N;l++){
+      let t=l/N,dist=begin+t*span
+      let pos=dist*n/h.L,lo=min(n-1,Math.floor(pos)),A=frames[lo],B=frames[lo+1]
+      let d=pos-lo,q=A.center.clone().lerp(B.center,d),a=theta+rate*t*2.84+.18*sin(curls*t+theta)
+      let rr=(A.r+(B.r-A.r)*min(1,d))*.95+sin(t*(free?1.8:3.14))*height+.35*cos(curls*t+theta)
+      q.addScaledVector(A.u,cos(a)*rr).addScaledVector(A.v,sin(a)*rr)
+      q.addScaledVector(A.w,.44*sin(curls*t+theta));if(prev)add(prev,q,shade,true,(dist-span/N)/h.L,dist/h.L)
+      prev=q
+     }
+   }
+  }
+  // Independent ends emerge in small families and finish at different
+  // distances. The guide and its contact radius remain the mechanical envelope.
+  if(!root&&s.arealRoots){
+    const family=rng(h.seed^0x4736),groups=4+round(8*s.tip)
+    for(let j=0;j<groups;j++){
+      const a=family()*2*PI,rise=(.35+2.7*family())*(.32+s.tip)*(s.stage===0?1.45:1)
+      const start=3+family()*4,twist=(family()-.5)*3.1,lay=family()
+      for(let l=0;l<7;l++){
+        const spread=family()*.31,tail=a+family()*.18,bright=.006+.031*family()**3
+        const p=family(),len=rise*(.58+.79*family()),off=family()*1.15
+        let pre
+        for(let i=0;i<=38;i++){
+          const t=i/38,m=1-t,d=h.L-m*start,f=d/h.L*n,k=min(n-1,Math.floor(f)),F=frames[k],B=frames[k+1]
+          const x=F.center.clone().lerp(B.center,f-k),theta=tail+twist*t+(11+5*lay)*t*t+.4*sin(9*t+off)
+          const r=(F.r+(B.r-F.r)*(f-k))*(.87+spread)+t*t*(.29+.47*lay+.26*sin(t*13+p))
+          x.addScaledVector(B.u,cos(theta)*r).addScaledVector(B.v,sin(theta)*r).addScaledVector(B.w,t*t*len)
+          if(pre)add(pre,x,bright,true,(d-start/38)/h.L,d/h.L)
+          pre=x
+        }
+      }
+    }
+  }
+  const result=[core,gather]
+  if(flies.length)result.push(geometry(flies,null,null,fc))
+  if(result[2])result[2].setAttribute('labIndex',new T.Float32BufferAttribute(fsi,2))
+  // Use the exact same curves to integrate coverage when every ribbon
+  // projects to less than a pixel. Keep all segments of every hair.
+  const stroke=new T.BufferGeometry()
+  for(const attr of ['position','color','flow','labIndex'])stroke.setAttribute(attr,gather.attributes[attr])
+  const si=new Uint32Array(2*gather.userData.segments)
+  for(let k=0;k<si.length/2;k++){si[2*k]=2*(k+Math.floor(k/gather.userData.N));si[2*k+1]=si[2*k]+2}
+  stroke.setIndex(new T.BufferAttribute(si,1));stroke.userData={...gather.userData,stroke:true}
+  result.push(stroke)
+  const beforeWrap=performance.now()
+  if(!root)result.push(winding(h,s,frames,row,phase,swirl,rng(h.seed^0x7931)))
+  if(timing)Object.assign(timing,{core:beforeRoot-started,roots:afterRoot-beforeRoot,ends:beforeWrap-afterRoot,winding:performance.now()-beforeWrap})
+  return result
+ }

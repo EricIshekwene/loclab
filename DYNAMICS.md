@@ -6,9 +6,15 @@ The motion solver advances in seconds. Growth compares regenerated states in day
 
 A section tracks a representative guide, anchored hairs and outer winding curves. The guide carries the bundle and controls its centerline. Each root hair has a stable ID, a modelled growing or paused state and a length budget. The exposed segment can be selected. Inside a shaft, the winding curves represent the visible surface. The solver does not resolve every internal fibre moving against its neighbors.
 
-## An example you can check
+## Current preset
 
-The default base rate of 0.256 mm/day comes from the mean of a [38-person study](https://doi.org/10.1046/j.1365-2133.2001.04350.x). At day 90 a representative growing fibre has produced 23.04 mm. With an assumed 60% axial projection, the guide gains 13.824 mm. A 9 mm loose starting region then reaches 22.824 mm.
+The default nominal rate is 0.339 mm/day, an example from [Loussouarn et al., 2016](https://doi.org/10.1684/ejd.2015.2726). At that rate a growing hair produces 30.51 mm of contour in 90 days. A coiled hair can gain much less visible height. The default simulation uses 194 hairs per cm², synthetic grouping, individual rate variation and a paused subset. A measured group average cannot predict an individual's growth or loc formation.
+
+After 90 days the ledger shifts older production to the shaft. The cutoff, twist capture and section spread are modeling choices. A scan measures intersections in a generated pose. Optional grips constrain pairs of material points in a separate experiment. Neither a projected crossing nor an imposed grip establishes spontaneous locking.
+
+## Legacy example cases
+
+The earlier base rate of 0.256 mm/day comes from the mean of a [38-person study](https://doi.org/10.1046/j.1365-2133.2001.04350.x). At day 90 a representative growing fibre has produced 23.04 mm. With an assumed 60% axial projection, the guide gains 13.824 mm. A 9 mm loose starting region then reaches 22.824 mm.
 
 One day 90 retwist gathers 75% of the loose length above a 3 mm remainder. That transfers 14.868 mm into the bundle, leaving 7.956 mm loose. The fibre produced does not change. Separation adjusts lateral spread. Neither operation marks a crossing resolved.
 

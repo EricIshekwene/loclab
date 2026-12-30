@@ -1,14 +1,16 @@
 import data from './data.js'
+import {surfaceGuard} from './skin-correction.js'
 import {Vector3 as V} from 'three'
 const {sin,cos,floor,round,min,max,abs}=Math
-export function surface(x,a){
+export function surface(x,a,refine=false){
  let X=(x+1.34)*50,Y=(a+1.12)*50,i=floor(X),j=floor(Y),r=X-i,t=Y-j,k=j*135+i,d=data.shell
  let z=(1-t)*((1-r)*d[k]+r*d[k+1])+t*((1-r)*d[k+135]+r*d[k+136])
+ if(refine)z+=surfaceGuard(x,a)
  return new V(z*sin(x),8+z*sin(a)*cos(x),53+z*cos(a)*cos(x))
 }
-export function grid(box,n=7){
+export function grid(box,n=7,refine=false){
  let [x,a,w,h]=box,arr=[]
- for(let y=0;y<n;y++)for(let i=0;i<n;i++)arr.push(surface(x+(i/(n-1)-.5)*w,a+(y/(n-1)-.5)*h).toArray())
+ for(let y=0;y<n;y++)for(let i=0;i<n;i++)arr.push(surface(x+(i/(n-1)-.5)*w,a+(y/(n-1)-.5)*h,refine).toArray())
  return arr
 }
 export function adjacent(a,b){

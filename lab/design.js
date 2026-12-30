@@ -3,7 +3,7 @@ import {relaxExtremes} from './guide-bend.js'
 import {production,footprint} from './follicles.js'
 import {clearance} from './clearance.js'
 import {timeDefaults,growthLedger} from './growth.js'
-import {partition, surface} from './grid.js'
+import {adjacent,partition,surface} from './grid.js'
 import {Vector3 as V} from 'three'
 const clamp=(x,a=0,b=1)=>Math.min(b,Math.max(a,x))
 const quant=(x,d)=>(Math.round(x/d)*d)
@@ -19,10 +19,10 @@ function generator(k){
    return ((n^n>>>14)>>>0)/4294967296
  }
 }
-export function describe(s,local={}){
+export function describe(s,local={},cells=partition(s)){
  const global=generator(s.seed^0x6afe4a2)
  const phase=global()*6.2832, drift=global()*6.2832
- return partition(s).map(cell=>{
+ return cells.map(cell=>{
    let [x,y,w,b]=cell.box
    const edit=local[cell.id]||{},draw=generator(s.seed^Math.imul(cell.seed,2654435761))
    const noise=()=>draw()*2-1
@@ -64,7 +64,19 @@ export function describe(s,local={}){
  })
 }
 export function makeInventory(E,s,edits,legacyRest=false){
- const inv=E.generate(describe(s,edits),{...s,patch:false})
+ return buildInventory(E,s,edits,legacyRest)
+}
+// The section grid supplies addresses and seeded traits. Only these two
+// sections enter either the current or the day-zero mechanical solve.
+export function makePairInventory(E,s,edits,ids=['L01.06','R01.06'],legacyRest=false){
+ if(!Array.isArray(ids)||ids.length!==2)throw Error('Select two neighbouring sections.')
+ const grid=partition(s),cells=ids.map(id=>grid.find(h=>h.id===id))
+ if(!cells[0]||!cells[1]||!adjacent(...cells))throw Error('Select two neighbouring sections on the current grid.')
+ return buildInventory(E,{...s,patch:true},edits,legacyRest,cells)
+}
+function buildInventory(E,s,edits,legacyRest,cells){
+ const options=cells?{...s,patchBoxes:cells.map(c=>c.box.slice())}:{...s,patch:false}
+ const inv=E.generate(describe(s,edits,cells),options)
  if(s.freeHang&&s.refinePose&&(clearance(inv).overlap>.05||E.metrics(inv).maxSkinIntrusion>.05)){
    const solver=E.dynamics(inv,s)
    for(let i=0;i<3;i++){
@@ -74,10 +86,10 @@ export function makeInventory(E,s,edits,legacyRest=false){
  }
  if(s.arealRoots&&!legacyRest)relaxExtremes(inv,E,s)
  for(let h of inv)h.rest=h.line.map(p=>p.slice())
- // Day-zero contours are measured on the same settled head, including local edits.
+ // Day-zero contours use the same support, active sections and edits.
  // Omit the temporary geometry from the serialized case.
  if(s.arealRoots&&(s.ageDays>0||s.serviceDay===0)){
-   const start=makeInventory(E,{...s,ageDays:0,serviceDay:-1,separationDay:-1},edits,legacyRest)
+   const start=buildInventory(E,{...s,ageDays:0,serviceDay:-1,separationDay:-1},edits,legacyRest,cells)
    inv.forEach((h,i)=>Object.defineProperty(h,'_start',{value:start[i]}))
  }
  return inv
@@ -103,16 +115,31 @@ export function shuffleSeed(seed){
  while(splitFor(key)!=='development'||key===seed)key=nextSeed(key)
  return key
 }
-export function plan(s,locks,specs,onlySeed,ids,edits){
- const seen=new Set([s.seed]),cases=[]
- let key=s.seed
+// Round zero regenerates historical seed plans. Later rounds start a new
+// deterministic stream, leaving the actual source head untouched.
+function seedRows(source,round){
+ if(!Number.isSafeInteger(round)||round<0||round>2147483645)throw Error('Invalid seed round')
+ const seen=new Set([source]),rows=[]
+ let key=1+(source-1+round*104729)%2147483646
  for(let i=0;i<12;i++){
    const split=i<6?'development':'evaluation'
    do{key=nextSeed(key)}while(seen.has(key)||splitFor(key)!==split)
    seen.add(key)
+   rows.push({key,split})
+ }
+ return rows
+}
+export function unusedRound(source,viewed){
+ for(let round=0;round<2147483646;round++){
+   if(seedRows(source,round).every(({key})=>!viewed.has(key)))return round
+ }
+ throw Error('No unused seed round')
+}
+export function plan(s,locks,specs,onlySeed,ids,edits,round=0){
+ const cases=seedRows(s.seed,round).map(({key,split})=>{
    const r=varied(s,locks,specs,key,onlySeed)
    const same=r.count===s.count&&r.pattern===s.pattern
-   cases.push({split,settings:r,locks:[...locks],edits:same?structuredClone(edits):{},pair:same?ids.slice():['L01.06','R01.06']})
- }
- return {version:'LocLab.Study.1',input:{...s},source:{locks:[...locks],pair:ids.slice(),edits:structuredClone(edits)},scope:onlySeed?'seeds':'unlocked',cases}
+   return {split,settings:r,locks:[...locks],edits:same?structuredClone(edits):{},pair:same?ids.slice():['L01.06','R01.06']}
+ })
+ return {version:'LocLab.Study.1',...(round?{round}:{}),input:{...s},source:{locks:[...locks],pair:ids.slice(),edits:structuredClone(edits)},scope:onlySeed?'seeds':'unlocked',cases}
 }

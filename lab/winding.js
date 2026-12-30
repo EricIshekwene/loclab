@@ -55,7 +55,7 @@ export function ribbon(source){
  for(let k=0,c=0;k<N;k++){
   let i=k%(n+1),m=3*(k-(i>0)),b=3*(k+Number(i<n))
   let dx=p[b]-p[m],dy=p[b+1]-p[m+1],dz=p[b+2]-p[m+2]
-  const length=Math.sqrt(dx*dx+dy*dy+dz*dz)||1,rad=source.attributes.flow.array[4*k+3]
+  const length=Math.sqrt(dx*dx+dy*dy+dz*dz)||1,rad=source.attributes.flow.itemSize===1?source.attributes.flow.array[k]:source.attributes.flow.array[4*k+3]
   for(let l=0;l<2;l++){
     const j=8*k+4*l
     flow[j]=dx/length;flow[j+1]=dy/length;flow[j+2]=dz/length;flow[j+3]=(l?rad:-rad)

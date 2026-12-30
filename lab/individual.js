@@ -57,10 +57,35 @@ export function checkRecords(list,inv,s,check){
  }
  for(const g of cache.values())g.dispose()
 }
-export function trace(h,g,other,records){
+// The complete generated path can return across the seam after its
+// first excursion. Cache by geometry and peer, never by hair ID alone.
+const traces=new WeakMap()
+function intoNeighbor(g,other,s){
+ const cached=traces.get(g)
+ if(cached?.peer===other.id&&cached.attr===g.attributes.position&&cached.version===g.attributes.position.version)return cached.events
+ const events=[],{N,hairs}=g.userData,p=g.attributes.position.array,stride=g.userData.packed?3:6
+ const [u,v,w,d]=other.box
+ for(let serial=0;serial<hairs;serial++){
+  let mm=0
+  for(let i=1;i<=N;i++){
+   const j=(serial*(N+1)+i)*stride
+   const x=p[j]/s.width,y=(p[j+1]-8)/s.depth,z=p[j+2]-53
+   mm+=Math.hypot(p[j]-p[j-stride],p[j+1]-p[j+1-stride],p[j+2]-p[j+2-stride])
+   const a=Math.atan2(x,Math.sqrt(y*y+z*z)),b=Math.atan2(y,z)
+   if(Math.abs(a-u)<Math.abs(w)*.5&&Math.abs(b-v)<d*.5){
+    events.push({serial,u:a,v:b,mm,firstSample:i});break
+   }
+  }
+ }
+ traces.set(g,{peer:other.id,events,attr:g.attributes.position,version:g.attributes.position.version})
+ return events
+}
+export function trace(h,g,other,records,settings){
  if(!g)return []
  const [a,b,c,d]=other.box
- return g.userData.excursions.filter(e=>Math.abs(e.u-a)<=Math.abs(c)*.5&&Math.abs(e.v-b)<=d*.5)
+ const list=settings?.coherentRoots?intoNeighbor(g,other,settings):
+  g.userData.excursions.filter(e=>Math.abs(e.u-a)<=Math.abs(c)*.5&&Math.abs(e.v-b)<=d*.5)
+ return list
  .map(e=>({...e,id:hairId(h,e.serial),owner:h.id,toward:other.id,status:'unresolved',
    released:records.some(r=>r.owner===h.id&&r.serial===e.serial)}))
 }

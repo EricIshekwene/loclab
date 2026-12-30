@@ -1,5 +1,6 @@
 // The material ledger for a real rendered follicle. A frozen binary mixture
 // is a scenario for the requested interval, never a daily transition law.
+import {rootWindowDays} from './growth.js'
 import {surface} from './grid.js'
 import {Vector3 as V} from 'three'
 export const cohortRates=[
@@ -24,7 +25,12 @@ export function production(s,h,k){
  const noise=uniform(key,k,0x9dcb7489)*2-1
  const raw=paused?0:representative*(1+noise*.01*(s.hairSpreadPct??0))
  const rate=Math.min(.60,raw)
- return {paused,rate,produced:rate*(s.ageDays||0),clipped:raw>.60}
+ const body={paused,rate,produced:rate*(s.ageDays||0),clipped:raw>.60}
+ if(s.ageDays>rootWindowDays){
+  body.rootProduced=rate*rootWindowDays
+  body.shaftProduced=body.produced-body.rootProduced
+ }
+ return body
 }
 function xyz(s,u,v){
  const p=surface(u,v)

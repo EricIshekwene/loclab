@@ -11,6 +11,12 @@ import build
 ROOT = Path(__file__).resolve().parent
 GATHER = ROOT/'lab'/'gather-export.cjs'
 ORIGIN = np.array([0., 8., 53.])
+# Match lab/growth.js. The root window limits exposed material only.
+MAX_DAYS = round(120*365.2425)
+ROOT_DAYS = 90
+MAX_GUIDE_MM = 27_000
+MAX_COORD_MM = 30_000
+MAX_SHAFT_STEPS = 4096
 
 
 def checked(x, lo, hi):
@@ -26,11 +32,48 @@ def vec(x, shape, bound=2500):
     return a
 
 
+def validate_growth(st, opts):
+    """Check cumulative production and the material still in the root window."""
+    h = st['history']
+    day = opts['ageDays']
+    service = opts.get('serviceDay', -1)
+    if service > day:
+        service = -1
+    projection = checked(opts['projection'], .1, 1)
+    capture = checked(opts.get('capture', .75), 0, 1)
+    rate = checked(h['rate'], 0, .6)
+    base = checked(h['baseLoose'], 3, 21)
+    start = checked(h['baseLength'], 5, 650)
+    produced = day*rate
+    added = produced*projection
+    root_produced = min(day, ROOT_DAYS)*rate
+    root_added = root_produced*projection
+
+    def gathered(days):
+        return 0 if service < 0 else capture*(base + rate*days*projection - 3)
+
+    # A service may be older than the currently exposed new fibre.
+    bound = gathered(min(service, ROOT_DAYS))
+    current = gathered(max(0, service-max(0, day-ROOT_DAYS)))
+    loose = base + root_added - current
+    expected = dict(day=day, serviceDay=service, produced=produced,
+                    added=added, bound=bound, loose=loose)
+    if day > ROOT_DAYS:
+        expected.update(rootProduced=root_produced, rootAdded=root_added,
+                        rootBound=current, shaftGain=added-root_added)
+    if (any(type(h.get(k)) not in (int, float) or not math.isclose(h[k], v, rel_tol=0, abs_tol=1.e-6)
+            for k,v in expected.items()) or abs(st['L']-start-added) > 1.e-6
+            or abs(st['traits']['growth']-loose) > 1.e-6):
+        raise ValueError('Inconsistent growth history for '+st['id'])
+
+
 def load(path):
     if not path.is_file() or path.suffix.lower() != '.json':
         raise ValueError('Expected a local .json file')
-    if path.stat().st_size > 12_000_000:
-        raise ValueError('Expected an individual case no larger than 12 MB')
+    # A long full head can have 481 guide points per loc, each with a
+    # separate rest position, current position and velocity.
+    if path.stat().st_size > 64_000_000:
+        raise ValueError('Expected an individual case no larger than 64 MB')
     data = json.loads(path.read_text(encoding='utf8'))
     opts, strands, cam = data['settings'], data['strands'], data['camera']
     for name, low, high in [('width', .5, 2), ('depth', .5, 2), ('stage', 0, 4),
@@ -40,10 +83,19 @@ def load(path):
     for key in ('curl','finish','tip'):
         if key in opts:
             checked(opts[key], 0, 1)
+    for key, low in [('ageDays',0), ('serviceDay',-1), ('separationDay',-1)]:
+        if key in opts and (type(opts[key]) != int or not low <= opts[key] <= MAX_DAYS):
+            raise ValueError(f'Invalid growth date for {key}')
     if type(opts['stage']) != int or type(opts['patch']) != bool or type(opts['cross']) != bool:
         raise ValueError('Use an integer stage and boolean patch / cross settings')
     if not 2 <= len(strands) <= 256 or len(strands) != (2 if opts['patch'] else opts['count']):
         raise ValueError('Unexpected number of strands')
+    if 'independentPair' in opts or type(data.get('independentPair', False)) is not bool:
+        raise ValueError('Expected a top-level boolean independentPair flag')
+    if data.get('independentPair'):
+        if (data.get('version') != 'LocLab.3' or not opts['patch'] or data.get('background') != []
+                or data.get('pair') != [st['id'] for st in strands]):
+            raise ValueError('An independent pair requires two ordered patch guides and no background')
     ids = set()
     for st in strands:
         label = st['id']
@@ -58,19 +110,17 @@ def load(path):
                 if key in traits:
                     bounds = (3,75) if key == 'growth' else (0,1)
                     checked(traits[key], *bounds)
-        if 'history' in st:
-            H=st['history']
-            for k,lo,hi in [('day',0,90),('rate',0,.6),('produced',0,54),('added',0,54),('baseLoose',3,21),('bound',0,75),('loose',3,75),('baseLength',5,650),('serviceDay',-1,90)]:
-                checked(H[k],lo,hi)
-            if max(abs(H['baseLength']+H['added']-st['L']),abs(H['loose']-st['traits']['growth']),abs(H['baseLoose']+H['added']-H['bound']-H['loose']),abs(H['day']*H['rate']-H['produced']))>1.e-6:
-                raise ValueError('Inconsistent growth history for '+label)
         checked(st['seed'], 0, 2**32-1)
-        checked(st['L'], 5, 650)
+        checked(st['L'], 5, MAX_GUIDE_MM)
+        if 'history' in st:
+            validate_growth(st, opts)
+        elif opts.get('ageDays', 0) > ROOT_DAYS:
+            raise ValueError('Missing growth history for '+label)
         checked(st['r'], .1, 30)
         k = len(st['line'])
         if not 3 <= k <= 512:
             raise ValueError('Expected 3–512 samples per loc')
-        path_mm = vec(st['line'], (k, 3))
+        path_mm = vec(st['line'], (k, 3), MAX_COORD_MM)
         p = vec(st['p'], (3,))
         vec(st['n'], (3,), 2)
         x,y,w,h = vec(st['box'], (4,), 4)
@@ -86,8 +136,8 @@ def load(path):
         if abs(np.linalg.norm(q)-1) > .001:
             raise ValueError('Expected unit head quaternion in XYZW order')
     checked(cam['aspect'], .12, 8)
-    checked(cam['height'], 1, 5000)
-    vec(cam['center'], (3,))
+    checked(cam['height'], 1, 260_000)
+    vec(cam['center'], (3,), 200_000)
     checked(cam['pitch'], -math.pi, math.pi)
     checked(cam['yaw'], -1e6, 1e6)
     return data
@@ -240,11 +290,11 @@ def browser_groom(data):
             if data['settings'].get('organicShaft'):
                 count=info['wrap']['count']
                 points=info['wrap']['points']
-                if not (1<=count<=1024 and 2<=points<=4096):
+                if not (1<=count<=1024 and 2<=points<=MAX_SHAFT_STEPS):
                     raise ValueError('Unexpected winding dimensions at '+label)
                 outer=np.fromfile(stream,'<f4',count*points*4).reshape(count,points,4)
                 if (not np.isfinite(outer).all() or np.min(outer[:,:,3])<0
-                        or np.max(outer[:,:,3])>.1 or np.max(np.abs(outer[:,:,:3]))>3000):
+                        or np.max(outer[:,:,3])>.1 or np.max(np.abs(outer[:,:,:3]))>MAX_COORD_MM):
                     raise ValueError('Invalid winding data at '+label)
                 info['_outer']=outer
             return info,meta,xyzw
@@ -254,18 +304,30 @@ def browser_groom(data):
             raise ValueError('Unread browser hair samples')
 
 
-def shell_point(shell,x,y):
+def shell_point(shell,x,y,delta=None):
     """The same first-hit angular surface as lab/grid.js, in local mm."""
     X,Y = (x+1.34)*50,(y+1.12)*50
     i,j = math.floor(X),math.floor(Y)
     r,t = X-i,Y-j
     radius = ((1-t)*((1-r)*shell[j,i]+r*shell[j,i+1])
               +t*((1-r)*shell[j+1,i]+r*shell[j+1,i+1]))
+    if delta is not None:
+        xx,yy=(x+1.34)*400,(y+1.12)*400
+        ii,jj=math.floor(xx),math.floor(yy)
+        r,t=xx-ii,yy-jj
+        radius+=.001*((1-t)*((1-r)*delta[jj,ii]+r*delta[jj,ii+1])
+                      +t*((1-r)*delta[jj+1,ii]+r*delta[jj+1,ii+1]))
     return ORIGIN+radius*np.array([math.sin(x),math.sin(y)*math.cos(x),math.cos(y)*math.cos(x)])
 
 
-def patch_surface(tree, strands, scale, shell=None):
+def patch_surface(tree, strands, scale, shell=None, refine=False):
     """Join the angular cells along their common edge, including T junctions."""
+    delta=None
+    if refine:
+        raw=(ROOT/'lab/skin-correction.js').read_text().split('const entries=',1)[1].splitlines()[0]
+        items=np.array(json.loads(raw),dtype=np.int32).reshape(-1,2)
+        delta=np.zeros((1329,1073),np.int32)
+        delta.flat[items[:,0]]=items[:,1]
     bounds = []
     for st in strands:
         x, y, w, h = st['box']
@@ -292,7 +354,7 @@ def patch_surface(tree, strands, scale, shell=None):
     def index(i,j):
         if (i,j) not in indices:
             indices[i,j] = len(verts)
-            pts = (shell_point(shell,xs[i],ys[j]) if shell is not None
+            pts = (shell_point(shell,xs[i],ys[j],delta) if shell is not None
                    else ll.lookup(tree,xs[i],ys[j])[0])
             verts.append(transform(pts,scale))
         return indices[i,j]
@@ -405,6 +467,31 @@ def gathered_curves(name,anchor,groom,fibres):
     return ob
 
 
+def shaft_samples(length, segments, patch):
+    """Include each guide point and retain fine rings at both ends of long locs."""
+    spacing = .36 if patch else .59
+    steps = max(1, math.ceil(length / (segments*spacing)))
+    if steps*segments <= MAX_SHAFT_STEPS:
+        return np.linspace(0, 1, steps*segments+1)
+    # Keep the first and last 100 mm detailed. Use the remainder of the
+    # budget for equal subdivisions of the intervening guide segments.
+    edge = min(segments//4, math.ceil(100*segments/length))
+    fine = min(steps, MAX_SHAFT_STEPS // max(1, 4*edge))
+    middle = segments-2*edge
+    coarse = (MAX_SHAFT_STEPS-2*edge*fine) // middle
+    u = edge/segments
+    return np.concatenate([np.linspace(0, u, edge*fine, endpoint=False),
+                           np.linspace(u, 1-u, middle*coarse, endpoint=False),
+                           np.linspace(1-u, 1, edge*fine+1)])
+
+
+def positions_match(actual, expected):
+    # Blender stores metres in float32. Keep the original sub-micron check
+    # at the scalp and account for rounding after long guide transforms.
+    tolerance = np.maximum(.0005, 4*np.finfo(np.float32).eps*ll.norm(expected))
+    return np.all(ll.norm(actual-expected) <= tolerance)
+
+
 def make_loc(rec, opts, tree, scale, collections, roots_only, groom=None):
     roots, shafts, fibres, guides, parts = collections
     name = rec['id']
@@ -472,7 +559,8 @@ def make_loc(rec, opts, tree, scale, collections, roots_only, groom=None):
     root['diameter_mm'] = 2*r
     root['box_rad'] = rec['box']
     for key,value in rec.get('history',{}).items():
-        if key in ('baseLoose','baseLength','loose','bound','added','produced','day','serviceDay','rate'):
+        if key in ('baseLoose','baseLength','loose','bound','added','produced','day','serviceDay','rate',
+                   'rootProduced','rootAdded','rootBound','shaftGain'):
             root['growth_'+key]=float(value)
     if traits:
         root['growth_mm'] = float(opts['growth'])
@@ -498,9 +586,9 @@ def make_loc(rec, opts, tree, scale, collections, roots_only, groom=None):
     grid.hide_set(True)
 
     # Each original sample has a corresponding ring on the visual shaft.
-    steps = max(1, math.ceil(length / ((len(line)-1)*(.36 if patch else .59))))
-    count = steps*(len(line)-1)+1
-    t = np.linspace(0, 1, count)
+    shell_t = shaft_samples(length, len(line)-1, patch)
+    t = shell_t
+    count = len(t)
     c, u, v = surface_frame(t)
     sides = 24 if patch else 18
     x = t[:,None]*length
@@ -597,7 +685,9 @@ def make_loc(rec, opts, tree, scale, collections, roots_only, groom=None):
 
     # Irregular longitudinal fibres create broken highlights.
     n = 128 if patch else 60
-    t = np.broadcast_to(np.linspace(0,1,max(10,int(length*2.5))), (n,max(10,int(length*2.5))))
+    samples = max(10, int(length*2.5))
+    t = np.linspace(0,1,samples) if samples <= MAX_SHAFT_STEPS else shell_t
+    t = np.broadcast_to(t, (n,len(t)))
     c,u,v = surface_frame(t)
     x = t*length
     phase = rng.uniform(0,2*np.pi,(n,1))
@@ -633,13 +723,13 @@ def make_loc(rec, opts, tree, scale, collections, roots_only, groom=None):
         radbuf=np.empty(radii.size,np.float32)
         ob.data.attributes['position'].data.foreach_get('vector',pts)
         ob.data.attributes['radius'].data.foreach_get('value',radbuf)
-        if (np.max(ll.norm(pts.reshape(xyz.shape)*1000-xyz))>.0005 or
+        if (not positions_match(pts.reshape(xyz.shape)*1000, xyz) or
                 np.max(np.abs(radbuf*1000-radii.ravel()))>1e-7):
             raise ValueError('Browser winding mismatch at '+name)
         print('Matched winding',name,len(xyz),'curves',radii.size,'points',flush=True)
 
     # Raised kinks and short coiled ends. Keep the halo finer than the shaft.
-    n = int(length*frizz*(4.4 if patch else 2.4)*[.8,1.4,1.24,1,.87][opts['stage']])
+    n = min(4096, int(length*frizz*(4.4 if patch else 2.4)*[.8,1.4,1.24,1,.87][opts['stage']]))
     if n:
         z = np.linspace(0,1,30)[None,:]
         span = np.minimum(.83, rng.uniform(3,15,(n,1))/length)
@@ -738,7 +828,7 @@ def render(data,args,*,output=None):
     with browser_groom(data) as (shell,read_section):
         if patch:
             bpy.data.objects.remove(head,do_unlink=True)
-            head = patch_surface(tree,data['strands'],scale,shell)
+            head = patch_surface(tree,data['strands'],scale,shell,opts.get('coherentRoots') and opts.get('wearDays',0)>0)
         else:
             build.skin(head)
             facial_hair(tree,head)
@@ -813,7 +903,13 @@ def render(data,args,*,output=None):
     yaw,pitch,ratio = cam['yaw'],cam['pitch'],cam['aspect']
     target = np.array(cam['center'])
     direction = np.array([math.sin(yaw)*math.cos(pitch),-math.cos(yaw)*math.cos(pitch),math.sin(pitch)])
-    scene.camera = build.camera('Case view', target+direction*1200,target,cam['height']*max(1,ratio))
+    # An orthographic camera can move back without changing framing.
+    # Include the full guide span even during a tilt or a close-up.
+    depth = np.dot(ORIGIN+shift-target, direction)
+    span = max(st['L'] for st in data['strands'])+350
+    distance = max(1200, depth+span)
+    scene.camera = build.camera('Case view', target+direction*distance,target,cam['height']*max(1,ratio))
+    scene.camera.data.clip_end = max(10, (distance-depth+span)*.001)
     if patch and opts.get('arealRoots'):
         centre = np.mean([h['p'] for h in data['strands']],axis=0)
         normal = ll.unit(np.mean([h['n'] for h in data['strands']],axis=0))
@@ -848,7 +944,7 @@ def render(data,args,*,output=None):
     for st,ob in verify:
         xyz = np.array([ob.matrix_world@p.position for p in ob.data.points])*1000
         expected = (np.array(st['line'])-ORIGIN) @ np.array(q.to_matrix()).T + ORIGIN + shift
-        if np.max(ll.norm(xyz - expected)) > .0005:
+        if not positions_match(xyz, expected):
             raise ValueError('Guide mismatch for '+st['id'])
     bpy.ops.object.select_all(action='DESELECT')
     prefix = output if output is not None else ROOT/'checks'/('case-'+args.name)

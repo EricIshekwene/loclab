@@ -1,0 +1,26 @@
+<div class="row"><h2>Root contact</h2></div>
+<p id="fieldScope"></p>
+<label class="row">Add unpressed control<input type="checkbox" id="fieldTwin" checked></label>
+<div class="row"><button id="fieldRun" class="primary">Run contact trial</button><button id="fieldCancel" hidden>Cancel</button></div>
+<progress hidden id="fieldProgress" value="0" max="1"></progress>
+<p id="fieldStatus" role="status"></p>
+<details id="protocol"><summary>Configure press and release</summary>
+<label class="row">Press per side, µm<input id="fieldAmp" type="number" min="0" max="240" step="5" value="120"></label>
+<label class="row">Friction coefficient<input id="fieldMu" type="number" min="0" max="1" step=".01" value=".32"></label>
+<label class="row">Steps per phase<select id="fieldSteps"><option value="4">4 · 1.6 ms</option><option value="8">8 · 3.2 ms</option><option value="16">16 · 6.4 ms</option></select></label>
+<p>Each step is 0.4 ms. The middle of each exposed hair is drawn toward the other section along the line between the two roots. Attachments stay pinned. The target is a displacement, not a force measurement.</p>
+<p>Every exposed root hair participates. The shaft guides stay still. The patch supports hairs up to its edge. Hairs that extend beyond the edge have no scalp beneath them. The solver samples tapered edges and local scalp planes. Results describe a short pulse at one growth day.</p>
+</details>
+<div id="fieldResults" hidden>
+<div id="fieldViews" class="seg" aria-label="View trial frame" role="group">
+<button data-frame="initial">Start</button><button data-frame="held">Hold</button><button data-frame="released">Release</button><button data-frame="control">Control</button>
+</div>
+<p id="fieldTracked" hidden aria-live="polite"></p><div id="fieldMetrics"></div><p id="fieldCompare"></p>
+<div id="fieldPairRow"><label for="fieldRegion">Between-section contacts</label><select id="fieldRegion"></select><p id="fieldTurnover" hidden></p>
+<label for="fieldSearch">Find a hair by ID <span id="fieldSearchNote" role="status" aria-live="polite"></span></label><input id="fieldSearch" type="search" placeholder="e.g. L01.06/H0224" autocomplete="off" maxlength="20">
+<label for="fieldPair" id="fieldPairLabel">Hair pairs</label><select id="fieldPair"></select><div class="row"><button class="link" id="focusContact">Trace both hairs</button><button id="hideContact" class="link" hidden>Hide trace</button></div><small id="fieldGap"></small></div>
+<p id="fieldRisk"></p>
+<details><summary>How to read these results</summary><p>Trace both hairs keeps the selected IDs through frame changes. Dots mark the closest recorded sites in that frame. They disappear outside the band. Contact means a gap of at most 1 µm at a measured instant. A shared edge pair appears at both hold and release. Either hair can slide. Overlap is residual penetration of the modeled hair radii. Strain is the maximum absolute fractional length change. All crossings remain unresolved. Orange and blue lines trace the selected hairs through occlusion.</p><p>The control uses the same initial geometry, time, gravity, damping and friction without pressing. The reported difference uses the largest vertex displacement between the two release frames.</p></details>
+<div class="row"><button id="fieldExport">Save trial data</button><button id="fieldClear">Clear trial</button></div>
+<small>Frames are temporary. Changing the model or starting playback restores the underlying case. Save case stores that input. Save trial data includes the input and measurements.</small>
+</div>

@@ -2,6 +2,9 @@
 // This is a constrained geometric scenario. It does not infer adhesion,
 // knots, breakage or which two real locs would marry from elapsed time.
 import {Vector3 as V} from 'three'
+import {wearState} from './wear.js'
+import {fieldLay} from './field-growth.js'
+import {tuftPath} from './tufts.js'
 const {min,max,sin,cos,PI,hypot}=Math
 const ease=x=>(x=min(1,max(0,x)),x*x*(3-2*x))
 const noise=x=>{let z=sin(x)*43758.5453;return z-Math.floor(z)}
@@ -17,6 +20,11 @@ export function regime(h,s){
  const tight=ease(gathered/5)*(1-ease(max(0,day-(p?.serviceDay??day))*rate/15))
  const lay=new V(...h.line[Math.min(3,h.line.length-1)]).sub(new V(...h.p))
  lay.projectOnPlane(new V(...h.n).normalize()).normalize()
+ if(s.coherentRoots&&s.wearDays){
+  const {wear,spread,reach}=wearState(s)
+  const take=1-(1-wear)*(1-loose*.72)
+  return {loose:take,travel:spread,gathered,tight,lay,wear,reachMm:reach}
+ }
  return {loose,travel,gathered,tight,lay}
 }
 export function scratch(n){
@@ -51,6 +59,9 @@ function fit(base,detail,target,Q){
  return (hi+lo)*.5
 }
 export function regrow(q,h,s,ft,idx,normal,side,along,body,budget,style,reg){
+ if(s.fieldGrowth&&s.coherentRoots&&s.wearDays&&s.ageDays>0)
+   reg=fieldLay(h,s,body,style,reg)
+ if(s.coherentRoots)return tuftPath(q,h,s,ft,idx,normal,side,along,body,budget,style,reg,fit)
  const N=ft.length-1,start=ft[0],end=ft[N]
  const transition=ease(((h.history?.added||0)+reg.gathered)/9)
  for(let i=0;i<=N;i++)q.original[i].copy(ft[i])

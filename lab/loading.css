@@ -1,0 +1,25 @@
+/* The previous WebGL frame stays visible until its replacement is ready. */
+#load{
+ display:grid;grid-template-columns:26px minmax(0,1fr);align-items:center;
+ gap:10px 12px;top:50%;transform:translate(-50%,-50%);text-align:left;
+ background:#fcfefbfa;border:1px solid #d4e1da;color:#182e26;border-radius:17px;
+ padding:16px 19px;box-shadow:0 8px 36px #132e201f,0 1px 3px #1a3b2914;
+ min-width:min(275px,88%);max-width:min(90%,345px);z-index:22;pointer-events:auto
+}
+#load[hidden]{display:none}
+#load strong{font-size:14px;letter-spacing:-.02em;display:block}
+#load small{display:block;margin-top:3px;color:#426357;font-size:12px;font-variant-numeric:tabular-nums}
+#load progress{grid-column:1/-1;appearance:none;height:5px;border:none;width:100%;border-radius:5px;background:#dcece4;color:#08705a;overflow:hidden}
+#load progress::-webkit-progress-bar{background:#dcece4}
+#load progress::-webkit-progress-value{background:#08705a;transition:width 100ms ease}
+#load progress::-moz-progress-bar{background:#08705a}
+#load progress:indeterminate{display:none}
+#load .spin{width:24px;height:24px;border-radius:50%;border:3px solid #d5e9de;border-top-color:#086a52;animation:turn 1s linear infinite}
+#load[data-fail] .spin{animation:none;background:#934120;border:6px double white}
+#load a{grid-column:1/-1;font-weight:600;color:#06624c;text-align:center}
+@keyframes turn{to{transform:rotate(1turn)}}
+body.loading #toast{visibility:hidden}
+body.loading #stage{cursor:progress}
+body.loading header,body.loading aside,body.loading #stage>:not(#load){pointer-events:none!important}
+@media(prefers-reduced-motion:reduce){#load .spin{animation:none}}
+@media(max-height:550px){#load{padding:9px 14px;gap:6px 10px}}

@@ -295,22 +295,58 @@
       contact(c,margin*(1-.75*smooth((j/iterations-.6)/.4)),true);
       for(let i=0;i<strands.length;i++){project(strands[i]);lengths(strands[i],2)}
     }
-    for(const s of strands){project(s);project(s)}
+    for(const s of strands){
+      project(s);project(s);
+      // Residual stretch can accumulate along a long, nearly vertical
+      // chain. Finish with the same anchored reconstruction as a drag.
+      if(s.history?.shaftGain>0)reconstruct(s,1);
+    }
   }
-  // Add new length at the proximal end. The distal material coordinate
-  // stays fixed with respect to the old tip. The guide is then resampled
-  // at uniform rest length for the constraint solver and its contacts.
-  function grow(h,ledger){
+  // Extend the rest curve from its last tangent. Decay its angle to the
+  // downward axis under load. At zero gravity the tangent is retained.
+  // The bend distance and packing variation are illustrative, in mm.
+  function extension(h,o,step){
+    const last=h.line.length-1,a=h.line[last-1],b=h.line[last];
+    const dx=b[0]-a[0],dy=b[1]-a[1],dz=b[2]-a[2],rho=Math.hypot(dx,dy);
+    const tilt=Math.atan2(rho,-dz),ux=rho?dx/rho:1,uy=rho?dy/rho:0;
+    const rand=rng(h.seed^0x6517cead),v=o.variation;
+    const phase=PI*rand()*smooth(v/.25),q=PI*rand()*smooth(v/.25);
+    const fall=sqrt(o.gravity/9.81)/(21+2*h.r+6*v*rand());
+    const wave=.066+.018*v*rand(),bend=o.bend*(.12+.1*v);
+    // Average the wave over each segment so coarse sampling cannot
+    // amplify small-scale bends on exceptionally long guides.
+    const half=wave*step*.5,amp=bend*sin(half)/half;
+    return {
+      tangent(vec,s){
+        const angle=tilt*exp(-fall*s),horizontal=sin(angle);
+        const w=amp*smooth(s/25);
+        vec[0]=ux*horizontal+w*sin(wave*s+phase);
+        vec[1]=uy*horizontal+w*cos(wave*s+q);
+        vec[2]=-cos(angle);
+      },
+      radius(x){
+        return h.r*(1+v*(.075*sin(.24*x+phase)+.054*cos(.51*x+q)));
+      }
+    };
+  }
+  // Add material at the proximal end. Only recent growth stretches the
+  // short launch region. Older material follows the hanging rest curve.
+  // Diameter stays in material coordinates measured from the original tip.
+  function grow(h,ledger,o){
     if(!ledger)return h;
-    const {added,baseLoose,loose,bound}=ledger,baseLength=h.L;
+    const {added,baseLoose,loose,bound,shaftGain=0}=ledger,baseLength=h.L;
     h.history={...ledger,baseLength};
     h.traits={...h.traits,growth:loose};
     if(!added&&!bound)return h;
     const L=baseLength+added,n0=h.line.length-1;
-    const n=Math.ceil(L/clip(h.r*1.35,3.5,5)),step=L/n;
+    // All solver constraints assume equal rest intervals. Coarsen the
+    // sampling at the budget limit while preserving the full length.
+    const n=min(480,Math.ceil(L/clip(h.r*1.35,3.5,5))),step=L/n;
     const path=[h.p.slice()],radii=[h.radii[0]];
-    const seam=baseLoose+added;
-    const source=x=>x>seam?x-added:x*baseLoose/seam;
+    const recent=ledger.rootAdded??(added-shaftGain);
+    const seam=baseLoose+added,launch=baseLoose+recent;
+    const ext=shaftGain>0?extension(h,o,step):null;
+    const source=x=>x>launch?x-recent:x*baseLoose/launch;
     const at=x=>{
       const t=clip(x*n0/baseLength,0,n0),j=min(n0-1,floor(t));
       return h.radii[j]+(h.radii[j+1]-h.radii[j])*(t-j);
@@ -319,12 +355,18 @@
       const x=i*step,mid=source(x-step*.5);
       const u=clip(mid*n0/baseLength-.5,0,n0-1),k=min(n0-2,floor(u)),a=u-k;
       const vec=[0,0,0],p=path[i-1];
-      for(let q=0;q<3;q++)vec[q]=(1-a)*(h.line[k+1][q]-h.line[k][q])+a*(h.line[k+2][q]-h.line[k+1][q]);
+      if(ext&&mid>baseLength)ext.tangent(vec,mid-baseLength);
+      else for(let q=0;q<3;q++)vec[q]=(1-a)*(h.line[k+1][q]-h.line[k][q])+a*(h.line[k+2][q]-h.line[k+1][q]);
       const scale=step/(sqrt(vec[0]**2+vec[1]**2+vec[2]**2)||1);
       path.push(p.map((y,q)=>y+vec[q]*scale));
       // A service event moves only the gathering boundary. Previously
       // incorporated material keeps its distance from the tip.
-      radii.push(x>=seam?at(x-added):min(x*.76,at(baseLoose*min(1,x/loose))));
+      let radius=x>=seam?at(x-added):min(x*.76,at(baseLoose*min(1,x/loose)));
+      if(ext&&x>launch&&x<seam){
+        const blend=smooth(min(x-launch,seam-x)/(2*h.r));
+        radius+=blend*(ext.radius(x-added)-radius);
+      }
+      radii.push(radius);
     }
     h.line=path;h.L=L;h.radii=radii;
     return h;
@@ -363,22 +405,27 @@
     b[2]=a[2]+normal*n[2]/len+tz*k;
     return true;
   }
+  function reconstruct(s,start) {
+    const p=s.line,h=s.L/(p.length-1);
+    for(let j=start;j<p.length;j++){
+      const a=p[j-1],b=p[j],d=distance(a,b);
+      for(let k=0;k<3;k++)b[k]=a[k]+(d>1e-9?(b[k]-a[k])*h/d:j>1?a[k]-p[j-2][k]:h*s.n[k]);
+    }
+  }
   // A static edit may have no live integrator to reconstruct downstream
   // lengths. Only propagate when the launch actually needed correction.
   function protectStatic(s) {
-    const p=s.line,h=s.L/(p.length-1);
-    if(!protectLaunch(s,h))return;
-    for(let j=2;j<p.length;j++){
-      const a=p[j-1],b=p[j],d=distance(a,b);
-      for(let k=0;k<3;k++)b[k]=a[k]+(d>1e-9?(b[k]-a[k])*h/d:a[k]-p[j-2][k]);
-    }
+    if(protectLaunch(s,s.L/(s.line.length-1)))reconstruct(s,2);
   }
   function generate(slots,settings) {
     const o=Object.assign({count:134,stage:3,diameter:8,length:151,growth:9,
       gravity:9.81,seed:2026,variation:.75,part:.35,bend:.5,patch:false,width:1,depth:1},settings);
     o.width=o.width||1;o.depth=o.depth||1;
     const selected=choose(slots,o.patch?2:clip(Math.round(o.count),24,134));
-    const strands=selected.map(s=>grow(preset(s,o),s.history));
+    const strands=selected.map(s=>grow(preset(s,o),s.history,o));
+    // Use the same finite support for initial spacing as for the preset
+    // and subsequent motion. Legacy patch requests have no explicit boxes.
+    if(o.patch&&o.patchBoxes?.length)for(const h of strands)h.patchBoxes=o.patchBoxes;
     // Initial inter-guide spacing keeps the small gathering footprint at
     // each pin. Pins are fixed and do not participate in scalp projection.
     relax(strands,55,.91);

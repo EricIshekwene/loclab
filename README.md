@@ -2,13 +2,23 @@
 
 Explore how tightly coiled hair gathers into locs, from the whole head down to a single hair at the root. Switch to a curved two-loc crop to compare a part before and after maintenance, then follow the same two sections back onto the head.
 
-**[Download the simulator](https://github.com/EricIshekwene/loclab/raw/refs/heads/main/LocLab.html)** · [Growth video](media/growth.mp4) · [Motion video](media/motion.mp4) · [Blender workflow](CASE_RENDER.md)
+**[Download Full head](https://github.com/EricIshekwene/loclab/raw/refs/heads/main/LocLab.html)** · **[Download Two locs](https://github.com/EricIshekwene/loclab/raw/refs/heads/main/TwoLocs.html)** · [Growth video](media/growth.mp4) · [Motion video](media/motion.mp4) · [Blender workflow](CASE_RENDER.md)
 
 ![The standard mature preset with a center part and 134 independently identified locs](media/portrait.png)
 
+## Choose a workspace
+
+Both downloads run offline. Save the HTML file, then open it in a current browser with WebGL 2, WebAssembly and hardware acceleration. **Two locs** is the quickest place to start. The standalone patch builds just two sections. You can run it without ever opening Full head.
+
+| Full head · 83 staggered sections | Two locs · standard crown pair |
+| --- | --- |
+| [![Custom full head with the parting grid visible](media/staggered.png)](media/staggered.png) | [![Independent curved patch with the Growth controls](media/two-locs.png)](media/two-locs.png) |
+
+**Full head** starts with 134 aligned sections and 101,056 modeled root hairs. Set a count from 24 to 134. Use **Inspect → Crop selected pair** for a close-up that keeps the rest of the guides in memory. **Two locs** starts with 704 hairs in L01.06 and 700 in R01.06. It retains their IDs, pore locations and nominal measurements, then settles them on the curved patch without the neighboring guides. Expect the two poses to differ. Save and reload cases in their original workspace.
+
 ## Two roots over 90 days
 
-The crown pair stays **L01.06** and **R01.06** throughout. Watch the open part between the two sections as the loose fibres lengthen and spread. The last shot applies a modeled retwist on the same day. Both states retain the same amount of hair produced.
+These earlier recordings use the legacy growth settings. The crown pair stays **L01.06** and **R01.06** throughout. Watch the open part between the two sections as the loose fibres lengthen and spread. The last shot applies a modeled retwist on the same day. Both states retain the same amount of hair produced.
 
 [![Animation of the same roots at three-day intervals followed by a day 90 retwist](media/growth.gif)](https://github.com/EricIshekwene/loclab/raw/refs/heads/main/media/growth.mp4)
 
@@ -30,13 +40,21 @@ The crown pair stays **L01.06** and **R01.06** throughout. Watch the open part b
 
 ## Try it
 
-Save **LocLab.html** to disk and open it in a recent desktop browser with WebGL 2 and hardware acceleration. The file includes the model, controls and dependencies. Full head builds the densest geometry and can take time. For a small first scene, append `#pair` to the local file URL. Use `#series` to start at the day 90 close-up.
+While a new frame builds, the old frame stays visible. The progress indicator follows geometry generation, upload and drawing. A full head can require several gigabytes of memory. No density reduction is applied during loading.
 
 1. Start at **Standard mature** with 134 sections, 8 mm nominal diameter and seed 2026. Choose Starter, Budding, Teen, Mature or Rooted. Stage and days since maintenance are independent.
-2. Choose **Crown**, then **Roots** to inspect the parting. Select **Two locs** for the corresponding crop. The standard head represents 101,056 root hairs. The crown pair has 704 on the left and 700 on the right.
-3. Open **Growth**. Compare days 0, 30, 60 and 90, then retwist on day 90. **Randomize growth** changes individual production rates and paused hairs while preserving the starting head and settings. **Randomize unlocked** has a broader effect.
+2. Choose **Crown**, then **Roots** to inspect the parting. Choose **Two locs** for an independent experiment. The standard head represents 101,056 root hairs. The crown pair has 704 on the left and 700 on the right.
+3. Open **Growth**. Enter days, weeks, months or years and choose **Apply**. Try a 90-day comparison before and after a retwist. **Randomize growth** changes individual production rates and paused hairs while preserving the starting head and settings. **Randomize unlocked** has a broader effect.
 4. **Static pose** restores the separated, downward groom. **Earth gravity** starts live motion at 9.81 m/s². Orbit then turns the model under gravity. For a camera move, enable **Camera only during playback** in Inspect. Use **R** to reset orientation or **F** to fit. For a zero-gravity experiment set gravity to 0 and use Play.
 5. Compare **Pull loc** with **Pull hair**. The latter moves an identified exposed hair. Use **Save case** to keep the configuration and pose. Try loading [a day 90 case](examples/day90-draw1.json) or inspect its [670-row comparison table](examples/day90-draw1.csv).
+
+## Test growth and contact
+
+A mean year is 365.2425 days and a month is one twelfth of a year. The model rounds the duration to a whole day between 0 and 43,829. The latest 90 days contribute to the exposed root layer. Older production contributes to the shaft. Long timelines extrapolate the selected rates and can produce overlaps.
+
+- In **Growth → Test a strand across the part**, scan contacts and pick an individual hair. **Stress test a stuck bundle** can impose grips on the contacts. Pull one hair, release a grip, advance a day and scan again. Save trial data separately. New contacts never automatically become knots. Every crossing remains unresolved.
+- In **Trials → Trial plans**, compare six development cases and six reserved cases. Opening a reserved case requires confirmation. Export the plan after testing to retain its opened IDs. Use the same workspace when reloading it.
+- In **Trials → Root contact**, compare a simulated press and release with an unpressed control. Legacy cases such as the examples above open in Full head. Apply a current preset before running a contact study on a new groom.
 
 ## Rebuild and test
 
@@ -48,7 +66,7 @@ npm run build
 npm test
 ```
 
-The build writes `LocLab.html`. For local HTTP access run `python3 -m http.server 8080 --bind 127.0.0.1` and open [the crown study](http://127.0.0.1:8080/LocLab.html#series).
+The build writes `LocLab.html` and `TwoLocs.html`. It uses the included WebAssembly contact solver. To rebuild that solver from the included C source, install `ziglang==0.13.0` in an isolated Python environment and run `python lab/field/compile.py` before the build. For local HTTP access run `python3 -m http.server 8080 --bind 127.0.0.1` and open [the crown study](http://127.0.0.1:8080/LocLab.html#series).
 
 [![Cycles render exported from the saved two-loc case](media/blender.png)](CASE_RENDER.md)
 
@@ -61,5 +79,5 @@ LocLab is a research prototype. It combines modeled fibre production, a syntheti
 ## Sources and credits
 
 - [Mint African Man Head](https://mint.gg/free-3d-models/african-man-head), CC0, scaled by 0.155 in Blender. [Three.js](lab/THREE-LICENSE.txt) under MIT and [DM Sans](lab/DM-OFL.txt) under the SIL Open Font License.
-- [Dr Locs](https://drlocs.com/blogs/articles/the-5-stages-of-locs) supplies the descriptive stage names. [Loussouarn, 2001](https://doi.org/10.1046/j.1365-2133.2001.04350.x) supplies the baseline cohort rate. [Lifted Curls](https://www.tkim.graphics/LIFTED/) discusses tightly coiled fibre mechanics.
+- [Dr Locs](https://drlocs.com/blogs/articles/the-5-stages-of-locs) supplies the descriptive stage names. [Loussouarn, 2001](https://doi.org/10.1046/j.1365-2133.2001.04350.x) supplies the older example rate. The current 0.339 mm/day setting uses the Brazilian VI–VIII group in [Loussouarn et al., 2016](https://doi.org/10.1684/ejd.2015.2726). [Lifted Curls](https://www.tkim.graphics/LIFTED/) discusses tightly coiled fibre mechanics.
 - Related projects include [Tuft's moving scalp demo](https://github.com/britonbaker/tuft-three/blob/main/examples/braids.mjs), [Digital Salon](https://digital-salon.github.io/) and the [Code My Crown Natural Locs tutorial](https://assets.unileversolutions.com/v1/117113827.pdf#page=63). Their examples are separate from the LocLab recordings above.

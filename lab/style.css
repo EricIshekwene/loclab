@@ -282,6 +282,13 @@ details:last-child .fields{padding-bottom:0}
 #strandInfo .row>button{white-space:nowrap}
 #strandInfo #releaseHair{flex:1.35}
 #strandInfo p{font-size:12px}
+#photoTools{margin:13px 0 0;padding-top:12px;border-top:1px solid var(--rule)}
+#photoId{width:59px;text-transform:uppercase;font:500 13px/1.3 ui-monospace,monospace;text-align:center;height:35px}
+#tagNote{display:block;margin:7px 0}
+#refPanel{display:grid;grid-template-columns:125px minmax(0,1fr);gap:12px;margin:12px 0 16px;align-items:center;font-size:12px}
+#refPhoto{display:block;width:125px;height:134px;border-radius:10px;background-color:#e3e8df;background-repeat:no-repeat}
+#readPose{font-size:11.5px;line-height:1.52;white-space:pre-line;font-variant-numeric:tabular-nums;margin-top:4px}
+#refPanel #clearRef{padding:2px 0;min-height:25px}
 .options{margin:14px 0}
 .options label,#pins label{
   display:flex;align-items:center;justify-content:space-between;gap:6px;min-height:43px;
@@ -299,11 +306,11 @@ details:last-child .fields{padding-bottom:0}
 #stats .row b,#summary .row b,#hairMetrics .row b{margin-left:auto;text-align:right;color:var(--ink);font-weight:630;max-width:100%}
 #hairMetrics{margin:8px 0 10px}
 #motion{width:100%}
-#test .row .on,#trials .on{color:#24472d;background:var(--tint);border-color:#9db79c}
-#trials{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-bottom:20px}
-#trials strong{grid-column:1/-1;margin:9px 0 2px;font-size:12px}
-#trials button{display:block;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
-#trials small{display:block;font-size:11px;margin-top:4px;font-weight:500}
+#test .row .on,#trialCards .on{color:#24472d;background:var(--tint);border-color:#9db79c}
+#trialCards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-bottom:20px}
+#trialCards strong{grid-column:1/-1;margin:9px 0 2px;font-size:12px}
+#trialCards button{display:block;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#trialCards small{display:block;font-size:11px;margin-top:4px;font-weight:500}
 #conflict{background:#fff5e8;border:1px solid #dfc79d;border-radius:10px;margin:12px 0;padding:10px}
 #mismatch{color:#76491f;margin-top:0}
 dialog{margin:auto;width:min(530px,94vw);max-height:88dvh;padding:21px 24px 16px;color:var(--ink);border:none;border-radius:20px;box-shadow:var(--dock);scrollbar-width:thin}
@@ -402,7 +409,7 @@ dialog::backdrop{background:#14241880}
   #stages{padding-bottom:12px;margin-top:4px}
   .field .entry{height:36px}
   .field .entry input[type=number]{width:51px}
-  .field .entry input[type=number],input[type=number],#random #seed,#hairSerial,select{font-size:16px}
+  .field .entry input[type=number],input[type=number],#random #seed,#hairSerial,#photoId,select{font-size:16px}
   .field input[type=range]{height:33px}
   .field input[type=range]::-webkit-slider-thumb{width:21px;height:21px;margin-top:-8.5px}
   .field input[type=range]::-moz-range-thumb{width:21px;height:21px}
@@ -561,13 +568,19 @@ dialog::backdrop{background:#14241880}
 #growthSeries summary{margin:0;padding:11px;font-weight:680;cursor:pointer;line-height:1.3}
 #drawLabel{float:right;color:var(--green);font-weight:550;font-variant-numeric:tabular-nums}
 .series-body{padding:0 11px 6px}
-.series-body .row,.seriesDays{display:flex;gap:5px;align-items:center;justify-content:space-between}
+.series-body .row{gap:5px}
 .series-body label,.series-body button{font-size:12.5px}
 #drawNum{background:white;border:1px solid #b6c6bb;max-width:48%;min-width:0;width:124px;min-height:35px;border-radius:8px;text-align:center;font-size:16px}
 .series-body button{padding:6px 7px;flex:1;white-space:normal}
-.seriesDays button{flex:1 1 0;min-width:0;padding:6px 1px}
-.seriesDays button:last-child{flex:2.9 1 0}
-.seriesDays button[aria-pressed=true]{background:var(--green);color:white}
+.rootWear{padding:8px 10px;border-left:3px solid #8ba98a;background:#f4f7f1;border-radius:0 10px 10px 0;margin-bottom:9px}
+.rootWear h2{margin:0;font-size:13px}
+.rootWear details{padding:0;margin:0;border:0}
+.rootWear summary{padding:3px 0;color:#195434}
+.rootWear .rates{margin:7px 0}
+.rootWear .field{margin-top:10px}
+#seriesReport table{font-size:12px}
+#matchedDay{font-weight:650;text-align:left;color:var(--green)}
+#matchedNote{margin-bottom:0;font-size:12px}
 #seriesReport,#reserveNote{font-size:12.5px;line-height:1.5;color:#2b4638;padding:9px 0;font-variant-numeric:tabular-nums}
 #reserveNote{border-top:1px solid #eac686}
 #seriesTab,#rollInitial{width:100%;margin:5px 0}
@@ -579,3 +592,120 @@ dialog::backdrop{background:#14241880}
 @media(max-width:810px){
   #toast.poseNotice{clip-path:inset(50%);width:1px;height:1px;padding:0;overflow:hidden;white-space:nowrap;pointer-events:none}
 }
+
+#experiments .options{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;margin:10px 0}
+#experiments .options label{display:block;font-weight:650;font-size:13px}
+#scope{max-width:100%;width:auto;min-width:0;flex:1;min-height:35px}
+#experiments #locknote{margin-bottom:5px}
+#experiments #trialHint{margin-top:5px}
+#planStatus,#exportChoice{margin:10px 0;padding:10px 12px;line-height:1.45;background:var(--wash);border-radius:10px;font-size:12px;overflow-wrap:anywhere}
+#planStatus.stale,#exportChoice{background:#fff5e8}
+#experiments #planMessage{margin:4px 0 0}
+#experiments #trialCards button{min-height:49px;line-height:1.15}
+#experiments #trialCards small{font-size:11px}
+#experiments #trialCards button.on{box-shadow:inset 0 0 0 1px #578368}
+@media(max-width:385px){#experiments .options{align-items:stretch;flex-direction:column}}
+
+#experiments #trialReading{font-variant-numeric:tabular-nums;color:#1c513f;margin:5px 0 0}
+@media(max-height:640px) and (max-width:810px){aside{scroll-padding-block-start:88px}}
+@media(max-height:500px) and (min-width:811px){aside{scroll-padding-block-start:62px}}
+@media(max-height:500px){
+ #toast.poseNotice{clip-path:inset(50%);width:1px;height:1px;padding:0;overflow:hidden;white-space:nowrap;pointer-events:none}
+}
+
+#durationForm{margin-bottom:12px}
+#durationForm .row{flex-wrap:wrap;gap:2px 6px;margin-bottom:6px}
+#durationForm label{font-size:14px;font-weight:680}
+#durationEquivalent{font-size:12px;color:#235438;font-weight:650}
+.durationInputs{display:grid;grid-template-columns:minmax(0,1fr) minmax(95px,1fr) auto;gap:6px}
+.durationInputs>*{width:100%;min-height:38px}
+#ageDaysNum,#durationUnit{border-color:#aabdaf;color:var(--green);font-weight:600}
+#ageDaysNum{font-size:16px;padding-inline:10px}
+#ageDaysNum[aria-invalid=true]{border-color:#a53920}
+#durationForm p{font-size:12px;line-height:1.4;margin:6px 0 0}
+#durationError{color:#99381f;font-weight:600}
+#durationNote{background:#fbf3df;color:#705325;padding:7px 9px;border-radius:8px}
+.loc-time .service .entry input[type=number]{width:5.5ch}
+#tripPreview{font-size:12px;padding:3px 0;text-align:left;white-space:normal;color:#125036;line-height:1.35}
+#tripPreview:disabled{color:#636f66;cursor:default;opacity:1}
+#weekSummary{margin:5px 0}
+@media(max-width:810px){
+ .rootWear h2{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+ .rootWear{padding:5px 8px}
+ #durationForm{margin-bottom:8px}
+ .durationInputs>*{min-height:42px}
+ #durationUnit{padding-inline:6px}
+}
+@media(max-width:320px){
+ .durationInputs{grid-template-columns:minmax(0,1fr) auto}
+ #applyDuration{grid-column:1/-1}
+}
+/* Workspace navigation and local root-contact experiment */
+#switcher{position:relative}
+#workspace{background:transparent;border:0;padding:0;gap:5px;min-height:39px}
+#workspace .logo{display:flex;align-items:center}
+#deskName{margin-left:9px;padding-left:14px;border-left:1px solid #d6ddd5;color:#536659;font-size:15px;font-weight:600}
+#workList{position:absolute;left:0;top:calc(100% + 6px);width:min(282px,calc(100vw - 16px));border-radius:14px;padding:6px;background:white;box-shadow:var(--dock);border:1px solid var(--rule);z-index:40}
+#workList a,#workList button{display:flex;align-items:flex-start;text-align:left;width:100%;gap:1px;flex-direction:column;padding:10px 12px;border:0;border-radius:10px;text-decoration:none;color:var(--ink)}
+#workList button:hover,#workList a:hover{background:var(--wash)}
+#workList strong{font-size:14px;font-weight:700}
+#workList small{font-size:12px;font-weight:500}
+.field-links{display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:space-between;font-size:12px;margin:4px 0 10px}
+#fieldTray{padding:14px 14px 12px;background:linear-gradient(155deg,#eff6ed,#f8faf6);border:1px solid #d5e4d4;border-radius:14px;margin-bottom:18px}
+#fieldTray p{margin:7px 0 10px;font-size:12px;line-height:1.5}
+#fieldTray .lab-link{font-size:12px}
+#fieldTray details{padding:0;border:0;margin:4px 0;background:transparent}
+#fieldTray summary{padding:5px 0;font-size:12.5px}
+#fieldTray .row{min-height:28px;margin:4px 0}
+#fieldTray input[type=number]{width:84px;padding:6px}
+#fieldTray select{font-size:12px}
+#fieldRun,#fieldProgress,#fieldPair{width:100%}
+#fieldProgress{height:8px}
+#fieldStatus{margin-bottom:0!important}
+#fieldStatus[data-error=true],#fieldRisk{color:#8b411c}
+#fieldViews{margin-top:12px;width:100%;padding:3px;background:#e4ece1;border-radius:10px;gap:2px}
+#fieldViews button{border:0;flex:1;background:transparent;min-height:30px;padding:3px;font-size:12px}
+#fieldViews button[aria-pressed=true]{background:#fff;box-shadow:var(--shadow);color:#1b553a}
+#fieldMetrics{font-variant-numeric:tabular-nums;font-size:12px;margin:12px 0}
+#fieldMetrics .row{min-height:21px;margin:0}
+#fieldMetrics b{font-weight:650}
+#fieldPairRow{border-top:1px solid var(--rule);padding-top:10px}
+#fieldPairRow label{display:block;margin-bottom:4px}
+#fieldPair{padding:6px}
+#fieldBadge{position:absolute;top:59px;left:12px;border:1px solid #fff4;color:white;background:#193d33f0;z-index:1;box-shadow:var(--shadow);font-size:12px;min-height:30px;border-radius:18px;max-width:calc(100% - 24px);padding:4px 12px}
+@media(max-width:1040px){#deskName{display:none}}
+@media(max-width:685px){#workspace{gap:1px}#fieldBadge{top:54px;left:6px}}
+@media(max-width:380px){#workspace .logo svg{width:24px}#workspace>svg{width:11px}}
+
+#stage:has(#fieldBadge:not([hidden])) #legend{display:none}
+#experiments #fieldTray .row{margin:4px 0}
+#experiments #fieldMetrics .row{margin:0}
+#fieldTray #fieldPairRow{margin-top:8px}
+#fieldTray #fieldViews button{height:30px}
+#fieldTray #fieldViews{margin:7px 0}
+
+#fieldRegion,#fieldSearch{width:100%;padding:6px;font-size:12px;min-height:32px}
+#fieldPairRow label:not(:first-child){margin-top:8px}
+#fieldMetrics .row span{flex-shrink:0}
+#fieldTray #fieldMetrics b{font-variant-numeric:tabular-nums}
+#fieldCompare{color:#22543d}
+@media(max-width:810px){
+ #stage:has(#fieldBadge:not([hidden])) #locBar{display:none}
+ #fieldBadge{top:51px;left:9px;max-width:calc(100% - 157px);font-size:11px}
+}
+@media(max-height:500px){#fieldBadge{top:44px;font-size:10px}}
+
+#fieldSearchNote{float:right;font-size:12px;color:#22543d}
+#fieldSearch[aria-invalid=true]{border-color:#a85424;background:#fff5eb}
+#fieldPairRow:has(#fieldSearch[aria-invalid=true]) #fieldSearchNote{color:#8b411c}
+
+#fieldTracked,#fieldTurnover{color:#194f3a;font-weight:600}
+#fieldTracked{background:#eef5df;border-radius:7px;padding:7px}
+#workList{max-height:calc(100dvh - 80px);overflow:auto}
+
+#experiments #trialLinks{margin:0 0 10px;gap:8px}
+#experiments #trialLinks button{min-width:0;width:auto;margin:0;line-height:1.25;padding:7px 4px}
+#planControls{scroll-margin-top:10px}
+#experiments #conflict .row{display:grid;grid-template-columns:1fr 1fr}
+#experiments #conflict #override{grid-column:1/-1;white-space:normal;background:var(--ink);color:white}
+#experiments #conflict #override:focus-visible{outline-offset:1px}
