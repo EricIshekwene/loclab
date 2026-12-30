@@ -124,9 +124,9 @@ function hairPanel(){
  $('tripScope').textContent='Projected along '+range+'. Candidates remain unresolved after a pull.'
  $('tripExport').disabled=!trips.length
  $('tripPreview').disabled=!trips.length
- $('tripPreview').textContent=trips.length?trips.length+' hairs project into the other section  →':'No projected entries between these roots'
+ $('tripPreview').textContent=!g?'Open Hair or Roots to check crossings':trips.length?trips.length+' hairs project into the other section  →':'No projected entries between these roots'
  if(s.cross)$('tripPreview').textContent+=' · excludes X01'
- $('tripPreview').title=ids.join(' and ')+' · Generated paths only · Click to inspect a candidate'
+ $('tripPreview').title=ids.join(' and ')+(g?' · Generated paths only · Click to inspect a candidate':' · Guides do not show individual crossings')
  $('tripLabel').textContent=g?trips.length+' initial candidates':'Hair view required'
  $('takeHair').textContent=released.some(r=>r.id===hairId(h,serial))?'Resume pull':'Pull this hair'
  $('material').disabled=$('putHair').disabled=$('releaseHair').disabled=$('exportHair').disabled=!f

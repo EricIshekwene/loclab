@@ -30,3 +30,5 @@ body.loading header,body.loading aside,body.loading #stage>:not(#load){pointer-e
 #largeBuild p{font-size:14px;margin-bottom:14px}
 #largeBuild button{width:100%;margin-top:7px}
 #largeBuild [hidden]{display:none}
+
+body:has(#largeBuild[open]) #load{visibility:hidden}
