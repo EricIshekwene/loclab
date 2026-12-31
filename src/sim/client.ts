@@ -1,0 +1,103 @@
+// The page's side of the simulation. Everything heavy runs in workers: one for
+// the simulator and a few that turn guides into hairs.
+import type {CaseState, FromBuilder, FromSim, Level, Notice, Pose, Settings, Strands, ToSim, Workspace} from './protocol'
+import type {Section} from '@/viewer/section'
+import scalpUrl from '@/generated/scalp.bin?url'
+import SimWorker from './sim.worker?worker'
+import BuilderWorker from './builder.worker?worker'
+
+export interface Listener {
+  strands(message: Strands): void
+  pose(message: Pose): void
+  state(message: CaseState): void
+  section(key: string, level: Level, section: Section, stored: boolean): void
+  failed(key: string, level: Level, error: string): void
+  notices(notices: Notice[]): void
+}
+export interface Wanted { id: string; key: string; level: Level; order: number }
+
+export class SimClient {
+  readonly ready: Promise<void>
+  readonly builders: Worker[]
+  private readonly sim: Worker
+  private readonly waiting = new Map<number, {resolve(value: any): void; reject(error: Error): void}>()
+  private readonly listener: Listener
+  private readonly homes = new Map<string, number>()
+  private ticket = 0
+  private began!: () => void
+
+  constructor(listener: Listener) {
+    this.listener = listener
+    this.ready = new Promise(resolve => { this.began = resolve })
+    const spare = (navigator.hardwareConcurrency || 4) - 1
+    const count = Math.max(2, Math.min(8, spare))
+    this.sim = new SimWorker({name: 'simulation'})
+    this.sim.onmessage = e => this.receive(e.data)
+    this.sim.onerror = e => this.broken(e.message || 'The simulator stopped.')
+    const ports: MessagePort[] = []
+    this.builders = Array.from({length: count}, (_, i) => {
+      const worker = new BuilderWorker({name: 'hair ' + (i + 1)}), {port1, port2} = new MessageChannel()
+      worker.onmessage = (e: MessageEvent<FromBuilder>) => {
+        const m = e.data
+        if (m.kind === 'section') this.listener.section(m.key, m.level, m.section, m.stored)
+        else this.listener.failed(m.key, m.level, m.error)
+      }
+      worker.postMessage({kind: 'port', port: port1}, [port1])
+      ports.push(port2)
+      return worker
+    })
+    fetch(scalpUrl).then(r => {
+      if (!r.ok) throw Error('The head data could not be loaded.')
+      return r.arrayBuffer()
+    }).then(
+      scalp => this.send({kind: 'start', scalp, ports}, [scalp, ...ports]),
+      error => this.broken(error.message),
+    )
+  }
+
+  private failure: string | null = null
+  onbroken: ((message: string) => void) | null = null
+  private broken(message: string) {
+    this.failure = message
+    for (const {reject} of this.waiting.values()) reject(Error(message))
+    this.waiting.clear()
+    this.onbroken?.(message)
+  }
+  private send(message: ToSim, transfer: Transferable[] = []) { this.sim.postMessage(message, transfer) }
+
+  private receive(m: FromSim) {
+    if (m.kind === 'strands') {
+      // Row i was sent to worker i modulo the number of workers.
+      m.rows.forEach((row, i) => this.homes.set(row.key, i % this.builders.length))
+      if (this.homes.size > 4000) for (const key of [...this.homes.keys()].slice(0, 2000)) this.homes.delete(key)
+      this.listener.strands(m)
+    } else if (m.kind === 'pose') this.listener.pose(m)
+    else if (m.kind === 'state') this.listener.state(m)
+    else if (m.kind === 'ready') this.began()
+    else {
+      if (m.notices.length) this.listener.notices(m.notices)
+      const w = this.waiting.get(m.ticket)
+      this.waiting.delete(m.ticket)
+      if (m.error) w?.reject(Error(m.error)); else w?.resolve(m.value)
+    }
+  }
+  private ask(build: (ticket: number) => ToSim): Promise<any> {
+    if (this.failure) return Promise.reject(Error(this.failure))
+    const ticket = ++this.ticket
+    return new Promise((resolve, reject) => { this.waiting.set(ticket, {resolve, reject}); this.send(build(ticket)) })
+  }
+
+  open(workspace: Workspace, change?: Settings) { return this.ask(ticket => ({kind: 'open', workspace, change, ticket})) }
+  call(workspace: Workspace, method: string, ...args: unknown[]) { return this.ask(ticket => ({kind: 'call', workspace, method, args, ticket})) }
+  // Show other settings without applying them. `null` goes back to the case.
+  look(workspace: Workspace, change: Settings | null) { return this.ask(ticket => ({kind: 'look', workspace, change, ticket})) }
+  drag(workspace: Workspace, target: unknown) { this.send({kind: 'drag', workspace, target}) }
+
+  // Everything that should be built now, in order. It replaces the last list.
+  build(jobs: Wanted[]) {
+    const lists: Wanted[][] = this.builders.map(() => [])
+    for (const job of jobs) lists[this.homes.get(job.key) ?? 0].push(job)
+    this.builders.forEach((worker, i) => worker.postMessage({kind: 'build', jobs: lists[i]}))
+  }
+  stop() { this.sim.terminate(); for (const worker of this.builders) worker.terminate() }
+}

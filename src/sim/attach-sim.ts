@@ -1,0 +1,192 @@
+// Runs the simulator behind a message port: normally in its own worker, or on
+// the page when a browser does not allow workers for local files.
+import {loadEngine} from '../../lab/engine.js'
+import {Simulation} from '../../lab/simulation.js'
+import {appearanceOf, sectionKey} from '../../lab/section-key.js'
+import type {CaseState, FromSim, Pose, Row, Settings, Strands, ToSim, Workspace} from './protocol'
+
+type Sim = InstanceType<typeof Simulation>
+type Port = {postMessage(message: unknown, transfer?: Transferable[]): void; onmessage: ((e: MessageEvent) => void) | null}
+
+// What the page may ask for. Everything else in the simulator stays inside.
+const actions = new Set(['set', 'setTogether', 'grow', 'toggleLock', 'lockAll', 'loadPreset', 'adjust', 'redrawLengths', 'randomize',
+  'setScope', 'buildPlan', 'trialWarnings', 'openTrial', 'holdBaseline', 'swapBaseline', 'studyRecord', 'loadStudy', 'choose', 'deselect',
+  'isolate', 'crownPair', 'play', 'pause', 'standStill', 'earth', 'releasePulls', 'settleContact', 'spread', 'hold', 'letGo', 'straighten',
+  'takeHair', 'pickHair', 'showHair', 'selectHair', 'putHairBack', 'setHairMaterial', 'setGrip', 'hairReadings', 'hairRecord', 'crossings',
+  'crossingRecord', 'nextCrossing', 'showCrossing', 'growthOf', 'undo', 'redo', 'snapshot', 'restore', 'motionRecord', 'carryStill'])
+
+export function attachSim(port: Port, breathe: () => Promise<void>) {
+  const post = (message: FromSim, transfer: Transferable[] = []) => port.postMessage(message, transfer)
+  const sims = new Map<Workspace, Sim>()
+  let engine: unknown, builders: MessagePort[] = [], build = 0, sent = {state: -1, pose: -1}, showing: Sim | null = null
+  let looking = false, running = false, speed = 1
+  let work: Promise<void> = Promise.resolve()
+
+  // ---- Telling the page what changed -----------------------------------------
+
+  const flat = (strands: any[], pick = (h: any) => h.line) => {
+    const starts = new Uint32Array(strands.length + 1)
+    strands.forEach((h, i) => { starts[i + 1] = starts[i] + pick(h).length })
+    const lines = new Float32Array(3 * starts[strands.length])
+    let k = 0
+    for (const h of strands) for (const p of pick(h)) { lines[k++] = p[0]; lines[k++] = p[1]; lines[k++] = p[2] }
+    return {lines, starts}
+  }
+  const poseOf = (sim: Sim, withLines: boolean): Pose => ({
+    kind: 'pose', workspace: sim.workspace as Workspace, build, lines: withLines ? flat(sim.strands).lines : null,
+    position: sim.position.toArray(), quaternion: sim.rotation.toArray(),
+    targetPosition: sim.targetPosition.toArray(), targetQuaternion: sim.targetRotation.toArray(),
+    probes: sim.probes.map((p: any) => ({id: p.id, owner: p.owner, line: p.line})),
+    hairs: sim.visibleHairs().map((r: any) => ({id: r.id, owner: r.owner, serial: r.serial, line: r.state.line, diameterMm: r.diameterMm})),
+    crossing: sim.crossing?.line ?? null, speed,
+  })
+
+  function show(sim: Sim, strands: any[], settings: Settings, preview: boolean) {
+    build++
+    const appearance = appearanceOf(settings)
+    const keys: string[] = preview ? strands.map(h => sectionKey(h, settings, appearance)) : sim.sections.map((s: any) => s.key)
+    const rows: Row[] = strands.map((h, i) => ({
+      id: h.id, key: keys[i], joints: h.line.length, length: h.L, radius: h.r, root: h.p, normal: h.n, box: h.box,
+    }))
+    // Each worker gets the inputs of its own sections before the page asks for them.
+    builders.forEach((target, w) => {
+      const items = strands.flatMap((h, i) => i % builders.length === w ? [{key: keys[i], h: plain(h)}] : [])
+      if (items.length) target.postMessage({kind: 'sources', settings, items})
+    })
+    const {lines, starts} = flat(strands), pose = poseOf(sim, false)
+    const message: Strands = {kind: 'strands', workspace: sim.workspace as Workspace, build, preview, settings: {...settings}, pair: sim.pair.slice(), rows, lines, starts, pose}
+    post(message, [lines.buffer, starts.buffer])
+    sent.pose = sim.revision.pose
+  }
+  // Hidden parts of a guide do not survive a message on their own.
+  const plain = (h: any): any => {
+    const {velocity: _, ...copy} = h
+    return {...copy, _mat: h._mat, _start: h._start && {...h._start, _mat: h._start._mat, _start: undefined}}
+  }
+
+  function stateOf(sim: Sim): CaseState {
+    const {settings: s} = sim
+    return {
+      kind: 'state', workspace: sim.workspace as Workspace, settings: {...s}, locks: [...sim.locks] as string[], edits: sim.edits, pair: sim.pair.slice(),
+      selected: sim.selected, neighbours: sim.neighbours(), sections: sim.inventory.map((h: any) => h.id),
+      staticPose: sim.staticPose, playing: sim.playing, changed: sim.changed, ticks: sim.ticks, canUndo: sim.canUndo, canRedo: sim.canRedo,
+      held: sim.grip?.kind ?? '', info: sim.info, peaks: sim.peaks,
+      carried: sim.carried && {...sim.carried, residuals: undefined}, settling: !!sim.awaiting,
+      growth: sim.pair.map((id: string) => sim.growthOf(id)),
+      released: sim.released.map((r: any) => ({id: r.id, owner: r.owner, serial: r.serial, material: r.material})),
+      hair: sim.currentHair()?.id ?? '', gripPercent: sim.gripPercent, material: sim.material, scope: sim.scope, baseline: !!sim.baseline,
+      plan: sim.planState(), recorded: sim.recording?.frames.length ?? 0,
+    }
+  }
+  function report(sim: Sim) {
+    if (sent.pose !== sim.revision.pose) { sent.pose = sim.revision.pose; post(poseOf(sim, true)) }
+    if (sent.state !== sim.revision.state) { sent.state = sim.revision.state; post(stateOf(sim)) }
+  }
+
+  // ---- Doing what the page asks ----------------------------------------------
+
+  function simOf(workspace: Workspace, change?: Settings): Sim {
+    let sim = sims.get(workspace)
+    if (!sim) {
+      sim = new Simulation(engine, workspace, {onStrands: (s: Sim) => { looking = false; if (s === showing) show(s, s.strands, s.settings, false) }})
+      sims.set(workspace, sim)
+      showing = sim
+      sim.open(change)
+    }
+    return sim
+  }
+  // Bring a workspace to the front. The other one keeps its case.
+  function present(workspace: Workspace, change?: Settings) {
+    const known = sims.has(workspace)
+    if (showing && showing.workspace !== workspace) showing.pause()
+    const sim = simOf(workspace, change)
+    if (known && (showing !== sim || looking)) { showing = sim; looking = false; show(sim, sim.strands, sim.settings, false) }
+    else if (known && change) sim.grow(change)
+    sent = {state: -1, pose: sim.revision.pose}
+    return sim
+  }
+
+  async function handle(message: ToSim) {
+    if (message.kind === 'start') {
+      builders = message.ports
+      engine = await loadEngine(message.scalp)
+      post({kind: 'ready'})
+      return
+    }
+    if (message.kind === 'drag') { showing?.drag(message.target); return }
+    const answer = (value?: unknown, error?: string) =>
+      post({kind: 'answer', ticket: message.ticket, value, error, notices: showing?.takeNotices() ?? []})
+    try {
+      if (message.kind === 'open') {
+        report(present(message.workspace, message.change)); answer()
+        return
+      }
+      const sim = simOf(message.workspace)
+      if (message.kind === 'look') {
+        if (message.change) {
+          const {settings, strands} = sim.look(message.change)
+          looking = true
+          show(sim, strands, settings as Settings, true)
+        } else if (looking) { looking = false; show(sim, sim.strands, sim.settings, false) }
+        answer()
+        return
+      }
+      if (!actions.has(message.method)) throw Error('Unknown action ' + message.method)
+      // A preview that is not applied leaves the case as it was.
+      const before = build, wasLooking = looking
+      const value = (sim as any)[message.method](...message.args)
+      if (wasLooking && before === build) { looking = false; show(sim, sim.strands, sim.settings, false) }
+      report(sim); answer(value)
+      if (sim.playing) run()
+      // The new date is on screen. Now let the hairs of the pair meet.
+      if (sim.awaiting && !queue.length) { await breathe(); if (!queue.length && sim.settleGrowth()) report(sim) }
+    } catch (error) {
+      if (showing) report(showing)
+      answer(undefined, error instanceof Error ? error.message : String(error))
+    }
+  }
+
+  // Requests run one after another. Of several previews or pointer positions
+  // in a row only the newest counts.
+  const queue: ToSim[] = []
+  port.onmessage = ({data}: MessageEvent<ToSim>) => {
+    const last = queue.at(-1)
+    if (last && last.kind === data.kind && data.kind === 'drag') queue[queue.length - 1] = data
+    else if (last?.kind === 'look' && data.kind === 'look') {
+      post({kind: 'answer', ticket: last.ticket, notices: []})
+      queue[queue.length - 1] = data
+    } else queue.push(data)
+    work = work.then(async () => { const next = queue.shift(); if (next) await handle(next) })
+  }
+
+  // ---- Time -------------------------------------------------------------------
+
+  // Real time as long as the solver keeps up. When it does not, motion slows
+  // down evenly and the page shows by how much.
+  async function run() {
+    if (running) return
+    running = true
+    let clock = performance.now(), owed = 0
+    const recent: number[] = []
+    while (showing?.playing) {
+      const sim: Sim = showing, now = performance.now(), passed = Math.min(.1, (now - clock) / 1000)
+      clock = now
+      owed = Math.min(owed + passed, 3 / 90)
+      let steps = 0
+      while (owed >= 1 / 90 && steps < 3) {
+        sim.integrate(); owed -= 1 / 90; steps++
+        if (performance.now() - now > 28) { owed = Math.min(owed, 1 / 90); break }
+      }
+      if (steps) {
+        recent.push(steps / 90 / Math.max(passed, 1e-3))
+        if (recent.length > 20) recent.shift()
+        speed = Math.min(1, recent.reduce((a, b) => a + b, 0) / recent.length)
+        report(sim)
+      }
+      await work
+      await breathe()
+    }
+    running = false
+    speed = 1
+  }
+}

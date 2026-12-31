@@ -1,0 +1,261 @@
+// The drawing of one loc at a chosen level of detail, as plain buffers.
+//
+//   draft  every third tuft, for the first look and while a setting is dragged
+//   far    every hair, with points left out where the line is straight enough,
+//          and the wound surface of the loc as a picture on its core
+//   mid    every hair as lines, for a loc that fills a larger part of the view
+//   full   every hair with every generated point, for close-ups and pictures
+//
+// All levels come from the same generator and random draws. A lighter level
+// leaves points out, it never moves a hair.
+import {coreOf, looseHairs, openEnds, outline, rng, shaftOf} from './hair-geometry.js'
+import {rootedFibres} from './groom.js'
+import {woundHairs, woundRadius, woundWidth} from './winding.js'
+import {Hairs, loose, packHairs, root, wound} from './strands.js'
+
+const {abs, atan2, ceil, cos, exp, floor, max, min, round, sin, sqrt, PI} = Math
+
+export const levels = {
+  draft: {every: 3, finest: 60, passes: 3, slack: .09, rows: .9, across: 64, woundEvery: 2, sides: 10, rings: .9},
+  far: {every: 1, finest: Infinity, slack: .05, rows: .44, across: 128, woundEvery: 1, sides: 14, rings: .66, loops: true},
+  mid: {every: 1, finest: Infinity, slack: .02, loops: true, strands: true, sides: 21, rings: .44},
+  full: {every: 1, finest: Infinity, slack: 0, loops: true, strands: true, exact: true},
+}
+// The length of a loc is cut into pieces that are drawn only when in view.
+export const pieces = 8
+const looseWidth = .032
+const hairs = new Hairs()
+
+// ---- Hairs -------------------------------------------------------------------
+
+function addRoots(g, every) {
+  const {N, hairs: count} = g.userData, p = g.attributes.position.array, flow = g.attributes.flow.array
+  const tone = g.attributes.color.array, joint = g.attributes.labIndex.array
+  for (let k = 0; k < count; k++) {
+    if ((k >> 2) % every) continue
+    hairs.reserve(N + 1)
+    hairs.begin(root, 0, k)
+    for (let i = 0; i <= N; i++) {
+      // Both sides of the generated ribbon share a centre. Take one.
+      const v = 2 * (k * (N + 1) + i)
+      hairs.add(p[3 * v], p[3 * v + 1], p[3 * v + 2], joint[2 * v], abs(flow[4 * v + 3]), tone[3 * v], tone[3 * v + 1], tone[3 * v + 2])
+    }
+    hairs.end()
+  }
+}
+
+// Loose hairs keep one shade and one width over their length. `batchOf` puts
+// them with the piece of the loc that they hang on.
+function addLoose(shaft, batchOf, all) {
+  const hi = shaft.h.radii.length - 1
+  let r = 0, g = 0, b = 0, batch = -1, before = null, steps = 0
+  const path = {
+    start(shade) {
+      if (batch >= 0) hairs.end()
+      r = min(255, round(shade * 255)); g = min(255, round(shade * .81 * 255)); b = min(255, round(shade * .7 * 255))
+      batch = -1; before = null
+    },
+    to(q, t) {
+      const joint = min(hi - .0001, max(0, t * hi)), here = batchOf(joint)
+      hairs.reserve(2)
+      if (batch < 0) { batch = here; hairs.begin(loose, batch) }
+      else if (here !== batch && ++steps > 80) {
+        // A hair along the whole loc continues in the next piece.
+        hairs.add(q.x, q.y, q.z, joint, looseWidth, r, g, b); hairs.end()
+        batch = here; hairs.begin(loose, batch); steps = 0
+      }
+      hairs.add(q.x, q.y, q.z, joint, looseWidth, r, g, b)
+      before = q
+    },
+  }
+  if (all) looseHairs(shaft, path)
+  openEnds(shaft, path)
+  if (batch >= 0 && before) hairs.end()
+}
+
+function addWound(shaft, batchOf) {
+  const {h, s, n, frames, phase, swirl, joint} = shaft
+  const {hairs: list, places} = woundHairs(h, s, frames, phase, rng(h.seed ^ 0x7931)), turned = Float64Array.from(places, swirl)
+  const joints = frames.map((_, f) => min(f / n * (h.line.length - 1), h.line.length - 1.0001)), batches = joints.map(batchOf)
+  for (const hair of list) {
+    hairs.reserve(n + 1 + 2 * pieces)
+    let batch = -1
+    for (let f = 0; f <= n; f++) {
+      const {center, u, v, r, x: dist} = frames[f], x = places[f], a = hair.angle(f)
+      const radius = woundRadius(hair, s, phase, turned[f], x, r, a), A = radius * cos(a), B = radius * sin(a)
+      const tint = hair.shade * hair.tone(f, a), width = woundWidth(hair, h, s, dist, r)
+      const px = center.x + A * u.x + B * v.x, py = center.y + A * u.y + B * v.y, pz = center.z + A * u.z + B * v.z
+      const cr = round(tint), cg = round(tint * .86), cb = round(tint * .78)
+      if (batches[f] !== batch) {
+        if (batch >= 0) { hairs.add(px, py, pz, joints[f], width, cr, cg, cb); hairs.end() }
+        batch = batches[f]; hairs.begin(wound, batch)
+      }
+      hairs.add(px, py, pz, joints[f], width, cr, cg, cb)
+    }
+    hairs.end()
+  }
+}
+
+// ---- The core ----------------------------------------------------------------
+
+// The wound surface hairs as a picture that wraps around the core: how much of
+// each spot they cover, their shade and the direction in which they lie.
+function woundPicture(shaft, {rows: height, across, woundEvery}) {
+  const {h, s, n, phase} = shaft, step = max(1, round(height * n / h.L), ceil(n / 2047)), rows = floor(n / step) + 1
+  const frames = Array.from({length: rows}, (_, k) => shaft.frames[k * step])
+  const {hairs: list} = woundHairs(h, s, frames, phase, rng(h.seed ^ 0x7931))
+  const shade = new Float32Array(rows * across), lay = new Float32Array(rows * across), clear = new Float32Array(rows * across).fill(1)
+  const angle = new Float64Array(rows), along = step * h.L / n
+  for (let l = 0; l < list.length; l += woundEvery) {
+    const hair = list[l]
+    for (let k = 0; k < rows; k++) angle[k] = hair.angle(k)
+    for (let k = 0; k < rows; k++) {
+      const {r, x: dist} = frames[k], width = woundWidth(hair, h, s, dist, r)
+      if (!(width > 0)) continue
+      const turn = (angle[min(rows - 1, k + 1)] - angle[max(0, k - 1)]) / (min(rows - 1, k + 1) - max(0, k - 1) || 1), side = r * turn
+      const texel = 2 * PI * r / across, spread = max(1, abs(turn) / (2 * PI) * across)
+      const cover = 2 * width * woundEvery * sqrt(along * along + side * side) / (along * texel) / spread
+      const tint = hair.shade * hair.tone(k, angle[k]), lean = atan2(side, along)
+      const middle = angle[k] / (2 * PI) * across, from = middle - spread / 2, to = middle + spread / 2
+      for (let c = floor(from); c < to; c++) {
+        const part = cover * (min(to, c + 1) - max(from, c))
+        if (part <= 0) continue
+        const i = k * across + ((c % across) + across) % across, a = min(1, part)
+        shade[i] += (tint - shade[i]) * a; lay[i] += (lean - lay[i]) * a; clear[i] *= 1 - a
+      }
+    }
+  }
+  const data = new Uint8Array(rows * across * 4)
+  for (let i = 0; i < shade.length; i++) {
+    const cover = 1 - clear[i]
+    // `shade` and `lay` already carry the coverage they were painted with.
+    data[4 * i] = min(255, round(shade[i] * 16))
+    data[4 * i + 1] = min(255, max(0, round((lay[i] / PI + .5 * cover) * 255)))
+    data[4 * i + 2] = round(cover * 255)
+    data[4 * i + 3] = 255
+  }
+  return {data, width: across, height: rows, end: (rows - 1) * step / n}
+}
+
+// A tube with fewer rings and sides. Its outline follows the wound hairs when
+// their picture is painted on it, and stays under them when they are drawn.
+function lightCore(shaft, {sides, rings: spacing, strands}) {
+  const {h, n, frames, tone, joint} = shaft, step = max(1, round(spacing * n / h.L)), rings = ceil(n / step) + 1, total = rings * (sides + 1)
+  const place = new Float32Array(4 * total), normal = new Int8Array(4 * total), at = new Float32Array(2 * total), colour = new Uint8Array(4 * total)
+  const index = new (total > 65535 ? Uint32Array : Uint16Array)(6 * sides * (rings - 1)), lift = strands ? -.03 : .03
+  let v = 0, e = 0
+  for (let k = 0; k < rings; k++) {
+    const f = min(n, k * step), {center, u, v: w, r, x: dist, material: x} = frames[f]
+    const next = frames[min(n, f + step)], last = frames[max(0, f - step)], slope = (next.r - last.r) / max(1e-3, next.x - last.x)
+    const level = min(255, round(tone * min(1, .55 + dist / 42) * 160))
+    for (let i = 0; i <= sides; i++, v++) {
+      const a = i / sides * 2 * PI, c = cos(a), d = sin(a), q = r * (outline(shaft, x, a) + lift)
+      place[4 * v] = center.x + q * (c * u.x + d * w.x); place[4 * v + 1] = center.y + q * (c * u.y + d * w.y)
+      place[4 * v + 2] = center.z + q * (c * u.z + d * w.z); place[4 * v + 3] = joint(f)
+      const t = frames[f].w, nx = c * u.x + d * w.x - slope * t.x, ny = c * u.y + d * w.y - slope * t.y, nz = c * u.z + d * w.z - slope * t.z
+      const m = 127 / (sqrt(nx * nx + ny * ny + nz * nz) || 1)
+      normal[4 * v] = round(nx * m); normal[4 * v + 1] = round(ny * m); normal[4 * v + 2] = round(nz * m)
+      at[2 * v] = i / sides; at[2 * v + 1] = f / n
+      colour[4 * v] = colour[4 * v + 1] = colour[4 * v + 2] = level; colour[4 * v + 3] = 255
+      if (k && i) {
+        const z = sides + 1
+        index[e++] = v - z - 1; index[e++] = v - z; index[e++] = v
+        index[e++] = v - z - 1; index[e++] = v; index[e++] = v - 1
+      }
+    }
+  }
+  return {place, normal, at, colour, index}
+}
+
+// The core with every generated vertex.
+function fullCore(shaft) {
+  const g = coreOf(shaft, 0), p = g.attributes.position.array, na = g.attributes.normal.array, joint = g.attributes.labIndex.array
+  const uv = g.attributes.uv.array, c = g.attributes.color.array, total = p.length / 3, {n, phase, frames} = shaft, sides = total / (n + 1) - 1
+  const place = new Float32Array(4 * total), normal = new Int8Array(4 * total), at = new Float32Array(2 * total), colour = new Uint8Array(4 * total)
+  for (let i = 0; i < total; i++) {
+    const ring = floor(i / (sides + 1))
+    for (let k = 0; k < 3; k++) { place[4 * i + k] = p[3 * i + k]; normal[4 * i + k] = round(na[3 * i + k] * 127) }
+    place[4 * i + 3] = joint[2 * i]
+    at[2 * i] = uv[2 * i] + (.012 * frames[ring].material + phase) / (2 * PI); at[2 * i + 1] = ring / n
+    colour[4 * i] = colour[4 * i + 1] = colour[4 * i + 2] = min(255, round(c[3 * i] * 160)); colour[4 * i + 3] = 255
+  }
+  const index = g.index.array
+  return {place, normal, at, colour, index: total > 65535 ? Uint32Array.from(index) : Uint16Array.from(index)}
+}
+
+// ---- Shade on the scalp ----------------------------------------------------
+
+// How much hair lies close over each spot of the scalp, in the head's own
+// angular coordinates. The first few millimetres of every hair count.
+export const shadeSize = 2048
+function scalpShade(g, s, every) {
+  const {N, hairs: count, follicles, diameters} = g.userData, p = g.attributes.position.array, size = shadeSize
+  const wx = 1 / s.width, wy = 1 / s.depth, spots = []
+  let left = size, top = size, right = -1, bottom = -1
+  for (let k = 0; k < count; k++) {
+    if ((k >> 2) % every) continue
+    const offset = 6 * k * (N + 1), x0 = p[offset], y0 = p[offset + 1], z0 = p[offset + 2]
+    const nx = follicles[3 * k], ny = follicles[3 * k + 1], nz = follicles[3 * k + 2]
+    let arc = 0
+    for (let i = 1; i <= N && arc < 4.4; i++) {
+      const j = offset + 6 * i, dx = p[j] - p[j - 6], dy = p[j + 1] - p[j - 5], dz = p[j + 2] - p[j - 4]
+      const length = sqrt(dx * dx + dy * dy + dz * dz), px = p[j] - .5 * dx, py = p[j + 1] - .5 * dy, pz = p[j + 2] - .5 * dz
+      const height = max(0, (px - x0) * nx + (py - y0) * ny + (pz - z0) * nz)
+      const x = px * wx, y = (py - 8) * wy, z = pz - 53, R = sqrt(y * y + z * z)
+      const u = (atan2(x, R) + 1.5) * (size / 3) - .5, v = (atan2(y, z) + 1.25) * (size / 3.6) - .5, x1 = floor(u), y1 = floor(v)
+      if (x1 < 0 || x1 >= size - 1 || y1 < 0 || y1 >= size - 1) break
+      left = min(left, x1); right = max(right, x1 + 1); top = min(top, y1); bottom = max(bottom, y1 + 1)
+      const area = 10.8 / (size * size) * R * sqrt(x * x + R * R) / (wx * wy)
+      spots.push(u - x1, v - y1, x1, y1,
+        every * diameters[k] * min(length, 4.4 - arc) * exp(-height / 1.23) * max(0, 1 - arc / 4.4) / max(.003, area))
+      arc += length
+    }
+  }
+  if (right < 0) return null
+  const width = right - left + 1, height = bottom - top + 1, data = new Float32Array(width * height)
+  for (let i = 0; i < spots.length; i += 5) {
+    const f = spots[i], t = spots[i + 1], j = (spots[i + 3] - top) * width + spots[i + 2] - left, value = spots[i + 4]
+    data[j] += value * (1 - f) * (1 - t); data[j + 1] += value * f * (1 - t)
+    data[j + width] += value * (1 - f) * t; data[j + width + 1] += value * f * t
+  }
+  return {left, top, width, height, data}
+}
+
+// ---- All together --------------------------------------------------------------
+
+export function buildSection(h, s, level) {
+  const plan = levels[level], started = performance.now(), time = {}
+  let mark = started
+  const lap = name => { const now = performance.now(); time[name] = now - mark; mark = now }
+  const shaft = shaftOf(h, s), joints = h.radii.length - 1
+  lap('shaft')
+  const g = rootedFibres(h, {...shaft.s, row: 0}, shaft.curve, rng(h.seed ^ 0x6fd8ab), false, plan)
+  lap('roots')
+  const split = plan.strands ? 1 + pieces : 1, batchOf = plan.strands ? joint => 1 + min(pieces - 1, floor(joint / joints * pieces)) : () => 0
+  hairs.clear()
+  addRoots(g, plan.every)
+  if (plan.strands) addWound(shaft, batchOf)
+  addLoose(shaft, batchOf, plan.loops)
+  lap('hairs')
+  const generated = hairs.points - hairs.count
+  const strands = packHairs(hairs, joints, {slack: plan.slack, exact: plan.exact, batches: split})
+  lap('pack')
+  const core = plan.exact ? fullCore(shaft) : lightCore(shaft, plan), picture = plan.strands ? null : woundPicture(shaft, plan)
+  lap('core')
+  const shade = s.coherentRoots && s.arealRoots ? scalpShade(g, s, plan.every) : null
+  lap('shade')
+  const {hairs: count, lengths, freeEnds} = g.userData
+  return {
+    id: h.id, level, share: 1 / plan.every, strands, core, picture, shade,
+    stats: {time, ms: performance.now() - started, hairs: count, generated, drawn: strands.points - strands.hairs, freeEnds,
+      longest: s.arealRoots ? lengths.reduce((a, b) => max(a, b), 0) : 0},
+  }
+}
+
+// Every buffer of a finished section, to hand it over without a copy.
+export function buffersOf(section) {
+  const {strands, core, picture, shade} = section
+  return [strands.pack.buffer, ...(strands.place ? [strands.place.buffer] : []), strands.index.buffer, strands.cuts.buffer, strands.slots.buffer, ...Object.values(core).map(a => a.buffer),
+    ...(picture ? [picture.data.buffer] : []), ...(shade ? [shade.data.buffer] : [])]
+}
+export const bytesOf = section => buffersOf(section).reduce((sum, b) => sum + b.byteLength, 0)

@@ -32,7 +32,10 @@ export function scratch(n){
   probe:new V(),coarse:new Float64Array(3*n),fine:new Float64Array(3*n)}
 }
 // Arc of a chain with fixed endpoints is convex as offset amplitude varies.
-// Start below the requested length and bracket its upper crossing.
+// Start below the requested length and bracket its upper crossing. The answer
+// is the middle of the interval that 25 halvings end in. Newton steps find
+// that interval in a few passes, and both its ends are checked.
+const halvings=25,cells=2**halvings
 function fit(base,detail,target,Q){
  const a=Q.coarse,b=Q.fine
  let j=0
@@ -42,17 +45,37 @@ function fit(base,detail,target,Q){
   a[j]=p.y-q.y;b[j++]=u.y-v.y
   a[j]=p.z-q.z;b[j++]=u.z-v.z
  }
+ let slope=0
  function arc(f){
   let sum=0
+  slope=0
   for(let i=0;i<j;i+=3){
-   const x=a[i]+b[i]*f,y=a[i+1]+b[i+1]*f,z=a[i+2]+b[i+2]*f
-   sum+=Math.sqrt(x*x+y*y+z*z)
+   const x=a[i]+b[i]*f,y=a[i+1]+b[i+1]*f,z=a[i+2]+b[i+2]*f,length=Math.sqrt(x*x+y*y+z*z)
+   sum+=length
+   if(length)slope+=(x*b[i]+y*b[i+1]+z*b[i+2])/length
   }
   return sum
  }
- let lo=0,hi=1
- while(arc(hi)<target&&hi<128)hi*=2
- for(let k=0;k<25;k++){
+ let hi=1,at=arc(hi)
+ while(at<target&&hi<128)at=arc(hi*=2)
+ if(at>=target&&arc(0)<target){
+  const cell=hi/cells
+  let f=hi
+  arc(hi)
+  for(let k=0;k<12&&slope>0;k++){
+   const move=(at-target)/slope
+   f-=move;at=arc(f)
+   if(Math.abs(move)<cell*.25)break
+  }
+  let k=min(cells-1,max(0,Math.floor(f/cell)))
+  for(let tries=0;tries<4;tries++){
+   if(k&&!(arc(k*cell)<target))k--
+   else if(k<cells-1&&arc((k+1)*cell)<target)k++
+   else return ((k+1)*cell+k*cell)*.5
+  }
+ }
+ let lo=0
+ for(let k=0;k<halvings;k++){
   const m=(lo+hi)*.5
   if(arc(m)<target)lo=m;else hi=m
  }

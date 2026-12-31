@@ -293,8 +293,10 @@ export class Simulation {
   // What the guides would look like at other settings, without changing the case.
   look(partial) {
     const settings = checkedSettings({...this.settings, ...partial}), {patch} = settings
-    const inventory = this.drawn(settings, this.edits, this.pair)
-    const shown = patch ? this.pair.map(id => inventory.find(h => h.id === id)) : inventory
+    // Another grid has other sections, so nothing that names one carries over.
+    const regrid = settings.count !== this.settings.count || settings.pattern !== this.settings.pattern
+    const pair = regrid ? crownPair : this.pair, inventory = this.drawn(settings, regrid ? {} : this.edits, pair)
+    const shown = patch ? pair.map(id => inventory.find(h => h.id === id)) : inventory
     const boxes = patch ? {patchBoxes: shown.map(h => h.box)} : null
     // Copies in the generated pose. The guides on screen can be these same ones.
     return {settings, strands: shown.map(h => {

@@ -11,4 +11,6 @@ matched.json
 ref0.jpg
 .cache/
 dist/
+dist-offline/
 .vercel/
+src/generated/

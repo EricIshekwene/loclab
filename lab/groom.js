@@ -9,28 +9,32 @@ const V=T.Vector3,{sin,cos,PI,min,max,round}=Math
 const smooth=t=>(t=min(1,max(0,t)),t*t*(3-2*t))
 // One swept, tapered ribbon per hair, with world-space width in mm. Distribution
 // and curl draws are linked to the section, independent of zoom and view.
-import {family,fibreSeed,pore,shadeDraws} from './tuft-seed.js'
+import {appearanceDraws,family,fibreSeed,pore,shadeDraws} from './tuft-seed.js'
 export {fibreSeed} from './tuft-seed.js'
 // A worker can process the same section at several ages. Cache only the
 // measured, pre-regrowth contour, never a length from the rendered ribbon.
 // Include the settled guide (which can move when another section is edited)
 // and the complete measurement settings. Preserve signed zero in coordinates.
 const contours=new Map()
-function measuredContours(start,s){
+function measuredContours(start,s,light){
  const zero={...s,...start.traits,ageDays:0,serviceDay:-1,separationDay:-1}
  const key=JSON.stringify([start.id,start.seed,start.box,start.p,start.n,start.line,
-   start.L,start.r,start.history,zero],(_,v)=>Object.is(v,-0)?'-0':v)
+   start.L,start.r,start.history,zero,light.every,light.finest],(_,v)=>Object.is(v,-0)?'-0':v)
  let lengths=contours.get(key)
  if(lengths)contours.delete(key)
  else{
    const curve=new T.CatmullRomCurve3(start.line.map(p=>new V(...p)))
-   lengths=rootedFibres(start,zero,curve,fibreSeed(start),true)
+   lengths=rootedFibres(start,zero,curve,fibreSeed(start),true,light)
    if(contours.size>=160)contours.delete(contours.keys().next().value)
  }
  contours.set(key,lengths)
  return lengths
 }
-export function rootedFibres(h,s,curve,R=fibreSeed(h),measureOnly=false){
+// `light` asks for a quick preview: only every so many tufts, with at most
+// `finest` steps per hair and fewer smoothing passes. The hairs that are built
+// keep their number and pore.
+const exact={every:1,finest:Infinity},drawsPerTuft=8+4*(4+appearanceDraws+shadeDraws)
+export function rootedFibres(h,s,curve,R=fibreSeed(h),measureOnly=false,light=exact){
  if(s.patch&&h.patchBoxes)s={...s,patchBoxes:h.patchBoxes}
  const start=h._start
  // The pore persists across cycles. A replacement starts with no
@@ -40,7 +44,7 @@ export function rootedFibres(h,s,curve,R=fibreSeed(h),measureOnly=false){
  // Refit the stored contour budget even if this section produced nothing.
  const ageing=s.arealRoots&&start&&h.history&&(h.history.added>0||h.history.bound>0||h.history.renewals>0||
    h.line.length!==start.line.length||h.line.some((p,i)=>p.some((x,j)=>x!==start.line[i][j])))
- const budget=ageing?measuredContours(start,s):null
+ const budget=ageing?measuredContours(start,s,light):null
  const [u0,v0,w,b]=h.box,axis=new V(...h.n),base=new V(...h.p)
  const coord=(u,v)=>{
    let p=surface(u0+w*u,v0+b*v,s.coherentRoots&&s.wearDays>0)
@@ -56,7 +60,7 @@ export function rootedFibres(h,s,curve,R=fibreSeed(h),measureOnly=false){
  // The 39-step path only reconstructs old files for compatibility.
  // Gathering fibers into a retwist never removes the lengths that must
  // be sampled. Retain the untreated material resolution after care.
- const N=resolution(h,s)
+ const N=min(resolution(h,s),light.finest)
  if(hairs*(N+1)>60000000)throw RangeError('Root geometry exceeds the single-section array budget. Use cycles or a shorter duration.')
  const n=measureOnly?0:hairs*(N+1)*2, p=new Float32Array(n*3),flow=new Float32Array(n*4),color=new Uint8Array(n*3)
  const index=new (n>65535?Uint32Array:Uint16Array)(measureOnly?0:6*N*hairs),joint=new Float32Array(n*2)
@@ -66,6 +70,7 @@ export function rootedFibres(h,s,curve,R=fibreSeed(h),measureOnly=false){
  const follicles=new Float32Array(3*hairs),diameters=new Float32Array(hairs)
  const edge=s.arealRoots?.471:.47-.050*s.part
  const lengths=new Float64Array(hairs),excursions=[],Q=scratch(N)
+ Q.passes=light.passes
  let maxMismatch=0,freeEnds=0
  const ft=Array.from({length:N+1},()=>new V()),idx=new Float64Array(N+1)
  // Shared scratch space for local frames. Keep the carrier smooth, without
@@ -92,6 +97,11 @@ export function rootedFibres(h,s,curve,R=fibreSeed(h),measureOnly=false){
  let ip=0,jp=0
  const wave=R()*6.28,hand=R()<.5?-1:1
  for(let tuft=0;tuft<clumps;tuft++){
+   if(tuft%light.every){
+     for(let i=0;i<drawsPerTuft;i++)R()
+     ip+=8*(N+1)
+     continue
+   }
    // Related neighbours with small independent offsets, slightly softened corners.
    const {u,v,phase,turn,high,group,spread,tint}=family(R,tuft,edge,wave,hand)
    const center=coord(u,v).sub(base)

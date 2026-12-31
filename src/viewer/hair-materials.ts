@@ -1,0 +1,294 @@
+import * as THREE from 'three'
+import {fibreLight, guideTable} from './fibre.glsl'
+import {lightUniforms} from './light'
+
+// Values that every hair material reads, set once per frame.
+export const frameUniforms = {
+  uGuides: {value: null as THREE.Texture | null},
+  uSpan: {value: 1},
+  uPixels: {value: 1},   // Picture height divided by the view's opening: pixels per mm at 1 mm.
+  uSize: {value: new THREE.Vector2(1, 1)},
+  uRootsOnly: {value: false},
+  uGlow: {value: new THREE.Color(0xd97757)},
+}
+// Values of one loc. They are set right before it is drawn.
+const locUniforms = () => ({
+  uRow: {value: 0}, uJoints: {value: 1}, uMoved: {value: false}, uRadius: {value: 4}, uTint: {value: 0},
+})
+const shared = () => ({...lightUniforms, ...frameUniforms, ...locUniforms()})
+export const maxHidden = 32
+
+// Finds the point of a hair in the current pose, its direction, the side of
+// the loc that it lies on and how much of a pixel it fills.
+const strandCommon = /* glsl */`
+precision highp int;
+${guideTable}
+${fibreLight}
+uniform float uPixels, uRadius, uTint, uGain;
+uniform bool uRootsOnly;
+uniform vec3 uGlow;
+
+struct Point { vec3 p; vec3 t; vec3 n; float width; vec3 colour; int kind; bool last; float at; float lift; };
+
+ivec4 split(uint w) { int i = int(w); return ivec4(i << 24, i << 16, i << 8, i) >> 24; }
+
+Point look(vec3 p, float at, uvec2 rest) {
+  Point o;
+  vec4 lay = vec4(split(rest.x)) / 127.;
+  uvec4 tone = uvec4(rest.y, rest.y >> 8, rest.y >> 16, rest.y >> 24) & 255u;
+  o.at = at;
+  o.kind = int(tone.a & 127u);
+  o.last = tone.a > 127u;
+  o.width = max(0., lay.w) * .1;
+  o.colour = vec3(tone.rgb) / 255.;
+  vec3 t = normalize(lay.xyz + vec3(0., 0., 1e-4)), middle = along(0, at), away = p - middle;
+  int i = int(at), last = int(uJoints);
+  vec3 axis = normalize(joint(0, min(i + 1, last)) - joint(0, max(0, min(i, last - 1))));
+  if (uMoved) {
+    vec4 q = turn(at);
+    // A root hair stays in its pore. Further out it follows the loc.
+    float k = o.kind == 0 ? smoothstep(0., 1.75, at) : 1.;
+    vec3 bent = turned(q, away);
+    away = mix(away, bent, k);
+    t = normalize(mix(t, turned(q, t), k));
+    axis = turned(q, axis);
+    p = along(1, at) + away;
+  } 
+  vec3 side = away - axis * dot(away, axis);
+  float reach = length(side);
+  o.lift = reach / uRadius;
+  side /= max(reach, 1e-4);
+  // On the scalp the hair faces away from the head, on the loc away from its middle.
+  o.n = normalize(mix(axis + .25 * side, side, smoothstep(.2, 1.6, at)));
+  o.p = p; o.t = t;
+  return o;
+}
+vec3 colourOf(Point o, vec3 world, vec3 eye, mat3 room) {
+  vec3 T = normalize(room * o.t), N = normalize(room * o.n), V = normalize(eye - world);
+  // Hair deep inside gets less light than hair on top.
+  float open = openness(o.at) * mix(.42, 1., smoothstep(.45, 1.15, o.lift));
+  open *= .55 + .45 * smoothstep(.0, 1.2, o.at);
+  vec3 albedo = o.colour * (o.kind == 0 ? .63 : 1.);
+  vec3 c = fibre(T, N, V, albedo, open, lit(world, N));
+  float edge = pow(1. - abs(dot(N, V)), 2.);
+  return mix(c, uGlow * (.25 + .9 * edge), uTint * (.10 + .55 * edge));
+}
+`
+
+const hiddenCheck = /* glsl */`
+#if HIDDEN > 0
+uniform ivec2 uHidden[HIDDEN];
+bool gone(int i) { for (int k = 0; k < HIDDEN; k++) if (i >= uHidden[k].x && i < uHidden[k].y) return true; return false; }
+#else
+bool gone(int i) { return false; }
+#endif
+`
+
+const outside = 'gl_Position = vec4(2., 2., 2., 1.);'
+
+// Hairs that are thinner than a pixel: lines that are as opaque as the part of
+// the pixel that they cover.
+export const lineMaterial = (hidden = 0) => new THREE.ShaderMaterial({
+  glslVersion: THREE.GLSL3,
+  defines: {HIDDEN: hidden},
+  uniforms: {...shared(), uLow: {value: new THREE.Vector3()}, uBox: {value: new THREE.Vector3()}, uGain: {value: 1}, uHidden: {value: [] as THREE.Vector2[]}},
+  transparent: true, depthWrite: false,
+  blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
+  vertexShader: /* glsl */`
+in uvec4 pack;
+uniform vec3 uLow, uBox;
+out vec4 vColour;
+${strandCommon}
+${hiddenCheck}
+void main() {
+  vec4 a = vec4(unpackSnorm2x16(pack.x), unpackSnorm2x16(pack.y)) * .5 + .5;
+  Point o = look(uLow + uBox * a.xyz, a.w * uJoints, pack.zw);
+  if ((uRootsOnly && o.kind != 0) || gone(gl_VertexID)) { vColour = vec4(0.); ${outside} return; }
+  vec4 world = modelMatrix * vec4(o.p, 1.), view = viewMatrix * world;
+  gl_Position = projectionMatrix * view;
+  float cover = min(1., o.width * uPixels / max(1e-3, isOrthographic ? 1. : -view.z) * uGain);
+  vColour = vec4(colourOf(o, world.xyz, cameraPosition, mat3(modelMatrix)), 1.) * cover;
+}`,
+  fragmentShader: /* glsl */`
+in vec4 vColour;
+layout(location = 0) out vec4 colour;
+void main() { colour = vColour; }`,
+})
+
+// Hairs that are wider than a pixel: flat ribbons that face the viewer and are
+// shaded as round fibres.
+export const ribbonMaterial = (hidden = 0) => new THREE.ShaderMaterial({
+  glslVersion: THREE.GLSL3,
+  defines: {HIDDEN: hidden},
+  uniforms: {...shared(), uGain: {value: 1}, uFirst: {value: 0}, uHidden: {value: [] as THREE.Vector2[]}},
+  transparent: true, depthWrite: true, side: THREE.DoubleSide,
+  blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
+  vertexShader: /* glsl */`
+in vec2 corner;
+in vec4 place0, place1;
+in uvec2 pack0, pack1;
+uniform vec2 uSize;
+uniform int uFirst;
+out vec3 vColour, vAcross, vWorld;
+out float vRidge, vCover;
+flat out vec3 vShine;
+${strandCommon}
+${hiddenCheck}
+void main() {
+  vColour = vAcross = vWorld = vShine = vec3(0.); vRidge = vCover = 0.;
+  bool end = corner.y > .5;
+  Point a = look(place0.xyz, place0.w, pack0);
+  if (a.last || (uRootsOnly && a.kind != 0) || gone(uFirst + gl_InstanceID)) { ${outside} return; }
+  Point b = look(place1.xyz, place1.w, pack1), o = a;
+  if (end) o = b;
+  vec4 world = modelMatrix * vec4(o.p, 1.), view = viewMatrix * world;
+  vec3 dir = mat3(viewMatrix) * mat3(modelMatrix) * o.t, aim = isOrthographic ? vec3(0., 0., 1.) : normalize(-view.xyz);
+  vec3 right = cross(dir, aim);
+  float turned = length(right);
+  // A hair that points at the viewer has no side. Take the one across its step.
+  if (turned < .05) { right = cross(mat3(viewMatrix) * mat3(modelMatrix) * (b.p - a.p) + vec3(1e-4, 0., 0.), aim); turned = max(length(right), 1e-5); }
+  right /= turned;
+  float pixels = uPixels / max(1e-3, isOrthographic ? 1. : -view.z), wide = o.width * pixels;
+  vCover = min(1., wide);
+  view.xyz += right * corner.x * .5 * max(o.width, 1.15 / pixels) ;
+  gl_Position = projectionMatrix * view;
+  vRidge = corner.x;
+  vColour = colourOf(o, world.xyz, cameraPosition, mat3(modelMatrix));
+}`,
+  fragmentShader: /* glsl */`
+in vec3 vColour, vAcross, vWorld;
+in float vRidge, vCover;
+flat in vec3 vShine;
+layout(location = 0) out vec4 colour;
+void main() {
+  if (vCover <= 0.) discard;
+  float round_ = sqrt(max(0., 1. - vRidge * vRidge));
+  float glint = exp(-7. * (vRidge + .22) * (vRidge + .22));
+  // The narrower the hair on screen, the less of its roundness can be seen.
+  float seen = smoothstep(.8, 2.6, vCover * 2.6);
+  colour = vec4(vColour * mix(1., (.50 + .50 * round_) * (.80 + .55 * glint), seen), 1.) * vCover;
+}`,
+})
+
+const coreVertex = /* glsl */`
+precision highp int;
+in vec4 place;
+in vec2 at;
+in vec4 tone;
+${guideTable}
+out vec3 vWorld, vNormal, vAxis;
+out vec2 vAt;
+out float vTone, vOpen, vJoint, vShade;
+`
+const corePlace = /* glsl */`
+  float j = clamp(place.w, 0., uJoints - .0001);
+  vec3 p = place.xyz, n = normal;
+  int i = int(j), last = int(uJoints);
+  vec3 axis = normalize(joint(0, min(i + 1, last)) - joint(0, i));
+  if (uMoved) {
+    vec4 q = turn(j);
+    p = along(1, j) + turned(q, p - along(0, j)); n = turned(q, n); axis = turned(q, axis);
+  }
+`
+// The body of a loc. From afar its surface hairs are a picture on it, with
+// their shade and direction, lit in the same way as the hairs themselves.
+export const coreMaterial = () => new THREE.ShaderMaterial({
+  glslVersion: THREE.GLSL3,
+  uniforms: {...shared(), uPicture: {value: null as THREE.Texture | null}, uPictured: {value: false}, uPictureEnd: {value: 1}},
+  vertexShader: /* glsl */`
+${coreVertex}
+${fibreLight}
+void main() {
+  ${corePlace}
+  mat3 room = mat3(modelMatrix);
+  vec4 world = modelMatrix * vec4(p, 1.);
+  vWorld = world.xyz; vNormal = room * n; vAxis = room * axis; vAt = at; vTone = tone.r; vOpen = openness(j); vJoint = j;
+  vShade = lit(vWorld, normalize(vNormal));
+  gl_Position = projectionMatrix * viewMatrix * world;
+}`,
+  fragmentShader: /* glsl */`
+in vec3 vWorld, vNormal, vAxis;
+in vec2 vAt;
+in float vTone, vOpen, vJoint, vShade;
+uniform sampler2D uPicture;
+uniform bool uPictured;
+uniform float uPictureEnd, uTint;
+uniform vec3 uGlow;
+${fibreLight}
+layout(location = 0) out vec4 colour;
+void main() {
+  vec3 N = normalize(vNormal), V = normalize(cameraPosition - vWorld), A = normalize(vAxis - N * dot(vAxis, N)), B = cross(N, A);
+  // Packed hair below the surface.
+  vec3 albedo = vec3(.0125, .0108, .0098) * (vTone * 255. / 160.);
+  vec3 c = fibre(normalize(A + .5 * B), N, V, albedo, vOpen * .55, vShade);
+  if (uPictured) {
+    vec4 s = texture(uPicture, vec2(vAt.x, vAt.y / uPictureEnd));
+    float cover = s.b;
+    if (cover > .004) {
+      float lean = (s.g - .5 * cover) / cover * 3.14159265;
+      vec3 tint = vec3(1., .86, .78) * (s.r / cover / 16.);
+      vec3 over = fibre(normalize(A * cos(lean) + B * sin(lean)), N, V, tint, vOpen, vShade);
+      c = mix(c, over, cover);
+    }
+  }
+  float edge = pow(1. - abs(dot(N, V)), 2.);
+  c = mix(c, uGlow * (.25 + .9 * edge), uTint * (.10 + .55 * edge));
+  colour = vec4(c, 1.);
+}`,
+})
+
+export const coreShadowMaterial = () => new THREE.ShaderMaterial({
+  glslVersion: THREE.GLSL3,
+  uniforms: {...frameUniforms, ...locUniforms()},
+  side: THREE.DoubleSide,
+  vertexShader: /* glsl */`
+precision highp int;
+in vec4 place;
+${guideTable}
+void main() {
+  ${corePlace}
+  gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(p, 1.);
+}`,
+  fragmentShader: /* glsl */`
+#include <packing>
+layout(location = 0) out vec4 colour;
+void main() { colour = packDepthToRGBA(gl_FragCoord.z); }`,
+})
+
+// The plain guides: one tube per loc along its centre line.
+export const guideMaterial = () => new THREE.ShaderMaterial({
+  glslVersion: THREE.GLSL3,
+  uniforms: {...shared(), uChosen: {value: -1}, uLast: {value: null as THREE.Texture | null}, uLight: {value: new THREE.Color(0xc6613f)}},
+  vertexShader: /* glsl */`
+precision highp int;
+in vec2 ring;    // Place along the guide from 0 to 1, and around it.
+in vec4 loc;     // Row, last joint, radius, unused.
+uniform highp sampler2D uGuides;
+uniform int uSpan;
+out vec3 vNormal, vWorld;
+flat out float vRow;
+vec3 now(int row, int i, int last) { return texelFetch(uGuides, ivec2(uSpan + clamp(i, 0, last), row), 0).xyz; }
+void main() {
+  int row = int(loc.x), last = int(loc.y);
+  float at = ring.x * loc.y;
+  int i = min(int(at), last - 1);
+  vec3 a = now(row, i, last), b = now(row, i + 1, last), p = mix(a, b, at - float(i));
+  vec3 t = normalize(now(row, i + 2, last) - now(row, i - 1, last)), u = normalize(cross(t, abs(t.z) < .9 ? vec3(0., 0., 1.) : vec3(1., 0., 0.))), v = cross(t, u);
+  vec3 n = cos(ring.y) * u + sin(ring.y) * v;
+  vec4 world = modelMatrix * vec4(p + n * loc.z, 1.);
+  vNormal = mat3(modelMatrix) * n; vWorld = world.xyz; vRow = loc.x;
+  gl_Position = projectionMatrix * viewMatrix * world;
+}`,
+  fragmentShader: /* glsl */`
+in vec3 vNormal, vWorld;
+flat in float vRow;
+uniform float uChosen;
+uniform vec3 uLight, uSky, uGround, uKeyFrom, uKey;
+layout(location = 0) out vec4 colour;
+void main() {
+  vec3 N = normalize(vNormal);
+  vec3 base = abs(vRow - uChosen) < .5 ? uLight : vec3(.36, .33, .30);
+  vec3 c = base * (mix(uGround, uSky, .5 + .5 * N.z) * 1.4 + uKey * .8 * max(0., dot(N, uKeyFrom)));
+  colour = vec4(c, 1.);
+}`,
+})

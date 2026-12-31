@@ -1,0 +1,551 @@
+// The 3D view. It owns the canvas, the camera and everything that is drawn,
+// and knows nothing about the interface around it.
+import * as THREE from 'three'
+import type {Level, Pose, Row, Settings, Strands} from '@/sim/protocol'
+import type {Wanted} from '@/sim/client'
+import {CameraRig, directions, lens, type Direction, type Insets, type View} from './camera'
+import {Extras} from './extras'
+import {HairLayer, type Layer} from './hair'
+import {loadHead, Patch} from './head'
+import {Lights} from './light'
+import {ScalpShade} from './scalp-shade'
+import type {Section} from './section'
+import {Finish, Floor} from './stage'
+
+export type Tool = 'look' | 'turn' | 'move' | 'pull' | 'hair' | 'probe' | 'crossing' | 'pick-hair'
+export type Hit = {kind: 'loc'; id: string; index: number; at: number; point: THREE.Vector3; distance: number}
+  | {kind: 'head'; point: THREE.Vector3; distance: number}
+
+// What the viewer reports. The interface decides what it means.
+export interface Events {
+  want(jobs: Wanted[]): void
+  tap(hit: Hit | null, event: PointerEvent, ray: {origin: number[]; direction: number[]}, tolerance: number): void
+  // A drag that changes the simulation. `hold` answers with the start point.
+  hold(grip: {kind: string; id?: string; index?: number}): Promise<any>
+  drag(target: unknown): void
+  drop(): void
+  hover(hit: Hit | null): void
+  frame(): void
+  view(): void
+  trouble(message: string): void
+}
+
+const software = /swiftshader|llvmpipe|softpipe|software|basic render/i
+
+export class Viewer {
+  readonly renderer: THREE.WebGLRenderer
+  readonly rig = new CameraRig()
+  readonly hair: HairLayer
+  readonly extras = new Extras()
+  readonly floor = new Floor()
+  readonly slow: boolean
+  tool: Tool = 'look'
+  layer: Layer = 'hair'
+  // How much detail to draw: chosen by distance, or always every point.
+  fixedLevel: Level | null = null
+  probe = ''
+
+  private readonly scene = new THREE.Scene()
+  // Head and hair move together inside this frame.
+  private readonly model = new THREE.Group()
+  private readonly shape = new THREE.Group()
+  private readonly lights: Lights
+  private readonly finish = new Finish()
+  private readonly patch = new Patch()
+  private readonly shade = new ScalpShade()
+  private head: THREE.Mesh | null = null
+  private frameTarget: THREE.WebGLRenderTarget
+  private sumTarget: THREE.WebGLRenderTarget
+  private readonly canvas: HTMLCanvasElement
+  private readonly events: Events
+  private strands: Strands | null = null
+  private settings: Settings = {}
+  private raf = 0
+  private last = 0
+  private ratio = 1
+  private scale = 1
+  private quality = 1
+  private gathered = 0
+  private frames = 1
+  private touched = 0
+  private slowest = 16
+  private shadeTimer = 0
+  private lampYaw = NaN
+  private size = {width: 1, height: 1}
+  private disposed = false
+  private readonly settledWaiters: (() => void)[] = []
+  private readonly watch: ResizeObserver
+
+  constructor(canvas: HTMLCanvasElement, events: Events) {
+    this.canvas = canvas; this.events = events
+    this.renderer = new THREE.WebGLRenderer({canvas, antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'high-performance', preserveDrawingBuffer: false})
+    const gl = this.renderer.getContext() as WebGL2RenderingContext, info = gl.getExtension('WEBGL_debug_renderer_info')
+    this.slow = software.test(info ? String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) : '')
+    this.renderer.setPixelRatio(1)
+    this.renderer.shadowMap.enabled = true
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap
+    this.renderer.shadowMap.autoUpdate = false
+    this.renderer.info.autoReset = false
+    this.renderer.autoClear = false
+    const float = gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float')
+    const target = (samples: number, depth: boolean, type: THREE.TextureDataType) => new THREE.WebGLRenderTarget(4, 4, {
+      samples, type: float ? type : THREE.UnsignedByteType, depthBuffer: depth, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false,
+    })
+    // Software renderers leave bright edges between their tiles when they
+    // smooth dense lines. There, only the averaging of pictures smooths.
+    this.frameTarget = target(this.slow ? 0 : 4, true, THREE.HalfFloatType)
+    this.sumTarget = target(0, false, gl.getExtension('EXT_float_blend') && float ? THREE.FloatType : THREE.HalfFloatType)
+    this.lights = new Lights(this.slow ? 1024 : 2048)
+    const anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy())
+    this.hair = new HairLayer(this.slow ? 1 : anisotropy)
+    this.hair.onshade = () => this.reshade()
+    this.shade.onchange = () => this.invalidate()
+    this.model.add(this.shape, this.hair.group, this.extras.group)
+    this.shape.add(this.patch.group)
+    this.scene.add(this.model, this.lights.group, this.floor.group)
+    this.rig.reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches
+    this.watch = new ResizeObserver(() => this.resize())
+    this.watch.observe(canvas.parentElement ?? canvas)
+    this.resize()
+    this.listen()
+    canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); this.events.trouble('The graphics card stopped. Reload the page to go on.') })
+  }
+
+  async loadHead() {
+    const head = await loadHead(this.slow ? 2 : 8)
+    if (this.disposed) return
+    this.head = head
+    this.shape.add(head)
+    this.floor.under(head)
+    this.arrange()
+    this.hair.shadowChanged = true
+    this.invalidate()
+  }
+  get headLoaded() { return !!this.head }
+
+  // ---- Showing the simulation -----------------------------------------------------
+
+  setStrands(message: Strands) {
+    const first = !this.strands, other = this.strands?.workspace !== message.workspace || this.strands?.settings.patch !== message.settings.patch
+    this.strands = message
+    this.settings = message.settings
+    this.hair.setStrands(message)
+    this.arrange()
+    this.place(message.pose)
+    this.extras.set(message.pose, message.rows)
+    this.hair.setReleased(message.pose.hairs)
+    if (first || other) this.frameLights()
+    this.invalidate()
+    return first || other
+  }
+  setPose(pose: Pose) {
+    if (pose.lines && this.strands && pose.build === this.strands.build) this.hair.setPose(pose.lines)
+    this.place(pose)
+    this.extras.set(pose, this.strands?.rows ?? [])
+    this.hair.setReleased(pose.hairs)
+    this.touch()
+  }
+  private place(pose: Pose) {
+    this.model.position.fromArray(pose.position); this.model.quaternion.fromArray(pose.quaternion)
+    // The head turns around its own middle.
+    this.model.position.add(middle).sub(offset.copy(middle).applyQuaternion(this.model.quaternion))
+    this.model.updateMatrixWorld(true)
+    this.hair.shadowChanged = true
+  }
+  add(key: string, level: Level, section: Section) {
+    if (this.hair.add(key, level, section)) this.invalidate()
+  }
+  private arrange() {
+    const crop = !!this.settings.patch, wide = Number(this.settings.width ?? 1), deep = Number(this.settings.depth ?? 1)
+    if (this.head) this.head.visible = !crop
+    this.patch.group.visible = crop
+    this.shape.scale.set(wide, deep, 1); this.shape.position.y = 8 * (1 - deep)
+    if (crop && this.strands) this.patch.show(this.strands.rows.map(r => r.box), this.settings)
+    this.shape.updateMatrixWorld(true)
+  }
+  private frameLights() {
+    const points = this.points(), box = new THREE.Box3().setFromArray(points)
+    const centre = box.getCenter(new THREE.Vector3()), radius = box.getSize(new THREE.Vector3()).length() / 2
+    this.lights.frame(centre, radius + 12)
+    this.rig.room = radius
+    this.lampYaw = NaN
+  }
+  // The scalp's own shading follows once a group of locs has arrived.
+  private reshade() {
+    if (this.shadeTimer) return
+    this.shadeTimer = window.setTimeout(() => {
+      this.shadeTimer = 0
+      this.shade.set(this.layer === 'guides' ? [] : this.hair.shades())
+    }, this.hair.complete ? 30 : 320)
+  }
+
+  // ---- Camera ------------------------------------------------------------------------
+
+  // Points around everything that should be in view, in the room.
+  points(what: 'all' | 'roots' = 'all') {
+    const out: number[] = [], p = new THREE.Vector3(), rows: Row[] = this.strands?.rows ?? []
+    const put = (x: number, y: number, z: number) => { p.set(x, y, z).applyMatrix4(this.model.matrixWorld); out.push(p.x, p.y, p.z) }
+    for (const loc of this.hair.locs) {
+      const r = loc.info.radius + 5, end = what === 'roots' ? 3 : loc.live.length
+      for (let i = 0; i < end; i += 9) for (const [a, b, c] of [[r, 0, 0], [-r, 0, 0], [0, r, 0], [0, -r, 0], [0, 0, r], [0, 0, -r]]) put(loc.live[i] + a, loc.live[i + 1] + b, loc.live[i + 2] + c)
+    }
+    if (!this.settings.patch && what === 'all') for (const q of [[0, 0, -147], [0, -76, -130], [0, 95, -125], [80, 0, -146], [-80, 0, -146], [0, -108, 0], [0, 110, 40], [0, 8, 160], [84, 0, 0], [-84, 0, 0]]) put(q[0], q[1], q[2])
+    if (!out.length) for (const row of rows) put(...row.root)
+    if (!out.length) out.push(-100, -110, -147, 100, 110, 160)
+    return new Float32Array(out)
+  }
+  go(direction: Direction, now = false) {
+    const {yaw, pitch} = directions[direction], crop = this.settings.patch
+    this.fly(crop && direction === 'threeQuarter' ? this.rig.frame(this.points('roots'), .5, .5, 1.35) : this.rig.frame(this.points(), yaw, pitch), now)
+  }
+  // Bring everything back into view from where the camera is now.
+  fit(now = false) { this.fly(this.rig.frame(this.points(), this.rig.yaw, this.rig.pitch), now) }
+  // Closer to one loc, or to its root.
+  focus(id: string, root = false) {
+    const loc = this.hair.find(id)
+    if (!loc) return
+    const points: number[] = [], p = new THREE.Vector3(), {live} = loc, reach = root ? loc.info.radius + 4 : loc.info.radius + 6
+    const end = root ? Math.min(live.length, 12) : live.length
+    for (let i = 0; i < end; i += 3) for (const s of [[reach, 0, 0], [-reach, 0, 0], [0, reach, 0], [0, -reach, 0], [0, 0, reach], [0, 0, -reach]]) {
+      p.set(live[i] + s[0], live[i + 1] + s[1], live[i + 2] + s[2]).applyMatrix4(this.model.matrixWorld); points.push(p.x, p.y, p.z)
+    }
+    // Look at it from outside of the head.
+    const out = p.fromArray(loc.info.normal).applyQuaternion(this.model.quaternion), flat = Math.hypot(out.x, out.y)
+    const yaw = flat > .15 ? Math.atan2(out.x, -out.y) : this.rig.yaw, pitch = Math.max(.12, Math.min(1.2, Math.atan2(out.z, flat) * (root ? .85 : .45)))
+    this.fly(this.rig.frame(new Float32Array(points), yaw, pitch, root ? 1.2 : 1.12))
+  }
+  fly(view: Partial<View>, now = false) {
+    const time = performance.now()
+    this.rig.fly(view, time, now ? 1 : 420)
+    if (now) this.rig.tick(time + 2, .1)
+    this.touch(); this.events.view()
+  }
+  setInsets(insets: Insets, now = false) { this.rig.setInsets(insets, now); this.invalidate() }
+  setFlat(flat: boolean) { this.fly({lens: flat ? lens.flat : lens.normal}) }
+  zoom(factor: number) { this.rig.scroll(Math.log(factor), this.rig.target); this.touch() }
+  setLayer(layer: Layer) { this.layer = layer; this.hair.setLayer(layer); this.reshade(); this.invalidate() }
+  choose(id: string) { this.hair.choose(id); this.invalidate() }
+
+  // ---- Pointing at things --------------------------------------------------------------
+
+  pick(x: number, y: number, slack = 7): Hit | null {
+    if (!this.strands) return null
+    const ray = this.rig.ray(x, y, caster), solid = this.settings.patch ? this.patch.group.children : this.head ? [this.head] : []
+    const skin = ray.intersectObjects(solid, false)[0]
+    local.copy(ray.ray).applyMatrix4(inverse.copy(this.model.matrixWorld).invert())
+    let best: Hit | null = null, score = Infinity
+    for (const loc of this.hair.locs) {
+      if (local.distanceSqToPoint(loc.centre) > loc.reach * loc.reach) continue
+      const {live, info} = loc
+      // In the root layer only the part near the scalp is there to be picked.
+      const last = this.layer === 'roots' ? Math.min(live.length, 3 * Math.ceil(2 + 12 * info.joints / info.length)) : live.length
+      for (let i = 3; i < last; i += 3) {
+        a.fromArray(live, i - 3); b.fromArray(live, i)
+        const off = Math.sqrt(local.distanceSqToSegment(a, b, onRay, onLoc)), depth = onRay.distanceTo(local.origin)
+        if (off > info.radius + Math.max(.6, slack / this.rig.density(depth)) || (skin && depth > skin.distance + 1)) continue
+        const value = depth + Math.max(0, off - info.radius) * 60
+        if (value < score) {
+          score = value
+          best = {kind: 'loc', id: loc.id, index: i / 3, at: i / 3 - 1 + a.distanceTo(onLoc) / Math.max(1e-6, a.distanceTo(b)), point: onLoc.clone().applyMatrix4(this.model.matrixWorld), distance: depth}
+        }
+      }
+    }
+    return best ?? (skin ? {kind: 'head', point: skin.point.clone(), distance: skin.distance} : null)
+  }
+  // Where a point of the head's frame is on screen, for labels.
+  locate(p: ArrayLike<number>) {
+    const spot = this.rig.project(b.set(p[0], p[1], p[2]).applyMatrix4(this.model.matrixWorld))
+    return {...spot, inside: spot.depth > 0 && spot.x > 0 && spot.y > 0 && spot.x < this.size.width && spot.y < this.size.height}
+  }
+  toModel(world: THREE.Vector3) { return world.clone().applyMatrix4(inverse.copy(this.model.matrixWorld).invert()) }
+  modelRay(x: number, y: number) {
+    local.copy(this.rig.ray(x, y, caster).ray).applyMatrix4(inverse.copy(this.model.matrixWorld).invert())
+    return {origin: local.origin.toArray(), direction: local.direction.toArray()}
+  }
+
+  private listen() {
+    const {canvas, rig} = this, pointers = new Map<number, {x: number; y: number}>()
+    const at = (e: {clientX: number; clientY: number}) => { const r = canvas.getBoundingClientRect(); return {x: e.clientX - r.left, y: e.clientY - r.top} }
+    // The spot under the pointer: on the hair, on the skin, or in the plane
+    // through the middle of the subject.
+    const grab = (x: number, y: number) => {
+      const hit = this.pick(x, y)
+      if (hit) return hit.point.clone()
+      rig.ray(x, y, caster)
+      plane.setFromNormalAndCoplanarPoint(b.set(0, 0, 1).applyQuaternion(rig.camera.quaternion), rig.target)
+      return caster.ray.intersectPlane(plane, new THREE.Vector3()) ?? rig.target.clone()
+    }
+    const depthOf = (p: THREE.Vector3) => rig.project(p).depth
+    interface Drag {
+      kind: 'turn-view' | 'pan' | 'held'; x: number; y: number; from: {x: number; y: number}; spot: THREE.Vector3; depth: number; started: boolean; tool: Tool
+      hit: Hit | null; start: any; waiting: boolean; quaternion?: THREE.Quaternion; position?: THREE.Vector3
+    }
+    let drag: Drag | null = null, pinch: {length: number; x: number; y: number; spot: THREE.Vector3} | null = null, tapped = {time: 0, x: 0, y: 0}
+
+    const measure = () => {
+      const [p, q] = [...pointers.values()]
+      return {length: Math.max(8, Math.hypot(p.x - q.x, p.y - q.y)), x: (p.x + q.x) / 2, y: (p.y + q.y) / 2}
+    }
+    canvas.addEventListener('pointerdown', e => {
+      canvas.focus({preventScroll: true})
+      canvas.setPointerCapture(e.pointerId)
+      const p = at(e)
+      pointers.set(e.pointerId, p)
+      rig.stop()
+      if (pointers.size === 2) {
+        if (drag?.kind === 'held' && drag.started) this.events.drop()
+        drag = null
+        const m = measure(); pinch = {...m, spot: grab(m.x, m.y)}
+        return
+      }
+      const spot = grab(p.x, p.y), sideways = e.button === 1 || e.button === 2 || e.shiftKey
+      const tool = sideways ? 'look' : this.tool, view = tool === 'look' || tool === 'pick-hair'
+      drag = {kind: sideways ? 'pan' : view ? 'turn-view' : 'held', ...p, from: p, spot, depth: depthOf(spot), started: false, tool, hit: null, start: null, waiting: false}
+      if (drag.kind === 'held' && tool === 'pull') drag.hit = this.pick(p.x, p.y)
+    })
+    canvas.addEventListener('pointermove', e => {
+      const p = at(e)
+      if (!pointers.has(e.pointerId)) { if (e.pointerType === 'mouse') this.hoverAt(p.x, p.y); return }
+      pointers.set(e.pointerId, p)
+      if (pinch && pointers.size === 2) {
+        const m = measure()
+        rig.pan(m.x - pinch.x, m.y - pinch.y, depthOf(pinch.spot))
+        rig.approach(pinch.length / m.length, pinch.spot)
+        pinch = {...pinch, ...m}
+        this.touch(); this.events.view()
+        return
+      }
+      if (!drag) return
+      if (!drag.started) {
+        if (Math.hypot(p.x - drag.from.x, p.y - drag.from.y) < (e.pointerType === 'touch' ? 6 : 3)) return
+        drag.started = true
+        this.dragging = true
+        if (drag.kind === 'held') this.beginHold(drag)
+      }
+      const dx = p.x - drag.x, dy = p.y - drag.y
+      drag.x = p.x; drag.y = p.y
+      if (drag.kind === 'turn-view') rig.drag(dx, dy, drag.spot, e.timeStamp)
+      else if (drag.kind === 'pan') rig.pan(dx, dy, drag.depth)
+      else this.moveHeld(drag, p)
+      if (drag.kind !== 'held') this.events.view()
+      this.touch()
+    })
+    const end = (e: PointerEvent) => {
+      if (!pointers.delete(e.pointerId)) return
+      pinch = null
+      const d = drag
+      drag = null
+      this.dragging = false
+      if (!d) return
+      if (d.started) {
+        if (d.kind === 'turn-view') rig.release(d.spot, e.timeStamp)
+        if (d.kind === 'held') this.events.drop()
+        this.touch()
+        return
+      }
+      if (e.type !== 'pointerup' || e.button !== 0) return
+      const p = at(e), twice = e.timeStamp - tapped.time < 420 && Math.hypot(tapped.x - p.x, tapped.y - p.y) < 18
+      const hit = this.pick(p.x, p.y)
+      if (twice && hit) {
+        // Closer to that spot.
+        this.fly({target: hit.point, distance: Math.max(this.rig.distance * .36, 32)})
+        tapped.time = 0
+        return
+      }
+      tapped = {time: e.timeStamp, ...p}
+      this.events.tap(hit, e, this.modelRay(p.x, p.y), 5 / rig.density(hit?.distance ?? rig.distance))
+    }
+    canvas.addEventListener('pointerup', end)
+    canvas.addEventListener('pointercancel', end)
+    canvas.addEventListener('pointerleave', () => this.hoverAt(-1, -1))
+    canvas.addEventListener('contextmenu', e => e.preventDefault())
+    let wheelSpot: THREE.Vector3 | null = null, wheelTime = 0
+    canvas.addEventListener('wheel', e => {
+      e.preventDefault()
+      const p = at(e)
+      // One gesture keeps its spot, also when the hair moves under the pointer.
+      if (!wheelSpot || e.timeStamp - wheelTime > 220) wheelSpot = grab(p.x, p.y)
+      wheelTime = e.timeStamp
+      const amount = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 300 : 1)
+      rig.scroll(Math.max(-.5, Math.min(.5, amount * (e.ctrlKey ? .0085 : .00135))), wheelSpot)
+      this.touch(); this.events.view()
+    }, {passive: false})
+  }
+
+  private dragging = false
+  private beginHold(drag: any) {
+    const {tool} = drag
+    const grip = tool === 'pull' ? drag.hit?.kind === 'loc' ? {kind: 'loc', id: drag.hit.id, index: drag.hit.index} : null
+      : tool === 'hair' ? {kind: 'hair'} : tool === 'probe' ? {kind: 'probe', id: this.probe} : tool === 'crossing' ? {kind: 'crossing'} : {kind: tool}
+    if (!grip) { drag.kind = 'turn-view'; return }
+    drag.waiting = true
+    drag.quaternion = this.model.quaternion.clone()
+    drag.position = this.offsetOf()
+    this.events.hold(grip).then(start => {
+      drag.waiting = false
+      if (!start) { drag.kind = 'turn-view'; return }
+      drag.start = start
+      if (Array.isArray(start) && tool !== 'crossing') {
+        const spot = new THREE.Vector3(...start as [number, number, number]).applyMatrix4(this.model.matrixWorld)
+        drag.depth = this.rig.project(spot).depth
+      }
+    }, () => { drag.waiting = false; drag.kind = 'turn-view' })
+  }
+  private offsetOf() { return this.model.position.clone().sub(middle).add(offset.copy(middle).applyQuaternion(this.model.quaternion)) }
+  private moveHeld(drag: any, p: {x: number; y: number}) {
+    if (drag.waiting || !drag.start) return
+    const dx = p.x - drag.from.x, dy = p.y - drag.from.y, {camera} = this.rig
+    if (drag.tool === 'turn') {
+      const k = Math.max(.0026, Math.min(.0066, 1 / (105 * this.rig.density())))
+      const q = drag.quaternion.clone().premultiply(turnA.setFromAxisAngle(b.set(1, 0, 0).applyQuaternion(camera.quaternion), dy * k)).premultiply(turnA.setFromAxisAngle(b.set(0, 0, 1), dx * k))
+      this.events.drag({quaternion: q.toArray()})
+      return
+    }
+    const mm = 1 / this.rig.density(drag.depth), move = new THREE.Vector3(dx * mm, -dy * mm, 0).applyQuaternion(camera.quaternion)
+    if (drag.tool === 'move') { this.events.drag({position: move.add(drag.position).toArray()}); return }
+    move.applyQuaternion(turnA.copy(this.model.quaternion).invert())
+    if (drag.tool === 'crossing') move.multiplyScalar(2)
+    this.events.drag(move.add(b.fromArray(drag.start)).toArray())
+  }
+  private hoverTime = 0
+  private hoverAt(x: number, y: number) {
+    const now = performance.now()
+    if (now - this.hoverTime < 40 && x >= 0) return
+    this.hoverTime = now
+    const hit = x < 0 ? null : this.pick(x, y, 3)
+    const sure = this.tool === 'pull' ? hit?.kind === 'loc' : false
+    this.canvas.style.cursor = this.tool === 'pick-hair' ? 'crosshair' : sure ? 'grab' : hit?.kind === 'loc' ? 'pointer' : 'default'
+    this.events.hover(hit)
+  }
+
+  // ---- Drawing ----------------------------------------------------------------------------
+
+  private resize() {
+    const box = (this.canvas.parentElement ?? this.canvas).getBoundingClientRect(), width = Math.max(1, Math.round(box.width)), height = Math.max(1, Math.round(box.height))
+    this.ratio = this.slow ? 1 : Math.min(2, window.devicePixelRatio || 1)
+    this.size = {width, height}
+    this.renderer.setSize(width * this.ratio, height * this.ratio, false)
+    this.rig.resize(width, height)
+    this.fitTargets(1)
+    this.invalidate()
+  }
+  private fitTargets(scale: number) {
+    const w = Math.max(1, Math.round(this.size.width * this.ratio * scale)), h = Math.max(1, Math.round(this.size.height * this.ratio * scale))
+    this.scale = scale
+    if (this.frameTarget.width === w && this.frameTarget.height === h) return
+    this.frameTarget.setSize(w, h); this.sumTarget.setSize(w, h)
+  }
+
+  // Something changed: draw again.
+  invalidate() {
+    this.gathered = 0
+    if (!this.raf && !this.disposed) this.raf = requestAnimationFrame(this.draw)
+  }
+  // Something is moving: draw again, and quickly.
+  touch() { this.touched = performance.now(); this.invalidate() }
+
+  private readonly draw = (now: number) => {
+    this.raf = 0
+    if (this.disposed) return
+    const dt = Math.min(.1, Math.max(.001, (now - this.last) / 1000)), continuous = now - this.last < 400
+    this.last = now
+    const flying = this.rig.tick(now, dt)
+    if (flying) { this.touched = performance.now(); this.gathered = 0; this.events.view() }
+    const moving = flying || this.dragging || performance.now() - this.touched < 140
+    this.adapt(moving, continuous, dt * 1000)
+
+    const jobs = this.render(moving)
+    if (jobs) this.events.want(jobs)
+    this.events.frame()
+    if (moving || this.gathered < this.frames) { if (!this.raf) this.raf = requestAnimationFrame(this.draw) }
+    else if (this.settled) for (const go of this.settledWaiters.splice(0)) go()
+  }
+
+  // While things move, draw as many hairs as the graphics card can handle.
+  private adapt(moving: boolean, continuous: boolean, ms: number) {
+    if (!moving) {
+      this.quality = 1
+      if (this.scale !== 1) this.fitTargets(1)
+      return
+    }
+    if (continuous) this.slowest += (ms - this.slowest) * .3
+    if (this.quality === 1 && this.gathered === 0 && !continuous) this.quality = this.start
+    if (!continuous) return
+    if (this.slowest > 27) this.quality = Math.max(1 / 16, this.quality * .72)
+    else if (this.slowest < 19.5) this.quality = Math.min(1, this.quality * 1.15)
+    this.start = this.quality
+    // The last resort is a smaller picture.
+    if (this.slowest > 60 && this.quality <= 1 / 15 && this.scale > .5) this.fitTargets(.5)
+  }
+  private start = this.quality
+
+  private render(moving: boolean) {
+    const {renderer, rig, model} = this, gathering = !moving
+    // Points inside one pixel, evenly spread, so edges become smooth.
+    if (gathering) {
+      this.frames = this.slow ? 6 : 24
+      const i = this.gathered, x = halton(i + 1, 2) - .5, y = halton(i + 1, 3) - .5
+      rig.jitter = i || this.slow ? {x: x / this.ratio, y: y / this.ratio} : {x: 0, y: 0}
+    } else rig.jitter = {x: 0, y: 0}
+    rig.apply()
+    renderer.info.reset()
+    const height = this.size.height * this.ratio * this.scale
+    this.hair.update(rig.camera, height, model.matrixWorld, moving ? this.quality : 1, this.fixedLevel)
+    this.floor.update(rig.pitch, rig.density(), !this.settings.patch)
+    // The studio turns with the viewer, so the light is good from all sides.
+    if (this.lampYaw !== rig.yaw) { this.lights.follow(rig.yaw); this.lampYaw = rig.yaw; this.hair.shadowChanged = true }
+    if (this.hair.shadowChanged) { renderer.shadowMap.needsUpdate = true; this.hair.shadowChanged = false }
+    this.extras.update(rig.camera, height)
+    this.lights.share(renderer)
+    renderer.setRenderTarget(this.frameTarget)
+    renderer.setClearColor(0, 0); renderer.clear()
+    renderer.render(this.scene, rig.camera)
+    if (gathering) {
+      this.finish.gather(renderer, this.frameTarget.texture, this.sumTarget, 1 / (this.gathered + 1))
+      this.gathered++
+    }
+    this.finish.present(renderer, gathering ? this.sumTarget.texture : this.frameTarget.texture, null, this.size.width / this.size.height)
+    return this.hair.wanted()
+  }
+
+  get settled() { return this.gathered >= this.frames && this.hair.complete && this.shade.settled && !this.shadeTimer && (!!this.head || !!this.settings.patch) }
+  // Resolves when everything in view is finished and smooth.
+  async whenSettled() {
+    while (!this.settled) {
+      await new Promise<void>(resolve => { this.settledWaiters.push(resolve); setTimeout(resolve, 250) })
+      if (!this.raf && !this.settled && this.gathered >= this.frames) await new Promise(r => setTimeout(r, 30))
+    }
+  }
+
+  // The picture on screen as a file.
+  async photo(options: {scale?: number; clear?: boolean} = {}): Promise<Blob> {
+    const {scale = 1, clear = false} = options, w = Math.round(this.size.width * this.ratio * scale), h = Math.round(this.size.height * this.ratio * scale)
+    const target = new THREE.WebGLRenderTarget(w, h, {type: THREE.UnsignedByteType, depthBuffer: false})
+    this.finish.show.uniforms.uClear.value = clear
+    this.finish.present(this.renderer, this.gathered ? this.sumTarget.texture : this.frameTarget.texture, target, w / h)
+    this.finish.show.uniforms.uClear.value = false
+    const data = new Uint8Array(4 * w * h)
+    this.renderer.readRenderTargetPixels(target, 0, 0, w, h, data)
+    target.dispose()
+    const canvas = new OffscreenCanvas(w, h), context = canvas.getContext('2d')!, image = context.createImageData(w, h)
+    for (let y = 0; y < h; y++) image.data.set(data.subarray(4 * w * (h - 1 - y), 4 * w * (h - y)), 4 * w * y)
+    context.putImageData(image, 0, 0)
+    return canvas.convertToBlob({type: 'image/png'})
+  }
+
+  stats() {
+    const {render, memory} = this.renderer.info
+    return {...this.hair.stats(), calls: render.calls, lines: render.lines, triangles: render.triangles, geometries: memory.geometries, textures: memory.textures,
+      quality: this.quality, frameMs: this.slowest, scale: this.scale, software: this.slow}
+  }
+  dispose() {
+    this.disposed = true
+    cancelAnimationFrame(this.raf); clearTimeout(this.shadeTimer)
+    this.watch.disconnect(); this.hair.dispose(); this.shade.dispose(); this.frameTarget.dispose(); this.sumTarget.dispose(); this.renderer.dispose()
+  }
+}
+
+function halton(i: number, base: number) { let f = 1, r = 0; while (i > 0) { f /= base; r += f * (i % base); i = Math.floor(i / base) } return r }
+const middle = new THREE.Vector3(0, 8, 53), offset = new THREE.Vector3()
+const caster = new THREE.Raycaster(), local = new THREE.Ray(), inverse = new THREE.Matrix4(), plane = new THREE.Plane()
+const a = new THREE.Vector3(), b = new THREE.Vector3(), onRay = new THREE.Vector3(), onLoc = new THREE.Vector3(), turnA = new THREE.Quaternion()

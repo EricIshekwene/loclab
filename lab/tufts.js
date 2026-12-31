@@ -79,7 +79,8 @@ function soften(line,start,end,n,q,target,fit,idx){
  // from the pin-to-tip chord also scales the bend of the entire loc
  // after every smoothing pass and can pull a bound hair off its support.
  const window=curlWindow(N,q.pitch,target)
- for(let pass=0;pass<75;pass++){
+ // A quick preview asks for fewer passes.
+ for(let pass=0,most=q.passes??75;pass<most;pass++){
   let changed=false
   for(let i=1;i<N;i++){
    a.subVectors(line[i],line[i-1]);b.subVectors(line[i+1],line[i])
