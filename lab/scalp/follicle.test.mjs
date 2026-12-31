@@ -7,7 +7,7 @@ import data from '../data.js'
 import {uniform} from '../cycles.js'
 import {footprint} from '../follicles.js'
 import {partition,surface} from '../grid.js'
-import {defaults,evidence,randomize} from './evidence.js'
+import {constantsOf,defaults,evidence,randomize} from './evidence.js'
 import {scalpPoint,tissueAt} from './regions.js'
 import {angleAt,bowOf,folliclePath,hookTable,limits,rootRecords,turnTable,unitField,unitsInside} from './follicle.js'
 const {PI,abs,cos,floor,hypot,max,min,round,sin,sqrt}=Math
@@ -94,7 +94,10 @@ print('length, growing [mm]',show(length,1)+`, above 4.3: ${(100*length.filter(x
 print('depth, resting [mm]',`${mean(club).toFixed(2)}, ${club[0].toFixed(2)} to ${club.at(-1).toFixed(2)}`,'1.2, 1.0 to 1.7 (03-M03, assumption)')
 for(const [table,got] of [[turnTable,turn],[hookTable,hook]])for(const [p,value] of table.slice(1,-1))assert(abs(share(got,p)-value)<1.5,`percentile ${p}: ${share(got,p)} instead of ${value}`)
 assert(abs(mean(depth)-2.65)<.01&&abs(spread(depth)-.36)<.01&&depth[0]>=1.999&&depth.at(-1)<=3.401)
-assert(share(length,.1)>2.4&&share(length,.95)<4.3&&abs(share(club,.5)-1.2)<.02&&club[0]>=.999&&club.at(-1)<=1.701)
+// strand.js scales the way of a root in the skin with this middle length.
+assert(abs(share(length,.5)-constantsOf().rootLength)<.06)
+// About one root in eight is longer than the longest traced one (limits: root-depth-link).
+assert(share(length,.1)>2.4&&share(length,.95)<4.9&&length.filter(x=>x>4.3).length<.14*length.length&&abs(share(club,.5)-1.2)<.02&&club[0]>=.999&&club.at(-1)<=1.701)
 const sizes=[0,0,0,0,0,0],perUnit=new Map()
 for(const r of all)for(const unit of r.unit)perUnit.set(unit,(perUnit.get(unit)??0)+1)
 for(const size of perUnit.values())sizes[size]++
@@ -121,7 +124,7 @@ all.slice(0,30).forEach((r,s)=>{
 print('nearest hair in a group [mm]',`${gapLow.toFixed(3)} to ${gapHigh.toFixed(3)}, over a border by ${overhang.toFixed(2)}`,'0.07 to 0.2 (04-U26)')
 assert(gapLow>.0975&&gapHigh<.2005&&overhang<.5)
 
-// 5. Exit: unit vectors, the rule "more bend, flatter", and the photographs at the steepness that fits them.
+// 5. Exit: unit vectors, the rule "more bend, flatter", and the photographs.
 let rule=0
 for(const r of all)for(let k=0;k<r.count;k+=7){
  const exit=r.exit.subarray(3*k,3*k+3),normal=r.normal.subarray(3*k,3*k+3),bend=r.bend.subarray(3*k,3*k+3)
@@ -132,17 +135,16 @@ assert(rule<2e-6)
 const line=list=>{const x=list.map(p=>p[0]),y=list.map(p=>p[1]),a=mean(x),b=mean(y);let xy=0,xx=0;list.forEach(([p,q])=>{xy+=(p-a)*(q-b);xx+=(p-a)**2});const slope=xy/xx;return {slope,rest:spread(list.map(([p,q])=>q-b-slope*(p-a)))}}
 const backOfHead=data.slots.map((slot,k)=>k).filter(k=>data.slots[k].box[1]>1.2&&data.slots[k].box[1]<1.7&&abs(data.slots[k].box[0])<.6),pairs=backOfHead.flatMap(k=>Array.from(all[k].turn,(t,i)=>[t,all[k].angle[i]])),fit=line(pairs)
 print('exit angle, whole head [deg]',show(angle),'77, quartiles 60 to 91 (03-P15), place unknown')
-print('exit against bend, back of head',`slope ${fit.slope.toFixed(2)}, rest SD ${fit.rest.toFixed(1)}`,'slope -0.39, rest SD 10; setting 6 (03-M01, 04-A06)')
-assert(abs(fit.slope+.39)<.02&&abs(fit.rest-6)<.4)
-const steep=sorted(backOfHead.flatMap(k=>Array.from(rootRecords({slot:data.slots[k],count:counts[k],settings:{...settings,exitBlend:.75}}).angle)))
-print('same, exitBlend 0.75, back of head',`${share(steep,.5).toFixed(0)}, quartiles ${share(steep,.25).toFixed(0)} to ${share(steep,.75).toFixed(0)}`,'77, quartiles 60 to 91 (03-P15)')
-assert(abs(share(steep,.5)-77)<4&&abs(share(steep,.25)-60)<7&&abs(share(steep,.75)-91)<7)
+print('exit against bend, back of head',`slope ${fit.slope.toFixed(2)}, rest SD ${fit.rest.toFixed(1)}`,'slope -0.39, rest SD 10; setting 8 (03-M01, 04-A06)')
+// The cap on exit plus bend takes a little of the scatter and makes the rule a little steeper (limits: root-exit-caps).
+assert(abs(fit.slope+.39)<.05&&fit.rest>6.8&&fit.rest<10)
+assert(abs(share(angle,.5)-77)<4&&abs(share(angle,.25)-60)<5&&abs(share(angle,.75)-91)<5)
 const halves=[[],[]]
 for(const r of all)for(let k=0;k<r.count;k++)if(!r.phase[k])halves[+(r.turn[k]<79)].push([r.angle[k],r.hook[k],r.length[k],r.depth[k]])
 halves.forEach((half,k)=>print(['strongly bent half','open half'][k]+': hook, length, depth',[1,2,3].map(c=>mean(half.map(x=>x[c])).toFixed(1)).join(', '),['27, 3.8, 2.6 (03-P21)','47, 3.2, 2.8 (03-P22)'][k]))
 const capped=all.reduce((s,r)=>{for(const key in r.capped)s[key]=(s[key]??0)+r.capped[key];return s},{})
 print('hairs changed by a cap [%]',Object.entries(capped).map(([key,x])=>key+' '+(100*x/hairs).toFixed(2)).join(', '),'see limits: root-exit-caps, hook-cap, longest')
-assert(capped.flat+capped.steep+capped.long===0&&capped.level<.01*hairs&&capped.hooked<.03*hairs)
+assert(capped.flat+capped.long===0&&capped.steep<.001*hairs&&capped.level<.14*hairs&&capped.hooked<.03*hairs)
 
 // 6. Paths: start at the opening, leave against the exit direction, end at the stated depth, stay in the skin.
 let endMiss=0,slopeMiss=0,above=0

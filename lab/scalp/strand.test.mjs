@@ -39,15 +39,17 @@ near(flow,38,.6,'force at which the example hair starts to flow [gf]');near(snap
 for(const stress of [1,100,115,120,130,160,200])near(stressAt(stretchAt(stress,fibre),fibre),stress,1e-9,'stretch law and its inverse')
 near(stressAt(.45,fibre),176,6,'stress at the breaking stretch [MPa] against 06-007')
 
-// 2. Slide and tent, against 05-54 and 06-047.
+// 2. Slide and tent, against 05-55 (hair and skin together moved 1.9 mm at 2 grams), 06-047 and 02-P03.
+const first20mN=settings.slipAt20mN-tentTravel(fixed.slipLoad)
 for(const hold of [.05,.1,.26,.41,.8]){
- const law=slipLaw(hold,settings.slipAt20mN,settings.slipAtRelease)
- near(slipTravel(.0196,law),1.8,1e-9,'travel at 2 grams [mm]');near(slipTravel(hold,law),3.5,1e-9,'travel at release [mm]')
+ const law=slipLaw(hold,first20mN,settings.slipAtRelease)
+ near(slipTravel(.0196,law)+tentTravel(.0196),1.9,1e-9,'travel of hair and skin at 2 grams [mm]');near(slipTravel(hold,law),2.5,1e-9,'travel at release [mm]')
 }
 near(slipTravel(.0196,slipLaw(.003,1.8,3.5)),1.8,1e-9,'a nearly loose root still follows the measured point')
-near(tentTravel(.1),.75,.003,'height of the skin tent at 0.1 N [mm]')
-near(tentTravel(.2),.75*2**(1/1.4),.004,'height of the skin tent at 0.2 N [mm]')
-near(tentTravel(.05,1),.75*.5**(1/1.4)-.05,.003,'the mesh gives a part of the tent [mm]')
+near(fixed.tentForce/.1,32.8/60.4,1e-3,'head skin against forearm skin in the same suction cup')
+near(tentTravel(fixed.tentForce),.75,.003,'height of the skin tent [mm]')
+near(tentTravel(2*fixed.tentForce),.75*2**(1/1.4),.004,'height of the skin tent at twice the pull [mm]')
+near(tentTravel(.5*fixed.tentForce,1),.75*.5**(1/1.4)-.5*fixed.tentForce,.003,'the mesh gives a part of the tent [mm]')
 let last=0
 for(let f=0;f<1;f+=.001){const t=tentTravel(f,8);assert(t>=last-1e-15,'the tent never shrinks under a growing pull');last=t}
 
@@ -101,27 +103,35 @@ assert(quickest<.3,`700 hairs took ${quickest} ms`)
 const split=ties.parts(0,.2)
 near(split.coil+split.stretch+split.slip+split.tent,ties.extension(0,.2)-ties.start(0),1e-12,'the four parts add up')
 
-// 4. Holds and snapping forces of 10,000 hairs of 200 people, against 05-12, 06-009 and 06-010.
+// 4. Holds and snapping forces of 10,000 hairs of 200 people, against 05-12, 06-007, 06-009, 06-010 and 05-17.
+// The published forces (65 +- 13 and 36 +- 8 gf) belong to thinner hair. By area and stress they are 80 +- 16 and 52 +- 12 gf for a hair of 98 x 58 um.
 const grams=[],sound=[],weakOnes=[],everyone=200*50
-let snapped=0,soundSnapped=0,shortSnapped=0
+let snapped=0,shortSnapped=0
 for(let person=0;person<200;person++){
  const many=records(50,1000+person,exp(settings.holdPersonSpread*normalQuantile(uniform(77,person,1)+2**-33)))
  const law=hairLaw(many,settings,{contour:new Float64Array(50).fill(testLength)}),short=hairLaw(many,settings,{contour:new Float64Array(50).fill(12)})
  for(let i=0;i<50;i++){
   if(many.phase[i]!==3)grams.push(law.hold[i]/gramForce)
   ;(law.weak[i]?weakOnes:sound).push(law.breakN[i]/gramForce)
-  if(law.breakN[i]<law.hold[i]){snapped++;if(!law.weak[i])soundSnapped++}
+  if(law.breakN[i]<law.hold[i])snapped++
   if(short.breakN[i]<short.hold[i])shortSnapped++
   assert(law.breakAt[i]>0&&law.breakAt[i]<testLength,'a hair snaps between pore and loc')
   if(many.phase[i]===3)assert(law.hold[i]>0&&law.hold[i]<=.005,'a hair that is ready to fall holds at most 5 mN')
  }
 }
 near(mean(grams),39.9,1.2,'mean hold of single hairs [gf] against 05-12');near(spread(grams),10.8,1,'spread of the hold [gf] against 05-12')
-near(mean(sound),65,1.3,'mean snapping force of sound hairs [gf] against 06-009');near(spread(sound),13,1,'its spread [gf]')
-near(mean(weakOnes),36,1,'mean snapping force of weak hairs [gf] against 06-010');near(spread(weakOnes),8,.8,'its spread [gf]')
-near(weakOnes.length/everyone,.22,.015,'share of weak hairs per 50 mm against 06-004')
-const snapFirst=soundSnapped/sound.length
-near(snapFirst,.07,.02,'share of pulls on sound hairs that snap before the root lets go, against file 05')
+const usualArea=PI/4*.098*.058
+near(mean(sound),fixed.breakStress*usualArea/gramForce,1.6,'mean snapping force of sound hairs [gf] against 176 MPa of 06-007');near(spread(sound)/mean(sound),13/65,.015,'its spread against 06-009 [share]')
+near(mean(weakOnes),fixed.yieldStress*usualArea/gramForce,1.6,'mean snapping force of weak hairs [gf] against the start of flow, 06-010');near(spread(weakOnes)/mean(weakOnes),8/36,.025,'its spread against 06-010 [share]')
+near(weakOnes.length/everyone,.17,.015,'share of weak hairs per 50 mm against 06-011')
+// Black African adults in the UK: hairs snapped in 3 of 12 people while about ten were pulled from each, so in about 3 % of the pulls (0.6 to 8 %).
+near(shortSnapped/everyone,.03,.012,'share of pulls that snap the hair before the root lets go, against 05-17')
+// The forces belong to the hair and not to the setting: hair as thin as in the study snaps at the forces that the study printed.
+const slim=hairLaw({...records(4000,5),wide:new Float64Array(4000).fill(85),thin:new Float64Array(4000).fill(49)},{...settings,hairWide:85,hairThin:49}),strong=[...slim.breakN].filter((_,i)=>!slim.weak[i]),frail=[...slim.breakN].filter((_,i)=>slim.weak[i])
+near(mean(strong)/gramForce,65,8,'snapping force of a hair of 85 x 49 um [gf] against 06-009');near(mean(frail)/gramForce,36,4,'the same for weak ones [gf] against 06-010')
+// Roots give in proportion to their length.
+const two=hairLaw({u:[.1,.1],v:[.2,.2],wide:[98,98],thin:[58,58],holdFactor:[1,1],phase:[0,2],rootLength:[3.4,1.25]},settings),way=(i,force)=>slipTravel(force,{length:two.slipLength[i],force:two.slipForce[i]})
+near(way(0,two.hold[0]),2.5,1e-9,'travel of a usual growing root at release [mm]');near(way(1,two.hold[1]),2.5*1.25/3.4,1e-9,'travel of a resting root at release [mm]');assert(way(1,two.hold[1])<1.25,'a root cannot slide further than it is long')
 
 // 5. Water: 06-057 (stiffness), 06-011 (early breaks), 06-020 (flow), 06-015 (snapping).
 for(const [humidity,modulus] of [[60,3.8],[71,3.25],[82,2.9],[96,2.1],[100,1.65]]){
@@ -132,7 +142,7 @@ near(1-exp(-testLength*fibreState({...settings,wetness:wetnessAt(80)}).weakPerMm
 const soaked=hairLaw(records(700,3),{...settings,wetness:1}),dry=hairLaw(records(700,3),settings)
 assert(soaked.weak.every(w=>!w),'soaked hairs have no early breaks')
 near(soaked.yieldN[5]/dry.yieldN[5],.45,1e-12,'force at which a wet hair starts to flow');near(soaked.fibre.modulus,1200,1e-9,'wet stiffness [MPa]')
-near(1-exp(-120*dry.fibre.weakPerMm),1-.78**(120/50),1e-12,'share of weak hairs in a 120 mm piece')
+near(1-exp(-120*dry.fibre.weakPerMm),1-.83**(120/50),1e-12,'share of weak hairs in a 120 mm piece')
 
 // 6. The same person gives the same hairs, in any order; the next hair of a pore is another hair.
 const twin=records(700,3),order=[...Array(700).keys()].reverse(),turned=Object.fromEntries(Object.entries(twin).map(([k,v])=>[k,Float64Array.from(order,i=>v[i])]))
@@ -143,4 +153,4 @@ for(const entry of limits)for(const key of ['id','where','what','why','effect','
 assert(limits.every(entry=>['measured','derived','assumption'].includes(entry.evidence)))
 assert(new Set(limits.map(l=>l.id)).size===limits.length)
 
-console.log(`strand: ok. curl ${coil.map(x=>x.toFixed(2)).join('/')} mN at 0.7/0.9/0.99 (published 0.5/2.2/17); flow ${flow.toFixed(1)} and snap ${snap.toFixed(1)} gf (38, 59); hold ${mean(grams).toFixed(1)} +- ${spread(grams).toFixed(1)} gf (39.9 +- 10.8); snap ${mean(sound).toFixed(0)} +- ${spread(sound).toFixed(0)} gf, weak ${mean(weakOnes).toFixed(0)} +- ${spread(weakOnes).toFixed(0)} gf; snaps before the root lets go: sound hairs ${(100*snapFirst).toFixed(1)} % (file 05: 7), all ${(100*shortSnapped/everyone).toFixed(1)} % at 12 mm and ${(100*snapped/everyone).toFixed(1)} % at 50 mm; table error ${(100*worst).toFixed(3)} %, 700 hairs in ${quickest.toFixed(3)} ms`)
+console.log(`strand: ok. curl ${coil.map(x=>x.toFixed(2)).join('/')} mN at 0.7/0.9/0.99 (published 0.5/2.2/17); flow ${flow.toFixed(1)} and snap ${snap.toFixed(1)} gf (38, 59); hold ${mean(grams).toFixed(1)} +- ${spread(grams).toFixed(1)} gf (39.9 +- 10.8); snap of 98 x 58 um hair ${mean(sound).toFixed(0)} +- ${spread(sound).toFixed(0)} gf, weak ${mean(weakOnes).toFixed(0)} +- ${spread(weakOnes).toFixed(0)} gf; snaps before the root lets go: ${(100*shortSnapped/everyone).toFixed(1)} % at 12 mm (05-17: about 3) and ${(100*snapped/everyone).toFixed(1)} % at 50 mm; table error ${(100*worst).toFixed(3)} %, 700 hairs in ${quickest.toFixed(3)} ms`)

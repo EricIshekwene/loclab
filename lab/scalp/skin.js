@@ -36,12 +36,12 @@ export const limits=[
  {id:'skin-springs',where:'floorForces, SkinSheet',what:'The tissue below acts on the skin points, in the directions of the resting skin.',
   why:'Simple, and exact for small tilts.',effect:'At steep tents the springs do not turn along.',evidence:'derived'},
  {id:'skin-frame',where:'SkinSheet, evaluate, forces',what:'When the scalp glides, the skin moves along but is not turned with it.',
-  why:'The turn is under 0.12 rad.',effect:'Forces stay in balance. Moments are off by up to 2 % of load x head radius (printed in skin.test.mjs).',evidence:'derived'},
+  why:'The turn is under 0.12 rad.',effect:'Forces stay in balance. Moments are off by up to 2.3 % of load x head radius (printed in skin.test.mjs), and more when the skin at rest is stretched more.',evidence:'derived'},
  {id:'skin-rest-force',where:'SkinSheet',what:'The tension of resting skin is balanced by a constant force of the tissue below, and it does not ease.',
   why:'Without it the resting head would shrink.',effect:'The pull of skin tension on the skull is not shown.',evidence:'assumption'},
  {id:'skin-easing',where:'relaxation, relaxedShare, solve, beginStep',what:'0.48 of the force of a stretch eases within seconds (4 s), and the shape in which the skin rests creeps after 0.47 of a movement within minutes (270 s). The same in all layers and at every stretch, and all of it comes back.',
-  why:'Three groups of living people were measured, and this law of four numbers meets all six results. A light press on the forehead comes back 80 % in 6 s (80 % at age 20, 65 % at 70). A scalp wound held closed for 5 and 30 minutes closes with 0.55 and 0.40 of the first force (0.56 and 0.35), and its gap is 0.28 and 0.42 smaller (0.30 and 0.42). Forehead skin under suction grows by 9 % in 10 s (10 %) and has gone back by 38 % after 3 s (38 %).',
-  effect:'Nothing was measured on scalp in the first 300 s, and nothing at strong pulls after release. The wound study reads its loss as skin that stays longer; here it comes back within about 20 minutes.',evidence:'assumption'},
+  why:'Three groups of living people were measured, and this law of four numbers meets five of the six results. A light press on the forehead comes back 79 % in 6 s (80 % at age 20, 65 % at 70). A scalp wound held closed for 5 and 30 minutes closes with 0.53 and 0.38 of the first force (0.56 and 0.35), and its gap is 0.28 and 0.42 smaller (0.30 and 0.42). Forehead skin under suction grows by 11 % in 10 s (10 %).',
+  effect:'The sixth result is missed: after suction the skin of the model goes back by 48 % of its lift within 3 s, foreheads by 38 %. Nothing was measured on scalp in the first 300 s, and nothing at strong pulls after release. The wound study reads its loss as skin that stays longer; here it comes back within about 20 minutes.',evidence:'assumption'},
  {id:'skin-easing-flat',where:'stretchForces, floorForces, evaluate',what:'The movement to which the resting shape has crept is taken off as a plain difference of places, not as a new shape with its own slopes.',
   why:'It keeps the balance of forces exact and every step solvable.',effect:'After minutes under a pull the skin pulls back at a lower slope than the tent really has. Moments of such skin are off by the crept way times the force in the skin.',evidence:'assumption'},
  {id:'skin-no-mass',where:'solve',what:'Skin has no weight and no inertia. A step of zero or endless time leaves those of the cap out as well.',
@@ -134,7 +134,7 @@ export const hold=(x,low,high)=>min(max(x,low+1e-9),high-1e-9)
  * @param {object} tissue - {whole, dermis, fat} thickness, {press} pressing stiffness K of the region [mm, N]
  * @returns {object} A, S [N/mm], B, c3 [none], l0 [ratio], kn, ks [N/mm3], kc [N/mm2], h [mm] and the functions stretch, lift, press, side
  * @equation S = skinShear dermis / 1.53; kn = E / h; ks = G_fat / h_fat; kc = 2.5 K / 65
- * @source PLAN.md L1 to L5; 02-C08, 02-F20, 10-S26, 02-S01, 02-P01, 02-S23, 09-D04
+ * @source PLAN.md L1 to L5; 02-C08, 02-F20, 02-F21, 02-S01, 02-P01, 02-S23, 09-D04
  * @limits one sheet for skin, fat and galea; small-strain numbers come from foreheads, not from haired scalp
  */
 export function skinLaws(settings,tissue){
@@ -1727,7 +1727,9 @@ export class SkinSheet{
     const gap=this.gripGap()
     if(gap>this.gripFit){
      if(regrips++===this.gripLimit){report.reason='friction and push do not settle together';break}
-     if(gap>(1-.3*mix)*gapBefore)mix=max(.25,mix/2)
+     // Where the gap hardly falls, a smaller share of the way is taken next; where it falls as it should, a larger one again.
+     if(gap>(1-.3*mix)*gapBefore)mix=max(.1,mix/2)
+     else if(gap<(1-.6*mix)*gapBefore)mix=min(1,2*mix)
      gapBefore=gap
      const change=this.regrip(mix)
      left+=change;jump=abs(change);before=max(left,before)
@@ -1815,13 +1817,14 @@ export class SkinSheet{
   const left=this.evaluate(),{elastic,past,kappa}=this
   this.begun=0
   for(let a=0;a<elastic.length;a+=3)this.begun+=sqrt((kappa*elastic[a]+past[a])**2+(kappa*elastic[a+1]+past[a+1])**2+(kappa*elastic[a+2]+past[a+2])**2)
-  const plain=left+this.regrip(),far=size>0?min(1.5,max(-1,dot/size)):0
+  // A tip that is new starts without friction: how hard it pushes is only known once the skin has made way.
+  const mix=this.tipKnown?1:0,plain=left+this.regrip(mix),far=size>0?min(1.5,max(-1,dot/size)):0
   if(far===0)return plain
   this.mark();this.advance(lastChange,far)
-  const guess=this.evaluate()+this.regrip()
+  const guess=this.evaluate()+this.regrip(mix)
   if(guess<plain)return guess
   this.advance(lastChange,0)
-  return this.evaluate()+this.regrip()
+  return this.evaluate()+this.regrip(mix)
  }
  /** Writes all unknowns into one list.
   * @param {Float64Array} list - receives skin, shift and turn of the necks, turn of the cap [mm]

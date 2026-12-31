@@ -3,6 +3,8 @@
 // with a loose end, empty pores and hairs that were cut, snapped or pulled out
 // before are left out, and are counted.
 
+import {rootKeys} from './strand.js'
+
 const {hypot}=Math
 
 /** Everything this module cuts, freezes, fills in or assumes.
@@ -27,7 +29,7 @@ export const limits=[
  * @param {Function} options.placeOf - placeOf(point, out) -> scalp angles [rad]
  * @param {(Set|null)} options.lost - numbers of the hairs that no longer hold [none]
  * @param {(ArrayLike|null)} options.generation - number of the hair in its pore [none]
- * @returns {object} {count, serial, place, uv 2n, pore 3n, end 3n, contour, wide, thin, holdFactor, phase, weak, generation, neck, left}: serial = number of the hair in its loc; place = place in this list for every hair of the loc, -1 when left out; neck = middle of all ends [mm]; left = {loose, empty, lost} counts [none, rad, mm, um]
+ * @returns {object} {count, serial, place, uv 2n, pore 3n, end 3n, contour, generation, neck, left, and an array for everything in `rootKeys`}: serial = number of the hair in its loc; place = place in this list for every hair of the loc, -1 when left out; neck = middle of all ends [mm]; left = {loose, empty, lost} counts [none, rad, mm, um]
  * @equation neck = mean of the ends
  * @source this file
  * @limits roots-drawn-length, roots-caught
@@ -42,13 +44,13 @@ export function rootsOf({points,stride,steps,lengths,loose,records,placeOf,lost=
  }
  const n=serials.length,uv=new Float64Array(2*n),pore=new Float64Array(3*n),end=new Float64Array(3*n),contour=new Float64Array(n),neck=[0,0,0],at=[0,0],p=[0,0,0],born=new Float64Array(n)
  const out={count:n,serial:Int32Array.from(serials),place,uv,pore,end,contour,generation:born,neck,left}
- for(const key of ['wide','thin','holdFactor','phase','weak'])out[key]=new Float64Array(n)
+ for(const key of rootKeys)out[key]=new Float64Array(n)
  for(let i=0;i<n;i++){
   const k=serials[i],a=k*(steps+1)*stride,b=a+steps*stride
   for(let c=0;c<3;c++){p[c]=pore[3*i+c]=points[a+c];end[3*i+c]=points[b+c];neck[c]+=points[b+c]/n}
   placeOf(p,at);uv[2*i]=at[0];uv[2*i+1]=at[1]
   contour[i]=lengths[k];born[i]=generation?.[k]??0 // not a limit: without growth cycles every hair is the first of its pore
-  for(const key of ['wide','thin','holdFactor','phase','weak'])out[key][i]=records[key][k]
+  for(const key of rootKeys)out[key][i]=records[key][k]
  }
  return out
 }
