@@ -95,7 +95,7 @@ test('growing: length on day 0, then every hole by its own clock', () => {
 })
 
 test('a pointer takes the hair under it, and the pull goes through that hair into the skin', () => {
-  const square = fresh(), k = free(square), id = hairId({id: squareId}, k), forces = []
+  const square = fresh({'square.hairMm': 20}), k = free(square), id = hairId({id: squareId}, k), forces = []
   pull(square, k, 60, .1, () => {
     const {pullN, largestN, liftMm, hair} = square.readings
     assert.equal(hair, id)
@@ -111,6 +111,21 @@ test('a pointer takes the hair under it, and the pull goes through that hair int
   square.letGo()
   for (let i = 0; i < 900 && square.playing; i++) square.integrate()
   assert.equal(square.living.lost().length, 0)
+})
+
+test('the short hair of the usual square can be pulled as well', () => {
+  const square = fresh(), {lengths, phase, count, steps, plot} = square.stand
+  assert(max(...lengths) <= square.settings['square.hairMm'] + 1e-6 && square.settings['square.hairMm'] < 12, 'the hair is short enough to see the skin')
+  const k = lengths.findIndex((mm, i) => mm > 5 && !phase[i])
+  assert(k >= 0 && k < count); square.takeHair(k)
+  assert.equal(square.currentHair().state.line.length, steps + 1)
+  square.stir()
+  const at = square.hold({kind: 'hair'}), seen = []
+  for (let i = 1; i <= 400 && !square.living.lost().length; i++) { square.drag(at.map((x, c) => x + .05 * i * plot.n[c])); square.integrate(); seen.push([square.readings.pullN, square.readings.liftMm]) }
+  const [lost] = square.living.lost(), peak = square.readings.peakN
+  // It comes out or snaps at the pull of any other hair: the length outside the skin changes only the way until it is tight.
+  assert(lost && peak > .1 && peak < 1.2, `${peak} N`)
+  assert(seen.some(([, mm]) => mm > .5), 'the skin rises under it')
 })
 
 test('the same hair in the same skin takes the same force as in the view of two locs', () => {
@@ -222,7 +237,7 @@ test('a stub grows on, and what is done to loose hair on certain days reaches th
 })
 
 test('undo, a saved file and a replay give the same numbers to the last digit', () => {
-  const square = fresh(), k = free(square)
+  const square = fresh({'square.hairMm': 20}), k = free(square)
   assert.equal(square.snapshot().version, caseFormat)
   pull(square, k, 80)
   const middle = everything(square), file = plain(square.snapshot({camera: null}))
@@ -250,7 +265,7 @@ test('undo, a saved file and a replay give the same numbers to the last digit', 
 })
 
 test('a file with a wrong hair is turned down, and the case stays as it was', () => {
-  const square = fresh(), k = free(square)
+  const square = fresh({'square.hairMm': 20}), k = free(square)
   pull(square, k, 10)
   const good = plain(square.snapshot()), now = everything(square)
   for (const spoil of [
@@ -306,7 +321,8 @@ test('every limit is a full entry', () => {
 
 test('opening the square a second time answers at once', () => {
   const head = new Simulation(engine, 'pair').open(), square = new Square(engine).open(undefined, head)
-  const start = performance.now()
-  square.adopt(head)
-  assert(performance.now() - start < 50)
+  // The quickest of five, because other programs may be running at the same time.
+  let quickest = Infinity
+  for (let i = 0; i < 5; i++) { const start = performance.now(); square.adopt(head); quickest = min(quickest, performance.now() - start) }
+  assert(quickest < 50, `it took ${quickest} ms`)
 })
