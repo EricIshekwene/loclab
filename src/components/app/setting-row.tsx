@@ -5,15 +5,20 @@ import {cn} from 'cn'
 import {lockable, setting, stock} from '#lab/settings.js'
 import {NumberField, NumberFieldInput} from '@/components/ui/number-field'
 import {Popover, PopoverContent, PopoverTrigger} from '@/components/ui/popover'
+import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from '@/components/ui/select'
 import {Slider} from '@/components/ui/slider'
+import {ToggleGroup, ToggleGroupItem} from '@/components/ui/toggle-group'
 import {lab, useCase, useSetting} from '@/state/lab'
 import {Hint} from './hint'
 import {useSpotlight} from './spotlight'
 
 export interface Item {
-  key: string; group: string; label: string; min: number; max: number; step: number; evidence: 'measured' | 'derived' | 'assumption' | 'design'
-  unit?: string; help?: string; source?: string; url?: string; who?: string; spread?: string; value?: number; share?: boolean; optional?: boolean; dated?: boolean; live?: boolean; held?: boolean
+  key: string; group: string; label: string; min: number; max: number; step: number; evidence: 'measured' | 'derived' | 'professional' | 'assumption' | 'design' | 'input'
+  unit?: string; help?: string; source?: string; url?: string; who?: string; spread?: string | Spread; value?: number; options?: string[]; common?: boolean; share?: boolean; optional?: boolean; dated?: boolean; live?: boolean; held?: boolean
 }
+// How Randomize draws a value: between two ends, or around its middle. `sd` of a
+// "logbell" is a share: one step up times 1 + sd, one step down divided by it.
+type Spread = {law: 'even' | 'bell' | 'logbell' | 'mix' | 'given'; low?: number; high?: number; sd?: number; else?: [number, number]}
 const items = setting as Record<string, Item>
 export const itemOf = (key: string) => items[key]
 const places = (step: number) => Math.max(0, Math.ceil(-Math.log10(step) - 1e-9))
@@ -34,7 +39,20 @@ export function reading(item: Item) {
   }
 }
 const evidenceText = {
-  measured: 'Based on measurements.', derived: 'Worked out from measurements.', assumption: 'An estimate. It has not been measured.', design: '',
+  measured: 'Based on measurements.', derived: 'Worked out from measurements.', professional: 'From people who make or wear locs.', assumption: 'An estimate. It has not been measured.', design: '', input: '',
+}
+// How far apart people are, in words.
+function varies(item: Item) {
+  const {spread} = item
+  if (!spread || typeof spread === 'string' || item.options) return spread && !item.options ? `How much it varies: ${spread}.` : ''
+  const {show, unit} = reading(item), text = (value: number) => show(Math.min(item.max, Math.max(item.min, value))) + (unit && unit !== '%' ? ' ' : '') + unit, usual = item.value ?? item.min
+  switch (spread.law) {
+    case 'even': return `Randomize takes anything from ${text(spread.low!)} to ${text(spread.high!)}.`
+    case 'bell': return `Two in three people lie between ${text(usual - spread.sd!)} and ${text(usual + spread.sd!)}.`
+    case 'logbell': return `Two in three people lie between ${text(usual * Math.exp(-spread.sd!))} and ${text(usual * Math.exp(spread.sd!))}.`
+    case 'mix': return `Mostly between ${text(spread.else![0])} and ${text(spread.else![1])}, for some people between ${text(spread.low!)} and ${text(spread.high!)}.`
+    default: return ''
+  }
 }
 
 export function About({item}: {item: Item}) {
@@ -44,10 +62,10 @@ export function About({item}: {item: Item}) {
         <button type="button" className="-mx-1 rounded-md px-1 text-left text-sm font-medium outline-none hover:text-primary focus-visible:ring-[3px] focus-visible:ring-ring/50">{item.label}</button>} />
       <PopoverContent side="right" sideOffset={14} className="w-72 gap-1.5 rounded-2xl p-3 text-xs leading-relaxed">
         <p>{item.help}</p>
-        {item.spread && <p className="text-muted-foreground">How much it varies: {item.spread}.</p>}
+        {varies(item) && <p className="text-muted-foreground">{varies(item)}</p>}
         {evidenceText[item.evidence] && <p className="text-muted-foreground">
-          {evidenceText[item.evidence]}{item.who && ` ${item.who[0].toUpperCase()}${item.who.slice(1)}.`} {item.source && (item.url
-            ? <a href={item.url} target="_blank" rel="noreferrer" className="text-primary underline underline-offset-2">{item.source}</a> : item.source)}
+          {evidenceText[item.evidence]}{item.who && ` ${item.who[0].toUpperCase()}${item.who.slice(1)}.`} {item.url
+            ? <a href={item.url} target="_blank" rel="noreferrer" className="text-primary underline underline-offset-2">{item.source}</a> : !/^\d\d-/.test(item.source ?? '') && item.source}
         </p>}
       </PopoverContent>
     </Popover>
@@ -67,7 +85,35 @@ export function LockButton({name, label}: {name: string; label: string}) {
   )
 }
 
-export function SettingRow({name, disabled = false}: {name: string; disabled?: boolean}) {
+export function SettingRow(props: {name: string; disabled?: boolean}) {
+  return itemOf(props.name).options ? <ChoiceRow {...props} /> : <NumberRow {...props} />
+}
+// A setting with a few named choices. Up to three fit beside each other.
+function ChoiceRow({name, disabled}: {name: string; disabled?: boolean}) {
+  const item = itemOf(name), options = item.options!, value = Number(useSetting(name) ?? item.value ?? item.min), {bright, row} = useSpotlight(name)
+  const items = options.map((label, i) => ({value: String(i), label})), set = (next: string | null | undefined) => { if (next && Number(next) !== value) void lab.apply({[name]: Number(next)}) }
+  return (
+    <div ref={row} data-setting={name} className={cn('-mx-2 grid gap-1.5 rounded-2xl px-2 py-1.5 transition-colors', bright && 'bg-accent', disabled && 'opacity-50')}>
+      <div className="flex h-7 items-center gap-1 pointer-coarse:h-10">
+        <About item={item} /><span className="flex-1" />
+        {options.length > 3 && (
+          <Select items={items} value={String(value)} onValueChange={set} disabled={disabled}>
+            <SelectTrigger size="sm" className="h-7 text-xs pointer-coarse:h-10" aria-label={item.label}><SelectValue /></SelectTrigger>
+            <SelectContent align="end">{items.map(i => <SelectItem key={i.value} value={i.value}>{i.label}</SelectItem>)}</SelectContent>
+          </Select>
+        )}
+        {lockable.includes(name) && <LockButton name={name} label={item.label} />}
+      </div>
+      {options.length <= 3 && (
+        <ToggleGroup value={[String(value)]} onValueChange={([next]) => set(next)} disabled={disabled} className="w-full gap-1 rounded-full bg-muted p-1" aria-label={item.label}>
+          {items.map(i => <ToggleGroupItem key={i.value} value={i.value} className="h-8 flex-1 rounded-full px-2 text-xs text-muted-foreground aria-pressed:bg-accent aria-pressed:text-accent-foreground pointer-coarse:h-10">{i.label}</ToggleGroupItem>)}
+        </ToggleGroup>
+      )}
+    </div>
+  )
+}
+
+function NumberRow({name, disabled = false}: {name: string; disabled?: boolean}) {
   const item = itemOf(name), value = Number(useSetting(name) ?? item.min), stage = Number(useCase(c => c.settings.stage) ?? 3), {bright, row} = useSpotlight(name)
   const {unit, show, keep, step, digits} = reading(item), usual = Number((stock(stage) as unknown as Record<string, number>)[name] ?? item.value)
   return (
