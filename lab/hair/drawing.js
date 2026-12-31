@@ -68,7 +68,7 @@ const hairs = new Hairs()
 /** Colour of a hair as the drawing wants it: 0 to 255 for red, green, blue, before the drawing darkens them.
  * @source the range of the shades of lab/groom.js, which were matched to photos of 4C hair; a white hair is fifteen times as light
  */
-function ink(seed, who, generation, white) {
+export function ink(seed, who, generation, white) {
   if (white) return [255, 240, 218]
   const a = draw(seed, P.look, who, generation, 31), b = draw(seed, P.look, who, generation, 32), l = 2.8 + 5.4 * a * a + 4.8 * b * b * b
   return [1.04 * l, .84 * l, .73 * l]
