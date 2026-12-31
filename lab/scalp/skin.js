@@ -70,8 +70,10 @@ export const limits=[
   why:'The grip limit is one number.',effect:'The caller has to move the grip by leashSlipMm.',evidence:'assumption'},
  {id:'skin-bow',where:'bodyForces, bodyStiffness',what:'The loc beyond the neck resists a turn of the neck like one spring, the same in all directions.',
   why:'The solver knows the neck only. The loc itself moves in the loc engine.',effect:'Bending that is spread unevenly along the loc is not seen.',evidence:'derived'},
- {id:'skin-neck-free',where:'tieForces, SkinSheet',what:'Hairs only pull. A neck that is pushed towards the skin is not stopped by it.',
-  why:'The contract has no contact between neck and skin.',effect:'The caller must not load a neck into the skin. A neck with all hairs slack floats.',evidence:'assumption'},
+ {id:'skin-bar',where:'layBars, tieForces',what:'The stiff first piece of a loc is a round bar that the skin cannot enter. It presses along the direction of the resting skin and slides on it without friction. Which skin points it can touch is chosen at the start of a step and checked at its end.',
+  why:'A loc that is pulled flat lies on the scalp. Its rubbing there was never measured.',effect:'A loc that is dragged over the scalp close to its root pulls a little too hard on its hairs: by up to the friction of the loc times its push on the skin.',evidence:'assumption'},
+ {id:'skin-neck-free',where:'tieForces, SkinSheet',what:'A neck without a bar is not stopped by the skin.',
+  why:'One single hair has no loc that could lie on the skin.',effect:'The caller must not load such a neck into the skin. A neck with all hairs slack floats.',evidence:'assumption'},
  {id:'skin-tie-root',where:'setTies, tieForces',what:'Hair roots sit on the smooth head, the skin is made of flat triangles. A hair of no length pulls like a plain spring.',
   why:'Roots keep their published place.',effect:'Moments of a hair are off by up to 0.01 mm times its force.',evidence:'derived'},
  {id:'skin-tie-outside',where:'setTies, linkTies, tieForces, locate, loadAt',what:'A hair outside the window is tied to the rigid scalp there.',
@@ -100,12 +102,13 @@ export const headReach={u:[-1.34,1.34],v:[-1.12,2.2]}
  * bed: spring per area under a tip for a pressing stiffness of `mean`. soft: share of the thickness that dents easily.
  * widthFactor, widthPower, widthUnit: a bed of springs grows with the width squared, measured force with width^1.2, so the bed is scaled by the tip.
  * dermis: thickness of the crown's dermis that belongs to the setting skinShear. padShear: sideways over normal stiffness of a soft pad.
- * @returns {object} {bed [N/mm2], mean [N], soft [share], power [none], widthFactor [none], widthPower [none], widthUnit [mm], dermis [mm], padShear [ratio]}
+ * barRoom: most skin points that one bar can touch. barMargin: skin points up to this far below a bar are watched during a step. barFuzz: way over which the push of a bar grows to its full stiffness.
+ * @returns {object} {bed [N/mm2], mean [N], soft [share], power [none], widthFactor [none], widthPower [none], widthUnit [mm], dermis [mm], padShear [ratio], barRoom [none], barMargin [mm], barFuzz [mm]}
  * @equation kt = widthFactor (D / widthUnit)^widthPower; padShear = 2 (1 - nu) / (2 - nu) with nu = 0.5
  * @source 09-D02, 09-D03, 09-D04, 09-D14 (derived, soft and power are assumptions); 01-L051 for the dermis; padShear: Mindlin 1949, equal bodies in contact, derived for a pad that keeps its volume
  * @limits bed was fitted with this sheet to the pressing law of file 09 for tips of 3 to 16 mm and dents up to 2 mm
  */
-export const skinNumbers={bed:2.5,mean:65,soft:.1,power:1.5,widthFactor:2.25,widthPower:-.55,widthUnit:3,dermis:1.53,padShear:2/3}
+export const skinNumbers={bed:2.5,mean:65,soft:.1,power:1.5,widthFactor:2.25,widthPower:-.55,widthUnit:3,dermis:1.53,padShear:2/3,barRoom:260,barMargin:1.5,barFuzz:.1}
 
 /** Keeps a map coordinate just inside the map, because the last grid line has no neighbour to interpolate with.
  * @param {number} x - coordinate [rad]
@@ -578,7 +581,7 @@ export class SkinSheet{
   this.twistAxis=new Float64Array(3);this.bowLeft=new Float64Array(3);this.springMove=new Float64Array(6);this.kernel={Q:new Float64Array(18),T:new Float64Array(9)}
   this.damp=0;this.gripFit=.01;this.gripLimit=30;this.lumping=.95;this.newtonLimit=100;this.cgLimit=600;this.roundLimit=12
   this.spot=new Float64Array(2);this.corner=new Float64Array(4);this.strainKnown=false
-  this.report={converged:true,newton:0,cg:0,residualN:0,limitN:0,balanceN:0,tipForce:new Float64Array(3),leashN:0,slipping:false,tipSlipShare:0,tipSquashMm:0,gripGap:0,leashSlipMm:0,tiesOutside:0,tiesMoved:0,reason:''}
+  this.report={converged:true,newton:0,cg:0,residualN:0,limitN:0,balanceN:0,tipForce:new Float64Array(3),leashN:0,slipping:false,tipSlipShare:0,tipSquashMm:0,barN:0,gripGap:0,leashSlipMm:0,tiesOutside:0,tiesMoved:0,reason:''}
   this.setBodies([]);this.setTies({uv:[],body:[],local:[],law:null})
   this.stretchForces();this.idle.set(this.elastic)
  }
@@ -785,7 +788,7 @@ export class SkinSheet{
   }
  }
  /** Sets the rigid necks of the locs that are simulated here. All start at rest.
-  * @param {Array} list - middle of each neck, [{origin: [x, y, z]}] [mm]
+  * @param {Array} list - middle of each neck, and the bar that lies on the skin when there is one, [{origin: [x, y, z], bar}], see `neckAt` [mm]
   * @returns {Array} bodies: {origin, shift, turn (w, x, y, z), force, moment, leash, twist, bow, spring} [mm, none, N, N mm]
   * @equation point of a body = origin + shift + turn(local)
   * @source PLAN.md section 5
@@ -825,10 +828,13 @@ export class SkinSheet{
   */
  setTies({uv,body,local,law}){
   const count=body.length,{nu,surface,find,reach}=this.mesh,p=[0,0,0]
-  this.tieCount=count;this.law=law
-  this.tieCell=new Int32Array(count);this.tieWeight=new Float64Array(4*count);this.tieRest=new Float64Array(3*count);this.tieBody=Int32Array.from(body);this.tieUV=Float64Array.from(uv);this.tieInside=new Uint8Array(count);this.tieLocal=Float64Array.from(local)
-  this.tieArm=new Float64Array(3*count);this.tieGap=new Float64Array(3*count);this.tieSlide=new Float64Array(9*count)
-  this.tieExtension=new Float64Array(count);this.tieForce=new Float64Array(count);this.tieStiffness=new Float64Array(count)
+  // Behind the hairs there is room for the skin points that a bar can touch.
+  const room=this.barRoom=this.bodies.reduce((sum,{bar})=>sum+(bar?skinNumbers.barRoom:0),0),all=count+room
+  this.tieCount=count;this.law=law;this.barCount=0
+  this.tieCell=new Int32Array(all);this.tieWeight=new Float64Array(4*all);this.tieRest=new Float64Array(3*all);this.tieBody=new Int32Array(all);this.tieUV=Float64Array.from(uv);this.tieInside=new Uint8Array(all);this.tieLocal=new Float64Array(3*all)
+  this.tieBody.set(body);this.tieLocal.set(local)
+  this.tieArm=new Float64Array(3*all);this.tieGap=new Float64Array(3*all);this.tieSlide=new Float64Array(9*all)
+  this.tieExtension=new Float64Array(all);this.tieForce=new Float64Array(all);this.tieStiffness=new Float64Array(all);this.barLength=new Float64Array(room);this.barStiffness=new Float64Array(room)
   for(let i=0;i<this.touchedCount;i++)this.touchIndex[this.touched[i]]=-1
   this.touchedCount=0
   let outside=0,moved=0
@@ -844,6 +850,69 @@ export class SkinSheet{
   this.report.tiesOutside=outside;this.report.tiesMoved=moved
   this.linkTies()
   return outside
+ }
+ /** Chooses the skin points that the bars of the necks can touch in the present pose.
+  * The push goes along the direction of the resting skin, so it still works when a bar has been pushed through the skin.
+  * @param {boolean} check - true: only when a bar has met a skin point that is not in the list yet [none]
+  * @returns {boolean} true when the list is new
+  * @equation a skin point at the side distance w from the axis is met at the height sqrt(r^2 - w^2) - lap; lap = how far the bar was in the skin at rest
+  * @source geometry of a round bar on a surface
+  * @limits skin-bar
+  */
+ layBars(check=false){
+  const {bodies,tieCount:first,barRoom,tieCell,tieWeight,tieRest,tieBody,tieInside,tieLocal,tieSlide,barLength,barStiffness,slide,d}=this,{rest,normal,area,fixed,count,nu,nv}=this.mesh,near=skinNumbers.barMargin
+  if(!barRoom)return false
+  if(check){
+   this.barMark??=new Uint8Array(count)
+   this.barMark.fill(0)
+   for(let k=first;k<first+this.barCount;k++)this.barMark[tieCell[k]]=1
+  }
+  let k=first
+  for(let b=0;b<bodies.length;b++){
+   const {bar,matrix:M,origin:o,shift:s}=bodies[b]
+   if(!bar)continue
+   const {from,to,radius,stiffness,lap=0}=bar,at=[0,1,2].map(r=>o[r]+s[r]+M[3*r]*from[0]+M[3*r+1]*from[1]+M[3*r+2]*from[2]),way=[0,1,2].map(r=>M[3*r]*(to[0]-from[0])+M[3*r+1]*(to[1]-from[1])+M[3*r+2]*(to[2]-from[2])),long=way[0]**2+way[1]**2+way[2]**2
+   for(let n=0,a=0;n<count;n++,a+=3){
+    const x=rest[a]+d[a]-at[0],y=rest[a+1]+d[a+1]-at[1],z=rest[a+2]+d[a+2]-at[2]
+    if(x*x+y*y+z*z>(sqrt(long)+5*radius)**2||fixed[n]||n%nu===nu-1||n>=nu*(nv-1))continue
+    const p=normal[a],q=normal[a+1],r=normal[a+2],up=x*p+y*q+z*r,rise=way[0]*p+way[1]*q+way[2]*r,flat=long-rise*rise
+    // The place on the axis right above this skin point; for an upright bar its lower end.
+    const t=flat>.01*long?min(1,max(0,(x*way[0]+y*way[1]+z*way[2]-up*rise)/flat)):rise>0?0:1
+    const height=t*rise-up,wide=max(0,(x-t*way[0])**2+(y-t*way[1])**2+(z-t*way[2])**2-height*height) // not a limit: keeps rounding out of the root
+    if(wide>=radius*radius)continue
+    const meet=sqrt(radius*radius-wide)-lap
+    if(check){if(height<meet-.02&&!this.barMark[n])return this.layBars();continue}
+    if(height>meet+near||k===first+barRoom)continue
+    const i=k-first
+    tieCell[k]=n;tieBody[k]=b;tieInside[k]=1;tieWeight[4*k]=1;tieWeight[4*k+1]=tieWeight[4*k+2]=tieWeight[4*k+3]=0
+    for(let c=0;c<3;c++){tieRest[3*k+c]=rest[a+c];tieLocal[3*k+c]=from[c]+t*(to[c]-from[c])}
+    for(let c=0;c<9;c++)tieSlide[9*k+c]=slide[9*n+c]
+    barLength[i]=meet;barStiffness[i]=stiffness*area[n];k++
+   }
+  }
+  if(check)return false
+  this.barCount=k-first
+  return true
+ }
+ /** Remembers how far the bars reach into the skin at rest. The drawn pose is a balance, so there they do not push.
+  * @returns {undefined} sets lap of every bar
+  * @equation lap = largest depth of a resting skin point in the bar
+  * @source assumption: the drawn pose is at rest
+  * @limits skin-bar
+  */
+ restBars(){
+  const {rest,normal,count}=this.mesh
+  for(const {bar,origin} of this.bodies){
+   if(!bar)continue
+   const {from,to,radius}=bar,way=to.map((x,k)=>x-from[k]),long=way.reduce((sum,x)=>sum+x*x,0)
+   let lap=0
+   for(let n=0,a=0;n<count;n++,a+=3){
+    const v=[0,1,2].map(k=>rest[a+k]-origin[k]-from[k]),m=normal.subarray(a,a+3),up=v[0]*m[0]+v[1]*m[1]+v[2]*m[2],rise=way[0]*m[0]+way[1]*m[1]+way[2]*m[2],flat=long-rise*rise
+    const t=flat>.01*long?min(1,max(0,(v[0]*way[0]+v[1]*way[1]+v[2]*way[2]-up*rise)/flat)):rise>0?0:1,height=t*rise-up,wide=v.reduce((sum,x,k)=>sum+(x-t*way[k])**2,0)-height*height
+    if(wide<radius*radius)lap=max(lap,sqrt(radius*radius-max(0,wide))-height) // not a limit: keeps rounding out of the root
+   }
+   bar.lap=lap
+  }
  }
  /** Remembers that a node is held by something else than skin.
   * @param {number} n - node [none]
@@ -944,10 +1013,10 @@ export class SkinSheet{
   * @limits a tie of no length has no direction and is treated as a plain spring
   */
  tieForces(){
-  const {tieCount,tieCell,tieWeight,tieRest,tieBody,tieLocal,tieArm,tieGap,tieExtension,tieForce,tieStiffness,tieInside,tieSlide,d,outer,bodies,residual,arm,scalpCap,farPull}=this,row=3*this.mesh.nu,base=d.length,capAt=base+6*bodies.length
-  farPull.fill(0)
-  if(!tieCount)return
-  for(let k=0,k3=0;k<tieCount;k++,k3+=3){
+  const {tieCount,tieCell,tieWeight,tieRest,tieBody,tieLocal,tieArm,tieGap,tieExtension,tieForce,tieStiffness,tieInside,tieSlide,d,outer,bodies,residual,arm,scalpCap,farPull}=this,row=3*this.mesh.nu,base=d.length,capAt=base+6*bodies.length,all=tieCount+this.barCount
+  farPull.fill(0);this.report.barN=0
+  if(!all)return
+  for(let k=0,k3=0;k<all;k++,k3+=3){
    const c=3*tieCell[k],u=c+row,w0=tieWeight[4*k],w1=tieWeight[4*k+1],w2=tieWeight[4*k+2],w3=tieWeight[4*k+3],body=bodies[tieBody[k]],M=body.matrix,o=body.origin,s=body.shift
    const lx=tieLocal[k3],ly=tieLocal[k3+1],lz=tieLocal[k3+2],rx=M[0]*lx+M[1]*ly+M[2]*lz,ry=M[3]*lx+M[4]*ly+M[5]*lz,rz=M[6]*lx+M[7]*ly+M[8]*lz
    let x=o[0]+s[0]+rx-tieRest[k3]-w0*d[c]-w1*d[c+3]-w2*d[u]-w3*d[u+3]
@@ -959,8 +1028,15 @@ export class SkinSheet{
    }
    tieArm[k3]=rx;tieArm[k3+1]=ry;tieArm[k3+2]=rz;tieGap[k3]=x;tieGap[k3+1]=y;tieGap[k3+2]=z;tieExtension[k]=sqrt(x*x+y*y+z*z)
   }
-  this.law(tieExtension,tieForce,tieStiffness)
-  for(let k=0,k3=0;k<tieCount;k++,k3+=3){
+  if(tieCount)this.law(tieExtension,tieForce,tieStiffness)
+  // A bar pushes as soon as it is lower over a skin point than its own radius, along the direction of the resting skin.
+  const {normal}=this.mesh,{barFuzz:soft}=skinNumbers
+  for(let k=tieCount,i=0;k<all;k++,i++){
+   const a=3*tieCell[k],k3=3*k,over=this.barLength[i]-tieGap[k3]*normal[a]-tieGap[k3+1]*normal[a+1]-tieGap[k3+2]*normal[a+2],K=this.barStiffness[i]
+   tieGap[k3]=normal[a];tieGap[k3+1]=normal[a+1];tieGap[k3+2]=normal[a+2];tieExtension[k]=1
+   tieForce[k]=over>0?-K*over*over/(over+soft):0;tieStiffness[k]=over>0?K*over*(over+2*soft)/(over+soft)**2:0;this.report.barN-=tieForce[k]
+  }
+  for(let k=0,k3=0;k<all;k++,k3+=3){
    const length=tieExtension[k],ratio=length>1e-9?tieForce[k]/length:tieStiffness[k]
    if(ratio===0)continue
    const x=ratio*tieGap[k3],y=ratio*tieGap[k3+1],z=ratio*tieGap[k3+2],c=3*tieCell[k],u=c+row,w0=tieWeight[4*k],w1=tieWeight[4*k+1],w2=tieWeight[4*k+2],w3=tieWeight[4*k+3]
@@ -1233,6 +1309,7 @@ export class SkinSheet{
    for(let i=this.tieTouched;i<this.touchedCount;i++)touchIndex[touched[i]]=-1
    this.touchedCount=this.tieTouched
    if(scalpCap)for(let c=0;c<this.touchCount;c++)this.touch(this.touching[c])
+   for(let k=this.tieCount;k<this.tieCount+this.barCount;k++)this.touch(this.tieCell[k])
    border.fill(0,0,3*this.touchedCount*m);core.fill(0)
    for(const body of bodies)body.bend.fill(0)
   }
@@ -1263,10 +1340,11 @@ export class SkinSheet{
   */
  tieStiffnessInto(){
   const {tieCount,tieCell,tieWeight,tieBody,tieArm,tieGap,tieSlide,tieExtension,tieForce,tieStiffness,touchIndex,border,core,extra:m,bodies,arm,scalpCap,kernel}=this,K=this.matrix.K,nu=this.mesh.nu
-  const capAt=6*bodies.length,s=scalpCap?1/scalpCap.arm:0,Q=kernel.Q,T=kernel.T
-  for(let k=0,k3=0;k<tieCount;k++,k3+=3){
-   const length=tieExtension[k],slope=tieStiffness[k],ratio=length>1e-9?tieForce[k]/length:slope
-   if(ratio===0&&slope===0)continue
+  const capAt=6*bodies.length,s=scalpCap?1/scalpCap.arm:0,Q=kernel.Q,T=kernel.T,all=tieCount+this.barCount
+  for(let k=0,k3=0;k<all;k++,k3+=3){
+   // A hair pulls along itself, and its pull turns with it. A bar pushes along a fixed direction.
+   const bar=k>=tieCount,length=tieExtension[k],slope=tieStiffness[k],pull=length>1e-9?tieForce[k]/length:slope,ratio=bar?0:pull
+   if(pull===0&&slope===0)continue
    const x=tieGap[k3],y=tieGap[k3+1],z=tieGap[k3+2],along=length>1e-9?(slope-ratio)/(length*length):0
    const m0=ratio+along*x*x,m1=along*x*y,m2=along*x*z,m4=ratio+along*y*y,m5=along*y*z,m8=ratio+along*z*z
    const n0=tieCell[k],n1=n0+1,n2=n0+nu,n3=n2+1,w0=tieWeight[4*k],w1=tieWeight[4*k+1],w2=tieWeight[4*k+2],w3=tieWeight[4*k+3]
@@ -1307,7 +1385,7 @@ export class SkinSheet{
     }
    }
    // Turning a body also turns the direction in which its hairs pull.
-   const bend=bodies[tieBody[k]].bend,fx=ratio*x,fy=ratio*y,fz=ratio*z,dot=fx*rx+fy*ry+fz*rz
+   const bend=bodies[tieBody[k]].bend,fx=pull*x,fy=pull*y,fz=pull*z,dot=fx*rx+fy*ry+fz*rz
    bend[0]+=fx*rx-dot;bend[4]+=fy*ry-dot;bend[8]+=fz*rz-dot
    bend[1]+=(fx*ry+fy*rx)/2;bend[2]+=(fx*rz+fz*rx)/2;bend[5]+=(fy*rz+fz*ry)/2
   }
@@ -1538,7 +1616,7 @@ export class SkinSheet{
  /** Finds the balance of everything that acts on the skin after a time step.
   * If it does not find it, `converged` is false, `reason` says why and time does not move on: call again to continue from where it stopped, or from the last balance when the end was worse than the start.
   * @param {number} dt - time since the last solve; 0 = at once, Infinity = fully eased [s]
-  * @returns {object} report, the same object every time: {converged, reason, newton, cg, residualN: sum of the left-over forces, limitN: its limit, balanceN: size of the missing total force, tipForce: force of the skin on the tip, tipSlipShare: share of the push that slides, tipSquashMm, gripGap, leashN: largest pull of a hand, leashSlipMm, slipping, tiesOutside, tiesMoved} [none, N, mm]
+  * @returns {object} report, the same object every time: {converged, reason, newton, cg, residualN: sum of the left-over forces, limitN: its limit, balanceN: size of the missing total force, tipForce: force of the skin on the tip, tipSlipShare: share of the push that slides, tipSquashMm, barN: push of the bars on the skin, all points together, gripGap, leashN: largest pull of a hand, leashSlipMm, slipping, tiesOutside, tiesMoved} [none, N, mm]
   * @equation kappa f_elastic(taken e - gone) + past = loads, the law of relaxation() over one step dt (see beginStep)
   * @source PLAN.md L7
   * @limits skin has no mass; dt = 0 and Infinity leave out the mass and damping of the cap as well
@@ -1566,8 +1644,8 @@ export class SkinSheet{
     fits=true
    }
    if(left<=limit){
-    if(!this.settleTip()){report.converged=true;break}
-    if(rounds++===this.roundLimit){report.reason='the grip of the tip kept changing';break}
+    if(!this.settleTip()&&!this.layBars(true)){report.converged=true;break}
+    if(rounds++===this.roundLimit){report.reason='the grip of the tip or the skin under a loc kept changing';break}
     left=this.evaluate();limit=this.allowed();before=left
     continue
    }
@@ -1723,7 +1801,7 @@ export class SkinSheet{
   if(this.scalpCap)this.scalpCap.begin(dt)
   this.pose()
   if(!this.tip){this.tipKnown=false;this.grip.fill(0);this.sliding.fill(0);this.hold.fill(0)}
-  this.coverSkin()
+  this.coverSkin();this.layBars()
  }
  /** After a balance was found: lets nodes that reached their start friction slide.
   * @returns {boolean} true when something changed and the balance must be found again
@@ -1859,14 +1937,14 @@ export class SkinSheet{
   return true
  }
  /** Energy that is stored at the present shape, part by part, as if its force had not eased. Work that went into creep is not in it.
-  * @returns {object} {stretch, shear, floor, ties, leash, twist, bow, spring, tip, cap, total} [N mm]
+  * @returns {object} {stretch, shear, floor, ties, bar, leash, twist, bow, spring, tip, cap, total} [N mm]
   * @equation integrals of the laws L1 to L6; hairs by 64-point quadrature of the law from the rest extension
   * @source the same laws as the forces, written out a second time
   * @limits for checks, not for speed; slipping friction and a slipping hand are losses and are not counted
   */
  energy(){
   const {element,shape,strained:e,L,elementCount,idle,bodies,scalpCap}=this,{rest,normal,area,count}=this.mesh,law=this.lawAt(0)
-  const out={stretch:0,shear:0,floor:0,ties:0,leash:0,twist:0,bow:0,spring:0,tip:0,cap:0}
+  const out={stretch:0,shear:0,floor:0,ties:0,bar:0,leash:0,twist:0,bow:0,spring:0,tip:0,cap:0}
   for(let t=0;t<elementCount;t++){
    const [a,b,c]=[0,1,2].map(k=>element[3*t+k]/3),s=14*t,g=shape.subarray(s,s+3),n=shape.subarray(s+9,s+12)
    const x=[0,1,2].map(k=>rest[3*b+k]+e[3*b+k]-rest[3*a+k]-e[3*a+k]),y=[0,1,2].map(k=>rest[3*c+k]+e[3*c+k]-rest[3*a+k]-e[3*a+k]),f=x.map(v=>v*g[0]),h=x.map((v,k)=>v*g[1]+y[k]*g[2])
@@ -1890,6 +1968,11 @@ export class SkinSheet{
     this.law(x,f,stiff)
     for(let i=0;i<k;i++)out.ties+=weight[q]/32*f[i]*(tieExtension[i]-first[i])
    }
+  }
+  for(let i=0,k=this.tieCount;i<this.barCount;i++,k++){
+   const n=this.tieCell[k],{origin:o,shift:s,matrix:M}=bodies[this.tieBody[k]],l=this.tieLocal.subarray(3*k,3*k+3),soft=skinNumbers.barFuzz
+   const over=max(0,this.barLength[i]-[0,1,2].reduce((sum,r)=>sum+normal[3*n+r]*(o[r]+s[r]+M[3*r]*l[0]+M[3*r+1]*l[1]+M[3*r+2]*l[2]-rest[3*n+r]-this.d[3*n+r]),0))
+   out.bar+=this.barStiffness[i]*(over*over/2-soft*over+soft*soft*Math.log(1+over/soft))
   }
   for(const body of bodies){
    if(body.leash){const T=sqrt(body.pull[0]**2+body.pull[1]**2+body.pull[2]**2);out.leash+=T*T/(2*body.leash.stiffness)}
@@ -2000,13 +2083,14 @@ export class SkinSheet{
 /** A neck at rest.
  * @param {object} place - where it is [mm]
  * @param {Array} place.origin - middle of the neck, [x, y, z] [mm]
- * @returns {object} {origin, shift, turn, force, moment, leash, twist, bow, spring, springForce} and work space of the solver [mm, none, N, N mm]
+ * @param {(object|null)} place.bar - stiff first piece of the loc {from, to, radius, stiffness}: ends of its axis, measured from the origin [mm], radius [mm], push per area and squash [N/mm3]; null for none
+ * @returns {object} {origin, bar, shift, turn, force, moment, leash, twist, bow, spring, springForce} and work space of the solver [mm, none, N, N mm]
  * @equation none, bookkeeping
  * @source PLAN.md section 5
  * @limits none
  */
-function neckAt({origin}){
- return {origin:Array.from(origin),shift:new Float64Array(3),turn:Float64Array.of(1,0,0,0),force:[0,0,0],moment:[0,0,0],leash:null,twist:null,bow:null,spring:null,springForce:new Float64Array(6),
+function neckAt({origin,bar=null}){
+ return {origin:Array.from(origin),bar,shift:new Float64Array(3),turn:Float64Array.of(1,0,0,0),force:[0,0,0],moment:[0,0,0],leash:null,twist:null,bow:null,spring:null,springForce:new Float64Array(6),
   matrix:Float64Array.of(1,0,0,0,1,0,0,0,1),shiftStart:new Float64Array(3),turnStart:Float64Array.of(1,0,0,0),shiftKept:new Float64Array(3),turnKept:Float64Array.of(1,0,0,0),pull:new Float64Array(3),bend:new Float64Array(9),leashNow:1}
 }
 

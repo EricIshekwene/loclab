@@ -11,12 +11,12 @@ import {hairLaw,makeTies} from './strand.js'
 const {abs,ceil,hypot,max,min,sqrt}=Math
 
 /** Numbers of this file that are choices, not measurements.
- * @returns {object} {halves: how often a step may be cut in two [none]; batch: share of the overloaded hairs that fail before the balance is found again [share]; most: failures in one step [none]; hand: stiffness of a tool that holds one hair [N/mm]; handTurn: the same against turning [N mm/rad]; spread: distance over which the pull of one hair reaches the skin [mm]; test: pull with which the give of the skin under one hair is read [N]}
+ * @returns {object} {halves: how often a step may be cut in two [none]; batch: share of the overloaded hairs that fail before the balance is found again [share]; most: failures in one step [none]; hand: stiffness of a tool that holds one hair [N/mm]; handTurn: the same against turning [N mm/rad]; bar: push per area and squash of a loc that lies on the skin [N/mm3]; spread: distance over which the pull of one hair reaches the skin [mm]; test: pull with which the give of the skin under one hair is read [N]}
  * @equation none, choices
  * @source spread: 09-B04 and the tent of one hair, see `site-one-hair`
  * @limits site-steps, site-batch, site-one-hair
  */
-export const choices={halves:4,batch:.125,most:200,hand:50,handTurn:5000,spread:2.6,test:.02}
+export const choices={halves:4,batch:.125,most:200,hand:50,handTurn:5000,spread:2.6,test:.02,bar:.2}
 
 /** Everything this module cuts, freezes, fills in or assumes.
  * @returns {object[]} entries {id, where, what, why, effect, evidence} [none]
@@ -31,6 +31,7 @@ export const limits=[
  {id:'site-standing',where:'Site.solve, Site.follow',what:'The bending stiffness of the root hairs holds the neck against the skin as it was one step ago.',why:'The skin solver does not know this stiffness.',effect:'A delay of 1/30 s for forces under about 0.1 N.',evidence:'derived'},
  {id:'site-rest',where:'Site.constructor',what:'The drawn pose is taken as the balance of skin, hairs and neck. The pull of the hairs at rest is held by a constant counterforce on the skin.',why:'The skin has settled under this load for days.',effect:'The dent or lift under a resting loc, about 0.02 mm, is not shown.',evidence:'assumption'},
  {id:'site-hand-hair',where:'Site.tieHair, Site.moveHair',what:'The hand holds a single hair like a stiff clamp: it never slips.',why:'Tweezers and lab clamps do not slip. The grip of two fingers on one hair was not found as a number.',effect:'With bare fingers many hairs would slip out of the hand before the root lets go.',evidence:'assumption'},
+ {id:'site-bar',where:'Site.constructor',what:'A loc that is pressed on the skin gives way by 1 mm under 0.2 N per mm2.',why:'Nobody has squeezed a loc in a test.',effect:'It spreads the push of the loc. The loc sinks into itself by about 0.1 mm at 1 N.',evidence:'assumption'},
  {id:'site-one-hair',where:'hairTies, choices',what:'The pull of a single hair reaches the skin spread over about 2.6 mm to each side.',why:'The skin sheet has no bending stiffness. Under one hair it would form a sharp tip that depends on the size of the cells.',effect:'With this width a pull of 0.02 N lifts the skin by about the 0.24 mm that were measured. The shape of the small tent is not measured.',evidence:'assumption'}
 ]
 
@@ -68,7 +69,7 @@ export class Site{
   * @param {number[]} options.center - middle of the window [rad]
   * @param {number[]} options.middle - middle of the head [mm]
   * @param {object} options.reach - ends of the head map [rad]
-  * @param {(object|null)} options.loc - {roots, neck, load}: hairs of the loc, middle of its neck [mm], resting load {force, moment} on the neck [N, N mm]; null for bare skin
+  * @param {(object|null)} options.loc - {roots, neck, load, bar}: hairs of the loc, middle of its neck [mm], resting load {force, moment} on the neck [N, N mm], stiff first piece of the loc {from, to, radius} measured from the neck [mm]; null for bare skin
   * @param {(object|null)} options.hair - one single hair instead of a loc, see `tieHair`; null for none
   * @returns {Site} the place at rest
   * @equation none, it puts the parts together
@@ -85,10 +86,10 @@ export class Site{
   this.patch=null;this.before=null;this.tipBefore=null
   if(hair)this.tieHair(hair)
   if(!loc)return
-  const {roots,neck,load}=loc,count=roots.contour.length,local=new Float64Array(3*count),u=new Float64Array(count),v=new Float64Array(count)
+  const {roots,neck,load,bar=null}=loc,count=roots.contour.length,local=new Float64Array(3*count),u=new Float64Array(count),v=new Float64Array(count)
   for(let i=0;i<count;i++){u[i]=roots.uv[2*i];v[i]=roots.uv[2*i+1];for(let a=0;a<3;a++)local[3*i+a]=roots.end[3*i+a]-neck[a]}
   this.bundle=createBundle({records:{...roots,u,v,position:roots.pore},anchors:{point:local,origin:neck},contour:roots.contour,generation:roots.generation??null,settings,weight:load})
-  this.body=this.sheet.setBodies([{origin:neck}])[0]
+  this.body=this.sheet.setBodies([{origin:neck,bar:bar&&{...bar,stiffness:choices.bar}}])[0];this.sheet.restBars()
   this.sheet.setTies({uv:roots.uv,body:new Int32Array(count),local,law:(x,f,k)=>this.bundle.law(x,f,k,{push:true})})
   this.body.spring={matrix:this.bundle.standing,at:new Float64Array(6)}
   this.setLoad(load.force,load.moment)

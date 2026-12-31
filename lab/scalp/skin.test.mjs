@@ -61,7 +61,7 @@ const loc=(sheet,{count=700,wide=7,up=9,neck=3.5}={})=>{
  let seed=0
  const shake=()=>uniform('shake',seed++)-.5,free=i=>i<sheet.e.length&&mesh.fixed[Math.floor(i/3)]?0:1
  sheet.tip={point:[3,2,-.8],axis:[.1,0,1],radius:6,round:2.5,stiffness:.6,frictionStart:9,friction:9}
- const [body]=sheet.setBodies([{origin:[0,0,6]}]),uv=[],local=[]
+ const [body]=sheet.setBodies([{origin:[0,0,6],bar:{from:[-9,-3,-3.6],to:[-3,-4,-3.2],radius:3,stiffness:.3}}]),uv=[],local=[]
  for(let i=0;i<60;i++){uv.push(8*shake(),8*shake());local.push(4*shake(),4*shake(),0)}
  sheet.setTies({uv,local,body:uv.slice(60).map(()=>0),law:(x,f,k)=>{for(let i=0;i<x.length;i++){f[i]=.01*(x[i]-3)+.002*(x[i]-3)**3;k[i]=.01+.006*(x[i]-3)**2}}})
  body.leash={local:[0,0,3],point:[2,1,30],length:18,stiffness:.5,maxN:1e9};body.twist={axis:[0,.2,1],angle:.4,stiffness:30};body.bow={stiffness:12,turn:Float64Array.from([.9,.1,-.3,.2],(x,_,list)=>x/hypot(.9,.1,.3,.2))}
@@ -72,6 +72,7 @@ const loc=(sheet,{count=700,wide=7,up=9,neck=3.5}={})=>{
   for(let t=0;t<sheet.elementCount;t++)kinds[sheet.state[8*t+7]]++
   let slope=0,scale=0
   for(let i=0;i<way.length;i++){slope-=sheet.residual[i]*way[i];scale+=abs(sheet.residual[i]*way[i])}
+  assert(sheet.barCount>10&&sheet.report.barN>.01,'the bar must lie on the skin')
   sheet.linearize(false);sheet.multiply(way,product)
   const step=2e-5,forces=[1,-1].map(s=>{sheet.mark();sheet.advance(way,s*step);sheet.evaluate();const r=sheet.residual.slice(),w=sheet.energy().total;sheet.advance(way,0);return [r,w]})
   under(`energy slope against force, shape ${shape}`,abs((forces[0][1]-forces[1][1])/(2*step)-slope)/scale,1e-5)
@@ -244,6 +245,17 @@ lap()
  neck.bow={stiffness:2,turn:[Math.cos(.45),...axis.map(x=>x*Math.sin(.45))]}
  solve(stand);under('neck between standing roots and a bent loc: turn against (moment + k asked turn) / (both stiffnesses)',abs(turned()-(.6+2*.9)/5),1e-4)
  const sheet=new SkinSheet(crown,settings),one=loc(sheet);one.weigh(one.out);one.pull(one.out,-5);assert.equal(solve(sheet).leashN,0)
+ // A loc that lies on the skin: it carries its load, nothing at rest, does not stick out below, and comes out again when it was pushed through.
+ {
+  const bed=new SkinSheet(flat({half:30}),flatSettings),S=new Float64Array(36),bar={from:[-4,0,-3],to:[4,0,-3],radius:4,stiffness:.2},[neck]=bed.setBodies([{origin:[0,0,6.5],bar}]);bed.restBars()
+  for(let i=0;i<6;i++)S[7*i]=i<3?1e-3:1
+  neck.spring={matrix:S,at:new Float64Array(6)};solve(bed);assert(abs(bed.bodies[0].bar.lap-.5)<1e-9&&bed.report.barN===0&&hypot(...neck.shift)<1e-9,'a loc that lies on the skin at rest does not push')
+  neck.force=[0,0,-2];solve(bed);under('loc on the skin: push of the skin against the load, share',abs(bed.report.barN-2-.001*neck.shift[2])/2,1e-3)
+  const inside=()=>{let most=0;for(let n=0;n<bed.mesh.count;n++){const p=[0,1,2].map(k=>bed.mesh.rest[3*n+k]+bed.d[3*n+k]),x=max(0,abs(p[0]-neck.shift[0])-4),r=hypot(x,p[1]-neck.shift[1]);if(r<4)most=max(most,p[2]-(3.5+neck.shift[2]-sqrt(16-r*r)+bed.bodies[0].bar.lap))}return most}
+  under('loc on the skin: skin inside the loc at 2 N, mm',inside(),.6)
+  found['loc on the skin at 2 N: sinks by mm']=+(-neck.shift[2]).toFixed(2)
+  neck.force=[0,0,-.2];neck.shift[2]=-12;solve(bed);under('loc pushed through the skin comes out again: skin inside it, mm',inside(),.2)
+ }
  one.pull(one.out,8);one.body.leash.maxN=1;for(let i=8;i<=16;i++){one.pull(one.out,i);solve(sheet)}
  assert(sheet.report.slipping&&abs(sheet.report.leashN-1)<1e-12&&sheet.report.leashSlipMm>0)
  const bed=new SkinSheet(flat({half:30}),flatSettings),tip=bed.tip={point:[0,0,-2],axis:[0,0,1],radius:5,round:2.5,stiffness:.6,frictionStart:.5,friction:.4}

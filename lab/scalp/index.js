@@ -331,7 +331,9 @@ export class Scalp{
   // From now on this loc is counted about the middle of its neck.
   loc.origin=roots.neck;loc.rest=this.loadOf(loc,h.rest,[0,0,-this.restGravity],null,0,[0,0,0])
   const middle=[0,1].map(a=>{let sum=0;for(let i=0;i<roots.count;i++)sum+=roots.uv[2*i+a];return sum/roots.count})
-  const site=new Site({...this.frame(middle),loc:{roots,neck:roots.neck,load:loc.rest}})
+  // The piece of the loc in which its root hairs end is stiff and moves with the neck.
+  const measured=x=>x.map((v,k)=>v-roots.neck[k]),radius=h.radii?.[Math.round(topArc*(h.line.length-1)/h.L)]??h.r // not a limit: guides of old cases have one radius
+  const site=new Site({...this.frame(middle),loc:{roots,neck:roots.neck,load:loc.rest,bar:{from:measured(pointAt(h.rest,reachOf(h.rest,roots.end,1-choices.reach))),to:measured(top),radius}}})
   return {kind:'loc',id,center:middle,site,roots,top,topArc}
  }
  /** Prepares the place under one single hair.
