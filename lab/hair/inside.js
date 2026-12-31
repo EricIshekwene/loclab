@@ -7,7 +7,7 @@
 // What is kept is how far each place of a hair is away from the straight line it would have as one of many even hairs: `along` the
 // loc, and in two directions across it. A loc puts its own hairs on even places and adds these ways (shape.js).
 import {insideList} from './insides/list.js'
-const {abs,ceil,floor,log,max,min,round,sqrt}=Math
+const {abs,ceil,log,max,min,round,sqrt}=Math
 
 /** Distance of the kept places along the hair [mm], size of one unit of the numbers in the files [mm]. */
 export const step=.5,unit=1/400
@@ -50,4 +50,3 @@ export function loadedInside(v){
 }
 /** Two kept steps around a share of hair, and how far it is between them. */
 export function between(shares,share){let q=0;while(q<shares.length-2&&share>shares[q+1])q++;const f=(log(share)-log(shares[q]))/(log(shares[q+1])-log(shares[q]));return [q,max(0,min(1,f))]}
-void floor

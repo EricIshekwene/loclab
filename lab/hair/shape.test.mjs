@@ -31,9 +31,14 @@ test('every hair of the books is drawn once, from its own hole, and as long as i
 test('the same head gives the same hairs again',async()=>{
  const {s,h,block,count}=await locOn(150),once=()=>{let sum=0;hairsAlong(h,s,count,{block,every:.5},x=>{for(let i=0;i<3*x.count;i++)sum=(sum*31+Math.round(x.points[i]*1e6))%4294967291});return sum};assert.equal(once(),once())
 })
+test('the first part of a hair alone lies where it lies in the whole hair',async()=>{
+ const {s,h,block,count}=await locOn(150),whole=new Map();hairsAlong(h,s,count,{block,every:.4},x=>{if(x.standing)whole.set(x.hole,{points:x.points.slice(0,3*Math.min(x.count,14)),mm:x.mm,step:x.step})})
+ let made=0;hairsAlong(h,s,count,{block,every:.4,want:()=>false,stubs:4.8},x=>{const w=whole.get(x.hole);made++;assert.ok(x.standing);assert.equal(x.mm,w.mm);assert.equal(x.step,w.step);assert.ok(x.whole||x.count<=15);for(let i=0;i<Math.min(x.count,12);i++)for(let c=0;c<3;c++)assert.ok(Math.abs(x.points[3*i+c]-w.points[3*i+c])<.45,`hair ${x.hole}, point ${i}: ${x.points[3*i+c]} and ${w.points[3*i+c]}`)});assert.equal(made,whole.size)
+})
 test('length, width and hair area for the motion engine are those of the loc',async()=>{
  for(const day of days){
   const {s,h,count}=await locOn(day),g=guideFor(h,s,count),{shape,loc}=grownTo(h,s,count),step=g.length/(g.radii.length-1);assert.equal(g.area.length,g.radii.length);assert.equal(g.holds.length,g.radii.length);assert.equal(g.packing.length,g.radii.length)
+  for(const name of ['area','packing','holds'])assert.deepEqual(h.inside[name],g[name],'the strand of the motion engine carries '+name);assert.equal(h.radii.length,h.line.length);assert.equal(h.inside.area.length,h.radii.length)
   let sum=0,all=0;for(let i=1;i<g.area.length;i++)sum+=.5*(g.area[i]+g.area[i-1])*step;for(let i=0;i<shape.n;i++)if(shape.s[i]>shape.s[i+1])all+=loc.volume[i]*(shape.s[i]-shape.s[i+1])*shape.cont[i]/2
   assert.ok(Math.abs(sum/all-1)<.12,`day ${day}: ${sum.toFixed(1)} mm3 along the guide, ${all.toFixed(1)} in the loc`);for(const r of g.radii)assert.ok(r>0&&r<20)
  }
@@ -44,7 +49,7 @@ test('a place along the loc is found again',async()=>{
 })
 test('free stretches lie outside the body, in order from the root, and what they say about the hair adds up',async()=>{
  for(const day of days){
-  const {s,h,block,count}=await locOn(day),{shape:S}=grownTo(h,s,count),F=surfaceOfGrown(h,s,{count,block}),m=F.from.length,step=k=>F.long[F.hair[k]]/(F.starts[F.hair[k]+1]-F.starts[F.hair[k]]-1);assert.ok(m>50,`day ${day}: only ${m} stretches`)
+  const {s,h}=await locOn(day),F=surfaceOfGrown(h,s),m=F.from.length,step=k=>F.long[F.hair[k]]/(F.starts[F.hair[k]+1]-F.starts[F.hair[k]]-1);assert.ok(m>50,`day ${day}: only ${m} stretches`)
   for(const list of [F.to,F.hair,F.open,F.fromRoot,F.middle])assert.equal(list.length,m);for(const list of [F.numbers,F.hole,F.generation,F.width,F.rooted,F.long])assert.equal(list.length,F.kinds.length);assert.equal(F.starts.length,F.kinds.length+1);assert.equal(F.points.length,3*F.joint.length)
   for(let k=0;k<m;k++){
    const id=F.hair[k];assert.ok(F.from[k]>=F.starts[id]&&F.to[k]<F.starts[id+1]&&F.to[k]>F.from[k]);assert.ok(Math.abs(F.fromRoot[k]-(F.from[k]-F.starts[id])*step(k))<1e-3)
@@ -52,6 +57,5 @@ test('free stretches lie outside the body, in order from the root, and what they
    if(F.rooted[id])assert.equal(F.numbers[id],F.hole[id]);assert.equal(F.kinds[id],F.rooted[id]?1:2)
    for(let i=F.from[k];i<=F.to[k];i++){const p=[0,1,2].map(c=>F.points[3*i+c]),b=F.ball.subarray(4*k,4*k+4);assert.ok(Math.hypot(p[0]-b[0],p[1]-b[1],p[2]-b[2])<=b[3]+1e-3)}
   }
-  void S
  }
 })
