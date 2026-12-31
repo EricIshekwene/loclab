@@ -3,9 +3,11 @@
 import {useState} from 'react'
 import {CircleCheck, EyeOff} from 'lucide-react'
 import {cn} from 'cn'
+import {splitFor} from '#lab/design.js'
 import {lockable, patterns, stages} from '#lab/settings.js'
 import {Ask} from '@/components/app/ask'
-import {Note, Title, whole} from '@/components/app/stats'
+import {Folds, More} from '@/components/app/panel'
+import {Note, Readings, Title, whole} from '@/components/app/stats'
 import {Button} from '@/components/ui/button'
 import {Label} from '@/components/ui/label'
 import {RadioGroup, RadioGroupItem} from '@/components/ui/radio-group'
@@ -88,6 +90,10 @@ export function PlanPage() {
     </div>
     <Note className="mt-1.5">{baseline ? 'Change over swaps the case on screen with the kept one, and back again.' : 'Keep a case, change something, then change over to see both in turn.'} It stays until this page is closed.</Note>
 
+    <Folds>
+      <More title="The case on screen"><Now /></More>
+    </Folds>
+
     <Ask open={replacing} title="Replace the twelve trials?" yes="Replace" onYes={make} onClose={() => setReplacing(false)} also={{name: 'Save, then replace', run: () => void save().then(make)}}>
       <p>The new ones start from the case on screen. The old ones are gone unless you save them.</p>
     </Ask>
@@ -96,6 +102,22 @@ export function PlanPage() {
       {asking?.why.includes('settings') && plan && <p>The case on screen is different from the one that the trials were made from. This brings back {source(plan)}, with its own values and locks.</p>}
       {asking?.why.includes('support') && <p>This older file doesn’t say how the locs were held. They will be {workspace === 'pair' ? 'two locs on their own.' : 'locs of a full head.'}</p>}
     </Ask>
+  </>
+}
+
+function Now() {
+  const settings = useSettings(), pair = useCase(c => c.pair) ?? [], own = useCase(c => Object.keys(c.edits).length) ?? 0, locks = useCase(c => c.locks.length) ?? 0, two = useLab(s => s.workspace === 'pair'), seed = Number(settings.seed ?? 0)
+  return <>
+    <Readings label="The case on screen" rows={[
+      ['Head', String(seed), splitFor(seed) === 'evaluation' ? 'for the final check' : 'to tune with'],
+      ['Day', whole(Number(settings.ageDays ?? 0))],
+      ['Stage', String(stages[Number(settings.stage ?? 0)])],
+      [two ? 'Locs on the whole head' : 'Locs on the head', whole(Number(settings.count ?? 0))],
+      ['Chosen locs', pair.join(' and ')],
+      ['Locs with their own values', whole(own)],
+      ['Locked settings', `${locks} of ${lockable.length}`],
+    ]} />
+    <Note className="mt-2">Trials of one head show what chance does. Other heads and measurements on real hair are needed to know whether the model is right.</Note>
   </>
 }
 

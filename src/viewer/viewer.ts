@@ -121,6 +121,7 @@ export class Viewer {
     this.lights = new Lights(this.slow ? 1024 : 2048)
     const anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy())
     this.hair = new HairLayer(this.slow ? 1 : anisotropy)
+    this.hair.strong = !this.slow
     this.hair.onshade = () => this.reshade()
     this.shade.onchange = () => { if (this.filling) this.arrived(); else this.invalidate() }
     loadFelt(this.slow ? 2 : anisotropy, () => { frameUniforms.uFelted.value = this.painted; if (this.hair.locs.length) this.invalidate() })
@@ -203,7 +204,8 @@ export class Viewer {
   }
   // The scalp's own shading follows once a group of locs has arrived.
   private reshade() {
-    if (this.shadeTimer) return
+    // The hairs of a picture bring the same shade once more.
+    if (this.shadeTimer || this.taking) return
     this.shadeTimer = window.setTimeout(() => {
       this.shadeTimer = 0
       this.shade.set(this.layer === 'guides' ? [] : this.hair.shades())
@@ -657,7 +659,7 @@ export class Viewer {
   // back to the front, so that very long hair fits into memory too. Returns null
   // when `stopped` says so, or when something changed meanwhile.
   private async inFull(progress: (share: number) => void, stopped: () => boolean) {
-    const {renderer, rig, hair} = this, {camera} = rig, {width: w, height: h} = this.sumTarget, all = hair.lighter(), total = all.length
+    const {renderer, rig, hair} = this, {camera} = rig, {width: w, height: h} = this.sumTarget, all = hair.lighter(), exact = hair.exact()
     const frames = Math.max(6, Math.min(this.slow ? 6 : 16, Math.floor(4e8 / (12 * w * h)))), pause = (ms = 0) => new Promise(r => setTimeout(r, ms))
     const make = (depth: boolean) => { const t = this.makeTarget(0, depth, THREE.HalfFloatType); t.setSize(w, h); return t }
     const targets = Array.from({length: frames}, () => make(true)), sum = make(false), height = this.size.height * this.ratio
@@ -673,32 +675,39 @@ export class Viewer {
     try {
       renderer.setClearColor(0, 0)
       for (const target of targets) { renderer.setRenderTarget(target); renderer.clear() }
-      const ready = hair.locs.filter(l => l.inView && l.shown?.level === 'full').map(l => l.id)
-      hair.only = new Set()
+      hair.only = {ids: new Set(), level: 'core'}
       draw(layers.solid)
-      // In groups of 250 MB. Those that are here already are the closest.
-      const groups: string[][] = []
-      for (let k = 0; k < total;) {
-        const some: string[] = []
-        for (let room = 25e7; k < total && (!some.length || room > all[k].bytes); k++) { room -= all[k].bytes; some.push(all[k].id) }
-        groups.push(some)
-      }
-      let done = 0
-      for (const some of [...groups, ready]) {
-        if (!some.length) continue
-        hair.only = new Set(some)
-        hair.update(camera, height, this.model.matrixWorld, 1, null)
-        const jobs = hair.wanted()
-        if (jobs) this.events.want(jobs)
-        while (hair.waiting && !over()) { progress((done + some.length - hair.waiting) / total); await pause(40) }
-        if (over()) return null
-        draw(layers.hair)
-        if (some !== ready) { hair.letGo(); done += some.length }
-        await pause()
+      // First all cores, because they hide what lies behind them. Then the
+      // hairs, from the back to the front. Groups of 250 MB at a time. The locs
+      // that are complete already are the closest.
+      const stages = [{level: 'core', layer: layers.core, size: (l: typeof all[0]) => l.core, share: .1}, {level: 'full', layer: layers.hair, size: (l: typeof all[0]) => l.bytes, share: .9}] as const
+      let before = 0
+      for (const {level, layer, size, share} of stages) {
+        const groups: string[][] = []
+        for (let k = 0; k < all.length;) {
+          const some: string[] = []
+          for (let room = 25e7; k < all.length && (!some.length || room > size(all[k])); k++) { room -= size(all[k]); some.push(all[k].id) }
+          groups.push(some)
+        }
+        let done = 0
+        for (const some of [...groups, exact]) {
+          if (!some.length) continue
+          hair.only = {ids: new Set(some), level}
+          hair.update(camera, height, this.model.matrixWorld, 1, null)
+          const jobs = hair.wanted()
+          if (jobs) this.events.want(jobs)
+          while (hair.waiting && !over()) { progress(before + share * (done + some.length - hair.waiting) / all.length); await pause(40) }
+          if (over()) return null
+          draw(layer)
+          if (some !== exact) { hair.letGo(); done += some.length }
+          await pause()
+        }
+        before += share
       }
       draw(layers.marks)
       targets.forEach((target, i) => this.finish.gather(renderer, target.texture, sum, 1 / (i + 1)))
       finished = true
+      progress(1)
       return sum
     } finally {
       for (const target of targets) target.dispose()

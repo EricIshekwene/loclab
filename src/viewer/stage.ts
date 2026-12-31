@@ -59,6 +59,9 @@ void main() {
     for (let i = 0; i < p.count; i++) if (p.getZ(i) < floorAt + 26) box.expandByPoint(new THREE.Vector2(p.getX(i), p.getY(i)))
     box.getCenter(this.look.uCentre.value); box.getSize(this.look.uSize.value).multiplyScalar(.5)
   }
+  // Millimetres between two lines of the grid, so that a cell never gets smaller
+  // than a fingertip on the screen.
+  spacing(density: number) { return density > 9 ? 1 : 10 }
   // Seen from low angles the floor turns into a line, and from below it would
   // hide the head. It fades out before either happens.
   update(pitch: number, density: number, visible: boolean) {
@@ -67,8 +70,7 @@ void main() {
     this.look.uFade.value = fade
     this.lines.uFade.value = fade
     this.grid.visible = this.gridOn
-    // 1, 10 or 100 mm, so that a cell is never smaller than a fingertip.
-    this.lines.uStep.value = density > 9 ? 1 : 10
+    this.lines.uStep.value = this.spacing(density)
   }
 }
 

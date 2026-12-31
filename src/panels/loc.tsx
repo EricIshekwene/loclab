@@ -39,7 +39,11 @@ export function LocPanel({className}: {className?: string}) {
           <SelectContent align="end">{neighbours.map(n => <SelectItem key={n} value={n}>{n}</SelectItem>)}</SelectContent>
         </Select>
       </div>
-      {!two && <Button variant="secondary" size="sm" className="mt-2 w-full" onClick={() => void lab.call('isolate', !crop)}>{crop ? 'Show all locs again' : `Hide all locs but ${id} and ${other}`}</Button>}
+      <div className="mt-2 grid grid-cols-2 gap-1.5">
+        <Button variant="secondary" size="sm" onClick={() => { lab.viewer.focus(id, true); lab.away() }}>Zoom to its root</Button>
+        <Button variant="secondary" size="sm" onClick={() => { lab.viewer.focus(id); lab.away() }}>Show the whole loc</Button>
+      </div>
+      {!two && <Button variant="secondary" size="sm" className="mt-1.5 w-full" onClick={() => void lab.call('isolate', !crop)}>{crop ? 'Show all locs again' : `Hide all locs but ${id} and ${other}`}</Button>}
 
       <Folds>
         <More title="Values of this loc only">

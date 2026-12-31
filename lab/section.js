@@ -6,6 +6,7 @@
 //          and the wound surface of the loc as a picture on its core
 //   mid    every hair as lines, for a loc that fills a larger part of the view
 //   full   every hair with every generated point, for close-ups and pictures
+//   core   the packed inside of a full drawing alone
 //
 // All levels come from the same generator and random draws. A lighter level
 // leaves points out, it never moves a hair. Only the draft leaves hairs out.
@@ -22,6 +23,7 @@ export const levels = {
   far: {slack: .08, rows: .44, across: 128, sides: 14, rings: .66},
   mid: {slack: .02, strands: true, sides: 21, rings: .44},
   full: {slack: 0, strands: true, exact: true},
+  core: {bare: true, exact: true},
 }
 // The length of a loc is cut into pieces that are drawn only when in view.
 export const pieces = 8
@@ -153,7 +155,7 @@ function woundPicture(shaft, {rows: height, across}) {
 function lightCore(shaft, {sides, rings: spacing, strands, shape}) {
   const {h, n, frames, tone, joint} = shaft, radius = shape ? gathering(shaft) : f => frames[f].r, step = max(1, round(spacing * n / h.L)), rings = ceil(n / step) + 1, total = rings * (sides + 1)
   const place = new Float32Array(4 * total), normal = new Int8Array(4 * total), at = new Float32Array(2 * total), colour = new Uint8Array(4 * total)
-  const index = new (total > 65535 ? Uint32Array : Uint16Array)(6 * sides * (rings - 1)), [lift, hair] = strands ? [-.03, 0] : [.06, .23]
+  const index = new (total > 65535 ? Uint32Array : Uint16Array)(6 * sides * (rings - 1)), [lift, hair] = strands ? [0, 0] : [.06, .2]
   // A circle with few corners looks narrower than it is.
   const full = strands ? 1 : PI / sides / sin(PI / sides)
   let v = 0, e = 0
@@ -248,7 +250,7 @@ function scalpShade(g, s) {
 
 /** `paths` puts the root hairs somewhere else, for a pose that another solver
  * worked out: the centre line of every hair, three numbers for each point.
- * @param {any} h @param {any} s @param {'draft' | 'far' | 'mid' | 'full'} level @param {Float32Array | null} paths */
+ * @param {any} h @param {any} s @param {'draft' | 'far' | 'mid' | 'full' | 'core'} level @param {Float32Array | null} paths */
 export function buildSection(h, s, level, paths = null) {
   const plan = levels[level], started = performance.now(), time = {}
   let mark = started
@@ -256,7 +258,7 @@ export function buildSection(h, s, level, paths = null) {
   const shaft = shaftOf(h, s), joints = h.radii.length - 1
   lap('shaft')
   hairs.clear()
-  const g = plan.shape ? null : rootedFibres(h, {...shaft.s, row: 0}, shaft.curve, rng(h.seed ^ 0x6fd8ab))
+  const g = plan.shape || plan.bare ? null : rootedFibres(h, {...shaft.s, row: 0}, shaft.curve, rng(h.seed ^ 0x6fd8ab))
   if (g && paths) moveRoots(g, paths)
   lap('roots')
   const split = plan.strands ? 1 + pieces : 1, batchOf = plan.strands ? joint => 1 + min(pieces - 1, floor(joint / joints * pieces)) : () => 0

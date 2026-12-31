@@ -5,6 +5,7 @@ import {Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle} fro
 import {Kbd} from '@/components/ui/kbd'
 import {keys} from '@/state/keys'
 import {lab, useLab} from '@/state/lab'
+import {Ask} from './ask'
 import {StageMark} from './marks'
 
 const close = () => lab.store.set({dialog: ''})
@@ -25,9 +26,21 @@ function Box({name, title, text, wide = false, children}: {name: string; title: 
   )
 }
 
+// Full detail on demand can take more memory than a small device has.
+function Finest() {
+  const open = useLab(s => s.dialog === 'finest'), size = open ? lab.viewer.hair.fullBytes / 1e9 : 0
+  return (
+    <Ask open={open} title="Draw every point of every hair?" yes="Draw it" onYes={() => lab.setView({finest: true}, true)} onClose={close}>
+      <p>All the hair of this case takes about {size.toFixed(1)} GB of memory. Turning the view can become slow, and on a small device the page may stop.</p>
+      <p>LocLab already does this by itself for locs that you look at from close by, and for saved pictures.</p>
+    </Ask>
+  )
+}
+
 export function Dialogs() {
   const begin = (stage: number, everything = false) => { close(); void lab.act('Making the head', 'loadPreset', stage, everything).then(() => { lab.face('threeQuarter'); lab.offerUndo('A new head. Your old case is one undo away.') }) }
   return <>
+    <Finest />
     <Box name="new" title="New head" text="Pick how far the locs have come. Every other setting goes back to its usual value for that stage." wide>
       <div className="grid grid-cols-5 gap-2 max-sm:grid-cols-3">
         {(stages as string[]).map((name, i) => (
@@ -40,7 +53,7 @@ export function Dialogs() {
     </Box>
     <Box name="help" title="How LocLab works" text="The head is always in the middle. Everything you change shows on it.">
       <ul className="grid gap-2 leading-relaxed">
-        <li><b className="font-semibold">Look around.</b> Drag to turn, scroll or pinch to zoom, drag with the right button or two fingers to shift. The view turns around the spot where you start.</li>
+        <li><b className="font-semibold">Look around.</b> Drag to turn, scroll or pinch to zoom, drag with the right button or two fingers to shift. The view turns around the spot where you start. Double-click to go closer to a spot.</li>
         <li><b className="font-semibold">Work on a loc.</b> Click it to see its name and size. Drag it to pull it.</li>
         <li><b className="font-semibold">Pull a single hair.</b> Open Two locs, choose “Pull a hair” in Tools, then press on a hair and drag.</li>
         <li><b className="font-semibold">Let it grow.</b> Drag along the time track, press play, or click the day and type a time.</li>

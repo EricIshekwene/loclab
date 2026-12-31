@@ -279,7 +279,8 @@ void main() {
     float cover = s.b;
     if (cover > .004) {
       float lean = (s.g - .5 * cover) / cover * 3.14159265;
-      vec3 tint = vec3(.86, .775, .735) * (s.r / cover / 16.);
+      // A round hair catches a little more light than one that is painted on.
+      vec3 tint = vec3(1.03, .93, .88) * (s.r / cover / 16.);
       vec3 over = fibre(normalize(A * cos(lean) + B * sin(lean)), N, V, tint, vOpen, vShade);
       // Tufts that stand out lie over the wound hairs.
       c = mix(c, over, cover * (1. - .85 * smoothstep(.52, .80, f.a)));

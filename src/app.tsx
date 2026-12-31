@@ -13,6 +13,7 @@ import {Gizmo} from '@/components/app/gizmo'
 import {Guard} from '@/components/app/guard'
 import {ProgressPill} from '@/components/app/progress-pill'
 import {Rail} from '@/components/app/rail'
+import {ScaleBar} from '@/components/app/scale-bar'
 import {Stage} from '@/components/app/stage'
 import {TimeCard} from '@/components/app/time-card'
 import {ToolPill} from '@/components/app/tool-pill'
@@ -56,6 +57,7 @@ export function App({start}: {start: Start}) {
               <Gizmo />
               {away && <Button variant="ghost" className="floating pointer-events-auto h-10 animate-in rounded-full bg-card px-3.5 fade-in-0" onClick={() => lab.fit()}><Focus className="text-primary" />Fit</Button>}
             </div>
+            {phone && <ScaleBar className="absolute top-16 left-3" />}
             {!phone && (
               <div className="absolute top-26 bottom-30 left-5 flex items-start gap-3">
                 <Rail />
@@ -70,7 +72,7 @@ export function App({start}: {start: Start}) {
                 <div className="floating pointer-events-auto rounded-[24px] p-1"><Rail flat /></div>
               </> : (
                 <div className="grid grid-cols-[1fr_minmax(0,40rem)_1fr] items-end gap-4">
-                  <span />
+                  <div><ScaleBar /></div>
                   <Guard><TimeCard /></Guard>
                   <div className={cn('flex justify-end')}><Chance /></div>
                 </div>

@@ -14,14 +14,14 @@ import type {Section} from './section'
 
 export type Layer = 'hair' | 'roots' | 'guides'
 // Hairs, and things shown on top of them, can be drawn apart from the rest.
-export const layers = {solid: 0, hair: 1, marks: 2}
+export const layers = {solid: 0, hair: 1, marks: 2, core: 3}
 // Pixels per millimetre from which the next level of detail is worth it.
 const midFrom = 6.5, fullFrom = 12
 // From here on the thinnest hair is at least a pixel wide.
 const solidFrom = 18
-const detailBudget = 420e6
-// Memory for one point of a hair with every generated point.
-const fullPoint = 24
+const detailBudget = 420e6, fewBytes = 64e6
+// Memory for one point of a hair, and for one ring of a core, in full detail.
+const fullPoint = 24, fullRing = 1208
 
 interface Part { object: THREE.Line | THREE.Mesh; geometry: THREE.BufferGeometry; cuts: Uint32Array; batch: number; ribbon: boolean; packed: boolean }
 interface Drawn {
@@ -38,6 +38,9 @@ interface Loc {
   density: number; inView: boolean; order: number; wish: Level
   failed: Set<string>
 }
+
+// Shown with every generated point.
+const exactly = (l: Loc) => l.detail?.level === 'full' && l.detail.key === l.key
 
 export class HairLayer {
   readonly group = new THREE.Group()
@@ -56,9 +59,12 @@ export class HairLayer {
   private preview = false
   private clock = 0
   build = 0
-  // For a picture in full detail: the locs whose hairs are drawn now. The cores
-  // of all others stay.
-  only: Set<string> | null = null
+  // For a picture in full detail: the locs that are drawn now, and whether their
+  // cores or their hairs. All others are left out.
+  only: {ids: Set<string>; level: 'core' | 'full'} | null = null
+  // A graphics card that can take it. Few locs are then always drawn with every
+  // generated point, from any distance.
+  strong = false
   // Set when what casts a shadow has changed.
   shadowChanged = true
   // Single hairs wait until the shapes of all locs have been on screen once,
@@ -154,12 +160,12 @@ export class HairLayer {
   add(key: string, level: Level, section: Section) {
     const loc = this.locs.find(l => l.key === key && l.id === section.id) ?? this.locs.find(l => l.key === key)
     if (!loc) return false
-    const detail = level === 'mid' || level === 'full', old = detail ? loc.detail : loc.base
+    const detail = level !== 'draft' && level !== 'far', old = detail ? loc.detail : loc.base
     if (!detail && old?.key === key && old.level === 'far' && level === 'draft') return false
     const drawn = this.make(loc, key, level, section)
     if (detail) loc.detail = drawn; else loc.base = drawn
     this.pick(loc)
-    if (this.only && detail && !loc.kept) loc.kept = old; else this.drop(old)
+    if (this.only && detail && old && !loc.kept) loc.kept = old; else this.drop(old)
     this.jobsKey = ''
     this.shadowChanged = true
     if (section.shade) this.onshade?.()
@@ -259,7 +265,7 @@ export class HairLayer {
       p.object.layers.set(layers.hair)
       this.group.add(p.object)
     }
-    core.frustumCulled = false; core.matrixAutoUpdate = false; core.visible = false
+    core.frustumCulled = false; core.matrixAutoUpdate = false; core.visible = false; core.layers.set(layers.core)
     core.onBeforeRender = () => {
       const u = this.coreLook.uniforms
       row(u)
@@ -332,7 +338,7 @@ export class HairLayer {
     view.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(frame)
     frustum.setFromProjectionMatrix(view)
     inverse.copy(frame).invert(); eye.applyMatrix4(inverse)
-    const order = this.locs.slice()
+    const order = this.locs.slice(), few = this.strong && this.fullBytes < fewBytes ? 'full' : null
     for (const loc of order) {
       loc.inView = frustum.intersectsSphere(sphere.set(loc.centre, loc.reach))
       // Closest point of the loc, for its size on screen.
@@ -344,7 +350,7 @@ export class HairLayer {
       loc.order = Math.hypot(loc.centre.x - eye.x, loc.centre.y - eye.y, loc.centre.z - eye.z)
       loc.density = pixels / Math.max(1, Math.sqrt(nearest))
       const now = loc.wish, keep = 1.12
-      const wish = this.only ? this.only.has(loc.id) ? 'full' : 'far' : fixed ?? (loc.density > (now === 'full' ? fullFrom / keep : fullFrom) ? 'full' : loc.density > (now === 'far' ? midFrom : midFrom / keep) ? 'mid' : 'far')
+      const wish: Level = this.only ? !this.only.ids.has(loc.id) ? 'far' : exactly(loc) ? 'full' : this.only.level : fixed ?? few ?? (loc.density > (now === 'full' ? fullFrom / keep : fullFrom) ? 'full' : loc.density > (now === 'far' ? midFrom : midFrom / keep) ? 'mid' : 'far')
       if (wish !== now) { loc.wish = wish; this.jobsKey = '' }
       this.pick(loc)
       if (loc.inView && loc.shown) loc.shown.seen = this.clock
@@ -356,12 +362,12 @@ export class HairLayer {
     order.forEach((loc, rank) => {
       for (const d of [loc.base, loc.detail]) {
         if (!d) continue
-        const on = d === loc.shown && !guidesOnly
+        const on = d === loc.shown && !guidesOnly && (!this.only || (this.only.ids.has(loc.id) && (d.level === 'full' || d.level === 'core')))
         d.core.visible = on && this.layer !== 'roots'
-        if (d.tufts) { d.tufts.visible = d.core.visible && loc.inView && frameUniforms.uFelted.value && (!this.only || this.only.has(loc.id)); d.tufts.renderOrder = 10.5 + rank }
+        if (d.tufts) { d.tufts.visible = d.core.visible && loc.inView && frameUniforms.uFelted.value; d.tufts.renderOrder = 10.5 + rank }
         if (!on || !loc.inView) { for (const p of d.parts) p.object.visible = false; continue }
         for (const p of d.parts) {
-          const visible = (!this.only || (this.only.has(loc.id) && d.level === 'full')) && (p.batch === 0 || this.pieceInView(loc, p.batch - 1))
+          const visible = p.batch === 0 || this.pieceInView(loc, p.batch - 1)
           p.object.visible = visible && !(this.layer === 'roots' && p.batch > 0)
           if (!p.object.visible) continue
           // Hair that already fills its pixels cannot be drawn more opaquely.
@@ -387,19 +393,25 @@ export class HairLayer {
     return frustum.intersectsSphere(sphere.set(point.set(x, y, z), reach + loc.info.radius * 2 + 12))
   }
 
-  // Locs in view that are drawn with less than every generated point, from the
-  // back to the front, with the memory that every point would take.
+  // The locs in view from the back to the front: those that are drawn with less
+  // than every generated point, with the memory that every point would take,
+  // and those that are complete.
   lighter() {
     if (this.layer === 'guides') return []
-    return this.locs.filter(l => l.inView && l.shown?.level !== 'full').sort((a, b) => b.order - a.order).map(l => ({id: l.id, bytes: fullPoint * (l.base?.section.stats.generated ?? 0)}))
+    return this.locs.filter(l => l.inView && !exactly(l)).sort((a, b) => b.order - a.order)
+      .map(l => ({id: l.id, bytes: fullPoint * (l.base?.section.stats.generated ?? 0), core: fullRing * Math.min(4096, l.info.length / .22)}))
   }
+  exact() { return this.locs.filter(l => l.inView && exactly(l)).map(l => l.id) }
   // The memory that all locs would take with every generated point.
   get fullBytes() { return this.locs.reduce((sum, l) => sum + fullPoint * (l.base?.section.stats.generated ?? 0), 0) }
   // Those of `only` that are still being made.
-  get waiting() { return this.locs.filter(l => this.only?.has(l.id) && !l.failed.has('full') && !(l.detail?.key === l.key && l.detail.level === 'full')).length }
+  get waiting() {
+    const {only} = this
+    return only ? this.locs.filter(l => only.ids.has(l.id) && !l.failed.has(only.level) && !exactly(l) && !(l.detail?.key === l.key && l.detail.level === only.level)).length : 0
+  }
   // Forget the full detail of the locs that were just drawn for a picture.
   letGo() {
-    for (const loc of this.locs) if (this.only?.has(loc.id) && loc.detail) {
+    for (const loc of this.locs) if (this.only?.ids.has(loc.id) && loc.detail?.level === this.only.level) {
       const d = loc.detail
       loc.wish = 'far'; this.pick(loc); loc.detail = loc.kept; loc.kept = null; this.drop(d)
       if (loc.shown === d) loc.shown = null

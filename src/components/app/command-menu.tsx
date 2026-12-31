@@ -1,7 +1,7 @@
 // Everything in one place, by name. Opens from the LocLab button or a key.
 import type {ReactNode} from 'react'
 import {
-  Camera, Clapperboard, CornerUpLeft, CornerUpRight, Dices, Eye, FlaskConical, FolderOpen, Focus, GitCompareArrows, HandHelping, Info, Keyboard, Pause, Play, Replace, RotateCcw, Save, ScanFace, SlidersHorizontal, Sprout, Tornado,
+  Camera, Clapperboard, CornerUpLeft, CornerUpRight, Dices, Eye, FlaskConical, FolderOpen, Focus, GitCompareArrows, HandHelping, Info, Keyboard, Pause, Play, Replace, RotateCcw, Save, ScanFace, SlidersHorizontal, Sprout, Tornado, ZoomIn, ZoomOut,
 } from 'lucide-react'
 import {settings, switches} from '#lab/settings.js'
 import {Command, CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandShortcut} from '@/components/ui/command'
@@ -77,6 +77,8 @@ function Everything() {
         <CommandGroup heading="Look">
           {sides.map(([side, name, key]) => <Act key={side} icon={<Eye />} keys={key} words="view camera" run={() => lab.face(side)}>{name}</Act>)}
           <Act icon={<Focus />} keys="F" words="view camera zoom all" run={() => lab.fit()}>Everything in view</Act>
+          <Act icon={<ZoomIn />} keys="+" words="view camera closer larger" run={() => lab.viewer.zoom(.7)}>Zoom in</Act>
+          <Act icon={<ZoomOut />} keys="−" words="view camera away smaller" run={() => lab.viewer.zoom(1.4)}>Zoom out</Act>
           {layers.filter(l => l[0] !== shown).map(([layer, name, about]) => <Act key={layer} icon={<Eye />} words={'layer display ' + about} run={() => lab.setLayer(layer)}>{`Show the ${name.toLowerCase()}`}</Act>)}
           {flags.map(({flag, name, note, words, invert = false}) => <Act key={flag} icon={<Eye />} words={note + ' ' + words} run={() => lab.setView({[flag]: !state[flag]})}>{`${name}: turn ${state[flag] !== invert ? 'off' : 'on'}`}</Act>)}
         </CommandGroup>

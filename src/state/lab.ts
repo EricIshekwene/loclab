@@ -37,7 +37,7 @@ export interface AppState {
   // A setting that was looked up and should stand out for a moment.
   spotlight: string
   menu: boolean
-  dialog: '' | 'new' | 'help' | 'about'
+  dialog: '' | 'new' | 'help' | 'about' | 'finest'
   tool: Tool
   // Where the chosen loc was clicked, as a place along its guide.
   held: number
@@ -328,8 +328,10 @@ class Lab {
   private refit() { this.viewer.reframe(); this.remember() }
   setTool(tool: Tool) { this.viewer.setTool(tool); store.set({tool}) }
   setLayer(layer: Layer) { this.viewer.setLayer(layer); store.set({layer}) }
-  setView(change: Partial<Pick<AppState, 'felt' | 'shadows' | 'grid' | 'flat' | 'finest' | 'probes' | 'trace'>>) {
+  setView(change: Partial<Pick<AppState, 'felt' | 'shadows' | 'grid' | 'flat' | 'finest' | 'probes' | 'trace'>>, sure = false) {
     const {viewer} = this
+    // Very much hair in full detail needs a yes first.
+    if (change.finest && !sure && viewer.hair.fullBytes > 1.2e9) { store.set({dialog: 'finest'}); return }
     if (change.felt !== undefined) viewer.setFelt(change.felt)
     if (change.shadows !== undefined) viewer.setShadows(change.shadows)
     if (change.grid !== undefined) viewer.floor.gridOn = change.grid

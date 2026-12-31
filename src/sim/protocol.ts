@@ -3,7 +3,7 @@ import type {Section} from '@/viewer/section'
 
 export type Workspace = 'head' | 'pair'
 export type Settings = Record<string, number | boolean>
-export type Level = 'draft' | 'far' | 'mid' | 'full'
+export type Level = 'draft' | 'far' | 'mid' | 'full' | 'core'
 
 // One loc as the viewer needs it. `key` names its exact hairs.
 export interface Row {

@@ -7,7 +7,7 @@ import {Card, closePanel, Folds, More} from '@/components/app/panel'
 import {EventFields} from '@/components/app/event-editor'
 import {LoosePlot} from '@/components/app/loose-plot'
 import {SettingRow} from '@/components/app/setting-row'
-import {mm, Note, Readings, signed, Stat, Title, whole} from '@/components/app/stats'
+import {mm, Note, Readings, signed, Stat, Title, um, whole} from '@/components/app/stats'
 import {SwitchRow} from '@/components/app/switch-row'
 import {Button} from '@/components/ui/button'
 import {DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger} from '@/components/ui/dropdown-menu'
@@ -147,6 +147,7 @@ export function GrowthPanel({className}: {className?: string}) {
             ['Root hairs in this loc', whole(Number(row.hairs ?? 0)), `${whole(Number(row.growing ?? 0))} growing`],
             ...(summary ? [[summary.locs === 2 ? 'Root hairs in both locs' : 'Root hairs on the head', whole(summary.hairTotals.hairs), summary.hairTotals.densityPerCm2 ? `${whole(summary.hairTotals.densityPerCm2)} per cm²` : undefined] as [string, string, string | undefined]] : []),
           ]} />}
+          <CarriedOn />
           <Button variant="secondary" size="sm" className="mt-2 w-full" onClick={() => void lab.run('Counting every hair', async () => {
             const report = await lab.call('growthReport', true)
             if (report) saveJson(`LocLab-growth-${settings.seed}-day-${day}`, report)
@@ -165,6 +166,19 @@ export function GrowthPanel({className}: {className?: string}) {
       </Folds>
       <Note className="mt-3 border-t border-line pt-3">{day > 0 ? `${about(day)[0].toUpperCase() + about(day).slice(1)} after the start. ` : ''}Locking, loosening and shared roots are estimates of the model. Long times have not been checked against real hair.</Note>
     </Card>
+  )
+}
+// Two locs that grow on from day to day keep the place of every hair.
+function CarriedOn() {
+  const c = useCase(s => s.carried)
+  if (!c) return null
+  const {pairs = 0, peakMm} = c.remaining ?? {}
+  return (
+    <Note className="mt-2">
+      From day {whole(c.from)} to day {whole(c.day)}, {whole(c.carried)} hairs of {c.owners.join(' and ')} grew on from where they lay.
+      {c.previouslyEmpty > 0 && ` ${whole(c.previouslyEmpty)} came out of pores that were empty.`}{c.renewed > 0 && ` ${whole(c.renewed)} fell out and started again.`}
+      {` ${whole(pairs)} ${pairs === 1 ? 'pair of hairs touches' : 'pairs of hairs touch'}${c.stop && Number.isFinite(peakMm) ? `, at most ${um(peakMm)} deep after ${c.sweeps} rounds` : ''}.`} The model does not count the part between them as clear.
+    </Note>
   )
 }
 const Doi = ({id}: {id: string}) => <a href={'https://doi.org/' + id} target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-primary">{id}</a>
