@@ -20,6 +20,8 @@ export interface Wanted { id: string; key: string; level: Level; stock: Level; o
 export class SimClient {
   readonly ready: Promise<void>
   readonly builders: Worker[]
+  // How many finished locs came from storage instead of being made again.
+  restored = 0
   private readonly sim: Worker
   private readonly waiting = new Map<number, {resolve(value: any): void; reject(error: Error): void}>()
   private readonly listener: Listener
@@ -33,8 +35,10 @@ export class SimClient {
   constructor(listener: Listener, workers = 0) {
     this.listener = listener
     this.ready = new Promise(resolve => { this.began = resolve })
-    // The simulator rests while hair is made, so every core can help.
-    const count = workers || Math.max(2, Math.min(8, navigator.hardwareConcurrency || 4))
+    // The simulator rests while hair is made, so every core can help. A large
+    // machine keeps two for the page and the graphics.
+    const cores = navigator.hardwareConcurrency || 4
+    const count = workers || Math.max(2, Math.min(12, cores > 8 ? cores - 2 : cores))
     this.sim = new SimWorker({name: 'simulation'})
     this.sim.onmessage = e => this.receive(e.data)
     this.sim.onerror = e => this.broken(e.message || 'The simulator stopped.')
@@ -46,7 +50,7 @@ export class SimClient {
         const m = e.data
         if (m.kind === 'answer') { this.settle(m.ticket, m.value, m.error); return }
         this.received[i]++
-        if (m.kind === 'section') this.listener.section(m.key, m.level, m.section, m.stored)
+        if (m.kind === 'section') { if (m.stored) this.restored++; this.listener.section(m.key, m.level, m.section, m.stored) }
         else this.listener.failed(m.key, m.level, m.error)
       }
       worker.postMessage({kind: 'port', port: port1}, [port1])

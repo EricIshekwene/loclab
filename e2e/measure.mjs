@@ -10,6 +10,7 @@
 //   window=1        show the browser window
 //   size=1440x900   size of the page
 //   scale=1         screen pixels per page pixel
+//   cores=8         pretend that the machine has this many processor cores
 import {chromium} from '@playwright/test'
 import {mkdirSync, writeFileSync} from 'node:fs'
 import path from 'node:path'
@@ -71,12 +72,34 @@ async function turning(page, ms = 4000) {
   return {pictures: frames.length, perSecond: round(frames.length / ((frames.at(-1) - begin) / 1000)), msPerPicture: round((frames.at(-1) - frames[0]) / Math.max(1, frames.length - 1)), middleMs: round(middle(steps)), slowestMs: round(Math.max(...steps))}
 }
 
+// Finished hair is put into storage when nothing else is going on. Opening the
+// page again is only a fair test when that is over.
+async function storedAway(page) {
+  await page.waitForTimeout(2500)
+  return page.evaluate(async () => {
+    const count = () => new Promise(resolve => {
+      const open = indexedDB.open('loclab-hair')
+      open.onerror = () => resolve(0)
+      open.onsuccess = () => {
+        const db = open.result
+        if (!db.objectStoreNames.contains('uses')) { db.close(); resolve(0); return }
+        const ask = db.transaction('uses').objectStore('uses').count()
+        ask.onsuccess = ask.onerror = () => { db.close(); resolve(ask.result ?? 0) }
+      }
+    })
+    let last = -1, same = 0, now = 0
+    for (let i = 0; i < 240 && same < 4; i++) { now = await count(); same = now === last ? same + 1 : 0; last = now; await new Promise(r => setTimeout(r, 500)) }
+    return now
+  })
+}
+
 const whole = times => Object.fromEntries(Object.entries(times).map(([k, v]) => [k, Math.round(v)]))
 async function open(browser, url, trouble) {
   const context = await browser.newContext({viewport: {width, height}, deviceScaleFactor: Number(options.scale ?? 1)}), page = await context.newPage()
   page.on('console', m => { if (m.type() === 'error') trouble.push(m.text().slice(0, 300)) })
   page.on('pageerror', e => trouble.push(String(e).slice(0, 300)))
   await page.addInitScript(watch)
+  if (options.cores) await page.addInitScript(cores => Object.defineProperty(navigator, 'hardwareConcurrency', {get: () => cores}), Number(options.cores))
   await page.goto(url, {waitUntil: 'commit'})
   return page
 }
@@ -91,9 +114,10 @@ for (const {name, old, url, result} of pages) {
     if (run === runs - 1) {
       report.machine.graphics ??= await page.evaluate(() => { const gl = document.createElement('canvas').getContext('webgl2'), i = gl.getExtension('WEBGL_debug_renderer_info'); return i ? gl.getParameter(i.UNMASKED_RENDERER_WEBGL) : 'unknown' })
       await page.screenshot({path: path.join(out, name + '.png'), timeout: 240000})
-      if (!old) result.drawn = await page.evaluate(() => lab.viewer.stats())
+      if (!old) { result.drawn = await page.evaluate(() => lab.viewer.stats()); result.stored = await storedAway(page) }
       await page.reload({waitUntil: 'commit'})
       result.again.push(whole(await ready(page, old)))
+      if (!old) result.restored = await page.evaluate(() => lab.client.restored)
     }
     await page.context().close()
   }
