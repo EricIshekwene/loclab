@@ -3,8 +3,9 @@ import type {ReactNode} from 'react'
 import {
   Camera, Clapperboard, CornerUpLeft, CornerUpRight, Dices, Eye, FlaskConical, FolderOpen, Focus, GitCompareArrows, HandHelping, Info, Keyboard, Pause, Play, Replace, RotateCcw, Save, ScanFace, SlidersHorizontal, Sprout, Tornado, ZoomIn, ZoomOut,
 } from 'lucide-react'
-import {settings, switches} from '#lab/settings.js'
+import {scalpSettings, settings, switches} from '#lab/settings.js'
 import {Command, CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandShortcut} from '@/components/ui/command'
+import {cardOf, useLiving} from '@/panels/scalp'
 import {flags, layers} from '@/panels/show'
 import {pages} from '@/panels/tests'
 import {tools} from '@/panels/tools'
@@ -16,13 +17,13 @@ import {panels} from './rail'
 import type {Item} from './setting-row'
 import {command} from './top-bar'
 
-const homes: Record<string, [PanelName, string?]> = {hair: ['hair'], vary: ['hair'], head: ['head'], scalp: ['head'], motion: ['tools'], material: ['tools'], growth: ['growth'], crossing: ['tests', 'crossing']}
+const homes: Record<string, [PanelName, string?]> = {hair: ['hair'], vary: ['hair'], head: ['head'], motion: ['tools'], material: ['tools'], growth: ['growth'], crossing: ['tests', 'crossing']}
 const sides: [Direction, string, string][] = [['front', 'Front', '1'], ['crown', 'Crown', '2'], ['back', 'Back', '3'], ['left', 'Right side', '4'], ['right', 'Left side', '5'], ['threeQuarter', 'Three-quarter view', '0']]
 // Retwist and separation days are set where they happen, on the time track.
 const careDays = new Set(['serviceDay', 'separationDay', 'capture'])
 
 export function goToSetting(key: string, group: string) {
-  const [panel, page = ''] = homes[group] ?? ['hair']
+  const [panel, page = ''] = group === 'scalp' ? [cardOf(key)] : homes[group] ?? ['hair']
   lab.show(careDays.has(key) ? 'growth' : panel, page)
   if (!careDays.has(key)) setTimeout(() => lab.store.set({spotlight: key}), 60)
 }
@@ -43,7 +44,7 @@ export function CommandMenu() {
 }
 // Only there while the menu is open.
 function Everything() {
-  const growing = useLab(s => s.growing), playing = useCase(c => c.playing), undo = useCase(c => c.canUndo), redo = useCase(c => c.canRedo), baseline = useCase(c => c.baseline), sections = useCase(c => c.sections) ?? []
+  const growing = useLab(s => s.growing), playing = useCase(c => c.playing), undo = useCase(c => c.canUndo), redo = useCase(c => c.canRedo), baseline = useCase(c => c.baseline), sections = useCase(c => c.sections) ?? [], living = useLiving()
   const together = useLab(s => s.together), state = useLab(s => s), here = viewOf(state.workspace), {tool, layer: shown} = state
   return (
     <Command loop>
@@ -89,7 +90,7 @@ function Everything() {
         <CommandGroup heading="Settings">
           <Act icon={<SlidersHorizontal />} words="starter budding teen mature rooted age" run={() => lab.show('hair')}>Stage</Act>
           <Act icon={<SlidersHorizontal />} words="grid aligned staggered uneven parting" run={() => goToSetting('pattern', 'hair')}>Parting pattern</Act>
-          {(settings as Item[]).filter(s => s.key !== 'ageDays').map(({key, label, group, help}) => (
+          {[...settings as Item[], ...living ? scalpSettings as Item[] : []].filter(s => s.key !== 'ageDays').map(({key, label, group, help}) => (
             <Act key={key} icon={<SlidersHorizontal />} words={help} run={() => goToSetting(key, group)}>{label}</Act>
           ))}
           {(switches as {key: string; label: string; help: string}[]).map(({key, label, help}) => (

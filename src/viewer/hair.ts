@@ -23,8 +23,9 @@ const detailBudget = 420e6, fewBytes = 64e6
 // Memory of one loc at level `near`: for its hairs at the root, and for every
 // millimetre of its length.
 const nearRoot = .55e6, nearLength = 7.4e3
-// Memory for one point of a hair, and for one ring of a core, in full detail.
-const fullPoint = 24, fullRing = 1208
+// Memory for one point of a hair, and for one ring of a core, in full detail,
+// and for a millimetre of a loc whose hairs have not been made yet.
+const fullPoint = 24, fullRing = 1208, fullLength = 46e3
 
 interface Part { object: THREE.Line | THREE.Mesh; geometry: THREE.BufferGeometry; cuts: Uint32Array; batch: number; ribbon: boolean; packed: boolean }
 interface Drawn {
@@ -83,6 +84,8 @@ export class HairLayer {
   // by one instead of as a picture, and how much memory that may take.
   nearFrom = 3.2
   nearBudget = 90e6
+  // Short pieces of line that the locs in view are made of.
+  segments = 0
   // Set when what casts a shadow has changed.
   shadowChanged = true
   // Single hairs wait until the shapes of all locs have been on screen once,
@@ -415,13 +418,14 @@ export class HairLayer {
     }
     // The wound hairs one by one, for all locs in view or for none.
     const fine = memory < this.nearBudget
+    this.segments = 0
     for (const loc of order) {
       const now = loc.wish, from = (level: number, held: boolean) => loc.density > (held ? level / keep : level)
       const wish: Level = this.only ? !this.only.ids.has(loc.id) ? 'far' : exactly(loc) ? 'full' : this.only.level
         : fixed ?? few ?? (from(fullFrom, now === 'full') ? 'full' : from(midFrom, now === 'full' || now === 'mid') ? 'mid' : fine && from(this.nearFrom, now !== 'far') ? 'near' : 'far')
       if (wish !== now) { loc.wish = wish; this.jobsKey = '' }
       this.pick(loc)
-      if (loc.inView && loc.shown) loc.shown.seen = this.clock
+      if (loc.inView && loc.shown) { loc.shown.seen = this.clock; this.segments += loc.shown.section.stats.drawn }
     }
     this.refresh()
     order.sort((a, b) => b.order - a.order)
@@ -470,8 +474,9 @@ export class HairLayer {
       .map(l => ({id: l.id, bytes: fullPoint * (l.base?.section.stats.generated ?? 0), core: fullRing * Math.min(4096, l.info.length / .22)}))
   }
   exact() { return this.locs.filter(l => l.inView && exactly(l)).map(l => l.id) }
-  // The memory that all locs would take with every generated point.
-  get fullBytes() { return this.locs.reduce((sum, l) => sum + fullPoint * (l.base?.section.stats.generated ?? 0), 0) }
+  // The memory that all locs would take with every generated point. As long as
+  // the hairs of a loc have not been made, its length has to do.
+  get fullBytes() { return this.locs.reduce((sum, l) => sum + (fullPoint * (l.base?.section.stats.generated ?? 0) || fullLength * l.info.length), 0) }
   // Those of `only` that are still being made.
   get waiting() {
     const {only} = this

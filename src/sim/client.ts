@@ -102,7 +102,7 @@ export class SimClient {
     return new Promise((resolve, reject) => { this.waiting.set(ticket, {resolve, reject}); this.send(build(ticket)) })
   }
 
-  open(workspace: Workspace, change?: Settings) { return this.ask(ticket => ({kind: 'open', workspace, change, ticket})) }
+  open(workspace: Workspace, change?: Settings, own = false) { return this.ask(ticket => ({kind: 'open', workspace, change, own, ticket})) }
   call(workspace: Workspace, method: string, ...args: unknown[]) { return this.ask(ticket => ({kind: 'call', workspace, method, args, ticket})) }
   // Show other settings without applying them. `null` goes back to the case.
   look(workspace: Workspace, change: Settings | null) { return this.ask(ticket => ({kind: 'look', workspace, change, ticket})) }

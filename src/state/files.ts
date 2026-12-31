@@ -47,9 +47,9 @@ export async function openFile(file: File) {
     const version = String(record?.version ?? '')
     if (version.startsWith('LocLab.Study')) {
       const where: Workspace = record.workspace === 'pair' ? 'pair' : 'head'
-      await lab.open(where)
+      await lab.open(where, undefined, true)
       const other = await lab.ask('loadStudy', record)
-      if (other !== where && other) { await lab.open(other as Workspace); await lab.ask('loadStudy', record) }
+      if (other !== where && other) { await lab.open(other as Workspace, undefined, true); await lab.ask('loadStudy', record) }
       lab.show('tests', 'plan'); toast('The trial plan is open.')
       return
     }
@@ -57,7 +57,7 @@ export async function openFile(file: File) {
     if (!data || !/^LocLab\.[23]$/.test(String(data.version ?? ''))) throw Error('This is not a LocLab case or study. Nothing was changed.')
     const c = record.config
     if (trial && !(typeof c?.compare === 'boolean' && c.friction >= 0 && c.friction <= 1 && c.amplitudeMm >= 0 && c.amplitudeMm <= .24 && [4, 8, 16].includes(c.steps))) throw Error('The settings of this contact test can’t be read. Nothing was changed.')
-    await lab.open(data.independentPair ? 'pair' : 'head')
+    await lab.open(data.independentPair ? 'pair' : 'head', undefined, true)
     const view = await lab.ask('restore', data) as {camera?: any; display?: string; trace?: boolean; showProbes?: boolean}
     if (view?.camera) lab.lookLike(view.camera)
     lab.setLayer(view?.display === 'guide' ? 'guides' : view?.display === 'roots' ? 'roots' : 'hair')
