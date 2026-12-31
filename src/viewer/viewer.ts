@@ -6,8 +6,8 @@ import type {Wanted} from '@/sim/client'
 import {CameraRig, directions, lens, type Direction, type Insets, type View} from './camera'
 import {Extras} from './extras'
 import {HairLayer, type Layer} from './hair'
-import {loadHead, Patch} from './head'
-import {Lights} from './light'
+import {loadHead, Patch, shelterHead} from './head'
+import {Lights, lightUniforms} from './light'
 import {ScalpShade} from './scalp-shade'
 import type {Section} from './section'
 import {Finish, Floor} from './stage'
@@ -73,6 +73,7 @@ export class Viewer {
   private lampYaw = NaN
   private size = {width: 1, height: 1}
   private disposed = false
+  private sheltered = false
   private readonly settledWaiters: (() => void)[] = []
   private readonly watch: ResizeObserver
 
@@ -118,6 +119,7 @@ export class Viewer {
     this.shape.add(head)
     this.floor.under(head)
     this.arrange()
+    this.sheltered = false
     this.hair.shadowChanged = true
     this.invalidate()
   }
@@ -130,6 +132,7 @@ export class Viewer {
     this.strands = message
     this.settings = message.settings
     this.hair.setStrands(message)
+    this.sheltered = false
     this.arrange()
     this.place(message.pose)
     this.extras.set(message.pose, message.rows)
@@ -139,7 +142,7 @@ export class Viewer {
     return first || other
   }
   setPose(pose: Pose) {
-    if (pose.lines && this.strands && pose.build === this.strands.build) this.hair.setPose(pose.lines)
+    if (pose.lines && this.strands && pose.build === this.strands.build) { this.hair.setPose(pose.lines); this.sheltered = false }
     this.place(pose)
     this.extras.set(pose, this.strands?.rows ?? [])
     this.hair.setReleased(pose.hairs)
@@ -488,6 +491,12 @@ export class Viewer {
       rig.jitter = i || this.slow ? {x: x / this.ratio, y: y / this.ratio} : {x: 0, y: 0}
     } else rig.jitter = {x: 0, y: 0}
     rig.apply()
+    lightUniforms.uSpin.value = gathering ? this.gathered * .618034 % 1 : 0
+    // Too slow for every step of a motion, so the last shade stays until it ends.
+    if (!moving && !this.sheltered && this.head && !this.settings.patch && this.hair.locs.length) {
+      shelterHead(this.head, this.hair.locs.map(l => l.live), this.hair.locs.map(l => l.info.radius))
+      this.sheltered = true
+    }
     renderer.info.reset()
     const height = this.size.height * this.ratio * this.scale
     this.hair.update(rig.camera, height, model.matrixWorld, moving ? this.quality : 1, this.fixedLevel)

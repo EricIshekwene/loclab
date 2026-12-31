@@ -21,6 +21,7 @@ const client = new SimClient({
   failed: (key, level, error) => { console.error(key, level, error); viewer.hair.failed(key, level) }, notices: n => n.forEach(x => console.info(x.text)),
 })
 client.onbroken = message => console.error(message)
-if (workspace === 'head') viewer.loadHead().then(() => mark('head'))
-client.ready.then(() => { mark('engine'); return client.open(workspace, query.has('day') ? {ageDays: Number(query.get('day'))} : undefined) })
+if (workspace === 'head' && !query.has('bare')) viewer.loadHead().then(() => mark('head'))
+if (query.has('bare')) viewer.loadHead().then(() => viewer.go('threeQuarter', true))
+else client.ready.then(() => { mark('engine'); return client.open(workspace, query.has('day') ? {ageDays: Number(query.get('day'))} : undefined) })
 Object.assign(window, {bench: {viewer, client, marks, started, workspace}})

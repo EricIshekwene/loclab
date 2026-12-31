@@ -23,7 +23,38 @@ export const lightUniforms = {
   uFillFrom: {value: studio.fill.from.clone()}, uFill: spread(studio.fill.light),
   uSky: spread(studio.sky), uGround: spread(studio.ground),
   uShadow: {value: null as THREE.Texture | null}, uShadowMatrix: {value: new THREE.Matrix4()}, uShadowTexel: {value: 1 / 2048}, uShadowOn: {value: 0},
+  // Size of the shadow picture in mm: across, and along the light.
+  uShadowSize: {value: new THREE.Vector2(400, 600)},
+  // Another turn of the sample pattern for every picture that is averaged.
+  uSpin: {value: 0},
 }
+
+// How much of the key light reaches a point on the skin. The key light is a
+// large soft source: the further away the hair, the softer its shadow.
+export const softShadow = /* glsl */`
+uniform sampler2D uShadow;
+uniform mat4 uShadowMatrix;
+uniform float uShadowTexel, uShadowOn, uSpin;
+uniform vec2 uShadowSize;
+float casterAt(vec2 uv) { return dot(texture(uShadow, uv), vec4(255. / 256., 255. / 65536., 255. / 16777216., 1. / 16777216.)); }
+vec2 spread(int i, float n, float turn) { float r = sqrt((float(i) + .5) / n), a = float(i) * 2.3999632 + turn; return r * vec2(cos(a), sin(a)); }
+float keyShadow(vec3 world, vec3 normal) {
+  if (uShadowOn == 0.) return 1.;
+  vec4 s = uShadowMatrix * vec4(world + normal * .7 + uKeyFrom * .5, 1.);
+  vec3 p = s.xyz / s.w;
+  if (p.x <= 0. || p.x >= 1. || p.y <= 0. || p.y >= 1. || p.z >= 1.) return 1.;
+  float turn = 6.2831853 * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))) + uSpin);
+  float gap = 0., found = 0.;
+  for (int i = 0; i < 6; i++) {
+    float d = casterAt(p.xy + spread(i, 6., turn) * 4.5 / uShadowSize.x);
+    if (d < p.z) { gap += p.z - d; found++; }
+  }
+  if (found == 0.) return 1.;
+  float wide = clamp(gap / found * uShadowSize.y * .16, .7, 6.) / uShadowSize.x, sum = 0.;
+  for (int i = 0; i < 10; i++) sum += step(p.z, casterAt(p.xy + spread(i, 10., turn + 1.7) * wide));
+  return sum / 10.;
+}
+`
 
 export class Lights {
   readonly group = new THREE.Group()
@@ -72,6 +103,7 @@ export class Lights {
     camera.left = camera.bottom = -radius; camera.right = camera.top = radius
     camera.near = 700 - radius * 1.6; camera.far = 700 + radius * 1.6
     camera.updateProjectionMatrix()
+    lightUniforms.uShadowSize.value.set(2 * radius, 3.2 * radius)
   }
 
   // The hair reads the same shadow map as the skin.

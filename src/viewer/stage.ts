@@ -93,11 +93,11 @@ export class Finish {
 in vec2 vUv;
 uniform sampler2D uPicture; uniform vec3 uTop, uBottom, uGlow; uniform float uAspect, uExposure; uniform vec2 uCentre; uniform bool uClear;
 layout(location = 0) out vec4 colour;
-// Khronos PBR Neutral: keeps the colours of skin and hair, only the brightest parts are compressed.
+// Keeps the colours of skin and hair as they are. Only the brightest parts are
+// compressed, as in the Khronos neutral tone mapping, without its darkening of
+// low values: that one is meant for scenes with a mirrored room.
 vec3 neutral(vec3 c) {
-  const float start = .8 - .04, fade = .15;
-  float x = min(c.r, min(c.g, c.b)), offset = x < .08 ? x - 6.25 * x * x : .04;
-  c -= offset;
+  const float start = .76, fade = .15;
   float peak = max(c.r, max(c.g, c.b));
   if (peak < start) return c;
   float d = 1. - start, next = 1. - d * d / (peak + d - start);

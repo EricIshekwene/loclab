@@ -6,6 +6,7 @@ import {grid, surface} from '../../lab/grid.js'
 import type {Settings} from '@/sim/protocol'
 import faceUrl from '@/generated/face.bin?url'
 import headUrl from '@/generated/head.bin?url'
+import {shelter} from './guides'
 import {patchMaterial, skinMaterial} from './skin'
 
 const load = async (url: string) => {
@@ -33,11 +34,19 @@ export async function loadHead(anisotropy: number) {
   g.setAttribute('normal', new THREE.BufferAttribute(floats(3 * points), 3))
   g.setAttribute('uv', new THREE.BufferAttribute(floats(2 * points), 2))
   g.setIndex(new THREE.BufferAttribute(new Uint16Array(shape, at, corners), 1))
+  g.setAttribute('open', new THREE.BufferAttribute(new Uint8Array(points).fill(255), 1, true))
   g.computeBoundingBox(); g.computeBoundingSphere()
   const head = new THREE.Mesh(g, skinMaterial(color, normal))
-  head.name = 'Head'; head.castShadow = head.receiveShadow = true
+  head.name = 'Head'; head.castShadow = true
   head.add(faceHair(face))
   return head
+}
+
+// The soft shade that the hair above it leaves on the skin.
+export function shelterHead(head: THREE.Mesh, lines: Float32Array[], radii: number[]) {
+  const {position, normal, open} = head.geometry.attributes as Record<string, THREE.BufferAttribute>
+  shelter(position.array, normal.array, lines, radii, open.array as Uint8Array)
+  open.needsUpdate = true
 }
 
 // Brows, upper lashes and the fine hair on cheeks and chin, as thin lines.
@@ -108,9 +117,10 @@ export class Patch {
     g.setAttribute('position', new THREE.Float32BufferAttribute(place, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(at, 2)); g.setIndex(index)
     g.computeVertexNormals()
     g.setAttribute('upper', new THREE.BufferAttribute(new Float32Array(place.length / 3).fill(1, 0, n * n), 1))
+    g.setAttribute('open', new THREE.BufferAttribute(new Uint8Array(place.length / 3).fill(255), 1, true))
     normals.forEach((p, k) => g.attributes.normal.setXYZ(k, p.x, p.y, p.z))
     const mesh = new THREE.Mesh(g, this.skin)
-    mesh.castShadow = mesh.receiveShadow = true
+    mesh.castShadow = true
     return mesh
   }
   clear() { for (const o of this.group.children) (o as THREE.Mesh).geometry.dispose(); this.group.clear() }

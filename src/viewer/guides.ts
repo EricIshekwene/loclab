@@ -65,47 +65,64 @@ export class GuideTable {
 const r = new THREE.Vector3(), l = new THREE.Vector3(), r0 = new THREE.Vector3(), l0 = new THREE.Vector3()
 const delta = new THREE.Quaternion(), last = new THREE.Quaternion(), stepA = new THREE.Quaternion(), stepB = new THREE.Quaternion()
 
-// How open each joint is to the light around it. Every other piece of a loc
-// nearby takes away part of its surroundings, and so does the head below it.
-export function openness(lines: Float32Array[], radii: number[]) {
-  const reach = 26, cell = 13, cells = new Map<number, number[]>()
-  const key = (x: number, y: number, z: number) => (x + 512) * 1048576 + (y + 512) * 1024 + (z + 512)
-  const spots: number[] = []
-  lines.forEach((line, id) => {
-    const n = line.length / 3
-    let since = Infinity
-    for (let i = 0; i < n; i++) {
-      const x = line[3 * i], y = line[3 * i + 1], z = line[3 * i + 2]
-      const gap = i ? Math.hypot(x - line[3 * i - 3], y - line[3 * i - 2], z - line[3 * i - 1]) : 0
-      since += gap
-      // One sample about every 5 mm is enough.
-      if (since < 5) continue
-      since = 0
-      const k = key(Math.floor(x / cell), Math.floor(y / cell), Math.floor(z / cell)), at = spots.length / 5
-      spots.push(x, y, z, radii[id], id)
-      const list = cells.get(k)
-      if (list) list.push(at); else cells.set(k, [at])
-    }
-  })
-  return lines.map((line, id) => {
-    const n = line.length / 3, out = new Float32Array(n), steps = Math.ceil(reach / cell)
-    for (let i = 0; i < n; i++) {
-      const x = line[3 * i], y = line[3 * i + 1], z = line[3 * i + 2]
-      const cx = Math.floor(x / cell), cy = Math.floor(y / cell), cz = Math.floor(z / cell)
-      let taken = 0
-      for (let a = -steps; a <= steps; a++) for (let b = -steps; b <= steps; b++) for (let c = -steps; c <= steps; c++) {
-        const list = cells.get(key(cx + a, cy + b, cz + c))
-        if (!list) continue
-        for (const s of list) {
-          if (spots[5 * s + 4] === id) continue
-          const dx = spots[5 * s] - x, dy = spots[5 * s + 1] - y, dz = spots[5 * s + 2] - z, d2 = dx * dx + dy * dy + dz * dz
-          if (d2 > reach * reach) continue
-          const w = 1 - d2 / (reach * reach), radius = spots[5 * s + 3]
-          taken += w * radius * 5 / (4 * Math.PI * Math.max(d2, 9))
-        }
+// Everything that takes light away from its surroundings: about every 5 mm of
+// each loc is one ball.
+class Crowd {
+  private readonly cells = new Map<number, number[]>()
+  private readonly spots: number[] = []
+  private readonly cell: number
+  constructor(lines: Float32Array[], radii: number[], cell: number) {
+    this.cell = cell
+    lines.forEach((line, id) => {
+      let since = Infinity
+      for (let i = 0; i < line.length; i += 3) {
+        const x = line[i], y = line[i + 1], z = line[i + 2]
+        since += i ? Math.hypot(x - line[i - 3], y - line[i - 2], z - line[i - 1]) : 0
+        if (since < 5) continue
+        since = 0
+        const k = this.key(Math.floor(x / cell), Math.floor(y / cell), Math.floor(z / cell)), at = this.spots.length
+        this.spots.push(x, y, z, radii[id], id)
+        const list = this.cells.get(k)
+        if (list) list.push(at); else this.cells.set(k, [at])
       }
-      out[i] = Math.exp(-2.6 * taken)
+    })
+  }
+  private key(x: number, y: number, z: number) { return (x + 512) * 1048576 + (y + 512) * 1024 + (z + 512) }
+  // The share of all directions that is taken, up to `reach` mm away. With a
+  // normal only what lies in front of the surface counts.
+  taken(x: number, y: number, z: number, reach: number, without = -1, nx = 0, ny = 0, nz = 0) {
+    const {cell, spots} = this, steps = Math.ceil(reach / cell), flat = nx !== 0 || ny !== 0 || nz !== 0
+    const cx = Math.floor(x / cell), cy = Math.floor(y / cell), cz = Math.floor(z / cell)
+    let sum = 0
+    for (let a = -steps; a <= steps; a++) for (let b = -steps; b <= steps; b++) for (let c = -steps; c <= steps; c++) {
+      const list = this.cells.get(this.key(cx + a, cy + b, cz + c))
+      if (!list) continue
+      for (const s of list) {
+        if (spots[s + 4] === without) continue
+        const dx = spots[s] - x, dy = spots[s + 1] - y, dz = spots[s + 2] - z, d2 = dx * dx + dy * dy + dz * dz
+        if (d2 > reach * reach) continue
+        const facing = flat ? (dx * nx + dy * ny + dz * nz) / Math.sqrt(d2 || 1) : 1
+        if (facing > 0) sum += facing * (1 - d2 / (reach * reach)) * spots[s + 3] * 5 / (4 * Math.PI * Math.max(d2, 9))
+      }
     }
+    return sum
+  }
+}
+
+// How open each joint is to the light around it, from 0 to 1.
+export function openness(lines: Float32Array[], radii: number[]) {
+  const crowd = new Crowd(lines, radii, 13)
+  return lines.map((line, id) => {
+    const out = new Float32Array(line.length / 3)
+    for (let i = 0; i < out.length; i++) out[i] = Math.exp(-2.6 * crowd.taken(line[3 * i], line[3 * i + 1], line[3 * i + 2], 26, id))
     return out
   })
+}
+// The same for the points of the head, for the soft shade of hair on the skin.
+export function shelter(place: ArrayLike<number>, normal: ArrayLike<number>, lines: Float32Array[], radii: number[], out: Uint8Array) {
+  const crowd = new Crowd(lines, radii, 34)
+  for (let i = 0; i < out.length; i++) {
+    const k = 3 * i
+    out[i] = Math.round(255 * Math.exp(-3.4 * crowd.taken(place[k], place[k + 1], place[k + 2], 34, -1, normal[k], normal[k + 1], normal[k + 2])))
+  }
 }
