@@ -15,7 +15,7 @@ export function sample(h,k,g){
  }),normal:[...follicles.subarray(3*k,3*k+3)],diameterMm:diameters[k]}
 }
 export function geometryFor(h,s,patch){
- if(grown(s))return rootHairs(h,s)
+ if(grown(s))return rootHairs(h,s,{fixed:true})
  const curve=new T.CatmullRomCurve3(h.line.map(v))
  return rootedFibres(h,{...s,...h.traits,row:0,patch},curve)
 }

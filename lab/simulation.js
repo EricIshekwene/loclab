@@ -32,8 +32,10 @@ import {careOf, until} from './hair/care.js'
 import {checkEvents} from './hair/events.js'
 import {countedBy, grownTo, livesOf, on as grown} from './hair/grown.js'
 import {headOf, recordOf} from './hair/record.js'
+import {fixedBelow} from './hair/root-hairs.js'
 import {hairBase} from './hair/settings.js'
 import {summaryOf} from './hair/summary.js'
+import {choices as scalpChoices} from './scalp/index.js'
 import {choices as rodChoices, firmness, Rods} from './scalp/rods.js'
 import {hasScalp, scalpBase, scalpKeys, scalpOf, withoutScalp} from './scalp/settings.js'
 import {PulledHairs, readPulled} from './scalp/surface-pull.js'
@@ -1202,14 +1204,14 @@ export class Simulation {
   }
   /** Makes the locs on show springy rods, in balance in the shape with which they were generated.
    * @returns {Rods} see lab/scalp/rods.js
-   * @equation none, bookkeeping
-   * @source lab/scalp/rods.js
-   * @limits none
+   * @equation stem = outgrowth + `stem` of lab/scalp/rods.js; of a loc made of its own hairs the part in which 95 % of its root hairs end
+   * @source lab/scalp/rods.js, lab/hair/root-hairs.js
+   * @limits rod-stem
    */
   rods() {
     const {engine, strands, settings: s, facade} = this
     return new Rods({strands, settings: s, base: {gravity: this.generatedAt, ...this.formedWith}, scalp: scalpOf(s), facade, ground: engine.ground(strands, facade, strands.reduce((sum, h) => sum + 2 * h.line.length, 0)),
-      links: engine.links(strands, s), stemOf: () => s.growth + rodChoices.stem})
+      links: engine.links(strands, s), stemOf: h => grown(s) ? fixedBelow(h, s, scalpChoices.reach) : s.growth + rodChoices.stem})
   }
   pause() {
     if (!this.playing) return
