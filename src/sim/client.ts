@@ -81,6 +81,7 @@ export class SimClient {
     } else if (m.kind === 'pose') this.listener.pose(m)
     else if (m.kind === 'state') this.listener.state(m)
     else if (m.kind === 'ready') this.began()
+    else if (m.kind === 'notices') this.listener.notices(m.notices)
     else {
       if (m.notices.length) this.listener.notices(m.notices)
       this.settle(m.ticket, m.value, m.error)

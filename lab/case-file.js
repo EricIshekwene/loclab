@@ -8,6 +8,7 @@ import {checkedViews, drawPlan} from './draw-study.js'
 import {sameLinks} from './felting.js'
 import {checkRecords, geometryFor} from './individual.js'
 import {validateProbes} from './probes.js'
+import {hasScalp, scalpKeys, wrongIn} from './scalp/settings.js'
 import {base, bounds, lockable, olderFileDefaults, specs} from './settings.js'
 
 const {abs, max, round, PI} = Math
@@ -41,6 +42,12 @@ export function checkedSettings(record) {
       check(value >= low && value <= high && abs(n - round(n)) < 1e-6)
     }
     out[key] = value
+  }
+  // Cases from before the living scalp have none of its settings. Newer ones have all of them.
+  if (hasScalp(record)) {
+    const wrong = wrongIn(record)
+    check(!wrong, wrong)
+    for (const key of scalpKeys) out[key] = record[key]
   }
   return out
 }
@@ -144,7 +151,9 @@ export function checkedPose(o, independent, guides) {
     check(a && a.seed === h.seed && a.line.length === h.line.length && same(a.L, h.L) && same(a.r, h.r))
     for (const key of ['p', 'n', 'box', 'radii']) check(equal(a[key], h[key]))
     for (const p of a.line) vector(p, 3, max(3000, h.L + 700))
-    check(equal(a.line[0], h.p) && (!settings.patch || pair.includes(h.id) === o.strands.includes(a)))
+    // On a living scalp a root can have moved. Whether it fits the skin is checked when the scalp is planted.
+    check(o.scalp ? vec(a.line[0]).distanceTo(vec(h.p)) < 60 : equal(a.line[0], h.p))
+    check(!settings.patch || pair.includes(h.id) === o.strands.includes(a))
     for (let i = 1; i < a.line.length; i++) {
       const length = vec(a.line[i]).distanceTo(vec(a.line[i - 1]))
       check(length > .0001 && length < max(20, 2 * h.L / (h.line.length - 1)))

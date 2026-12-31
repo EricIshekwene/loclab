@@ -1,0 +1,266 @@
+// What a loc does to its roots. The loc engine moves the locs but knows no forces.
+// This file reads the forces from the pose: a loc that hangs still, swings, lies on
+// the head or is held by a hand has one weight and one way to be carried.
+//
+// How? Walk along the loc from its tip to its root and add up what every piece needs:
+// its weight, and the push that speeds it up. Where the loc touches the head, the head
+// takes the part that presses into it. What is left at the root is what the hairs of
+// the root have to hold.
+//
+// A pull by a hand is not read from the pose. The pose has no stretch, so it cannot
+// tell a slack loc from one that is about to tear out. The hand is a spring in the
+// skin solver (`leash` in skin.js). Here is only the way of the loc from the root to
+// the hand: straight when nothing is in between, round the head when the head is.
+import {constantsOf} from './evidence.js'
+import {fibreState,gramForce} from './strand.js'
+
+const {abs,acos,atan2,exp,floor,hypot,max,min,sqrt,PI}=Math
+const fixed=constantsOf()
+
+/** Numbers of this file that are choices, not measurements.
+ * @returns {object} {columns, rows: size of the map of the head [none]; near: height over the skin, on top of the loc's own radius, at which a loc counts as lying on the head [mm]; beads: points on the way round the head [none]; rounds: how often they are pulled tight [none]}
+ * @equation none, choices
+ * @source the engine keeps a loc 0.15 to 0.55 mm over the skin, so 0.9 catches every loc that rests on it
+ * @limits carry-touch, carry-way
+ */
+export const choices={columns:97,rows:121,near:.9,beads:40,rounds:60}
+
+/** Everything this module cuts, freezes, fills in or assumes.
+ * @returns {object[]} entries {id, where, what, why, effect, evidence} [none]
+ * @equation none, bookkeeping
+ * @source this file
+ * @limits covers this module only
+ */
+export const limits=[
+ {id:'carry-map',where:'headMap',what:'The head is read once into a map of radii and directions with 97 x 121 places. Between them the map is straight. A place beyond the map counts as its edge.',why:'The question "how far is this point from the skin" is asked thousands of times per second.',effect:'The skin is off by 0.01 mm on average and by up to 0.6 mm at the sharpest edges. Below the ears and on the neck there is no map: a loc there never counts as touching.',evidence:'derived'},
+ {id:'carry-crop',where:'headMap',what:'In the view with two locs the head ends where the drawn piece of scalp ends. A loc next to the piece hangs free. Below the piece the head is solid.',why:'The loc engine lets locs hang past the piece as well, because nothing else is there.',effect:'A loc pulled right under the piece goes round its edge. On a full head the same loc would lie on the head and could be pulled sideways and up only.',evidence:'derived'},
+ {id:'carry-touch',where:'locLoad',what:'A loc lies on the head where its surface is closer than 0.9 mm to the skin. There the head takes the whole part of the load that presses into it, and nothing sideways.',why:'The engine keeps a small gap and has no contact forces that could be read.',effect:'Friction between a resting loc and the head is left out, so its root carries a little too much. The weight of a whole dry loc is about 0.02 N.',evidence:'assumption'},
+ {id:'carry-other-locs',where:'locLoad',what:'A loc that lies on other locs is treated as if it hung free of them.',why:'The engine does not tell which loc carries which.',effect:'Lower locs get too little load and upper ones too much, by at most the weight of one loc.',evidence:'assumption'},
+ {id:'carry-soft-loc',where:'locStiffness',what:'How stiff a loc is against bending is a guess: its hairs side by side times `locBend`.',why:'Nobody has bent a loc in a test.',effect:'It decides how far the root turns along when a hand lifts a slack loc. Under a pull of more than about 0.1 N the pull decides.',evidence:'assumption'},
+ {id:'carry-held-slack',where:'locLoad',what:'A loc that hangs slack between root and hand loads its root with the weight from the root to its lowest point only.',why:'The hand carries the rest.',effect:'The small sideways pull of the sagging part, a few thousandths of a newton, is left out.',evidence:'derived'},
+ {id:'carry-way',where:'pullWay',what:'The shortest way round the head is found with 40 points that are pulled tight 60 times.',why:'There is no formula for a real head.',effect:'The way is at most about 1 mm too long on 200 mm.',evidence:'derived'},
+ {id:'carry-hair-under',where:'pullWay',what:'A loc that is pulled across the head slides on a smooth head. The hair of other locs under it is not there.',why:'Contact forces between locs are not known.',effect:'In truth it would lie some mm higher and rub more.',evidence:'assumption'}
+]
+
+/** Map of the head for quick questions about places near the skin.
+ * @param {object} options - the head [see below]
+ * @param {Function} options.surface - surface(u, v, out), point of the scalp [rad, mm]
+ * @param {number[]} options.middle - point from which the map is measured [mm]
+ * @param {object} options.reach - {u, v}: ends of the map [rad]
+ * @param {number} options.width - factor on the width of the head [ratio]
+ * @param {number} options.depth - factor on the length of the head [ratio]
+ * @param {(number[][]|null)} options.boxes - pieces of scalp that are there: [u, v, width, length] of each; null for a whole head [rad]
+ * @returns {object} {columns, rows, reach, radius (one per place), normal (3 per place), placeOf(point, out) -> inside, height(point, normal) -> distance from the skin or Infinity} [mm, none]
+ * @equation height = (|p - c| - radius) (n . direction), for a head on which every ray from the middle meets the skin once
+ * @source geometry
+ * @limits carry-map, carry-crop
+ */
+export function headMap({surface,middle,reach,width=1,depth=1,boxes=null}){
+ const {columns,rows}=choices,radius=new Float32Array(columns*rows),normal=new Float32Array(3*columns*rows),du=(reach.u[1]-reach.u[0])/(columns-1),dv=(reach.v[1]-reach.v[0])/(rows-1)
+ const p=[0,0,0],a=[0,0,0],b=[0,0,0],c=[0,0,0],d=[0,0,0]
+ for(let j=0,n=0;j<rows;j++)for(let i=0;i<columns;i++,n++){
+  const u=reach.u[0]+i*du,v=reach.v[0]+j*dv,s=.01
+  surface(u,v,p)
+  radius[n]=hypot(p[0]-middle[0],p[1]-middle[1],p[2]-middle[2])
+  surface(min(u+s,reach.u[1]-1e-9),v,a);surface(max(u-s,reach.u[0]+1e-9),v,b);surface(u,min(v+s,reach.v[1]-1e-9),c);surface(u,max(v-s,reach.v[0]+1e-9),d) // not a limit: the slope at the edge is taken from inside
+  const ax=a[0]-b[0],ay=a[1]-b[1],az=a[2]-b[2],bx=c[0]-d[0],by=c[1]-d[1],bz=c[2]-d[2],x=ay*bz-az*by,y=az*bx-ax*bz,z=ax*by-ay*bx,size=hypot(x,y,z)||1 // not a limit: guards 0/0
+  normal[3*n]=x/size;normal[3*n+1]=y/size;normal[3*n+2]=z/size
+ }
+ const place=[0,0]
+ /** Scalp angles under a point.
+  * @param {number[]} point - x, y, z in head axes [mm]
+  * @param {number[]} out - receives u and v [rad]
+  * @returns {boolean} false when the point lies over a part of the head that the map does not hold
+  * @equation u = atan2(x/width, hypot(y/depth, z)), v = atan2(y/depth, z), measured from the middle
+  * @source `surface` in lab/grid.js, solved for the angles
+  * @limits carry-map
+  */
+ function placeOf(point,out){
+  const x=(point[0]-middle[0])/width,y=(point[1]-middle[1])/depth,z=point[2]-middle[2]
+  out[0]=atan2(x,sqrt(y*y+z*z));out[1]=atan2(y,z)
+  return out[0]>=reach.u[0]&&out[0]<=reach.u[1]&&out[1]>=reach.v[0]&&out[1]<=reach.v[1]
+ }
+ /** Distance of a point from the resting skin.
+  * @param {number[]} point - x, y, z in head axes [mm]
+  * @param {number[]} out - receives the outward direction of the skin [none]
+  * @returns {number} height over the skin, negative inside, Infinity where the map ends [mm]
+  * @equation (|p - c| - radius) (n . direction)
+  * @source geometry
+  * @limits carry-map, carry-crop
+  */
+ function height(point,out){
+  if(!placeOf(point,place)||boxes&&!boxes.some(([u,v,wide,long])=>abs(place[0]-u)<=abs(wide)/2&&abs(place[1]-v)<=abs(long)/2))return Infinity
+  const x=(place[0]-reach.u[0])/du,y=(place[1]-reach.v[0])/dv,i=min(floor(x),columns-2),j=min(floor(y),rows-2),r=x-i,t=y-j,k=j*columns+i // not a limit: the last cell holds its own end
+  const w0=(1-r)*(1-t),w1=r*(1-t),w2=(1-r)*t,w3=r*t,q=k+columns,near=w0*radius[k]+w1*radius[k+1]+w2*radius[q]+w3*radius[q+1]
+  for(let c=0;c<3;c++)out[c]=w0*normal[3*k+c]+w1*normal[3*k+3+c]+w2*normal[3*q+c]+w3*normal[3*q+3+c]
+  const dx=point[0]-middle[0],dy=point[1]-middle[1],dz=point[2]-middle[2],far=sqrt(dx*dx+dy*dy+dz*dz)
+  return (far-near)*(dx*out[0]+dy*out[1]+dz*out[2])/far
+ }
+ return {columns,rows,reach,radius,normal,placeOf,height}
+}
+
+/** Force and turning load that a loc puts on its root in the pose it has now.
+ * @param {object} options - the loc and the world around it [see below]
+ * @param {number[][]} options.line - points of the loc from the pore to the tip [mm]
+ * @param {number[]} options.radii - radius of the loc at every point [mm]
+ * @param {number[]} options.neck - place about which the turning load is counted [mm]
+ * @param {number[]} options.gravity - direction and size of the weight in head axes [m/s2]
+ * @param {number} options.density - density of the loc, water included [g/cm3]
+ * @param {(Float64Array|null)} options.speeding - acceleration of every point in head axes, 3 per point, or null for a loc at rest [mm/s2]
+ * @param {(object|null)} options.map - result of `headMap`; null leaves the head out [none]
+ * @param {number} options.held - number of the point in a hand, 0 for none [none]
+ * @param {number} options.from - first point whose weight counts [none]
+ * @returns {object} {force, moment, weightN, resting}: load on the root [N, N mm], weight of the loc [N], points that lie on the head [none]
+ * @equation F = sum m (g - a), less at every touching point the part of the sum so far that presses into the skin; M = sum (x - neck) x f
+ * @source statics of a hanging chain; frictionless support
+ * @limits carry-touch, carry-other-locs, carry-held-slack; with a hand on the loc the moment is not known from here, only the force is
+ */
+export function locLoad({line,radii,neck,gravity,density,speeding=null,map=null,held=0,from=1}){
+ const force=[0,0,0],moment=[0,0,0],n=[0,0,0],last=line.length-1
+ let weightN=0,resting=0,end=last
+ const g=hypot(...gravity)
+ if(held>0&&g>0){
+  // The lowest point between root and hand: what hangs beyond it hangs on the hand.
+  let low=-Infinity
+  for(let j=0;j<=min(held,last);j++){ // not a limit: the hand cannot hold a point behind the tip
+   const drop=(line[j][0]*gravity[0]+line[j][1]*gravity[1]+line[j][2]*gravity[2])/g
+   if(drop>low){low=drop;end=j}
+  }
+ }
+ /** Adds one force at one place to the load.
+  * @param {number[]} p - place [mm]
+  * @param {number} x - force [N]
+  * @param {number} y - same, second number [N]
+  * @param {number} z - same, third number [N]
+  * @returns {undefined} changes force and moment
+  * @equation F += f, M += (p - neck) x f
+  * @source statics
+  * @limits none
+  */
+ const put=(p,x,y,z)=>{
+  const a=p[0]-neck[0],b=p[1]-neck[1],c=p[2]-neck[2]
+  force[0]+=x;force[1]+=y;force[2]+=z
+  moment[0]+=b*z-c*y;moment[1]+=c*x-a*z;moment[2]+=a*y-b*x
+ }
+ for(let j=last;j>=from;j--){
+  const p=line[j],q=line[j-1],long=hypot(p[0]-q[0],p[1]-q[1],p[2]-q[2]),r=(radii[j]+radii[j-1])/2
+  // Mass in kg from mm3 and g/cm3; force in N from m/s2.
+  const mass=PI*r*r*long*density*1e-6
+  weightN+=mass*g
+  if(j>end)continue
+  const x=mass*(gravity[0]-(speeding?speeding[3*j]*1e-3:0)),y=mass*(gravity[1]-(speeding?speeding[3*j+1]*1e-3:0)),z=mass*(gravity[2]-(speeding?speeding[3*j+2]*1e-3:0)) // not a limit: no speeding was given
+  put(p,x,y,z)
+  if(!map)continue
+  if(map.height(p,n)>radii[j]+choices.near)continue
+  const press=force[0]*n[0]+force[1]*n[1]+force[2]*n[2]
+  if(press>=0)continue
+  resting++
+  put(p,-press*n[0],-press*n[1],-press*n[2])
+ }
+ return {force,moment,weightN,resting}
+}
+
+/** Way of a pulled loc from its root to the hand, round the head when the head is in between.
+ * @param {number[]} from - place where the loc leaves its root hairs [mm]
+ * @param {number[]} hand - place of the hand [mm]
+ * @param {object} map - result of `headMap` [none]
+ * @param {number} radius - radius of the loc [mm]
+ * @param {number} friction - friction of the loc on the head [ratio]
+ * @returns {object} {length [mm], first: place towards which the root is pulled [mm], beyond: rest of the way from there to the hand [mm], share: pull at the root over pull of the hand [ratio], bend: angle by which the head turns the loc [rad], press: places where the loc presses on the head, {point [mm], normal [none], share: pressing force over pull of the hand [ratio], along: direction of the rubbing force on the skin [none]}}
+ * @equation shortest line outside the head; pull behind an arc = pull before it x exp(-friction x angle) (Euler and Eytelwein)
+ * @source geometry; rope over a drum (established)
+ * @limits carry-way, carry-hair-under
+ */
+export function pullWay(from,hand,map,radius,friction){
+ const count=choices.beads,beads=Array.from({length:count+1},(_,i)=>from.map((x,a)=>x+(hand[a]-x)*i/count)),n=[0,0,0],lift=radius+.15
+ const straight=hypot(hand[0]-from[0],hand[1]-from[1],hand[2]-from[2])
+ /** Pushes all inner points out of the head.
+  * @returns {number} largest push [mm]
+  * @equation p += (lift - height) n where height < lift
+  * @source geometry
+  * @limits carry-map
+  */
+ const clear=()=>{
+  let worst=0
+  for(let i=1;i<count;i++){
+   const p=beads[i]
+   for(let k=0;k<3;k++){
+    const inside=lift-map.height(p,n)
+    if(!(inside>1e-6))break
+    for(let a=0;a<3;a++)p[a]+=inside*n[a]
+    if(inside>worst)worst=inside
+   }
+  }
+  return worst
+ }
+ const free={length:straight,first:hand,beyond:0,share:1,bend:0,press:[]}
+ // The first bead sits next to the root, which is close to the skin anyway: it does not count as a crossing.
+ let crossed=false
+ for(let i=2;i<count&&!crossed;i++)if(map.height(beads[i],n)<lift-.5)crossed=true
+ if(!crossed)return free
+ clear()
+ for(let round=0;round<choices.rounds;round++){
+  for(let way=0;way<2;way++)for(let k=1;k<count;k++){
+   const i=way?count-k:k,p=beads[i],a=beads[i-1],b=beads[i+1]
+   for(let c=0;c<3;c++)p[c]+=.95*((a[c]+b[c])/2-p[c])
+  }
+  clear()
+ }
+ let length=0,bend=0
+ const press=[],turn=new Float64Array(count+1),piece=beads.slice(1).map((p,i)=>hypot(p[0]-beads[i][0],p[1]-beads[i][1],p[2]-beads[i][2]))
+ for(const x of piece)length+=x
+ for(let i=1;i<count;i++){
+  const a=beads[i-1],p=beads[i],b=beads[i+1],dot=((p[0]-a[0])*(b[0]-p[0])+(p[1]-a[1])*(b[1]-p[1])+(p[2]-a[2])*(b[2]-p[2]))/(piece[i-1]*piece[i]||1) // not a limit: guards 0/0
+  turn[i]=acos(min(1,max(-1,dot))) // not a limit: keeps rounding out of acos
+  if(map.height(p,n)>lift+.3)turn[i]=0
+  bend+=turn[i]
+ }
+ // Pull at each bend, from the hand back to the root.
+ let pull=1,first=count
+ for(let i=count-1;i>0;i--){
+  if(!turn[i])continue
+  const p=beads[i],b=beads[i+1],after=pull*exp(-friction*turn[i])
+  map.height(p,n)
+  press.push({point:p.slice(),normal:n.slice(),share:pull*turn[i],along:b.map((x,c)=>(x-p[c])/(piece[i]||1)*(pull-after))}) // not a limit: guards 0/0
+  pull=after;first=i
+ }
+ // The root is pulled towards a place far enough away that a small error of a bead does not turn the pull.
+ let reach=0,at=0
+ while(at<first&&at<count){reach+=piece[at];at++}
+ while(reach<8&&at<count){reach+=piece[at];at++}
+ return {length,first:beads[at],beyond:length-reach,share:pull,bend,press}
+}
+
+/** Stiffness of a loc against bending.
+ * @param {object} loc - what the loc is made of [see below]
+ * @param {number} loc.radius - radius of the loc [mm]
+ * @param {ArrayLike} loc.wide - wide width of its hairs, one per hair [um]
+ * @param {ArrayLike} loc.thin - thin width of its hairs, one per hair [um]
+ * @param {object} settings - scalp settings: hairModulus, wetness, weakShare, locBend [GPa, share, share, ratio]
+ * @returns {number} bending moment per curvature [N mm2]
+ * @equation B = locBend x E A (w^2 + t^2) / 32, A = area of hair in the cut = pi r^2 x density of the loc / density of hair; one hair has E pi w t^3 / 64 about one axis and E pi w^3 t / 64 about the other, here the mean
+ * @source beam theory for hairs that lie side by side and slide on each other (established); locBend is an assumption
+ * @limits carry-soft-loc
+ */
+export function locStiffness({radius,wide,thin},settings){
+ let square=0
+ for(let i=0;i<wide.length;i++)square+=(wide[i]**2+thin[i]**2)*1e-6/wide.length
+ return settings.locBend*fibreState(settings).modulus*PI*radius*radius*fixed.locDensity/fixed.fibreDensity*square/32
+}
+
+/** Density of a loc with its water.
+ * @param {number} wetness - 0 dry, 1 soaked [share]
+ * @returns {number} density [g/cm3]
+ * @equation density = 0.23 (1 + 1.2 wetness)
+ * @source 07-W04 and 07-W11 through evidence.js, as `locWeight` in bundle.js
+ * @limits an even density along the loc
+ */
+export const wetDensity=wetness=>fixed.locDensity*(1+(fixed.wetWeight-1)*wetness)
+
+/** Weight of one gram, for readers who think in grams.
+ * @returns {number} weight [N]
+ * @equation 0.001 kg x 9.81 m/s2
+ * @source strand.js
+ * @limits none
+ */
+export const gram=gramForce

@@ -1,0 +1,363 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Scalp preview</title>
+<style>
+ html,body{margin:0;height:100%;background:#efeae6;overflow:hidden;font:14px/1.45 system-ui,sans-serif;color:#2b211c}
+ canvas{display:block;width:100%;height:100%}
+ nav{position:fixed;left:12px;top:12px;display:flex;gap:6px;flex-wrap:wrap;max-width:calc(100% - 24px)}
+ nav select,nav label{background:#fffc;border:1px solid #0002;border-radius:8px;padding:6px 10px;font:inherit}
+ .label{position:fixed;background:#fffd;border-radius:6px;padding:2px 7px;font-size:12px;transform:translate(10px,-50%);white-space:nowrap;pointer-events:none}
+ .bare nav,.bare .label{display:none}
+</style>
+<canvas></canvas>
+<nav></nav>
+<!-- Stand-alone test page of the skin, the cutaway and the roots. Build it with
+     node lab/scalp/preview.mjs --page some/file.html, then open that file. -->
+<script type="module">
+import * as T from 'three'
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js'
+import data from '../data.js'
+import {detailFace} from '../face.js'
+import {rootRecords,folliclePath} from './follicle.js'
+import {scalpPoint,scalpNormal,tissueAt} from './regions.js'
+import {defaults} from './evidence.js'
+import {cutaway,poreMap,setHairStates,hexToLinear} from './geometry.js'
+import {scalpShiftAt,scalpBentAt,scalpCoordinates,scalpMovement} from './shader-chunks.js'
+import {createSkin,createTissue,createRoots,bufferGeometry,scalpUniforms,setMovement,setOpening,skinTiles} from './skin-material.js'
+
+const {PI,sin,cos,hypot,abs,sqrt,min,max}=Math
+const canvas=document.querySelector('canvas'),nav=document.querySelector('nav')
+const renderer=new T.WebGLRenderer({canvas,antialias:true,preserveDrawingBuffer:true})
+renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap
+const camera=new T.PerspectiveCamera(28,1,1,3000);camera.up.set(0,0,1)
+const settings={...defaults()},shared=scalpUniforms(),middle=new T.Vector3(0,8,53)
+const bytes=i=>Uint8Array.from(atob(data.raw[i]),s=>s.charCodeAt(0)).buffer
+const slots=data.slots,timing={}
+
+/** Draw one picture of the whole page state.
+ * @returns {void} nothing [none]
+ * @equation none, bookkeeping
+ * @source none
+ * @limits none
+ */
+function draw(){if(state.scene)renderer.render(state.scene,camera)}
+
+/** Load the painted face picture once.
+ * @returns {Promise<object>} THREE.Texture [none]
+ * @equation none, bookkeeping
+ * @source lab/data.js
+ * @limits none
+ */
+async function faceTexture(){
+ const texture=await new T.TextureLoader().loadAsync('data:image/jpeg;base64,'+data.raw[4])
+ texture.flipY=false;texture.colorSpace=T.SRGBColorSpace;texture.anisotropy=8
+ return texture
+}
+
+/** Shape of the head as in lab/model.js.
+ * @returns {object} THREE.BufferGeometry in millimetres [mm]
+ * @equation turn by 90 degrees and scale by 155
+ * @source lab/model.js portrait
+ * @limits none
+ */
+function headShape(){
+ const g=new T.BufferGeometry()
+ for(const [key,i,n] of [['position',0,3],['normal',1,3],['uv',2,2]])g.setAttribute(key,new T.BufferAttribute(new Float32Array(bytes(i)),n))
+ g.setIndex(new T.BufferAttribute(new Uint32Array(bytes(3)),1));g.rotateX(PI/2);g.scale(155,155,155)
+ return g
+}
+
+// Hair ribbons that always face the viewer, only for this page. They start at
+// the openings of the records and leave in the recorded direction.
+const hairHead='attribute vec3 aAlong;attribute float aSide;attribute float aWide;attribute vec3 aRoot;attribute vec3 aUp;varying float vAcross;varying vec3 vAlongView;\n'+scalpCoordinates+scalpMovement
+const hairPlace=`vAcross=aSide;vec3 look=projectionMatrix[3][3]>.5?vec3(viewMatrix[0][2],viewMatrix[1][2],viewMatrix[2][2]):normalize(cameraPosition-position);
+ // A hair rides on its root: it moves with the skin there and turns with it.
+ vec2 rootAt=scalpUV(aRoot);vec3 up=scalpBent(aUp,aRoot,rootAt,vec3(1.)),flow=scalpTurn(aAlong,aUp,up);
+ vec3 carried=aRoot+scalpShift(rootAt)+scalpTurn(position-aRoot,aUp,up);
+ vec3 wide=normalize(cross(flow,look));vec3 transformed=carried+wide*aSide*aWide;vAlongView=mat3(viewMatrix)*flow;`
+const hairMaterial=new T.MeshStandardMaterial({color:0x15100d,roughness:.5,side:T.DoubleSide})
+hairMaterial.onBeforeCompile=shader=>{
+ Object.assign(shader.uniforms,shared)
+ shader.vertexShader=hairHead+shader.vertexShader.replace('#include <begin_vertex>',hairPlace)
+ shader.fragmentShader='varying float vAcross;varying vec3 vAlongView;\n'+shader.fragmentShader.replace('#include <normal_fragment_maps>',`
+  {vec3 along=normalize(vAlongView),flat1=normalize(cross(along,vec3(0.,0.,1.))),up=cross(flat1,along);
+  if(up.z<0.)up=-up;
+  normal=normalize(flat1*vAcross*.94+up*sqrt(max(0.,1.-.88*vAcross*vAcross)));}`)
+}
+const hairDepth=new T.MeshDepthMaterial({depthPacking:T.RGBADepthPacking,side:T.DoubleSide})
+hairDepth.onBeforeCompile=shader=>{Object.assign(shader.uniforms,shared);shader.vertexShader=hairHead+shader.vertexShader.replace('#include <begin_vertex>',hairPlace)}
+
+/** Build hair ribbons for some sections.
+ * @param {object[]} sets - {slot, records} [none]
+ * @param {string} style - 'buzz' short curls, 'loc' gathered into a loc, 'none' [none]
+ * @param {number} length - length of short hairs [mm]
+ * @param {function} hidden - (u, v) => true for hairs that must not be drawn [none]
+ * @returns {object} THREE.Mesh [none]
+ * @equation short hairs: circle of radius 0.93 mm with a slow twist; locs: Bezier curve towards the section middle
+ * @source curl radius: evidence.js curlRadius
+ * @limits test hair only, not the hair of the simulator
+ */
+function hairs(sets,style,length,hidden=()=>false){
+ const steps=style==='loc'?16:9,position=[],along=[],side=[],wide=[],root=[],lift=[],index=[]
+ for(const {slot,records:r} of sets){
+  const top=new T.Vector3(...slot.p),out=new T.Vector3(...slot.n)
+  for(let k=0;k<r.count;k++){
+   if(hidden(r.u[k],r.v[k]))continue
+   const p=new T.Vector3().fromArray(r.position,3*k),n=new T.Vector3().fromArray(r.normal,3*k),d=new T.Vector3().fromArray(r.exit,3*k)
+   const b=new T.Vector3().crossVectors(n,d).normalize(),grow=length*(.75+.5*((k*7919)%97)/97),half=(r.wide[k]+r.thin[k])/4000,points=[]
+   if(style==='loc'){
+    const gone=p.clone().sub(top);gone.addScaledVector(out,-gone.dot(out))
+    const ring=gone.length(),flat=gone.clone().normalize(),turn=.5*((k*31)%13)/13
+    const p1=p.clone().addScaledVector(d,1.3).addScaledVector(n,.25),p2=top.clone().addScaledVector(out,2.6+.16*ring).addScaledVector(flat,3.3),p3=top.clone().addScaledVector(out,15).addScaledVector(flat.clone().applyAxisAngle(out,.7+turn),2.2*sqrt(min(1,ring/7))+.3)
+    for(let i=0;i<=steps;i++){const t=i/steps,q=1-t,w=.18*sin(5*t*(1+turn)+k);points.push(p.clone().multiplyScalar(q*q*q).addScaledVector(p1,3*q*q*t).addScaledVector(p2,3*q*t*t).addScaledVector(p3,t*t*t).addScaledVector(b,w*min(1,3*t)))}
+   }else{
+    const at=p.clone().addScaledVector(d,-.05),dir=d.clone(),turn=((k*13)%29)/29<.5?1:-1,ds=grow/steps
+    for(let i=0;i<=steps;i++){points.push(at.clone());at.addScaledVector(dir,ds);dir.applyAxisAngle(b,-turn*ds/1.05);dir.applyAxisAngle(n,.25*ds);if(dir.dot(n)<-.1&&at.clone().sub(p).dot(n)<.25)dir.addScaledVector(n,.35).normalize()}
+   }
+   const start=position.length/3
+   for(let i=0;i<=steps;i++){
+    const t=points[min(steps,i+1)].clone().sub(points[max(0,i-1)]).normalize(),taper=half*(style==='buzz'||i<steps?1:.6)
+    for(const s of [-1,1]){position.push(points[i].x,points[i].y,points[i].z);along.push(t.x,t.y,t.z);side.push(s);wide.push(taper);root.push(p.x,p.y,p.z);lift.push(n.x,n.y,n.z)}
+    if(i){const a=start+2*i;index.push(a-2,a-1,a,a-1,a+1,a)}
+   }
+  }
+ }
+ const g=new T.BufferGeometry()
+ for(const [name,list,n] of [['position',position,3],['aAlong',along,3],['aSide',side,1],['aWide',wide,1],['aRoot',root,3],['aUp',lift,3]])g.setAttribute(name,new T.BufferAttribute(new Float32Array(list),n))
+ g.setAttribute('normal',new T.BufferAttribute(new Float32Array(along),3));g.setIndex(index)
+ const mesh=new T.Mesh(g,hairMaterial);mesh.customDepthMaterial=hairDepth;mesh.castShadow=mesh.receiveShadow=true;mesh.frustumCulled=false
+ return mesh
+}
+
+/** Lamps of one light mood.
+ * @param {string} name - 'app' as in the app now, 'studio', 'grey' sky, 'sun', 'flash' next to the camera, 'lens' ring light [none]
+ * @param {object} focus - point the shadow is made for [mm]
+ * @param {number} reach - half the size of the shadow square [mm]
+ * @param {object} normal - outward normal at the focus [none]
+ * @returns {object[]} THREE lights [none]
+ * @equation light sums are close to pi, so white stays just below full white, except 'app'
+ * @source 'app': lab/app.js; others chosen for comparison with the photos
+ * @limits none
+ */
+function lamps(name,focus,reach,normal){
+ const list=[],add=(colour,power,from,shadow)=>{
+  const l=new T.DirectionalLight(colour,power);l.position.copy(focus).add(new T.Vector3(...from).normalize().multiplyScalar(500));l.target.position.copy(focus)
+  if(shadow){l.castShadow=true;l.shadow.mapSize.set(2048,2048);Object.assign(l.shadow.camera,{left:-reach,right:reach,top:reach,bottom:-reach,near:100,far:1000});l.shadow.radius=3;l.shadow.normalBias=min(.37,reach/300);l.shadow.bias=-.00013;l.shadow.camera.updateProjectionMatrix()}
+  list.push(l,l.target);return l
+ }
+ const sky=(up,down,power)=>{const l=new T.HemisphereLight(up,down,power);l.position.set(0,0,1);list.push(l)}
+ if(name==='app'){sky(0xfff7ed,0xe9e7f5,1.37);add(0xffecdb,2.7,[-350,-470,530],true).shadow.intensity=.53;add(0xffeddd,3.7,[200,450,380]);add(0xe1eeff,.88,[500,-220,170])}
+ if(name==='studio'){sky(0xf4f6ff,0x8a7f78,.75);add(0xfff1e2,2.3,[-380,-430,470],true);add(0xe6eeff,.55,[520,-160,150]);add(0xfff2e4,.8,[160,500,330])}
+ if(name==='grey'){sky(0xf2f5fb,0x7d776f,2.5);add(0xf4f6ff,.6,[-200,-300,700],true)}
+ if(name==='sun'){sky(0xc9dcff,0x93806b,.8);add(0xffe6bd,3,[-420,-250,420],true)}
+ if(name==='flash'){sky(0xeef1ff,0x8a7f78,.55);const l=add(0xfffaf2,2.6,camera.position.clone().sub(focus).normalize().addScaledVector(normal,.35).add(new T.Vector3(-.12,-.05,.25)).toArray(),true);l.shadow.intensity=.8}
+ if(name==='lens'){for(let i=0;i<8;i++){const a=PI*i/4,u=new T.Vector3(1,0,0).cross(normal).normalize(),v=new T.Vector3().crossVectors(normal,u);add(0xfffaf2,.66,normal.clone().multiplyScalar(1).addScaledVector(u,.55*cos(a)).addScaledVector(v,.55*sin(a)).toArray(),false)}}
+ return list
+}
+
+// Every picture: where the camera stands, how the hair is, which light.
+const views={
+ head:{title:'Head, 60 cm',at:'face',distance:600,style:'buzz',length:2.6,light:'studio'},
+ face:{title:'Face, 45 cm',at:'face',distance:420,style:'buzz',length:2.6,light:'studio',turn:[-.22,-.97,.05],target:[0,-40,8]},
+ crown:{title:'Head from above, 60 cm',at:'top',distance:600,style:'buzz',length:2.6,light:'studio'},
+ near:{title:'Short hair, 15 cm',slot:'L02.06',tilt:.75,spin:2.5,distance:150,style:'buzz',length:2.2,light:'studio'},
+ parts:{title:'Parts between locs, 15 cm',slot:'L01.06',tilt:.35,spin:2.7,distance:150,style:'loc',light:'sun'},
+ skin5:{title:'Skin, 5 cm',slot:'L02.06',tilt:.7,spin:2.5,distance:50,style:'buzz',length:1.4,light:'studio'},
+ parts5:{title:'Part line, 5 cm',corner:'L01.06',tilt:.45,spin:2.5,distance:50,style:'loc',light:'studio'},
+ lens:{title:'Skin magnifier',slot:'L02.06',tilt:0,spin:0,distance:14,style:'buzz',length:.7,light:'lens',matte:1},
+ cut:{title:'Window down to the bone',cut:'window',slot:'L01.06',tilt:.95,distance:80,style:'buzz',length:2,light:'studio'},
+ cut2:{title:'Window, close',cut:'window',slot:'L01.06',tilt:1.12,distance:38,style:'buzz',length:2,light:'studio'},
+ temple:{title:'Window at the temple',cut:'window',place:[.98,-.32],tilt:.95,distance:80,style:'buzz',length:1,light:'studio'},
+ block:{title:'Free block',cut:'block',slot:'L01.06',tilt:1.05,distance:82,style:'buzz',length:2,light:'studio'}
+}
+const state={name:'near',light:null,scene:null,skin:null,labels:[],settings}
+const cache=new Map()
+
+/** Root records of one section, made once.
+ * @param {object} slot - section from lab/data.js [none]
+ * @returns {object} {slot, records} [none]
+ * @equation count = 194 hairs per cm2 x area of the section
+ * @source evidence.js density
+ * @limits none
+ */
+function setOf(slot){
+ if(!cache.has(slot.id)){
+  const [u,v,w,h]=slot.box,a=scalpPoint(u,v,[0,0,0]),r=hypot(a[0],a[1]-8,a[2]-53),count=4*Math.round(1.94*abs(w)*r*h*r*cos(u)/4)
+  cache.set(slot.id,{slot,records:rootRecords({slot,count,settings:state.settings,width:1,depth:1,seed:slot.seed,day:0})})
+ }
+ return cache.get(slot.id)
+}
+
+let headGeometry=null,face=null
+/** Build the scene for one view and draw it.
+ * @param {string} name - key of `views` [none]
+ * @param {object} change - optional {light, settings, distance, tilt, spin, style, states, levels} [mixed]
+ * @returns {Promise<object>} timings and counts [ms, none]
+ * @equation none, bookkeeping
+ * @source none
+ * @limits none
+ */
+async function show(name,change={}){
+ const view={...views[name],...change},began=performance.now(),scene=new T.Scene(),report={name}
+ scene.background=new T.Color(view.background??(view.light==='app'?0xf4efec:0xcfcac6))
+ Object.assign(state.settings,change.settings);face??=await faceTexture();headGeometry??=headShape()
+ const slot=slots.find(h=>h.id===(view.slot??view.corner))??slots[0],place=view.place??(view.corner?[slot.box[0]-abs(slot.box[2])/2,slot.box[1]+slot.box[3]/2]:[slot.box[0],slot.box[1]])
+ const point=new T.Vector3(...scalpPoint(...place,[0,0,0])),normal=new T.Vector3(...scalpNormal(...place,[0,0,0]))
+ const whole=!!view.at,near=slots.filter(h=>whole||new T.Vector3(...h.p).distanceTo(point)<min(75,view.distance*.35+22)),sets=near.map(setOf)
+ let t=performance.now()
+ const tiles=skinTiles();report.tilesMs=performance.now()-t;t=performance.now()
+ const map=poreMap({sets:sets.map(s=>s.records)});report.poreMapMs=performance.now()-t;report.hairs=map.count
+ if(view.states)for(const [k,list] of sets.entries())setHairStates(map,k,list.records.phase.map((p,i)=>view.states(list,i,p)))
+ const skin=createSkin({settings:state.settings,shared,tiles,face});skin.setPores(map);skin.setMatte(view.matte??0)
+ setMovement(shared,view.levels??[])
+ let cut=null
+ if(view.cut){
+  cut=cutaway({surface:scalpPoint,tissueAt,settings:state.settings,records:view.cut==='block'?setOf(slot).records:sets.map(s=>s.records),path:folliclePath,center:view.cut==='block'?[slot.box[0],slot.box[1]]:place,axis:'side',halfWidth:view.half??(view.place?11:9),depth:view.long??18,style:view.cut,box:view.cut==='block'?slot.box:null,step:.5,roots:80})
+  const tissue=createTissue({settings:state.settings,shared}),body=new T.Mesh(bufferGeometry(cut.tissue),tissue.material)
+  body.customDepthMaterial=tissue.depthMaterial;body.castShadow=body.receiveShadow=true;scene.add(body)
+  if(cut.roots){
+   const look=createRoots({settings:state.settings,shared}),tubes=new T.Mesh(bufferGeometry(cut.roots),look.material)
+   look.setDepths(cut.tissue.near[1],cut.tissue.far[2]);tubes.customDepthMaterial=look.depthMaterial;tubes.castShadow=tubes.receiveShadow=true;scene.add(tubes)
+   report.roots=cut.roots.hairs.length;report.rootsSkipped=cut.roots.skipped
+  }
+ }
+ setOpening(shared,cut?.opening??null)
+ let surface
+ if(view.cut==='block'){const flat=createSkin({settings:state.settings,shared,tiles});flat.setPores(map);surface=new T.Mesh(bufferGeometry(cut.skin),flat.material);surface.customDepthMaterial=flat.depthMaterial}
+ else{
+  surface=new T.Mesh(headGeometry,skin.material);surface.customDepthMaterial=skin.depthMaterial
+  if(whole)detailFace(surface)
+ }
+ surface.castShadow=surface.receiveShadow=true;scene.add(surface)
+ if(view.style!=='none'){
+  const shown=view.cut==='block'?[setOf(slot)]:sets,strands=hairs(shown,view.style,view.length??2,cut?.removes)
+  scene.add(strands);report.hairTriangles=strands.geometry.index.count/3
+ }
+ // Camera.
+ const width=canvas.clientWidth,height=canvas.clientHeight
+ renderer.setPixelRatio(1);renderer.setSize(width,height,false);camera.aspect=width/height;camera.fov=view.fov??28
+ let target=point.clone()
+ if(view.at==='face'){target=new T.Vector3(...(view.target??[0,-5,18]));camera.position.copy(target).add(new T.Vector3(...(view.turn??[-.52,-.80,.30])).normalize().multiplyScalar(view.distance))}
+ else if(view.at==='top'){target=new T.Vector3(0,5,75);camera.position.copy(target).add(new T.Vector3(-.30,-.45,.84).normalize().multiplyScalar(view.distance))}
+ else{
+  let along=new T.Vector3(1,0,0).addScaledVector(normal,-normal.x).normalize()
+  const across=new T.Vector3().crossVectors(normal,along)
+  let dir=along.clone().multiplyScalar(cos(view.spin??0)).addScaledVector(across,sin(view.spin??0))
+  if(cut&&view.cut==='window'){dir=new T.Vector3(...cut.frame.across).negate();target.addScaledVector(normal,-(view.distance<60?2.4:4.5)).addScaledVector(dir,view.distance<60?0:4)}
+  if(view.cut==='block'){dir=dir.set(-.35,-1,0).normalize();target.addScaledVector(normal,-4)}
+  camera.position.copy(target).addScaledVector(normal,view.distance*cos(view.tilt)).addScaledVector(dir,view.distance*sin(view.tilt))
+ }
+ camera.near=max(.5,view.distance*.05);camera.far=view.distance*4+400;camera.lookAt(target);camera.updateProjectionMatrix()
+ for(const l of lamps(view.light,target,whole?170:min(60,view.distance*.45+8),normal))scene.add(l)
+ state.scene?.traverse(o=>{if(o.geometry&&o.geometry!==headGeometry)o.geometry.dispose()})
+ Object.assign(state,{name,scene,skin,view,cut,map,target})
+ t=performance.now();draw();renderer.getContext().finish();report.drawMs=performance.now()-t
+ report.totalMs=performance.now()-began;report.triangles=renderer.info.render.triangles
+ labels(cut);return report
+}
+
+/** Put the layer names next to the cut.
+ * @param {object|null} cut - result of cutaway [none]
+ * @returns {void} nothing [none]
+ * @equation none, projects each label point
+ * @source geometry.js cutaway labels
+ * @limits labels are pushed down until they do not cover each other
+ */
+function labels(cut){
+ for(const l of state.labels)l.remove()
+ let lowest=-1e9
+ state.labels=(cut?.labels??[]).map(l=>{
+  const p=new T.Vector3(...l.point).project(camera),e=document.createElement('div')
+  e.className='label';e.textContent=`${l.title} ${l.thicknessMm.toFixed(2)} mm`;e.style.left=(p.x+1)/2*canvas.clientWidth+'px';e.style.top=(lowest=max(lowest+23,(1-p.y)/2*canvas.clientHeight))+'px'
+  document.body.append(e);return e
+ })
+}
+
+/** Colour check: skin of colour #6B4733 under an even white sky must come out near #755647.
+ * @returns {number[]} sRGB colour of the middle pixel [0-255]
+ * @equation picture = base + mirrored share of the sky
+ * @source 08-look, appearance under a white dome with F0 0.028
+ * @limits smooth patch without openings
+ */
+function dome(){
+ const scene=new T.Scene(),skin=createSkin({settings:{...settings,skinToneSpread:0,flakes:0,oil:0,poreVisibility:0,net:0},shared:scalpUniforms()})
+ skin.uniforms.uSkinBase.value.fromArray(hexToLinear('#6B4733'))
+ const light=new T.HemisphereLight(0xffffff,0xffffff,PI);scene.add(light)
+ const p=scalpPoint(-.3,.15,[0,0,0]),n=scalpNormal(-.3,.15,[0,0,0]),mesh=new T.Mesh(headGeometry??=headShape(),skin.material);scene.add(mesh)
+ const eye=new T.PerspectiveCamera(10,1,10,2000);eye.position.set(...p.map((x,i)=>x+n[i]*400));eye.lookAt(...p)
+ const target=new T.WebGLRenderTarget(32,32,{type:T.FloatType}),pixel=new Float32Array(4*32*32)
+ renderer.setRenderTarget(target);renderer.render(scene,eye);renderer.readRenderTargetPixels(target,0,0,32,32,pixel);renderer.setRenderTarget(null)
+ const mean=[0,0,0]
+ for(let k=0;k<1024;k++)for(let a=0;a<3;a++)mean[a]+=pixel[4*k+a]/1024
+ const encode=c=>Math.round(255*(c<=.0031308?12.92*c:1.055*c**(1/2.4)-.055))
+ return {srgb:mean.map(encode),mirrored:mean.map((c,a)=>c-hexToLinear('#6B4733')[a]),shadowColour:skin.material.userData.shadowColour}
+}
+
+/** Compare the movement function on the graphics card with its JavaScript copy.
+ * @param {object[]} levels - movement grids [rad, mm]
+ * @returns {object} largest difference of movement [mm], of the normal and of a turned direction [none]
+ * @equation none, direct comparison at 4096 points
+ * @source shader-chunks.js
+ * @limits none
+ */
+function parity(levels){
+ const probe=scalpUniforms();setMovement(probe,levels)
+ const material=new T.ShaderMaterial({glslVersion:T.GLSL3,uniforms:{...probe,uMode:{value:0}},vertexShader:'void main(){gl_Position=vec4(position.xy,0.,1.);}',
+  fragmentShader:'precision highp float;out vec4 result;uniform int uMode;\n'+scalpCoordinates+scalpMovement+`
+  void main(){vec2 s=gl_FragCoord.xy/64.;vec2 uv=vec2(-1.5+3.*s.x,-1.3+3.7*s.y);
+  vec3 e=vec3(sin(uv.x),sin(uv.y)*cos(uv.x),cos(uv.y)*cos(uv.x)),p=SCALP_CENTRE+90.*e;
+  vec3 tilted=normalize(e+vec3(.3*sin(3.*uv.x),.4*cos(2.*uv.y),.2));
+  result=uMode==0?scalpField(uv):uMode==1?vec4(scalpBent(normalize(e+vec3(.1,.2,-.1)),p,uv,vec3(1.05,.97,1.)),1.):vec4(scalpTurn(vec3(.36,.48,.8),e,tilted),1.);}`})
+ const scene=new T.Scene();scene.add(new T.Mesh(new T.PlaneGeometry(2,2),material))
+ const target=new T.WebGLRenderTarget(64,64,{type:T.FloatType}),pixel=new Float32Array(4*64*64),worst=[0,0,0]
+ for(const mode of [0,1,2]){
+  material.uniforms.uMode.value=mode;renderer.setRenderTarget(target);renderer.render(scene,camera);renderer.readRenderTargetPixels(target,0,0,64,64,pixel);renderer.setRenderTarget(null)
+  for(let j=0;j<64;j++)for(let i=0;i<64;i++){
+   const u=-1.5+3*(i+.5)/64,v=-1.3+3.7*(j+.5)/64,e=[sin(u),sin(v)*cos(u),cos(v)*cos(u)],k=4*(j*64+i)
+   let want=scalpShiftAt(levels,u,v)
+   if(mode===2){
+    const v3=(...a)=>new T.Vector3(...a),to=v3(e[0]+.3*sin(3*u),e[1]+.4*cos(2*v),e[2]+.2).normalize()
+    want=v3(.36,.48,.8).applyQuaternion(new T.Quaternion().setFromUnitVectors(v3(...e),to)).toArray()
+   }
+   if(mode===1){const n=[e[0]+.1,e[1]+.2,e[2]-.1],s=hypot(...n);want=scalpBentAt(levels,n.map(x=>x/s),[90*e[0],8+90*e[1],53+90*e[2]],[1.05,.97,1])}
+   for(let a=0;a<3;a++)worst[mode]=max(worst[mode],abs(pixel[k+a]-want[a]))
+  }
+ }
+ return {shiftMm:worst[0],normal:worst[1],turn:worst[2]}
+}
+
+/** A made-up lift for tests: one tent and one side pull.
+ * @param {number[]} centre - middle of the tent [rad]
+ * @param {number} height - height of the tent [mm]
+ * @param {number} slide - side movement [mm]
+ * @returns {object[]} two movement grids [rad, mm]
+ * @equation bell curve in the angle from the middle
+ * @source none, a test shape
+ * @limits not from the physics
+ */
+function tent(centre,height=8,slide=2){
+ const fill=(u0,v0,du,dv,nu,nv)=>{
+  const data=new Float32Array(4*nu*nv),n=[0,0,0]
+  for(let j=0;j<nv;j++)for(let i=0;i<nu;i++){
+   const u=u0+i*du,v=v0+j*dv,d=hypot(u-centre[0],v-centre[1]),a=height*Math.exp(-d/.10)*(1-Math.exp(-(d+.02)/.03)*.3)
+   scalpNormal(u,v,n);const s=slide*Math.exp(-((d/.3)**2)),k=4*(j*nu+i)
+   for(let x=0;x<3;x++)data[k+x]=n[x]*a;data[k]+=s;data[k+3]=.12*Math.exp(-d/.1)
+  }
+  return {u0,v0,du,dv,nu,nv,data}
+ }
+ return [fill(-1.34,-1.12,.04,.04,68,84),fill(centre[0]-.3,centre[1]-.3,.015,.015,41,41)]
+}
+
+const pick=document.createElement('select'),mood=document.createElement('select')
+for(const [key,v] of Object.entries(views))pick.add(new Option(v.title,key))
+for(const [key,title] of [['','light of the view'],['app','light of the app'],['studio','studio'],['grey','grey sky'],['sun','low sun'],['flash','phone flash']])mood.add(new Option(title,key))
+nav.append(pick,mood)
+const change=()=>show(pick.value,mood.value?{light:mood.value}:{}).then(()=>{orbit.target.copy(state.target);orbit.update()})
+pick.onchange=mood.onchange=change
+const orbit=new OrbitControls(camera,canvas);orbit.addEventListener('change',()=>{draw();labels(state.cut)})
+Object.assign(window,{show,dome,parity,tent,views,state,renderer,camera,draw,ready:true})
+if(!location.hash.includes('wait'))change()
+</script>
+</html>
