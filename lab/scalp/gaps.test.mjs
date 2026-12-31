@@ -74,7 +74,13 @@ for(const level of ['near','mid','full']){
  notes.push(`${level}: ${parts.length/3} pieces of hair, ${short} of ${picks.length} gaps up to ${worst.toFixed(1)} mm too long`)
 }
 
-// 5. No hairs out, no gaps. A hair that this drawing only shows as a picture has none either.
+// 5. Two gaps between the same two points of the drawing become one, from the start of the first to the end of the second. Others stay two.
+{
+ const five={joints:4,place:new Float32Array([0,1,2,3,4].flatMap(j=>[0,0,j,j])),parts:new Uint32Array([4*7+2,0,5])},of=(...list)=>gapsOf(five,list.map(([from,to])=>({kind:2,number:7,from,to,whole:false}))).map(r=>r.map(x=>+x.toFixed(6)))
+ assert.deepEqual(of([1.2,1.4],[1.6,1.8]),[[2,3,1.2,-1.8]]);assert.deepEqual(of([1.6,2.5],[1.2,1.4]),[[2,4,1.2,-2.5]]);assert.deepEqual(of([.5,.7],[2.5,2.7]),[[1,2,.5,-.7],[3,4,2.5,-2.7]])
+}
+
+// 6. No hairs out, no gaps. A hair that this drawing only shows as a picture has none either.
 {const strands=buildSection(guide,sim.settings,'far').strands;assert.deepEqual(gapsOf(strands,[]),[]);assert.deepEqual(gapsOf(strands,[{kind:1,number:3,from:2,to:3,whole:false}]),[])}
 for(const {id,where,what,why,effect,evidence} of limits)assert.ok(id.startsWith('gaps-')&&where&&what&&why&&effect&&['measured','derived','assumption'].includes(evidence))
 console.log('Gaps in the drawing of a loc passed.',notes.join('; '),((performance.now()-began)/1000).toFixed(1)+' s')

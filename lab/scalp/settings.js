@@ -1,7 +1,7 @@
 // The settings of the living scalp, in the form that the rest of the simulator uses.
 // In a case they stand next to all other settings, with names like `scalp.skinStretch`.
 // A case that has none of them comes from before the living scalp: its head does not give way.
-import {checkSettings,descriptors,randomize} from './evidence.js'
+import {checkSettings,descriptors,randomize,relations} from './evidence.js'
 
 /** What this module decides by itself.
  * @returns {object[]} entries {id, where, what, why, effect, evidence} [none]
@@ -117,16 +117,22 @@ const later=[prefix+'locHold']
  */
 export const completed=settings=>({...Object.fromEntries(later.map(key=>[key,scalpBase[key]])),...settings})
 
+// Units as a person reads them. Those with an empty text say what they are without one.
+const signs={none:'',ratio:'',share:'','L*':'','SD of ln':'',x:' times',um:' \u00b5m',deg:'\u00b0',gf:' g','N/mm2':' N/mm\u00b2','per cm2':' per cm\u00b2','ug/cm2':' \u00b5g/cm\u00b2'}
 /** Checks the scalp settings of a case that comes from outside.
  * @param {object} settings - settings of a case [none]
- * @returns {(string|null)} first thing that is wrong, in words, or null [none]
+ * @returns {(string|null)} first thing that is wrong, as a sentence for the person who opens the file, or null [none]
  * @equation none, bookkeeping
  * @source ranges and pairs in evidence.js
  * @limits a value between two steps of its slider is allowed
  */
 export function wrongIn(settings){
- const {changes,filled}=checkSettings(scalpOf(settings)),unknown=Object.keys(settings).find(key=>key.startsWith(prefix)&&!scalpKeys.includes(key))
- if(unknown)return 'Unknown setting '+unknown
- if(filled.length)return 'Missing setting '+prefix+filled[0]
- return changes.length?prefix+changes[0].key+' is '+changes[0].reason:null
+ const {changes,filled}=checkSettings(scalpOf(settings)),unknown=Object.keys(settings).find(key=>key.startsWith(prefix)&&!scalpKeys.includes(key)),of=key=>scalpSettings.find(item=>item.key===prefix+key)
+ if(unknown)return 'LocLab does not know the scalp setting '+unknown.slice(prefix.length)+' in this file.'
+ if(filled.length)return 'The scalp setting "'+of(filled[0]).label+'" is missing in this file.'
+ if(!changes.length)return null
+ const [{key,from,reason}]=changes,{label,min,max,unit}=of(key),pair=relations.find(r=>r.low===key&&r.why===reason)
+ if(typeof from!=='number'||!Number.isFinite(from))return 'The scalp setting "'+label+'" in this file is not a number.'
+ if(pair)return '"'+label+'" is higher than "'+of(pair.high).label+'" in this file, but '+reason+'.'
+ return '"'+label+'" is '+from+' in this file. It can be '+min+' to '+max+(signs[unit]??' '+unit)+'.'
 }

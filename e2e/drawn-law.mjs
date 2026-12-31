@@ -69,28 +69,37 @@ uniform mat4 modelMatrix, viewMatrix, projectionMatrix; uniform vec3 cameraPosit
   gl.uniform2f(u('uUnitToMm'), 1, 1); gl.uniform1i(u('uFateCount'), rows)
   picture('uGuides', open(guides), 3 * span, open(guides).length / 12 / span); picture('uFates', open(fates), across, open(fates).length / 4 / across); picture('uShadow', new Float32Array(4), 1, 1)
   levels.forEach((g, k) => { picture('uScalpField' + k, g ? open(g.data) : new Float32Array(16), g?.nu ?? 2, g?.nv ?? 2); gl.uniform4f(u('uScalpBounds' + k), ...(g ? [g.u0, g.v0, g.du, g.dv] : [0, 0, 0, 0])) })
-  // Every point is the first end of its own piece of hair.
+  // A piece of hair goes from each point to the next one.
   const feed = (name, data, size, whole) => { const at = gl.getAttribLocation(program, name); if (at < 0) return; gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW); gl.enableVertexAttribArray(at); if (whole) gl.vertexAttribIPointer(at, size, gl.UNSIGNED_INT, 0, 0); else gl.vertexAttribPointer(at, size, gl.FLOAT, false, 0, 0); gl.vertexAttribDivisor(at, 1) }
   const next = points.slice(); next.copyWithin(0, 4)
   feed('place0', points, 4); feed('place1', next, 4); feed('pack0', new Uint32Array(2 * count).map((_, i) => i % 2 ? 0 : 0x7f00007f), 2, true); feed('pack1', new Uint32Array(2 * count).map((_, i) => i % 2 ? 0 : 0x7f00007f), 2, true)
-  const result = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, null); gl.bindBuffer(gl.TRANSFORM_FEEDBACK_BUFFER, result); gl.bufferData(gl.TRANSFORM_FEEDBACK_BUFFER, 16 * count, gl.STREAM_READ)
-  gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, gl.createTransformFeedback()); gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 0, result)
-  gl.enable(gl.RASTERIZER_DISCARD); gl.beginTransformFeedback(gl.POINTS); gl.drawArraysInstanced(gl.POINTS, 0, 1, count); gl.endTransformFeedback()
-  const read = new Float32Array(4 * count); gl.getBufferSubData(gl.TRANSFORM_FEEDBACK_BUFFER, 0, read)
-  if (gl.getError()) throw Error('The graphics card reports an error.')
-  let text = ''
-  const bytes = new Uint8Array(read.buffer)
-  for (let i = 0; i < bytes.length; i += 32768) text += String.fromCharCode(...bytes.subarray(i, i + 32768))
-  return btoa(text)
+  gl.bindBuffer(gl.ARRAY_BUFFER, null); gl.enable(gl.RASTERIZER_DISCARD)
+  // Both ends of the piece, one after the other.
+  return [0, 1].map(end => {
+    const result = gl.createBuffer(); gl.bindBuffer(gl.TRANSFORM_FEEDBACK_BUFFER, result); gl.bufferData(gl.TRANSFORM_FEEDBACK_BUFFER, 16 * count, gl.STREAM_READ)
+    gl.bindTransformFeedback(gl.TRANSFORM_FEEDBACK, gl.createTransformFeedback()); gl.bindBufferBase(gl.TRANSFORM_FEEDBACK_BUFFER, 0, result)
+    gl.vertexAttrib2f(gl.getAttribLocation(program, 'corner'), 0, end)
+    gl.beginTransformFeedback(gl.POINTS); gl.drawArraysInstanced(gl.POINTS, 0, 1, count); gl.endTransformFeedback()
+    const read = new Float32Array(4 * count); gl.getBufferSubData(gl.TRANSFORM_FEEDBACK_BUFFER, 0, read)
+    if (gl.getError()) throw Error('The graphics card reports an error.')
+    let text = ''
+    const bytes = new Uint8Array(read.buffer)
+    for (let i = 0; i < bytes.length; i += 32768) text += String.fromCharCode(...bytes.subarray(i, i + 32768))
+    return btoa(text)
+  })
 }, {shader, place: pack(place), guides: pack(table.texture.value.image.data), span: table.span, joints: h.line.length, moved, rows: fates.length / 4, across: fatesAcross,
   fates: pack(Float32Array.from({length: 4 * fatesAcross * Math.ceil(fates.length / 4 / fatesAcross)}, (_, i) => fates[i] ?? 0)), levels: scalp.levels.map(g => g && {...g, data: pack(g.data)})})
 await browser.close()
 
-const seen = new Float32Array(Uint8Array.from(Buffer.from(got, 'base64')).buffer), worst = {}, went = {}
+const seen = got.map(text => new Float32Array(Uint8Array.from(Buffer.from(text, 'base64')).buffer)), worst = {}, went = {}
 for (let j = 0; j < total; j++) {
+  // The last point of a hair starts no piece.
+  if (j % (N + 1) === N) continue
   const kind = ['whole hairs', 'stumps', 'without a root'][{'-1': 0, 0: 1, 1: 2}[kindOf(Math.floor(j / (N + 1)))]]
-  const off = Math.hypot(...[0, 1, 2].map(k => seen[4 * j + k] - want[3 * j + k])), way = Math.hypot(...[0, 1, 2].map(k => want[3 * j + k] - place[4 * j + k]))
-  worst[kind] = Math.max(worst[kind] ?? 0, off); went[kind] = Math.max(went[kind] ?? 0, way)
+  for (const end of [0, 1]) {
+    const i = j + end, off = Math.hypot(...[0, 1, 2].map(k => seen[end][4 * j + k] - want[3 * i + k])), way = Math.hypot(...[0, 1, 2].map(k => want[3 * i + k] - place[4 * i + k]))
+    worst[kind] = Math.max(worst[kind] ?? 0, off); went[kind] = Math.max(went[kind] ?? 0, way)
+  }
 }
 for (const kind in worst) { console.log(`${kind}: moved by up to ${went[kind].toFixed(1)} mm, screen and simulator differ by at most ${worst[kind].toFixed(4)} mm`); assert.ok(worst[kind] < .02, kind) }
 console.log(`drawn-law: ${total} points of ${hairs} root hairs lie where the simulator takes them to be`)
