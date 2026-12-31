@@ -70,6 +70,7 @@ export const limits=[
   why:'The grip limit is one number.',effect:'The caller has to move the grip by leashSlipMm.',evidence:'assumption'},
  {id:'skin-bow',where:'bodyForces, bodyStiffness',what:'The loc beyond the neck resists a turn of the neck like one spring, the same in all directions.',
   why:'The solver knows the neck only. The loc itself moves in the loc engine.',effect:'Bending that is spread unevenly along the loc is not seen.',evidence:'derived'},
+ {id:'skin-moment',where:'bear, momentOn',what:'While a neck on a spring looks for its balance, the turning load of its loc pushes on the turn vector (axis times angle). It is the asked moment in the pose in which it was given: at the start of the step, or at rest for the load of the resting pose.',why:'A moment with a fixed direction has no energy when its body turns, and the neck would not find its balance. What a loc really does lies on both sides: a hanging one turns its neck back, a standing one tips it further.',effect:'Within one step the moment turns along with half of the turn of the neck: 1 % at 1 degree. At the end of a movement nothing is left of it.',evidence:'derived'},
  {id:'skin-spring',where:'sprung, springPush',what:'The spring under a neck answers to the turn written as one axis times one angle, up to half a turn.',
   why:'The caller gives its stiffness for small turns.',effect:'Beyond a few tens of degrees the true stiffness of some hundred curled hairs is not known.',evidence:'assumption'},
  {id:'skin-neck-first',where:'floating, easeNeck',what:'A single neck without a fingertip is balanced alone first, then together with the skin.',
@@ -585,7 +586,7 @@ export class SkinSheet{
   this.touched=new Int32Array(n);this.touchIndex=new Int32Array(n).fill(-1);this.touchedCount=0;this.tieTouched=0
   this.tip=null;this.tipBefore=new Float64Array(3);this.tipKnown=false;this.tipAxis=new Float64Array(3)
   this.scalpCap=null;this.farPull=new Float64Array(3)
-  this.twistAxis=new Float64Array(3);this.bowLeft=new Float64Array(3);this.springMove=new Float64Array(6);this.turnMap=new Float64Array(9);this.springWay=new Float64Array(36);this.springPart=new Float64Array(36);this.kernel={Q:new Float64Array(18),T:new Float64Array(9)}
+  this.twistAxis=new Float64Array(3);this.bowLeft=new Float64Array(3);this.springMove=new Float64Array(6);this.turnMap=new Float64Array(9);this.turnLoad=new Float64Array(3);this.springWay=new Float64Array(36);this.springPart=new Float64Array(36);this.kernel={Q:new Float64Array(18),T:new Float64Array(9)}
   this.damp=0;this.gripFit=.01;this.gripLimit=30;this.lumping=.95;this.newtonLimit=100;this.cgLimit=600;this.roundLimit=12
   this.spot=new Float64Array(2);this.neck=new Float64Array(36);this.corner=new Float64Array(4);this.strainKnown=false
   this.report={converged:true,newton:0,cg:0,eased:0,residualN:0,limitN:0,balanceN:0,tipForce:new Float64Array(3),leashN:0,slipping:false,tipSlipShare:0,tipSquashMm:0,barN:0,gripGap:0,leashSlipMm:0,tiesOutside:0,tiesMoved:0,reason:''}
@@ -1080,7 +1081,7 @@ export class SkinSheet{
   report.leashN=0;report.leashSlipMm=0
   for(let i=0,b=this.d.length;i<bodies.length;i++,b+=6){
    const body=bodies[i],M=body.matrix
-   for(let k=0;k<3;k++){residual[b+k]+=body.force[k];residual[b+3+k]+=body.moment[k]/arm}
+   for(let k=0;k<3;k++){residual[b+k]+=body.force[k];if(!body.spring)residual[b+3+k]+=body.moment[k]/arm}
    const leash=body.leash,pull=body.pull
    pull[0]=pull[1]=pull[2]=0
    if(leash){
@@ -1106,8 +1107,8 @@ export class SkinSheet{
     residual[b+3]-=k*left[0];residual[b+4]-=k*left[1];residual[b+5]-=k*left[2]
    }
    if(body.spring){
-    const push=this.springPush(body)
-    for(let r=0;r<6;r++)residual[b+r]+=r<3?push[r]:push[r]/arm
+    const push=this.springPush(body),load=this.momentOn(body)
+    for(let r=0;r<6;r++)residual[b+r]+=r<3?push[r]:(push[r]+load[r-3])/arm
    }
   }
  }
@@ -1141,12 +1142,38 @@ export class SkinSheet{
   push[3]=J[0]*p+J[3]*q+J[6]*r;push[4]=J[1]*p+J[4]*q+J[7]*r;push[5]=J[2]*p+J[5]*q+J[8]*r
   return push
  }
+ /** Takes up the turning load of a body that stands on a spring. A moment that kept its direction while the body turns would have no energy: the balance could be missed from every side. So the load pushes on the turn vector instead, and in the pose in which it was given it is the asked moment.
+  * @param {object} body - one of bodies [none]
+  * @returns {undefined} fills body.borne
+  * @equation borne = moment for a load of the resting pose (`steady`); otherwise J^-T moment = m - a t x m + b t x (t x m), a = (1 - cos|t|)/|t|^2, b = (|t| - sin|t|)/|t|^3, t = turn as axis times angle
+  * @source derivative of the turn vector (geometry of rotations, established)
+  * @limits skin-moment
+  */
+ bear({moment:[p,q,r],turn:[w,x,y,z],borne,steady}){
+  borne[0]=p;borne[1]=q;borne[2]=r
+  const s=sqrt(x*x+y*y+z*z)
+  if(steady||!(s>1e-12))return
+  const t=2*atan2(w<0?-s:s,abs(w)),a=(1-cos(t))/(t*s),b=(t-sin(t))/(t*s*s),u=y*r-z*q,v=z*p-x*r,n=x*q-y*p // not a limit: |x, y, z| = sin(t/2), so t x m = (t/s) (x, y, z) x m, and the factors follow
+  borne[0]+=-a*u+b*(y*n-z*v);borne[1]+=-a*v+b*(z*u-x*n);borne[2]+=-a*n+b*(x*v-y*u)
+ }
+ /** Turning load of a body in its pose now.
+  * @param {object} body - one of bodies, with a spring, right after `springPush` [none]
+  * @returns {Float64Array} moment about the middle of the neck, the same list every time [N mm]
+  * @equation J^T borne, J as in `springPush`
+  * @source see `bear`
+  * @limits skin-moment
+  */
+ momentOn({borne:[p,q,r]}){
+  const J=this.turnMap,out=this.turnLoad
+  out[0]=J[0]*p+J[3]*q+J[6]*r;out[1]=J[1]*p+J[4]*q+J[7]*r;out[2]=J[2]*p+J[5]*q+J[8]*r
+  return out
+ }
  /** Stiffness of the spring on a body.
   * @param {object} body - one of bodies, with a spring [none]
   * @param {number} b - its first row in the core [none]
   * @param {boolean} careful - true leaves out the part that can be negative [none]
   * @returns {undefined} adds to core
-  * @equation B^T S B with B = (1, J), and for the turns the symmetric part of (d(J^T w)/dt) J, w = last three of S m - h; d(J^T w)/dt = -[w]/2 - c ([t x w] + [t][w]) + c'/|t| (t x (t x w)) t^T
+  * @equation B^T S B with B = (1, J), and for the turns the symmetric part of (d(J^T w)/dt) J, w = last three of S m - h - load, load = `borne`; d(J^T w)/dt = -[w]/2 - c ([t x w] + [t][w]) + c'/|t| (t x (t x w)) t^T
   * @source derivative of `springPush`
   * @limits see limits: skin-spring
   */
@@ -1162,7 +1189,7 @@ export class SkinSheet{
   if(careful)return
   const x=moved[3]+at[3],y=moved[4]+at[4],z=moved[5]+at[5],size=x*x+y*y+z*z,t=sqrt(size),far=t>.1
   const c=t>.01?1/size-cos(t/2)/(2*t*sin(t/2)):1/12+size/720,rise=far?(-2/(size*t)+1/(4*t*sin(t/2)**2)+cos(t/2)/(2*size*sin(t/2)))/t:1/360+size/7560+size*size/201600 // not a limit: the series of the same law, exact to 1e-10 below 0.1
-  let p=-bias[3],q=-bias[4],r=-bias[5]
+  let p=-bias[3]-body.borne[0],q=-bias[4]-body.borne[1],r=-bias[5]-body.borne[2]
   for(let k=0;k<6;k++){p+=S[18+k]*moved[k];q+=S[24+k]*moved[k];r+=S[30+k]*moved[k]}
   const u=y*r-z*q,v=z*p-x*r,w=x*q-y*p,U=rise*(y*w-z*v),V=rise*(z*u-x*w),W=rise*(x*v-y*u),dot=x*p+y*q+z*r
   // Q = d(J^T w)/dt; [t][w] = w t^T - (t . w) 1
@@ -1930,6 +1957,7 @@ export class SkinSheet{
   this.kappa=1-time.force+ease.gain;this.taken=1-time.creep*(1-ease.creep)
   for(let i=0;i<past.length;i++){past[i]=ease.force*memory[i]-ease.gain*elasticOld[i];gone[i]=ease.creep*crept[i]}
   if(this.scalpCap)this.scalpCap.begin(dt)
+  for(const body of this.bodies)this.bear(body)
   this.pose()
   if(!this.tip){this.tipKnown=false;this.grip.fill(0);this.sliding.fill(0);this.hold.fill(0)}
   this.coverSkin();this.layBars()
@@ -2163,7 +2191,10 @@ export class SkinSheet{
   for(let i=0;i<touchCount;i++){const a=3*touching[i],c=24*i,rate=contact[c+7],N=contact[c+11];put(out.outside,[rest[a]+d[a],rest[a+1]+d[a+1],rest[a+2]+d[a+2]],[0,1,2].map(k=>-N*contact[c+k]-rate*contact[c+4+k]))}
   for(const body of bodies){
    const p=body.origin.map((x,k)=>x+body.shift[k]),R=body.matrix,m=out.outside.moment
-   put(out.outside,p,body.force);for(let k=0;k<3;k++)m[k]+=body.moment[k]
+   put(out.outside,p,body.force)
+   if(body.spring)this.springPush(body)
+   const load=body.spring?this.momentOn(body):body.moment
+   for(let k=0;k<3;k++)m[k]+=load[k]
    if(body.leash){const l=body.leash.local;put(out.outside,[0,1,2].map(k=>p[k]+R[3*k]*l[0]+R[3*k+1]*l[1]+R[3*k+2]*l[2]),Array.from(body.pull))}
    if(body.twist){const push=this.twistMoment(body);for(let k=0;k<3;k++)m[k]+=push*this.twistAxis[k]}
    if(body.bow){const left=this.bent(body);for(let k=0;k<3;k++)m[k]-=body.bow.stiffness*left[k]}
@@ -2209,19 +2240,31 @@ export class SkinSheet{
   if(this.scalpCap)this.scalpCap.restore(saved.cap)
   this.stretchForces();this.floorForces();this.pose();this.before.set(this.d);this.keep();this.strainKnown=false
  }
+ /** Lays the skin and every neck back where they rest, as a start for the search for a balance.
+  * @returns {undefined} no movement, nothing eased and nothing crept; loads, hairs and the gliding scalp stay as they are
+  * @equation none, bookkeeping
+  * @source this file
+  * @limits none
+  */
+ unwind(){
+  for(const key of ['e','crept','memory','elasticOld','grip','sliding','hold','lastChange','inputChange'])this[key].fill(0)
+  this.kappa=this.taken=1;this.gone.fill(0);this.tipKnown=false
+  for(const {shift,turn} of this.bodies){shift.fill(0);turn.fill(0);turn[0]=1}
+  this.stretchForces();this.floorForces();this.pose();this.before.set(this.d);this.keep();this.strainKnown=false
+ }
 }
 
 /** A neck at rest.
  * @param {object} place - where it is [mm]
  * @param {Array} place.origin - middle of the neck, [x, y, z] [mm]
  * @param {(object|null)} place.bar - stiff first piece of the loc {from, to, radius, stiffness}: ends of its axis, measured from the origin [mm], radius [mm], push per area and squash [N/mm3]; null for none
- * @returns {object} {origin, bar, shift, turn, force, moment, leash, twist, bow, spring, springForce} and work space of the solver [mm, none, N, N mm]
+ * @returns {object} {origin, bar, shift, turn, force, moment, steady, borne, leash, twist, bow, spring, springForce} and work space of the solver; steady: the moment is the one of the resting pose, borne: see `bear` [mm, none, N, N mm]
  * @equation none, bookkeeping
  * @source PLAN.md section 5
  * @limits none
  */
 function neckAt({origin,bar=null}){
- return {origin:Array.from(origin),bar,shift:new Float64Array(3),turn:Float64Array.of(1,0,0,0),force:[0,0,0],moment:[0,0,0],leash:null,twist:null,bow:null,spring:null,springForce:new Float64Array(6),
+ return {origin:Array.from(origin),bar,shift:new Float64Array(3),turn:Float64Array.of(1,0,0,0),force:[0,0,0],moment:[0,0,0],steady:false,borne:new Float64Array(3),leash:null,twist:null,bow:null,spring:null,springForce:new Float64Array(6),
   matrix:Float64Array.of(1,0,0,0,1,0,0,0,1),shiftStart:new Float64Array(3),turnStart:Float64Array.of(1,0,0,0),shiftKept:new Float64Array(3),turnKept:Float64Array.of(1,0,0,0),pull:new Float64Array(3),bend:new Float64Array(9),leashNow:1}
 }
 

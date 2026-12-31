@@ -29,12 +29,12 @@ const {abs,floor,hypot,max,min}=Math
 const fixed=constantsOf()
 
 /** Numbers of this file that are choices, not measurements.
- * @returns {object} {tick: step of the loc engine [s]; every: engine steps between two balances [none]; coarse: places of the wide movement grid [none]; fine: places along each side of the fine window [none]; half: half the width of that window [mm]; blade: bluntness at which the force of scissors was measured [um]; above: height over the highest place of the scalp beyond which no contact is looked for [mm]; wake: change of a load that wakes a resting scalp [N]; calm: movement per 1/30 s below which the scalp counts as at rest [mm]; rest: engine steps between two looks at a place that the hand has left, and between two balances while only the skin creeps back [none]; slow: movement per 1/30 s below which the skin only creeps back [mm]; places: places that go on settling at the same time [none]; rouse: change of the push on the neck of a loc that sleeps away from its place at which it wakes, {force [N], moment [N mm]}; twist: stiffness of a hand that turns a loc [N mm/rad]; reach: share of the root hairs that end before the pull takes hold [share]; tip: way of a fingertip in one balance [mm]; pad: stiffness of a fingertip per area [N/mm3]; edge: rounding of its rim [mm]; pull: speed of a hand that plucks a hair [mm/s]; takeOver: way of a hand along which it takes over the weight of a loc [mm]; share: distance from the middle of a window within which it serves single hairs [mm]; close: half the width of the fine window round a single hair [mm]; peak: width of the small tent round a pulled hair, where it has fallen to 37 % [mm]; presses: steps in which a finger comes down in a paused case [none]; stock: built places that wait for another use [none]; bow: length of loc beyond its root hairs whose direction tells how the loc bends [mm]}
+ * @returns {object} {tick: step of the loc engine [s]; every: engine steps between two balances [none]; coarse: places of the wide movement grid [none]; fine: places along each side of the fine window [none]; half: half the width of that window [mm]; blade: bluntness at which the force of scissors was measured [um]; above: height over the highest place of the scalp beyond which no contact is looked for [mm]; wake: change of a load that wakes a resting scalp [N]; calm: movement per 1/30 s below which the scalp counts as at rest [mm]; rest: engine steps between two looks at a place that the hand has left, and between two balances while only the skin creeps back [none]; slow: movement per 1/30 s below which the skin only creeps back [mm]; places: places that go on settling at the same time [none]; rouse: change of the push on the neck of a loc that sleeps away from its place at which it wakes, {force [N], moment [N mm]}; twist: stiffness of a hand that turns a loc [N mm/rad]; reach: share of the root hairs that end before the pull takes hold [share]; tip: way of a fingertip in one balance [mm]; pad: stiffness of a fingertip per area [N/mm3]; edge: rounding of its rim [mm]; pull: speed of a hand that plucks a hair [mm/s]; takeOver: way of a hand along which it takes over the weight of a loc [mm]; share: distance from the middle of a window within which it serves single hairs [mm]; close: half the width of the fine window round a single hair [mm]; peak: width of the small tent round a pulled hair, where it has fallen to 37 % [mm]; settles: rounds in which a stopped case looks for its balance [none]; stock: built places that wait for another use [none]; bow: length of loc beyond its root hairs whose direction tells how the loc bends [mm]}
  * @equation none, choices
  * @source pad: gives the 16 mm fingertip of the press law about 1 mm of squash at 10 N
  * @limits scalp-every, scalp-asleep, scalp-old-places, scalp-press-speed, scalp-pluck, scalp-take-over, scalp-still, scalp-bow, scalp-hair-window, scalp-tent
  */
-export const choices={tick:1/90,every:3,coarse:[65,81],fine:97,half:48,wake:2e-4,calm:4e-4,slow:.01,rest:45,places:8,rouse:{force:3e-4,moment:1e-3},twist:200,reach:.95,tip:.25,pad:.6,edge:3,pull:20,blade:.5,above:20,takeOver:2,share:14.2,close:20,peak:.9,presses:40,stock:8,bow:15,still:1e-4,looks:4,near:.01}
+export const choices={tick:1/90,every:3,coarse:[65,81],fine:97,half:48,wake:2e-4,calm:4e-4,slow:.01,rest:45,places:8,rouse:{force:3e-4,moment:1e-3},twist:200,reach:.95,tip:.25,pad:.6,edge:3,pull:20,blade:.5,above:20,takeOver:2,share:14.2,close:20,peak:.9,settles:12,stock:8,bow:15,still:1e-4,looks:4,near:.01}
 
 /** Everything this module cuts, freezes, fills in or assumes.
  * @returns {object[]} entries {id, where, what, why, effect, evidence} [none]
@@ -54,7 +54,7 @@ export const limits=[
  {id:'scalp-press-speed',where:'Scalp.press',what:'A fingertip moves at most 0.25 mm per balance, that is 7.5 mm per second.',why:'The skin solver needs small steps where a finger sticks and slides.',effect:'The finger follows a fast pointer with a delay.',evidence:'derived'},
  {id:'scalp-pluck',where:'Scalp.pluck',what:'A plucked hair is pulled along its own direction at 20 mm per second until something gives.',why:'Lab tests used 5 to 20 mm per second.',effect:'The hold of a root does not change with speed here.',evidence:'assumption'},
  {id:'scalp-take-over',where:'Scalp.takeOver',what:'When a hand takes hold of a loc, the weight below it passes from the root to the hand along the first 2 mm that the hand moves.',why:'A hand that only closes changes nothing, and a hand that has lifted the loc carries it. What happens in between was never measured.',effect:'Forces of up to the weight of the loc (about 0.016 N) change over those 2 mm.',evidence:'assumption'},
- {id:'scalp-still',where:'Scalp.still',what:'In a paused case a finger comes down in at most 40 steps of 0.25 mm.',why:'How deep it must go for the wanted push is only known on the way.',effect:'readings tell the push that was reached.',evidence:'derived'},
+ {id:'scalp-still',where:'Scalp.still',what:'When a case is stopped, skin and roots go at once to where they would come to rest in the end. The balance is looked for in at most 12 rounds, until no root moves by more than 0.01 mm.',why:'The clock stands still from then on, and nothing may hang halfway. Each round takes the push of the standing hairs from the round before.',effect:'After a hard pull the skin sinks back at once instead of within half a minute.',evidence:'derived'},
  {id:'scalp-bow',where:'Scalp.grasp',what:'How a held loc bends is read from the direction of the 15 mm after its root hairs. From the moment the hand takes hold, the turning load on the root changes only by this bending and by the pull.',why:'The force of a hand on a slack loc is not known, but the shape of the loc is.',effect:'A loc that is bent sharply right at its root turns the root a bit too little.',evidence:'derived'},
  {id:'scalp-under',where:'Scalp.lift',what:'Which piece of skin now lies under a point is searched in at most 4 steps, until it changes by less than 0.01 mm.',why:'The movement is known for the places of the resting skin, not for the places where the skin has gone.',effect:'Below 0.05 mm where neighbouring places move by less than 60 % of their distance differently. Folded skin is not covered.',evidence:'derived'},
  {id:'scalp-back-home',where:'Scalp.blend',what:'A root that has come back to within 0.0001 mm counts as being home.',why:'An easing movement never ends in numbers.',effect:'None that can be seen.',evidence:'derived'},
@@ -581,10 +581,10 @@ export class Scalp{
   place.site.sheet.cap=null;place.site.sheet.evaluate();place.site.follow()
   place.owed=0
   if(place.kind==='loc'){const {uv}=this.locs.get(place.id),at=this.built.cap.slide(uv[0],uv[1],[0,0,0]);place.glide={from:at,to:at.slice()}}
-  // The place that was left first is forgotten first. One whose loc moves or lies elsewhere stays as long as there are others.
+  // The place that was left first is forgotten first. One whose loc moves or lies elsewhere stays as long as there are others, and the one that the hand leaves now is the last to go: its loc has yet to swing home.
   while(this.sites.size>choices.places){
-   const old=[...this.sites.values()]
-   this.drop((old.find(one=>!one.lead)??old[0]).key)
+   const old=[...this.sites.values()].filter(one=>one!==place)
+   this.drop((old.find(one=>!one.lead)??old[0]??place).key)
   }
  }
  /** Forgets how a place has moved. When its loc does not lie at home, the neck stays as it is and only glides along with the scalp.
@@ -790,21 +790,18 @@ export class Scalp{
   this.rising=this.part>0
   return true
  }
- /** Finds the balance at once, for a paused case.
-  * @param {object} world - as in `step`
-  * @returns {boolean} true when any root or the skin has moved
-  * @equation as `step`, with no time passing: nothing eases and nothing swings
+ /** Finds the balance to which everything comes when no hand is left and time runs on for ever. For a case that is stopped.
+  * @param {object} world - as in `step`, without a hand
+  * @returns {undefined} moves skin and roots
+  * @equation as `balance` after an endless time: all easing and creeping has ended, nothing swings. The search starts from the skin at rest, also for a loc that a hand held until now. The standing hairs push on the skin with their force of the round before, so it goes on until no root moves by more than `choices.near`, at most `choices.settles` rounds
   * @source this file
   * @limits scalp-still
   */
  still(world){
-  this.from();this.part=0;this.poses=[]
-  let changed=this.balance(world,0)
-  const {hand}=world
-  // A finger comes down in small steps.
-  for(let k=0;k<choices.presses&&hand?.kind==='press'&&this.finger&&!this.finger.reached;k++)changed=this.balance(world,0)||changed
-  this.blend(1);this.rising=false
-  return changed
+  this.part=0;this.poses=[]
+  for(const place of this.sites.values())if(!place.lead){place.site.unwind();place.home=place.kind==='loc'}
+  for(let k=0;k<choices.settles&&(k<2||this.went>choices.near);k++){this.from();this.quiet=false;this.balance(world,Infinity)}
+  this.owed=0;this.blend(1);this.rising=false
  }
  /** Remembers where everything was before a balance.
   * @returns {undefined} fills from of every loc, and last
@@ -818,7 +815,7 @@ export class Scalp{
  }
  /** One balance of the scalp.
   * @param {object} world - as in `step`
-  * @param {number} dt - time since the last one; 0 = at once [s]
+  * @param {number} dt - time since the last one; 0 = at once, Infinity = when all has eased [s]
   * @returns {boolean} false when nothing had to be done
   * @equation loads - resting loads, hand, skin, hairs, neck and cap in balance; then failing hairs
   * @source this folder
@@ -859,8 +856,8 @@ export class Scalp{
    loc.now=load.force
    if(mine){
     if(place.lead)continue
-    const {force,moment}=pull?.way?this.takeOver(place,loc,h,load,hand,g,speed):this.leftTo(place,loc,load)
-    site.setLoad(force,moment);continue
+    const borne=pull?.way?this.takeOver(place,loc,h,load,hand,g,speed):this.leftTo(place,loc,load)
+    site.setLoad(borne.force,borne.moment,borne===loc.rest);continue
    }
    const more=load.force.map((v,k)=>v-loc.rest.force[k]);loc.more=more
    stirN+=abs(more[0])+abs(more[1])+abs(more[2])
@@ -883,7 +880,7 @@ export class Scalp{
   }else cap.solve(dt)
   if(pull?.way&&place.kind==='loc')this.slid+=site.sheet.report.leashSlipMm
   this.settle(dt)
-  const most=this.reach(place)
+  const most=this.went=this.reach(place)
   this.tell(place,hand,pull,by)
   let free=false
   for(const one of this.sites.values()){if(one.lead&&!one.sleeps||one.calls||one.snap||one.sleeps?.stirs)free=true;one.snap=false}
@@ -936,7 +933,7 @@ export class Scalp{
  /** Decides who moves the neck of a loc until the next balance: a hand, the loc itself, or the balance of skin and hairs.
   * @param {object} place - entry of `sites` for a loc [none]
   * @param {(object|null)} hand - what a hand does with this loc, null when it leaves it alone [none]
-  * @param {number} dt - time since the last balance; 0 = at once [s]
+  * @param {number} dt - time since the last balance; 0 = at once, Infinity = when all has eased [s]
   * @returns {undefined} sets lead, calls, sleeps and home of the place
   * @equation the loc leads when rods.js has asked for its neck since the last balance, and as long as it sleeps away from its place; not under a hand, not in the balance right after a pull; without time only a sleeping one leads
   * @source this file
@@ -944,7 +941,7 @@ export class Scalp{
   */
  choose(place,hand,dt){
   if(hand)place.sleeps=null
-  const lead=!hand&&!place.snap&&(!!place.sleeps||place.asked&&dt>0)
+  const lead=!hand&&!place.snap&&(!!place.sleeps||place.asked&&dt>0&&dt<Infinity)
   if(place.lead&&!lead){place.site.regain();place.home=!hand}
   if(lead||hand)place.home=false
   place.calls=!!place.asked;place.lead=lead;place.asked=false
@@ -1046,7 +1043,7 @@ export class Scalp{
    if(dt>0&&place.owed<(place.lead&&!place.sleeps||place.snap?choices.every:choices.rest)*choices.tick)continue
    const {site}=place
    site.clearLoads()
-   if(site.bundle&&!place.lead){const {force,moment}=this.locs.get(place.id).rest;site.setLoad(force,moment)}
+   if(site.bundle&&!place.lead){const {force,moment}=this.locs.get(place.id).rest;site.setLoad(force,moment,true)}
    this.solvePlace(place,place.owed)
    place.owed=0
    if(dt>0&&!place.lead&&!place.calls&&!place.snap&&site.stir()<25*choices.calm)this.drop(place.key)

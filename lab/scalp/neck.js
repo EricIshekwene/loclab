@@ -14,6 +14,7 @@ export class Neck{
   * @param {object} scalp - the living scalp of index.js [none]
   * @param {object} loc - entry of its `locs` [none]
   * @param {object} place - entry of its `sites` for this loc [none]
+  * @returns {Neck} the neck, with a scalp that does not glide under it yet
   * @equation none, bookkeeping
   * @source this file
   * @limits none

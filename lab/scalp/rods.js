@@ -51,8 +51,8 @@ export const limits=[
  {id:'rod-hand',where:'Rods.reachFor, Rods.grip, choices.hand',what:'A hand is a spring of 5 N/mm at one place of the loc, 30 N at most. It has no fingers. A target that is further from the root than the loc is long is moved back to where the loc is tight, and one under the skin is moved out of it.',why:'The grip of a hand on a loc was measured as a pull at which it slips, not as a shape.',effect:'At 10 N the loc lies 2 mm behind the hand. The hand does not stop the loc from turning about the place where it is held.',evidence:'assumption'},
  {id:'rod-pull',where:'Rods.pass',what:'While a hand holds a loc, its neck follows the scalp and the pull on the root is worked out there, from the place of the hand and the stretch of the loc (index.js, carry.js).',why:'A pulled loc is tight. A rod that does not stretch would turn a tenth of a millimetre into many newtons.',effect:'A hand that only bends a loc near its root loads the root a little less than it should.',evidence:'derived'},
  {id:'rod-touch',where:'Rods.look, Rods.meet, Rods.stand, Rods.touch, choices.locs, choices.skin',what:'Locs are round. Two of them push each other apart with 0.3 N per mm of overlap, the skin pushes with 2 N per mm; softer in the first 0.2 and 0.1 mm, and more and more beyond 2 mm. Pairs are looked for once per step, within 1 mm and the way of the step.',why:'How hard it is to squeeze a loc was never measured.',effect:'Two locs overlap by 0.4 mm in the picture when 0.1 N press them together, and by 1.9 mm at 1 N. A squeezed loc is not drawn flat.',evidence:'assumption'},
- {id:'rod-slip',where:'rub, choices.slip, choices.between',what:'Friction between two locs is 0.34 times the push, taken over from the older engine; hair on hair was measured at 0.15 dry and 0.34 wet. On the skin it is the setting locFriction. It grows with the way and has reached half its size after 0.002 mm in 1/180 s.',why:'A loc is rougher than a hair, and nobody has measured by how much. A friction that sticks at once would make resting locs tremble.',effect:'A loc that leans on another slides down by about a tenth of a millimetre per second until it falls asleep.',evidence:'assumption'},
- {id:'rod-sleep',where:'Rods.doze, Rods.follow, Rods.meet, choices.sleep',what:'A loc that moves slower than 0.5 mm/s and does not change its speed is no longer worked out. It wakes when a hand takes it, when another loc dents it by more than it did at rest and 0.02 mm, when its root moves by more than 0.02 mm in a step or has turned by 0.2 degrees, or when the push on its neck has changed.',why:'Of 134 locs most stand still most of the time.',effect:'A loc within 0.02 mm of its place goes exactly there. One that rests on others stops creeping.',evidence:'derived'},
+ {id:'rod-slip',where:'rub, choices.slip, choices.between',what:'Friction between two locs is 0.34 times the push, taken over from the older engine; hair on hair was measured at 0.15 dry and 0.34 wet. On the skin it is the setting locFriction. It grows with the way and has reached half its size after 0.002 mm in 1/180 s.',why:'A loc is rougher than a hair, and nobody has measured by how much. A friction that sticks at once would make resting locs tremble.',effect:'A loc that leans on another creeps down until it falls asleep: by a tenth of a millimetre per second at a fifth of the largest friction, by 0.7 mm per second at two thirds.',evidence:'assumption'},
+ {id:'rod-sleep',where:'Rods.doze, Rods.follow, Rods.meet, choices.sleep',what:'A loc that moves slower than 0.5 mm/s and does not change its speed is no longer worked out. It wakes when a hand takes it, when another loc dents it by more than it did at rest and 0.02 mm, when its root moves by more than 0.02 mm in a step or has turned by 0.2 degrees, or when the push on its neck has changed.',why:'Of 134 locs most stand still most of the time.',effect:'A loc within 0.02 mm of its place goes exactly there. One that rests on others, or on skin that still creeps, stops creeping.',evidence:'derived'},
  {id:'rod-rest',where:'Rod.settle, Rods.meet, Rods.stand, Rods.leans',what:'The drawn pose counts as the pose at rest: the natural bend of every joint is the one with which weight and stiffness are in balance there. What touches in that pose carries nothing. Two locs never have to be further apart than they are drawn.',why:'The pose comes from the generator, which does not say what carries what.',effect:'When a loc is taken away, the ones that lie on it in the drawing do not sink. After a change of growth or thickness the locs have another natural bend.',evidence:'assumption'},
  {id:'rod-length',where:'Rod.end, Rod.gather',what:'A loc does not get longer. After every piece of time each piece has exactly its length again.',why:'The stretch of a loc was never measured. It is in the pull that the scalp works out (setting locPull, an assumption).',effect:'At 14.8 N a loc of 150 mm would be about 5 mm longer than it is drawn.',evidence:'assumption'},
  {id:'rod-fold',where:'strain',what:'Two neighbouring pieces can never lie flat on each other. The bending load grows without end before that.',why:'The formula divides by 1 + the cosine of the bend.',effect:'None: pieces of 5 mm of a loc of 8 mm cannot fold in reality either.',evidence:'derived'},
@@ -80,12 +80,12 @@ const K=[0,0,0,0,0,0],load=[0,0,0],none=[0,0,0]
  * @param {Float64Array} x - places of the joints, 3 per joint [mm]
  * @param {Float64Array} m - direction across every piece that turns with its material, 3 per piece; piece k ends at joint k [none]
  * @param {number} k - number of the joint, with a piece on both sides [none]
- * @returns {undefined} fills S
+ * @returns {Float64Array} S, the same list every time: bend about both directions and twist; their slopes by the piece before the joint (3 x 3) and by the piece behind it (3 x 3); by the turn of the piece before and of the piece behind (3 + 3) [none, 1/mm, 1/rad]
  * @equation kb = 2 t x t' / (1 + t.t'); bend1 = kb.(m2 + m2')/2, bend2 = -kb.(m1 + m1')/2, twist = angle from m1, carried from t to t', to m1'; slopes as in the source
  * @source Bergou et al. 2008, equations 1 and 2; slopes: Bergou et al. 2010, appendix; a test compares every slope with small moves
  * @limits rod-fold
  */
-function strain(x,m,k){
+export function strain(x,m,k){
  const a=3*k
  let ex=x[a]-x[a-3],ey=x[a+1]-x[a-2],ez=x[a+2]-x[a-1],fx=x[a+3]-x[a],fy=x[a+4]-x[a+1],fz=x[a+5]-x[a+2]
  const e=sqrt(ex*ex+ey*ey+ez*ez),f=sqrt(fx*fx+fy*fy+fz*fz)
@@ -109,6 +109,7 @@ function strain(x,m,k){
  S[18]=.5*bx/f;S[19]=.5*by/f;S[20]=.5*bz/f
  S[21]=-.5*(bx*px+by*py+bz*pz);S[22]=-.5*(bx*ux+by*uy+bz*uz);S[23]=-1
  S[24]=-.5*(bx*qx+by*qy+bz*qz);S[25]=-.5*(bx*vx+by*vy+bz*vz);S[26]=1
+ return S
 }
 
 /** Carries the direction across a piece along when the piece turns, and turns it about the piece.
@@ -122,7 +123,7 @@ function strain(x,m,k){
  * @source Bergou et al. 2008, section 4.2 (parallel transport); Rodrigues' formula
  * @limits rod-fold
  */
-function carryAcross(m,a,from,to,angle){
+export function carryAcross(m,a,from,to,angle){
  const [ex,ey,ez]=from,[fx,fy,fz]=to,px=m[a],py=m[a+1],pz=m[a+2]
  const cx=ey*fz-ez*fy,cy=ez*fx-ex*fz,cz=ex*fy-ey*fx,dot=ex*fx+ey*fy+ez*fz,along=(cx*px+cy*py+cz*pz)/max(.02,1+dot)
  let x=dot*px+cy*pz-cz*py+cx*along,y=dot*py+cz*px-cx*pz+cy*along,z=dot*pz+cx*py-cy*px+cz*along
@@ -641,14 +642,27 @@ function nearest(x,i,y,j,out){
  // Two parallel pieces touch in the middle of the stretch that they share.
  let s,t
  if(area>1e-4*uu*vv)s=(uv*vw-vv*uw)/area
- else{const p=-uw/uu,q=p+uv/uu,low=max(0,min(p,q)),high=min(1,max(p,q));s=(low+high)/2}
- s=s<0?0:s>1?1:s
+ else{const p=-uw/uu,q=p+uv/uu,low=max(0,min(p,q)),high=min(1,max(p,q));s=(low+high)/2} // not a limit: 0 and 1 are the ends of a piece
+ s=s<0?0:s>1?1:s // not a limit: the ends of a piece
  t=(uv*s+vw)/vv
- if(t<0||t>1){t=t<0?0:1;s=(uv*t-uw)/uu;s=s<0?0:s>1?1:s}
+ if(t<0||t>1){t=t<0?0:1;s=(uv*t-uw)/uu;s=s<0?0:s>1?1:s} // not a limit: the ends of the other piece
  const dx=wx+s*ux-t*vx,dy=wy+s*uy-t*vy,dz=wz+s*uz-t*vz
  out[0]=s;out[1]=t;out[2]=dx;out[3]=dy;out[4]=dz
  return sqrt(dx*dx+dy*dy+dz*dz)
 }
+
+/** Does the piece behind a joint run along a way or against it?
+ * @param {Float64Array} x - joints of a rod, 3 per joint [mm]
+ * @param {number} j - number of the joint, with a piece behind it [none]
+ * @param {number} dx - the way [mm]
+ * @param {number} dy - same, second number [mm]
+ * @param {number} dz - same, third number [mm]
+ * @returns {number} above 0 along it, below 0 against it [mm2]
+ * @equation (x(j+1) - x(j)) . way
+ * @source geometry; a joint is the nearest place of a bent line only when neither of its two pieces leads nearer (Ericson, Real-Time Collision Detection, 2005, section 5.1.2, regions of corners)
+ * @limits none
+ */
+const ahead=(x,j,dx,dy,dz)=>{const a=3*j;return (x[a+3]-x[a])*dx+(x[a+4]-x[a+1])*dy+(x[a+5]-x[a+2])*dz}
 
 /** Are all numbers of a list real numbers?
  * @param {Float64Array} list - any numbers [none]
@@ -766,7 +780,7 @@ export class Rods{
   for(const rod of this.rods){
    const count=2*(rod.n+1)
    // Joint j has the place 2 j, the middle of the piece before it 2 j - 1.
-   Object.assign(rod,{places,safe:rod.x.slice(),awake:false,settled:false,speed:0,change:0,seat:seatOf(still),bed:still,lay:null,laid:null,list:[],lastMove:0,
+   Object.assign(rod,{places,safe:rod.x.slice(),reach:rod.long.reduce((sum,x)=>sum+x,0),leaning:false,awake:false,settled:false,speed:0,change:0,seat:seatOf(still),bed:still,lay:null,laid:null,list:[],lastMove:0,
     sunk:new Float64Array(count),gap:new Float64Array(count).fill(Infinity),face:new Float64Array(3*count),from:new Float64Array(3*count),under:new Float64Array(3*count).fill(NaN),glide:new Float64Array(3*count),
     stemFrom:new Float64Array(3*(rod.stem+1)),stemTo:new Float64Array(3*(rod.stem+1)),stemNow:new Float64Array(3*(rod.stem+1)),edgeFrom:[0,0,0],edgeTo:[0,0,0],edgeNow:[0,0,0],shifts:false})
    for(let p=2*rod.stem+1;p<=2*rod.n;p++){this.spotOf(rod,rod.rest,p,spot);rod.sunk[p]=ground.rest(spot,this.radiusOf(rod,p))}
@@ -1150,7 +1164,7 @@ export class Rods{
     squareTo(edgeNow,stemNow,rod.stem)
    }
    rod.begin(t,down,head,air,rod.shifts?stemNow:null,rod.shifts?edgeNow:null)
-   rod.lastMove=Infinity
+   rod.lastMove=Infinity;rod.leaning=false
    this.feel(rod,t,share)
   }
   const goals=new Map(Array.from(this.held,([rod,grab])=>[rod,this.reachFor(rod,grab)]))
@@ -1251,6 +1265,7 @@ export class Rods{
    this.spotOf(rod,x,p,spot)
    const dent=-(gap[p]+nx*(spot[0]-from[a])+ny*(spot[1]-from[a+1])+nz*(spot[2]-from[a+2]))-sunk[p]
    if(!(dent>0))continue
+   rod.leaning=true
    push(dent,choices.skin,force)
    for(let c=0;c<3;c++)load[c]=spot[c]-(p&1?(o[i+c]+o[i-3+c])/2:o[i+c])-glide[a+c]
    rub(nx,ny,nz,force[0],force[1],mu,load)
@@ -1271,8 +1286,9 @@ export class Rods{
    const A=rods[pairs[q]],i=pairs[q+1],B=rods[pairs[q+2]],j=pairs[q+3],far=nearest(A.x,i,B.x,j,near),[s,u,dx,dy,dz]=near
    const wideA=A.r[i-1]+s*(A.r[i]-A.r[i-1]),wideB=B.r[j-1]+u*(B.r[j]-B.r[j-1])
    if(far>=wideA+wideB||far<1e-6)continue
-   // The end of one piece is the start of the next: count it once.
-   if(s===0&&i>A.stem+1||u===0&&j>B.stem+1)continue
+   // The end of one piece is the start of the next: count it once, and only when the next piece has no nearer place.
+   if(s===0&&i>1&&(i-1>A.stem||j>B.stem)||u===0&&j>1&&(j-1>B.stem||i>A.stem))continue
+   if(s===1&&i<A.n&&ahead(A.x,i,dx,dy,dz)<0||u===1&&j<B.n&&ahead(B.x,j,dx,dy,dz)>0)continue
    let rest=0
    for(let c=0,a=3*i,b=3*j;c<3;c++)rest+=(A.rest[a-3+c]+s*(A.rest[a+c]-A.rest[a-3+c])-B.rest[b-3+c]-u*(B.rest[b+c]-B.rest[b-3+c]))**2
    const need=min(wideA+wideB,sqrt(rest))
@@ -1303,6 +1319,7 @@ export class Rods{
    }
    const dent=need-far
    if(!(dent>0))continue
+   rod.leaning=true
    push(dent,choices.locs,force)
    rub(side*x,side*y,side*z,force[0],force[1],choices.between,load)
    const piece=side>0?i:j
@@ -1322,6 +1339,7 @@ export class Rods{
    if(A!==rod&&B!==rod)continue
    const side=A===rod?1:-1,piece=side>0?i:j
    if(piece<=rod.stem&&!rod.neck)continue
+   rod.leaning=true
    for(let c=0,p=3*i,q=3*j;c<3;c++)load[c]=-side*stiff*(A.x[p-3+c]+s*(A.x[p+c]-A.x[p-3+c])-B.x[q-3+c]-u*(B.x[q+c]-B.x[q-3+c])-ref[c])
    K[0]=K[2]=K[5]=stiff;K[1]=K[3]=K[4]=0
    rod.spring(piece,side>0?s:u,K,load)
@@ -1382,12 +1400,12 @@ export class Rods{
  wake(rod){rod.awake=true;rod.settled=false;this.follow(rod,rod.seat)}
  /** Lets locs fall asleep that have come to rest, and wakes sleeping ones that were pushed.
   * @returns {undefined} changes awake and settled
-  * @equation asleep when no joint moves faster than `sleep.speed` and no speed changes by more than that; within `sleep.way` of its place it goes exactly there, elsewhere its speed may change by no more than a tenth of that
+  * @equation asleep when no joint moves faster than `sleep.speed` and no speed changes by more than that; within `sleep.way` of its place it goes exactly there. Elsewhere its speed may change by no more than a tenth of that, and something must keep it from its place: a loc that it leans on, the skin, a root that has turned, or another weight than that of the resting pose
   * @source this file
   * @limits rod-sleep
   */
  doze(){
-  const {way,speed,turn}=choices.sleep
+  const {way,speed,turn}=choices.sleep,{leans}=this
   for(const rod of this.rods){
    if(rod.nudged){rod.nudged=false;if(!rod.awake){rod.awake=true;rod.settled=false;continue}}
    if(!rod.awake||this.held.has(rod)||rod.speed>speed||rod.change>speed)continue
@@ -1395,7 +1413,7 @@ export class Rods{
    let far=0
    for(let j=0;j<=n;j++){carried(seat,rest,3*j,spot);for(let c=0;c<3;c++)far=max(far,abs(x[3*j+c]-spot[c]))}
    rod.settled=far<way&&turnOf(seat)<turn
-   if(!rod.settled&&rod.change>speed/10)continue
+   if(!rod.settled&&(rod.change>speed/10||far>=way&&!leans&&!rod.leaning&&turnOf(seat)*rod.reach<way))continue
    this.stop(rod)
   }
  }
