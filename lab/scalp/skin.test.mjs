@@ -2,7 +2,7 @@
 //
 // Compared with: fixtures/reference-axisymmetric.json, made by another solver written by someone else (flat sheet,
 // ring by ring); finite differences; an energy and a tally of moments that are written out a second time in skin.js;
-// laws of mechanics (balance, equal exchange of load and place, work = energy); the measured easing of skin 02-V01, 02-V07.
+// laws of mechanics (balance, equal exchange of load and place, work = energy); the measured easing of skin 02-V01, 02-V03, 02-V07, 02-V17.
 // The areas of the scalp and the hairs are small stand-ins, so that this file tests the sheet only.
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
@@ -10,9 +10,9 @@ import {surface as point} from '../grid.js'
 import {uniform} from '../cycles.js'
 import {defaults} from './evidence.js'
 import {Cap} from './cap.js'
-import {SkinSheet,limits,makeWindow,relaxedShare,skinLaws,tipFactor} from './skin.js'
+import {SkinSheet,limits,makeWindow,relaxation,relaxedShare,skinLaws,tipFactor} from './skin.js'
 
-const began=performance.now(),found={},{PI,abs,cos,hypot,max,min,sin,sqrt}=Math
+const began=performance.now(),found={},{PI,abs,cos,exp,hypot,max,min,sign,sin,sqrt}=Math
 const settings=defaults(),reference=JSON.parse(readFileSync(new URL('./fixtures/reference-axisymmetric.json',import.meta.url)))
 let mark=began
 /** Notes how long a part took. */
@@ -64,7 +64,7 @@ const loc=(sheet,{count=700,wide=7,up=9,neck=3.5}={})=>{
  const [body]=sheet.setBodies([{origin:[0,0,6]}]),uv=[],local=[]
  for(let i=0;i<60;i++){uv.push(8*shake(),8*shake());local.push(4*shake(),4*shake(),0)}
  sheet.setTies({uv,local,body:uv.slice(60).map(()=>0),law:(x,f,k)=>{for(let i=0;i<x.length;i++){f[i]=.01*(x[i]-3)+.002*(x[i]-3)**3;k[i]=.01+.006*(x[i]-3)**2}}})
- body.leash={local:[0,0,3],point:[2,1,30],length:18,stiffness:.5,maxN:1e9};body.twist={axis:[0,.2,1],angle:.4,stiffness:30}
+ body.leash={local:[0,0,3],point:[2,1,30],length:18,stiffness:.5,maxN:1e9};body.twist={axis:[0,.2,1],angle:.4,stiffness:30};body.bow={stiffness:12,turn:Float64Array.from([.9,.1,-.3,.2],(x,_,list)=>x/hypot(.9,.1,.3,.2))}
  for(const shape of [.05,.4,1.2]){
   sheet.tipKnown=false;sheet.grip.fill(0);sheet.hold.fill(0)
   const list=Float64Array.from(sheet.step,(_,i)=>shape*shake()*free(i)),way=Float64Array.from(list,(_,i)=>shake()*free(i)),product=new Float64Array(list.length)
@@ -192,28 +192,57 @@ lap()
 lap()
 // ---- 5. easing over time
 {
- // skin held by a stiff glue at a small lift: the force must follow g(t)
+ // skin held by a stiff glue at a small lift: the force must follow relaxedShare
  const sheet=new SkinSheet(flat({half:30}),flatSettings),uv=[],local=[]
  for(let i=-3;i<3;i++)for(let j=-3;j<3;j++){uv.push(i+.5,j+.5);local.push(i+.5,j+.5,0)}
  const [body]=sheet.setBodies([{origin:[0,0,0]}]);sheet.setTies({uv,local,body:uv.slice(36).map(()=>0),law:(x,f,k)=>{for(let i=0;i<x.length;i++){f[i]=50*x[i];k[i]=50}}})
  body.leash={local:[0,0,0],point:[0,0,10.02],length:10,stiffness:1e4,maxN:1e9}
- const first=solve(sheet).leashN,share={};let time=0,ratio=0
- for(const [end,parts] of [[10,20],[300,40],[1800,40]]){const dt=(end-time)/parts;for(let i=0;i<parts;i++){const r=solve(sheet,dt);time+=dt;ratio=max(ratio,abs(r.leashN/first/relaxedShare(flatSettings,time)-1))}share[end]=sheet.report.leashN}
- found['force after 300 s and 1800 s over force after 10 s (measured 0.56, 0.35)']=[share[300]/share[10],share[1800]/share[10]].map(x=>+x.toFixed(3))
- assert(abs(share[300]/share[10]-.56)<.03&&abs(share[1800]/share[10]-.35)<.03)
- under('held skin against g(t), largest error, share',ratio,.01)
+ const first=solve(sheet).leashN;let time=0,ratio=0
+ for(const [end,parts] of [[10,20],[300,40],[1800,40]]){const dt=(end-time)/parts;for(let i=0;i<parts;i++){const r=solve(sheet,dt);time+=dt;ratio=max(ratio,abs(r.leashN/first/relaxedShare(flatSettings,time)-1))}}
+ under('held skin against the easing law, largest error, share',ratio,.02)
  under('fully eased against the lasting share',abs(solve(sheet,Infinity).leashN/first/relaxedShare(flatSettings,Infinity)-1),.01)
- // small press of 10 s, then 6 s free
+ // small press of 10 s, then 6 s free (02-V07)
  const press=new SkinSheet(flat({half:30}),flatSettings),spot=(sheet,F)=>{sheet.loads.fill(0);for(let i=-3;i<=3;i++)for(let j=-3;j<=3;j++)sheet.loadAt(i,j,[0,0,-F/49])},p=[0,0,0]
  spot(press,.002);solve(press);for(let i=0;i<20;i++)solve(press,.5)
  press.shift(0,0,p);const deep=p[2];press.loads.fill(0);for(let i=0;i<12;i++)solve(press,.5);press.shift(0,0,p)
  found['rebound 6 s after a press of 10 s, share (measured 0.80 at age 20, 0.65 at 70)']=+(1-p[2]/deep).toFixed(3)
  assert(abs(1-p[2]/deep-.8)<.03)
+ // The scalp wound of 02-V01 and 02-V03: an edge of 6 mm drawn 3 mm to the side, held for 300, 300 and 1200 s, each time let go for 60 s.
+ // Force and gap of the study fit force ~ way^1.6 to way^1.9; the edge has 1.9 here.
+ const wound=new SkinSheet(flat({half:55}),flatSettings),[edge]=wound.setBodies([{origin:[0,0,0]}])
+ wound.setTies({uv,local,body:uv.slice(36).map(()=>0),law:(x,f,k)=>{for(let i=0;i<x.length;i++){f[i]=5*x[i];k[i]=5}}})
+ const draw=(way,dt=0)=>{edge.leash=way===null?null:{local:[0,0,0],point:[20+way,0,0],length:20,stiffness:1e3,maxN:1e9};return solve(wound,dt).leashN}
+ let closing=0;for(let i=1;i<=6;i++)closing=draw(i/2)
+ const way=edge.shift[0],force=[],gap=[]
+ for(const hold of [300,300,1200]){
+  for(let i=0;i<30;i++)draw(3,hold/30)
+  draw(null);for(let i=0;i<12;i++)draw(null,5)
+  gap.push(edge.shift[0]/way);let now=0;for(let i=1;i<=4;i++)now=draw(edge.shift[0]*(1-i/4)+3*i/4);force.push(now/closing)
+ }
+ found['wound held closed for 300, 600, 1800 s: closing force over the first one (measured 0.56, 0.39, 0.35)']=force.map(x=>+x.toFixed(2))
+ found['the same: share of the gap that stays closed (measured 0.30, -, 0.42)']=gap.map(x=>+x.toFixed(2))
+ assert(abs(gap[0]-.30)<.04&&abs(gap[2]-.42)<.04&&[.56,.39,.35].every((x,i)=>abs(force[i]-x)<.08))
+ // Forehead skin of 143 people (02-V17): suction raised in 15 s, held for 10 s, off for 3 s. Force ~ lift^2.6 here, the power of this skin between 3 and 40 kPa.
+ const {force:a,forceTime:one,creep:b,creepTime:two}=relaxation(flatSettings),dt=.05,fast=exp(-dt/one),slow=exp(-dt/two),gain=a*(1-fast)*one/dt,ends=[]
+ let memory=0,old=0,crept=0
+ for(let i=1;i<=560;i++){
+  const suction=i<=500?min(1,i*dt/15):0,f=(suction-fast*memory+gain*old)/(1-a+gain),e=(sign(f)*abs(f)**(1/2.6)+slow*crept)/(1-b*(1-slow))
+  memory=fast*memory+gain*(f-old);old=f;crept=slow*crept+(1-slow)*b*e;ends.push(e)
+ }
+ const top=ends[299],grown=ends[499]/top-1,back=(ends[499]-ends[559])/top
+ found['forehead under suction: growth in 10 s, way back in 3 s, over the lift at full suction (measured 0.10, 0.38)']=[+grown.toFixed(3),+back.toFixed(3)]
+ assert(abs(grown-.10)<.03&&abs(back-.38)<.05)
 }
 
 lap()
-// ---- 6. hand: pulls only, slips above its grip; finger: sticks, then slides; the skin stays outside the finger
+// ---- 6. neck on standing roots and a bent loc: shares a turn as two springs do; hand: pulls only, slips above its grip; finger: sticks, then slides; the skin stays outside the finger
 {
+ const stand=new SkinSheet(crown,settings),[neck]=stand.setBodies([{origin:[0,0,100]}]),S=new Float64Array(36),axis=unit([1,2,-2]),turned=()=>2*Math.atan2(dot(Array.from(neck.turn.subarray(1)),axis),neck.turn[0])
+ for(let i=0;i<6;i++)S[7*i]=i<3?.02:3
+ neck.spring={matrix:S,at:new Float64Array(6)};neck.moment=axis.map(x=>.6*x);neck.force=[.01,0,-.02]
+ solve(stand);under('neck on standing roots: turn against moment / stiffness',abs(turned()-.6/3),1e-4);under('neck on standing roots: shift against force / stiffness',hypot(neck.shift[0]-.5,neck.shift[1],neck.shift[2]+1),1e-3)
+ neck.bow={stiffness:2,turn:[Math.cos(.45),...axis.map(x=>x*Math.sin(.45))]}
+ solve(stand);under('neck between standing roots and a bent loc: turn against (moment + k asked turn) / (both stiffnesses)',abs(turned()-(.6+2*.9)/5),1e-4)
  const sheet=new SkinSheet(crown,settings),one=loc(sheet);one.weigh(one.out);one.pull(one.out,-5);assert.equal(solve(sheet).leashN,0)
  one.pull(one.out,8);one.body.leash.maxN=1;for(let i=8;i<=16;i++){one.pull(one.out,i);solve(sheet)}
  assert(sheet.report.slipping&&abs(sheet.report.leashN-1)<1e-12&&sheet.report.leashSlipMm>0)

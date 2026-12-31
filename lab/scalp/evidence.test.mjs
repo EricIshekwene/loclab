@@ -15,10 +15,10 @@ const text=readFileSync(new URL('./evidence.js',import.meta.url),'utf8')
 
 // The other modules are written against these names and defaults (plan, section 5).
 const contract={scalpThickness:1,skinTension:.0166,skinLock:13.9,skinStretch:1.02,skinShear:.003,skinSoftness:8.6,liftLock:4,pressStiffness:1,fatShear:2,
- slideFree:6,slideResistance:.15,slideLock:1,scalpMass:.28,slideDamping:.6,relaxFastShare:.48,relaxFastTime:4,relaxSlowShare:.338,relaxSlowTime:270,
+ slideFree:6,slideResistance:.15,slideLock:1,scalpMass:.28,slideDamping:.6,relaxFastShare:.48,relaxFastTime:4,relaxSlowShare:.47,relaxSlowTime:270,
  exitBlend:.5,exitScatter:6,directionScatter:25,bulbDepth:2.65,bulbDepthSpread:.36,follicleTurn:1,bulbHook:1,unitDensity:78,restingShare:18,readyShare:.8,
  holdGrowing:.41,holdResting:.26,holdPersonSpread:.1,holdHairSpread:.2,slipAt20mN:1.8,slipAtRelease:3.5,breakNormal:65,breakNormalSpread:13,breakWeak:36,
- breakWeakSpread:8,weakShare:.22,hairModulus:2.7,hairWide:98,hairThin:58,hairSpread:.15,curlRadius:.93,wetness:0,gripLimit:14.8,padWidth:16,
+ breakWeakSpread:8,weakShare:.22,hairModulus:2.7,hairWide:98,hairThin:58,hairSpread:.15,curlRadius:.93,wetness:0,gripLimit:14.8,locPull:4,locFriction:.3,padWidth:16,
  skinFrictionStart:.5,skinFriction:.4,bladeEdge:.5,skinTone:30,skinToneSpread:2.5,oil:60,flakes:.2,poreVisibility:.7}
 assert.deepEqual(base,contract)
 
@@ -142,31 +142,42 @@ const slideAt=force=>base.slideFree+(sqrt(base.slideResistance**2+4*base.slideLo
 near(slideAt(2.5),7.2,.05,'slide at 2.5 N [mm]')
 near(slideAt(10),8.9,.05,'slide at 10 N [mm]')
 
-/** Plays a test on a piece of skin that eases by the time law: one spring, and two springs that each pull through a dashpot.
- * Independent of skin.js: plain small steps in time.
- * @param {object[]} acts - what is held and for how long: {stretch or load, time} [none, none, s]
+/** Plays a test on a piece of skin that eases by the time law of relaxation() in skin.js.
+ * Independent of skin.js: plain small steps in time, and the easing written as a delay q of the force: force = f - a q, q' = (f - q) / t1.
+ * @param {object[]} acts - what is done and for how long: {stretch or load, from: load at the start, time} [none, none, none, s]
+ * @param {number} power - force without easing = strain^power [none]
  * @param {number} step - time step [s]
- * @returns {object[]} for each act the force at its start and the stretch at its start and end [share of the first force or stretch]
+ * @returns {object[]} for each act the force at its start and the movement at its start and end [share of the first force or movement]
  */
-function play(acts,step){
- const fast=base.relaxFastShare,slow=base.relaxSlowShare,rest=1-fast-slow
- let a=0,b=0
- return acts.map(({stretch,load,time})=>{
-  const place=()=>stretch??load+fast*a+slow*b,start=place(),force=rest*start+fast*(start-a)+slow*(start-b)
-  for(let i=0;i<round(time/step);i++){
-   const x=place()
-   a+=(x-a)*step/base.relaxFastTime
-   b+=(x-b)*step/base.relaxSlowTime
+function play(acts,power,step){
+ let late=0,crept=0
+ return acts.map(({stretch,load,from=load,time})=>{
+  const count=round(time/step),place=i=>{
+   if(stretch!==undefined)return [stretch,(stretch-crept)*abs(stretch-crept)**(power-1)]
+   const f=from+(load-from)*i/count+base.relaxFastShare*late
+   return [crept+(f&&f*abs(f)**(1/power-1)),f]
   }
-  return {force,start,end:place()}
+  const [start,first]=place(0),force=first-base.relaxFastShare*late
+  for(let i=0;i<count;i++){
+   const [way,f]=place(i)
+   late+=(f-late)*step/base.relaxFastTime
+   crept+=(base.relaxSlowShare*way-crept)*step/base.relaxSlowTime
+  }
+  return {force,start,end:place(count)[0]}
  })
 }
-// Forehead skin pressed for 10 s: 80.5 % back after 6 s at age 20 (row 02-V07).
-const [press,free]=play([{load:1,time:10},{load:0,time:6}],.001),rebound=100*(1-free.end/press.end)
+// Forehead skin pressed lightly for 10 s: 80.5 % back after 6 s at age 20 (row 02-V07).
+const [press,free]=play([{load:1,time:10},{load:0,time:6}],1,.001),rebound=100*(1-free.end/press.end)
 near(rebound,printed('02-V07'),1,'rebound after 6 s [%]')
-// Scalp wounds: closed, held, freed for a minute, closed again. Printed shares of the first force: 0.56, 0.39, 0.35 (row 02-V01).
-const wound=play([{stretch:1,time:300},{load:0,time:60},{stretch:1,time:300},{load:0,time:60},{stretch:1,time:1200},{load:0,time:60},{stretch:1,time:1}],.01).filter((_,i)=>i%2===0).map(({force})=>force)
+// Scalp wounds: closed, held, freed for a minute, closed again. Closing force 0.56, 0.39, 0.35 of the first (row 02-V01), gap 30 % smaller after 300 s and 42 % after 1800 s (02-V03).
+// These two columns belong to force ~ gap^1.6 and gap^1.9 (ln 0.56 / ln 0.70 and ln 0.35 / ln 0.58), so the power is 1.75 here.
+const acts=[300,300,1200].flatMap(time=>[{stretch:1,time},{load:0,time:60}]),parts=play([...acts,{stretch:1,time:1}],1.75,.01),wound=parts.filter((_,i)=>i%2===0).map(({force})=>force),gap=parts.filter((_,i)=>i%2).map(({end})=>end)
 for(const [i,share] of [[1,1-printed('02-V01')/100],[2,.39],[3,.35]])near(wound[i],share,.08,`closing force number ${i+1}, share of the first`)
+near(gap[0],printed('02-V03')/100,.03,'gap that stays closed after 300 s');near(gap[2],.42,.03,'gap that stays closed after 1800 s')
+// Forehead skin under suction: raised in 15 s, held for 10 s, off for 3 s (rows 02-V17 and 02-V18). 2.6 = power of the skin law between 3 and 40 kPa (skin.test.mjs).
+const [rise,hold,off]=play([{from:0,load:1,time:15},{load:1,time:10},{load:0,time:3}],2.6,.001),grown=100*(hold.end/rise.end-1),back=100*(hold.end-off.end)/rise.end
+near(grown,printed('02-V17'),2,'growth under steady suction [%]');near(back,printed('02-V18'),2,'way back in 3 s [%]')
+console.log(`skin over time: gap ${gap.map(x=>x.toFixed(2)).join(', ')} (0.30, not printed, 0.42); suction ${grown.toFixed(1)} % and ${back.toFixed(1)} % (10.1, 38.2)`)
 console.log(`against the sources: rebound ${rebound.toFixed(1)} % (80.5); closing force ${wound.slice(1).map(x=>x.toFixed(2)).join(', ')} (0.56, 0.39, 0.35); mean hold ${(mean/gramForce).toFixed(1)} gf (39.9), SD ${(sqrt(square-mean**2)/gramForce).toFixed(1)} (10.8); hair area ${round(base.hairWide*base.hairThin*PI/4)} um2 (4690)`)
 // Skin law against the living scalp edge that it was fitted to: 10 patients, 15 cm freed, places read from figure S1 of the source (row 02-F03).
 // A strip 150 mm long and 85 mm wide, free to get narrower. The edge is counted from where it lay before the cut.

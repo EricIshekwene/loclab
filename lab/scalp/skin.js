@@ -39,8 +39,11 @@ export const limits=[
   why:'The turn is under 0.12 rad.',effect:'Forces stay in balance. Moments are off by up to 2 % of load x head radius (printed in skin.test.mjs).',evidence:'derived'},
  {id:'skin-rest-force',where:'SkinSheet',what:'The tension of resting skin is balanced by a constant force of the tissue below, and it does not ease.',
   why:'Without it the resting head would shrink.',effect:'The pull of skin tension on the skull is not shown.',evidence:'assumption'},
- {id:'skin-easing',where:'relaxation, solve, beginStep',what:'All layers and all stretches ease in the same way, by two times (4 s and 270 s).',
-  why:'Only the whole skin was measured.',effect:'With the default numbers the force after 300 s and 1800 s is 0.54 and 0.33 of the force after 10 s; measured 0.56 and 0.35. Nothing was measured between 10 s and 300 s.',evidence:'assumption'},
+ {id:'skin-easing',where:'relaxation, relaxedShare, solve, beginStep',what:'0.48 of the force of a stretch eases within seconds (4 s), and the shape in which the skin rests creeps after 0.47 of a movement within minutes (270 s). The same in all layers and at every stretch, and all of it comes back.',
+  why:'Three groups of living people were measured, and this law of four numbers meets all six results. A light press on the forehead comes back 80 % in 6 s (80 % at age 20, 65 % at 70). A scalp wound held closed for 5 and 30 minutes closes with 0.55 and 0.40 of the first force (0.56 and 0.35), and its gap is 0.28 and 0.42 smaller (0.30 and 0.42). Forehead skin under suction grows by 9 % in 10 s (10 %) and has gone back by 38 % after 3 s (38 %).',
+  effect:'Nothing was measured on scalp in the first 300 s, and nothing at strong pulls after release. The wound study reads its loss as skin that stays longer; here it comes back within about 20 minutes.',evidence:'assumption'},
+ {id:'skin-easing-flat',where:'stretchForces, floorForces, evaluate',what:'The movement to which the resting shape has crept is taken off as a plain difference of places, not as a new shape with its own slopes.',
+  why:'It keeps the balance of forces exact and every step solvable.',effect:'After minutes under a pull the skin pulls back at a lower slope than the tent really has. Moments of such skin are off by the crept way times the force in the skin.',evidence:'assumption'},
  {id:'skin-no-mass',where:'solve',what:'Skin has no weight and no inertia. A step of zero or endless time leaves those of the cap out as well.',
   why:'The skin of a window weighs about 70 g and settles in milliseconds.',effect:'No ripples run through the skin.',evidence:'derived'},
  {id:'skin-balance',where:'allowed, solve',what:'Balance counts as found when the sizes of all left-over forces add up to under 1e-4 of the load plus 1e-6 N.',
@@ -65,6 +68,8 @@ export const limits=[
   why:'Enough for a finger, a comb tooth and a retwist tool.',effect:'A tool that lies flat on the skin is wrong.',evidence:'assumption'},
  {id:'skin-leash',where:'bodyForces, bodyStiffness',what:'Above maxN the hand slips along the loc at constant pull. Without maxN it never slips.',
   why:'The grip limit is one number.',effect:'The caller has to move the grip by leashSlipMm.',evidence:'assumption'},
+ {id:'skin-bow',where:'bodyForces, bodyStiffness',what:'The loc beyond the neck resists a turn of the neck like one spring, the same in all directions.',
+  why:'The solver knows the neck only. The loc itself moves in the loc engine.',effect:'Bending that is spread unevenly along the loc is not seen.',evidence:'derived'},
  {id:'skin-neck-free',where:'tieForces, SkinSheet',what:'Hairs only pull. A neck that is pushed towards the skin is not stopped by it.',
   why:'The contract has no contact between neck and skin.',effect:'The caller must not load a neck into the skin. A neck with all hairs slack floats.',evidence:'assumption'},
  {id:'skin-tie-root',where:'setTies, tieForces',what:'Hair roots sit on the smooth head, the skin is made of flat triangles. A hair of no length pulls like a plain spring.',
@@ -180,27 +185,24 @@ export const tipFactor=width=>skinNumbers.widthFactor*(width/skinNumbers.widthUn
 
 /** Shares and times of the skin's easing.
  * @param {object} settings - relaxFastShare, relaxFastTime, relaxSlowShare, relaxSlowTime [share, s]
- * @returns {object} {lasting, shares:[2], times:[2]} [share, s]
- * @equation g(t) = lasting + sum(share_j exp(-t / time_j)), lasting = 1 - sum(share_j)
- * @source 02-V01, 02-V07, derived fit by two time constants
- * @limits nothing was measured on scalp between 10 s and 300 s
+ * @returns {object} {force, forceTime, creep, creepTime}: share of the force that eases and its time, share of a movement to which the resting shape creeps and its time [share, s]
+ * @equation force on the skin = (1 - force) f(e - x) + force integral(exp(-(t - s) / forceTime) d f(e - x)), x' = (creep e - x) / creepTime, e = movement since rest, f = the laws L1 to L5
+ * @source 02-V01, 02-V03, 02-V07, 02-V17, derived: all three tests are replayed in skin.test.mjs. First part: quasi-linear easing, second part: standard solid (both established)
+ * @limits see limits: skin-easing
  */
-export function relaxation(settings){
- const shares=[settings.relaxFastShare,settings.relaxSlowShare],times=[settings.relaxFastTime,settings.relaxSlowTime]
- return {lasting:1-shares[0]-shares[1],shares,times}
-}
+export const relaxation=settings=>({force:settings.relaxFastShare,forceTime:settings.relaxFastTime,creep:settings.relaxSlowShare,creepTime:settings.relaxSlowTime})
 
-/** Share of the first force that is left after skin was held still for a time.
+/** Share of the first force that is left after a small movement was held still for a time.
  * @param {object} settings - scalp settings [unit of each key]
  * @param {number} time - time since the skin was moved [s]
  * @returns {number} share of the force at once [share]
- * @equation g(t) = lasting + sum(share_j exp(-t / time_j))
- * @source 02-V01, 02-V07, derived
- * @limits one shape for all layers and all strains (assumption)
+ * @equation (1 - a)(1 - b + b E2) + a (E1 - b t1 / (t2 - t1) (E2 - E1)), a and t1 = force and its time, b and t2 = creep and its time, E = exp(-time / t)
+ * @source 02-V01, 02-V03, 02-V07, 02-V17, derived: relaxation() for a held movement
+ * @limits for small movements, where force grows in proportion; a strong pull eases more, because less stretch means much less force there
  */
 export function relaxedShare(settings,time){
- const {lasting,shares,times}=relaxation(settings)
- return lasting+shares[0]*exp(-time/times[0])+shares[1]*exp(-time/times[1])
+ const {force:a,forceTime:one,creep:b,creepTime:two}=relaxation(settings),fast=exp(-time/one),slow=exp(-time/two)
+ return (1-a)*(1-b+b*slow)+a*(fast-b*one/(two-one)*(slow-fast))
 }
 
 /** Grid lines that are even near the middle and grow outwards.
@@ -553,8 +555,9 @@ export class SkinSheet{
   this.e=new Float64Array(3*n);this.d=new Float64Array(3*n);this.start=new Float64Array(3*n);this.kept=new Float64Array(3*n)
   this.elastic=new Float64Array(3*n);this.idle=new Float64Array(3*n);this.outer=new Float64Array(3*n)
   this.loads=new Float64Array(3*n)
-  this.past=new Float64Array(3*n);this.memory=[new Float64Array(3*n),new Float64Array(3*n)];this.before=new Float64Array(3*n);this.elasticOld=new Float64Array(3*n)
-  this.time=relaxation(settings);this.ease=[1,1];this.gain=[0,0];this.kappa=1
+  // e = movement since rest, crept = how far the resting shape has followed it, strained = what is left to strain the skin; memory = the part of the force that is still easing
+  this.strained=new Float64Array(3*n);this.crept=new Float64Array(3*n);this.gone=new Float64Array(3*n);this.memory=new Float64Array(3*n);this.elasticOld=new Float64Array(3*n);this.past=new Float64Array(3*n);this.before=new Float64Array(3*n)
+  this.time=relaxation(settings);this.ease={force:1,creep:1,gain:0};this.kappa=1;this.taken=1;this.begun=0
   this.matrix=new GridMatrix(nu,nv);this.shearPart=new Float64Array(45*n)
   this.slide=new Float64Array(9*n)
   this.bed=new Float64Array(6*n)
@@ -572,7 +575,7 @@ export class SkinSheet{
   this.touched=new Int32Array(n);this.touchIndex=new Int32Array(n).fill(-1);this.touchedCount=0;this.tieTouched=0
   this.tip=null;this.tipBefore=new Float64Array(3);this.tipKnown=false;this.tipAxis=new Float64Array(3)
   this.scalpCap=null;this.farPull=new Float64Array(3)
-  this.twistAxis=new Float64Array(3);this.kernel={Q:new Float64Array(18),T:new Float64Array(9)}
+  this.twistAxis=new Float64Array(3);this.bowLeft=new Float64Array(3);this.springMove=new Float64Array(6);this.kernel={Q:new Float64Array(18),T:new Float64Array(9)}
   this.damp=0;this.gripFit=.01;this.gripLimit=30;this.lumping=.95;this.newtonLimit=100;this.cgLimit=600;this.roundLimit=12
   this.spot=new Float64Array(2);this.corner=new Float64Array(4);this.strainKnown=false
   this.report={converged:true,newton:0,cg:0,residualN:0,limitN:0,balanceN:0,tipForce:new Float64Array(3),leashN:0,slipping:false,tipSlipShare:0,tipSquashMm:0,gripGap:0,leashSlipMm:0,tiesOutside:0,tiesMoved:0,reason:''}
@@ -634,15 +637,25 @@ export class SkinSheet{
    else{add(a,b,d);add(a,c,d)}
   }
  }
+ /** Takes off the part of the movement to which the resting shape has crept.
+  * @returns {undefined} fills strained
+  * @equation strained = taken e - gone
+  * @source see beginStep
+  * @limits see limits: skin-easing-flat
+  */
+ strainNow(){
+  const {e,strained,gone,taken}=this
+  for(let i=0;i<e.length;i++)strained[i]=taken*e[i]-gone[i]
+ }
  /** Forces of the stretched and sheared skin at the present shape.
   * @returns {boolean} false when a trial step stretched the skin so far that the numbers overflow
-  * @equation dW/dF per triangle: taut G = L 1 - q C^-1, q = 1/(L^2 det C); wrinkled G = L (1 - s^(-3/2)) N N^T, s = L c1; slack 0; L = l0^2, C = F^T F
+  * @equation with strained in place of e (see strainNow), dW/dF per triangle: taut G = L 1 - q C^-1, q = 1/(L^2 det C); wrinkled G = L (1 - s^(-3/2)) N N^T, s = L c1; slack 0; L = l0^2, C = F^T F
   * @source PLAN.md L1 and L2; Pipkin 1986 for wrinkling
   * @limits no resistance to bending or to compression; the solver shortens a step that overflows, the law itself is never cut off
   */
  stretchForces(){
-  const {element,shape,state,e,elastic,A,B,L,elementCount}=this
-  elastic.fill(0)
+  const {element,shape,state,strained:e,elastic,A,B,L,elementCount}=this
+  this.strainNow();elastic.fill(0)
   for(let t=0,k=0,m=0,q3=0;t<elementCount;t++,k+=14,m+=8,q3+=3){
    const a=element[q3],b=element[q3+1],c=element[q3+2]
    const ux=e[b]-e[a],uy=e[b+1]-e[a+1],uz=e[b+2]-e[a+2],vx=e[c]-e[a],vy=e[c+1]-e[a+1],vz=e[c+2]-e[a+2]
@@ -684,7 +697,7 @@ export class SkinSheet{
   * @limits springs at the nodes; directions stay those of the resting skin
   */
  floorForces(){
-  const {e,elastic,idle,bed}=this,{normal,count}=this.mesh,kt=this.tip?tipFactor(this.tip.width??2*this.tip.radius):1
+  const {strained:e,elastic,idle,bed}=this,{normal,count}=this.mesh,kt=this.tip?tipFactor(this.tip.width??2*this.tip.radius):1
   for(let n=0,a=0,k=0;n<count;n++,a+=3,k+=6){
    const x=e[a],y=e[a+1],z=e[a+2],nx=normal[a],ny=normal[a+1],nz=normal[a+2],w=x*nx+y*ny+z*nz,ww=w*w,tt=x*x+y*y+z*z-ww,c=bed[k+1]
    const s=bed[k+2]*(1+c*tt)
@@ -696,13 +709,13 @@ export class SkinSheet{
   }
  }
  /** Stiffness of the stretched skin at the shape of the last call of stretchForces.
-  * @returns {undefined} adds to the matrix, times the present easing factor
+  * @returns {undefined} adds to the matrix, times kappa taken (see beginStep)
   * @equation exact second derivative of W. It never turns negative, because W grows with C and is convex in C, and C is convex in the shape
   * @source derived here from L1; checked against finite differences in skin.test.mjs
   * @limits jumps where a triangle changes between taut, wrinkled and slack; Newton steps handle that
   */
  stretchStiffness(){
-  const {element,place,shape,state,B,L,elementCount,kappa}=this,K=this.matrix.K,X=this.block11,Y=this.block12,Z=this.block22
+  const {element,place,shape,state,B,L,elementCount}=this,kappa=this.kappa*this.taken,K=this.matrix.K,X=this.block11,Y=this.block12,Z=this.block22
   for(let t=0,k=0,m=0,q3=0;t<elementCount;t++,k+=14,m+=8,q3+=3){
    const kind=state[m+7]
    if(kind===2)continue
@@ -752,13 +765,13 @@ export class SkinSheet{
   }
  }
  /** Stiffness of the tissue below the skin.
-  * @returns {undefined} adds to the matrix, times the present easing factor
+  * @returns {undefined} adds to the matrix, times kappa taken (see beginStep)
   * @equation s 1 + (p' - s) n n^T + 2 ks c3/h^2 t t^T, s = ks (1 + c3 (t/h)^2)
   * @source second derivative of L3, L4, L5
   * @limits the pressing law starts with an endless curvature at a dent of 0.1 h, which costs a few extra steps there
   */
  floorStiffness(){
-  const {e,bed,kappa}=this,{normal,count}=this.mesh,K=this.matrix.K,kt=this.tip?tipFactor(this.tip.width??2*this.tip.radius):1
+  const {strained:e,bed}=this,kappa=this.kappa*this.taken,{normal,count}=this.mesh,K=this.matrix.K,kt=this.tip?tipFactor(this.tip.width??2*this.tip.radius):1
   for(let n=0,a=0,k=0,m=0;n<count;n++,a+=3,k+=6,m+=45){
    const x=e[a],y=e[a+1],z=e[a+2],nx=normal[a],ny=normal[a+1],nz=normal[a+2],w=x*nx+y*ny+z*nz,ww=w*w,tt=x*x+y*y+z*z-ww,c=bed[k+1]
    const tx=x-w*nx,ty=y-w*ny,tz=z-w*nz,s=kappa*bed[k+2]*(1+c*tt),two=2*kappa*bed[k+2]*c
@@ -773,7 +786,7 @@ export class SkinSheet{
  }
  /** Sets the rigid necks of the locs that are simulated here. All start at rest.
   * @param {Array} list - middle of each neck, [{origin: [x, y, z]}] [mm]
-  * @returns {Array} bodies: {origin, shift, turn (w, x, y, z), force, moment, leash, twist} [mm, none, N, N mm]
+  * @returns {Array} bodies: {origin, shift, turn (w, x, y, z), force, moment, leash, twist, bow, spring} [mm, none, N, N mm]
   * @equation point of a body = origin + shift + turn(local)
   * @source PLAN.md section 5
   * @limits removes all ties, because they name bodies by number
@@ -794,7 +807,7 @@ export class SkinSheet{
   const n=this.mesh.count,m=6*this.bodies.length+(this.scalpCap?3:0),size=3*n+m
   this.extra=m;this.border=new Float64Array(3*n*m);this.answer=new Float64Array(3*n*m);this.core=new Float64Array(m*m);this.schur=new Float64Array(m*m)
   this.residual=new Float64Array(size);this.step=new Float64Array(size);this.r=new Float64Array(size);this.z=new Float64Array(size);this.p=new Float64Array(size);this.Kp=new Float64Array(size)
-  this.first=new Float64Array(size);this.lastChange=new Float64Array(size);this.input=new Float64Array(13*this.bodies.length+3);this.inputChange=new Float64Array(13*this.bodies.length+3)
+  this.first=new Float64Array(size);this.lastChange=new Float64Array(size);this.input=new Float64Array(16*this.bodies.length+3);this.inputChange=new Float64Array(16*this.bodies.length+3)
   this.small=new Float64Array(m);this.column=new Float64Array(3*n)
   this.answers=Array.from({length:m},(_,j)=>this.answer.subarray(3*n*j,3*n*(j+1)))
   this.block11=new Float64Array(9);this.block12=new Float64Array(9);this.block22=new Float64Array(9)
@@ -961,9 +974,9 @@ export class SkinSheet{
    if(scalpCap)for(let j=0,i=9*k;j<3;j++)residual[capAt+j]+=(tieSlide[i+j]*x+tieSlide[i+3+j]*y+tieSlide[i+6+j]*z)/scalpCap.arm
   }
  }
- /** Forces on the necks that do not come from hairs: dead loads, the leash to the hand and the twist.
+ /** Forces on the necks that do not come from the pull of hairs: dead loads, the leash to the hand, the twist, the bow of the loc and the spring of standing roots.
   * @returns {undefined} adds to the residual of the bodies, sets leashN and leashSlipMm of the report
-  * @equation leash tension = min(maxN, k max(0, distance - length)); twist moment = k (angle - turn about the axis)
+  * @equation leash tension = min(maxN, k max(0, distance - length)); twist moment = k (angle - turn about the axis); bow moment = -k (turn left over against the asked turn); spring force = -S (movement - at)
   * @source PLAN.md L13, 07-H20 for the grip; the twist is the turn about the axis in the split of a rotation into swing and twist (geometry)
   * @limits above maxN the hand slides along the loc at constant pull; the caller moves the grip by leashSlipMm
   */
@@ -993,7 +1006,46 @@ export class SkinSheet{
     const push=this.twistMoment(body)
     for(let k=0;k<3;k++)residual[b+3+k]+=push*this.twistAxis[k]/arm
    }
+   if(body.bow){
+    const left=this.bent(body),k=body.bow.stiffness/arm
+    residual[b+3]-=k*left[0];residual[b+4]-=k*left[1];residual[b+5]-=k*left[2]
+   }
+   const spring=body.spring
+   if(spring){
+    const moved=this.sprung(body),push=body.springForce
+    for(let r=0;r<6;r++){
+     push[r]=0
+     for(let c=0;c<6;c++)push[r]-=spring.matrix[6*r+c]*moved[c]
+     residual[b+r]+=r<3?push[r]:push[r]/arm
+    }
+   }
   }
+ }
+ /** Movement of a body against the place that its spring holds on to.
+  * @param {object} body - one of bodies, with a spring {matrix, at} [N/mm, N, N mm; mm, rad]
+  * @returns {Float64Array} three shifts and a turn as axis times angle, the same list every time [mm, rad]
+  * @equation moved = (shift, 2 acos(q0) q/|q|) - at
+  * @source none, geometry of rotations
+  * @limits undefined when the body is tipped over by half a turn
+  */
+ sprung(body){
+  const {shift,turn:q,spring}=body,out=this.springMove,size=sqrt(q[1]*q[1]+q[2]*q[2]+q[3]*q[3]),scale=size>1e-12?2*atan2(q[0]<0?-size:size,abs(q[0]))/size:2 // not a limit: a turn of no size has no axis
+  for(let k=0;k<3;k++){out[k]=shift[k]-spring.at[k];out[3+k]=scale*q[1+k]-spring.at[3+k]}
+  return out
+ }
+ /** Turn that is left over between a neck and the turn that the loc beyond it asks for.
+  * @param {object} body - one of bodies, with a bow {stiffness, turn} [N mm/rad, none]
+  * @returns {Float64Array} axis times angle, the same list every time [rad]
+  * @equation left over = q conj(q asked), written as axis times angle
+  * @source none, geometry of rotations
+  * @limits undefined when the two are half a turn apart
+  */
+ bent(body){
+  const [a,b,c,d]=body.turn,[w,x,y,z]=body.bow.turn,out=this.bowLeft
+  // body.turn times the reverse of the asked turn
+  const p=a*w+b*x+c*y+d*z,q=b*w-a*x-c*z+d*y,r=c*w-a*y-d*x+b*z,s=d*w-a*z-b*y+c*x,size=sqrt(q*q+r*r+s*s),scale=size>1e-12?2*atan2(p<0?-size:size,abs(p))/size:2 // not a limit: a turn of no size has no axis
+  out[0]=scale*q;out[1]=scale*r;out[2]=scale*s
+  return out
  }
  /** Turn of a body about its twist axis, and the moment that drives it.
   * @param {object} body - one of bodies, with a twist [none]
@@ -1134,8 +1186,8 @@ export class SkinSheet{
  }
  /** Works out all forces at the present shape and what is left over at every unknown.
   * @returns {number} sum of the sizes of all left-over forces; endless when a trial step overflowed [N]
-  * @equation residual = outer - (kappa f_elastic + past); bodies: loads - hairs; cap: sum(S^T outer) - cap torque
-  * @source PLAN.md, quasi-linear update of L7
+  * @equation residual = outer - (kappa f_elastic(strained) + past); bodies: loads - hairs; cap: sum(S^T outer) - cap torque
+  * @source PLAN.md L7, see relaxation
   * @limits moments count as force at an arm of 10 mm (bodies) or the head radius (cap)
   */
  evaluate(){
@@ -1173,7 +1225,8 @@ export class SkinSheet{
   * @limits left-out parts change the number of steps, never the balance that is reached
   */
  linearize(careful){
-  const {matrix,shearPart,kappa,border,core,extra:m,touched,touchIndex,rim,scalpCap,bodies}=this,nu=this.mesh.nu,K=matrix.K
+  const {matrix,shearPart,border,core,extra:m,touched,touchIndex,rim,scalpCap,bodies}=this,nu=this.mesh.nu,K=matrix.K
+  const kappa=this.kappa*this.taken
   for(let i=0;i<K.length;i++)K[i]=kappa*shearPart[i]
   this.stretchStiffness();this.floorStiffness()
   if(m){
@@ -1259,12 +1312,12 @@ export class SkinSheet{
    bend[1]+=(fx*ry+fy*rx)/2;bend[2]+=(fx*rz+fz*rx)/2;bend[5]+=(fy*rz+fz*ry)/2
   }
  }
- /** Stiffness of leash and twist, and the part that comes from turning loaded arms.
+ /** Stiffness of leash, twist, bow and spring, and the part that comes from turning loaded arms.
   * @param {boolean} careful - true lifts that part until it is not negative [none]
   * @returns {undefined} adds to core
-  * @equation leash as for a hair with F' = k or 0; twist k m m^T; bend = sym(f r^T) - (f . r) 1
+  * @equation leash as for a hair with F' = k or 0; twist k m m^T; bow k 1; spring S; bend = sym(f r^T) - (f . r) 1
   * @source derived from the energy of leash, twist and hairs
-  * @limits second derivative of the twist angle left out; it changes steps, not the balance
+  * @limits second derivatives of the twist angle and of the bow left out; they change steps, not the balance
   */
  bodyStiffness(careful){
   const {bodies,core,extra:m,arm}=this,M=this.kernel.T
@@ -1290,6 +1343,11 @@ export class SkinSheet{
     this.twistMoment(body)
     const a=this.twistAxis,k=body.twist.stiffness/(arm*arm)
     for(let r=0;r<3;r++)for(let c=0;c<3;c++)core[(b+3+r)*m+b+3+c]+=k*a[r]*a[c]
+   }
+   if(body.bow)for(let r=3;r<6;r++)core[(b+r)*(m+1)]+=body.bow.stiffness/(arm*arm)
+   if(body.spring){
+    const S=body.spring.matrix
+    for(let r=0;r<6;r++)for(let c=0;c<6;c++)core[(b+r)*m+b+c]+=.5*(S[6*r+c]+S[6*c+r])/((r<3?1:arm)*(c<3?1:arm))
    }
    bend[3]=bend[1];bend[6]=bend[2];bend[7]=bend[5]
    if(careful){const low=lowestValue(bend);if(low<0)for(let k=0;k<9;k+=4)bend[k]-=low}
@@ -1481,8 +1539,8 @@ export class SkinSheet{
   * If it does not find it, `converged` is false, `reason` says why and time does not move on: call again to continue from where it stopped, or from the last balance when the end was worse than the start.
   * @param {number} dt - time since the last solve; 0 = at once, Infinity = fully eased [s]
   * @returns {object} report, the same object every time: {converged, reason, newton, cg, residualN: sum of the left-over forces, limitN: its limit, balanceN: size of the missing total force, tipForce: force of the skin on the tip, tipSlipShare: share of the push that slides, tipSquashMm, gripGap, leashN: largest pull of a hand, leashSlipMm, slipping, tiesOutside, tiesMoved} [none, N, mm]
-  * @equation kappa f_elastic(new) + past = loads; kappa = g_inf + sum(m_j), m_j = g_j (tau_j/dt)(1 - c_j), c_j = exp(-dt/tau_j), past = sum(c_j h_j - m_j f_elastic(old))
-  * @source PLAN.md L7 (quasi-linear, one shape for all layers, assumption)
+  * @equation kappa f_elastic(taken e - gone) + past = loads, the law of relaxation() over one step dt (see beginStep)
+  * @source PLAN.md L7
   * @limits skin has no mass; dt = 0 and Infinity leave out the mass and damping of the cap as well
   */
  solve(dt=0){
@@ -1574,15 +1632,19 @@ export class SkinSheet{
    */
   const add=x=>{const change=x-input[at];dot+=change*inputChange[at];size+=inputChange[at]**2;inputChange[at]=change;input[at++]=x}
   for(let i=0;i<bodies.length;i++){
-   const {force,moment,leash,twist}=bodies[i]
+   const {force,moment,leash,twist,bow}=bodies[i]
    for(let k=0;k<3;k++)add(force[k])
    for(let k=0;k<3;k++)add(moment[k]/arm)
    for(let k=0;k<3;k++)add(leash?leash.point[k]:0)
    add(twist?twist.angle*arm:0)
+   for(let k=1;k<4;k++)add(bow?2*arm*bow.turn[k]:0)
   }
   for(let k=0;k<3;k++)add(tip?tip.point[k]:0)
   this.store(first)
-  const plain=this.evaluate()+this.regrip(),far=size>0?min(1.5,max(-1,dot/size)):0
+  const left=this.evaluate(),{elastic,past,kappa}=this
+  this.begun=0
+  for(let a=0;a<elastic.length;a+=3)this.begun+=sqrt((kappa*elastic[a]+past[a])**2+(kappa*elastic[a+1]+past[a+1])**2+(kappa*elastic[a+2]+past[a+2])**2)
+  const plain=left+this.regrip(),far=size>0?min(1.5,max(-1,dot/size)):0
   if(far===0)return plain
   this.mark();this.advance(lastChange,far)
   const guess=this.evaluate()+this.regrip()
@@ -1634,33 +1696,30 @@ export class SkinSheet{
  }
  /** Largest left-over force that counts as balance.
   * @returns {number} limit for the sum of the sizes of all left-over forces [N]
-  * @equation tolerance (sum of all outside forces + size of the eased part) + least
+  * @equation tolerance (the larger of: sum of all outside forces, sum of the forces in the skin when the step began) + least
   * @source none, numerical choice: the sum of sizes is never smaller than the missing part of the balance
   * @limits see limits: skin-balance
   */
  allowed(){
-  const {loads,past,bodies,report,arm}=this
+  const {loads,bodies,report,arm,begun}=this
   let sum=report.leashN+sqrt(report.tipForce[0]**2+report.tipForce[1]**2+report.tipForce[2]**2)
-  for(let a=0;a<loads.length;a+=3)sum+=sqrt(loads[a]**2+loads[a+1]**2+loads[a+2]**2)+sqrt(past[a]**2+past[a+1]**2+past[a+2]**2)
+  for(let a=0;a<loads.length;a+=3)sum+=sqrt(loads[a]**2+loads[a+1]**2+loads[a+2]**2)
   for(let i=0;i<bodies.length;i++){const {force:f,moment:m}=bodies[i];sum+=sqrt(f[0]**2+f[1]**2+f[2]**2)+sqrt(m[0]**2+m[1]**2+m[2]**2)/arm}
-  return this.tolerance*sum+this.least
+  return this.tolerance*max(sum,begun)+this.least
  }
  /** Sets the time law, the cap and the tip for a new step.
   * @param {number} dt - time step [s]
-  * @returns {undefined} fills kappa and past
-  * @equation see solve
-  * @source PLAN.md L7
+  * @returns {undefined} fills kappa, past, taken and gone
+  * @equation force: c = exp(-dt/t1), m = a (t1/dt)(1 - c), kappa = 1 - a + m, past = c memory - m f_elastic(old); shape: c = exp(-dt/t2), taken = 1 - b (1 - c), gone = c crept; a, t1, b, t2 as in relaxedShare
+  * @source PLAN.md L7; exact decay of each part, straight change of force and end value of the movement over the step (established)
   * @limits none
   */
  beginStep(dt){
-  const {time,memory,ease,gain,past}=this,[one,two]=memory
-  this.kappa=time.lasting
-  for(let j=0;j<2;j++){
-   const x=dt/time.times[j]
-   ease[j]=x===Infinity?0:exp(-x);gain[j]=time.shares[j]*(x===0?1:x===Infinity?0:-expm1(-x)/x);this.kappa+=gain[j]
-  }
-  const old=this.elasticOld,[c0,c1]=ease,m=gain[0]+gain[1]
-  for(let i=0;i<past.length;i++)past[i]=c0*one[i]+c1*two[i]-m*old[i]
+  const {time,ease,memory,elasticOld,past,crept,gone}=this,x=dt/time.forceTime
+  ease.force=exp(-x);ease.creep=exp(-dt/time.creepTime)
+  ease.gain=time.force*(x===0?1:x===Infinity?0:-expm1(-x)/x)
+  this.kappa=1-time.force+ease.gain;this.taken=1-time.creep*(1-ease.creep)
+  for(let i=0;i<past.length;i++){past[i]=ease.force*memory[i]-ease.gain*elasticOld[i];gone[i]=ease.creep*crept[i]}
   if(this.scalpCap)this.scalpCap.begin(dt)
   this.pose()
   if(!this.tip){this.tipKnown=false;this.grip.fill(0);this.sliding.fill(0);this.hold.fill(0)}
@@ -1678,15 +1737,15 @@ export class SkinSheet{
   for(let i=0;i<this.touchCount;i++){const n=this.touching[i];if(this.atLimit[n]&&!this.sliding[n]){this.sliding[n]=1;changed=true}}
   return changed
  }
- /** Stores what the next step needs to know: eased forces, grip of the tip, motion of the cap.
+ /** Stores what the next step needs to know: how far the skin has given in, grip of the tip, motion of the cap.
   * @returns {undefined}
-  * @equation h_j = c_j h_j + m_j (f_elastic(new) - f_elastic(old))
+  * @equation memory = c memory + m (f_elastic(new) - f_elastic(old)); crept = c crept + (1 - c) b e, each with its own c
   * @source PLAN.md L7
   * @limits none
   */
  endStep(){
-  const {memory,ease,gain,elastic,elasticOld,grip,sliding,hold,contact,touching,touchCount,tip}=this,[one,two]=memory,[c0,c1]=ease,[m0,m1]=gain
-  for(let i=0;i<one.length;i++){const f=elastic[i]-elasticOld[i];one[i]=c0*one[i]+m0*f;two[i]=c1*two[i]+m1*f;elasticOld[i]=elastic[i]}
+  const {memory,elastic,elasticOld,crept,ease,time,e,grip,sliding,hold,contact,touching,touchCount,tip}=this,follow=(1-ease.creep)*time.creep
+  for(let i=0;i<memory.length;i++){memory[i]=ease.force*memory[i]+ease.gain*(elastic[i]-elasticOld[i]);elasticOld[i]=elastic[i];crept[i]=ease.creep*crept[i]+follow*e[i]}
   if(tip){
    const {atLimit}=this
    grip.fill(0)
@@ -1716,7 +1775,7 @@ export class SkinSheet{
   const {loads,elastic,past,kappa,bodies,report,farPull,outer,rim}=this
   let x=-report.tipForce[0],y=-report.tipForce[1],z=-report.tipForce[2]
   for(let a=0;a<loads.length;a+=3){x+=loads[a]-kappa*elastic[a]-past[a];y+=loads[a+1]-kappa*elastic[a+1]-past[a+1];z+=loads[a+2]-kappa*elastic[a+2]-past[a+2]}
-  for(let i=0;i<bodies.length;i++){const {force,pull}=bodies[i];x+=force[0]+pull[0];y+=force[1]+pull[1];z+=force[2]+pull[2]}
+  for(let i=0;i<bodies.length;i++){const {force,pull,spring,springForce:w}=bodies[i];x+=force[0]+pull[0];y+=force[1]+pull[1];z+=force[2]+pull[2];if(spring){x+=w[0];y+=w[1];z+=w[2]}}
   x-=farPull[0];y-=farPull[1];z-=farPull[2]
   // what the galea has to add at the rim to keep it in place
   for(let i=0;i<rim.length;i++){const a=3*rim[i];x+=kappa*elastic[a]+past[a]-outer[a];y+=kappa*elastic[a+1]+past[a+1]-outer[a+1];z+=kappa*elastic[a+2]+past[a+2]-outer[a+2]}
@@ -1767,10 +1826,12 @@ export class SkinSheet{
   */
  strain(node){
   if(!this.strainKnown){
-   const {element,shape,state,nodeStretch,nodeShare,elementCount}=this
+   const {element,shape,e,nodeStretch,nodeShare,elementCount}=this
    nodeStretch.fill(0);nodeShare.fill(0)
-   for(let t=0,m=0;t<elementCount;t++,m+=8){
-    const f0=state[m],f1=state[m+1],f2=state[m+2],h0=state[m+3],h1=state[m+4],h2=state[m+5],a=shape[14*t+12]
+   for(let t=0,s=0;t<elementCount;t++,s+=14){
+    const i=element[3*t],j=element[3*t+1],l=element[3*t+2],g1=shape[s],g2=shape[s+1],g3=shape[s+2],a=shape[s+12]
+    const x=shape[s+3]+e[j]-e[i],y=shape[s+4]+e[j+1]-e[i+1],z=shape[s+5]+e[j+2]-e[i+2]
+    const f0=x*g1,f1=y*g1,f2=z*g1,h0=x*g2+(shape[s+6]+e[l]-e[i])*g3,h1=y*g2+(shape[s+7]+e[l+1]-e[i+1])*g3,h2=z*g2+(shape[s+8]+e[l+2]-e[i+2])*g3
     const p=f0*f0+f1*f1+f2*f2,q=h0*h0+h1*h1+h2*h2,r=f0*h0+f1*h1+f2*h2,long=sqrt((p+q)/2+sqrt((p-q)**2/4+r*r))-1
     for(let k=0;k<3;k++){const n=element[3*t+k]/3;nodeStretch[n]+=a*long;nodeShare[n]+=a}
    }
@@ -1797,15 +1858,15 @@ export class SkinSheet{
   for(let k=0;k<3;k++){loads[a+k]+=corner[0]*force[k];loads[a+3+k]+=corner[1]*force[k];loads[b+k]+=corner[2]*force[k];loads[b+3+k]+=corner[3]*force[k]}
   return true
  }
- /** Energy that is stored at the present shape, part by part, as if nothing had eased yet.
-  * @returns {object} {stretch, shear, floor, ties, leash, twist, tip, cap, total} [N mm]
+ /** Energy that is stored at the present shape, part by part, as if its force had not eased. Work that went into creep is not in it.
+  * @returns {object} {stretch, shear, floor, ties, leash, twist, bow, spring, tip, cap, total} [N mm]
   * @equation integrals of the laws L1 to L6; hairs by 64-point quadrature of the law from the rest extension
   * @source the same laws as the forces, written out a second time
   * @limits for checks, not for speed; slipping friction and a slipping hand are losses and are not counted
   */
  energy(){
-  const {element,shape,e,L,elementCount,idle,bodies,scalpCap}=this,{rest,normal,area,count}=this.mesh,law=this.lawAt(0)
-  const out={stretch:0,shear:0,floor:0,ties:0,leash:0,twist:0,tip:0,cap:0}
+  const {element,shape,strained:e,L,elementCount,idle,bodies,scalpCap}=this,{rest,normal,area,count}=this.mesh,law=this.lawAt(0)
+  const out={stretch:0,shear:0,floor:0,ties:0,leash:0,twist:0,bow:0,spring:0,tip:0,cap:0}
   for(let t=0;t<elementCount;t++){
    const [a,b,c]=[0,1,2].map(k=>element[3*t+k]/3),s=14*t,g=shape.subarray(s,s+3),n=shape.subarray(s+9,s+12)
    const x=[0,1,2].map(k=>rest[3*b+k]+e[3*b+k]-rest[3*a+k]-e[3*a+k]),y=[0,1,2].map(k=>rest[3*c+k]+e[3*c+k]-rest[3*a+k]-e[3*a+k]),f=x.map(v=>v*g[0]),h=x.map((v,k)=>v*g[1]+y[k]*g[2])
@@ -1833,6 +1894,8 @@ export class SkinSheet{
   for(const body of bodies){
    if(body.leash){const T=sqrt(body.pull[0]**2+body.pull[1]**2+body.pull[2]**2);out.leash+=T*T/(2*body.leash.stiffness)}
    if(body.twist){const m=this.twistMoment(body);out.twist+=m*m/(2*body.twist.stiffness)}
+   if(body.bow){const m=this.bent(body);out.bow+=body.bow.stiffness/2*(m[0]**2+m[1]**2+m[2]**2)}
+   if(body.spring){const m=this.sprung(body),S=body.spring.matrix;for(let r=0;r<6;r++)for(let c=0;c<6;c++)out.spring+=m[r]*S[6*r+c]*m[c]/2}
   }
   for(let i=0;i<this.touchCount;i++){const c=24*i,kA=this.contact[c+3],depth=kA>0?this.contact[c+11]/kA:0,s=(this.contact[c+4]**2+this.contact[c+5]**2+this.contact[c+6]**2)*this.contact[c+9]**2;out.tip+=kA*depth**2/2+this.contact[c+10]*s/2}
   if(scalpCap)out.cap=scalpCap.energy()
@@ -1857,7 +1920,7 @@ export class SkinSheet{
   * @limits only for skin that has not eased (first solve with dt = 0). With a cap the skin's own frame is not turned with the slide, so moments are off by the slide angle (up to 0.1) times the moment inside the skin
   */
  forces(){
-  const {e,d,loads,bodies,elastic,outer,idle,shape,state,element,elementCount,contact,touching,touchCount}=this,{rest,normal,area,fixed,count,nu,nv}=this.mesh,mid=3*((nv>>1)*nu+(nu>>1)),O=[rest[mid],rest[mid+1],rest[mid+2]]
+  const {strained:e,d,loads,bodies,elastic,outer,idle,shape,state,element,elementCount,contact,touching,touchCount}=this,{rest,normal,area,fixed,count,nu,nv}=this.mesh,mid=3*((nv>>1)*nu+(nu>>1)),O=[rest[mid],rest[mid+1],rest[mid+2]]
   const out=Object.fromEntries(['outside','floor','rim','resting','shearCouple'].map(name=>[name,{force:[0,0,0],moment:[0,0,0]}]))
   /** Adds a force that acts at a point to one part of the tally.
    * @param {object} part - {force, moment} [N, N mm]
@@ -1889,20 +1952,22 @@ export class SkinSheet{
    put(out.outside,p,body.force);for(let k=0;k<3;k++)m[k]+=body.moment[k]
    if(body.leash){const l=body.leash.local;put(out.outside,[0,1,2].map(k=>p[k]+R[3*k]*l[0]+R[3*k+1]*l[1]+R[3*k+2]*l[2]),Array.from(body.pull))}
    if(body.twist){const push=this.twistMoment(body);for(let k=0;k<3;k++)m[k]+=push*this.twistAxis[k]}
+   if(body.bow){const left=this.bent(body);for(let k=0;k<3;k++)m[k]-=body.bow.stiffness*left[k]}
+   if(body.spring){put(out.outside,p,Array.from(body.springForce.subarray(0,3)));for(let k=0;k<3;k++)m[k]+=body.springForce[3+k]}
   }
   const parts=Object.values(out),[missingN,missingNmm]=['force','moment'].map(key=>Math.hypot(...[0,1,2].map(k=>parts.reduce((x,part)=>x+part[key][k],0))))
   out.missingN=missingN;out.missingNmm=missingNmm
   return out
  }
- /** Everything the next solve depends on, except what the caller sets (loads, leash, twist, tip, forces).
+ /** Everything the next solve depends on, except what the caller sets (loads, leash, twist, bow, tip, forces).
   * @returns {object} plain object of numbers and typed arrays
   * @equation none, bookkeeping
   * @source none
   * @limits belongs to one window and one group of settings; ties are not stored
   */
  snapshot(){
-  const {e,memory,elasticOld,grip,sliding,hold,tipBefore,tipKnown,report,bodies,scalpCap,lastChange,input,inputChange}=this
-  return {e:e.slice(),memory:memory.map(x=>x.slice()),elasticOld:elasticOld.slice(),grip:grip.slice(),sliding:sliding.slice(),hold:hold.slice(),tipBefore:Array.from(tipBefore),tipKnown,tipSlipShare:report.tipSlipShare,lastChange:lastChange.slice(),input:input.slice(),inputChange:inputChange.slice(),
+  const {e,crept,memory,elasticOld,grip,sliding,hold,tipBefore,tipKnown,report,bodies,scalpCap,lastChange,input,inputChange}=this
+  return {e:e.slice(),crept:crept.slice(),memory:memory.slice(),elasticOld:elasticOld.slice(),grip:grip.slice(),sliding:sliding.slice(),hold:hold.slice(),tipBefore:Array.from(tipBefore),tipKnown,tipSlipShare:report.tipSlipShare,tipForce:Array.from(report.tipForce),leashN:report.leashN,leashSlipMm:report.leashSlipMm,lastChange:lastChange.slice(),input:input.slice(),inputChange:inputChange.slice(),
    bodies:bodies.map(({shift,turn})=>({shift:Array.from(shift),turn:Array.from(turn)})),cap:scalpCap?scalpCap.snapshot():null}
  }
  /** Goes back to a stored state.
@@ -1922,9 +1987,10 @@ export class SkinSheet{
    */
   const list=x=>Array.isArray(x)||ArrayBuffer.isView(x)?x:Object.values(x)
   if(list(saved.e).length!==this.e.length||saved.bodies.length!==this.bodies.length||!!saved.cap!==!!this.scalpCap)throw new Error('this snapshot belongs to another window')
-  for(const key of ['e','elasticOld','grip','sliding','hold','tipBefore','lastChange','input','inputChange'])this[key].set(list(saved[key]))
-  this.memory.forEach((x,i)=>x.set(list(saved.memory[i])))
-  this.tipKnown=saved.tipKnown;this.report.tipSlipShare=saved.tipSlipShare
+  for(const key of ['e','crept','memory','elasticOld','grip','sliding','hold','tipBefore','lastChange','input','inputChange'])this[key].set(list(saved[key]))
+  // no time has passed since the shape was in balance
+  this.kappa=this.taken=1;this.gone.set(this.crept)
+  this.tipKnown=saved.tipKnown;this.report.tipSlipShare=saved.tipSlipShare;this.report.tipForce.set(saved.tipForce);this.report.leashN=saved.leashN;this.report.leashSlipMm=saved.leashSlipMm
   saved.bodies.forEach(({shift,turn},i)=>{this.bodies[i].shift.set(shift);this.bodies[i].turn.set(turn)})
   if(this.scalpCap)this.scalpCap.restore(saved.cap)
   this.stretchForces();this.floorForces();this.pose();this.before.set(this.d);this.keep();this.strainKnown=false
@@ -1934,13 +2000,13 @@ export class SkinSheet{
 /** A neck at rest.
  * @param {object} place - where it is [mm]
  * @param {Array} place.origin - middle of the neck, [x, y, z] [mm]
- * @returns {object} {origin, shift, turn, force, moment, leash, twist} and work space of the solver [mm, none, N, N mm]
+ * @returns {object} {origin, shift, turn, force, moment, leash, twist, bow, spring, springForce} and work space of the solver [mm, none, N, N mm]
  * @equation none, bookkeeping
  * @source PLAN.md section 5
  * @limits none
  */
 function neckAt({origin}){
- return {origin:Array.from(origin),shift:new Float64Array(3),turn:Float64Array.of(1,0,0,0),force:[0,0,0],moment:[0,0,0],leash:null,twist:null,
+ return {origin:Array.from(origin),shift:new Float64Array(3),turn:Float64Array.of(1,0,0,0),force:[0,0,0],moment:[0,0,0],leash:null,twist:null,bow:null,spring:null,springForce:new Float64Array(6),
   matrix:Float64Array.of(1,0,0,0,1,0,0,0,1),shiftStart:new Float64Array(3),turnStart:Float64Array.of(1,0,0,0),shiftKept:new Float64Array(3),turnKept:Float64Array.of(1,0,0,0),pull:new Float64Array(3),bend:new Float64Array(9),leashNow:1}
 }
 

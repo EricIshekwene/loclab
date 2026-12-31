@@ -88,7 +88,7 @@ function descend(matrix,missing,reach){
  * @param {(number|Float64Array)} options.sheetGive - rise of the mesh node under one hair [mm/N]
  * @param {Float64Array} options.generation - number of the hair in its pore, 0 for the first [none]
  * @param {object} options.weight - {force, moment} that already hang on the neck in the drawn pose, or null [N, N mm]
- * @returns {object} the bundle: law, settle, drop, fail, tear, loadShare, energy, reaction, rigidity, snapshot, restore and the arrays hairs, tension, alive, offset, standing. `atRest` is the force and moment to put on the neck in a solver that knows pulls only, so that the drawn pose stays where it is: add every further load to it [N, 0/1, mm, N/mm, N mm]
+ * @returns {object} the bundle: law, settle, drop, fail, tear, loadShare, energy, reaction, rigidity, snapshot, restore and the arrays hairs, tension, alive, offset, standing. `atRest` is the force and moment to put on the neck in a solver that knows pulls only, so that the drawn pose stays where it is: add every further load to it. `support` is the constant push that holds what the hairs cannot carry in the drawn pose: a solver that lets hairs push and stand puts weight + `support` on the neck [N, 0/1, mm, N/mm, N mm]
  * @equation pull on the neck = sum of all pulls; moment = sum of arm x pull; each pull by laws L8, L9 and L10 in series
  * @source scalp plan L8 to L12, see strand.js
  * @limits bundle-rest-shape, bundle-short-hair, bundle-solid-neck, bundle-straight, bundle-origin, bundle-rest-support, bundle-standing
@@ -617,7 +617,7 @@ export function createBundle({records,anchors,contour,chord=null,settings,sheetG
 
  const hung=weight&&origin?hang(weight.force,weight.moment??[0,0,0]):{stretchMm:0,supportN:0} // not a limit: no moment was given
  const atRest=origin?pulledAtRest():null
- return {count,hairs,ties,atRest,strength,contour:length,rest,offset,alive,tension,distance,standing,law,settle,drop,fail,tear,loadShare,reaction,rigidity,
+ return {count,hairs,ties,atRest,support,strength,contour:length,rest,offset,alive,tension,distance,standing,law,settle,drop,fail,tear,loadShare,reaction,rigidity,
   restReport:{...hung,lengthened,loose:rest.reduce((n,x,i)=>n+Number(span[i]<x*length[i]*(1-1e-9)),0)},
   /** Energy stored in all hairs that still hold.
    * @param {Float64Array} extension - distance of every hair, the last pose when left out [mm]
