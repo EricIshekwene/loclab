@@ -170,8 +170,8 @@ test('view: only the picture', async ({app}) => {
   const {page} = app, rail = page.getByRole('navigation', {name: 'Settings'})
   if (app.phone) { await show(app); await app.button('Hide all panels', false).click() } else await page.keyboard.press('m')
   await expect(rail).toBeHidden(); await expect(app.card).toBeHidden()
-  // Nothing lies over the picture, and what it shows is whole and in the middle.
-  expect(await app.controls()).toEqual([])
+  // Nothing lies over the picture, and what it shows is whole and in the middle. The pressed button takes a moment to fade.
+  await expect.poll(() => app.controls()).toEqual([])
   const {inside, fills} = await app.framed()
   expect(inside).toBe(1); expect(fills).toBeGreaterThan(.85)
   await expect(page.locator('[data-sonner-toast]')).toHaveCount(0, {timeout: 8000})

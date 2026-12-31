@@ -92,7 +92,7 @@ const motionKeys = new Set(['gravity', 'stiffness', 'damping', 'density'])
 const ofScalp = (key: string) => key.startsWith('scalp.')
 const skinOf = (settings: Settings) => Object.entries(settings).filter(([key]) => ofScalp(key)).join()
 const doing = (change: Settings) => Object.keys(change).every(ofScalp) ? 'Changing the scalp' : 'ageDays' in change ? `Growing to day ${Number(change.ageDays).toLocaleString('en')}`
-  : 'count' in change || 'pattern' in change ? 'Parting the scalp again' : 'seed' in change ? 'Making another head' : 'Updating the hair'
+  : 'square.u' in change || 'square.v' in change ? 'Moving the square' : 'count' in change || 'pattern' in change ? 'Parting the scalp again' : 'seed' in change ? 'Making another head' : 'Updating the hair'
 
 // Some settings can't be larger than another one. Then the smaller one gives
 // way, and the person is told why.
@@ -107,6 +107,8 @@ function inOrder(change: Settings, now: Settings) {
   }
   return change
 }
+
+const placeOf = (settings: Settings) => [settings['square.u'], settings['square.v']].join()
 
 class Lab {
   readonly store = store
@@ -124,6 +126,7 @@ class Lab {
   private readonly views = new Map<string, ReturnType<Viewer['rig']['view']>>()
   private framed: {tall: number; x: number; y: number; z: number} | null = null
   private scene = ''
+  private under = ''
 
   get state() { return store.get() }
   get case() { return caseOf(store.get()) }
@@ -140,17 +143,20 @@ class Lab {
       store.set({broken: 'This browser can’t draw in 3D right now. LocLab needs WebGL 2. Turn on hardware acceleration in the settings of the browser, or open LocLab in another one.'})
       return false
     }
-    const {viewer} = this
+    const {viewer} = this, {first} = viewOf(workspace)
+    viewer.setTool(first); store.set({tool: first})
     this.client = new SimClient({
       strands: message => {
-        const fresh = viewer.setStrands(this.onstrands(message)), scene = message.workspace + (message.settings.patch ? ':pair' : '')
+        const fresh = viewer.setStrands(this.onstrands(message)), scene = message.workspace + (message.settings.patch && message.workspace !== 'scalp' ? ':pair' : '')
         if (fresh) {
           // Each scene keeps its own view.
           if (this.scene && this.scene !== scene) this.views.set(this.scene, viewer.rig.view())
           const known = this.views.get(scene)
           this.scene = scene
           if (known) { viewer.fly(known, true); this.look() } else this.face('threeQuarter', true)
-        }
+        } else if (message.workspace === 'scalp' && this.under !== placeOf(message.settings)) this.face('threeQuarter', true)
+        // The square of scalp stays where it is on the screen, and the head moves below it.
+        if (message.workspace === 'scalp') this.under = placeOf(message.settings)
         viewer.choose(this.case?.selected ?? '')
       },
       pose: pose => {
@@ -204,7 +210,7 @@ class Lab {
     store.set({cases: {...cases, [state.workspace]: state}})
     if (state.workspace !== workspace) return
     if (this.offer?.steps !== state.steps) this.endOffer()
-    if (!canPull(this.state.tool, state.settings)) this.setTool('look')
+    if (!canPull(this.state.tool, state.workspace, state.settings)) this.setTool('look')
     // A changed scalp comes without new hair, so the viewer hears about it here.
     if (before && skinOf(before) !== skinOf(state.settings)) this.viewer.dress(state.settings)
     this.viewer.choose(state.selected)
@@ -214,7 +220,8 @@ class Lab {
     if (day > span * .985 || span > spanFor(day) * 2.1) store.set({span: spanFor(day)})
     // Longer or shorter locs stay in view, unless somebody has moved the camera.
     if (cases[state.workspace] && cases[state.workspace]!.steps !== state.steps && !this.state.away && !this.viewer.rig.busy && !this.viewer.holds()) this.refit()
-    if (!state.selected && this.state.panel === 'loc') this.show(null)
+    // The details card is about a loc, or about a hair of the square.
+    if (!(state.plot ? state.hair : state.selected) && this.state.panel === 'loc') this.show(null)
   }
 
   // ---- Asking the simulator ---------------------------------------------------------
@@ -456,7 +463,7 @@ class Lab {
     if (!found) { if (found === null) toast('No hair there. Zoom in a little and press right on a hair.'); return }
     if (found.free) await this.call('selectHair', found.id)
     else {
-      if (found.owner !== this.case?.selected) await this.call('choose', found.owner)
+      if (!this.case?.plot && found.owner !== this.case?.selected) await this.call('choose', found.owner)
       if (!await this.act('Taking the hair out', 'takeHair', found.kind === 'root' ? found.serial : found.id)) return
     }
     this.grip = {id: found.id, index: Math.max(1, found.index)}
@@ -479,6 +486,8 @@ class Lab {
     viewer.inspect(found.line, this.case?.selected || this.case?.pair[0])
     this.away()
   }
+  // Another place of the head comes under the square of scalp.
+  moveSquare(place: string) { return this.act('Moving the square', 'moveTo', place) }
   async takeHair(serial: number) {
     const found = await this.act('Taking the hair out', 'takeHair', serial) as {line: number[][]} | undefined
     if (!found) return

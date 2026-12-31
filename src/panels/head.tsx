@@ -9,10 +9,13 @@ import {lab, useCase, useLab, useSettings} from '@/state/lab'
 import {crownPair} from '#lab/settings.js'
 import {GrownRows, useGrown} from './grown'
 import {ScalpFolds} from './scalp'
+import {SquareHead, useSquare} from './square'
 
 const head = (settings as Item[]).filter(s => s.group === 'head').map(s => s.key)
 
-export function HeadPanel({className}: {className?: string}) {
+export const HeadPanel = ({className}: {className?: string}) => useSquare() ? <SquareHead className={className} /> : <LocHead className={className} />
+
+function LocHead({className}: {className?: string}) {
   const grown = useGrown(), {seed, count} = useSettings(), pair = useCase(c => c.pair.join()), two = useLab(s => s.workspace === 'pair'), crop = useCase(c => !!c.settings.patch)
   return (
     <Card title="Head" onClose={closePanel} className={className}>

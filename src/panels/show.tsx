@@ -11,6 +11,7 @@ import {lab, useCase, useLab} from '@/state/lab'
 import {switchKey} from '#lab/hair/settings.js'
 import type {Layer} from '@/viewer/hair'
 import type {LightName} from '@/viewer/light'
+import {useSquare} from './square'
 
 export const layers: [Layer, string, string][] = [
   ['hair', 'Hair', 'Every loc with its hairs.'], ['roots', 'Roots', 'Only the hair near the scalp.'], ['guides', 'Guides', 'The line that each loc follows in the simulator.'],
@@ -30,16 +31,19 @@ export const flags: {flag: Flag; name: string; note: string; words: string; inve
 ]
 
 // Locs of nothing but their own hairs have nothing painted on them.
-export const flagsOf = (ownHairs: boolean) => flags.filter(f => !ownHairs || f.flag !== 'felt')
+// On a square of scalp every hair is drawn with every point anyway, and there are no guides.
+export const flagsOf = (ownHairs: boolean, square = false) => square ? flags.filter(f => f.flag !== 'felt' && f.flag !== 'finest').map(f => f.flag === 'shadows' ? {...f, note: 'Every hair casts one on the skin and on the others.'} : f)
+  : flags.filter(f => !ownHairs || f.flag !== 'felt')
+export const layersOf = (square: boolean) => layers.filter(([layer]) => !square || layer !== 'guides').map(([layer, name, about]) => [layer, name, square && layer === 'hair' ? 'Every single hair.' : about] as typeof layers[number])
 
 export function ShowPanel({className}: {className?: string}) {
-  const layer = useLab(s => s.layer), light = useLab(s => s.light), ownHairs = useCase(c => c.settings[switchKey] === true) ?? false
+  const layer = useLab(s => s.layer), light = useLab(s => s.light), square = useSquare(), ownHairs = useCase(c => c.settings[switchKey] === true) ?? false
   return (
     <Card title="What to show" onClose={closePanel} className={className}>
-      <Choice label="Layer" all={layers} value={layer} pick={value => lab.setLayer(value)} />
+      <Choice label="Layer" all={layersOf(square)} value={layer} pick={value => lab.setLayer(value)} />
       <Choice label="Light" all={lights} value={light} pick={value => lab.setView({light: value})} title />
-      {flagsOf(ownHairs).map(item => <Flick key={item.flag} {...item} />)}
-      {ownHairs && layer === 'hair' && <Drawn />}
+      {flagsOf(ownHairs, square).map(item => <Flick key={item.flag} {...item} />)}
+      {ownHairs && !square && layer === 'hair' && <Drawn />}
       <Note className="mt-2">None of this changes the simulation.</Note>
       <Button variant="secondary" size="sm" className="mt-3 w-full" onClick={() => lab.hide(true)}><EyeOff />Hide all panels<Kbd className="ml-1 pointer-coarse:hidden">M</Kbd></Button>
     </Card>

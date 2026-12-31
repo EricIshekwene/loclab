@@ -8,10 +8,12 @@ import {force, mm, Note, Readings, Title, whole, type Reading} from '@/component
 import {Button} from '@/components/ui/button'
 import {ToggleGroup, ToggleGroupItem} from '@/components/ui/toggle-group'
 import {lab, useCase, useLab, useSettings} from '@/state/lab'
-import {saveJson} from '@/state/files'
+import {saveMotion} from '@/state/files'
 import {canPull, tied, viewOf} from '@/state/views'
 import type {Tool} from '@/viewer/viewer'
+import {OneHair} from './loc'
 import {handScalp, keysOf, locScalp, ScalpGroups, useLiving} from './scalp'
+import {useSquare} from './square'
 
 export interface ToolItem { tool: Tool; name: string; help: string; key?: string; icon: ComponentType<LucideProps> }
 export const tools: ToolItem[] = [
@@ -26,11 +28,11 @@ export const tools: ToolItem[] = [
 const byHand = new Set<Tool>(['turn', 'move'])
 
 function Tiles({of, label}: {of: ToolItem[]; label: string}) {
-  const tool = useLab(s => s.tool), settings = useSettings()
+  const tool = useLab(s => s.tool), workspace = useLab(s => s.workspace), settings = useSettings()
   return (
     <div className={cn('grid gap-1.5', of.length > 1 && 'grid-cols-2')} role="group" aria-label={label}>
       {of.map(({tool: id, name, icon: Icon}) => (
-        <button key={id} type="button" aria-pressed={tool === id} disabled={!canPull(id, settings)} onClick={() => lab.setTool(tool === id ? 'look' : id)} className={cn('flex flex-col justify-center gap-1.5 rounded-2xl bg-muted px-3 text-left text-[13px] font-medium outline-none transition-colors',
+        <button key={id} type="button" aria-pressed={tool === id} disabled={!canPull(id, workspace, settings)} onClick={() => lab.setTool(tool === id ? 'look' : id)} className={cn('flex flex-col justify-center gap-1.5 rounded-2xl bg-muted px-3 text-left text-[13px] font-medium outline-none transition-colors',
           'hover:text-primary disabled:pointer-events-none disabled:opacity-50 focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-pressed:bg-accent aria-pressed:text-accent-foreground aria-pressed:ring-1 aria-pressed:ring-primary/50', of.length > 1 ? 'h-16' : 'h-12 flex-row items-center justify-start gap-2.5')}>
           <Icon className="size-4.5 text-primary" strokeWidth={1.8} aria-hidden />{name}
         </button>
@@ -39,30 +41,71 @@ function Tiles({of, label}: {of: ToolItem[]; label: string}) {
   )
 }
 
-export function ToolsPanel({className}: {className?: string}) {
-  const settings = useSettings()
-  const tool = useLab(s => s.tool), playing = useCase(c => c.playing), changed = useCase(c => c.changed || !c.staticPose), speed = useLab(s => s.speed)
-  const all = viewOf(useLab(s => s.workspace)).tools.map(t => tools.find(i => i.tool === t)!), pulls = all.filter(t => !byHand.has(t.tool)), head = all.filter(t => byHand.has(t.tool))
-  const info = useCase(c => c.info), peaks = useCase(c => c.peaks) ?? {}, ticks = useCase(c => c.ticks) ?? 0, recorded = useCase(c => c.recorded) ?? 0, seed = useCase(c => c.settings.seed)
+export const ToolsPanel = ({className}: {className?: string}) => useSquare() ? <SquareTools className={className} /> : <LocTools className={className} />
+
+// What the hand can take hold of, and how to undo it.
+function Pulls({of}: {of: ToolItem[]}) {
+  const tool = useLab(s => s.tool), workspace = useLab(s => s.workspace), settings = useSettings(), changed = useCase(c => c.changed || !c.staticPose)
+  const free = workspace === 'scalp' ? 'A drag turns the view now.' : 'You can also click a loc and drag it, without a tool.'
+  return <>
+    <Tiles of={of} label="Pull" />
+    <Note className="mt-1.5">{of.find(t => t.tool === tool)?.help ?? free}{of.some(t => !canPull(t.tool, workspace, settings)) && ' ' + tied}</Note>
+    <div className="mt-2 grid grid-cols-2 gap-1.5">
+      <Button variant="secondary" size="sm" disabled={!changed} onClick={() => void lab.act('Letting go of all pulls', 'releasePulls')}>Undo all pulls</Button>
+      <Button variant="secondary" size="sm" disabled={!changed} onClick={() => void lab.act('Settling the hair', 'standStill')}>Back to rest</Button>
+    </div>
+    <LostHairs />
+  </>
+}
+
+function Motion() {
+  const playing = useCase(c => c.playing), speed = useLab(s => s.speed)
+  return <>
+    <ToggleGroup value={[playing ? 'moving' : 'still']} onValueChange={([value]) => { if (value) void lab.call(value === 'moving' ? 'play' : 'pause') }} className="w-full gap-1 rounded-full bg-muted p-1" aria-label="Motion">
+      <ToggleGroupItem value="still" className="h-9 flex-1 rounded-full text-muted-foreground aria-pressed:bg-accent aria-pressed:text-accent-foreground">Still</ToggleGroupItem>
+      <ToggleGroupItem value="moving" className="h-9 flex-1 rounded-full text-muted-foreground aria-pressed:bg-accent aria-pressed:text-accent-foreground">Moving</ToggleGroupItem>
+    </ToggleGroup>
+    <Note className="mt-1.5 mb-1">{playing ? speed < .97 ? `The hair moves. This computer runs it at ${Math.max(1, Math.round(speed * 100))}% of real speed.` : 'The hair moves, in real time.' : 'The hair holds its shape. Pulling still works.'}</Note>
+    <SettingRow name="gravity" />
+    <Button variant="secondary" size="sm" className="w-full" onClick={() => void lab.call('earth')}>Let it hang under Earth’s gravity</Button>
+  </>
+}
+
+function Recording() {
+  const recorded = useCase(c => c.recorded) ?? 0
+  return <>
+    <Button variant="secondary" size="sm" className="w-full" disabled={!recorded} onClick={() => void saveMotion()}>Save the last motion</Button>
+    <Note className="mt-1.5">{recorded ? `${(recorded / 90).toFixed(1)} s recorded. ` : ''}A recording stops after 30 s of simulated time.</Note>
+  </>
+}
+
+// Single hairs on a square of skin. The numbers of the pull are what one looks for here.
+function SquareTools({className}: {className?: string}) {
+  const living = useLiving()
+  return (
+    <Card title="Tools" onClose={closePanel} className={className}>
+      <Pulls of={tools.filter(t => viewOf('scalp').tools.includes(t.tool))} />
+      <Title>What the pull does</Title>
+      <PullReadings />
+      <Folds holds={{Gravity: ['gravity'], [handScalp.title]: keysOf(handScalp)}}>
+        <More title="One single hair"><OneHair /></More>
+        <More title="Gravity"><Motion /><Note className="mt-2">Hairs that stand in the skin keep their shape. Gravity acts on the hair in your hand and on hairs that are out.</Note></More>
+        {living && <More title={handScalp.title}><ScalpGroups fold={handScalp} /></More>}
+        <More title="Recording"><Recording /></More>
+      </Folds>
+    </Card>
+  )
+}
+
+function LocTools({className}: {className?: string}) {
+  const tool = useLab(s => s.tool), all = viewOf(useLab(s => s.workspace)).tools.map(t => tools.find(i => i.tool === t)!), pulls = all.filter(t => !byHand.has(t.tool)), head = all.filter(t => byHand.has(t.tool))
+  const info = useCase(c => c.info), peaks = useCase(c => c.peaks) ?? {}, ticks = useCase(c => c.ticks) ?? 0
   const pair = useCase(c => c.pair) ?? [], living = useLiving(), contact = info?.clearance, now = (value: number | undefined, unit = 1, digits = 2) => value === undefined ? '–' : (value * unit).toFixed(digits)
   return (
     <Card title="Tools" onClose={closePanel} className={className}>
-      <Tiles of={pulls} label="Pull" />
-      <Note className="mt-1.5">{pulls.find(t => t.tool === tool)?.help ?? 'You can also click a loc and drag it, without a tool.'}{pulls.some(t => !canPull(t.tool, settings)) && ' ' + tied}</Note>
-      <div className="mt-2 grid grid-cols-2 gap-1.5">
-        <Button variant="secondary" size="sm" disabled={!changed} onClick={() => void lab.act('Letting go of all pulls', 'releasePulls')}>Undo all pulls</Button>
-        <Button variant="secondary" size="sm" disabled={!changed} onClick={() => void lab.act('Settling the hair', 'standStill')}>Back to rest</Button>
-      </div>
-      <LostHairs />
-
+      <Pulls of={pulls} />
       <Title>Gravity</Title>
-      <ToggleGroup value={[playing ? 'moving' : 'still']} onValueChange={([value]) => { if (value) void lab.call(value === 'moving' ? 'play' : 'pause') }} className="w-full gap-1 rounded-full bg-muted p-1" aria-label="Motion">
-        <ToggleGroupItem value="still" className="h-9 flex-1 rounded-full text-muted-foreground aria-pressed:bg-accent aria-pressed:text-accent-foreground">Still</ToggleGroupItem>
-        <ToggleGroupItem value="moving" className="h-9 flex-1 rounded-full text-muted-foreground aria-pressed:bg-accent aria-pressed:text-accent-foreground">Moving</ToggleGroupItem>
-      </ToggleGroup>
-      <Note className="mt-1.5 mb-1">{playing ? speed < .97 ? `The hair moves. This computer runs it at ${Math.max(1, Math.round(speed * 100))}% of real speed.` : 'The hair moves, in real time.' : 'The hair holds its shape. Pulling still works.'}</Note>
-      <SettingRow name="gravity" />
-      <Button variant="secondary" size="sm" className="w-full" onClick={() => void lab.call('earth')}>Let it hang under Earth’s gravity</Button>
+      <Motion />
 
       <Folds holds={{[locScalp.title]: ['stiffness', 'damping', 'density', ...keysOf(locScalp)], [handScalp.title]: keysOf(handScalp)}}>
         <More title="What the pull does"><PullReadings /></More>
@@ -97,9 +140,8 @@ export function ToolsPanel({className}: {className?: string}) {
             ['Average drop', mm(info?.meanDrop, 2)],
             ['Time in motion', `${(ticks / 90).toFixed(2)} s`],
           ]} />
-          <Note className="mt-2">Locs may not pass through each other or the skin. Readings above 0.1 mm mean that the model did not fully keep them apart.</Note>
-          <Button variant="secondary" size="sm" className="mt-2 w-full" disabled={!recorded} onClick={() => void lab.call('motionRecord').then(record => { if (record) saveJson('Motion-' + seed, record) })}>Save the last motion</Button>
-          <Note className="mt-1.5">{recorded ? `${(recorded / 90).toFixed(1)} s recorded. ` : ''}A recording stops after 30 s of simulated time.</Note>
+          <Note className="mt-2 mb-2">Locs may not pass through each other or the skin. Readings above 0.1 mm mean that the model did not fully keep them apart.</Note>
+          <Recording />
         </More>
       </Folds>
     </Card>
@@ -120,7 +162,7 @@ function LostHairs() {
 }
 
 function PullReadings() {
-  const r = useCase(c => c.readings), byHair = useLab(s => s.tool === 'hair')
+  const r = useCase(c => c.readings), square = useSquare(), byHair = useLab(s => s.tool === 'hair') || square
   if (!r) return <Note>This case has a head that does not give way, so there is nothing to read.</Note>
   const hair = r.kind === 'hair' || (r.kind === 'none' && byHair), held = r.kind !== 'none', now = (text: string) => held ? text : '–'
   const rows: Reading[] = [

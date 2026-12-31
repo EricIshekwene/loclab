@@ -7,6 +7,7 @@ import {Button} from '@/components/ui/button'
 import {lab, useCase, useLab} from '@/state/lab'
 import {Hint} from './hint'
 import {force} from './stats'
+import {pillShown} from './tool-pill'
 
 // A place along the guide of a loc, counted in joints.
 function alongLoc(id: string) {
@@ -23,7 +24,7 @@ const kinds = {root: 'Hair', wound: 'Wound hair', loose: 'Loose hair'}
 export function Callout() {
   const chosen = useCase(c => c.selected) ?? '', open = useLab(s => s.panel === 'loc'), growth = useCase(c => c.growth.find(g => g.id === c.selected)), grown = useCase(c => c.grown.find(g => g.id === c.selected)), settings = useCase(c => c.settings)
   // With the hair tool it is about the hair in the hand, not about its loc.
-  const byHair = useLab(s => s.tool === 'hair'), hair = useCase(c => c.released.find(r => r.id === c.hair)), grip = useCase(c => c.gripPercent) ?? 100
+  const square = useLab(s => s.workspace === 'scalp'), byHair = useLab(s => s.tool === 'hair'), hair = useCase(c => c.released.find(r => r.id === c.hair)), grip = useCase(c => c.gripPercent) ?? 100
   const id = byHair ? hair?.id ?? '' : chosen, share = useRef(1)
   share.current = grip / 100
   // How hard it is pulled now, and how hard it was pulled last.
@@ -41,7 +42,7 @@ export function Callout() {
       const spot = lab.viewer.locate(at)
       const {width, height} = lab.viewer.rig, {insets} = lab.viewer.rig, w = box.offsetWidth, h = box.offsetHeight, gap = 34
       // To the right of the spot, else to the left, else below or above it.
-      const free = {left: insets.left + 12, right: width - insets.right - 12, top: insets.top + 8, bottom: height - insets.bottom - 8}, seen = spot.inside
+      const free = {left: insets.left + 12, right: width - insets.right - 12, top: insets.top + (pillShown(lab.state) ? 52 : 8), bottom: height - insets.bottom - 8}, seen = spot.inside
       const side = spot.x + gap + w < free.right ? 1 : spot.x - gap - w > free.left ? -1 : 0, under = spot.y + gap + h < free.bottom
       const inside = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value))
       const x = side ? spot.x + side * gap - (side < 0 ? w : 0) : inside(spot.x - w / 2, free.left, free.right - w)
@@ -65,12 +66,12 @@ export function Callout() {
         <div className={cn('mr-1 grid', pull && 'min-w-32')}>
           <span className="tabular text-sm leading-5 font-semibold whitespace-nowrap">{pull ? force(pull.pullN) : name}</span>
           <span className="tabular text-xs leading-4 whitespace-nowrap text-muted-foreground">
-            {pull ? `${name} · skin up ${Math.max(0, pull.liftMm).toFixed(1)} mm` : byHair ? `of loc ${hair!.owner} · ${peak || 'drag it'}`
+            {pull ? `${name} · skin up ${Math.max(0, pull.liftMm).toFixed(1)} mm` : byHair ? `${square ? 'Single hair' : `of loc ${hair!.owner}`} · ${peak || 'drag it'}`
               : [long && `${Math.round(long)} mm`, peak || (settings && Number(settings.ageDays) > 0 && free !== undefined ? `${free.toFixed(1)} mm loose` : 'drag it to pull')].filter(Boolean).join(' · ')}
           </span>
         </div>
         {!pull && <>{byHair
-          ? <Hint text="Put it back into its loc" side="top"><Button variant="ghost" size="icon-sm" className="rounded-full" onClick={() => void lab.call('putHairBack', id)} aria-label="Put the hair back"><CornerDownLeft /></Button></Hint>
+          ? <Hint text={square ? 'Put it back among the others' : 'Put it back into its loc'} side="top"><Button variant="ghost" size="icon-sm" className="rounded-full" onClick={() => void lab.call('putHairBack', id)} aria-label="Put the hair back"><CornerDownLeft /></Button></Hint>
           : <Hint text="Closer to its root" side="top"><Button variant="ghost" size="icon-sm" className="rounded-full" onClick={() => lab.viewer.focus(id, true)} aria-label="Zoom to the root"><ZoomIn /></Button></Hint>}
         <Button variant="secondary" size="sm" className="rounded-full pr-2" aria-expanded={open} onClick={() => lab.show(open ? null : 'loc')}>Details<ChevronRight /></Button>
         {!byHair && <Button variant="ghost" size="icon-sm" className="rounded-full" onClick={() => lab.leave()} aria-label="Let go of this loc"><X /></Button>}</>}

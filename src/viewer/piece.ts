@@ -29,13 +29,14 @@ export class Pieces {
 
   constructor(looks: Skins) { this.looks = looks; looks.onpieces = pieces => this.take(pieces) }
 
-  show(grounds: Ground[], settings: Settings) {
-    const refine = !!settings.coherentRoots && Number(settings.wearDays) > 0, width = Number(settings.width ?? 1), depth = Number(settings.depth ?? 1)
-    const look = Object.entries(settings).filter(([key]) => key.startsWith('scalp.')), key = JSON.stringify([grounds.map(g => [g.id, g.box, g.openings?.count ?? 0, g.openings?.position[0] ?? 0]), refine, width, depth, settings.seed, settings.ageDays, look])
+  // `single`: hairs stand on it one by one, in the holes of the head as the simulator counts them.
+  show(grounds: Ground[], settings: Settings, single = false) {
+    const refine = !single && !!settings.coherentRoots && Number(settings.wearDays) > 0, width = Number(settings.width ?? 1), depth = Number(settings.depth ?? 1)
+    const look = Object.entries(settings).filter(([key]) => key.startsWith('scalp.')), key = JSON.stringify([grounds.map(({id, box, openings: o}) => [id, box, o?.count ?? 0, o?.position[0] ?? 0, o?.phase.reduce((all, x) => Math.imul(all, 31) + x | 0, 7) ?? 0]), refine, width, depth, settings.seed, settings.ageDays, look])
     if (key === this.made) return
     this.made = key
     const boxes = grounds.map(g => g.box)
-    this.looks.askPieces(grounds.map(({box, openings}) => ({box, openings, open: openSides(box, boxes), refine, width, depth})))
+    this.looks.askPieces(grounds.map(({box, openings}) => ({box, openings, open: openSides(box, boxes), refine, width, depth})), single)
   }
   private take(pieces: Piece[]) {
     this.clear()

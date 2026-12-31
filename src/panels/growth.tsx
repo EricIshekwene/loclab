@@ -1,7 +1,6 @@
 // How the hair grows, what holds it and what is done to it.
 import {useEffect, useState} from 'react'
 import {ChevronDown, Plus} from 'lucide-react'
-import {cohortRates} from '#lab/follicles.js'
 import {switches} from '#lab/settings.js'
 import {Card, closePanel, Folds, More} from '@/components/app/panel'
 import {EventFields} from '@/components/app/event-editor'
@@ -14,9 +13,11 @@ import {DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from '@/components/ui/select'
 import {available, eventsOf, kindOf, moved, type CareEvent} from '@/state/events'
 import {saveJson} from '@/state/files'
-import {lab, useCase, useLab, useSetting, useSettings} from '@/state/lab'
+import {lab, useCase, useLab, useSettings} from '@/state/lab'
 import {about} from '@/state/time'
 import {countsOf, grownFolds, GrownMore, GrownRows, sinceRetwist, useGrown} from './grown'
+import {RateFromStudy} from './rates'
+import {SquareGrowth, useSquare} from './square'
 
 interface Summary {
   locs: number
@@ -38,23 +39,6 @@ function useSummary() {
   }, [settings, selected, pair, settling, workspace])
   return summary
 }
-const rates = [{group: 'Adults, 2001 study', rate: .256}, ...cohortRates.map(r => ({group: r.group, rate: r.rate}))]
-
-// `unit` = what one millimetre is in the unit of the setting.
-function RateFromStudy({setting = 'rate', unit = 1}: {setting?: string; unit?: number}) {
-  const rate = Number(useSetting(setting) ?? 0) / unit, known = rates.find(r => Math.abs(r.rate - rate) < 1e-9)
-  const items = rates.map(r => ({value: String(r.rate), label: r.group}))
-  return (
-    <div className="-mt-0.5 mb-1 flex items-center gap-2">
-      <span className="flex-1 text-xs text-muted-foreground">Rate from a study</span>
-      <Select items={items} value={known ? String(known.rate) : null} onValueChange={value => { if (value) void lab.apply({[setting]: Math.round(Number(value) * unit * 1e6) / 1e6}) }}>
-        <SelectTrigger size="sm" className="h-7 max-w-44 text-xs" aria-label="Rate from a study"><SelectValue placeholder="My own" /></SelectTrigger>
-        <SelectContent align="end">{rates.map(r => <SelectItem key={r.group} value={String(r.rate)}>{r.group}<span className="tabular ml-auto pl-3 text-muted-foreground">{r.rate.toFixed(3)}</span></SelectItem>)}</SelectContent>
-      </Select>
-    </div>
-  )
-}
-
 function CareRow({event}: {event: CareEvent}) {
   const kind = kindOf(event.kind)!, Icon = kind.icon, [open, setOpen] = useState(false)
   return (
@@ -91,7 +75,10 @@ export function Care() {
   </>
 }
 
-export const GrowthPanel = ({className}: {className?: string}) => useGrown() ? <GrownGrowth className={className} /> : <ShapedGrowth className={className} />
+export function GrowthPanel({className}: {className?: string}) {
+  const square = useSquare(), grown = useGrown(), Kind = square ? SquareGrowth : grown ? GrownGrowth : ShapedGrowth
+  return <Kind className={className} />
+}
 
 // A loc that is made of nothing but its own hairs.
 function GrownGrowth({className}: {className?: string}) {

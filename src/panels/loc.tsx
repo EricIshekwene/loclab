@@ -12,13 +12,23 @@ import {saveJson} from '@/state/files'
 import {lab, useCase, useLab, useSettings} from '@/state/lab'
 import {viewOf} from '@/state/views'
 import {countsOf, sinceRetwist} from './grown'
+import {useSquare} from './square'
 
 const own: [key: string, name: string, unit: string, digits: number][] = [
   ['length', 'Length at the start', 'mm', 1], ['diameter', 'Thickness', 'mm', 2], ['growth', 'Loose at the start', 'mm', 1], ['rate', 'Growth rate', 'mm/day', 3],
   ['u', 'Root, sideways', '%', 1], ['v', 'Root, front to back', '%', 1],
 ]
 
-export function LocPanel({className}: {className?: string}) {
+export const LocPanel = ({className}: {className?: string}) => useSquare() ? <HairDetails className={className} /> : <LocDetails className={className} />
+
+// A hair that is out of the square.
+function HairDetails({className}: {className?: string}) {
+  const hair = useCase(c => c.released.find(r => r.id === c.hair))
+  if (!hair) return null
+  return <Card title={`Hair ${hair.serial + 1}`} onClose={closePanel} className={className}><OneHair /></Card>
+}
+
+function LocDetails({className}: {className?: string}) {
   const id = useCase(c => c.selected) ?? '', growth = useCase(c => c.growth.find(g => g.id === c.selected)), grown = useCase(c => c.grown.find(g => g.id === c.selected)), settings = useSettings(), day = Number(settings.ageDays ?? 0)
   const pair = useCase(c => c.pair) ?? [], neighbours = useCase(c => c.neighbours) ?? [], other = pair.find(p => p !== id) ?? '', two = useLab(s => s.workspace === 'pair')
   const single = viewOf(useLab(s => s.workspace)).tools.includes('hair')
@@ -96,8 +106,9 @@ function Own({id, values = none, now, only}: {id: string; values?: Record<string
 }
 
 const models: [string, string][] = [['illustrative', 'A flexible hair'], ['switchHair', 'A hair switch']]
-function OneHair() {
-  const selected = useCase(c => c.selected) ?? '', hair = useCase(c => c.hair) ?? '', released = useCase(c => c.released) ?? [], grip = useCase(c => c.gripPercent) ?? 100, material = useCase(c => c.material) ?? 'illustrative'
+export function OneHair() {
+  // On a square of scalp the hairs belong to the square, not to a loc.
+  const square = useSquare(), selected = useCase(c => c.plot ? c.plot.id : c.selected) ?? '', hair = useCase(c => c.hair) ?? '', released = useCase(c => c.released) ?? [], grip = useCase(c => c.gripPercent) ?? 100, material = useCase(c => c.material) ?? 'illustrative'
   const day = useCase(c => c.settings.ageDays), playing = useCase(c => c.playing), build = useCase(c => c.settings)
   // The numbers here are those of the hairs that come from the scalp.
   const current = released.find(r => r.id === hair && r.owner === selected && r.kind === 'root'), [number, setNumber] = useState(1), [read, setRead] = useState<Record<string, any> | null>(null)
@@ -117,7 +128,7 @@ function OneHair() {
       </div>
       <div className="grid grid-cols-2 gap-1.5">
         <Button variant="secondary" size="sm" onClick={show}>Show it</Button>
-        <Button variant="secondary" size="sm" onClick={() => { lab.setTool('hair'); lab.viewer.focus(selected, true); lab.away() }}>Pick by hand</Button>
+        <Button variant="secondary" size="sm" onClick={() => { lab.setTool('hair'); if (!square) { lab.viewer.focus(selected, true); lab.away() } }}>Pick by hand</Button>
         {free ? <>
           <Button size="sm" onClick={() => { void lab.call('selectHair', read!.id); lab.setTool('hair') }}>Pull it</Button>
           <Button variant="secondary" size="sm" onClick={() => { void lab.call('putHairBack', read!.id); lab.setTool('look') }}>Put it back</Button>
@@ -139,7 +150,7 @@ function OneHair() {
         ...(read.shed ? [['Shed', mm(read.shed, 2), `${read.generation} times`] as [string, string, string]] : []),
         ...(free ? [['Length', mm(read.length, 1)] as [string, string], ['Thickness', `${(read.diameterMm * 1000).toFixed(0)} µm`] as [string, string]] : []),
       ]} />}
-      {mine.length > 1 && <Note>{mine.length} hairs of this loc are out: {mine.map(r => r.serial + 1).join(', ')}.</Note>}
+      {mine.length > 1 && <Note>{mine.length} hairs {square ? 'are' : 'of this loc are'} out: {mine.map(r => r.serial + 1).join(', ')}.</Note>}
     </div>
   )
 }

@@ -7,13 +7,16 @@ import {StageMark} from '@/components/app/marks'
 import {LockButton, SettingRow, type Item} from '@/components/app/setting-row'
 import {SwitchRow} from '@/components/app/switch-row'
 import {GrownMore, GrownRows, GrownSwitch, HowTheyLie, grownFolds, lies, useGrown} from './grown'
+import {SquareHair, useSquare} from './square'
 import {Button} from '@/components/ui/button'
 import {ToggleGroup, ToggleGroupItem} from '@/components/ui/toggle-group'
 import {lab, useCase, useLab, useSetting} from '@/state/lab'
 
 const vary = (settings as Item[]).filter(s => s.group === 'vary').map(s => s.key)
 
-export function HairPanel({className}: {className?: string}) {
+export const HairPanel = ({className}: {className?: string}) => useSquare() ? <SquareHair className={className} /> : <LocHair className={className} />
+
+function LocHair({className}: {className?: string}) {
   const grown = useGrown(), together = useLab(s => s.together)
   return (
     <Card title="Hair" onClose={closePanel} className={className}>
