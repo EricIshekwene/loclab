@@ -33,7 +33,7 @@ export const mm = (value: number | null | undefined, digits = 1) => value == nul
 // Newtons mean little to most people. The weight that pulls as hard stands beside them.
 export function force(newtons: number) {
   const grams = 101.97 * newtons
-  return `${newtons.toFixed(2)} N · ${grams < 10 ? grams.toFixed(1) : grams < 1000 ? Math.round(grams) : (grams / 1000).toFixed(2)} ${grams < 1000 ? 'g' : 'kg'}`
+  return `${newtons.toFixed(newtons < .0995 ? 3 : 2)} N · ${grams < 10 ? grams.toFixed(1) : grams < 1000 ? Math.round(grams) : (grams / 1000).toFixed(2)} ${grams < 1000 ? 'g' : 'kg'}`
 }
 export const um = (value: number) => `${(value * 1000).toFixed(1)} µm`
 export const whole = (value: number) => Math.round(value).toLocaleString('en')
