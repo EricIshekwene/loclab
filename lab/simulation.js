@@ -129,6 +129,7 @@ export class Simulation {
     this.edits = {}
     // What is done to the head on certain days, see lab/hair/events.js. Only locs of the growth engine know it.
     this.events = []
+    this.touched = new WeakMap() // grown locs whose hairs a hand has taken today, see `handled`
     this.pair = crownPair.slice()
     this.selected = ''
     this.inventory = []
@@ -855,7 +856,14 @@ export class Simulation {
     const {care, settings: s} = this
     if (care === this.events) return list
     const all = careOf(until(care, s.ageDays), partition(s), h => footprint(h, s).hairs)
-    return list.map(h => all.has(h.id) ? {...h, care: all.get(h.id)} : h)
+    return list.map(h => {
+      const own = all.get(h.id), text = own && JSON.stringify(own), known = this.touched.get(h)
+      if (!own || text === JSON.stringify(h.care)) return h
+      if (known?.text === text) return known.guide // the same hands on the same loc: it is grown once
+      const guide = {...h, care: own}
+      this.touched.set(h, {text, guide})
+      return guide
+    })
   }
   // Trials that need the hairs of the older locs.
   olderOnly(what) { if (grown(this.settings)) throw Error(what + ' does not work with locs that are made of their own hairs yet.') }
