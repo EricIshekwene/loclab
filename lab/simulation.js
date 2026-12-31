@@ -16,7 +16,7 @@ import {capacity, resolution} from './capacity.js'
 import {clearance} from './clearance.js'
 import {checkedAttachments, checkedPose, checkedSettings, checkedStudy, sameValue} from './case-file.js'
 import {followCrossing, layCrossing} from './crossing.js'
-import {eventsFor, makeInventory, makePairInventory, plan, shuffleSeed, unusedRound, varied} from './design.js'
+import {eventsFor, makeInventory, makePairInventory, plan, shuffleSeed, ungrown, unusedRound, varied} from './design.js'
 import {drawPlan, firstUnused, trialKey} from './draw-study.js'
 import {filamentFlexure, poseFilament, resetFilament} from './filament.js'
 import {advanceReleased, movedGuides, movedHead} from './filament-motion.js'
@@ -175,6 +175,9 @@ export class Simulation {
     this.steps = 0
     // True for a file whose sharp bends are no longer generated that way.
     this.older = false
+    // While somebody else grows the locs, `generate` only notes in `due` what it has to do, see `finish`.
+    this.waits = false
+    this.due = null
   }
 
   /** Build the first case.
@@ -225,6 +228,8 @@ export class Simulation {
 
   // ---- What is where --------------------------------------------------------
 
+  // The two locs at the crown that a new parting begins with.
+  get homePair() { return crownPair }
   get active() { return this.pair.includes(this.selected) ? this.selected : this.pair[0] }
   get other() { return this.pair.find(id => id !== this.active) }
   find(id) { return this.inventory.find(h => h.id === id) }
@@ -336,7 +341,50 @@ export class Simulation {
     return inventory
   }
 
+  /** Locs of a case that have to grow before its guides can be laid. Whoever grows them elsewhere tells their guides (`tell` in lab/hair/grown.js); otherwise they grow here, when the guides are laid.
+   * @param {object} [of] - settings, edits, pair and events of the case; this case without it [none]
+   * @returns {object[]} see `ungrown` in lab/design.js [none]
+   * @equation none, bookkeeping
+   * @source this file
+   * @limits none
+   */
+  ungrown({settings, edits, pair, events} = this) { return ungrown(settings, edits, this.independent ? pair : null, events) }
+  /** The case that the next action brings, for actions that show another case at once: a look, a step back or forward, the baseline, a file. All others go through `generate`, which can wait.
+   * @param {string} method - name of the action [none]
+   * @param {Array} args - what it is called with [none]
+   * @returns {object|null} settings, edits, pair and events of that case; null when its guides are still there [none]
+   * @equation none, bookkeeping
+   * @source this file
+   * @limits none
+   */
+  coming(method, args = []) {
+    if (method === 'look') return this.lookedAt(args[0])
+    if (method === 'restore') {
+      let found = null
+      try { checkedPose(args[0], this.independent, (settings, edits, pair, older, events = []) => { found = {settings, edits, pair, events}; throw Error('enough') }) } catch { /* the action itself says what is wrong with a file */ }
+      return found
+    }
+    const e = method === 'undo' ? this.past.at(-1) : method === 'redo' ? this.future.at(-1) : method === 'swapBaseline' ? this.baseline : null
+    return e && !e.inventory ? {settings: {...e.settings, gravity: e.generatedAt}, edits: e.edits, pair: e.pair, events: e.events ?? []} : null
+  }
+  /** Lays the guides that `generate` was waiting for. While `waits` is on, a case whose locs still have to grow is only noted in `due`.
+   * @param {number} [day] - day on which growing was stopped: the case stays on it [day]
+   * @returns {undefined} changes the case
+   * @equation none, bookkeeping
+   * @source this file
+   * @limits none
+   */
+  finish(day = this.settings.ageDays) {
+    const {due, waits} = this
+    if (!due) return
+    this.due = null; this.waits = false
+    if (day !== this.settings.ageDays) this.settings = {...this.settings, ageDays: day}
+    try { this.generate(due) } finally { this.waits = waits }
+    if (due.play) this.play()
+  }
+
   generate({resetSections = false, before = null} = {}) {
+    if (this.waits && this.ungrown({settings: this.settings, edits: this.edits, pair: resetSections ? crownPair : this.pair, events: this.events}).length) { this.due = {resetSections, before}; return }
     this.carried = null
     this.awaiting = before
     if (this.settings.gravity !== 9.81) this.staticPose = false
@@ -705,12 +753,22 @@ export class Simulation {
       Object.keys(partial).length === 1 && partial.ageDays > s.ageDays)
   }
 
-  // What the guides would look like at other settings, without changing the case.
-  look(partial) {
-    const settings = checkedSettings({...this.settings, ...partial}), {patch} = settings
+  /** The case with other settings.
+   * @param {object} partial - what differs [as in lab/settings.js]
+   * @returns {object} settings, edits, pair and events [none]
+   * @equation none, bookkeeping
+   * @source this file
+   * @limits none
+   */
+  lookedAt(partial) {
+    const settings = checkedSettings({...this.settings, ...partial})
     // Another grid has other sections, so nothing that names one carries over.
     const regrid = settings.count !== this.settings.count || settings.pattern !== this.settings.pattern
-    const pair = regrid ? crownPair : this.pair, inventory = this.drawn(settings, regrid ? {} : this.edits, pair, false, eventsFor(this.care, this.settings, settings))
+    return {settings, edits: regrid ? {} : this.edits, pair: regrid ? crownPair : this.pair, events: eventsFor(this.care, this.settings, settings)}
+  }
+  // What the guides would look like at other settings, without changing the case.
+  look(partial) {
+    const {settings, edits, pair, events} = this.lookedAt(partial), {patch} = settings, inventory = this.drawn(settings, edits, pair, false, events)
     const shown = patch ? pair.map(id => inventory.find(h => h.id === id)) : inventory
     const boxes = patch ? {patchBoxes: shown.map(h => h.box)} : null
     // Copies in the generated pose. The guides on screen can be these same ones.
@@ -1077,6 +1135,7 @@ export class Simulation {
    * @limits none
    */
   play() {
+    if (this.due) { this.due.play = true; return }
     if (this.playing && !this.resting) return
     this.staticPose = false
     if (this.playing) {

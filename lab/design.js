@@ -9,7 +9,7 @@ import {adjacent,partition,surface} from './grid.js'
 import {Vector3 as V} from 'three'
 import {drawScalp,hasScalp} from './scalp/settings.js'
 import {careOf,until} from './hair/care.js'
-import {dayOf,guideFor,on as grown} from './hair/grown.js'
+import {dayOf,guideFor,isTold,nameOf,on as grown} from './hair/grown.js'
 import {drawHair,hasHair} from './hair/settings.js'
 const clamp=(x,a=0,b=1)=>Math.min(b,Math.max(a,x))
 const quant=(x,d)=>(Math.round(x/d)*d)
@@ -26,7 +26,7 @@ function generator(k){
  }
 }
 // `events` = what is done to the head on certain days (lab/hair/events.js). Only locs of the growth engine know it.
-export function describe(s,local={},cells=partition(s),events=[]){
+export function describe(s,local={},cells=partition(s),events=[],body=guideFor){
  const care=grown(s)&&events.length?careOf(until(events,dayOf(s)),partition(s),h=>footprint(h,s).hairs):null
  const global=generator(s.seed^0x6afe4a2)
  const phase=global()*6.2832, drift=global()*6.2832
@@ -62,7 +62,7 @@ export function describe(s,local={},cells=partition(s),events=[]){
    if(grown(s)){
      const slot={id:cell.id,seed:cell.seed,p:[p[0]*s.width,(p[1]-8)*s.depth+8,p[2]],n:normal,box:cell.box,traits,offset,local:edit}
      if(care?.has(cell.id))slot.care=care.get(cell.id)
-     return {...slot,body:guideFor(slot,s,footprint(slot,s).hairs)}
+     return {...slot,body:body(slot,s,footprint(slot,s).hairs)}
    }
    let history=growthLedger(s,cell,traits.growth,edit)
    const follicleCell={seed:(cell.seed+Math.imul(s.seed-2026,0x9e3779b1))>>>0}
@@ -86,10 +86,21 @@ export function makeInventory(E,s,edits,legacyRest=false,events=[]){
 // The section grid supplies addresses and seeded traits. Only these two
 // sections enter either the current or the day-zero mechanical solve.
 export function makePairInventory(E,s,edits,ids=['L01.06','R01.06'],legacyRest=false,events=[]){
+ return buildInventory(E,{...s,patch:true},edits,legacyRest,cellsOf(s,ids),events)
+}
+function cellsOf(s,ids){
  if(!Array.isArray(ids)||ids.length!==2)throw Error('Select two neighbouring sections.')
  const grid=partition(s),cells=ids.map(id=>grid.find(h=>h.id===id))
  if(!cells[0]||!cells[1]||!adjacent(...cells))throw Error('Select two neighbouring sections on the current grid.')
- return buildInventory(E,{...s,patch:true},edits,legacyRest,cells,events)
+ return cells
+}
+// Locs of a case that have to grow before it can be generated, because nobody has
+// made their guides yet: section with its care, number of holes, name, place in
+// the list of sections. Whoever grows them (hair/crew.js) tells their guides.
+export function ungrown(s,edits={},ids=null,events=[]){
+ if(!grown(s))return []
+ const all=[];describe(s,edits,ids?cellsOf(s,ids):partition(s),events,(h,_,count)=>{all.push({h,count,name:nameOf(h,s,count),place:all.length});return null})
+ return all.filter(({name})=>!isTold(name))
 }
 function buildInventory(E,s,edits,legacyRest,cells,events=[]){
  const options=cells?{...s,patchBoxes:cells.map(c=>c.box.slice())}:{...s,patch:false}

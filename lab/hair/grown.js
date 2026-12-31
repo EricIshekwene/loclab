@@ -8,6 +8,8 @@
 //   holesIn(h, settings)               how many hair holes the section has
 //   grownTo(h, settings)               the loc on the day of the case
 //   guideFor(h, settings)              its length and half widths, for the motion engine
+//   nameOf(h, settings)                everything that decides what a loc is on that day; `isTold`, `tell` = guides somebody else has made
+//   growOn(h, settings, count, day)    a part of the way to that day; `handOver`, `takeOver` = a grown loc on its way to another worker
 //   hairsAlong(h, settings, {block}, take)   every hair in head axes [mm], along the guide `h.line` as it hangs now
 //   livesOf(h, settings)               what every hole does on any day, for the scalp
 //   countedBy(settings)                what the numbers of the holes depend on
@@ -24,7 +26,7 @@ import {valuesOf} from './settings.js'
 import {guideOf,hairsOf,runs,shapeOf} from './shape.js'
 import {across,cross} from './vectors.js'
 import {bent} from './way.js'
-const {PI,ceil,max,min,round,sqrt}=Math
+const {PI,ceil,floor,max,min,round,sqrt}=Math
 
 /** Is this a case of the growth engine? */
 export const on=s=>s['hair.on']===true
@@ -52,16 +54,22 @@ const pulled=v=>v.start===5&&!v.retwistEvery?.3:1
 const lives=new Map(),kept=new Map()
 const lifeOf=(seed,v,care)=>{const own=care.filter(e=>e.head),key=seed+JSON.stringify([v,own]);if(!lives.has(key)){while(lives.size>=8)lives.delete(lives.keys().next().value);lives.set(key,new Life({seed,values:v,care:own}))}return lives.get(key)}
 
+const keyOf=(h,s,count)=>{const scalp=scalpOf(s);return JSON.stringify([s.seed,h.id,h.box,h.p,h.n,s.width,s.depth,count,refined(s),valuesOf(s),scalp.unitDensity,scalp.hairWide,scalp.hairThin,scalp.hairSpread,scalp.follicleTurn])},refined=s=>!!(s.coherentRoots&&s.wearDays>0)
+/** How many sections are kept with their holes, their locs and the marks of these: 1 to 2 MB each. */
+let room=300
+/** Keeps fewer or more sections from now on, for a worker that knows how many it works on. */
+export function keepAtMost(n){room=max(2,n);while(kept.size>room)kept.delete(kept.keys().next().value)}
 /** Everything about a section that does not change with the days: its holes, flat axes on the skin, and its loc on day 0. The last few hundred are kept. */
 export function sectionOf(h,s,count){
- const v=valuesOf(s),scalp=scalpOf(s),fine=!!(s.coherentRoots&&s.wearDays>0),key=JSON.stringify([s.seed,h.id,h.box,h.p,h.n,s.width,s.depth,count,fine,v,scalp.unitDensity,scalp.hairWide,scalp.hairThin,scalp.hairSpread,scalp.follicleTurn]);let S=kept.get(key)
+ const key=keyOf(h,s,count);let S=kept.get(key)
  if(S){kept.delete(key);kept.set(key,S);return S}
+ const v=valuesOf(s),scalp=scalpOf(s),fine=refined(s)
  const records=rootRecords({slot:h,count,settings:scalp,width:s.width,depth:s.depth,seed:s.seed,refine:fine}),n=h.n,a=across([1,0,0],n)??across([0,1,0],n),b=cross(n,a),at=new Float64Array(2*count),rise=new Float64Array(count)
  for(let k=0;k<count;k++){let x=0,y=0,z=0;for(let c=0;c<3;c++){const d=records.position[3*k+c]-h.p[c];x+=d*a[c];y+=d*b[c];z+=d*n[c]}at[2*k]=x;at[2*k+1]=y;rise[k]=z}
  let area=0;for(let k=0;k<count;k++)area+=PI/4*records.wide[k]*records.thin[k]/1e6/count
  const given={seed:s.seed,id:number(h.id),values:v,count,who:holesOf(records),wide:records.wide,thin:records.thin,run:runs(at,count,usualHalf(count,area),pulled(v)),...speedsOf(records,scalp,v,s.seed),normal:n,life:lifeOf(s.seed,v,[])}
- S={records,given,at,axes:{side:a,along:b,out:n},dip:bowl(at,rise,count),first:new Loc(given),loc:null,shape:null,care:''}
- while(kept.size>=300)kept.delete(kept.keys().next().value);kept.set(key,S);return S
+ S={records,given,at,axes:{side:a,along:b,out:n},dip:bowl(at,rise,count),first:new Loc(given),locs:[],marks:[],every:firstMarks,loc:null,shape:null}
+ while(kept.size>=room)kept.delete(kept.keys().next().value);kept.set(key,S);return S
 }
 /** Number of a section from its name (L01.06, R01.06 …), so that every loc has draws of its own on every parting. */
 const number=id=>{let n=0;for(const c of id)n=(Math.imul(n,31)+c.charCodeAt(0))>>>0;return n}
@@ -81,13 +89,41 @@ function goOn(loc,life,care){
  if(a.length>b.length||JSON.stringify(a)!==JSON.stringify(b.slice(0,a.length))||more.some(e=>e.day<day||e.kind==='sleep'||before?.washed&&e.kind==='wash'||before?.retwisted&&(e.kind==='retwist'||e.kind==='interlock')))return null
  const next=loc.with({life,care});for(const e of more)if(e.kind!=='habits')next.happen(e);return next
 }
-/** The loc of a section on the day of the case. Going on from the last day is quick, also when something new is asked for on that day; an earlier day or a changed past starts again from day 0. */
-export function grownTo(h,s,count){
- const S=sectionOf(h,s,count),day=dayOf(s),care=h.care??none,key=care.length?JSON.stringify(care):'';let life=S.loc?.life
- if(S.care!==key||!S.loc){life=lifeOf(s.seed,S.given.values,care);S.care=key;S.shape=null;if(S.loc)S.loc=S.loc.day<=day?goOn(S.loc,life,care):null}
- if(!S.loc||S.loc.day>day){S.loc=new Loc({...S.given,life,care,same:S.first});S.shape=null}
- if(S.loc.day<day){S.loc.to(day);S.shape=null}
- S.shape??=shapeOf(S.loc,{at:S.at});return S
+/** Days between the marks of a section at first. When it has too many of them, or they take too much memory [bytes], every second one goes and the days between them double. */
+const firstMarks=30,mostMarks=6,mostBytes=1.2e6,weight=({own,clock})=>[...own,...Object.values(clock)].reduce((sum,list)=>sum+(list.byteLength??0),0)
+/** Care up to a day as a text: two lists that agree so far lead to the same loc on that day. */
+const pastOf=(care,day)=>{const list=care.filter(e=>e.day<=day);return list.length?JSON.stringify(list):''}
+/** Grows a loc of a section to a day and leaves marks on the way: copies of itself, evenly spread over its life, from which an earlier day or another past is near. */
+function growTo(S,x,day){
+ const {loc}=x;if(loc.day<day)x.shape=null
+ while(loc.day<day){
+  const next=(floor(loc.day/S.every)+1)*S.every;loc.to(min(day,next));if(loc.day!==next)break
+  S.marks=[...S.marks.filter(m=>m.day!==next),{day:next,past:pastOf(loc.care,next),state:loc.copy()}].sort((a,b)=>a.day-b.day)
+  while(S.marks.length>1&&(S.marks.length>mostMarks||S.marks.reduce((sum,m)=>sum+weight(m.state),0)>mostBytes)){S.every*=2;S.marks=S.marks.filter(m=>m.day%S.every===0)}
+ }
+}
+/** The loc of a section on `day`. One that is further already stays as it is, up to the day `most`.
+ * A section keeps two locs, so that one can grow on while the other is still drawn. The way to the day begins at the nearest of them or at the nearest mark before it, and on day 0 when there is none.
+ */
+function locOn(h,s,count,day,most=day){
+ const S=sectionOf(h,s,count),care=h.care??none,key=care.length?JSON.stringify(care):'',life=()=>lifeOf(s.seed,S.given.values,care);let x=null
+ for(const y of S.locs)if(y.loc.day<=most&&(!x||y.loc.day>x.loc.day)){
+  if(y.care===key)x=y;else{const loc=goOn(y.loc,life(),care);if(loc)x={loc,care:key,shape:null}}
+ }
+ for(const m of S.marks)if(m.day<=most&&m.day>(x?.loc.day??0)&&m.past===pastOf(care,m.day))x={loc:new Loc({...S.given,life:life(),care,state:m.state}),care:key,shape:null}
+ x??={loc:new Loc({...S.given,life:life(),care,same:S.first}),care:key,shape:null}
+ growTo(S,x,day);use(S,x);return S
+}
+function use(S,x){S.locs=[x,...S.locs.filter(y=>y!==x)].slice(0,2);S.loc=x.loc;S.shape=x.shape}
+/** The loc of a section on the day of the case, with its hairs laid. */
+export function grownTo(h,s,count){const S=locOn(h,s,count,dayOf(s));S.shape=S.locs[0].shape??=shapeOf(S.loc,{at:S.at});return S}
+/** Goes a part of the way to the day of the case. What is further already stays where it is. @returns {number} the day the loc has reached */
+export const growOn=(h,s,count,day)=>locOn(h,s,count,min(day,dayOf(s)),dayOf(s)).loc.day
+/** Everything a loc is on the day of the case, as plain lists: goes to `takeOver` in another worker. */
+export const handOver=(h,s,count)=>locOn(h,s,count,dayOf(s)).loc.state
+/** Takes a loc that was grown somewhere else. Section, settings and day must be those it was handed over with. */
+export function takeOver(h,s,count,state){
+ const S=sectionOf(h,s,count),care=h.care??none;use(S,{loc:new Loc({...S.given,life:lifeOf(s.seed,S.given.values,care),care,state}),care:care.length?JSON.stringify(care):'',shape:null})
 }
 const named=['anagen','catagen','telogen','telogen','empty'],lifeAt=new WeakMap()
 /** What the holes of a section do, for any day, with everything that was done to them up to that day.
@@ -111,10 +147,24 @@ export function livesOf(h,s,count){
  }
  lifeAt.set(h,{s,count,life});return life
 }
+/** Everything that decides what a loc is on the day of the case. Two cases with the same name have the same loc. What is planned for later days is not in it. */
+export function nameOf(h,s,count){const day=dayOf(s),care=(h.care??none).filter(e=>e.day<=day);return `${keyOf(h,s,count)} ${day} ${care.length?JSON.stringify(care):''}`}
+/** Guides by name: about 2 kB each, the last 40 heads. */
+const told=new Map(),mostTold=5400
+export const isTold=name=>told.has(name)
+/** Puts a guide away that `guideFor` gives out from now on, wherever it was made. */
+export function tell(name,guide){told.delete(name);while(told.size>=mostTold)told.delete(told.keys().next().value);told.set(name,guide)}
+export function forgetTold(){told.clear()}
 /** Length of the loc, mean half width, and at every joint of the motion engine half width, hair in the cut, packing and holds, see `guideOf` in shape.js. */
 export function guideFor(h,s,count){
- const {shape}=grownTo(h,s,count),long=max(2,shape.length),wide=shape.wide.reduce((a,w)=>max(a,w),0)/2,n=max(3,min(mostJoints,ceil(long/jointMm(wide)))),g=guideOf(shape,n);return {...g,length:long,half:mean(g.radii)}
+ const name=nameOf(h,s,count);let g=told.get(name)
+ if(!g){
+  const {shape}=grownTo(h,s,count),long=max(2,shape.length),wide=shape.wide.reduce((a,w)=>max(a,w),0)/2,n=max(3,min(mostJoints,ceil(long/jointMm(wide))));g=guideOf(shape,n);g={...g,length:long,half:mean(g.radii)}
+ }
+ tell(name,g);return copied(g)
 }
+/** A guide belongs to its case, which may change it. */
+const copied=g=>Object.fromEntries(Object.entries(g).map(([key,x])=>[key,typeof x==='object'&&x?x.slice():x]))
 const mean=l=>{let s=0,n=0;for(let i=1;i<l.length-1;i++){s+=l[i];n++}return n?s/n:l[0]}
 
 /** Every hair of a loc in head axes, along its guide as it hangs in `h.line`.

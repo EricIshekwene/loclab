@@ -6,7 +6,8 @@ import {insideAll} from '../../lab/hair/inside.js'
 import {switchKey} from '../../lab/hair/settings.js'
 import {summaryOf} from '../../lab/hair/summary.js'
 import {appearanceOf, sectionKey} from '../../lab/section-key.js'
-import type {Bare, Care, CaseState, FromSim, Grown, HairPath, Lost, Pose, Readings, Row, Settings, Strands, ToSim, Workspace} from './protocol'
+import {Crew, type Watch} from './growing'
+import type {Bare, Care, CaseState, FromSim, Grown, HairPath, Lost, Pose, Readings, Row, Settings, Stop, Strands, ToSim, Workspace} from './protocol'
 
 type Sim = InstanceType<typeof Simulation>
 type Port = {postMessage(message: unknown, transfer?: Transferable[]): void; onmessage: ((e: MessageEvent) => void) | null}
@@ -32,6 +33,12 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
   const sims = new Map<Workspace, Sim>()
   let engine: unknown, builders: MessagePort[] = [], build = 0, sent = {state: -1, pose: -1, lost: null as Lost[] | null, bare: null as Bare[] | null}, showing: Sim | null = null
   let looking = false, running = false, speed = 1
+  // Locs grow side by side in the workers that draw the hairs.
+  let crew = new Crew([]), stopping = false
+  const watch = (sim: Sim, ticket: number, stale = () => false): Watch => {
+    stopping = false
+    return {stopped: () => stopping || stale(), onRound: round => post({kind: 'progress', workspace: sim.workspace as Workspace, ticket, ...round})}
+  }
   let work: Promise<void> = Promise.resolve()
 
   // ---- Telling the page what changed -----------------------------------------
@@ -121,6 +128,7 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
     let sim = sims.get(workspace)
     if (!sim) {
       sim = new Simulation(engine, workspace, {onStrands: (s: Sim) => { looking = false; if (s === showing) show(s, shown(s), s.settings, false) }})
+      sim.waits = builders.length > 0
       sims.set(workspace, sim)
       showing = sim
       sim.open(change, like)
@@ -135,7 +143,7 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
     last?.pause()
     const sim = simOf(workspace, change, own ? null : last)
     if (known && last && !own) sim.adopt(last)
-    if (known && (showing !== sim || looking)) { showing = sim; looking = false; show(sim, shown(sim), sim.settings, false) }
+    if (known && (showing !== sim || looking)) { showing = sim; looking = false; if (!sim.due) show(sim, shown(sim), sim.settings, false) }
     else if (known && change) sim.grow(change)
     sent = {...sent, state: -1, pose: sim.revision.pose}
     return sim
@@ -144,6 +152,7 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
   async function handle(message: ToSim) {
     if (message.kind === 'start') {
       builders = message.ports
+      crew = new Crew(builders)
       ;[engine] = await Promise.all([loadEngine(message.scalp), insideAll()])
       post({kind: 'ready'})
       return
@@ -162,13 +171,17 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
       post({kind: 'answer', ticket: message.ticket, value, error, notices: showing?.takeNotices() ?? []})
     try {
       if (message.kind === 'open') {
-        report(present(message.workspace, message.change, message.own)); answer()
+        const sim = present(message.workspace, message.change, message.own)
+        await crew.after(sim, watch(sim, message.ticket))
+        report(sim); answer()
         void getReady()
         return
       }
       const sim = simOf(message.workspace)
       if (message.kind === 'look') {
         if (message.change) {
+          // A newer look, or the end of looking, takes the place of one that still grows.
+          if (!await crew.before(sim, 'look', [message.change], watch(sim, message.ticket, () => queue.some(m => m.kind === 'look')))) { answer(); return }
           const {settings, strands} = sim.look(message.change)
           looking = true
           show(sim, strands, settings as Settings, true)
@@ -180,8 +193,10 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
       if (sim.awaiting && !ahead.has(message.method) && !(message.method === 'choose' && !message.args[1] && sim.pair.includes(message.args[0] as string)) && !await met(sim, message.method)) { answer(null); return }
       // A preview that is not applied leaves the case as it was.
       const before = build, wasLooking = looking
+      if (!await crew.before(sim, message.method, message.args, watch(sim, message.ticket))) { sim.notice('Stopped. The case is as it was.'); answer(null); return }
       // A newer date takes the place of one whose hairs are still meeting.
       const value = (sim as any)[message.method](...message.args, ...(message.method === 'grow' ? [true] : []))
+      await crew.after(sim, watch(sim, message.ticket))
       if (wasLooking && before === build) { looking = false; show(sim, shown(sim), sim.settings, false) }
       report(sim); answer(value)
       if (sim.playing) run()
@@ -215,14 +230,15 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
     if (ready) return
     ready = true
     do await breathe()
-    while (!queue.length && showing && !showing.playing && !looking && showing.prepareNext())
+    while (!queue.length && !crew.busy && showing && !showing.playing && !looking && showing.prepareNext())
     ready = false
   }
 
   // Requests run one after another. Of several previews or pointer positions
   // in a row only the newest counts.
   const queue: ToSim[] = []
-  port.onmessage = ({data}: MessageEvent<ToSim>) => {
+  port.onmessage = ({data}: MessageEvent<ToSim | Stop>) => {
+    if (data.kind === 'stop') { stopping = true; return }
     const last = queue.at(-1)
     if (last && last.kind === data.kind && data.kind === 'drag') queue[queue.length - 1] = data
     else if (last?.kind === 'look' && data.kind === 'look') {

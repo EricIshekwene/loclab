@@ -6,17 +6,20 @@ import {hairBase} from '../settings.js'
 import {footprint} from '../follicles.js'
 import {checkEvents} from './events.js'
 import {careOf} from './care.js'
-import {grownTo,guideFor,hairsAlong,holesIn,sectionOf} from './grown.js'
+import {growOn,grownTo,guideFor,hairsAlong,holesIn,sectionOf} from './grown.js'
 import {insideFor} from './inside.js'
+import {Life} from './life.js'
+import {Loc} from './loc.js'
 import {valuesOf} from './settings.js'
 import {summaryOf} from './summary.js'
 
 const engine=await loadEngine(),sim=new Simulation(engine,'pair').open({...hairBase,'hair.on':true,ageDays:60}),base=sim.settings,[one,two]=sim.strands,count=footprint(one,base).hairs
-const on=(day,events=[],h=one)=>{const care=careOf(checkEvents(events),[one,two],h=>footprint(h,base).hairs).get(h.id)??[];return grownTo({...h,care},{...base,ageDays:day},footprint(h,base).hairs)}
+const careFor=(events,h)=>careOf(checkEvents(events),[one,two],h=>footprint(h,base).hairs).get(h.id)??[]
+const on=(day,events=[],h=one)=>grownTo({...h,care:careFor(events,h)},{...base,ageDays:day},footprint(h,base).hairs)
 /** All lists of a loc as text, to compare two of them bit for bit. */
 const print=({loc})=>JSON.stringify([loc.day,loc.lost,loc.cutMm,...['hairs','hair','tips','roots','tipTurns','rootTurns','holds','order','packing','contour','added'].map(n=>[...loc[n].subarray(0,loc.size)]),[...loc.out],[...loc.cutAt],loc.fallen])
-/** The same without anything kept from before: an earlier day makes a loc start again from day 0. */
-const anew=(day,events,h)=>{on(0,[],h);return on(day,events,h)}
+/** The same loc made by itself, from day 0 in one go, without anything that is kept. */
+const anew=(day,events=[],h=one)=>{const care=careFor(events,h),{given}=sectionOf(h,base,footprint(h,base).hairs);return {loc:new Loc({...given,life:new Life({seed:given.seed,values:given.values,care:care.filter(e=>e.head)}),care}).to(day)}}
 
 test('what is asked for today is done at once, and gives the same as a head that has lived with it from the start',()=>{
  const list=[{day:100,kind:'wash',minutes:8},{day:100,kind:'interlock'},{day:100,kind:'pluck',hairs:25,where:{locs:[one.id]}},{day:100,kind:'cut',fromTipMm:12}]
@@ -51,4 +54,14 @@ test('the holes of all sections together make the density of the person, in grou
 })
 test('the guide of the motion engine has width and hair at every joint, on every day',()=>{
  for(let day=0;day<=400;day+=day<120?1:7){const g=guideFor(one,{...base,ageDays:day},count);assert.ok(Math.min(...g.radii)>.2,`day ${day}: half width ${Math.min(...g.radii)}`);assert.ok(Math.min(...g.area)>0,`day ${day}`);assert.ok(g.length>5&&g.radii.length>=4)}
+})
+test('an earlier day and another past come from the nearest mark, and are the same as from day 0',()=>{
+ const wash=[{day:260,kind:'wash',where:{locs:[one.id]}}],early=[{day:47,kind:'cut',fromTipMm:4},...wash],S=on(700);assert.ok(S.marks.length>=3&&S.marks.length<=6,`${S.marks.length} marks`)
+ for(const [day,events] of [[699],[701],[430],[90],[7],[431],[300,wash],[700,wash],[259,wash],[260,wash],[700,early],[46,early],[700],[1500],[699]])assert.equal(print(on(day,events)),print(anew(day,events)),`day ${day} with ${JSON.stringify(events??[])}`)
+ assert.ok(S.marks.length<=6&&S.marks.every((m,i)=>!i||m.day>S.marks[i-1].day))
+ // Going back is much less work than starting again.
+ on(1500);const t=performance.now();on(1499);const back=performance.now()-t,u=performance.now();anew(1499);const from0=performance.now()-u;assert.ok(back<.6*from0,`${back.toFixed(1)} against ${from0.toFixed(1)} ms`)
+})
+test('a loc that grows on is not lost when an older picture of it is still drawn',()=>{
+ const s={...base,ageDays:3000},n=footprint(two,base).hairs,at=day=>on(day,[],two),grow=day=>growOn({...two},s,n,day);at(200);grow(900);const {loc}=at(200);assert.equal(loc.day,200);assert.equal(grow(901),901);assert.equal(at(200).loc,loc);assert.equal(grow(905),905);assert.equal(print(at(905)),print(anew(905,[],two)))
 })

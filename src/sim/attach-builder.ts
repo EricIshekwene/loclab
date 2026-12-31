@@ -10,6 +10,7 @@ import {buffersOf, bytesOf, buildSection} from '../../lab/section.js'
 import type {BufferGeometry} from 'three'
 import sample from '@/generated/sample.json'
 import type {Section} from '@/viewer/section'
+import {help} from './growing'
 import type {Exact, FromBuilder, Level, Settings, ToBuilder} from './protocol'
 import {openShelf, type Shelf} from './shelf'
 
@@ -67,7 +68,7 @@ export function attachBuilder(port: Port, breathe: () => Promise<void>) {
   }
 
   port.onmessage = ({data}: MessageEvent<ToBuilder>) => {
-    if (data.kind === 'port') { data.port.onmessage = receive; return }
+    if (data.kind === 'port') { const grows = help(data.port); data.port.onmessage = e => { if (!grows(e.data)) receive(e) }; return }
     if (data.kind === 'pose') { poses.set(data.key + '#' + data.pose, data.x); return }
     if (data.kind === 'forget-poses') { poses.clear(); known.clear(); return }
     if (data.kind === 'exact') { respond(data.ticket, () => { const {x, r, free} = exact(data.key); known.delete(data.key); return [{x, r, free}, [x.buffer, r.buffer, free.buffer]] }); return }
