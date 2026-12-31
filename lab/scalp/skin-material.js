@@ -751,13 +751,14 @@ export function createSkin({settings={},shared=scalpUniforms(),tiles=skinTiles()
 
 /** Turn plain arrays from geometry.js into a THREE geometry with the attribute names of these materials.
  * @param {object} arrays - position, normal, index and any of uv, cut, near, far, offset, axis, along, core, part, depth [mm]
- * @returns {object} THREE.BufferGeometry [none]
- * @equation none, bookkeeping
+ * @returns {object} THREE.BufferGeometry; one without any attribute when there are no points, which THREE does not draw [none]
+ * @equation numbers per point = numbers / points
  * @source none
  * @limits none
  */
 export function bufferGeometry(arrays){
  const shape=new T.BufferGeometry(),count=arrays.position.length/3
+ if(!count)return shape
  for(const [from,to] of [['position','position'],['normal','normal'],['uv','uv'],['cut','aCut'],['near','aNear'],['far','aFar'],['offset','aOffset'],['axis','aAxis'],['along','aAlong'],['core','aCore'],['part','aPart'],['depth','aDepth']])
   if(arrays[from])shape.setAttribute(to,new T.BufferAttribute(arrays[from],arrays[from].length/count))
  shape.setIndex(new T.BufferAttribute(arrays.index,1))

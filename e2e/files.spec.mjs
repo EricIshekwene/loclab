@@ -88,7 +88,7 @@ test('files: motion', async ({app}) => {
   await app.menu('Hold the hair still'); await app.still()
   const {name, json} = await app.file(() => app.menu('Save the last motion'))
   expect(name).toBe(`Motion-${await app.value('seed')}.json`)
-  expect(json.format).toBe('LocLab.Motion.4')
+  expect(json.format).toBe('LocLab.Motion.5')
 })
 
 // These four were saved with the interface from before the redesign.

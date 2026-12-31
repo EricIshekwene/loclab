@@ -173,6 +173,9 @@ assert(inFat>.98*grow.count,'bulbs in the fat: '+inFat/grow.count)
 const told=rootRecords({slot,count:40,day:9,settings:{...settings,readyShare:0},phaseOf:(hair,day)=>[{phase:'anagen'},'catagen','telogen','paused',3][hair%5]??assert.equal(day,9)})
 assert.deepEqual([...told.phase.slice(0,5)],[0,1,2,2,3])
 assert.throws(()=>rootRecords({slot,count:4,phaseOf:()=>'asleep'}),RangeError)
+// A clock that knows which hairs are ready to fall is taken at its word.
+for(const phase of [0,1,2,3])assert.ok(rootRecords({slot,count:200,phaseOf:()=>({phase,settled:true})}).phase.every(x=>x===phase))
+assert.ok(rootRecords({slot,count:200,phaseOf:()=>2}).phase.some(x=>x===3))
 for(const [count,note] of [[4,'few'],[41,'not a multiple of 4'],[300,'fewer than groups'],[1500,'many'],[2600,'more than 5 per group']]){
  const r=rootRecords({slot,count})
  assert.equal(r.unit.length,count,note)

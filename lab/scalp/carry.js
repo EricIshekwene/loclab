@@ -111,8 +111,8 @@ export function headMap({surface,middle,reach,width=1,depth=1,boxes=null}){
  * @param {number} options.held - number of the point in a hand, 0 for none [none]
  * @param {number} options.from - first point whose weight counts [none]
  * @returns {object} {force, moment, weightN, resting}: load on the root [N, N mm], weight of the loc [N], points that lie on the head [none]
- * @equation F = sum m (g - a), less at every touching point the part of the sum so far that presses into the skin; M = sum (x - neck) x f
- * @source statics of a hanging chain; frictionless support
+ * @equation F = sum m (g - a), half of the mass of every piece at each of its ends, less at every touching point the part of the sum so far that presses into the skin; M = sum (x - neck) x f
+ * @source statics of a hanging chain; frictionless support; the same masses as in rods.js
  * @limits carry-touch, carry-other-locs, carry-held-slack; with a hand on the loc the moment is not known from here, only the force is
  */
 export function locLoad({line,radii,neck,gravity,density,speeding=null,map=null,held=0,from=1}){
@@ -142,20 +142,43 @@ export function locLoad({line,radii,neck,gravity,density,speeding=null,map=null,
   force[0]+=x;force[1]+=y;force[2]+=z
   moment[0]+=b*z-c*y;moment[1]+=c*x-a*z;moment[2]+=a*y-b*x
  }
+ /** Adds weight and swing of one half of a piece.
+  * @param {number[]} p - joint at its end [mm]
+  * @param {number} j - number of that joint [none]
+  * @param {number} mass - its mass [kg]
+  * @returns {undefined} changes force and moment
+  * @equation f = m (g - a)
+  * @source Newton's law
+  * @limits none
+  */
+ const pull=(p,j,mass)=>{
+  const a=k=>speeding?speeding[3*j+k]*1e-3:0 // not a limit: no speeding was given
+  put(p,mass*(gravity[0]-a(0)),mass*(gravity[1]-a(1)),mass*(gravity[2]-a(2)))
+ }
+ /** Lets the head carry what presses on it at a joint.
+  * @param {number[]} p - the joint [mm]
+  * @param {number} j - its number [none]
+  * @returns {undefined} changes force, moment and resting
+  * @equation f = - (F . n) n when F presses into the skin
+  * @source statics, frictionless support
+  * @limits carry-touch
+  */
+ const lean=(p,j)=>{
+  if(map.height(p,n)>radii[j]+choices.near)return
+  const press=force[0]*n[0]+force[1]*n[1]+force[2]*n[2]
+  if(press>=0)return
+  resting++
+  put(p,-press*n[0],-press*n[1],-press*n[2])
+ }
  for(let j=last;j>=from;j--){
   const p=line[j],q=line[j-1],long=hypot(p[0]-q[0],p[1]-q[1],p[2]-q[2]),r=(radii[j]+radii[j-1])/2
   // Mass in kg from mm3 and g/cm3; force in N from m/s2.
   const mass=PI*r*r*long*density*1e-6
   weightN+=mass*g
   if(j>end)continue
-  const x=mass*(gravity[0]-(speeding?speeding[3*j]*1e-3:0)),y=mass*(gravity[1]-(speeding?speeding[3*j+1]*1e-3:0)),z=mass*(gravity[2]-(speeding?speeding[3*j+2]*1e-3:0)) // not a limit: no speeding was given
-  put(p,x,y,z)
-  if(!map)continue
-  if(map.height(p,n)>radii[j]+choices.near)continue
-  const press=force[0]*n[0]+force[1]*n[1]+force[2]*n[2]
-  if(press>=0)continue
-  resting++
-  put(p,-press*n[0],-press*n[1],-press*n[2])
+  pull(p,j,mass/2)
+  if(map)lean(p,j)
+  pull(q,j-1,mass/2)
  }
  return {force,moment,weightN,resting}
 }
@@ -231,21 +254,28 @@ export function pullWay(from,hand,map,radius,friction){
  return {length,first:beads[at],beyond:length-reach,share:pull,bend,press}
 }
 
+/** Mean of the squared widths of the hairs in a loc.
+ * @param {object} settings - scalp settings: hairWide, hairThin, hairSpread [um, um, share]
+ * @returns {number} mean of w^2 + t^2 [mm2]
+ * @equation (w^2 + t^2) exp(2 s^2), the mean of the spread that `rootRecords` in follicle.js draws from
+ * @source mean of a log-normal spread (statistics)
+ * @limits none
+ */
+export const hairSquare=({hairWide,hairThin,hairSpread})=>(hairWide**2+hairThin**2)*exp(2*hairSpread**2)*1e-6
+
 /** Stiffness of a loc against bending.
  * @param {object} loc - what the loc is made of [see below]
  * @param {number} loc.radius - radius of the loc [mm]
- * @param {ArrayLike} loc.wide - wide width of its hairs, one per hair [um]
- * @param {ArrayLike} loc.thin - thin width of its hairs, one per hair [um]
+ * @param {number} loc.square - result of `hairSquare` [mm2]
+ * @param {number} loc.density - density of the dry loc [g/cm3]
  * @param {object} settings - scalp settings: hairModulus, wetness, weakShare, locBend [GPa, share, share, ratio]
  * @returns {number} bending moment per curvature [N mm2]
  * @equation B = locBend x E A (w^2 + t^2) / 32, A = area of hair in the cut = pi r^2 x density of the loc / density of hair; one hair has E pi w t^3 / 64 about one axis and E pi w^3 t / 64 about the other, here the mean
  * @source beam theory for hairs that lie side by side and slide on each other (established); locBend is an assumption
  * @limits carry-soft-loc
  */
-export function locStiffness({radius,wide,thin},settings){
- let square=0
- for(let i=0;i<wide.length;i++)square+=(wide[i]**2+thin[i]**2)*1e-6/wide.length
- return settings.locBend*fibreState(settings).modulus*PI*radius*radius*fixed.locDensity/fixed.fibreDensity*square/32
+export function locStiffness({radius,square,density=fixed.locDensity},settings){
+ return settings.locBend*fibreState(settings).modulus*PI*radius*radius*density/fixed.fibreDensity*square/32
 }
 
 /** Density of a loc with its water.

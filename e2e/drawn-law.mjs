@@ -21,6 +21,8 @@ await server.close()
 // A loc in the hand, pulled away from the head until its skin stands up.
 const sim = new Simulation(globalThis.LabEngine, 'pair').open(), {id} = sim.owners()[0], start = sim.hold({kind: 'loc', id, index: 6})
 sim.drag(start.map((x, k) => x + [14, -8, 34][k]))
+// Time runs during a pull: a third of a second for the hand to arrive and the skin to follow.
+for (let k = 0; k < 30; k++) sim.integrate()
 const h = sim.find(id), shown = sim.drawnFrom.find(b => b.id === id), {scalp} = sim.living, g = sim.shapeOf(shown), {N, hairs, packed} = g.userData
 const p = g.attributes.position.array, joint = g.attributes.labIndex.array, stride = packed ? 3 : 6, turn = packed ? 1 : 4, total = hairs * (N + 1)
 assert.ok(scalp.moved, 'the skin must have moved')

@@ -434,7 +434,7 @@
       const t=x/step,i=min(h.line.length-2,floor(t)),b=t-i,a=1-b;
       const inv=1/(step*h.r*h.r),u=i?a*inv:0,v=b*inv;
       const rest=h.rest||h.line;
-      return {p:h.line[i],q:h.line[i+1],a,b,u,v,w:a*u+b*v,
+      return {i,p:h.line[i],q:h.line[i+1],a,b,u,v,w:a*u+b*v,
         radius:h.radii?a*h.radii[i]+b*h.radii[i+1]:h.r,
         at:rest[i].map((y,k)=>y*a+rest[i+1][k]*b)};
     }
@@ -480,7 +480,7 @@
           if(weight>0){
             peak=max(peak,weight*dx/step);
             if(row){row.stations++;row.effective=peak;row.extentMm=x;row.load=(row.load||0)+weight*dx/max(ha,hb)}
-            stations.push({A,B,weight:weight*dx/max(ha,hb),ref,old:ref.slice()});
+            stations.push({a:i,b:j,A,B,weight:weight*dx/max(ha,hb),ref,old:ref.slice()});
           }
         }
         if(row){report.push(row);spans.set(key(i,j),null);continue}
@@ -550,7 +550,7 @@
         }
       }
     }
-    return {rods,apply,gap,remember,energy,groups,drive};
+    return {rods,apply,gap,remember,energy,groups,drive,stations};
   }
   // Include proposed pairs that never came within reach. Distances refer
   // to the sampled stations on the final rest guides, in millimetres.
@@ -1472,12 +1472,45 @@
     const first=strands[0],{width=1,depth=1,patch=false,patchBoxes}=first??{};
     return patch||patchBoxes?.length?first:{width,depth,meshField:true};
   }
+  /** Skin contact for a solver that asks very often, such as the rods in lab/scalp/rods.js.
+   * @param {object[]} strands - guides on show: width, depth, patch, patchBoxes [ratio, none, rad]
+   * @param {(object|null)} scalp - the living scalp, or null [none]
+   * @param {number} count - how many places ask, each with its own number [none]
+   * @returns {object} {run(work): while it works the scalp is at hand; touch(p, r, i): moves p out of the skin and tells how deep it was; rest(p, r): depth on the resting head} [mm]
+   * @equation see `support`
+   * @source this file
+   * @limits movements of the skin that were noted for a place count until it has moved by 0.15 mm, see `liftAt`; the notes are thrown away before every run
+   */
+  function ground(strands,scalp,count){
+    const shape=wholeHead(strands),book=scalp?{at:new Float64Array(3*count),by:new Float64Array(3*count),known:new Uint8Array(count),from:new Float64Array(3*count),free:new Float64Array(count)}:null;
+    return {
+      run:work=>withSkin(scalp,()=>{
+        const before=notes;
+        notes=book;book?.known.fill(0);book?.free.fill(0);
+        try{return work()}finally{notes=before}
+      }),
+      touch:(p,r,i)=>support(p,r,shape,true,i),
+      rest:(p,r)=>headSupport(p,r,shape,false)
+    };
+  }
+  /** Ties between locs that have grown into each other, for lab/scalp/rods.js.
+   * @param {object[]} strands - guides on show: id, line, rest, r, links [mm]
+   * @param {object} settings - settings of the case: mixMm, density [mm, kg/m3]
+   * @returns {object[]} {a, i, s, b, j, u, stiff, ref}: piece i of loc a at the share s, piece j of loc b at the share u, spring between them, way from b to a at rest [none, none, share, none, none, share, N/mm, mm]
+   * @equation stiffness = weight x 1000 x 130 pi 1e-12 / (w1 + w2), the rate that `apply` in `sharedRoots` uses, times the mass that it moves
+   * @source `sharedRoots`
+   * @limits none
+   */
+  function links(strands,settings){
+    const found=sharedRoots(strands,settings);
+    return found?found.stations.map(({A,B,weight,ref,a,b})=>({a,i:A.i+1,s:A.b,b,j:B.i+1,u:B.b,stiff:weight*1.3e5*PI*1e-12/(A.w+B.w),ref})):[];
+  }
   /** What the rest of the simulator may call. The last argument is the living scalp of the case,
    * {lift(p, out), rootOf(id)} of lab/scalp/index.js. Without it the head does not give way and every
    * number is what it was before the scalp existed.
    */
   global.LabEngine={
-    generate,join,jointStats,settleOverhang,
+    generate,join,jointStats,settleOverhang,ground,links,
     pull:(strands,id,index,target,settings,scalp)=>withSkin(scalp,()=>pull(strands,id,index,target,settings)),
     metrics:(strands,scalp)=>withSkin(scalp,()=>metrics(strands)),
     settle:(strands,settings,scalp)=>withSkin(scalp,()=>settle(strands,settings)),

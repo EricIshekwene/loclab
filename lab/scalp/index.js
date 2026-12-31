@@ -15,12 +15,13 @@
 // Lengths in mm, forces in N, time in s, places in head axes. Nothing here is a
 // statement about what is good or bad for a person.
 import {Cap} from './cap.js'
-import {headMap,locLoad,locStiffness,pullWay,wetDensity} from './carry.js'
+import {hairSquare,headMap,locLoad,locStiffness,pullWay,wetDensity} from './carry.js'
 import {checkSettings,constantsOf} from './evidence.js'
 import {rootRecords} from './follicle.js'
 import {createLedger} from './ledger.js'
 import {scalpPoint,slideTaper,tissueAt} from './regions.js'
 import {pointAt,reachOf,rootsOf} from './roots.js'
+import {Neck} from './neck.js'
 import {Site,hairTies} from './site.js'
 import {headMiddle,headReach} from './skin.js'
 
@@ -28,12 +29,12 @@ const {abs,floor,hypot,max,min}=Math
 const fixed=constantsOf()
 
 /** Numbers of this file that are choices, not measurements.
- * @returns {object} {tick: step of the loc engine [s]; every: engine steps between two balances [none]; coarse: places of the wide movement grid [none]; fine: places along each side of the fine window [none]; half: half the width of that window [mm]; blade: bluntness at which the force of scissors was measured [um]; above: height over the highest place of the scalp beyond which no contact is looked for [mm]; wake: change of a load that wakes a resting scalp [N]; calm: movement per step below which the scalp counts as at rest [mm]; rest: engine steps between two looks at a place that the hand has left [none]; places: places that go on settling at the same time [none]; twist: stiffness of a hand that turns a loc [N mm/rad]; reach: share of the root hairs that end before the pull takes hold [share]; tip: way of a fingertip in one balance [mm]; pad: stiffness of a fingertip per area [N/mm3]; edge: rounding of its rim [mm]; pull: speed of a hand that plucks a hair [mm/s]; takeOver: way of a hand along which it takes over the weight of a loc [mm]; share: distance from the middle of a window within which it serves single hairs [mm]; close: half the width of the fine window round a single hair [mm]; peak: width of the small tent round a pulled hair, where it has fallen to 37 % [mm]; presses: steps in which a finger comes down in a paused case [none]; stock: built places that wait for another use [none]; bow: length of loc beyond its root hairs whose direction tells how the loc bends [mm]}
+ * @returns {object} {tick: step of the loc engine [s]; every: engine steps between two balances [none]; coarse: places of the wide movement grid [none]; fine: places along each side of the fine window [none]; half: half the width of that window [mm]; blade: bluntness at which the force of scissors was measured [um]; above: height over the highest place of the scalp beyond which no contact is looked for [mm]; wake: change of a load that wakes a resting scalp [N]; calm: movement per 1/30 s below which the scalp counts as at rest [mm]; rest: engine steps between two looks at a place that the hand has left, and between two balances while only the skin creeps back [none]; slow: movement per 1/30 s below which the skin only creeps back [mm]; places: places that go on settling at the same time [none]; rouse: change of the push on the neck of a loc that sleeps away from its place at which it wakes, {force [N], moment [N mm]}; twist: stiffness of a hand that turns a loc [N mm/rad]; reach: share of the root hairs that end before the pull takes hold [share]; tip: way of a fingertip in one balance [mm]; pad: stiffness of a fingertip per area [N/mm3]; edge: rounding of its rim [mm]; pull: speed of a hand that plucks a hair [mm/s]; takeOver: way of a hand along which it takes over the weight of a loc [mm]; share: distance from the middle of a window within which it serves single hairs [mm]; close: half the width of the fine window round a single hair [mm]; peak: width of the small tent round a pulled hair, where it has fallen to 37 % [mm]; settles: rounds in which a stopped case looks for its balance [none]; stock: built places that wait for another use [none]; bow: length of loc beyond its root hairs whose direction tells how the loc bends [mm]}
  * @equation none, choices
  * @source pad: gives the 16 mm fingertip of the press law about 1 mm of squash at 10 N
  * @limits scalp-every, scalp-asleep, scalp-old-places, scalp-press-speed, scalp-pluck, scalp-take-over, scalp-still, scalp-bow, scalp-hair-window, scalp-tent
  */
-export const choices={tick:1/90,every:3,coarse:[65,81],fine:97,half:48,wake:2e-4,calm:4e-4,rest:45,places:3,twist:200,reach:.95,tip:.25,pad:.6,edge:3,pull:20,blade:.5,above:20,takeOver:2,share:14.2,close:20,peak:.9,presses:40,stock:8,bow:15,still:1e-4,looks:4,near:.01}
+export const choices={tick:1/90,every:3,coarse:[65,81],fine:97,half:48,wake:2e-4,calm:4e-4,slow:.01,rest:45,places:8,rouse:{force:3e-4,moment:1e-3},twist:200,reach:.95,tip:.25,pad:.6,edge:3,pull:20,blade:.5,above:20,takeOver:2,share:14.2,close:20,peak:.9,settles:12,stock:8,bow:15,still:1e-4,looks:4,near:.01}
 
 /** Everything this module cuts, freezes, fills in or assumes.
  * @returns {object[]} entries {id, where, what, why, effect, evidence} [none]
@@ -44,7 +45,7 @@ export const choices={tick:1/90,every:3,coarse:[65,81],fine:97,half:48,wake:2e-4
 export const limits=[
  {id:'scalp-every',where:'Scalp.step',what:'The scalp finds a new balance 30 times per second and moves in straight lines in between. The loc engine runs at 90 steps per second.',why:'One balance takes 10 to 40 ms.',effect:'The skin lags a moving hand by a thirtieth of a second.',evidence:'derived'},
  {id:'scalp-one-loc',where:'Scalp.balance',what:'Hair by hair, only the loc in the hand is solved. Of all other locs the weight and swing act on the scalp as one force each, and their roots follow the skin.',why:'101,000 hairs cannot be solved 30 times per second.',effect:'Under a loc that hangs freely the tension of its single hairs is not shown while it swings.',evidence:'derived'},
- {id:'scalp-old-places',where:'Scalp.leave, Scalp.rest',what:'A place that the hand has left goes on settling twice per second and apart from the glide of the scalp. It is forgotten when it moves less than 0.0004 mm, or when three newer places need the room.',why:'Only one place at a time can be joined with the gliding scalp.',effect:'Leftover dents under about 0.01 mm vanish. After quick work on four places in a row a dent of a tenth of a millimetre can vanish.',evidence:'derived'},
+ {id:'scalp-old-places',where:'Scalp.leave, Scalp.rest',what:'A place that the hand has left goes on settling twice per second and apart from the glide of the scalp. It is forgotten when it moves less than 0.0004 mm, or when eight newer places need the room.',why:'Only one place at a time can be joined with the gliding scalp, and every place takes about 16 MB.',effect:'Leftover dents under about 0.01 mm vanish. After quick work on nine places in a row a dent of a tenth of a millimetre can vanish. When all nine locs still lie elsewhere, the neck of the first one keeps its pose, and the skin under it goes flat.',evidence:'derived'},
  {id:'scalp-asleep',where:'Scalp.balance',what:'With no hand on it and no load change above 0.0002 N a scalp at rest is not computed. The time is added to the next step.',why:'Speed.',effect:'None above 0.001 mm.',evidence:'derived'},
  {id:'scalp-own-weight',where:'Scalp.balance',what:'The weight of the scalp itself does not make it glide when the head tilts. The weight of the locs does.',why:'How far a scalp sinks under its own weight was not found.',effect:'The glide in a tilted head is a bit too small.',evidence:'assumption'},
  {id:'scalp-tilt',where:'Scalp.balance',what:'How easily the scalp starts to glide is a guess (slideResistance).',why:'Published tests tell how far it can go, not how little force starts it.',effect:'Tilting the head by 20 degrees changes the load of all locs by about 0.8 N and moves the crown by up to 5 mm. Nobody has measured whether that is right.',evidence:'assumption'},
@@ -53,10 +54,13 @@ export const limits=[
  {id:'scalp-press-speed',where:'Scalp.press',what:'A fingertip moves at most 0.25 mm per balance, that is 7.5 mm per second.',why:'The skin solver needs small steps where a finger sticks and slides.',effect:'The finger follows a fast pointer with a delay.',evidence:'derived'},
  {id:'scalp-pluck',where:'Scalp.pluck',what:'A plucked hair is pulled along its own direction at 20 mm per second until something gives.',why:'Lab tests used 5 to 20 mm per second.',effect:'The hold of a root does not change with speed here.',evidence:'assumption'},
  {id:'scalp-take-over',where:'Scalp.takeOver',what:'When a hand takes hold of a loc, the weight below it passes from the root to the hand along the first 2 mm that the hand moves.',why:'A hand that only closes changes nothing, and a hand that has lifted the loc carries it. What happens in between was never measured.',effect:'Forces of up to the weight of the loc (about 0.016 N) change over those 2 mm.',evidence:'assumption'},
- {id:'scalp-still',where:'Scalp.still',what:'In a paused case a finger comes down in at most 40 steps of 0.25 mm.',why:'How deep it must go for the wanted push is only known on the way.',effect:'readings tell the push that was reached.',evidence:'derived'},
+ {id:'scalp-still',where:'Scalp.still',what:'When a case is stopped, skin and roots go at once to where they would come to rest in the end. The balance is looked for in at most 12 rounds, until no root moves by more than 0.01 mm.',why:'The clock stands still from then on, and nothing may hang halfway. Each round takes the push of the standing hairs from the round before.',effect:'After a hard pull the skin sinks back at once instead of within half a minute.',evidence:'derived'},
  {id:'scalp-bow',where:'Scalp.grasp',what:'How a held loc bends is read from the direction of the 15 mm after its root hairs. From the moment the hand takes hold, the turning load on the root changes only by this bending and by the pull.',why:'The force of a hand on a slack loc is not known, but the shape of the loc is.',effect:'A loc that is bent sharply right at its root turns the root a bit too little.',evidence:'derived'},
  {id:'scalp-under',where:'Scalp.lift',what:'Which piece of skin now lies under a point is searched in at most 4 steps, until it changes by less than 0.01 mm.',why:'The movement is known for the places of the resting skin, not for the places where the skin has gone.',effect:'Below 0.05 mm where neighbouring places move by less than 60 % of their distance differently. Folded skin is not covered.',evidence:'derived'},
  {id:'scalp-back-home',where:'Scalp.blend',what:'A root that has come back to within 0.0001 mm counts as being home.',why:'An easing movement never ends in numbers.',effect:'None that can be seen.',evidence:'derived'},
+ {id:'scalp-creep',where:'Scalp.step, choices.slow',what:'When no loc moves and the skin creeps back by less than 0.3 mm per second, its balance is worked out twice per second, and it goes there in a straight line.',why:'After a hard pull the skin needs about half a minute to sink back.',effect:'Up to half a second of creep may be drawn too early: less than 0.15 mm.',evidence:'derived'},
+ {id:'scalp-snap',where:'Scalp.choose, Scalp.leftTo',what:'When a hand lets go of a loc, skin and neck find one balance under the resting load of the loc. From then on, 1/30 s later, the loc moves its neck by itself.',why:'Hairs under a hard pull are hundreds of times stiffer than the skin. Loc and skin would then creep towards each other instead of snapping back.',effect:'For 1/30 s after letting go the root does not feel how the loc is bent.',evidence:'derived'},
+ {id:'scalp-away',where:'Neck.sleep, Scalp.listen',what:'A loc that comes to rest away from its place, on other locs or on the head, holds its neck where it is. It wakes when the push of its neck has changed by 0.0003 N or 0.001 N mm.',why:'What holds it there is friction and support from other locs, not a load that stays the same whatever the neck does.',effect:'While the skin creeps, the loc follows in steps of about 0.02 mm.',evidence:'derived'},
  {id:'scalp-turn-hand',where:'choices.twist',what:'A hand turns a loc like a stiff spring of 200 N mm per radian.',why:'The hand sets the angle, and a number is needed.',effect:'None on the balance: the loc stops within a degree of the hand at the loads in question.',evidence:'derived'},
  {id:'scalp-hair-window',where:'Scalp.hairWindow',what:'One window of skin serves all single hairs within 14 mm of its middle. Taking the next hair keeps the state of the skin and lets go of the hair before.',why:'Building a window takes a few tenths of a second.',effect:'None beyond the size of the skin cells, which are 1.4 mm wide in that part.',evidence:'derived'},
  {id:'scalp-tent',where:'Scalp.fine',what:'The small tent round a pulled hair is drawn as a point that falls off with the distance r as exp(-r / 0.9 mm). Its height comes from the law of the hair.',why:'The skin sheet cannot show it, and only its height was measured.',effect:'The outline of the tent in the picture is a guess. Forces do not use it.',evidence:'assumption'},
@@ -138,7 +142,7 @@ export class Scalp{
   this.surface=(u,v,out)=>{scalpPoint(u,v,out);out[0]*=width;out[1]=8+(out[1]-8)*depth;return out}
   this.parts=null;this.boxes=null
   this.locs=new Map();this.plots=new Map();this.sites=new Map();this.ready=[];this.records=new Map();this.active=null
-  this.moved=false;this.most=0;this.part=0;this.rising=false;this.owed=0;this.solved=0;this.quiet=true
+  this.moved=false;this.most=0;this.part=0;this.span=choices.every;this.slow=false;this.rising=false;this.owed=0;this.solved=0;this.quiet=true
   this.events=[];this.poses=[];this.finger=null
   this.levels=[null,null];this.next=[null,null];this.last=[null,null]
   this.readings=this.blank()
@@ -203,7 +207,7 @@ export class Scalp{
   * @limits none
   */
  still0(){
-  this.active=null;this.moved=false;this.most=0;this.part=0;this.rising=false;this.owed=0;this.quiet=true;this.poses=[];this.finger=null;this.kept=null
+  this.active=null;this.moved=false;this.most=0;this.part=0;this.span=choices.every;this.slow=false;this.rising=false;this.owed=0;this.quiet=true;this.poses=[];this.finger=null;this.kept=null
   this.levels=[null,null];this.next=[null,null];this.last=[null,null];this.readings=this.blank();this.slid=0
  }
  /** Puts skin, roots and the gliding scalp back to rest at once. Lost hairs stay lost, and built places wait for another use.
@@ -271,17 +275,16 @@ export class Scalp{
   * @param {number[]} position - place of the head in the room [mm]
   * @param {Float64Array} R - turn of the head [none]
   * @param {number} dt - time since the last balance [s]
-  * @param {(Map|null)} stood - see `step` [mm]
   * @returns {(Map|null)} acceleration per loc in head axes, null until three poses are known [mm/s2]
   * @equation a = R^T (x2 - 2 x1 + x0) / dt^2, x in room axes
   * @source calculus
   * @limits steps of equal length only; the speed of the hair within a step is not seen
   */
- swing(strands,position,R,dt,stood=null){
+ swing(strands,position,R,dt){
   const now=new Map()
   for(const h of strands){
    const x=new Float64Array(3*h.line.length)
-   ;(stood?.get(h.id)??h.line).forEach((p,j)=>{const a=p[0],b=p[1]-8,c=p[2]-53;for(let k=0;k<3;k++)x[3*j+k]=R[3*k]*a+R[3*k+1]*b+R[3*k+2]*c+position[k]+(k===1?8:k===2?53:0)})
+   h.line.forEach((p,j)=>{const a=p[0],b=p[1]-8,c=p[2]-53;for(let k=0;k<3;k++)x[3*j+k]=R[3*k]*a+R[3*k+1]*b+R[3*k+2]*c+position[k]+(k===1?8:k===2?53:0)})
    now.set(h.id,x)
   }
   const [one,two]=this.poses
@@ -337,7 +340,12 @@ export class Scalp{
   if(!place){
    place=kind==='press'?{kind,key,center:hand.at.slice(),site:new Site(this.frame(hand.at))}:this.takeReady(key)
    this.sites.set(key,place)
-   if(kind==='loc'){this.seat(place);this.thin(place)}
+   if(kind==='loc'){
+    this.seat(place);this.thin(place)
+    const loc=this.locs.get(place.id)
+    // Its neck goes on from where it lay.
+    if(loc.stays){place.site.body.shift.set(loc.stays.shift);place.site.body.turn.set(loc.stays.turn);loc.stays=null}
+   }
   }
   if(root&&!(place.id===hand.id&&place.site.hair?.alive&&place.site.hair.held)){
    Object.assign(place,{id:hand.id,owner:hand.owner,serial:hand.serial,pore:hand.pore.slice(),root})
@@ -406,7 +414,8 @@ export class Scalp{
   const {site}=place
   site.sheet.cap=null
   if(place.kind==='hair'){site.untieHair();place.id=place.owner=place.serial=place.pore=place.root=null}
-  site.restore(place.fresh);place.took=null;place.owed=0
+  site.regain();site.restore(place.fresh);place.took=null;place.owed=0
+  place.lead=place.asked=place.calls=place.snap=place.home=false;place.sleeps=place.neck=null
   this.ready.push(place)
   const alike=this.ready.filter(other=>other.kind===place.kind)
   if(alike.length>choices.stock)this.ready.splice(this.ready.indexOf(alike[0]),1)
@@ -569,29 +578,41 @@ export class Scalp{
   if(!place)return
   this.free(place)
   // Without the cap the sheet moves as seen from the gliding scalp. Its own movement stays what it was.
-  place.site.sheet.cap=null;place.site.sheet.evaluate()
+  place.site.sheet.cap=null;place.site.sheet.evaluate();place.site.follow()
   place.owed=0
-  // The place that was left first is forgotten first.
-  while(this.sites.size>choices.places)this.drop(this.sites.keys().next().value)
+  if(place.kind==='loc'){const {uv}=this.locs.get(place.id),at=this.built.cap.slide(uv[0],uv[1],[0,0,0]);place.glide={from:at,to:at.slice()}}
+  // The place that was left first is forgotten first. One whose loc moves or lies elsewhere stays as long as there are others, and the one that the hand leaves now is the last to go: its loc has yet to swing home.
+  while(this.sites.size>choices.places){
+   const old=[...this.sites.values()].filter(one=>one!==place)
+   this.drop((old.find(one=>!one.lead)??old[0]??place).key)
+  }
  }
- /** Forgets how a place has moved.
+ /** Forgets how a place has moved. When its loc does not lie at home, the neck stays as it is and only glides along with the scalp.
   * @param {string} key - its name [none]
-  * @returns {undefined} changes sites and ready
+  * @returns {undefined} changes sites and ready, and stays of the loc
   * @equation none, bookkeeping
   * @source this file
   * @limits scalp-old-places
   */
- drop(key){this.shelve(this.sites.get(key));this.sites.delete(key)}
+ drop(key){
+  const place=this.sites.get(key)
+  if(place.lead){
+   const loc=this.locs.get(place.id),{uv,shift,turn}=loc
+   loc.stays={shift:shift.slice(),turn:turn.slice(),glide:this.built.cap.slide(uv[0],uv[1],[0,0,0])}
+  }
+  this.shelve(place);this.sites.delete(key)
+ }
  /** Opens the hand at a place.
   * @param {object} place - entry of `sites` [none]
-  * @returns {undefined} no leash, no twist, no fingertip and no clamp any more
+  * @returns {undefined} no leash, no twist, no fingertip and no clamp any more; the neck of a loc that was pulled first snaps back
   * @equation none, bookkeeping
   * @source this file
-  * @limits none
+  * @limits scalp-snap
   */
  free(place){
   const {site}=place
   place.took=null;place.carried=null
+  if(site.body?.leash)place.snap=true
   if(site.bundle){site.hold(null);site.body.twist=null;site.body.bow=null}
   if(site.hair)site.hair.held=false
   site.sheet.tip=null
@@ -610,13 +631,12 @@ export class Scalp{
   * @param {(object|null)} hand.rope - {length, give, limitN} of the hairs between hand and loc when the hand holds only them: distance that they span without a pull [mm], how much longer they get [mm/N], pull at which one of them gives [N]; null for a hand on the loc itself
   * @param {object} h - guide of the loc now [mm]
   * @param {number[]} g - weight per mass in head axes [m/s2]
-  * @param {(Map|null)} stood - see `step` [mm]
   * @returns {object} {way, share, maxN} of the pull for the readings; way null when nothing is pulled
   * @equation free length = length along the loc from the hair ends to the hand, plus the rope; 1 / stiffness = free length of the loc / (100 locPull) + give
   * @source carry.js for the way round the head; locPull is an assumption
   * @limits scalp-hand-place, scalp-loc-thin, scalp-turn-hand, carry-way
   */
- holdLoc(place,{id,index=0,target=null,angle=0,noSlip=false,rope=null},now,g,stood=null){
+ holdLoc(place,{id,index=0,target=null,angle=0,noSlip=false,rope=null},now,g){
   const {site,roots,top,topArc}=place,{strand:h}=this.locs.get(id),{settings}=this,{body}=site,{map}=this.built
   const local=top.map((x,a)=>x-roots.neck[a])
   let way=null,out={way,share:1,maxN:0}
@@ -627,7 +647,7 @@ export class Scalp{
    const stiffness=way.share/(max(free,10)/(100*settings.locPull)+(rope?.give??0)),maxN=(noSlip?Infinity:min(settings.gripLimit,rope?.limitN??Infinity))*way.share // not a limit: a held piece shorter than 10 mm is as stiff as 10 mm of loc; a hand that holds the loc itself has no hair in between
    site.hold({local,point:way.first,length:free-way.beyond+(rope?.length??0),stiffness,maxN}) // not a limit: as above
    out={way,share:way.share,maxN}
-   this.grasp(place,now,index,g,stood)
+   this.grasp(place,now,index,g)
   }else{site.hold(null);body.bow=null;place.took=null}
   if(angle){
    const e=pointAt(h.rest,topArc+4),axis=e.map((x,a)=>x-top[a]),size=hypot(...axis)
@@ -641,22 +661,21 @@ export class Scalp{
   * @param {object} h - guide of the loc now [mm]
   * @param {number} index - number of the point in the hand [none]
   * @param {number[]} g - weight per mass in head axes [m/s2]
-  * @param {(Map|null)} stood - see `step` [mm]
   * @returns {undefined} fills took of the place, once, and bow of its neck
-  * @equation bow moment = K (turn of the loc beyond its root hairs - turn of the neck), both since the hand took hold; K = 2 B / l, B from `locStiffness`, l = length of the piece whose direction is read
+  * @equation bow moment = K (turn of the loc beyond its root hairs - turn of the neck), both since the hand took hold; K = 2 B / l, B from `locStiffness` times the slider of the case, l = length of the piece whose direction is read
   * @source a beam of length l that carries one moment all along turns its chord by M l / (2 B) against its end (established)
   * @limits scalp-bow, carry-soft-loc
   */
- grasp(place,h,index,g,stood=null){
+ grasp(place,h,index,g){
   const {site,roots,topArc}=place,{body}=site,loc=this.locs.get(place.id),step=h.L/(h.line.length-1)
   const long=place.took?.long??max(5,min(choices.bow,index*step-topArc)) // not a limit: a hand right at the root bends the 5 mm next to it
   const a=pointAt(h.line,topArc),way=pointAt(h.line,topArc+long).map((x,k)=>x-a[k]),size=hypot(...way)
   for(let k=0;k<3;k++)way[k]/=size
   if(!place.took){
-   loc.before??=this.loadOf(loc,stood?.get(h.id)??h.line,g,null) // not a limit: the first touch counts
+   loc.before??=this.loadOf(loc,h.line,g,null) // not a limit: the first touch counts
    place.took={point:h.line[min(h.line.length-1,Math.round(index))].slice(),moment:loc.before.moment.slice(),turn:Array.from(body.turn),way,long} // not a limit: the hand cannot hold a point behind the tip
   }
-  body.bow={stiffness:2*locStiffness({radius:h.r,wide:roots.wide,thin:roots.thin},this.settings)/long,turn:turnAfter(turnBetween(place.took.way,way),place.took.turn)}
+  body.bow={stiffness:2*this.firm*locStiffness({radius:h.r,square:hairSquare(this.settings)},this.settings)/long,turn:turnAfter(turnBetween(place.took.way,way),place.took.turn)}
  }
  /** Load on the root of a loc that a hand holds.
   * @param {object} place - entry of `sites` [none]
@@ -666,19 +685,18 @@ export class Scalp{
   * @param {object} hand - {index, target, rope}: point of the guide in the hand [none], place of the hand [mm], hairs in between or null [see `holdLoc`]
   * @param {number[]} g - weight per mass in head axes [m/s2]
   * @param {(Float64Array|null)} speed - acceleration of its points in head axes [mm/s2]
-  * @param {number[][]} lying - points by which it loads its root, see stood in `step` [mm]
   * @returns {object} {force, moment} [N, N mm]; sets carried of the place: the weight that the hand has taken over [N]
   * @equation force = mix of the free loc and the held loc, share of the held one = way of the hand (or, when it holds only a hair, of the loc) since it took hold / `choices.takeOver`; moment = the one at the moment of taking hold, what changes it since then is in the bow
   * @source assumption
   * @limits scalp-take-over, scalp-bow
   */
- takeOver(place,loc,h,load,{index=0,target,rope=null},g,speed,lying){
-  const {point,moment}=place.took,held=this.loadOf(loc,lying,g,speed,Math.round(index)),at=rope?h.line[min(h.line.length-1,Math.round(index))]:target,way=hypot(at[0]-point[0],at[1]-point[1],at[2]-point[2]),share=min(1,way/choices.takeOver) // not a limit: the hand cannot hold a point behind the tip
+ takeOver(place,loc,h,load,{index=0,target,rope=null},g,speed){
+  const {point,moment}=place.took,held=this.loadOf(loc,h.line,g,speed,Math.round(index)),at=rope?h.line[min(h.line.length-1,Math.round(index))]:target,way=hypot(at[0]-point[0],at[1]-point[1],at[2]-point[2]),share=min(1,way/choices.takeOver) // not a limit: the hand cannot hold a point behind the tip
   place.carried=held.force.map((x,k)=>share*(load.force[k]-x))
   return {force:load.force.map((x,k)=>x-place.carried[k]),moment}
  }
  /** Weight that a hand takes from the root of a loc when it holds the loc at one point.
-  * @param {object} world - {strands, head: {position, quaternion}, gravity, stood}, see `step` [mm, none, m/s2]
+  * @param {object} world - {strands, head: {position, quaternion}, gravity}, see `step` [mm, none, m/s2]
   * @param {string} id - name of the loc [none]
   * @param {number} index - number of the point of the guide [none]
   * @returns {number} force [N]
@@ -686,8 +704,8 @@ export class Scalp{
   * @source `locLoad` in carry.js
   * @limits without the push that a swinging loc gives
   */
- lifts({strands,head,gravity,stood=null},id,index){
-  const loc=this.locs.get(id),line=stood?.get(id)??strands.find(h=>h.id===id).line,[x,y,z,w]=head.quaternion,R=turnMatrix([w,x,y,z],new Float64Array(9)),g=[-gravity*R[6],-gravity*R[7],-gravity*R[8]]
+ lifts({strands,head,gravity},id,index){
+  const loc=this.locs.get(id),{line}=strands.find(h=>h.id===id),[x,y,z,w]=head.quaternion,R=turnMatrix([w,x,y,z],new Float64Array(9)),g=[-gravity*R[6],-gravity*R[7],-gravity*R[8]]
   const free=this.loadOf(loc,line,g,null),held=this.loadOf(loc,line,g,null,Math.round(index))
   return hypot(...free.force.map((v,k)=>v-held.force[k]))
  }
@@ -744,42 +762,46 @@ export class Scalp{
  // ---- Time ----------------------------------------------------------------
 
  /** Lets one step of the loc engine pass.
-  * @param {object} world - {strands, head: {position, quaternion}, gravity, stood, hand}: guides now [mm]; head in the room [mm, none]; weight [m/s2]; stood = null, or for a case whose locs move as if they had no weight the points by which each of them loads its root, by the name of the loc [mm]; hand = null or one of {kind: 'loc', id, index, target}, {kind: 'twist', id, angle, index, target}, {kind: 'hair', id, owner, serial, pore, end, contour, target}, {kind: 'press', at, forceN, width} [mm, rad, N]
+  * @param {object} world - {strands, head: {position, quaternion}, gravity, firm, calm, hand}: guides now [mm]; head in the room [mm, none]; weight [m/s2]; firm = factor of the slider for the stiffness of the locs, see `firmness` in rods.js [ratio]; calm = true when no loc moves; hand = null or one of {kind: 'loc', id, index, target}, {kind: 'twist', id, angle, index, target}, {kind: 'hair', id, owner, serial, pore, end, contour, target}, {kind: 'press', at, forceN, width} [mm, rad, N]
   * @returns {boolean} true when any root or the skin has moved since the last step
-  * @equation a balance every third step, straight lines in between
+  * @equation a balance every third step, straight lines in between; every `choices.rest` steps while no loc moves and the skin only creeps back
   * @source this file
-  * @limits scalp-every
+  * @limits scalp-every, scalp-creep
   */
  step(world){
+  const {every,rest,tick}=choices,busy=!world.calm||!!world.hand
+  // The long pace ends at once when anything moves again. Everything goes on from where it is at that moment.
+  if(this.part>0&&this.span>every&&busy){
+   for(const loc of this.locs.values())if(loc.to)loc.to={shift:loc.shift.slice(),turn:loc.turn.slice()}
+   this.next=this.levels.slice();this.part=0
+  }
   let changed=false
   if(this.part===0){
    this.from()
-   changed=this.balance(world,choices.every*choices.tick)
+   this.span=this.slow&&!busy?rest:every
+   changed=this.balance(world,this.span*tick)
   }
   this.part++
-  const part=this.part/choices.every
-  if(this.part===choices.every)this.part=0
+  const part=this.part/this.span
+  if(this.part===this.span)this.part=0
   // The way to the last balance is walked to its end, also when that balance has brought the scalp to rest.
   if(!changed&&!this.rising)return false
   this.blend(part)
   this.rising=this.part>0
   return true
  }
- /** Finds the balance at once, for a paused case.
-  * @param {object} world - as in `step`
-  * @returns {boolean} true when any root or the skin has moved
-  * @equation as `step`, with no time passing: nothing eases and nothing swings
+ /** Finds the balance to which everything comes when no hand is left and time runs on for ever. For a case that is stopped.
+  * @param {object} world - as in `step`, without a hand
+  * @returns {undefined} moves skin and roots
+  * @equation as `balance` after an endless time: all easing and creeping has ended, nothing swings. The search starts from the skin at rest, also for a loc that a hand held until now. The standing hairs push on the skin with their force of the round before, so it goes on until no root moves by more than `choices.near`, at most `choices.settles` rounds
   * @source this file
   * @limits scalp-still
   */
  still(world){
-  this.from();this.part=0;this.poses=[]
-  let changed=this.balance(world,0)
-  const {hand}=world
-  // A finger comes down in small steps.
-  for(let k=0;k<choices.presses&&hand?.kind==='press'&&this.finger&&!this.finger.reached;k++)changed=this.balance(world,0)||changed
-  this.blend(1);this.rising=false
-  return changed
+  this.part=0;this.poses=[]
+  for(const place of this.sites.values())if(!place.lead){place.site.unwind();place.home=place.kind==='loc'}
+  for(let k=0;k<choices.settles&&(k<2||this.went>choices.near);k++){this.from();this.quiet=false;this.balance(world,Infinity)}
+  this.owed=0;this.blend(1);this.rising=false
  }
  /** Remembers where everything was before a balance.
   * @returns {undefined} fills from of every loc, and last
@@ -793,29 +815,30 @@ export class Scalp{
  }
  /** One balance of the scalp.
   * @param {object} world - as in `step`
-  * @param {number} dt - time since the last one; 0 = at once [s]
+  * @param {number} dt - time since the last one; 0 = at once, Infinity = when all has eased [s]
   * @returns {boolean} false when nothing had to be done
   * @equation loads - resting loads, hand, skin, hairs, neck and cap in balance; then failing hairs
   * @source this folder
   * @limits scalp-one-loc, scalp-asleep, scalp-own-weight, scalp-tilt
   */
  balance(world,dt){
-  const {strands,head,gravity,hand=null,stood=null}=world,lie=h=>stood?.get(h.id)??h.line
-  this.owed+=dt;this.solved++
+  const {strands,head,gravity,hand=null,firm=1}=world // not a limit: without the slider a loc is as stiff as at its starting value
+  this.owed+=dt;this.solved++;this.firm=firm
   // Direction of the weight in head axes.
   const [x,y,z,w]=head.quaternion,R=turnMatrix([w,x,y,z],new Float64Array(9)),g=[-gravity*R[6],-gravity*R[7],-gravity*R[8]]
   this.weigh()
-  const speeding=this.swing(strands,head.position,R,dt,stood)
-  if(this.quiet&&!hand&&!this.stirred(strands,g,speeding,stood))return false
+  const speeding=this.swing(strands,head.position,R,dt)
+  if(this.quiet&&!hand&&![...this.sites.values()].some(place=>place.asked)&&!this.stirred(strands,g,speeding))return false
   // A scalp that was at rest first lives through the time that it slept, under its old load.
   const slept=this.owed-dt,sleeper=this.sites.get(this.active)
-  if(this.quiet&&slept>dt&&this.kept){this.bed(sleeper??null);if(sleeper)sleeper.site.solve(slept);else this.built.cap.solve(slept)} // not a limit: no window, no sleeper
+  if(this.quiet&&slept>dt&&this.kept){this.bed(sleeper??null);if(sleeper)this.solvePlace(sleeper,slept);else this.built.cap.solve(slept)} // not a limit: no window, no sleeper
   this.owed=0
   const place=hand?this.placeUnder(hand):this.sites.get(this.active)??null // not a limit: no place, no hand
   const {cap}=this.built,site=place?.site
   if(place&&!hand)this.free(place)
+  for(const one of this.sites.values())if(one.kind==='loc')this.choose(one,hand&&one===place?hand:null,dt)
   let pull=null
-  if(hand?.kind==='loc'||hand?.kind==='twist')pull=this.holdLoc(place,hand,strands.find(h=>h.id===hand.id),g,stood)
+  if(hand?.kind==='loc'||hand?.kind==='twist')pull=this.holdLoc(place,hand,strands.find(h=>h.id===hand.id),g)
   else if(hand?.kind==='hair')pull=this.holdHair(place,hand)
   else if(hand?.kind==='press')this.press(place,hand)
   // Weight and swing of every loc.
@@ -829,11 +852,12 @@ export class Scalp{
    const mine=place?.kind==='loc'&&place.id===loc.id,held=mine&&!!hand,speed=speeding?.get(loc.id)??null // not a limit: without three poses nothing is known of the swing
    // A loc that a hand has left in the air of a paused case would fall. Until time runs, its root carries what it carried before.
    if(dt>0&&!held)loc.before=null
-   const load=!held&&loc.before?loc.before:this.loadOf(loc,lie(h),g,speed)
+   const load=!held&&loc.before?loc.before:this.loadOf(loc,h.line,g,speed)
    loc.now=load.force
    if(mine){
-    const {force,moment}=pull?.way?this.takeOver(place,loc,h,load,hand,g,speed,lie(h)):load
-    site.setLoad(force,moment);continue
+    if(place.lead)continue
+    const borne=pull?.way?this.takeOver(place,loc,h,load,hand,g,speed):this.leftTo(place,loc,load)
+    site.setLoad(borne.force,borne.moment,borne===loc.rest);continue
    }
    const more=load.force.map((v,k)=>v-loc.rest.force[k]);loc.more=more
    stirN+=abs(more[0])+abs(more[1])+abs(more[2])
@@ -850,17 +874,125 @@ export class Scalp{
   }
   const events=[]
   if(site){
-   site.solve(dt)
+   this.solvePlace(place,dt)
    for(const e of site.breakHairs())events.push(this.lose(place,e))
+   if(place.lead&&events.length){site.laid(site.under.before,site.under.baseFrom);this.listen(place)}
   }else cap.solve(dt)
   if(pull?.way&&place.kind==='loc')this.slid+=site.sheet.report.leashSlipMm
   this.settle(dt)
-  const most=this.reach(place)
+  const most=this.went=this.reach(place)
   this.tell(place,hand,pull,by)
-  this.quiet=!hand&&most<choices.calm&&dt>0
+  let free=false
+  for(const one of this.sites.values()){if(one.lead&&!one.sleeps||one.calls||one.snap||one.sleeps?.stirs)free=true;one.snap=false}
+  const pace=dt/(choices.every*choices.tick)
+  this.quiet=!hand&&!free&&most<choices.calm*pace
+  this.slow=!hand&&!free&&most<choices.slow*pace
   if(this.quiet)this.kept=new Map(Array.from(this.locs.values(),loc=>[loc.id,loc.now]))
   this.events.push(...events)
   return true
+ }
+ /** One balance of the skin at a place.
+  * @param {object} place - entry of `sites` [none]
+  * @param {number} dt - time since the last one [s]
+  * @returns {undefined} changes the place
+  * @equation see `solve` and `solveLed` in site.js; a place without the cap moves on top of the gliding scalp
+  * @source site.js
+  * @limits none
+  */
+ solvePlace(place,dt){
+  const {site}=place
+  if(!place.lead){site.solve(dt);return}
+  const {shift,turn}=this.locs.get(place.id),under=this.glideOf(place)
+  site.solveLed(shift.map((x,k)=>x-under[k]),turn,dt)
+  this.listen(place)
+ }
+ /** How far the gliding scalp has carried a place that is worked out as seen from it.
+  * @param {object} place - entry of `sites` for a loc [none]
+  * @returns {number[]} movement of the scalp under the loc, zero for the active place, which has the glide in it [mm]
+  * @equation see `slide` in cap.js
+  * @source cap.js
+  * @limits none
+  */
+ glideOf(place){
+  const {uv}=this.locs.get(place.id)
+  return place.key===this.active?[0,0,0]:this.built.cap.slide(uv[0],uv[1],[0,0,0])
+ }
+ /** Finds out whether a loc that sleeps away from its place still lies in balance on its neck.
+  * @param {object} place - entry of `sites` for a loc, right after a balance [none]
+  * @returns {undefined} sets stirs of a loc that sleeps
+  * @equation it stirs when the push of its neck has changed by more than `choices.rouse` since it fell asleep
+  * @source this file
+  * @limits scalp-away
+  */
+ listen(place){
+  const {sleeps,site}=place
+  if(!sleeps)return
+  const {shift,turn}=this.locs.get(place.id),under=this.glideOf(place),{push}=sleeps,{force,moment}=choices.rouse
+  sleeps.stirs=site.stand(shift.map((x,k)=>x-under[k]),turn).some((x,k)=>abs(x-push[k])>(k<3?force:moment))
+ }
+ /** Decides who moves the neck of a loc until the next balance: a hand, the loc itself, or the balance of skin and hairs.
+  * @param {object} place - entry of `sites` for a loc [none]
+  * @param {(object|null)} hand - what a hand does with this loc, null when it leaves it alone [none]
+  * @param {number} dt - time since the last balance; 0 = at once, Infinity = when all has eased [s]
+  * @returns {undefined} sets lead, calls, sleeps and home of the place
+  * @equation the loc leads when rods.js has asked for its neck since the last balance, and as long as it sleeps away from its place; not under a hand, not in the balance right after a pull; without time only a sleeping one leads
+  * @source this file
+  * @limits scalp-snap, scalp-away
+  */
+ choose(place,hand,dt){
+  if(hand)place.sleeps=null
+  const lead=!hand&&!place.snap&&(!!place.sleeps||place.asked&&dt>0&&dt<Infinity)
+  if(place.lead&&!lead){place.site.regain();place.home=!hand}
+  if(lead||hand)place.home=false
+  place.calls=!!place.asked;place.lead=lead;place.asked=false
+ }
+ /** Load on the neck of a loc that nobody holds and that does not lead it.
+  * @param {object} place - entry of `sites` for the loc [none]
+  * @param {object} loc - entry of `locs` [none]
+  * @param {object} load - load worked out from the shape of the loc, result of `loadOf` [N, N mm]
+  * @returns {object} {force, moment} [N, N mm]
+  * @equation the resting load when it came to rest in its place or has just been let go; without rods, the load from its shape
+  * @source this file
+  * @limits scalp-snap
+  */
+ leftTo(place,loc,load){return place.home||place.snap||place.calls?loc.rest:load}
+ /** The neck of a loc for rods.js, when the loc moves by itself.
+  * @param {string} id - name of the loc [none]
+  * @returns {(Neck|null)} see neck.js; null while a hand or the scalp moves the root, and for a loc without a place of its own, whose root stands firmly on the skin
+  * @equation none, bookkeeping
+  * @source this file
+  * @limits scalp-one-loc, scalp-snap
+  */
+ neckOf(id){
+  const place=this.sites.get('loc:'+id)
+  if(!place)return null
+  place.asked=true;place.sleeps=null
+  return place.lead?place.neck??=new Neck(this,this.locs.get(id),place):null
+ }
+ /** Has a loc that sleeps away from its place lost its balance, because the skin under it has crept on?
+  * @param {string} id - name of the loc [none]
+  * @returns {boolean} true when rods.js has to wake it
+  * @equation see `listen`
+  * @source this file
+  * @limits scalp-away
+  */
+ stirs(id){return !!this.sites.get('loc:'+id)?.sleeps?.stirs}
+ /** Moves the root of a loc that leads its neck.
+  * @param {object} loc - entry of `locs` [none]
+  * @param {ArrayLike<number>} shift - movement of the middle of its neck since rest [mm]
+  * @param {ArrayLike<number>} turn - its turn, unit quaternion w, x, y, z [none]
+  * @returns {undefined} changes shift, turn, matrix, moved and to of the loc
+  * @equation none, bookkeeping
+  * @source this file
+  * @limits none
+  */
+ putRoot(loc,shift,turn){
+  for(let k=0;k<3;k++)loc.shift[k]=shift[k]
+  for(let k=0;k<4;k++)loc.turn[k]=turn[k]
+  turnMatrix(loc.turn,loc.matrix)
+  loc.moved=hypot(...loc.shift)>choices.still||10*hypot(loc.turn[1],loc.turn[2],loc.turn[3])>choices.still
+  if(loc.moved)this.moved=true
+  loc.to={shift:loc.shift.slice(),turn:loc.turn.slice()}
  }
  /** Puts the weights on the scalp that it carried when it came to rest, before it lives through the time that it slept. A case from a file knows them only as numbers.
   * @param {(object|null)} sleeper - window of skin that was active, or null when only the scalp as a whole can glide [none]
@@ -883,17 +1015,16 @@ export class Scalp{
   * @param {object[]} strands - guides now [mm]
   * @param {number[]} g - weight per mass in head axes [m/s2]
   * @param {(Map|null)} speeding - result of `swing` [mm/s2]
-  * @param {(Map|null)} stood - see `step` [mm]
   * @returns {boolean} true when a loc pulls differently by more than `choices.wake`
   * @equation largest change of the force on one root
   * @source this file
   * @limits scalp-asleep
   */
- stirred(strands,g,speeding,stood=null){
+ stirred(strands,g,speeding){
   for(const h of strands){
    const loc=this.locs.get(h.id)
    if(!loc)continue
-   const {force}=this.loadOf(loc,stood?.get(h.id)??h.line,g,speeding?.get(h.id)??null),old=this.kept?.get(h.id)??loc.rest.force // not a limit: before the first balance the loc is at rest
+   const {force}=this.loadOf(loc,h.line,g,speeding?.get(h.id)??null),old=this.kept?.get(h.id)??loc.rest.force // not a limit: before the first balance the loc is at rest
    if(abs(force[0]-old[0])+abs(force[1]-old[1])+abs(force[2]-old[2])>choices.wake)return true
   }
   return false
@@ -901,7 +1032,7 @@ export class Scalp{
  /** Lets the places that the hand has left settle on.
   * @param {number} dt - time that has passed [s]
   * @returns {undefined} changes sites
-  * @equation one balance of skin and hairs every `choices.rest` engine steps
+  * @equation one balance of skin and hairs every `choices.rest` engine steps, every `choices.every` while the loc still swings or begins to stir
   * @source this file
   * @limits scalp-old-places
   */
@@ -909,12 +1040,13 @@ export class Scalp{
   for(const place of this.sites.values()){
    if(place.key===this.active)continue
    place.owed+=dt
-   if(dt>0&&place.owed<choices.rest*choices.tick)continue
+   if(dt>0&&place.owed<(place.lead&&!place.sleeps||place.snap?choices.every:choices.rest)*choices.tick)continue
    const {site}=place
    site.clearLoads()
-   if(site.bundle)site.setLoad(this.locs.get(place.id).rest.force,this.locs.get(place.id).rest.moment)
-   site.solve(place.owed);place.owed=0
-   if(dt>0&&site.stir()<25*choices.calm)this.drop(place.key)
+   if(site.bundle&&!place.lead){const {force,moment}=this.locs.get(place.id).rest;site.setLoad(force,moment,true)}
+   this.solvePlace(place,place.owed)
+   place.owed=0
+   if(dt>0&&!place.lead&&!place.calls&&!place.snap&&site.stir()<25*choices.calm)this.drop(place.key)
   }
  }
  /** Writes a lost hair into the diary.
@@ -952,7 +1084,7 @@ export class Scalp{
  /** Reads the new place of every root and of the skin after a balance.
   * @param {(object|null)} place - active place [none]
   * @returns {number} largest movement since the balance before [mm]
-  * @equation loc with its own neck: shift and turn of the neck; all others: shift of the skin at the root, and the turn of its normal
+  * @equation loc with its own neck: shift and turn of the neck, also when the loc leads it; one whose place was forgotten while it lay elsewhere: as it was, and the glide of the scalp; all others: shift of the skin at the root, and the turn of its normal
   * @source this file
   * @limits scalp-one-loc
   */
@@ -964,8 +1096,18 @@ export class Scalp{
    let shift,turn
    if(own){
     const {body}=own.site
-    shift=Array.from(body.shift);turn=Array.from(body.turn)
-    if(own!==place){cap.slide(u,v,d);for(let k=0;k<3;k++)shift[k]+=d[k]}
+    if(own===place)d.fill(0);else cap.slide(u,v,d)
+    own.glide={from:own.glide?.to??d.slice(),to:d.slice()} // not a limit: the first look has nothing before it
+    if(own.lead){
+     // One that sleeps goes along with the gliding scalp.
+     const {from}=own.glide
+     loc.to={shift:own.sleeps?loc.shift.map((x,k)=>x+d[k]-from[k]):loc.shift.slice(),turn:loc.turn.slice()}
+     continue
+    }
+    shift=Array.from(body.shift,(x,k)=>x+d[k]);turn=Array.from(body.turn)
+   }else if(loc.stays){
+    const {shift:s,turn:t,glide}=loc.stays
+    cap.slide(u,v,d);shift=s.map((x,k)=>x+d[k]-glide[k]);turn=t.slice()
    }else{
     // How has the skin round the root turned?
     if(!loc.around)loc.around=[[step,0],[-step,0],[0,step],[0,-step]].map(([a,b])=>({u:u+a,v:v+b,point:this.surface(u+a,v+b,[0,0,0])}))
@@ -1092,16 +1234,22 @@ export class Scalp{
  }
  /** Sets everything to a time between the last two balances.
   * @param {number} part - 0 at the balance before, 1 at the last one [share]
-  * @returns {undefined} fills shift, turn and matrix of every loc, and levels
+  * @returns {undefined} fills shift, turn and matrix of every loc that does not lead its neck, and levels
   * @equation straight lines; turns are mixed and made unit again
   * @source this file
   * @limits scalp-every
   */
  blend(part){
   let moved=false,most=0
+  for(const place of this.sites.values())if(place.lead){
+   place.site.drift(part)
+   const {from,to}=place.glide,neck=place.neck??=new Neck(this,this.locs.get(place.id),place)
+   for(let k=0;k<3;k++)neck.glide[k]=from[k]+part*(to[k]-from[k])
+  }
   for(const loc of this.locs.values()){
    const {from,to}=loc
    if(!to)continue
+   if(this.sites.get('loc:'+loc.id)?.lead){this.putRoot(loc,to.shift,to.turn);if(loc.moved)moved=true;continue}
    const same=from.turn[0]*to.turn[0]+from.turn[1]*to.turn[1]+from.turn[2]*to.turn[2]+from.turn[3]*to.turn[3]<0?-1:1
    for(let k=0;k<3;k++)loc.shift[k]=from.shift[k]+part*(to.shift[k]-from.shift[k])
    for(let k=0;k<4;k++)loc.turn[k]=from.turn[k]+part*(same*to.turn[k]-from.turn[k])
@@ -1248,7 +1396,7 @@ export class Scalp{
     const {line}=by.get(place.id),a=line[min(line.length-1,Math.round(hand.index))],way=a.map((x,k)=>x-hand.target[k]),size=hypot(...way)||1 // not a limit: the hand cannot hold a point behind the tip; guards 0/0
     out.handN=hypot(...way.map((x,k)=>out.pullN*x/size+place.carried[k]))
    }
-   out.standingN=hypot(body.springForce[0],body.springForce[1],body.springForce[2])
+   out.standingN=hypot(...site.standing.subarray(0,3))
    out.neckMm=[0,1,2].reduce((sum,k)=>sum+(body.shift[k]-patch.shift[k])*n[k],0)
    out.turnDeg=2*Math.acos(min(1,abs(body.turn[0])))*180/Math.PI // not a limit: keeps rounding out of acos
    out.gripMm=report.leashSlipMm;out.slipping=report.leashSlipMm>0
@@ -1354,10 +1502,10 @@ export class Scalp{
   const windows=this.ready.filter(place=>place.kind==='hair').map(({key,center,give,site})=>({kind:'hair',key,center,give:site?site.give:give}))
   if(!parts)return {ledger:ledger.toJSON(),cuts:{...cuts},windows}
   const copy=level=>level&&{...level,data:level.data.slice()}
-  return {ledger:ledger.toJSON(),cuts:{...cuts},windows,active,moved,part,owed,solved,quiet,slid:this.slid,finger:structuredClone(finger),readings:structuredClone(readings),kept:kept?Array.from(kept,([id,f])=>[id,f.slice()]):null,
+  return {ledger:ledger.toJSON(),cuts:{...cuts},windows,active,moved,part,span:this.span,slow:this.slow,owed,solved,quiet,slid:this.slid,finger:structuredClone(finger),readings:structuredClone(readings),kept:kept?Array.from(kept,([id,f])=>[id,f.slice()]):null,
    poses:poses.map(p=>p&&{dt:p.dt,now:Array.from(p.now,([id,x])=>[id,x.slice()])}),cap:parts.cap.snapshot(),last:last.map(copy),next:next.map(copy),
-   locs:Array.from(locs.values(),({id,origin,rest,from,to,now,before=null})=>({id,origin:Array.from(origin),rest:structuredClone(rest),from:structuredClone(from),to:structuredClone(to),now:now?.slice()??null,before:structuredClone(before)})), // not a limit: before the first balance nothing is known
-   sites:Array.from(sites.values(),({key,kind,id=null,owner=null,serial=null,center,pore=null,site,root=null,took=null,owed:late})=>({key,kind,id,owner,serial,center,pore,root:site.hair?structuredClone(root):null,give:site.give,took:structuredClone(took),owed:late,state:site.snapshot()}))}
+   locs:Array.from(locs.values(),({id,origin,rest,from,to,now,before=null,stays=null})=>({id,origin:Array.from(origin),rest:structuredClone(rest),from:structuredClone(from),to:structuredClone(to),now:now?.slice()??null,before:structuredClone(before),stays:structuredClone(stays)})), // not a limit: before the first balance nothing is known
+   sites:Array.from(sites.values(),({key,kind,id=null,owner=null,serial=null,center,pore=null,site,root=null,took=null,owed:late,lead=false,asked=false,snap=false,home=false,sleeps=null,glide=null})=>({key,kind,id,owner,serial,center,pore,root:site.hair?structuredClone(root):null,give:site.give,took:structuredClone(took),owed:late,lead,asked,snap,home,sleeps:structuredClone(sleeps),glide:structuredClone(glide),state:site.snapshot()}))}
  }
  /** Goes back to a stored state of the same case.
   * @param {object} saved - result of `snapshot` [none]
@@ -1379,16 +1527,17 @@ export class Scalp{
     if(s.root)place.site.tieHair(s.root)
    }
    place.owed=s.owed;place.took=structuredClone(s.took);this.sites.set(s.key,place)
+   Object.assign(place,{lead:!!s.lead,asked:!!s.asked,snap:!!s.snap,home:!!s.home,sleeps:structuredClone(s.sleeps??null),glide:structuredClone(s.glide??null)}) // not a limit: a file from before locs led their necks has none
    if(s.key===saved.active)place.site.sheet.cap=cap
    place.site.restore(s.state)
   }
   cap.restore(saved.cap)
-  Object.assign(this,{slid:saved.slid,active:saved.active,moved:saved.moved,part:saved.part,owed:saved.owed,solved:saved.solved,quiet:saved.quiet,finger:structuredClone(saved.finger),readings:structuredClone(saved.readings),kept:saved.kept&&new Map(saved.kept.map(([id,f])=>[id,f.slice()])),
+  Object.assign(this,{slid:saved.slid,active:saved.active,moved:saved.moved,part:saved.part,span:saved.span??choices.every,slow:!!saved.slow,owed:saved.owed,solved:saved.solved,quiet:saved.quiet,finger:structuredClone(saved.finger),readings:structuredClone(saved.readings),kept:saved.kept&&new Map(saved.kept.map(([id,f])=>[id,f.slice()])),
    poses:saved.poses.map(p=>p&&{dt:p.dt,now:new Map(p.now.map(([id,x])=>[id,Float64Array.from(x)]))}),last:saved.last.map(copy),next:saved.next.map(copy)})
-  for(const {id,origin,rest,from,to,now,before} of saved.locs){const loc=this.locs.get(id);if(loc)Object.assign(loc,{origin:origin.slice(),rest:structuredClone(rest),from:structuredClone(from),to:structuredClone(to),now:now&&now.slice(),before:structuredClone(before)})}
+  for(const {id,origin,rest,from,to,now,before,stays=null} of saved.locs){const loc=this.locs.get(id);if(loc)Object.assign(loc,{origin:origin.slice(),rest:structuredClone(rest),from:structuredClone(from),to:structuredClone(to),now:now&&now.slice(),before:structuredClone(before),stays:structuredClone(stays)})}
   const place=this.sites.get(this.active)
   if(place){const before=this.last[1];this.window(place);this.last[1]=before}
-  this.blend(this.part?this.part/choices.every:1)
+  this.blend(this.part?this.part/this.span:1)
   this.rising=this.part>0
  }
  /** The same as `snapshot`, as text-friendly data for a file.

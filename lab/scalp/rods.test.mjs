@@ -1,0 +1,237 @@
+// Are the springy locs right? Slopes against small moves, balance, sag, swing and twist
+// against formulas of beams, contacts and friction against their laws, sleep, saving, and
+// the pull that once made a loc jump by 107 mm.
+//
+//   node --test lab/scalp/rods.test.mjs
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import '../../sim-engine.js'
+import {Simulation} from '../simulation.js'
+import {hairSquare,locStiffness} from './carry.js'
+import {defaults} from './evidence.js'
+import {Rod,Rods,atHome,carryAcross,choices,firmness,limits,strain} from './rods.js'
+
+const {abs,atan2,cos,hypot,max,min,sin,sqrt,PI}=Math
+const engine=globalThis.LabEngine
+const unit=v=>{const l=hypot(...v);return v.map(x=>x/l)}
+const near=(got,want,share,what)=>assert.ok(abs(got-want)<=share*abs(want),`${what}: ${got}, wanted ${want} within ${share*100} %`)
+/** A straight loc along x whose first free place is at 0. */
+const level=(n,mm,z=0,y=0)=>Array.from({length:n+1},(_,i)=>[(i-1)*mm/(n-1),y,z])
+/** The guides of a view of the simulator, without a living scalp. */
+const caseOf=view=>{const sim=new Simulation(engine,view,{scalp:false}).open(),{settings,strands}=sim,count=strands.reduce((s,h)=>s+2*h.line.length,0)
+ return {settings,strands,make:list=>{const rods=new Rods({strands:list,settings,base:{gravity:9.81,stiffness:settings.stiffness,density:settings.density},scalp:defaults(),ground:engine.ground(list,null,count),links:engine.links(list,settings),stemOf:()=>settings.growth+choices.stem});rods.reset(undefined,undefined,true);return rods}}}
+/** A loc of 37 joints from the crown, as it hangs there. */
+const [hanging]=caseOf('pair').strands,curved=()=>hanging.rest.map(p=>p.slice())
+
+// ---- One rod by itself ----
+
+const here={matrix:[1,0,0,0,1,0,0,0,1],origin:[0,8,53]},head={from:here,to:here},still=()=>1
+/** Stiffness of a loc of the simulator with this radius. */
+const usualBend=radius=>locStiffness({radius,square:hairSquare(defaults()),density:.23},defaults())
+const alone=(line,{B=usualBend(3.7),weight=0,stem=5,density=230}={})=>{const rod=new Rod({id:'a',line,rest:line,L:0,r:3.7},stem);rod.fit(density,weight,()=>B);return rod}
+const step=(rod,dt,g,{fade=0,extra=null,rounds=6}={})=>{
+ rod.begin(dt,[0,0,-g],head,still)
+ for(let k=0;k<rounds;k++){rod.gather(dt,fade);extra?.(rod);if(rod.move()<choices.close)break}
+ return rod.end(dt,head)
+}
+const farthest=(a,b)=>{let most=0;for(let i=0;i<a.length;i+=3)most=max(most,hypot(a[i]-b[i],a[i+1]-b[i+1],a[i+2]-b[i+2]));return most}
+
+test('bend and twist change with every place and every turn as the formulas say',()=>{
+ const x=Float64Array.of(0,0,0,.3,4,1,2,7,-1),m=new Float64Array(9),tan=(x,k)=>unit([0,1,2].map(c=>x[3*k+c]-x[3*k-3+c]))
+ for(const k of [1,2]){const t=tan(x,k),s=unit([.3,.1,.9]),l=s[0]*t[0]+s[1]*t[1]+s[2]*t[2];m.set(unit(s.map((v,c)=>v-l*t[c])),3*k)}
+ carryAcross(m,6,tan(x,2),tan(x,2),.7)
+ const own=strain(x,m,1).slice(),h=1e-6
+ let worst=0
+ for(let j=0;j<3;j++)for(let c=0;c<3;c++){
+  const at=way=>{const y=x.slice(),n=m.slice();y[3*j+c]+=way;for(const k of [1,2])carryAcross(n,3*k,tan(x,k),tan(y,k),0);return strain(y,n,1).slice(0,3)},a=at(h),b=at(-h)
+  for(let i=0;i<3;i++){const E=own[3+3*i+c],H=own[12+3*i+c];worst=max(worst,abs((a[i]-b[i])/(2*h)-[-E,E-H,H][j]))}
+ }
+ for(const k of [1,2]){
+  const at=angle=>{const n=m.slice();carryAcross(n,3*k,tan(x,k),tan(x,k),angle);return strain(x,n,1).slice(0,3)},a=at(h),b=at(-h)
+  for(let i=0;i<3;i++)worst=max(worst,abs((a[i]-b[i])/(2*h)-own[(k===1?21:24)+i]))
+ }
+ assert.ok(worst<1e-8,'worst slope is off by '+worst)
+})
+
+test('the drawn pose is in balance: nothing moves under its own weight, and a push swings back',()=>{
+ const rod=alone(curved(),{weight:9.81}),home=rod.x.slice()
+ for(let i=0;i<360;i++)step(rod,1/180,9810)
+ assert.ok(farthest(rod.x,home)<1e-7,'it moved by '+farthest(rod.x,home))
+ for(let i=1;i<rod.v.length;i+=3)rod.v[i]=60*i/rod.v.length
+ const second=()=>{let most=0;for(let i=0;i<180;i++){step(rod,1/180,9810,{fade:.035});most=max(most,farthest(rod.x,home))}return most},ways=[second(),second(),second(),second()]
+ assert.ok(ways[0]>1,'the push must move it, not '+ways[0])
+ for(let k=1;k<4;k++)assert.ok(ways[k]<ways[k-1]*.8,'the swing must die down: '+ways)
+})
+
+test('a level loc sags, swings and twists as the formulas of beams say',()=>{
+ const n=36,L=100,mm=L/(n-1),heavy=PI*3.7**2*230e-12
+ // Sag of the tip: w L^4 / 8 B, for a small weight.
+ const rod=alone(level(n,L),{B:200,stem:mm/2}),w=heavy*9810*.05
+ for(let i=0;i<2000;i++)step(rod,1/180,9810*.05,{fade:.1})
+ near(rod.x.at(-1),-w*L**4/8/200,.002,'sag of the tip [mm]')
+ // Slowest swing: 3.516 sqrt(B / m L^4) / 2 pi.
+ const swing=alone(level(n,L),{B:16,stem:mm/2}),h=1/2000,times=[]
+ for(let j=0;j<=n;j++)swing.v[3*j+2]=20*(max(0,(j-1)*mm)/L)**2
+ for(let i=0,t=0,last=0;i<4000;i++){step(swing,h,0);t+=h;const z=swing.x.at(-1);if(last<0&&z>=0)times.push(t-h*z/(z-last));last=z}
+ near((times.length-1)/(times.at(-1)-times[0]),3.516*sqrt(16/heavy/L**4)/2/PI,.004,'swings per second')
+ // Twist by a turning load at the tip: M L / G, half a piece less, because the load sits on the last piece.
+ const twisted=alone(level(n,L),{B:16,stem:mm/2})
+ for(let i=0;i<50;i++)step(twisted,1/180,0,{extra:r=>{r.side[5*(r.free-1)+3]+=.05}})
+ const m=twisted.across,a=3*twisted.stem,b=3*n
+ near(atan2(m[a+1]*m[b+2]-m[a+2]*m[b+1],m[a+1]*m[b+1]+m[a+2]*m[b+2]),.05*(L-mm/2)/(16*choices.twist),.001,'twist [rad]')
+})
+
+test('a loc keeps the length of every piece, also in a violent jerk',()=>{
+ const rod=alone(curved(),{weight:9.81})
+ for(let i=0;i<40;i++){
+  const goal=[30*sin(i),40*cos(2*i),60*(i%2)]
+  step(rod,1/180,9810,{fade:.035,rounds:8,extra:r=>r.spring(20,1,[5,0,5,0,0,5],goal.map((g,c)=>max(-30,min(30,5*(g-r.x[60+c])))))})
+  for(let j=rod.stem+1;j<=rod.n;j++)near(hypot(...[0,1,2].map(c=>rod.x[3*j+c]-rod.x[3*j-3+c])),rod.long[j],1e-12,'length of piece '+j)
+ }
+})
+
+// ---- Several rods, and the ground ----
+
+const usual={gravity:9.81,stiffness:.52,damping:.4,density:230},open={run:work=>work(),touch:()=>0,rest:()=>0}
+/** A flat floor at z = 0. */
+const floor={run:work=>work(),touch(p,r){const deep=r-p[2];if(!(deep>0))return 0;p[2]+=deep;return deep},rest:(p,r)=>max(0,r-p[2])}
+const guide=(id,line,r=3.7)=>({id,line:line.map(p=>p.slice()),rest:line.map(p=>p.slice()),L:0,r})
+const rodsOf=(strands,{settings=usual,base=usual,scalp={},ground=open,stem=4,...more}={})=>{const rods=new Rods({strands,settings:{...settings},base,scalp:{...defaults(),...scalp},ground,stemOf:()=>stem,...more});rods.reset(undefined,undefined,true);return rods}
+
+test('the slider keeps the meaning of its two ends',()=>{
+ near(firmness(.52),1,1e-12,'start');near(firmness(0),.3448,.001,'soft end');near(firmness(1),2.769,.001,'stiff end')
+})
+
+test('a loc that is pressed on another dents it as deep as the law says',()=>{
+ // A stiff one that cannot give way, and a limp one on top. Without the pull of the earth only the hand presses.
+ const light={...usual,gravity:0},under=guide('A',level(10,45)),over=guide('B',Array.from({length:21},(_,i)=>[2.5,(i-10)*5,7.5]))
+ const rods=rodsOf([under,over],{settings:light,base:light,scalp:{locBend:.05}}),A=rods.byId.get('A')
+ for(let k=A.stem;k<A.n;k++)A.stiff[k]=1e7
+ const goal=[2.5,0,7.5-.9]
+ for(let i=0;i<200;i++)rods.step(1/90,undefined,undefined,{id:'B',index:10,target:goal})
+ const dent=7.4-(over.line[10][2]-under.line[1][2]),{stiff,soft,deep}=choices.locs,push=stiff*(dent-soft/2)*(1+(dent/deep)**2),hand=choices.hand.stiff*(over.line[10][2]-goal[2])
+ assert.ok(dent>.5&&dent<.9,'dent '+dent)
+ near(hand,push,.03,'push of the hand and push of the other loc [N]')
+})
+
+test('friction holds a loc on a slope until the slope is too steep',()=>{
+ // Weight that leans sideways, on a loc that is limp, straight by nature and lies on a floor with its whole weight.
+ const bare={...usual,gravity:0}
+ const slide=(lean,mu)=>{
+  const line=level(12,60,3.7),h=guide('A',line),q=[sin(-lean/2),0,0,cos(lean/2)],rods=rodsOf([h],{ground:floor,base:bare,scalp:{locBend:.02,locFriction:mu}})
+  rods.reset(undefined,q,true)
+  for(let i=0;i<90;i++)rods.step(1/90,undefined,q)
+  return abs(h.line.at(-1)[1])
+ }
+ const free=slide(.1,0),held=slide(.1,.3),steep=slide(.6,.3)
+ assert.ok(free>4,'without friction it must slide, not '+free)
+ assert.ok(held<.4,'a third of the largest friction must hold it, it moved by '+held+' mm in a second')
+ assert.ok(steep>4,'twice the largest friction must let it slide, not '+steep)
+})
+
+test('a loc whose numbers break stands still for one step and spoils nothing else',()=>{
+ const rods=rodsOf([guide('A',curved()),guide('B',curved().map(([x,y,z])=>[x,y+30,z]))]),[A,B]=rods.rods
+ for(const rod of [A,B])for(let i=1;i<rod.v.length;i+=3)rod.v[i]=60*i/rod.v.length
+ rods.byId.get('A').awake=rods.byId.get('B').awake=true
+ const {spring}=A;A.spring=()=>{};const {gather}=A;let once=true
+ A.gather=function(...a){gather.apply(this,a);if(once){once=false;this.side[7]=NaN}}
+ rods.step(1/90)
+ A.gather=gather;A.spring=spring
+ assert.equal(rods.mended,1)
+ for(let i=0;i<30;i++)rods.step(1/90)
+ for(const {strand} of [A,B])assert.ok(strand.line.flat().every(Number.isFinite),strand.id+' has lost a number')
+ assert.equal(rods.mended,1)
+})
+
+// ---- The locs of the simulator ----
+
+test('all 134 locs hold their drawn shape, and every one swings back after a push',()=>{
+ const {strands,settings}=caseOf('head')
+ for(const h of strands){
+  const rod=new Rod(h,settings.growth+choices.stem);rod.fit(230,9.81,usualBend)
+  const home=rod.x.slice()
+  for(let i=0;i<20;i++)step(rod,1/180,9810)
+  assert.ok(farthest(rod.x,home)<1e-6,h.id+' moved by itself')
+  for(let i=0;i<rod.v.length;i++)rod.v[i]=40*sin(i*1.7)*i/rod.v.length
+  let first=0,last=0
+  for(let i=0;i<270;i++){step(rod,1/180,9810,{fade:.035,rounds:2});const way=farthest(rod.x,home);if(i<90)first=max(first,way);if(i>=180)last=max(last,way)}
+  assert.ok(last<.6*first,`${h.id} does not calm down: ${first} mm, then ${last} mm`)
+ }
+})
+
+test('two locs: pull, hand back, let go, and in the end both lie exactly in their place',()=>{
+ const {strands,make}=caseOf('pair'),rods=make(strands),h=strands[0],start=h.line[6].slice(),up=mm=>start.map((x,c)=>x+h.n[c]*mm)
+ for(let i=0;i<30;i++)rods.step(1/90)
+ assert.ok(strands.every(s=>atHome(s,null)),'nothing may move without a hand')
+ for(let i=1;i<=30;i++)rods.step(1/90,undefined,undefined,{id:h.id,index:6,target:up(i*.5)})
+ assert.ok(hypot(...h.line[6].map((x,c)=>x-start[c]))>12,'the hand must take the loc along')
+ for(let i=29;i>=0;i--)rods.step(1/90,undefined,undefined,{id:h.id,index:6,target:up(i*.5)})
+ for(let i=0;i<45;i++)rods.step(1/90,undefined,undefined,{id:h.id,index:6,target:start})
+ const back=hypot(...h.line[6].map((x,c)=>x-start[c]))
+ assert.ok(back<.05,'hand back at the start, the held point is off by '+back)
+ let steps=0
+ while(!rods.quiet&&steps<900){rods.step(1/90);steps++}
+ assert.ok(rods.quiet,'the locs must come to rest within 10 s')
+ assert.ok(strands.every(s=>atHome(s,null)),'at rest they lie in their place')
+})
+
+test('a saved moment goes on in the same way, number for number',()=>{
+ const {strands,make}=caseOf('pair'),rods=make(strands),h=strands[0],start=h.line[8].slice()
+ for(let i=1;i<=40;i++)rods.step(1/90,undefined,undefined,{id:h.id,index:8,target:start.map((x,c)=>x+[9,-6,20][c]*i/40)})
+ for(let i=0;i<7;i++)rods.step(1/90)
+ rods.checkpoint()
+ const copy=structuredClone(strands.map(({_mat,_start,...rest})=>rest)),other=make(copy)
+ for(let i=0;i<60;i++){rods.step(1/90);other.step(1/90)}
+ assert.deepEqual(copy.map(s=>s.line),strands.map(s=>s.line))
+})
+
+// ---- The pull of the video ----
+
+/** Pulls the left loc of the pair away from the head and brings the hand back to where it began. */
+const pulled=(sim,index,mm)=>{
+ const id='L01.06',at=sim.hold({kind:'loc',id,index}),{n}=sim.find(id),line=()=>sim.find(id).line,drag=q=>{sim.drag(at.map((v,c)=>v+n[c]*q));sim.integrate()}
+ let largest=0
+ for(let i=1;i<=60;i++)drag(mm*i/60)
+ for(let i=0;i<30;i++)drag(mm)
+ for(let i=59;i>=0;i--)drag(mm*i/60)
+ for(let i=0;i<45;i++)drag(0)
+ // The hand can have slid along the loc. Where is the place that it holds now?
+ const arc=sim.grip.index,j=min(line().length-2,Math.floor(arc)),place=line()[j].map((v,c)=>v+(arc-j)*(line()[j+1][c]-v))
+ return {slid:arc-index,gap:hypot(...place.map((v,c)=>v-sim.grip.at[c]))}
+}
+const far=(a,b)=>max(...a.map((p,i)=>hypot(...p.map((v,k)=>v-b[i][k])))),copy=sim=>structuredClone(sim.find('L01.06').line)
+
+test('a light pull: with the hand back at its start the loc is back too, and so it stays',()=>{
+ const sim=new Simulation(engine,'pair').open(),first=copy(sim),{slid,gap}=pulled(sim,6,14)
+ assert.equal(slid,0)
+ assert.ok(gap<.05,'the loc is '+gap+' mm away from the hand')
+ sim.letGo();let last=copy(sim),largest=0,steps=0
+ while(sim.playing&&steps<4000){sim.integrate();const now=copy(sim);largest=max(largest,far(now,last));last=now;steps++}
+ assert.ok(!sim.playing,'the clock must stop by itself')
+ assert.ok(largest<1,'largest step after letting go: '+largest)
+ assert.ok(far(copy(sim),first)<.3,'at the end it lies '+far(copy(sim),first)+' mm from its old place')
+})
+
+test('the pull that once made the loc jump by 107 mm in one step: calm in the hand, calm after it, and home',()=>{
+ const sim=new Simulation(engine,'pair').open(),first=copy(sim)
+ sim.play()
+ for(let i=0;i<30;i++)sim.integrate()
+ assert.ok(far(copy(sim),first)<1e-6,'time alone moves nothing')
+ const {slid,gap}=pulled(sim,4,25)
+ assert.ok(slid>.2&&slid<3,'at 14.8 N the hand slides along the loc, here by '+slid+' joints')
+ assert.ok(gap<.5,'the loc is '+gap+' mm away from the hand')
+ sim.letGo()
+ // No point may be faster than a fall from as far as the loc hangs away, and the swing has to die down.
+ const largest=[];let last=copy(sim),away=far(last,first)
+ for(let s=0;s<4;s++){let most=0;for(let i=0;i<90;i++){sim.integrate();const now=copy(sim);most=max(most,far(now,last));away=max(away,far(now,first));last=now}largest.push(most)}
+ assert.ok(largest[0]<sqrt(2*9810*away)/90,`largest step ${largest[0]} mm, ${away} mm away from its place`)
+ for(let s=1;s<4;s++)assert.ok(largest[s]<max(.05,largest[s-1]*.7),'the swing must die down, largest steps per second: '+largest)
+ assert.ok(far(last,first)<4,'after 4 s only the skin still creeps, the tip is '+far(last,first)+' mm away')
+ sim.pause()
+ assert.ok(far(copy(sim),last)<1e-6,'stopping the clock must not move it')
+})
+
+test('every cut and assumption of this file is written down',()=>{
+ for(const {id,where,what,why,effect,evidence} of limits){assert.ok([id,where,what,why,effect].every(x=>typeof x==='string'&&x.length>3),id);assert.ok(['measured','derived','assumption'].includes(evidence),id)}
+ assert.equal(new Set(limits.map(l=>l.id)).size,limits.length)
+})

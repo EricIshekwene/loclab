@@ -1,0 +1,108 @@
+// A loc that nobody holds moves its own root. Is it calm to the very end, does a saved
+// moment go on in the same way, and what happens to locs that are left behind?
+//
+//   node --test lab/scalp/neck.test.mjs
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import '../../sim-engine.js'
+import {Simulation} from '../simulation.js'
+import {choices} from './index.js'
+
+const {hypot,max}=Math
+const engine=globalThis.LabEngine,view={camera:{center:[0,0,100],height:300,pitch:0,yaw:0}}
+const far=(a,b)=>max(...a.map((p,i)=>hypot(...p.map((v,k)=>v-b[i][k])))),shape=(sim,id='L01.06')=>structuredClone(sim.find(id).line)
+/** Where the root of a loc is now. */
+const root=(sim,id='L01.06')=>{const {shift,matrix}=sim.living.scalp.rootOf(id);return {shift:Array.from(shift),matrix:Array.from(matrix)}}
+const pull=(sim,id,index,mm,steps=45)=>{
+ const at=sim.hold({kind:'loc',id,index}),{n}=sim.find(id)
+ for(let i=1;i<=steps;i++){sim.drag(at.map((v,c)=>v+n[c]*mm*i/steps));sim.integrate()}
+ sim.letGo()
+}
+
+test('after a hard pull the clock runs until all is calm, then it stops without a jump',()=>{
+ const sim=new Simulation(engine,'pair').open(),first=shape(sim)
+ pull(sim,'L01.06',4,25)
+ const steps=[];let last=shape(sim)
+ while(sim.playing&&steps.length<4000){sim.integrate();const now=shape(sim);steps.push(far(now,last));last=now}
+ assert.ok(!sim.playing&&steps.length>300,'the clock ran for '+steps.length/90+' s')
+ assert.ok(max(...steps.slice(-90))<.05,'largest step in the last second: '+max(...steps.slice(-90)))
+ assert.ok(far(last,first)<.4,'at the end the loc is '+far(last,first)+' mm away from its place')
+ assert.ok(sim.living.scalp.quiet,'the skin must be calm')
+})
+
+test('a moment in the middle of a swing, saved and opened again, goes on number for number',()=>{
+ const sim=new Simulation(engine,'pair').open()
+ sim.play();pull(sim,'L01.06',5,18)
+ for(let i=0;i<20;i++)sim.integrate()
+ assert.ok(sim.living.scalp.neckOf('L01.06'),'the loc must move its own root now')
+ const file=JSON.parse(JSON.stringify(sim.snapshot(view,true))),other=new Simulation(engine,'pair').open()
+ other.restore(file);other.start(false)
+ for(let i=0;i<60;i++){sim.integrate();other.integrate()}
+ for(const id of ['L01.06','R01.06'])assert.deepEqual(shape(other,id),shape(sim,id))
+ assert.deepEqual(other.living.toJSON(),sim.living.toJSON())
+})
+
+test('undo in the middle of a swing brings back the case before the pull',()=>{
+ // A case that stands still: its clock runs only until the loc is home. So redo brings it back as it lies then.
+ const still=new Simulation(engine,'pair').open(),first=shape(still)
+ pull(still,'L01.06',5,18)
+ for(let i=0;i<20;i++)still.integrate()
+ assert.ok(far(shape(still),first)>5,'the loc must be on its way')
+ still.undo();assert.ok(far(shape(still),first)<1e-9,'undo leaves '+far(shape(still),first)+' mm')
+ still.redo();assert.ok(far(shape(still),first)<.3,'redo leaves '+far(shape(still),first)+' mm')
+ // A case with a running clock: redo brings back the very moment.
+ const live=new Simulation(engine,'pair').open()
+ live.play();pull(live,'L01.06',5,18)
+ for(let i=0;i<20;i++)live.integrate()
+ const there=shape(live),neck=root(live)
+ live.undo();assert.ok(far(shape(live),first)<1e-9,'undo leaves '+far(shape(live),first)+' mm')
+ live.redo();assert.ok(far(shape(live),there)<1e-9,'redo leaves '+far(shape(live),there)+' mm')
+ assert.deepEqual(root(live),neck)
+})
+
+test('a hand that is taken away by something else leaves the loc in its place, however hard it pulled',()=>{
+ for(const [id,index,mm] of [['L01.06',4,25],['R01.06',3,25],['R01.06',8,60]]){
+  const sim=new Simulation(engine,'pair').open(),first=shape(sim,id),at=sim.hold({kind:'loc',id,index}),{n}=sim.find(id)
+  for(let i=1;i<=45;i++){sim.drag(at.map((v,c)=>v+n[c]*mm*i/45));sim.integrate()}
+  assert.ok(far(shape(sim,id),first)>.6*mm)
+  sim.halt()
+  assert.ok(far(shape(sim,id),first)<.1,id+' lies '+far(shape(sim,id),first)+' mm from its place')
+  assert.ok(sim.living.scalp.quiet)
+ }
+})
+
+test('when there is no room for another place in the skin, the loc that is left keeps its root as it stands',()=>{
+ const {places}=choices,after=[]
+ try{
+  for(const room of [8,1]){
+   choices.places=room
+   const sim=new Simulation(engine,'pair').open(),{scalp}=sim.living
+   sim.play();pull(sim,'L01.06',4,25)
+   for(let i=0;i<10;i++)sim.integrate()
+   pull(sim,'R01.06',6,15,15)
+   for(let i=0;i<4;i++)sim.integrate()
+   // The hand goes on to a third place.
+   scalp.leave()
+   // How far has its neck moved against the scalp, which glides as a whole?
+   const against=()=>{const [u,v]=scalp.locs.get('L01.06').uv,glide=scalp.built.cap.slide(u,v,[0,0,0]);return root(sim).shift.map((x,k)=>x-glide[k])},there=against()
+   sim.integrate()
+   assert.equal(scalp.sites.has('loc:R01.06'),true,'the loc that the hand has just left keeps its place')
+   assert.equal(scalp.sites.has('loc:L01.06'),room>1)
+   after.push(shape(sim),shape(sim,'R01.06'))
+   for(let i=0;i<90;i++)sim.integrate()
+   assert.ok(sim.strands.every(h=>h.line.flat().every(Number.isFinite)))
+   assert.equal(sim.solver.mended,0)
+   if(room===1){
+    const now=against()
+    assert.ok(hypot(...there.map((x,k)=>now[k]-x))<.02,'the root of the first loc went from '+there+' to '+now)
+   }
+   // Its next pull starts from there, and brings it home.
+   pull(sim,'L01.06',6,5,15)
+   assert.ok(scalp.sites.has('loc:L01.06'))
+   for(let i=0;i<900;i++)sim.integrate()
+   assert.ok(hypot(...root(sim).shift)<.2,'the root of the first loc is still '+hypot(...root(sim).shift)+' mm off')
+  }
+  assert.ok(far(after[0],after[2])<1,'the first loc jumped by '+far(after[0],after[2])+' mm when its place was given up')
+  assert.ok(far(after[1],after[3])<1e-6,'the second loc must not notice, but it moved by '+far(after[1],after[3])+' mm')
+ }finally{choices.places=places}
+})

@@ -61,7 +61,7 @@ export const limits=[
  {id:'root-resting-shape',where:'folliclePath, rootRecords',what:'A resting root is the upper part of the growing one without hook, down to 1.2 mm (SD 0.12, 1.0 to 1.7).',why:'No picture of a resting coiled root exists (03-M03).',effect:'Where resting hairs hold.',evidence:'assumption'},
  {id:'root-shrinking',where:'rootRecords, settlePhase',what:'A shrinking root sits at a random point between its growing and its resting depth, its hook fading in step. Without a growth cycle 1 % of all hairs shrink.',why:'2 weeks of 4 years (04). The way up was not measured in mm.',effect:'About 1 hair in 100.',evidence:'assumption'},
  {id:'root-still-phase',where:'settlePhase',what:'Without a growth cycle of the case the phase of a hair does not change with the day.',why:'Phases then come from restingShare alone.',effect:'Turn growth cycles on to see hairs change phase.',evidence:'assumption'},
- {id:'root-ready',where:'settlePhase',what:'Hairs ready to fall are a random part of the resting ones: readyShare over restingShare. A paused hair counts as resting.',why:'The cycle model does not know this state.',effect:'Which hairs come out easily is random.',evidence:'assumption'},
+ {id:'root-ready',where:'settlePhase',what:'Hairs ready to fall are a random part of the resting ones: readyShare over restingShare. A paused hair counts as resting. The clock of locs made of their own hairs knows this state, so there nothing is drawn by chance.',why:'The older cycle model does not know this state.',effect:'With older locs it is random which hairs come out easily.',evidence:'assumption'},
  {id:'root-hold-place',where:'rootRecords',what:'Hold does not depend on region, depth, bend or width of the root.',why:'No source gives such a link in numbers (05).',effect:'Deep, bent roots may hold better than shown.',evidence:'assumption'},
  {id:'root-width-shape',where:'rootRecords',what:'Long and short side of a hair vary together: the ratio of the two varies by 13 %. There are no fine hairs under 30 um.',why:'Published ratios run from 1.4 to 2.24 (04-S02 to S07). About 10 % of real scalp hairs are fine (04-S12 to S20), the engine draws none.',effect:'Fewer thin, weak hairs than on a real scalp.',evidence:'assumption'},
  {id:'root-person',where:'rootRecords',what:'`holdFactor` contains one factor for the whole head, drawn from the seed.',why:'holdPersonSpread describes it.',effect:'The middle hold of another head differs from holdGrowing by about 10 %. The usual head (seed 2026) was made a middle person, factor 1.00. `person` in the records gives the factor.',evidence:'derived'},
@@ -527,7 +527,7 @@ function lengthAt(depth,full,angle,turn,hook,bow){
 }
 
 /** Growth phase of a hair as a number.
- * @param {string|number|object|null} told - phase from the cycle model: 'anagen', 'catagen', 'telogen', 'paused', 0 to 3, an object with `phase`, or nothing [none]
+ * @param {string|number|object|null} told - phase from the cycle model: 'anagen', 'catagen', 'telogen', 'paused', 0 to 3, an object {phase, settled} with one of these, or nothing; `settled` says that the model knows which hairs are ready to fall, so that nothing is drawn by chance [none]
  * @param {object} settings - restingShare, readyShare [%]
  * @param {number} seed - seed of the head [none]
  * @param {number} key - number of the hair on the head [none]
@@ -544,7 +544,7 @@ function settlePhase(told,settings,seed,key){
  }
  const number=typeof word==='number'?word:{anagen:0,catagen:1,telogen:2,paused:2}[word]
  if(!(number>=0&&number<=3))throw RangeError('Unknown growth phase: '+word)
- return number===2&&uniform(seed,key,salt.ready)*settings.restingShare<settings.readyShare?3:number
+ return number===2&&!told.settled&&uniform(seed,key,salt.ready)*settings.restingShare<settings.readyShare?3:number
 }
 
 /** Length of a section over its width, on the skin.
@@ -600,7 +600,7 @@ function rowOf(place,u,v,hairs,key,hairWide,width,depth,seed){
  * @param {number} options.depth - factor on the length of the head [ratio]
  * @param {number} options.seed - seed of the head, the same for all its sections [none]
  * @param {number} options.day - day that is handed to `phaseOf` [days]
- * @param {Function|null} options.phaseOf - (hair, day) gives the phase from the cycle model; without it the share of resting hairs decides [none]
+ * @param {Function|null} options.phaseOf - (hair, day) gives the phase from the cycle model, see `told` in settlePhase; without it the share of resting hairs decides [none]
  * @param {boolean} options.refine - true adds the small skin correction that the engine uses with `coherentRoots` [none]
  * @returns {object} typed arrays: u, v (opening) [rad]; position, normal, exit, bend: 3 per hair [mm, none, none, none]; unit, clump, phase [none]; turn, angle, hook [deg]; depth, length, fullLength [mm]; wide, thin [um]; holdFactor [ratio]; weak: even draw 0 to 1 that places the weak spots [share]. And single values: count, units (groups used), person [ratio], empty, crowded, lone, capped {flat, steep, level, hooked, long}: hairs changed by each cap
  * @equation exit = cos E x bend + sin E x normal; hold factor = exp(person SD x z) x exp(hair SD x z)
