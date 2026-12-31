@@ -9,7 +9,7 @@
 // all sides still gets to each point between the hairs, and how much hair lies
 // above each height, for the weak light from the front. The shadows of the lamps
 // are not in here: every hair throws its own when it is drawn.
-import {ink} from './hair/drawing.js'
+import {ink, openedBy} from './hair/drawing.js'
 import {draw, purposes as P} from './hair/random.js'
 import {across, cross} from './hair/vectors.js'
 import {openingsOf} from './scalp/openings.js'
@@ -39,7 +39,7 @@ function flatOf({box: [u, v], p, n}, width, depth) {
 }
 
 /** The drawing.
- * @param {object} h - the square: {id, L, box, p, n, sideMm, count, steps, points, lengths, generation, thick, who, white, position, normal, bend, wide, thin}, see `standOf` in lab/scalp/square.js
+ * @param {object} h - the square: {id, L, box, p, n, sideMm, count, steps, points, lengths, generation, phase, thick, who, white, position, normal, bend, wide, thin}, see `standOf` in lab/scalp/square.js
  * @param {object} s - settings of the case @param {Function} shade - `scalpShade` of lab/section.js
  */
 export function drawSquare(h, s, shade) {
@@ -84,7 +84,7 @@ export function drawSquare(h, s, shade) {
     const N = [normal[3 * k], normal[3 * k + 1], normal[3 * k + 2]], side = across([bend[3 * k], bend[3 * k + 1], bend[3 * k + 2]], N) ?? flat.along
     for (let c = 0; c < 3; c++) { pores[12 * k + c] = position[3 * k + c]; pores[12 * k + 4 + c] = N[c]; pores[12 * k + 8 + c] = side[c] }
   }
-  const shaded = shade(roots, s), openings = openingsOf({...roots, width, depth})
+  const shaded = shade(roots, s), openings = openedBy(openingsOf({...roots, width, depth}), h, k => h.phase[k])
   lap('skin')
   return {
     id: h.id, level: 'far', strands, picture: null, shade: shaded, openings,

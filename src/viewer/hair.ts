@@ -281,7 +281,7 @@ export class HairLayer {
     const row = (u: Record<string, THREE.IUniform>) => {
       u.uRow.value = loc.row; u.uJoints.value = drawn.rest.length / 3 - 1; u.uMoved.value = loc.moved; u.uRadius.value = loc.info.radius; u.uOval.value = section.body?.flat ?? 1; u.uGrown.value = !!section.body
       // Of a loc of real hairs only the outline lights up: its hairs are what one wants to see.
-      if (u.uTint) u.uTint.value = (this.lit.get(loc.id) ?? 0) * (section.body ? .4 : 1)
+      if (u.uTint) u.uTint.value = (this.lit.get(loc.id) ?? 0) * (section.body ? .18 : 1)
       if (u.uFeltAt) feltOn(loc.info.radius, loc.info.length, loc.row, u.uFeltAt.value)
     }
     for (const p of parts) {

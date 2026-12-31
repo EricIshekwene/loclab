@@ -74,6 +74,15 @@ export function ink(seed, who, generation, white) {
   return [1.04 * l, .84 * l, .73 * l]
 }
 
+/** The openings of the skin with what is known about each hole: both widths of its hair, and whether that hair grows, rests or has fallen.
+ * @param {object} openings - see lab/scalp/openings.js @param {object} records - the roots, see `holesAt` @param {Function} phaseOf - phase of the hair in a hole, as numbered in clock.js
+ */
+export function openedBy(openings, records, phaseOf) {
+  openings.wide.set(records.wide); openings.thin.set(records.thin)
+  for (let k = 0; k < openings.count; k++) openings.phase[k] = phaseOf(k)
+  return openings
+}
+
 /** How fast light dies between the hairs of a loc [1/mm].
  * @equation projected hair per volume = share of hair x width x length / (pi/4 width^2 x length), times pi/4 for hair in all directions = share / width
  */
@@ -189,7 +198,7 @@ export function drawGrown(h, s, level, {block, count, shade}) {
     id: h.id, level, strands, core, body, picture: null,
     shade: drawn ? shade({points: roots, stride: 3, steps, count, normals, widths, lengths}, s) : null,
     // A first look at the shape of the loc has no hairs, so it cannot tell where they stand in the skin.
-    openings: drawn ? openingsOf({points: roots, stride: 3, steps, count, normals, widths, lengths, width: s.width, depth: s.depth}) : null,
+    openings: drawn ? openedBy(openingsOf({points: roots, stride: 3, steps, count, normals, widths, lengths, width: s.width, depth: s.depth}), records, k => clock.phase(k)) : null,
     stats: {time, ms: performance.now() - started, hairs: all, shown, metres: drawn ? length / 1000 : undefined, generated, drawn: strands.points - strands.hairs, freeEnds, longest, day: loc.day},
   }
 }

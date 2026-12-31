@@ -31,7 +31,7 @@ export class Pieces {
 
   show(grounds: Ground[], settings: Settings) {
     const refine = !!settings.coherentRoots && Number(settings.wearDays) > 0, width = Number(settings.width ?? 1), depth = Number(settings.depth ?? 1)
-    const look = Object.entries(settings).filter(([key]) => key.startsWith('scalp.')), key = JSON.stringify([grounds.map(g => [g.id, g.box, g.openings?.count ?? 0, g.openings?.position[0] ?? 0]), refine, width, depth, settings.seed, settings.ageDays, look])
+    const look = Object.entries(settings).filter(([key]) => key.startsWith('scalp.')), key = JSON.stringify([grounds.map(({id, box, openings: o}) => [id, box, o?.count ?? 0, o?.position[0] ?? 0, o?.phase.reduce((all, x) => Math.imul(all, 31) + x | 0, 7) ?? 0]), refine, width, depth, settings.seed, settings.ageDays, look])
     if (key === this.made) return
     this.made = key
     const boxes = grounds.map(g => g.box)

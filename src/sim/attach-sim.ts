@@ -255,30 +255,34 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
   async function run() {
     if (running) return
     running = true
-    let clock = performance.now(), owed = 0
-    const recent: number[] = []
-    while (showing?.playing) {
-      const sim: Sim = showing, now = performance.now(), passed = Math.min(.1, (now - clock) / 1000)
-      clock = now
-      owed = Math.min(owed + passed, 3 / 90)
-      let steps = 0
-      while (owed >= 1 / 90 && steps < 3) {
-        sim.integrate(); owed -= 1 / 90; steps++
-        if (performance.now() - now > 28) { owed = Math.min(owed, 1 / 90); break }
+    try {
+      let clock = performance.now(), owed = 0
+      const recent: number[] = []
+      while (showing?.playing) {
+        const sim: Sim = showing, now = performance.now(), passed = Math.min(.1, (now - clock) / 1000)
+        clock = now
+        owed = Math.min(owed + passed, 3 / 90)
+        let steps = 0
+        // A clock that runs for a hand stops by itself, also between two steps.
+        while (sim.playing && owed >= 1 / 90 && steps < 3) {
+          sim.integrate(); owed -= 1 / 90; steps++
+          if (performance.now() - now > 28) { owed = Math.min(owed, 1 / 90); break }
+        }
+        if (steps) {
+          recent.push(steps / 90 / Math.max(passed, 1e-3))
+          if (recent.length > 20) recent.shift()
+          speed = Math.min(1, recent.reduce((a, b) => a + b, 0) / recent.length)
+          report(sim)
+          // What gives way while time runs has no request that it could answer.
+          const notices = sim.takeNotices()
+          if (notices.length) post({kind: 'notices', workspace: sim.workspace as Workspace, notices})
+        }
+        await work
+        await breathe()
       }
-      if (steps) {
-        recent.push(steps / 90 / Math.max(passed, 1e-3))
-        if (recent.length > 20) recent.shift()
-        speed = Math.min(1, recent.reduce((a, b) => a + b, 0) / recent.length)
-        report(sim)
-        // What gives way while time runs has no request that it could answer.
-        const notices = sim.takeNotices()
-        if (notices.length) post({kind: 'notices', workspace: sim.workspace as Workspace, notices})
-      }
-      await work
-      await breathe()
+    } finally {
+      running = false
+      speed = 1
     }
-    running = false
-    speed = 1
   }
 }

@@ -24,6 +24,7 @@ import {gripAt, materialLength} from '../individual.js'
 import {regionAt} from '../hair/areas.js'
 import {crowdFor} from '../hair/crowd.js'
 import {crowdList} from '../hair/crowds/list.js'
+import {countedBy, holesAt} from '../hair/grown.js'
 import {holesOf, isWhite, Loose, speedsOf} from '../hair/loose.js'
 import {hairKeys, switchKey, valuesOf} from '../hair/settings.js'
 import {hairsOf} from '../hair/square.js'
@@ -31,7 +32,6 @@ import {across, cross, unit} from '../hair/vectors.js'
 import {contentKey} from '../section-key.js'
 import {Simulation} from '../simulation.js'
 import {fit, nearest, skinOnRay, turned} from './drawn.js'
-import {rootRecords} from './follicle.js'
 import {readHost} from './host.js'
 import {frontEdgeAt, scalpNormal, scalpPoint} from './regions.js'
 import {scalpKeys, scalpOf} from './settings.js'
@@ -204,10 +204,7 @@ export const readyHair = () => Promise.all(crowdList.map(crowdFor))
  * @source `standOf`
  * @limits square-place
  */
-const censusOf = settings => {
-  const box = boxOf(settings), {seed, width, depth, 'scalp.unitDensity': units} = settings
-  return JSON.stringify([seed, width, depth, units, footprint({id: squareId, box}, {...settings, arealRoots: true, [switchKey]: true}).hairs, box])
-}
+const censusOf = settings => JSON.stringify([settings.seed, ...countedBy(settings), boxOf(settings)])
 
 /** What is done on certain days to hair that belongs to no loc.
  * @param {object[]} events - list of the case, see lab/hair/events.js [none]
@@ -228,18 +225,17 @@ const eventsHere = (events, settings) => {
  * @param {object} settings - all settings of the case, with those of `squareSettings` [as in lab/settings.js]
  * @param {object[]} gone - what hands did to its hairs: {serial, day, stubMm}: number of the hole [none], day, length that was left or null when the hair came out with its root [mm]
  * @param {object[]} events - what is done to this hair on certain days, see `eventsHere` [none]
- * @returns {object} {plot, key, count, areaMm2, records, who, white, steps, points, lengths, generation, phase, thick, balls, at}: the square as a place of the scalp, see `plotOf`; name of the drawing; number of holes, area [mm2]; roots, see `rootRecords`; number of every hole on the head, 1 for a white hair; hairs, see `hairsOf` [mm]; a ball around every hair: middle and radius [mm]; at(day) -> {generation, phase, length, speed} of all holes [none, mm]
+ * @returns {object} {plot, key, count, areaMm2, records, who, white, steps, points, lengths, generation, phase, thick, balls, at}: the square as a place of the scalp, see `plotOf`; name of the drawing; number of holes, area [mm2]; roots, see `holesAt`; number of every hole on the head, 1 for a white hair; hairs, see `hairsOf` [mm]; a ball around every hair: middle and radius [mm]; at(day) -> {generation, phase, length, speed} of all holes [none, mm]
  * @equation holes = area x density of the person x density of the area against the mean head, plus the holes that are empty at the moment
- * @source `footprint` in lab/follicles.js, `holesIn` in lab/hair/grown.js, follicle.js, lab/hair/loose.js, lab/hair/square.js
+ * @source `footprint` in lab/follicles.js, `holesAt` in lab/hair/grown.js, lab/hair/loose.js, lab/hair/square.js
  * @limits square-cut, square-solved, square-repeat, square-lower, square-flat
  */
 export function standOf(settings, gone = [], events = []) {
   const {seed, width, depth, ageDays: day, 'square.side': sideMm, 'square.hairMm': longest} = settings, box = boxOf(settings), slot = {id: squareId, box}, values = valuesOf(settings)
-  const {hairs: count, area: areaMm2} = footprint(slot, {...settings, arealRoots: true, [switchKey]: true}), asked = {slot, count, settings: scalpOf(settings), width, depth, seed, day}
   // The roots need the phase of their hair, and the clocks need the width of the roots. The widths do not depend on the phase.
-  const bare = rootRecords(asked), who = holesOf(bare)
+  const {area: areaMm2} = footprint(slot, {...settings, arealRoots: true, [switchKey]: true}), bare = holesAt(box, settings, {day}), who = holesOf(bare), {count} = bare
   const care = [...events, ...gone.map(({serial, day: when, stubMm}) => ({kind: stubMm === null ? 'pluck' : 'snap', day: when, holes: [serial], ...(stubMm === null ? {} : {leftMm: [stubMm]})}))]
-  const clock = new Loose({seed, values: {...values, startMm: 1e9}, count, who, ...speedsOf(bare, asked.settings, values, seed), cuts: [{day: 0, mm: longest}], care})
+  const clock = new Loose({seed, values: {...values, startMm: 1e9}, count, who, ...speedsOf(bare, scalpOf(settings), values, seed), cuts: [{day: 0, mm: longest}], care})
   const days = new Map()
   /** All holes on another day.
    * @param {number} date - day [day]
@@ -268,7 +264,7 @@ export function standOf(settings, gone = [], events = []) {
    * @limits none
    */
   const phaseOf = k => phase[k] === 4 ? 2 : phase[k]
-  const records = rootRecords({...asked, phaseOf})
+  const records = holesAt(box, settings, {day, phaseOf})
   const {steps, points, lengths, generation, thick} = hairsOf({box, sideMm, count, records, settings, seed, day, cutDay: 0, care, fine: choices.fine}), white = Uint8Array.from(who, hole => isWhite(seed, hole, values) ? 1 : 0)
 
   // How high the hair stands, and how far every single one reaches.
@@ -287,7 +283,7 @@ export function standOf(settings, gone = [], events = []) {
   }
   const plot = plotOf({box, p, up, tall: tops.sort((a, b) => a - b)[floor(.95 * (count - 1))], sideMm})
   const key = contentKey(squareId + JSON.stringify([box, steps, count, width, depth]), points, lengths, generation, thick, records.wide, records.thin)
-  const drawn = {points, stride: 3, steps, lengths, loose: new Uint8Array(count), generation, phaseOf}
+  const drawn = {points, stride: 3, steps, lengths, loose: new Uint8Array(count), generation, phaseOf, holes: more => holesAt(box, settings, more)}
   return {plot, key, count, areaMm2, records, who, white, steps, points, lengths, generation, phase, thick, balls, at, drawn, values}
 }
 
@@ -360,6 +356,13 @@ export class Square extends Simulation {
     }
     return all
   }
+  /** Locs that would have to grow before the case can be shown: none, a square has no locs.
+   * @returns {object[]} empty list [none]
+   * @equation none, bookkeeping
+   * @source `Simulation.ungrown`
+   * @limits none
+   */
+  ungrown() { return [] }
   /** What the other views take over when one of them comes to the front: the head without the square on it.
    * @returns {object} {settings, locks, edits, pair, care}, see `Simulation.take` [none]
    * @equation none, bookkeeping
