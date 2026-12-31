@@ -4,7 +4,7 @@ import {Hand, Move3d, Rotate3d, Spline, type LucideProps} from 'lucide-react'
 import {cn} from 'cn'
 import {Card, closePanel, Folds, More} from '@/components/app/panel'
 import {SettingRow} from '@/components/app/setting-row'
-import {mm, Note, Readings, Title} from '@/components/app/stats'
+import {force, mm, Note, Readings, Title, whole, type Reading} from '@/components/app/stats'
 import {Button} from '@/components/ui/button'
 import {ToggleGroup, ToggleGroupItem} from '@/components/ui/toggle-group'
 import {lab, useCase, useLab} from '@/state/lab'
@@ -51,6 +51,7 @@ export function ToolsPanel({className}: {className?: string}) {
         <Button variant="secondary" size="sm" disabled={!changed} onClick={() => void lab.act('Letting go of all pulls', 'releasePulls')}>Undo all pulls</Button>
         <Button variant="secondary" size="sm" disabled={!changed} onClick={() => void lab.act('Settling the hair', 'standStill')}>Back to rest</Button>
       </div>
+      <LostHairs />
 
       <Title>Gravity</Title>
       <ToggleGroup value={[playing ? 'moving' : 'still']} onValueChange={([value]) => { if (value) void lab.call(value === 'moving' ? 'play' : 'pause') }} className="w-full gap-1 rounded-full bg-muted p-1" aria-label="Motion">
@@ -62,6 +63,7 @@ export function ToolsPanel({className}: {className?: string}) {
       <Button variant="secondary" size="sm" className="w-full" onClick={() => void lab.call('earth')}>Let it hang under Earth’s gravity</Button>
 
       <Folds holds={{'Material of the locs': ['stiffness', 'damping', 'density']}}>
+        <More title="What the pull does"><PullReadings /></More>
         {head.length > 0 && <More title="Turn or move the head">
           <Tiles of={head} label="The head" />
           <Note className="mt-1.5">{head.find(t => t.tool === tool)?.help ?? 'The hair swings along with the head.'}</Note>
@@ -97,5 +99,43 @@ export function ToolsPanel({className}: {className?: string}) {
         </More>
       </Folds>
     </Card>
+  )
+}
+
+// Hairs that a pull took for good. They stay away until somebody asks for them.
+function LostHairs() {
+  const lost = useCase(c => c.readings?.lost)
+  if (!lost || !(lost.release + lost.break + lost.cut)) return null
+  const all = ([['release', 'came out'], ['break', 'snapped'], ['cut', 'cut']] as const).filter(([kind]) => lost[kind]).map(([kind, how]) => `${whole(lost[kind])} ${how}`)
+  return (
+    <div className="mt-1.5 flex items-center gap-2 rounded-2xl bg-accent py-1.5 pr-1.5 pl-3 text-[13px] text-accent-foreground">
+      <span className="flex-1">Hairs lost: {all.join(', ')}</span>
+      <Button variant="secondary" size="sm" className="bg-card" onClick={() => void lab.act('Putting the hairs back', 'putAllBack')}>Put back</Button>
+    </div>
+  )
+}
+
+function PullReadings() {
+  const r = useCase(c => c.readings), byHair = useLab(s => s.tool === 'hair')
+  if (!r) return <Note>This case has a head that does not give way, so there is nothing to read.</Note>
+  const hair = r.kind === 'hair' || (r.kind === 'none' && byHair), held = r.kind !== 'none', now = (text: string) => held ? text : '–'
+  const rows: Reading[] = [
+    ['Pull now', now(force(r.pullN))],
+    ['Highest pull', r.peakN > 0 ? force(r.peakN) : '–'],
+    ['Skin rises', now(mm(r.liftMm, 2))],
+    ['Skin slides', now(mm(r.slideMm, 2))],
+    ...(hair ? [
+      ['Coil opened', now(mm(r.coilMm, 1))], ['Hair stretched', now(mm(r.stretchMm, 2))], ['Root moved up', now(mm(r.slipMm, 2))],
+    ] as Reading[] : [
+      ['Root of the loc turns', now(`${r.turnDeg.toFixed(1)}°`)], ['Hairs that hold', now(whole(r.hairs)), held ? `${whole(r.pulling)} tight` : undefined],
+      ['Load on the tightest tenth', now(`${(100 * r.topTenthShare).toFixed(0)}%`)], ['Largest pull on one hair', now(force(r.largestN))],
+      ['Slid through the fingers', now(mm(r.gripMm, 1))],
+    ] as Reading[]),
+  ]
+  return (
+    <>
+      <Readings rows={rows} label="What the pull does" />
+      <Note className="mt-2">The model works these out from published measurements and estimates. They were not checked on a person, and they do not tell what is safe.</Note>
+    </>
   )
 }

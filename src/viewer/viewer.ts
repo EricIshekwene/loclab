@@ -20,17 +20,20 @@ export type Hit = {kind: 'loc'; id: string; index: number; at: number; point: TH
 
 // What the viewer reports. The interface decides what it means.
 export interface Ray { origin: number[]; direction: number[] }
-// What a drag takes hold of. For a single hair it is whatever hair lies closest
-// to the ray, in the frame of the head.
-export interface Grip { kind: Tool | 'loc'; id?: string; index?: number; ray?: Ray; tolerance?: number }
+// Where the pointer aims when it is about one single hair: how far beside the
+// ray the hair may lie, and how large a pixel of the screen is there, in mm.
+export interface Aim { ray: Ray; tolerance: number; pixel: number }
+// What a drag takes hold of. For a single hair it is the hair that is aimed at.
+export interface Grip { kind: Tool | 'loc'; id?: string; index?: number; aim?: Aim }
 export interface Events {
   want(jobs: Wanted[]): void
-  tap(hit: Hit | null, event: PointerEvent, ray: Ray, tolerance: number): void
+  tap(hit: Hit | null, event: PointerEvent, aim: Aim): void
   // A drag that changes the simulation. `hold` answers with the start point.
   hold(grip: Grip): Promise<any>
   drag(target: unknown): void
   drop(): void
-  hover(hit: Hit | null): void
+  // Without a pointer over the picture both are null.
+  hover(hit: Hit | null, aim: Aim | null): void
   frame(): void
   // The last picture is finished, not only asked for.
   shown?(): void
@@ -418,7 +421,7 @@ export class Viewer {
         return
       }
       tapped = {time: e.timeStamp, ...p}
-      this.events.tap(hit, e, this.modelRay(p.x, p.y), this.reach(e.pointerType !== 'mouse', hit?.distance))
+      this.events.tap(hit, e, this.aimAt(p.x, p.y, e.pointerType !== 'mouse', hit?.distance))
     }
     canvas.addEventListener('pointerup', end)
     canvas.addEventListener('pointercancel', end)
@@ -438,13 +441,22 @@ export class Viewer {
   }
 
   private dragging = false
-  // How far beside a hair a finger or a mouse may land, in mm at that distance.
-  private reach(touch: boolean, distance = this.rig.distance) { return (touch ? 14 : 6) / this.rig.density(distance) }
+  // A finger may land further beside a hair than a mouse.
+  private aimAt(x: number, y: number, touch: boolean, distance = this.rig.distance): Aim {
+    const pixel = 1 / this.rig.density(distance)
+    return {ray: this.modelRay(x, y), tolerance: (touch ? 14 : 8) * pixel, pixel}
+  }
+  // Light up one hair, or none, and show that it can be taken.
+  point(line: number[][] | null) {
+    this.extras.find(line)
+    if (this.tool === 'hair' && !this.dragging) this.canvas.style.cursor = line ? 'grab' : 'default'
+    this.invalidate()
+  }
   private beginHold(drag: any) {
     const {tool} = drag
     const {hit} = drag, loc = hit?.kind === 'loc' ? hit : null
     const grip: Grip | null = tool === 'pull' ? loc && {kind: 'loc', id: loc.id, index: loc.index}
-      : tool === 'hair' ? {kind: 'hair', id: loc?.id, ray: this.modelRay(drag.from.x, drag.from.y), tolerance: this.reach(drag.touch, hit?.distance)}
+      : tool === 'hair' ? {kind: 'hair', aim: this.aimAt(drag.from.x, drag.from.y, !!drag.touch, hit?.distance)}
       : tool === 'probe' ? {kind: 'probe', id: this.probe} : {kind: tool}
     if (!grip) { drag.kind = 'turn-view'; return }
     drag.waiting = true
@@ -454,6 +466,7 @@ export class Viewer {
       drag.waiting = false
       if (!start) { drag.kind = drag.over ? '' : 'turn-view'; return }
       drag.start = start
+      if (!drag.over) this.canvas.style.cursor = 'grabbing'
       if (Array.isArray(start) && tool !== 'crossing') {
         const spot = new THREE.Vector3(...start as [number, number, number]).applyMatrix4(this.model.matrixWorld)
         drag.depth = this.rig.project(spot).depth
@@ -488,10 +501,10 @@ export class Viewer {
     const now = performance.now()
     if (now - this.hoverTime < 40 && x >= 0) return
     this.hoverTime = now
-    const hit = x < 0 ? null : this.pick(x, y, 3)
-    const sure = hit?.kind === 'loc' && (this.tool === 'pull' || this.tool === 'hair' || (this.tool === 'look' && hit.id === this.chosen))
-    this.canvas.style.cursor = sure ? 'grab' : hit?.kind === 'loc' ? 'pointer' : 'default'
-    this.events.hover(hit)
+    const hit = x < 0 ? null : this.pick(x, y, 3), sure = hit?.kind === 'loc' && (this.tool === 'pull' || (this.tool === 'look' && hit.id === this.chosen))
+    // Whether a single hair is there is known a moment later, see `point`.
+    if (this.tool !== 'hair') this.canvas.style.cursor = sure ? 'grab' : hit?.kind === 'loc' ? 'pointer' : 'default'
+    this.events.hover(hit, x < 0 ? null : this.aimAt(x, y, false, hit?.distance))
   }
 
   // ---- Drawing ----------------------------------------------------------------------------
