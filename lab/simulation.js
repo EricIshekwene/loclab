@@ -466,7 +466,7 @@ export class Simulation {
       // The clock of the growth engine knows what every hair does. A pore without a hair has no phase.
       const life = livesOf(h, s, hairs)
       return {points, stride, steps: N, lengths: long, loose: freeMask, generation: Int32Array.from({length: hairs}, (_, k) => max(0, life(k).generation)),
-        phaseOf: (k, day) => { const {stage} = life(k, day); return stage < 4 ? stage : null }}
+        phaseOf: (k, day) => { const {stage} = life(k, day); return stage < 4 ? {phase: stage, settled: true} : null }}
     }
     return {points, stride, steps: N, lengths: long, loose: freeMask,
       generation: s.cycling ? Int32Array.from({length: hairs}, (_, k) => production(s, h, k).generation ?? 0) : null,
