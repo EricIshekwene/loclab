@@ -14,7 +14,7 @@
 // The interface builds its cards from `card` and `common`, the check of saved files uses min and max.
 import {rise} from './mathx.js'
 
-const measured='measured',derived='derived',assumption='assumption',chance='chance',input='input'
+const measured='measured',derived='derived',professional='professional',assumption='assumption',chance='chance',input='input'
 const row=(card,key,label,unit,value,[min,max,step],more)=>Object.freeze({card,key,label,unit,value,min,max,step,kind:chance,level:'person',...more})
 
 /** @type {object[]} order matters: a row may use the rows before it */
@@ -71,6 +71,23 @@ export const variables=Object.freeze([
   help:'Women with thinning hair. The authors call age a very weak predictor.'}),
  row('Growth','startMm','Hair cut on day 0 to','mm',50,[0,3000,1],{kind:input,spread:{law:'even',low:5,high:150},evidence:'input',source:'free choice',
   help:'Loose hair only. A hair that is younger is shorter. Set it to the end for hair that was never cut.'}),
+ // ------------------------------------------------------------ life
+ row('Life','washEvery','Washed every','days',14,[1,365,1],{common:true,spread:{law:'logbell',sd:.45},evidence:professional,source:'07-D01, W01 to W10',
+  help:'Ten advice pages for locs: 7 to 30 days. More than a third of women with 4C hair wait 14 days or longer.'}),
+ row('Life','firstWash','First wash after','days',28,[1,365,1],{spread:{law:'even',low:7,high:42},evidence:professional,source:'07-W11 to W14',help:'After the locs were started. The advice differs widely.'}),
+ row('Life','washRubs','Rubs per place in a wash','',20,[0,200,1],{spread:{law:'logbell',sd:.7},evidence:derived,source:'07-D13',
+  help:'Two rounds of 90 seconds, twice a second, spread over the scalp. Frequency and stroke are assumed.'}),
+ row('Life','washHand','Force of each hand','N',5,[1,20,.5],{spread:{law:'even',low:3,high:10},evidence:assumption,source:'07-X07, D14',help:'5 N press with 4.7 kPa under the fingertips.'}),
+ row('Life','nightCover','Sleeps on','',1,[0,2,1],{common:true,options:['Cotton','Satin or silk','Satin bonnet'],spread:{law:'even',low:0,high:2},evidence:'input',source:'free choice',
+  help:'Cotton grips hair about 1.7 times as well as hair grips hair, satin about 1.1 times (one seller\'s test).'}),
+ row('Life','nightMoves','Small head movements a night','',600,[0,3000,10],{spread:{law:'even',low:300,high:1000},evidence:derived,source:'07-D09, S06',help:'Nine people; may count breathing.'}),
+ row('Life','nightSlip','Share of them that moves hair','share',.5,[0,1,.05],{spread:{law:'even',low:.1,high:.9},evidence:assumption,source:'07-X03',help:'The rest only rolls the head with the pillow.'}),
+ row('Life','sideShare','Night on the side','share',.54,[0,1,.01],{spread:{law:'bell',sd:.18},evidence:measured,source:'07-S01 to S03',help:'Back 37 % and front 7 % on average; the back takes what the side leaves.'}),
+ row('Life','touches','Touches an hour','',12.7,[0,200,.1],{spread:{law:'logbell',sd:.6},evidence:measured,source:'07-T01',help:'Hands in the hair, awake. One group of students.'}),
+ // ------------------------------------------------------------ care
+ row('Care','start','Started as','',0,[0,5,1],{common:true,options:['Comb coils','Two-strand twists','Braids','Palm rolled','Interlocked','Left alone'],spread:{law:'even',low:0,high:5},evidence:'input',source:'free choice',help:'How the first locs were made on day 0.'}),
+ row('Care','retwistEvery','Retwisted every','weeks',5,[0,520,1],{common:true,spread:{law:'logbell',sd:.5},evidence:professional,source:'06-P10, P12, P19',help:'0 = never. A retwist looks neat for about 10 days.'}),
+ row('Care','retwistBy','Retwisted by','',0,[0,2,1],{options:['Palm roll','Comb twist','Interlock'],spread:{law:'even',low:0,high:2},evidence:'input',source:'free choice',help:'What is done with the new growth.'}),
 ])
 /** The same list by name. */
 export const variable=Object.freeze(Object.fromEntries(variables.map(v=>[v.key,v])))

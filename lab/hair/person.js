@@ -3,7 +3,7 @@ import {bellAt,draw,nameNumber,purposes as P} from './random.js'
 import {exp} from './mathx.js'
 import {variable,variables} from './variables.js'
 import {drawHead} from '../shape/population.js'
-const {max,min,round}=Math
+const {floor,max,min,round}=Math
 
 /** Heads that were kept aside before the engine was written. They are looked at once, at the very end (docs: "Checks"). */
 export const keptAside=seed=>seed>=9001&&seed<=9112
@@ -25,8 +25,9 @@ function drawn(v,seed,values){
  const {spread:s}=v,who=nameNumber(v.key),u=n=>draw(seed,P.person,who,n),z=n=>bellAt(u(n)),factor=s.given?s.given(values):1
  const once=n=>s.law==='bell'?v.value*factor+s.sd*z(n):s.law==='logbell'?v.value*factor*exp(s.sd*z(n)-s.sd*s.sd/2):s.law==='even'?s.low+(s.high-s.low)*u(n)
   :s.law==='mix'?(u(1000)<s.share?s.low+(s.high-s.low)*u(n):s.else[0]+(s.else[1]-s.else[0])*u(n)):s.of(values,{bell:()=>z(n),even:()=>u(n)})
+ if(v.options)return min(v.options.length-1,floor(u(0)*v.options.length)) // every choice equally often
  let x=once(0);for(let n=1;n<=40&&(x<v.min||x>v.max);n++)x=once(n)
- x=max(v.min,min(v.max,x));return v.options||v.step===1&&v.kind==='input'?round(x):x
+ x=max(v.min,min(v.max,x));return v.step===1&&v.kind==='input'?round(x):x
 }
 
 /** Draws a person.

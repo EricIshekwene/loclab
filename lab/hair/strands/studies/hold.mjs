@@ -27,7 +27,7 @@ const bell=r=>sqrt(-2*log(1-r()))*cos(2*PI*r())
  * @returns {object} scene for `open`, list of hairs {kind, start, nodes, length, hand}, `length` of the held hairs, `high` of the loc after the shrinking, and `twist(s)`,
  *  which gives a pulled coil the turns about its own axis that it really has: one for each turn of the coil
  */
-export function patch({curl='4C',side=10,length=20,free=.3,seed=1,friction=clean}){
+export function patch({curl='4C',side=10,length=20,free=.3,seed=1,friction=clean,tolerance=3e-4,rounds=60}){
  const [k,t]=curls[curl],w=hypot(k,t),straight=curl==='straight',turns=max(1,round(length*w/2/PI))
  if(!straight)length=seg*round(2*PI/w*turns/seg)
  const high=length*(straight?.9:t/w),r=dice(seed),hairs=[],list=[],movers=[];let start=0
@@ -40,7 +40,7 @@ export function patch({curl='4C',side=10,length=20,free=.3,seed=1,friction=clean
   list.push({kind,start,nodes:n,length:l,hand,i,j});start+=n
  }
  const twist=s=>{if(!straight)for(const h of list)if(h.kind==='held'){const a=h.start,m=s.second,step=h.hand*2*PI*turns/(h.nodes-1),x=m[3*a],y=m[3*a+1];for(let i=0;i<h.nodes-1;i++){const c=cos(step*i),d=sin(step*i);m[3*(a+i)]=c*x-d*y;m[3*(a+i)+1]=d*x+c*y;m[3*(a+i)+2]=0;if(i)s.twistNow[a+i]=step}}return s}
- return {list,high,length,twist,scene:{hairs,inertia:.01,drag:2e4,gravity:[0,0,0],tolerance:3e-4,rounds:60,newtonSteps:1,
+ return {list,high,length,twist,scene:{hairs,inertia:.01,drag:2e4,gravity:[0,0,0],tolerance,rounds,newtonSteps:1,
   // Smooth walls just behind the held ends: underside of the loc (0) and scalp (2). Without them a coil could slip round the end of another hair. The hand (1) only holds.
   tools:[{kind:'plane',from:[0,0,length+wall],normal:[0,0,-1]},{kind:'mover'},{kind:'plane',from:[0,0,-wall],normal:[0,0,1]}]}}
 }
