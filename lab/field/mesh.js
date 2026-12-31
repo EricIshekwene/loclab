@@ -3,9 +3,15 @@
 // continues the support onto the temple, ear or forehead for short pulses.
 import {Vector3,Triangle,Box3} from 'three'
 import data from '../data.js'
+let head=null
+// The app keeps the head in a file of its own and hands it over here.
+export function useHead(buffer){
+ const [points,corners]=new Uint32Array(buffer,0,2)
+ head={points:new Float32Array(buffer,8,3*points),faces:new Uint16Array(buffer,8+12*points,corners)}
+}
 export function skinQuery(width,depth){
  const bytes=i=>Uint8Array.from(atob(data.raw[i]),c=>c.charCodeAt(0)).buffer
- const points=new Float32Array(bytes(0)),faces=new Uint32Array(bytes(3)),triangles=[]
+ const {points,faces}=head??{points:new Float32Array(bytes(0)),faces:new Uint32Array(bytes(3))},triangles=[]
  const p=i=>new Vector3(points[i*3]*155*width,8+(-points[3*i+2]*155-8)*depth,points[i*3+1]*155)
  for(let i=0;i<faces.length;i+=3){
   const t=new Triangle(p(faces[i]),p(faces[i+1]),p(faces[i+2]))

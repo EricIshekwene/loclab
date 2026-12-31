@@ -8,6 +8,7 @@
 // hands out is plain data. Lengths are in mm, growth in days, motion in
 // seconds and gravity in m/s². Positions are in the frame of the head.
 import {Quaternion, Ray, Vector3} from 'three'
+import {capacity, resolution} from './capacity.js'
 import {clearance} from './clearance.js'
 import {checkedAttachments, checkedPose, checkedSettings, checkedStudy, sameValue} from './case-file.js'
 import {followCrossing, layCrossing} from './crossing.js'
@@ -19,6 +20,7 @@ import {footprint, hairId, production, sectionLedger} from './follicles.js'
 import {adjacent} from './grid.js'
 import {closestHair, free, geometryFor, gripAt, materialLength, sample, trace} from './individual.js'
 import {advance as moveProbes, anchor, makeProbes, poseTip} from './probes.js'
+import {Parting} from './parting/session.js'
 import {releasePose} from './release-pose.js'
 import {appearanceOf, sectionKey} from './section-key.js'
 import {matchedRows, matchedTable} from './series.js'
@@ -29,6 +31,7 @@ import {advance as carryGrowth, encode, frame, install} from './transport.js'
 const {ceil, max, min} = Math
 const centre = new Vector3(0, 8, 53), upright = new Quaternion()
 const vec = a => new Vector3(...a)
+const partActions = new Set(['scan', 'report', 'clear', 'placeAt', 'nextPlace', 'pairAt', 'indexOf', 'pull', 'bundle', 'dropGrips', 'gripsOf', 'group', 'record'])
 const step = 1 / 90, recordLimit = 2700, undoLimit = 40, keptInventories = 8, freeHairLimit = 32
 
 export class Simulation {
@@ -79,6 +82,8 @@ export class Simulation {
 
     this.study = null
     this.scope = 'unlocked'
+    this.parting = new Parting(() => ({s: this.settings, pair: this.owners(), edits: this.edits, released: this.released, changed: this.changed, playing: this.playing,
+      geometry: () => this.owners().map(h => this.hairOf(h))}))
     this.baseline = null
     this.openedDraws = new Set()
     this.openedSeeds = new Set()
@@ -854,6 +859,30 @@ export class Simulation {
     this.lastCrossing = entry.id
     this.choose(entry.owner)
     return {...this.showHair(entry.serial), entry, count: list.length}
+  }
+  // The trial that follows touching hairs across the part of the pair.
+  part(action, ...args) {
+    if (!partActions.has(action)) throw Error('Unknown action ' + action)
+    if (action === 'scan') this.settleGrowth()
+    return this.parting[action](...args)
+  }
+  // Everything that a trial of root contact starts from. It runs in a worker of
+  // its own and takes the exact hairs of every loc on screen.
+  contactSetup({amplitudeMm, friction, steps, compare}, view = {}) {
+    if (!(amplitudeMm >= 0 && amplitudeMm <= .24 && friction >= 0 && friction <= 1 && [4, 8, 16].includes(steps) && typeof compare === 'boolean'))
+      throw Error('The press can be 0 to 240 µm and the friction 0 to 1.')
+    const {settings: s} = this
+    if (this.visibleHairs().length) throw Error('Put the hairs that were taken out back first. Their shape has changed.')
+    if (!s.arealRoots || !s.coherentRoots) throw Error('This test needs roots that loosen over time. Turn that on in the Growth card.')
+    this.pause(); this.settleGrowth()
+    if (this.strands.some((h, i) => sectionKey(h, s) !== this.sections[i].key)) this.publish()
+    if (capacity(this.strands, s).points > 42000000) throw Error('This head has more hair than the test can hold. Show only the two chosen locs and run it again.')
+    const [a, b] = this.owners()
+    return {
+      config: {gravity: new Vector3(0, 0, -s.gravity).applyQuaternion(this.rotation.clone().invert()).toArray(), axis: vec(b.p).sub(vec(a.p)).normalize().toArray(), amplitudeMm, friction, steps, compare},
+      sections: this.strands.map(h => { const {hairs} = footprint(h, s), N = resolution(h, s); return {id: h.id, hairs, N, n: hairs * (N + 1)} }),
+      keys: this.sections.map(section => section.key), pair: this.pair.slice(), settings: {...s}, input: this.snapshot(view),
+    }
   }
   showCrossing(on) {
     if (this.settings.cross === on) return

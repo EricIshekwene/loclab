@@ -13,7 +13,7 @@ const actions = new Set(['set', 'setTogether', 'grow', 'toggleLock', 'lockAll', 
   'setScope', 'buildPlan', 'trialWarnings', 'openTrial', 'holdBaseline', 'swapBaseline', 'studyRecord', 'loadStudy', 'choose', 'deselect',
   'isolate', 'crownPair', 'play', 'pause', 'standStill', 'earth', 'releasePulls', 'settleContact', 'spread', 'hold', 'letGo', 'straighten',
   'takeHair', 'pickHair', 'showHair', 'selectHair', 'putHairBack', 'setHairMaterial', 'setGrip', 'hairReadings', 'hairRecord', 'crossings',
-  'crossingRecord', 'nextCrossing', 'showCrossing', 'growthOf', 'growthReport', 'growthSummary', 'matched', 'matchedFile', 'undo', 'redo',
+  'crossingRecord', 'nextCrossing', 'showCrossing', 'part', 'contactSetup', 'growthOf', 'growthReport', 'growthSummary', 'matched', 'matchedFile', 'undo', 'redo',
   'snapshot', 'restore', 'motionRecord'])
 
 export function attachSim(port: Port, breathe: () => Promise<void>) {

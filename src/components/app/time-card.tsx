@@ -55,13 +55,13 @@ export function TimeCard({beside}: {beside?: ReactNode}) {
         }}
       >
         <Slider.Control className="flex h-6 w-full touch-none items-center select-none pointer-coarse:h-9">
-          <Slider.Track className="relative h-2 w-full rounded-full bg-muted ring-1 ring-edge/35 ring-inset">
+          <Slider.Track className="relative h-1 w-full rounded-full bg-line">
             {/* Filled up to the day that is on the head. Lighter up to where you are going. */}
             {future && <div className="absolute inset-y-0 left-0 rounded-full bg-accent" style={{width: place(shown)}} />}
             <div className="absolute inset-y-0 left-0 rounded-full bg-primary" style={{width: place(Math.min(applied, shown))}} />
             <Slider.Thumb
               getAriaValueText={(_, value) => `Day ${value}, ${about(value)}`}
-              className="block size-5 rounded-full border-2 border-primary bg-card shadow-sm pointer-coarse:size-6 ring-ring/40 transition-shadow outline-none hover:ring-4 focus-visible:ring-4 has-[:focus-visible]:ring-4"
+              className="block size-4 rounded-full border border-primary bg-card shadow-xs ring-ring/30 transition-[box-shadow] outline-none after:absolute after:-inset-2 hover:ring-4 active:ring-6 has-focus-visible:ring-4 has-focus-visible:ring-ring/50 pointer-coarse:size-5"
             />
           </Slider.Track>
         </Slider.Control>

@@ -79,9 +79,9 @@ export function SettingRow({name, disabled = false}: {name: string; disabled?: b
         <NumberField value={show(value)} min={show(item.min)} max={show(item.max)} step={step} disabled={disabled} format={{maximumFractionDigits: digits}}
           onValueCommitted={typed => { if (typed !== null && keep(typed) !== value) void lab.apply({[name]: keep(typed)}) }}>
           <NumberFieldInput aria-label={item.label + (unit ? ', ' + unit : '')} onFocus={e => e.currentTarget.select()}
-            className="h-7 w-14 rounded-lg border-transparent bg-transparent px-1.5 text-right font-medium hover:border-input focus-visible:bg-card pointer-coarse:h-10 pointer-coarse:w-16 pointer-coarse:border-line" />
+            className="h-7 w-14 rounded-lg border-transparent bg-transparent px-1.5 py-0 text-right font-medium hover:border-input focus-visible:bg-card pointer-coarse:h-10 pointer-coarse:w-16 pointer-coarse:border-line" />
         </NumberField>
-        <span className="min-w-4 text-xs text-muted-foreground">{unit}</span>
+        <span className="w-7 shrink-0 truncate text-xs text-muted-foreground">{unit}</span>
         {lockable.includes(name) && <LockButton name={name} label={item.label} />}
       </div>
       <Slider value={value} min={item.min} max={item.max} step={item.step} disabled={disabled} aria-label={item.label}

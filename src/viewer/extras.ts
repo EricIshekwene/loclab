@@ -73,7 +73,7 @@ export class Extras {
   private readonly crossing = new Strip(dark, {width: .2, least: 1.4})
   private readonly traced = new Strip(accent, {width: .5, least: 3, over: true, glowing: 1})
   readonly custom = new Map<string, Strip>()
-  private readonly balls = new Map<string, THREE.Mesh>()
+  private readonly balls = new Map<string, {mesh: THREE.Mesh; size: number; least: number}>()
   showProbes = false
   trace = false
   chosenHair = ''
@@ -103,23 +103,28 @@ export class Extras {
     if (!s) { s = new Strip(colour, {glowing: .6, ...options}); this.custom.set(name, s); this.group.add(s.mesh) }
     s.color(colour); s.set(lines)
   }
-  ball(name: string, at: number[] | null, colour = accent, size = .5) {
-    let m = this.balls.get(name)
-    if (!at) { if (m) m.visible = false; return }
-    if (!m) {
-      m = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), new THREE.MeshBasicMaterial({transparent: true, depthTest: false}))
-      m.renderOrder = 410; this.balls.set(name, m); this.group.add(m)
+  // A dot. It has a size in mm and never gets smaller than `least` pixels.
+  ball(name: string, at: number[] | null, colour = accent, size = .5, least = 0, order = 410) {
+    let ball = this.balls.get(name)
+    if (!at) { if (ball) ball.mesh.visible = false; return }
+    if (!ball) {
+      const mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), new THREE.MeshBasicMaterial({transparent: true, depthTest: false, depthWrite: false}))
+      ball = {mesh, size, least}
+      this.balls.set(name, ball); this.group.add(mesh)
     }
-    ;(m.material as THREE.MeshBasicMaterial).color.set(colour)
-    m.position.set(at[0], at[1], at[2]); m.scale.setScalar(size); m.visible = true
+    ball.size = size; ball.least = least
+    ball.mesh.renderOrder = order
+    ;(ball.mesh.material as THREE.MeshBasicMaterial).color.set(colour)
+    ball.mesh.position.set(at[0], at[1], at[2]); ball.mesh.scale.setScalar(size); ball.mesh.visible = true
   }
   clear(prefix: string) {
     for (const [name, s] of this.custom) if (name.startsWith(prefix)) s.set([])
-    for (const [name, m] of this.balls) if (name.startsWith(prefix)) m.visible = false
+    for (const [name, {mesh}] of this.balls) if (name.startsWith(prefix)) mesh.visible = false
   }
   update(camera: THREE.PerspectiveCamera, height: number) {
     const pixels = height / (2 * Math.tan(camera.fov / 360 * Math.PI))
     for (const s of this.strips) s.scale(pixels)
     for (const s of this.custom.values()) s.scale(pixels)
+    for (const {mesh, size, least} of this.balls.values()) if (least) mesh.scale.setScalar(Math.max(size, least * mesh.position.distanceTo(camera.position) / pixels))
   }
 }

@@ -1,6 +1,6 @@
 // The page's side of the simulation. Everything heavy runs in workers: one for
 // the simulator and a few that turn guides into hairs.
-import type {CaseState, FromBuilder, FromSim, Level, Notice, Pose, Settings, Strands, ToSim, Workspace} from './protocol'
+import type {CaseState, Exact, FromBuilder, FromSim, Level, Notice, Pose, Settings, Strands, ToBuilder, ToSim, Workspace} from './protocol'
 import type {Section} from '@/viewer/section'
 import scalpUrl from '@/generated/scalp.bin?url'
 import SimWorker from './sim.worker?worker'
@@ -43,6 +43,7 @@ export class SimClient {
       const worker = new BuilderWorker({name: 'hair ' + (i + 1)}), {port1, port2} = new MessageChannel()
       worker.onmessage = (e: MessageEvent<FromBuilder>) => {
         const m = e.data
+        if (m.kind === 'answer') { this.settle(m.ticket, m.value, m.error); return }
         this.received[i]++
         if (m.kind === 'section') this.listener.section(m.key, m.level, m.section, m.stored)
         else this.listener.failed(m.key, m.level, m.error)
@@ -81,10 +82,13 @@ export class SimClient {
     else if (m.kind === 'ready') this.began()
     else {
       if (m.notices.length) this.listener.notices(m.notices)
-      const w = this.waiting.get(m.ticket)
-      this.waiting.delete(m.ticket)
-      if (m.error) w?.reject(Error(m.error)); else w?.resolve(m.value)
+      this.settle(m.ticket, m.value, m.error)
     }
+  }
+  private settle(ticket: number, value: unknown, error?: string) {
+    const w = this.waiting.get(ticket)
+    this.waiting.delete(ticket)
+    if (error) w?.reject(Error(error)); else w?.resolve(value)
   }
   private ask(build: (ticket: number) => ToSim): Promise<any> {
     if (this.failure) return Promise.reject(Error(this.failure))
@@ -101,8 +105,19 @@ export class SimClient {
   // Everything that should be built now, in order. It replaces the last list.
   build(jobs: Wanted[]) {
     const lists: Wanted[][] = this.builders.map(() => [])
-    for (const job of jobs) lists[this.homes.get(job.key) ?? 0].push(job)
+    for (const job of jobs) lists[this.homeOf(job.key)].push(job)
     this.builders.forEach((worker, i) => worker.postMessage({kind: 'build', jobs: lists[i], received: this.received[i]}))
   }
+  // The worker that has the guides of a loc. A pose is named after a #.
+  private homeOf(key: string) { return this.homes.get(key.split('#')[0]) ?? 0 }
+  private askBuilder(key: string, build: (ticket: number) => ToBuilder): Promise<any> {
+    const ticket = ++this.ticket
+    return new Promise((resolve, reject) => { this.waiting.set(ticket, {resolve, reject}); this.builders[this.homeOf(key)].postMessage(build(ticket)) })
+  }
+  // The exact root hairs of a loc, and the path of one of them in a pose.
+  exact(key: string): Promise<Exact> { return this.askBuilder(key, ticket => ({kind: 'exact', key, ticket})) }
+  path(key: string, serial: number): Promise<number[][]> { return this.askBuilder(key, ticket => ({kind: 'path', key, serial, ticket})) }
+  keepPose(key: string, pose: string, x: Float32Array) { this.builders[this.homeOf(key)].postMessage({kind: 'pose', key, pose, x} satisfies ToBuilder, [x.buffer]) }
+  forgetPoses() { for (const worker of this.builders) worker.postMessage({kind: 'forget-poses'} satisfies ToBuilder) }
   stop() { this.sim.terminate(); for (const worker of this.builders) worker.terminate() }
 }

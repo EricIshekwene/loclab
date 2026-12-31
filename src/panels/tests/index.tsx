@@ -7,12 +7,16 @@ import {Note} from '@/components/app/stats'
 import {lab, useLab} from '@/state/lab'
 import {ComparePage} from './compare'
 import {CrossingPage} from './crossing'
+import {PartPage} from './part'
 import {PlanPage} from './plan'
+import {RootsPage} from './roots'
 
 export interface Test { page: string; name: string; about: string; words: string; icon: ComponentType<LucideProps>; Page: ComponentType }
 export const pages: Test[] = [
   {page: 'plan', name: 'Try many heads', about: 'Twelve trials at once, six of them kept for the final check', words: 'trial plan study seeds batch development evaluation reserved baseline', icon: Dices, Page: PlanPage},
   {page: 'compare', name: 'With and without care', about: 'The same hairs, untouched and retwisted, side by side', words: 'matched growth retwist table csv draw production', icon: Columns3, Page: ComparePage},
+  {page: 'roots', name: 'Press two roots together', about: 'Which hairs touch before, during and after a press', words: 'contact trial press release friction overlap field root', icon: Minimize2, Page: RootsPage},
+  {page: 'part', name: 'Hairs that touch over time', about: 'Follow every touch between two locs while they grow, and pull hairs apart', words: 'parting scan stuck bundle grip pull contact bridge slip', icon: Unlink, Page: PartPage},
   {page: 'crossing', name: 'Hairs that cross over', about: 'Every hair that reaches the other loc, and test strands to pull', words: 'crossings excursion x01 probe f01 f02 test hairs neighbour', icon: Route, Page: CrossingPage},
 ]
 

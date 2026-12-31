@@ -4,7 +4,7 @@
 import {toast} from 'sonner'
 import {setting} from '#lab/settings.js'
 import {SimClient} from '@/sim/client'
-import type {CaseState, Settings, Workspace} from '@/sim/protocol'
+import type {CaseState, Settings, Strands, Workspace} from '@/sim/protocol'
 import type {Direction, Insets} from '@/viewer/camera'
 import type {Layer} from '@/viewer/hair'
 import {Viewer, type Hit, type Tool} from '@/viewer/viewer'
@@ -81,6 +81,8 @@ class Lab {
   readonly keyName = /mac|iphone|ipad/i.test(navigator.platform) ? '⌘' : 'Ctrl '
   viewer!: Viewer
   client!: SimClient
+  // A test can show the hairs in another pose. It gets to see new guides first.
+  onstrands: (message: Strands) => Strands = message => message
   private started = false
   // Done once the first case is there. Nothing can be asked before that.
   private begun: Promise<unknown> = new Promise(() => {})
@@ -118,7 +120,7 @@ class Lab {
     })
     this.client = new SimClient({
       strands: message => {
-        const fresh = viewer.setStrands(message), scene = message.workspace + (message.settings.patch ? ':pair' : '')
+        const fresh = viewer.setStrands(this.onstrands(message)), scene = message.workspace + (message.settings.patch ? ':pair' : '')
         if (fresh) {
           // Each scene keeps its own view.
           if (this.scene && this.scene !== scene) this.views.set(this.scene, viewer.rig.view())
