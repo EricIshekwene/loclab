@@ -30,6 +30,11 @@ const hairs = new Hairs()
 
 // ---- Hairs -------------------------------------------------------------------
 
+function moveRoots(g, paths) {
+  const p = g.attributes.position.array
+  if (p.length !== 2 * paths.length) throw Error('This pose belongs to other hairs.')
+  for (let i = 0; i < paths.length; i += 3) for (let k = 0; k < 3; k++) p[2 * i + k] = p[2 * i + 3 + k] = paths[i + k]
+}
 function addRoots(g) {
   const {N, hairs: count} = g.userData, p = g.attributes.position.array, flow = g.attributes.flow.array
   const tone = g.attributes.color.array, joint = g.attributes.labIndex.array
@@ -239,7 +244,10 @@ function scalpShade(g, s) {
 
 // ---- All together --------------------------------------------------------------
 
-export function buildSection(h, s, level) {
+/** `paths` puts the root hairs somewhere else, for a pose that another solver
+ * worked out: the centre line of every hair, three numbers for each point.
+ * @param {any} h @param {any} s @param {'draft' | 'far' | 'mid' | 'full'} level @param {Float32Array | null} paths */
+export function buildSection(h, s, level, paths = null) {
   const plan = levels[level], started = performance.now(), time = {}
   let mark = started
   const lap = name => { const now = performance.now(); time[name] = now - mark; mark = now }
@@ -247,6 +255,7 @@ export function buildSection(h, s, level) {
   lap('shaft')
   hairs.clear()
   const g = plan.shape ? null : rootedFibres(h, {...shaft.s, row: 0}, shaft.curve, rng(h.seed ^ 0x6fd8ab))
+  if (g && paths) moveRoots(g, paths)
   lap('roots')
   const split = plan.strands ? 1 + pieces : 1, batchOf = plan.strands ? joint => 1 + min(pieces - 1, floor(joint / joints * pieces)) : () => 0
   if (g) {

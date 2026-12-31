@@ -47,13 +47,15 @@ export async function openFile(file: File) {
     }
     const trial = version === 'LocLab.Field.1', data = trial ? record.input : record
     if (!data || !/^LocLab\.[23]$/.test(String(data.version ?? ''))) throw Error('This is not a LocLab case or study. Nothing was changed.')
+    const c = record.config
+    if (trial && !(typeof c?.compare === 'boolean' && c.friction >= 0 && c.friction <= 1 && c.amplitudeMm >= 0 && c.amplitudeMm <= .24 && [4, 8, 16].includes(c.steps))) throw Error('The settings of this contact test can’t be read. Nothing was changed.')
     await lab.open(data.independentPair ? 'pair' : 'head')
     const view = await lab.ask('restore', data) as {camera?: any; display?: string; trace?: boolean; showProbes?: boolean}
     if (view?.camera) lab.lookLike(view.camera)
     lab.setLayer(view?.display === 'guide' ? 'guides' : view?.display === 'roots' ? 'roots' : 'hair')
     lab.setView({trace: !!view?.trace, probes: !!view?.showProbes})
     lab.offerUndo(`${file.name} is open.`)
-    if (trial) { lab.store.set({trial: record.config}); lab.show('tests', 'roots') }
+    if (trial) { lab.store.set({trial: {amplitudeMm: c.amplitudeMm, friction: c.friction, steps: c.steps, compare: c.compare}}); lab.show('tests', 'roots'); toast('The contact test is ready to run again with the same press.') }
   })
 }
 export function chooseFile() {

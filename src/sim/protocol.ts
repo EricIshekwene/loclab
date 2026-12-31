@@ -109,9 +109,19 @@ export type FromSim =
   | {kind: 'answer'; ticket: number; value?: any; error?: string; notices: Notice[]}
   | {kind: 'ready'}
 
+// The exact root hairs of one loc for the contact solver: centre lines, radii
+// and which hairs have a free tip.
+export interface Exact { x: Float32Array; r: Float32Array; free: Int32Array }
 export type ToBuilder =
   | {kind: 'port'; port: MessagePort}
+  // For the trial of root contact. A pose gets a name, and a drawing of it is
+  // asked for with the key of the loc, a # and that name.
+  | {kind: 'exact'; key: string; ticket: number}
+  | {kind: 'path'; key: string; serial: number; ticket: number}
+  | {kind: 'pose'; key: string; pose: string; x: Float32Array}
+  | {kind: 'forget-poses'}
   | {kind: 'build'; jobs: {id: string; key: string; level: Level; order: number}[]; received: number}
 export type FromBuilder =
   | {kind: 'section'; key: string; level: Level; section: Section; stored: boolean}
   | {kind: 'failed'; key: string; level: Level; error: string}
+  | {kind: 'answer'; ticket: number; value?: any; error?: string}
