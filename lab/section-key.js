@@ -2,8 +2,9 @@
 // same name have the same hairs, so finished geometry can be kept and found
 // again, in memory or in the browser's storage.
 
-// Raise this when a change to the generator changes any hair.
-export const generatorVersion = 1
+// Raise this when a change to the generator changes any hair, or what is kept
+// with a finished drawing. 2: the openings of the hairs in the skin.
+export const generatorVersion = 2
 
 // Settings that never reach the hair geometry of a section.
 const unrelated = ['patch', 'cross', 'slack', 'gravity', 'stiffness', 'density', 'damping']

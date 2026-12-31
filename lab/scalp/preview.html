@@ -210,7 +210,7 @@ async function show(name,change={}){
  const tiles=skinTiles();report.tilesMs=performance.now()-t;t=performance.now()
  const map=poreMap({sets:sets.map(s=>s.records)});report.poreMapMs=performance.now()-t;report.hairs=map.count
  if(view.states)for(const [k,list] of sets.entries())setHairStates(map,k,list.records.phase.map((p,i)=>view.states(list,i,p)))
- const skin=createSkin({settings:state.settings,shared,tiles,face});skin.setPores(map);skin.setMatte(view.matte??0)
+ const skin=createSkin({settings:state.settings,shared,tiles,face:{map:face,plain:[.19,.075,.042]}});skin.setPores(map);skin.setMatte(view.matte??0)
  setMovement(shared,view.levels??[])
  let cut=null
  if(view.cut){

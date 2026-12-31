@@ -8,10 +8,12 @@ import {Extras} from './extras'
 import {feltReady, loadFelt} from './felt'
 import {HairLayer, layers, type Layer} from './hair'
 import {frameUniforms} from './hair-materials'
-import {loadHead, Patch, shelterHead} from './head'
+import {loadHead, shelterHead} from './head'
+import {Pieces} from './piece'
 import {Lights, lightUniforms} from './light'
 import {setHeadSize, setSkin} from './scalp'
 import {ScalpShade} from './scalp-shade'
+import {Skins} from './skin'
 import type {Section} from './section'
 import {Finish, Floor} from './stage'
 
@@ -70,7 +72,8 @@ export class Viewer {
   private readonly shape = new THREE.Group()
   private readonly lights: Lights
   private readonly finish = new Finish()
-  private readonly patch = new Patch()
+  private readonly skins = new Skins()
+  private readonly patch = new Pieces(this.skins)
   private readonly shade = new ScalpShade()
   private head: THREE.Mesh | null = null
   private frameTarget: THREE.WebGLRenderTarget
@@ -90,6 +93,8 @@ export class Viewer {
   private touched = 0
   private slowest = 16
   private shadeTimer = 0
+  private openTimer = 0
+  private opened = ''
   private lampYaw = NaN
   private size = {width: 1, height: 1}
   private disposed = false
@@ -135,7 +140,9 @@ export class Viewer {
     this.shade.onchange = () => { if (this.filling) this.arrived(); else this.invalidate() }
     loadFelt(this.slow ? 2 : anisotropy, () => { frameUniforms.uFelted.value = this.painted; if (this.hair.locs.length) this.invalidate() })
     this.model.add(this.shape, this.hair.group, this.extras.group)
-    this.shape.add(this.patch.group)
+    this.model.add(this.patch.group)
+    this.hair.onopenings = () => this.reopen()
+    this.skins.onchange = () => { this.hair.shadowChanged = true; if (this.filling) this.arrived(); else this.invalidate() }
     this.scene.add(this.model, this.lights.group, this.floor.group)
     this.rig.camera.layers.enableAll()
     this.rig.reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -147,7 +154,7 @@ export class Viewer {
   }
 
   async loadHead() {
-    const head = await loadHead(this.slow ? 2 : 8)
+    const head = await loadHead(this.skins, this.slow ? 2 : 8)
     if (this.disposed) return
     this.head = head
     this.shape.add(head)
@@ -187,6 +194,7 @@ export class Viewer {
     setSkin(pose.skin)
     this.hair.setReleased(pose.hairs)
     this.hair.setLost(pose.lost)
+    this.skins.setLost(pose.lost)
   }
   private place(pose: Pose) {
     this.model.position.fromArray(pose.position); this.model.quaternion.fromArray(pose.quaternion)
@@ -208,8 +216,25 @@ export class Viewer {
     this.patch.group.visible = crop
     this.shape.scale.set(wide, deep, 1); this.shape.position.y = 8 * (1 - deep)
     setHeadSize(wide, deep)
-    if (crop && this.strands) this.patch.show(this.strands.rows.map(r => r.box), this.settings)
+    this.skins.set(this.settings, wide, deep)
+    if (crop && this.strands) this.ground()
     this.shape.updateMatrixWorld(true)
+  }
+  // The pieces of scalp under the locs, with the openings that are known by now.
+  private ground() {
+    const {list} = this.hair.openings()
+    this.patch.show(this.strands!.rows.map(({id, box}) => ({id, box, openings: list.find(l => l.id === id)?.openings ?? null})), this.settings)
+  }
+  private reopen() {
+    if (this.openTimer || this.taking) return
+    this.openTimer = window.setTimeout(() => {
+      this.openTimer = 0
+      const {list, key} = this.hair.openings()
+      if (key === this.opened) return
+      this.opened = key
+      this.skins.setOpenings(list)
+      if (this.settings.patch) this.ground()
+    }, this.hair.complete ? 30 : 320)
   }
   private frameLights() {
     const points = this.points(), box = new THREE.Box3().setFromArray(points)
@@ -672,7 +697,7 @@ export class Viewer {
     return this.hair.wanted()
   }
 
-  get settled() { return this.gathered >= this.frames && (this.bare || this.hair.complete) && this.shade.settled && !this.shadeTimer && (!!this.head || !!this.settings.patch) }
+  get settled() { return this.gathered >= this.frames && (this.bare || this.hair.complete) && this.shade.settled && !this.shadeTimer && this.skins.settled && !this.openTimer && (!!this.head || !!this.settings.patch) }
   // Resolves when everything in view is finished and smooth.
   async whenSettled() {
     while (!this.settled) {
@@ -772,8 +797,8 @@ export class Viewer {
   }
   dispose() {
     this.disposed = true
-    cancelAnimationFrame(this.raf); clearTimeout(this.shadeTimer); clearTimeout(this.restTimer)
-    this.watch.disconnect(); this.hair.dispose(); this.shade.dispose(); this.frameTarget.dispose(); this.sumTarget.dispose(); this.renderer.dispose()
+    cancelAnimationFrame(this.raf); clearTimeout(this.shadeTimer); clearTimeout(this.openTimer); clearTimeout(this.restTimer)
+    this.watch.disconnect(); this.hair.dispose(); this.shade.dispose(); this.skins.dispose(); this.frameTarget.dispose(); this.sumTarget.dispose(); this.renderer.dispose()
   }
 }
 

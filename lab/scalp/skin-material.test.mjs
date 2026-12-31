@@ -2,7 +2,7 @@
 // Pictures, colour and movement on a graphics card: node lab/scalp/preview.mjs --check
 import assert from 'node:assert/strict'
 import * as T from 'three'
-import {limits,skinLook,patchLights,skinTiles,scalpUniforms,setMovement,setOpening,createSkin,createTissue,createRoots,bufferGeometry} from './skin-material.js'
+import {limits,skinLook,patchLights,skinTiles,plainTiles,scalpUniforms,setMovement,setOpening,createSkin,createTissue,createRoots,bufferGeometry} from './skin-material.js'
 import {cutaway,poreMap,hexToLinear} from './geometry.js'
 import {defaults} from './evidence.js'
 const {PI,sin,cos,sqrt,abs}=Math
@@ -29,7 +29,7 @@ assert.equal(skinLook({skinTone:30}).hex,'#623E2A')
 const compile=(material,kind)=>{const shader={uniforms:{},vertexShader:T.ShaderLib[kind].vertexShader,fragmentShader:T.ShaderLib[kind].fragmentShader};material.onBeforeCompile(shader);return shader}
 assert.ok(patchLights(T.ShaderLib.physical.fragmentShader).shadowColour,'shadow colour hook')
 let extended=false
-const shared=scalpUniforms(),skin=createSkin({settings,shared,tiles,extend:()=>{extended=true}}),face=createSkin({settings,shared,tiles,face:new T.Texture()}),tissue=createTissue({settings,shared}),roots=createRoots({settings,shared})
+const shared=scalpUniforms(),skin=createSkin({settings,shared,tiles,extend:()=>{extended=true}}),face=createSkin({settings,shared,tiles,face:{map:new T.Texture(),plain:[.19,.07,.04]}}),tissue=createTissue({settings,shared}),roots=createRoots({settings,shared})
 for(const look of [skin,face]){
  const s=compile(look.material,'physical')
  for(const word of ['skinMove.xyz/skinScale','scalpBent(vRestNormal'])assert.ok(s.vertexShader.includes(word),word)
@@ -40,7 +40,15 @@ for(const look of [skin,face]){
 }
 assert.ok(extended,'the page can add its own changes');assert.ok(skin.material.isMeshPhysicalMaterial);assert.notEqual(skin.material.customProgramCacheKey(),face.material.customProgramCacheKey())
 for(const [look,word] of [[tissue,'Tissue here=tissueAt(q)'],[roots,'vec3 sheath=']]){
- const s=compile(look.material,'physical');assert.ok(s.fragmentShader.includes(word)&&s.fragmentShader.includes('RE_Direct_Wet'));assert.ok(s.vertexShader.includes('tissueShare('));assert.ok(compile(look.depthMaterial,'depth').vertexShader.includes('*scalpShift('))
+ const s=compile(look.material,'physical');assert.ok(s.fragmentShader.includes(word)&&s.fragmentShader.includes('RE_Direct_Wet'));assert.ok(s.vertexShader.includes('position+tissueShift('));assert.ok(compile(look.depthMaterial,'depth').vertexShader.includes('position+tissueShift('))
+}
+
+// The even stand-in has the same means as the real patterns.
+{
+ // The fine bumps need the full 1024 pixels, a smaller pattern is flatter.
+ const real=skinTiles(1024),even=plainTiles(),mean=(t,k)=>{const d=t.image.data;let sum=0;for(let i=k;i<d.length;i+=4)sum+=d[i];return sum/(d.length/4)}
+ for(const [name,parts] of [['relief',[0,1,2]],['pigment',[0,1]]])for(const k of parts)near(mean(even[name],k),mean(real[name],k),1,'mean of '+name+' '+k)
+ near(even.reliefInfo.variance,real.reliefInfo.variance,.0005,'highlight width of even skin');near(even.pigmentInfo.meanTone,real.pigmentInfo.meanTone,.001,'mean tone')
 }
 
 // 4. One set of movement uniforms drives all of them.
