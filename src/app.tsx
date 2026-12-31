@@ -29,7 +29,7 @@ import {lab, useLab} from '@/state/lab'
 import {useKeys} from '@/state/keys'
 
 export function App({start}: {start: Start}) {
-  const phone = usePhone(), panel = useLab(s => s.panel), away = useLab(s => s.away)
+  const phone = usePhone(), panel = useLab(s => s.panel), away = useLab(s => s.away), alone = useLab(s => s.alone)
   const [ready, setReady] = useState(false), first = useRef(true)
   const Panel = panel && panelOf[panel]
   useKeys()
@@ -37,10 +37,10 @@ export function App({start}: {start: Start}) {
   useEffect(() => {
     if (!ready) return
     const high = innerHeight
-    lab.setInsets(phone ? {left: 0, right: 0, top: 64, bottom: panel ? high * .42 + 190 : 206}
+    lab.setInsets(alone ? {left: 24, right: 24, top: 24, bottom: 24} : phone ? {left: 0, right: 0, top: 64, bottom: panel ? high * .42 + 190 : 206}
       : {left: panel ? 440 : 96, right: innerWidth < 1100 ? 24 : 96, top: 64, bottom: 116}, first.current)
     first.current = false
-  }, [ready, phone, panel])
+  }, [ready, phone, panel, alone])
 
   return (
     <TooltipProvider delay={450}>
@@ -48,8 +48,8 @@ export function App({start}: {start: Start}) {
         <h1 className="sr-only">LocLab</h1>
         <Stage {...start} ready={() => setReady(true)} />
         {ready && <>
-          <Guard className="absolute bottom-40 left-1/2 -translate-x-1/2"><Callout /></Guard>
-          <div className="pointer-events-none absolute inset-0 flex flex-col p-5 max-md:p-3 max-md:pb-[max(.75rem,env(safe-area-inset-bottom))]">
+          {!alone && <Guard className="absolute bottom-40 left-1/2 -translate-x-1/2"><Callout /></Guard>}
+          <div inert={alone} className={cn('pointer-events-none absolute inset-0 flex flex-col p-5 max-md:p-3 max-md:pb-[max(.75rem,env(safe-area-inset-bottom))]', alone && 'invisible')}>
             <header className="grid grid-cols-[1fr_auto_1fr] items-start gap-3 max-md:grid-cols-[2.75rem_1fr] max-md:gap-2">
               <MenuButton small={phone} />
               <div className="grid justify-items-center gap-2"><Views /><Guard><ToolPill /></Guard></div>
@@ -58,7 +58,7 @@ export function App({start}: {start: Start}) {
               <Gizmo />
               {away && <Button variant="ghost" className="floating pointer-events-auto h-10 animate-in rounded-full bg-card px-3.5 fade-in-0" onClick={() => lab.fit()}><Focus className="text-primary" />Fit</Button>}
             </div>
-            {phone && <ScaleBar className="absolute top-16 left-3" />}
+            {phone && <ScaleBar className="visible absolute top-16 left-3" />}
             {!phone && (
               <div className="absolute top-26 bottom-30 left-5 flex items-start gap-3">
                 <Rail />
@@ -74,7 +74,7 @@ export function App({start}: {start: Start}) {
                 <div className="floating pointer-events-auto rounded-[24px] p-1"><Rail flat /></div>
               </> : (
                 <div className="grid grid-cols-[1fr_minmax(0,40rem)_1fr] items-end gap-4">
-                  <div><ScaleBar /></div>
+                  <div><ScaleBar className="visible" /></div>
                   <Guard><TimeCard /></Guard>
                   <div className={cn('flex justify-end')}><Chance /></div>
                 </div>

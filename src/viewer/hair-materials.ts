@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import {fibreLight, guideTable} from './fibre.glsl'
+import {fibreLight, guideTable, hairShine} from './fibre.glsl'
 import {lightUniforms} from './light'
 import {scalpShader, scalpUniforms} from './scalp'
 
@@ -21,6 +21,8 @@ export const frameUniforms = {
 // Values of one loc. They are set right before it is drawn.
 const locUniforms = () => ({
   uRow: {value: 0}, uJoints: {value: 1}, uMoved: {value: false}, uRadius: {value: 4}, uTint: {value: 0},
+  uGrown: {value: false}, // Drawn from nothing but its own hairs, see lab/hair/drawing.js.
+  uOval: {value: 1}, // Short side of a hair divided by its long side.
   uFeltAt: {value: new THREE.Vector4(2, 12, 0, 0)}, // Repeats around and along, and where the picture starts.
 })
 const shared = () => ({...lightUniforms, ...frameUniforms, ...scalpUniforms, ...locUniforms()})
@@ -35,27 +37,41 @@ precision highp int;
 ${guideTable}
 ${scalpShader}
 ${fibreLight}
+${hairShine}
 uniform float uPixels, uRadius, uTint, uGain;
 uniform bool uRootsOnly;
 uniform vec3 uGlow;
 
-struct Point { vec3 p; vec3 t; vec3 n; float width; vec3 colour; int kind; bool last; float at; float lift; vec3 out_; vec3 axis; };
+// "face" looks out of the flat side of the hair. It is 0 where nothing is known about it.
+struct Point { vec3 p; vec3 t; vec3 n; vec3 face; float width; vec3 colour; int kind; bool last; float at; float lift; vec3 out_; vec3 axis; };
 
 ivec4 split(uint w) { int i = int(w); return ivec4(i << 24, i << 16, i << 8, i) >> 24; }
+// Direction of a hair, and where its flat side looks. See packHairs in lab/strands.js.
+void lieOf(uvec2 rest, out vec3 way, out vec3 face) {
+  ivec4 b = split(rest.x);
+  if ((rest.y >> 24 & 64u) == 0u) { way = normalize(vec3(b.xyz) / 127. + vec3(0., 0., 1e-4)); face = vec3(0.); return; }
+  vec3 t = vec3(vec2(b.xy) / 127., 0.);
+  t.z = 1. - abs(t.x) - abs(t.y);
+  if (t.z < 0.) t.xy += t.z * mix(vec2(-1.), vec2(1.), greaterThanEqual(t.xy, vec2(0.)));
+  t = normalize(t);
+  float s = t.z >= 0. ? 1. : -1., a = -1. / (s + t.z), c = t.x * t.y * a, turn = float(b.z + 128) / 255. * 3.14159265;
+  way = t;
+  face = cos(turn) * vec3(1. + s * t.x * t.x * a, s * c, -s * t.x) + sin(turn) * vec3(c, s + t.y * t.y * a, -t.y);
+}
 
 // The share says how much a root hair follows its loc: 0 stays with the skin, 1
 // goes with the loc, less than 0 passes from one to the other as usual.
 Point look(vec3 p, float at, uvec2 rest, float share) {
   Point o;
   vec3 made = p;
-  vec4 lay = vec4(split(rest.x)) / 127.;
   uvec4 tone = uvec4(rest.y, rest.y >> 8, rest.y >> 16, rest.y >> 24) & 255u;
   o.at = at;
-  o.kind = int(tone.a & 127u);
+  o.kind = int(tone.a & 63u);
   o.last = tone.a > 127u;
-  o.width = max(0., lay.w) * .2;
+  o.width = max(0., float(split(rest.x).w) / 127.) * .2;
   o.colour = vec3(tone.rgb) / 255.;
-  vec3 t = normalize(lay.xyz + vec3(0., 0., 1e-4)), middle = along(0, at), away = p - middle;
+  vec3 t, face, middle = along(0, at), away = p - middle;
+  lieOf(rest, t, face);
   int i = int(at), last = int(uJoints);
   vec3 axis = normalize(joint(0, min(i + 1, last)) - joint(0, max(0, min(i, last - 1))));
   // A root hair stays in its pore. Further out it follows the loc.
@@ -65,6 +81,7 @@ Point look(vec3 p, float at, uvec2 rest, float share) {
     vec3 bent = turned(q, away);
     away = mix(away, bent, k);
     t = normalize(mix(t, turned(q, t), k));
+    face = mix(face, turned(q, face), k);
     axis = turned(q, axis);
     p = along(1, at) + away;
   }
@@ -77,26 +94,60 @@ Point look(vec3 p, float at, uvec2 rest, float share) {
   side /= max(reach, 1e-4);
   // On the scalp the hair faces away from the head, on the loc away from its middle.
   o.n = normalize(mix(axis + .25 * side, side, smoothstep(.2, 1.6, at)));
-  o.p = p; o.t = t;
+  o.p = p; o.t = t; o.face = face;
   return o;
 }
-vec3 colourOf(Point o, vec3 world, vec3 eye, mat3 room) {
-  vec3 T = normalize(room * o.t), N = normalize(room * o.n), V = normalize(eye - world), c;
-  float edge = pow(1. - abs(dot(N, V)), 2.);
+// How wide the oval of a hair looks from the eye, in widths of a round hair with
+// the same cross section.
+float breadthOf(Point o, vec3 world, vec3 eye, mat3 room) {
+  if (dot(o.face, o.face) < .1) return 1.;
+  vec3 T = normalize(room * o.t), V = normalize(eye - world), across = V - T * dot(V, T), F = room * o.face;
+  float f = dot(across, F - T * dot(F, T));
+  f = min(1., f * f / max(1e-6, dot(across, across)));
+  return sqrt(f / uOval + (1. - f) * uOval);
+}
+// What the pixels of a hair need. "even" is its colour without the shine. The
+// shine is added for every pixel, see hairShine: "gets" is how much of the key
+// light and of the light from behind arrives here.
+out vec3 vEven, vAlong, vFace, vEye;
+out vec2 vGets;
+out float vBreadth;
+// "who" is the number of the point in its loc.
+void colourIn(Point o, vec3 world, vec3 eye, mat3 room, float breadth, int who) {
+  vec3 T = normalize(room * o.t), N = normalize(room * o.n), V = normalize(eye - world);
+  float edge = pow(1. - abs(dot(N, V)), 2.), tint = uTint * (.10 + .55 * edge);
   vec2 body = bodyAt(o.at);
+  vAlong = T; vEye = V; vBreadth = breadth;
   // A loc that is made of nothing but its own hairs.
   if (body.x > 0.) {
-    c = amongHairs(world, T, N, V, room * o.out_, normalize(room * o.axis), body, o.colour * vec3(.40, .44, .485), openness(o.at));
-    return mix(c, uGlow * (.25 + .9 * edge), uTint * (.10 + .55 * edge));
+    vFace = room * o.face;
+    vFace = normalize(vFace - T * dot(vFace, T) + 1e-5 * N);
+    Lit l = amongHairs(world, T, N, room * o.out_, normalize(room * o.axis), body, o.colour * vec3(.40, .44, .485), openness(o.at), who);
+    vec2 none;
+    // The weak light from the front has no sharp shine of its own.
+    if (uFill.x > 0.) l.even += uFill * l.gets.z * shine(T, vFace, V, uFillFrom, uLampSize.z, breadth, N, none);
+    vGets = l.gets.xy * (1. - tint);
+    vEven = mix(l.even, uGlow * (.25 + .9 * edge), tint);
+    return;
   }
+  vFace = N; vGets = vec2(0.);
   // Hair deep inside gets less light than hair on top.
   float open = openness(o.at) * mix(.42, 1., smoothstep(.45, 1.15, o.lift));
   open *= .55 + .45 * smoothstep(.0, 1.2, o.at);
   // Darker and less brown than the generator's shades, as in photos of 4C hair.
   vec3 albedo = o.colour * vec3(.40, .44, .485) * (o.kind == 0 ? 1.3 : 1.);
-  c = fibre(T, N, V, albedo, open, lit(world, N));
-  return mix(c, uGlow * (.25 + .9 * edge), uTint * (.10 + .55 * edge));
+  vEven = mix(fibre(T, N, V, albedo, open, lit(world, N), litBy(uRimShadow, uRimShadowMatrix, uRimFrom, world, N)), uGlow * (.25 + .9 * edge), tint);
 }
+`
+// The same in the pixels of a line or a ribbon.
+const hairPixel = /* glsl */`
+#define PIXEL
+in vec3 vEven, vAlong, vFace, vEye;
+in vec2 vGets;
+in float vBreadth;
+uniform vec3 uKeyFrom, uKey, uRimFrom, uRim, uLampSize;
+uniform bool uGrown;
+${hairShine}
 `
 
 // Each entry tells of one hair: its first vertex, the vertex after its last, where
@@ -137,8 +188,7 @@ export const lineMaterial = (changed = false) => new THREE.ShaderMaterial({
   vertexShader: /* glsl */`
 in uvec4 pack;
 uniform vec3 uLow, uBox;
-out vec4 vColour;
-out float vPart;
+out float vPart, vCover;
 #if CHANGED
 flat out vec4 vGap;
 out float vAt;
@@ -155,15 +205,17 @@ void main() {
 #endif
   Point o = look(uLow + uBox * a.xyz, a.w * uJoints, pack.zw, part);
   vPart = part;
-  if (uRootsOnly && o.kind != 0) { vColour = vec4(0.); ${outside} return; }
+  if (uRootsOnly && o.kind != 0) { vCover = 0.; vEven = vAlong = vFace = vEye = vec3(0.); vGets = vec2(0.); vBreadth = 1.; ${outside} return; }
   vec4 world = modelMatrix * vec4(o.p, 1.), view = viewMatrix * world;
   gl_Position = projectionMatrix * view;
-  float cover = min(1., o.width * uPixels / max(1e-3, isOrthographic ? 1. : -view.z) * uGain);
-  vColour = vec4(colourOf(o, world.xyz, cameraPosition, mat3(modelMatrix)), 1.) * cover;
+  mat3 room = mat3(modelMatrix);
+  float breadth = breadthOf(o, world.xyz, cameraPosition, room);
+  vCover = min(1., o.width * breadth * uPixels / max(1e-3, isOrthographic ? 1. : -view.z) * uGain);
+  colourIn(o, world.xyz, cameraPosition, room, breadth, gl_VertexID);
 }`,
   fragmentShader: /* glsl */`
-in vec4 vColour;
-in float vPart;
+${hairPixel}
+in float vPart, vCover;
 #if CHANGED
 flat in vec4 vGap;
 in float vAt;
@@ -175,7 +227,14 @@ void main() {
   // surface of the loc is gone too. The end of each piece of line knows about it.
   if (vPart > 1.001 || abs(vPart - round(vPart)) > .001 || (vGap.x >= 0. && vAt > vGap.z && vAt < -vGap.w)) discard;
 #endif
-  colour = vColour;
+  vec3 c = vEven;
+  if (uGrown) {
+    vec3 T = normalize(vAlong), V = normalize(vEye), F = normalize(vFace - T * dot(vFace, T));
+    vec2 none;
+    c += uKey * vGets.x * shine(T, F, V, uKeyFrom, uLampSize.x, vBreadth, V, none);
+    if (uRim.x > 0.) c += uRim * vGets.y * shine(T, F, V, uRimFrom, uLampSize.y, vBreadth, V, none);
+  }
+  colour = vec4(c, 1.) * vCover;
 }`,
 })
 
@@ -200,9 +259,8 @@ in uvec2 pack0, pack1;
 #endif
 uniform vec2 uSize;
 uniform int uFirst;
-out vec3 vColour, vAcross, vWorld;
-out float vRidge, vCover;
-flat out vec3 vShine;
+out vec3 vRight;
+out float vRidge, vCover, vWide;
 ${strandCommon}
 ${fateCheck}
 struct Made { vec3 p; float at; uvec2 rest; };
@@ -216,14 +274,14 @@ Made made(uvec4 k) { vec4 a = vec4(unpackSnorm2x16(k.x), unpackSnorm2x16(k.y)) *
 #endif
 Point now(Made m, float part) { return look(m.p, m.at, m.rest, part); }
 void main() {
-  vColour = vAcross = vWorld = vShine = vec3(0.); vRidge = vCover = 0.;
+  vEven = vAlong = vFace = vEye = vRight = vec3(0.); vGets = vec2(0.); vBreadth = 1.; vRidge = vCover = vWide = 0.;
   bool end = corner.y > .5;
   Made a = FROM;
   int first = uFirst + gl_InstanceID;
   vec4 fate = fateOf(first + 1);
   float part = partOf(fate, float(first));
   uint what = a.rest.y >> 24;
-  bool root = (what & 127u) == 0u;
+  bool root = (what & 63u) == 0u;
   if (what > 127u || (uRootsOnly && !root) || part > 1.5) { ${outside} return; }
   Made b = TO, m = a;
   if (end) m = b;
@@ -231,7 +289,9 @@ void main() {
   // Drawn out by a pull, a root hair no longer runs in the direction it was made in.
   if (root && (uMoved || uScalpBounds0.z > 0.)) {
     float rise = (b.at - a.at) / max(1e-4, distance(a.p, b.p));
-    vec3 way = vec4(split(m.rest.x)).xyz, ahead = look(m.p + .05 * normalize(way + vec3(0., 0., 1e-4)), max(0., m.at + .05 * rise), m.rest, part).p - o.p;
+    vec3 way, face;
+    lieOf(m.rest, way, face);
+    vec3 ahead = look(m.p + .05 * way, max(0., m.at + .05 * rise), m.rest, part).p - o.p;
     if (dot(ahead, ahead) > 1e-8) o.t = normalize(ahead);
   }
   // A stump ends where the hair was cut, also between two points.
@@ -245,26 +305,42 @@ void main() {
   // A hair that points at the viewer has no side. Take the one across its step.
   if (turned < .05) { right = cross(mat3(viewMatrix) * mat3(modelMatrix) * (now(b, part).p - now(a, part).p) + vec3(1e-4, 0., 0.), aim); turned = max(length(right), 1e-5); }
   right /= turned;
-  float pixels = uPixels / max(1e-3, isOrthographic ? 1. : -view.z), wide = o.width * pixels;
+  mat3 room = mat3(modelMatrix);
+  float breadth = breadthOf(o, world.xyz, cameraPosition, room), width = o.width * breadth;
+  float pixels = uPixels / max(1e-3, isOrthographic ? 1. : -view.z), wide = width * pixels;
   // The ribbon is never narrower than a pixel. Then it is as opaque as its share.
   vCover = min(1., wide / max(wide, 1.15) * uGain);
-  view.xyz += right * corner.x * .5 * max(o.width, 1.15 / pixels) ;
+  view.xyz += right * corner.x * .5 * max(width, 1.15 / pixels);
   gl_Position = projectionMatrix * view;
-  vRidge = corner.x;
-  vColour = colourOf(o, world.xyz, cameraPosition, mat3(modelMatrix));
+  vRidge = corner.x; vWide = wide; vRight = right * mat3(viewMatrix);
+  colourIn(o, world.xyz, cameraPosition, room, breadth, end ? first + 1 : first);
 }`,
   fragmentShader: /* glsl */`
-in vec3 vColour, vAcross, vWorld;
-in float vRidge, vCover;
-flat in vec3 vShine;
+${hairPixel}
+in vec3 vRight;
+in float vRidge, vCover, vWide;
 layout(location = 0) out vec4 colour;
+// The light of a lamp is a thin line along the hair. From afar only its average is seen.
+float lineAt(vec2 bright) {
+  float s = max(bright.y, 1.2 / vWide), x = (vRidge - bright.x) / s;
+  return mix(1., 2. * exp(-.5 * x * x) / (s * 2.5066), smoothstep(2., 5., vWide));
+}
 void main() {
   if (vCover <= 0.) discard;
   float round_ = sqrt(max(0., 1. - vRidge * vRidge));
-  float glint = exp(-7. * (vRidge + .22) * (vRidge + .22));
   // The narrower the hair on screen, the less of its roundness can be seen.
   float seen = smoothstep(.8, 2.6, vCover * 2.6);
-  colour = vec4(vColour * mix(1., (.50 + .50 * round_) * (.80 + .55 * glint), seen), 1.) * vCover;
+  if (!uGrown) {
+    float glint = exp(-7. * (vRidge + .22) * (vRidge + .22));
+    colour = vec4(vEven * mix(1., (.50 + .50 * round_) * (.80 + .55 * glint), seen), 1.) * vCover;
+    return;
+  }
+  vec3 c = vEven * mix(1., .56 + .56 * round_, seen), T = normalize(vAlong), V = normalize(vEye), F = normalize(vFace - T * dot(vFace, T)), right = normalize(vRight);
+  vec2 bright;
+  float key = shine(T, F, V, uKeyFrom, uLampSize.x, vBreadth, right, bright);
+  c += uKey * vGets.x * key * lineAt(bright);
+  if (uRim.x > 0.) { float rim = shine(T, F, V, uRimFrom, uLampSize.y, vBreadth, right, bright); c += uRim * vGets.y * rim * lineAt(bright); }
+  colour = vec4(c, 1.) * vCover;
 }`,
 })
 
@@ -277,7 +353,7 @@ ${guideTable}
 uniform float uRadius;
 out vec3 vWorld, vNormal, vAxis;
 out vec2 vAt;
-out float vTone, vFill, vOpen, vJoint, vShade;
+out float vTone, vFill, vOpen, vJoint, vShade, vBehind;
 `
 const corePlace = /* glsl */`
   float j = clamp(place.w, 0., uJoints - .0001);
@@ -298,13 +374,13 @@ void main() {
   mat3 room = mat3(modelMatrix);
   vec4 world = modelMatrix * vec4(p, 1.);
   vWorld = world.xyz; vNormal = room * n; vAxis = room * axis; vAt = at; vTone = tone.r; vFill = tone.a; vOpen = openness(j); vJoint = j;
-  vShade = lit(vWorld, normalize(vNormal));
+  vShade = lit(vWorld, normalize(vNormal)); vBehind = litBy(uRimShadow, uRimShadowMatrix, uRimFrom, vWorld, normalize(vNormal));
   gl_Position = projectionMatrix * viewMatrix * world;
 }`
 const coreCommon = /* glsl */`
 in vec3 vWorld, vNormal, vAxis;
 in vec2 vAt;
-in float vTone, vFill, vOpen, vJoint, vShade;
+in float vTone, vFill, vOpen, vJoint, vShade, vBehind;
 uniform sampler2D uFelt;
 uniform bool uFelted;
 uniform float uFeltFine;
@@ -327,7 +403,7 @@ vec3 feltLight(vec4 f, vec3 N, vec3 V, vec3 A, vec3 B) {
   vec3 M = normalize(abs(det) * N - .34 * g);
   vec3 albedo = vec3(.0085, .0081, .0082);
   float open = vOpen * (.04 + .96 * f.a * f.a), tone = (f.r * 4. * 1.25 + .03) * vTone * 255. / 160.;
-  vec3 one = fibre(T, M, V, albedo, open, vShade), other = fibre(normalize(cross(M, T)), M, V, albedo, open, vShade);
+  vec3 one = fibre(T, M, V, albedo, open, vShade, vBehind), other = fibre(normalize(cross(M, T)), M, V, albedo, open, vShade, vBehind);
   return mix(.5 * (one + other), one, sure) * tone;
 }
 // The picture is 13 mm wide and would come back again and again along a loc. So
@@ -364,7 +440,7 @@ void main() {
   if (uInside) { colour = vec4(glow(vec3(.0011, .00098, .0009) * vOpen, N, V), 1.); return; }
   vec4 f = vec4(0.);
   if (uFelted) { f = feltHere(); c = feltLight(f, N, V, A, B); }
-  else c = fibre(normalize(A + .5 * B), N, V, vec3(.0125, .0108, .0098) * (vTone * 255. / 160.), vOpen * .55, vShade);
+  else c = fibre(normalize(A + .5 * B), N, V, vec3(.0125, .0108, .0098) * (vTone * 255. / 160.), vOpen * .55, vShade, vBehind);
   if (uPictured) {
     vec4 s = texture(uPicture, vec2(vAt.x, vAt.y / uPictureEnd));
     float cover = s.b;
@@ -372,7 +448,7 @@ void main() {
       float lean = (s.g - .5 * cover) / cover * 3.14159265;
       // A round hair catches a little more light than one that is painted on.
       vec3 tint = vec3(.48, .454, .454) * (s.r / cover / 16.);
-      vec3 over = fibre(normalize(A * cos(lean) + B * sin(lean)), N, V, tint, vOpen, vShade);
+      vec3 over = fibre(normalize(A * cos(lean) + B * sin(lean)), N, V, tint, vOpen, vShade, vBehind);
       // Tufts that stand out lie over the wound hairs.
       c = mix(c, over, cover * (1. - .95 * smoothstep(.26, .52, f.a)));
     }

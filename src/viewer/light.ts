@@ -4,24 +4,53 @@ import * as THREE from 'three'
 
 const colour = (hex: number, strength: number) => { const c = new THREE.Color(hex); return new THREE.Vector3(c.r, c.g, c.b).multiplyScalar(strength) }
 
-export const studio = {
-  // A large soft source, high and to the left of the camera.
-  key: {from: new THREE.Vector3(-.52, -.66, .62).normalize(), light: colour(0xfff1e2, 3.1)},
-  // A second soft source from behind on the right, for the outline of the hair.
-  rim: {from: new THREE.Vector3(.58, .62, .52).normalize(), light: colour(0xffe9d6, 2.3)},
-  // Weak light from the viewer's side, so nothing turns black.
-  fill: {from: new THREE.Vector3(.35, -.86, .1).normalize(), light: colour(0xf1f3ff, .75)},
-  sky: colour(0xfdfaf6, 1.05),
-  ground: colour(0xf1e3d3, .55),
+// A lamp: where it stands, how strong it is, and half of the angle that it fills
+// seen from the head, in radians. A small lamp makes hard shadows and short glints.
+interface Lamp { from: THREE.Vector3; light: THREE.Vector3; size: number }
+interface Room { key: Lamp; rim: Lamp; fill: Lamp; sky: THREE.Vector3; ground: THREE.Vector3; held?: boolean }
+export type LightName = 'studio' | 'window' | 'sun' | 'flash'
+const lamp = (x: number, y: number, z: number, hex: number, strength: number, size: number): Lamp => ({from: new THREE.Vector3(x, y, z).normalize(), light: colour(hex, strength), size})
+const none = lamp(0, 0, 1, 0, 0, .16)
+
+// x to the right of the viewer, y away from the viewer, z up. All four are about
+// equally bright on skin that faces the lamp, as if a camera had set its exposure.
+export const rooms: Record<LightName, Room> = {
+  studio: {
+    // A large soft source, high and to the left of the camera.
+    key: lamp(-.52, -.66, .62, 0xfff1e2, 3.1, .16),
+    // A second soft source from behind on the right, for the outline of the hair.
+    rim: lamp(.58, .62, .52, 0xffe9d6, 2.3, .16),
+    // Weak light from the viewer's side, so nothing turns black.
+    fill: lamp(.35, -.86, .1, 0xf1f3ff, .75, .16),
+    sky: colour(0xfdfaf6, 1.05), ground: colour(0xf1e3d3, .55),
+  },
+  // A window of 1.2 by 1.5 m on the left, 1.7 m away. The walls send a quarter back.
+  window: {
+    key: lamp(-.82, -.5, .3, 0xf6f8ff, 3.6, .38), rim: none, fill: lamp(.8, -.55, .1, 0xfff3e4, .5, .5),
+    sky: colour(0xfbf7f1, .7), ground: colour(0xefe2d2, .45),
+  },
+  // The sun, 50 degrees high, half a degree wide. The clear sky gives a fifth of its light and is blue.
+  sun: {
+    key: lamp(-.42, -.49, .77, 0xfff3e0, 5.4, .00465), rim: none, fill: none,
+    sky: colour(0xcfe0ff, 1.1), ground: colour(0xf0dcc2, .75),
+  },
+  // The lamp of a camera, a hand's breadth above the lens, in a dim room.
+  flash: {
+    key: lamp(-.02, -1, .1, 0xf8faff, 4.6, .02), rim: none, fill: none,
+    sky: colour(0xffefdc, .6), ground: colour(0xf0dcc2, .35), held: true,
+  },
 }
 
 // three.js spreads light over a surface by dividing by pi. The hair does the same.
 const spread = (light: THREE.Vector3) => ({value: light.clone().divideScalar(Math.PI)})
+const {studio} = rooms
 export const lightUniforms = {
   uKeyFrom: {value: studio.key.from.clone()}, uKey: spread(studio.key.light),
   uRimFrom: {value: studio.rim.from.clone()}, uRim: spread(studio.rim.light),
   uFillFrom: {value: studio.fill.from.clone()}, uFill: spread(studio.fill.light),
   uSky: spread(studio.sky), uGround: spread(studio.ground),
+  // Sizes of the three lamps.
+  uLampSize: {value: new THREE.Vector3(studio.key.size, studio.rim.size, studio.fill.size)},
   uShadow: {value: null as THREE.Texture | null}, uShadowMatrix: {value: new THREE.Matrix4()}, uShadowTexel: {value: 1 / 2048}, uShadowOn: {value: 0},
   // The same for the light from behind, or it would shine through the head.
   uRimShadow: {value: null as THREE.Texture | null}, uRimShadowMatrix: {value: new THREE.Matrix4()},
@@ -32,55 +61,48 @@ export const lightUniforms = {
 }
 
 // How much of the key light, and of the light from behind, reaches a point on
-// the skin. Both are large soft sources: the further away the hair, the softer
-// its shadow.
+// the skin. The larger the lamp and the further away the hair, the softer its
+// shadow.
 export const softShadow = /* glsl */`
 uniform sampler2D uShadow, uRimShadow;
 uniform mat4 uShadowMatrix, uRimShadowMatrix;
 uniform float uShadowTexel, uShadowOn, uSpin;
 uniform vec2 uShadowSize;
+uniform vec3 uLampSize;
 float casterAt(sampler2D map, vec2 uv) { return dot(texture(map, uv), vec4(255. / 256., 255. / 65536., 255. / 16777216., 1. / 16777216.)); }
 vec2 spread(int i, float n, float turn) { float r = sqrt((float(i) + .5) / n), a = float(i) * 2.3999632 + turn; return r * vec2(cos(a), sin(a)); }
-float shadowOf(sampler2D map, mat4 place, vec3 from, vec3 world, vec3 normal) {
+float shadowOf(sampler2D map, mat4 place, vec3 from, vec3 world, vec3 normal, float size) {
   if (uShadowOn == 0.) return 1.;
   vec4 s = place * vec4(world + normal * .7 + from * .5, 1.);
   vec3 p = s.xyz / s.w;
   if (p.x <= 0. || p.x >= 1. || p.y <= 0. || p.y >= 1. || p.z >= 1.) return 1.;
   float turn = 6.2831853 * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))) + uSpin);
-  float gap = 0., found = 0.;
+  // No edge is sharper than the shadow picture.
+  float gap = 0., found = 0., least = min(.7, max(28. * size, 1.5 * uShadowTexel * uShadowSize.x));
   for (int i = 0; i < 6; i++) {
-    float d = casterAt(map, p.xy + spread(i, 6., turn) * 4.5 / uShadowSize.x);
+    float d = casterAt(map, p.xy + spread(i, 6., turn) * max(28. * size, least) / uShadowSize.x);
     if (d < p.z) { gap += p.z - d; found++; }
   }
   if (found == 0.) return 1.;
-  float wide = clamp(gap / found * uShadowSize.y * .16, .7, 6.) / uShadowSize.x, sum = 0.;
+  float wide = clamp(gap / found * uShadowSize.y * size, least, 37. * size + least) / uShadowSize.x, sum = 0.;
   for (int i = 0; i < 10; i++) sum += step(p.z, casterAt(map, p.xy + spread(i, 10., turn + 1.7) * wide));
   return sum / 10.;
 }
-float keyShadow(vec3 world, vec3 normal) { return shadowOf(uShadow, uShadowMatrix, uKeyFrom, world, normal); }
-float rimShadow(vec3 world, vec3 normal) { return shadowOf(uRimShadow, uRimShadowMatrix, uRimFrom, world, normal); }
+float keyShadow(vec3 world, vec3 normal) { return shadowOf(uShadow, uShadowMatrix, uKeyFrom, world, normal, uLampSize.x); }
+float rimShadow(vec3 world, vec3 normal) { return shadowOf(uRimShadow, uRimShadowMatrix, uRimFrom, world, normal, uLampSize.y); }
 `
 
 export class Lights {
   readonly group = new THREE.Group()
-  readonly key: THREE.DirectionalLight
-  private readonly rim: THREE.DirectionalLight
-  private readonly fill: THREE.DirectionalLight
-  private readonly sky: THREE.HemisphereLight
+  readonly key = new THREE.DirectionalLight()
+  private readonly rim = new THREE.DirectionalLight()
+  private readonly fill = new THREE.DirectionalLight()
+  private readonly sky = new THREE.HemisphereLight()
+  private room = rooms.studio
 
   constructor(shadowSize: number) {
-    const lamp = ({from, light}: {from: THREE.Vector3; light: THREE.Vector3}) => {
-      const l = new THREE.DirectionalLight(new THREE.Color(light.x, light.y, light.z), 1)
-      l.position.copy(from).multiplyScalar(700)
-      this.group.add(l, l.target)
-      return l
-    }
-    this.key = lamp(studio.key); this.rim = lamp(studio.rim); this.fill = lamp(studio.fill)
-    this.sky = new THREE.HemisphereLight()
-    this.sky.color.setRGB(studio.sky.x, studio.sky.y, studio.sky.z)
-    this.sky.groundColor.setRGB(studio.ground.x, studio.ground.y, studio.ground.z)
     this.sky.position.set(0, 0, 1)
-    this.group.add(this.sky)
+    this.group.add(this.key, this.key.target, this.rim, this.rim.target, this.fill, this.fill.target, this.sky)
     for (const [lamp, size] of [[this.key, shadowSize], [this.rim, shadowSize / 2]] as const) {
       lamp.castShadow = true
       lamp.shadow.mapSize.set(size, size)
@@ -89,22 +111,44 @@ export class Lights {
       lamp.shadow.radius = 3
     }
     lightUniforms.uShadowTexel.value = 1 / shadowSize
+    this.use('studio')
   }
 
-  // The lights are fixed to the room, but turn a little with the viewer. The
-  // side that you look at is then never in the dark.
-  follow(yaw: number) {
-    const turn = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), yaw)
-    for (const [lamp, {from}, uniform] of [
-      [this.key, studio.key, lightUniforms.uKeyFrom], [this.rim, studio.rim, lightUniforms.uRimFrom], [this.fill, studio.fill, lightUniforms.uFillFrom],
+  // Which lamps there are.
+  use(name: LightName) {
+    const room = this.room = rooms[name], u = lightUniforms
+    for (const [light, {light: c}, uniform] of [[this.key, room.key, u.uKey], [this.rim, room.rim, u.uRim], [this.fill, room.fill, u.uFill]] as const) {
+      light.color.setRGB(c.x, c.y, c.z); uniform.value.copy(c).divideScalar(Math.PI)
+    }
+    this.sky.color.setRGB(room.sky.x, room.sky.y, room.sky.z); this.sky.groundColor.setRGB(room.ground.x, room.ground.y, room.ground.z)
+    u.uSky.value.copy(room.sky).divideScalar(Math.PI); u.uGround.value.copy(room.ground).divideScalar(Math.PI)
+    u.uLampSize.value.set(room.key.size, room.rim.size, room.fill.size)
+    // A lamp that is off needs no shadow.
+    this.rim.shadow.autoUpdate = room.rim.light.x > 0
+    this.turned = ''
+  }
+  private turned = ''
+
+  // The lights are fixed to the room, but turn with the viewer. The side that you
+  // look at is then never in the dark. A lamp on the camera also goes up and down
+  // with it. Says whether anything moved.
+  follow(yaw: number, pitch: number) {
+    const {room} = this, up = room.held ? pitch : 0, now = `${yaw} ${up}`
+    if (now === this.turned) return false
+    this.turned = now
+    const turn = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), yaw).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -up))
+    for (const [light, {from}, uniform] of [
+      [this.key, room.key, lightUniforms.uKeyFrom], [this.rim, room.rim, lightUniforms.uRimFrom], [this.fill, room.fill, lightUniforms.uFillFrom],
     ] as const) {
       uniform.value.copy(from).applyQuaternion(turn)
-      lamp.position.copy(this.key.target.position).addScaledVector(uniform.value, 700)
+      light.position.copy(this.key.target.position).addScaledVector(uniform.value, 700)
     }
+    return true
   }
 
   // Fit the shadow around what is shown.
   frame(centre: THREE.Vector3, radius: number) {
+    this.turned = ''
     for (const lamp of [this.key, this.rim, this.fill]) { lamp.target.position.copy(centre); lamp.target.updateMatrixWorld() }
     for (const {shadow: {camera}} of [this.key, this.rim]) {
       camera.left = camera.bottom = -radius; camera.right = camera.top = radius
@@ -114,13 +158,17 @@ export class Lights {
     lightUniforms.uShadowSize.value.set(2 * radius, 3.2 * radius)
   }
 
-  // The hair reads the same shadow map as the skin.
+  // The hair reads the same shadow pictures as the skin. They are drawn anew right
+  // before the scene, so their place is worked out here. Says whether there are any
+  // yet: three.js makes each of them when it is drawn for the first time.
   share(renderer: THREE.WebGLRenderer) {
-    const map = this.key.shadow.map
-    lightUniforms.uShadow.value = map?.texture ?? null
-    lightUniforms.uShadowMatrix.value.copy(this.key.shadow.matrix)
-    lightUniforms.uRimShadow.value = this.rim.shadow.map?.texture ?? null
-    lightUniforms.uRimShadowMatrix.value.copy(this.rim.shadow.matrix)
-    lightUniforms.uShadowOn.value = map && renderer.shadowMap.enabled ? 1 : 0
+    const {key, rim} = this, on = renderer.shadowMap.enabled
+    for (const lamp of [key, rim]) { lamp.updateMatrixWorld(); lamp.shadow.updateMatrices(lamp) }
+    lightUniforms.uShadow.value = key.shadow.map?.texture ?? null
+    lightUniforms.uShadowMatrix.value.copy(key.shadow.matrix)
+    lightUniforms.uRimShadow.value = rim.shadow.map?.texture ?? null
+    lightUniforms.uRimShadowMatrix.value.copy(rim.shadow.matrix)
+    lightUniforms.uShadowOn.value = key.shadow.map && on ? 1 : 0
+    return !on || (!!key.shadow.map && (!rim.shadow.autoUpdate || !!rim.shadow.map))
   }
 }

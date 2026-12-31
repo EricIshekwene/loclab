@@ -8,7 +8,7 @@ import {canPull, tied, viewOf} from './views'
 const sides: Record<string, Direction> = {'1': 'front', '2': 'crown', '3': 'back', '4': 'left', '5': 'right', '0': 'threeQuarter'}
 export const keys: [string, string][] = [
   ['Space', 'Let the hair grow, or stop'], ['1 2 3 4 5', 'Front, crown, back, left side, right side'], ['0', 'Three-quarter view'], ['F', 'Bring everything back into view'],
-  ['P H', 'Pull a loc, pull a hair'], ['V', 'What to show'],
+  ['P H', 'Pull a loc, pull a hair'], ['V', 'What to show'], ['M', 'Hide all panels, or bring them back'],
   ['+ −', 'Zoom'], ['Arrow keys', 'Turn the view'], ['R', 'Stand the head upright'], ['Esc', 'Put the tool down, let go of the loc, close the card'],
 ]
 
@@ -22,7 +22,7 @@ export function useKeys() {
       if (mod && key === 'y' && !typing) { e.preventDefault(); lab.redo(); return }
       if (typing || mod || e.altKey || document.querySelector('[role=dialog][data-open], [role=alertdialog][data-open]')) return
       if (key === 'escape') {
-        if (state.growing) lab.stopGrowing(); else if (state.tool !== 'look') lab.setTool('look')
+        if (state.alone) lab.hide(false); else if (state.growing) lab.stopGrowing(); else if (state.tool !== 'look') lab.setTool('look')
         else if (lab.case?.selected) lab.leave(); else if (state.panel) lab.show(null)
         return
       }
@@ -33,7 +33,8 @@ export function useKeys() {
         const tool = key === 'p' ? 'pull' : 'hair'
         if (!viewOf(state.workspace).tools.includes(tool)) return
         if (canPull(tool, lab.case?.settings)) lab.setTool(state.tool === tool ? 'look' : tool); else toast(tied)
-      } else if (key === 'v') lab.show(state.panel === 'show' ? null : 'show')
+      } else if (key === 'v') { lab.hide(false); lab.show(state.panel === 'show' ? null : 'show') }
+      else if (key === 'm') lab.hide()
       else if (key === 'f') lab.fit()
       else if (key === 'r') void lab.act('Standing the head upright', 'straighten')
       else if (key === '+' || key === '=') lab.viewer.zoom(.8)

@@ -40,8 +40,9 @@ export interface Section {
   strands: PackedHairs
   core: {place: Float32Array; normal: Int8Array; at: Float32Array; colour: Uint8Array; index: Uint16Array | Uint32Array}
   // Only for locs that are drawn from nothing but their own hairs, see lab/hair/drawing.js:
-  // half width at every joint in mm, and how fast light dies between the hairs in 1/mm.
-  body?: {wide: Float32Array; dark: Float32Array}
+  // half width at every joint in mm, how fast light dies between the hairs in 1/mm, and
+  // the short side of a hair divided by its long side.
+  body?: {wide: Float32Array; dark: Float32Array; flat: number}
   picture: {data: Uint8Array; width: number; height: number; end: number} | null
   shade: {left: number; top: number; width: number; height: number; data: Float32Array} | null
   openings: Openings | null
