@@ -8,8 +8,9 @@ function Slider({
   min = 0,
   max = 100,
   "aria-label": label,
+  says,
   ...props
-}: SliderPrimitive.Root.Props) {
+}: SliderPrimitive.Root.Props & { says?: (value: number) => string }) {
   const current = value ?? defaultValue
   const _values = Array.isArray(current)
     ? current
@@ -43,6 +44,7 @@ function Slider({
             data-slot="slider-thumb"
             key={index}
             aria-label={label}
+            getAriaValueText={says && ((_, value) => says(value))}
             className="relative block size-3.5 shrink-0 rounded-full border border-primary bg-card shadow-xs ring-ring/30 transition-[box-shadow] select-none after:absolute after:-inset-2 hover:ring-4 focus-visible:outline-hidden active:ring-6 has-focus-visible:ring-4 has-focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 pointer-coarse:size-5"
           />
         ))}

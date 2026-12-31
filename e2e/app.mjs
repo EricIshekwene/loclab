@@ -10,6 +10,8 @@ import {test as base, expect} from '@playwright/test'
 export {expect}
 const load = createRequire(import.meta.url)
 export const {setting, stock, lockable, stages, stageLengths, stageDiameters, patterns} = load('../lab/settings.js')
+// Where a value lies on its slider.
+const {placeOf, valueAt} = load('../lab/scale.js')
 // Settings that can't be larger than another one.
 const {relations} = load('../lab/scalp/evidence.js'), limitedBy = Object.fromEntries(relations.map(r => ['scalp.' + r.low, 'scalp.' + r.high]))
 
@@ -153,11 +155,11 @@ export class Studio {
     const usual = await this.usual(key), top = limitedBy[key] ? await this.value(limitedBy[key]) : max, field = row.getByRole('textbox')
     const typed = [.3, .45, .6, .2, .1].map(grid).find(v => Math.abs(v - usual) > step && v <= top)
     // Not to where it was: there is nothing to reset then.
-    const share = Math.abs((usual - min) / (max - min) - .8) < .1 ? .5 : .8, far = (Math.min(min + share * (max - min), top) - min) / (max - min)
+    const place = value => placeOf(setting[key], value), share = Math.abs(place(usual) - .8) < .1 ? .5 : .8, far = Math.min(valueAt(setting[key], share), top)
     await field.fill(String(this.shown(key, typed))); await field.press('Enter')
     await expect.poll(reads, `${key} typed`).toBeCloseTo(typed, 5)
     await this.slide(key, share)
-    await expect.poll(async () => Math.abs((await reads() - min) / (max - min) - far), `${key} slid to ${100 * share} %`).toBeLessThan(.04 + step / (max - min))
+    await expect.poll(async () => Math.abs(place(await reads()) - place(far)), `${key} slid to ${100 * share} %`).toBeLessThan(.04 + place(far) - place(far - step))
     await row.getByRole('button', {name: 'Reset ' + label.toLowerCase(), exact: true}).click()
     await expect.poll(reads, `${key} back to usual`).toBeCloseTo(usual, 5)
     if (!lockable.includes(key)) return

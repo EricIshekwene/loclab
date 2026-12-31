@@ -2,6 +2,7 @@
 // the list in lab/settings.js, so a new setting there needs no new screen.
 import {Lock, LockOpen, RotateCcw} from 'lucide-react'
 import {cn} from 'cn'
+import {bendOf, placeOf, valueAt} from '#lab/scale.js'
 import {lockable, setting, stock} from '#lab/settings.js'
 import {NumberField, NumberFieldInput} from '@/components/ui/number-field'
 import {Popover, PopoverContent, PopoverTrigger} from '@/components/ui/popover'
@@ -136,8 +137,29 @@ function NumberRow({name, disabled = false}: {name: string; disabled?: boolean})
         <span className="min-w-7 shrink-0 text-xs text-muted-foreground">{unit}</span>
         {lockable.includes(name) && <LockButton name={name} label={item.label} />}
       </div>
-      <Slider value={value} min={item.min} max={item.max} step={item.step} disabled={disabled} aria-label={item.label}
-        onValueChange={next => lab.preview({[name]: keep(show(next as number))})} onValueCommitted={next => void lab.apply({[name]: keep(show(next as number))})} />
+      {bendOf(item)
+        ? <WideSlider item={item} value={value} disabled={disabled} />
+        : <Slider value={value} min={item.min} max={item.max} step={item.step} disabled={disabled} aria-label={item.label}
+            onValueChange={next => lab.preview({[name]: keep(show(next as number))})} onValueCommitted={next => void lab.apply({[name]: keep(show(next as number))})} />}
     </div>
+  )
+}
+// For very wide ranges the slider starts slowly, see lab/scale.js. It moves over
+// places on the way, but the arrow keys still go from step to step of the value.
+const way = 1000
+function WideSlider({item, value, disabled}: {item: Item; value: number; disabled: boolean}) {
+  const {keep, show, unit} = reading(item), at = (place: number) => keep(show(valueAt(item, place / way)))
+  const keys: Record<string, number> = {ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1, PageUp: 10, PageDown: -10}
+  return (
+    <Slider value={placeOf(item, value) * way} min={0} max={way} step={1} disabled={disabled} aria-label={item.label}
+      says={place => `${show(at(place))}${unit && unit !== '%' ? ' ' : ''}${unit}`}
+      onKeyDownCapture={e => {
+        const steps = (keys[e.key] ?? 0) * (e.shiftKey && !e.key.startsWith('Page') ? 10 : 1)
+        if (!steps || disabled) return
+        e.preventDefault()
+        const next = keep(show(value + steps * item.step))
+        if (next !== value) void lab.apply({[item.key]: next})
+      }}
+      onValueChange={next => lab.preview({[item.key]: at(next as number)})} onValueCommitted={next => void lab.apply({[item.key]: at(next as number)})} />
   )
 }

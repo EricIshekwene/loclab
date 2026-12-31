@@ -302,7 +302,7 @@ export class Viewer {
     out.applyQuaternion(this.model.quaternion).normalize()
     const flat = Math.hypot(out.x, out.y), side = flat > .5 ? Math.atan2(out.x, -out.y) : 0
     // Single hairs are looked at from obliquely above, wherever on the head they stand.
-    if (this.plot) { const up = Math.atan2(out.z, flat); this.fly(this.rig.frame(this.points(), side + yaw, up > 1.05 ? .52 : Math.max(.1, Math.min(1.2, up + .6))), now); return }
+    if (this.plot) { const up = Math.atan2(out.z, flat); this.fly(this.rig.frame(this.points(), side + yaw, up > 1.05 ? .72 : Math.max(.1, Math.min(1.2, up + .6))), now); return }
     this.fly(this.rig.frame(this.points(), side + yaw, .34), now)
   }
   // Bring everything back into view from where the camera is now.
