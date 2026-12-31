@@ -171,7 +171,7 @@ export class HairLayer {
     for (const loc of this.locs) {
       if (!loc.stale) continue
       loc.stale = false
-      loc.moved = this.table.write(loc.row, loc.shown?.rest ?? loc.rest, loc.live, loc.open)
+      loc.moved = this.table.write(loc.row, loc.shown?.rest ?? loc.rest, loc.live, loc.open, loc.shown?.section.body)
       // The guide layer always needs the live line, also while an older drawing is up.
       if (loc.shown && loc.shown.rest.length !== loc.live.length) loc.moved = false
     }
@@ -224,8 +224,8 @@ export class HairLayer {
     } else {
       // The hairs near the scalp are the first batch. They are thinner than a
       // pixel here, so lines are enough. The wound hairs of the later batches
-      // are thicker.
-      const lines = level === 'mid' ? 1 : s.batches, end = s.cuts[lines * wide - 2], stop = s.cuts[lines * wide - 1]
+      // are thicker, but not those of a loc that is made of nothing but real hairs.
+      const lines = level === 'mid' && !section.body ? 1 : s.batches, end = s.cuts[lines * wide - 2], stop = s.cuts[lines * wide - 1]
       const pack = free(new THREE.BufferAttribute(s.pack.subarray(0, 4 * end), 4)) as THREE.BufferAttribute, index = free(new THREE.BufferAttribute(s.index.subarray(0, stop), 1)) as THREE.BufferAttribute
       const rest = lines < s.batches ? free(new THREE.InstancedInterleavedBuffer(s.pack.subarray(4 * end), 4)) as THREE.InstancedInterleavedBuffer : null
       for (let b = lines; b < s.batches && rest; b++) {
@@ -268,7 +268,7 @@ export class HairLayer {
       bytes += data.byteLength * 1.34
     }
     // Up close the tufts between the drawn hairs get a surface of their own.
-    const tufts = level === 'near' || level === 'mid' || level === 'full' ? new THREE.Mesh(g, this.tuftLook) : null
+    const tufts = !section.body && (level === 'near' || level === 'mid' || level === 'full') ? new THREE.Mesh(g, this.tuftLook) : null
     const drawn: Drawn = {key, level, rest: loc.rest, length: loc.info.length, radius: loc.info.radius, parts, core, tufts, section, bytes, seen: this.clock, picture, fates: null}
     const row = (u: Record<string, THREE.IUniform>) => {
       u.uRow.value = loc.row; u.uJoints.value = drawn.rest.length / 3 - 1; u.uMoved.value = loc.moved; u.uRadius.value = loc.info.radius
@@ -295,7 +295,7 @@ export class HairLayer {
     core.onBeforeRender = () => {
       const u = this.coreLook.uniforms
       row(u)
-      u.uPicture.value = picture; u.uPictured.value = !!picture; u.uPictureEnd.value = section.picture?.end ?? 1
+      u.uPicture.value = picture; u.uPictured.value = !!picture; u.uPictureEnd.value = section.picture?.end ?? 1; u.uInside.value = !!section.body && level !== 'draft'
       this.coreLook.uniformsNeedUpdate = true
     }
     core.onBeforeShadow = () => { row(this.coreShadow.uniforms); this.coreShadow.uniformsNeedUpdate = true }
@@ -446,19 +446,28 @@ export class HairLayer {
         d.core.visible = on && this.layer !== 'roots'
         if (d.tufts) { d.tufts.visible = d.core.visible && loc.inView && frameUniforms.uFelted.value; d.tufts.renderOrder = 10.5 + rank }
         if (!on || !loc.inView) { for (const p of d.parts) p.object.visible = false; continue }
+        const {share = 1, layers: deep = 1} = d.section.strands, inOrder = !!d.section.body
         for (const p of d.parts) {
-          const visible = p.batch === 0 || this.pieceInView(loc, p.batch - 1)
+          const visible = p.batch === 0 || this.pieceInView(loc, Math.floor((p.batch - 1) / deep))
           p.object.visible = visible && !(this.layer === 'roots' && p.batch > 0)
           if (!p.object.visible) continue
           // Hair that already fills its pixels cannot be drawn more opaquely.
-          const least = Math.min(1, .085 * loc.density), part = d.level === 'full' && loc.density >= solidFrom ? 1 : Math.max(quality, least * .5)
+          const least = Math.min(1, .085 * loc.density / share), part = d.level === 'full' && loc.density >= solidFrom ? 1 : Math.max(quality, least * .5)
           const step = Math.max(1, Math.min(shares, Math.ceil(part * shares)))
-          p.object.userData.gain = shares / step
+          p.object.userData.gain = shares / step / share
           p.object.renderOrder = 10 + rank
           // The root hairs are the first batch. Hairs on the surface can be in any.
           p.object.material = this.look(p.ribbon, p.packed, loc.density, !!fates && (p.batch === 0 || fates.bare.length > 0))
           const c = p.cuts
-          if (p.ribbon) (p.geometry as THREE.InstancedBufferGeometry).instanceCount = Math.max(0, c[2 * step] - c[0] - 1)
+          // Hairs that are stored from the inside to the outside: the outer ones stay.
+          const outer = inOrder && p.batch > 0
+          if (p.ribbon && outer && deep > 1) {
+            const kept = Math.max(1, Math.round(step / shares * deep))
+            p.object.visible = (p.batch - 1) % deep >= deep - kept
+            p.object.userData.gain = deep / kept / share;
+            (p.geometry as THREE.InstancedBufferGeometry).instanceCount = Math.max(0, c[2 * shares] - c[0] - 1)
+          } else if (p.ribbon) (p.geometry as THREE.InstancedBufferGeometry).instanceCount = Math.max(0, c[2 * step] - c[0] - 1)
+          else if (outer) p.geometry.setDrawRange(c[2 * (shares - step) + 1], c[2 * shares + 1] - c[2 * (shares - step) + 1])
           else p.geometry.setDrawRange(c[1], c[2 * step + 1] - c[1])
         }
       }

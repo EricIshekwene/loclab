@@ -10,8 +10,12 @@ export interface PackedHairs {
   batches: number
   // First point and number of points of each root hair.
   slots: Uint32Array
-  // The same for the pieces of the wound and loose hairs: 4 x number + kind, first point, number of points.
+  // The same for the pieces of the wound and loose hairs, and for the rest of a root hair along a grown loc: 4 x number + kind, first point, number of points.
   parts: Uint32Array
+  // Of a grown loc: how much of all its hairs is in here, and that the batches after
+  // the first run from the middle of the loc to its surface, `layers` for each piece of it.
+  share?: number
+  layers?: number
   points: number
   hairs: number
   joints: number
@@ -35,8 +39,11 @@ export interface Section {
   level: Level
   strands: PackedHairs
   core: {place: Float32Array; normal: Int8Array; at: Float32Array; colour: Uint8Array; index: Uint16Array | Uint32Array}
+  // Only for locs that are drawn from nothing but their own hairs, see lab/hair/drawing.js:
+  // half width at every joint in mm, and how fast light dies between the hairs in 1/mm.
+  body?: {wide: Float32Array; dark: Float32Array}
   picture: {data: Uint8Array; width: number; height: number; end: number} | null
   shade: {left: number; top: number; width: number; height: number; data: Float32Array} | null
   openings: Openings | null
-  stats: {time: Record<string, number>; ms: number; hairs: number; generated: number; drawn: number; freeEnds: number; longest: number}
+  stats: {time: Record<string, number>; ms: number; hairs: number; shown?: number; generated: number; drawn: number; freeEnds: number; longest: number}
 }

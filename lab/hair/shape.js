@@ -135,8 +135,8 @@ export function hairsOf(S,{block,every=.5,want=()=>true,way=upright,holes,exit,g
   place[0]=px+wave[1]*g;place[1]=py+wave[2]*g;place[2]=max(.05,z+pz+wave[0]*min(1.3,own.along/cc)*free)
  }
  const A=new Float64Array(12),B=new Float64Array(12),{side,along,out}=ground
- /** Keeps point i out of the skin. */
- const clear=(i,least)=>{const j=3*i,h=ground.above(points[j],points[j+1],points[j+2]);if(h<least)for(let c=0;c<3;c++)points[j+c]+=(least-h)*out[c]}
+ /** Keeps point i out of the skin. Only near the root: `above` knows the skin of this section, not the side of the head that a long loc hangs beside. */
+ const clear=(i,least)=>{if(places[i]>12)return;const j=3*i,h=ground.above(points[j],points[j+1],points[j+2]);if(h<least)for(let c=0;c<3;c++)points[j+c]+=(least-h)*out[c]}
  const hair=(k,gen,tip,root,speed,standing,cut)=>{
   // Way along the hair from the skin, in hair numbers: 0 at the skin of today, `give` where the loc takes the hair.
   const p=site[k],who=loc.who[k],run=loc.run[k],zero=skin+run,mm=(root-tip)*speed,count=max(3,ceil(mm/every)+1),stands=zero-root,length=zero-tip
