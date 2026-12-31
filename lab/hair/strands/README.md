@@ -60,7 +60,7 @@ Implicit Euler. With q the speeds, M the mass (times `inertia`), D = `drag` · m
 
 Pairs of near edges come from a grid that is renewed when something has moved by most of `margin`. For each pair: nearest points at a and d on the edges, direction n from B to A, gap g = distance − half width of A towards n − half width of B towards n. Tools: plane, cylinder, sphere, capsule, with speed, turning and a swing. A `mover` touches nothing and only carries held nodes; every other tool can hold nodes too. `through: h` lets hair h pass through a tool that stops all others.
 
-**Borders that wrap round:** with `wrap: [Px, Py]` the scene repeats every Px mm along x and Py mm along y, for ever. A hair then also touches the copy of a hair from the other side; no hair is copied in memory. So a small patch stands like a piece cut from a wide scalp, and results can be laid side by side. The distance to a neighbour is always the one to its nearest copy, so Px and Py must be more than twice the reach of an edge (they are checked), and one hair must not lie across itself over more than half of Px. `winding(i0,i1,j0,j1,[x,y])` takes the shift to the copy that is meant. Tools do not repeat: use only planes that lie flat across z in such a scene.
+**Borders that wrap round:** with `wrap: [Px, Py]` the scene repeats every Px mm along x and Py mm along y, for ever; with a third width also along z (a block from the middle of an endless loc, see `studies/inside.mjs`). A hair then also touches the copy of a hair from the other side; no hair is copied in memory. So a small patch stands like a piece cut from a wide scalp, and results can be laid side by side. The distance to a neighbour is always the one to its nearest copy, so Px and Py must be more than twice the reach of an edge (they are checked), and one hair must not lie across itself over more than half of Px. `winding(i0,i1,j0,j1,[x,y])` takes the shift to the copy that is meant. Tools do not repeat: use only planes that lie flat across z in such a scene.
 
 Friction is exact Coulomb at each place [11-R22, R24]. u = relative speed at the place (with the turn about the hair axis), r = kept impulse:
 
@@ -124,7 +124,7 @@ Tolerances were written down before the runs and not changed; only the row on th
 | swinging beam: beat; loss when the step doubles | 5.821 ms; 2 | 5.823 ms; 1.95 | 1 %; 10 % | pass |
 | no jump at 500, 5000, 50000 mm/s and in a rubbed patch | winding changes < ½ a step | held | – | pass |
 | two hairs wound three times, at rest and springing open: turns, force of the link | 3; sum of its places | 3.00; same | 6 %; 1e-9 | pass |
-| two coils that touch across a wrapped border against the same two side by side | same places | 1e-6 mm | 1e-6 mm | pass |
+| two coils that touch across a wrapped border against the same two side by side, along each axis | same places | 1e-6 mm | 1e-6 mm | pass |
 | 1, 3, 4 threads and WebAssembly; going on = reopening | same bytes | same bytes | 0 | pass |
 
 ## Speed

@@ -156,7 +156,7 @@ static int inverse(const M4*a,M4*r,double low){
 }
 
 // ---------------------------------------------------------------- the state
-enum{GRAVITY_X,GRAVITY_Y,GRAVITY_Z,INERTIA,DRAG,NEWTONS,NEWTON_TOL,OUTERS,OUTER_TOL,SWEEPS,MOVE_LIMIT,SKIN,PUSH,KINETIC,LIGHT,ADHESION,SELF_SKIP,RELAX,CONTACTS,SPIN_RUB,WRAP_X,WRAP_Y,NUMBERS=32};
+enum{GRAVITY_X,GRAVITY_Y,GRAVITY_Z,INERTIA,DRAG,NEWTONS,NEWTON_TOL,OUTERS,OUTER_TOL,SWEEPS,MOVE_LIMIT,SKIN,PUSH,KINETIC,LIGHT,ADHESION,SELF_SKIP,RELAX,CONTACTS,SPIN_RUB,WRAP_X,WRAP_Y,WRAP_Z,NUMBERS=32};
 enum{I_TIME,I_STEP,I_STEPS,I_REJECTED,I_NEWTONS,I_OUTERS,I_LEFT,I_CONTACTS,I_PAIRS,I_COLOURS,I_GAP,I_MOVE,I_BUILDS,I_SOFTER,I_UNSETTLED,I_SOLVES,I_CLOSEST};
 enum{E_KINETIC,E_STRETCH,E_BEND,E_TWIST,E_HEIGHT,E_GUIDE,E_WORK,E_RUB,E_DRAG,E_LOAD,E_LOST};
 enum{MAT_E,MAT_G,MAT_RHO,MAT_MU,MAT_SCALES,MAT_SPARE,MATS=6};
@@ -192,7 +192,7 @@ struct Sim{
  int *cellOf,*cellHead,*cellList,*cell3,cells;int*cnt;
  double P[NUMBERS],info[NUMBERS],energy[NUMBERS];
  double dt,dtSoft,skinNow,geo,shrink;int newton,relaxOnly,useW,base,built,adapt;
- int across[2];double per[2]; // cells across the patch and cells per mm where its borders wrap round
+ int across[3];double per[3]; // cells across the patch and cells per mm where its borders wrap round
  double*links;int nl,capL;
  void*pool;
 };
@@ -596,10 +596,10 @@ INLINE double halfWidth(Sim*S,int e,v4 n){
    No near pair is ever half a patch apart, so the answer is always clear. */
 INLINE v4 copyOf(Sim*S,int a,int b){
  v4 s={0};
- for(int c=0;c<2;c++){double w=S->P[WRAP_X+c];if(w>0)s[c]=w*__builtin_floor((.5*(S->x[3*a+c]+S->x[3*a+3+c]-S->x[3*b+c]-S->x[3*b+3+c]))/w+.5);}
+ for(int c=0;c<3;c++){double w=S->P[WRAP_X+c];if(w>0)s[c]=w*__builtin_floor((.5*(S->x[3*a+c]+S->x[3*a+3+c]-S->x[3*b+c]-S->x[3*b+3+c]))/w+.5);}
  return s;
 }
-INLINE int wraps(Sim*S){return S->P[WRAP_X]>0||S->P[WRAP_Y]>0;}
+INLINE int wraps(Sim*S){return S->P[WRAP_X]>0||S->P[WRAP_Y]>0||S->P[WRAP_Z]>0;}
 INLINE unsigned bucket(int x,int y,int z,int cells){return ((unsigned)x*73856093u^(unsigned)y*19349663u^(unsigned)z*83492791u)&(unsigned)(cells-1);}
 static void pairsOf(Sim*S,int from,int to,int wk){
  (void)wk;int fill=S->base;
@@ -609,7 +609,7 @@ static void pairsOf(Sim*S,int from,int to,int wk){
    v4 p=get3(S->x+3*i),d1=get3(S->x+3*i+3)-p;double wi=larger(S->ha[i],S->hb[i]);
    for(int m=0;m<27;m++){
     int cx=S->cell3[3*i]+m%3-1,cy=S->cell3[3*i+1]+m/3%3-1,cz=S->cell3[3*i+2]+m/9-1;
-    if(S->P[WRAP_X]>0)cx=(cx+S->across[0])%S->across[0];if(S->P[WRAP_Y]>0)cy=(cy+S->across[1])%S->across[1];unsigned b=bucket(cx,cy,cz,S->cells);
+    if(S->P[WRAP_X]>0)cx=(cx+S->across[0])%S->across[0];if(S->P[WRAP_Y]>0)cy=(cy+S->across[1])%S->across[1];if(S->P[WRAP_Z]>0)cz=(cz+S->across[2])%S->across[2];unsigned b=bucket(cx,cy,cz,S->cells);
     for(int k=S->cellHead[b];k<S->cellHead[b+1];k++){
      int j=S->cellList[k];if(j<=i||S->cell3[3*j]!=cx||S->cell3[3*j+1]!=cy||S->cell3[3*j+2]!=cz)continue;
      if(S->hairOf[j]==S->hairOf[i]&&(S->P[SELF_SKIP]<0||j-i<=(int)S->P[SELF_SKIP]))continue;
@@ -635,11 +635,11 @@ static void neighbours(Sim*S,double reachMore){
  int nn=S->nn;double most=0,wide=0;
  for(int i=0;i+1<nn;i++)if(S->hairOf[i]==S->hairOf[i+1]){most=larger(most,S->len[i]);wide=larger(wide,larger(S->ha[i],S->hb[i]));}
  S->skinNow=larger(S->P[SKIN],reachMore);double cell=most+2*wide+S->skinNow,inv=1/cell;
- for(int c=0;c<2;c++){double w=S->P[WRAP_X+c];S->per[c]=inv;if(w>0){S->across[c]=(int)__builtin_floor(w*inv);if(S->across[c]<3)S->across[c]=3;S->per[c]=S->across[c]/w;}}
+ for(int c=0;c<3;c++){double w=S->P[WRAP_X+c];S->per[c]=inv;if(w>0){S->across[c]=(int)__builtin_floor(w*inv);if(S->across[c]<3)S->across[c]=3;S->per[c]=S->across[c]/w;}}
  for(int k=0;k<=S->cells;k++)S->cellHead[k]=0;
  for(int i=0;i<nn;i++){S->cellOf[i]=-1;if(i+1<nn&&S->hairOf[i]==S->hairOf[i+1]){
-  for(int c=0;c<3;c++)S->cell3[3*i+c]=(int)__builtin_floor(.5*(S->x[3*i+c]+S->x[3*i+3+c])*(c<2?S->per[c]:inv));
-  for(int c=0;c<2;c++)if(S->P[WRAP_X+c]>0){int m=S->cell3[3*i+c]%S->across[c];S->cell3[3*i+c]=m<0?m+S->across[c]:m;}
+  for(int c=0;c<3;c++)S->cell3[3*i+c]=(int)__builtin_floor(.5*(S->x[3*i+c]+S->x[3*i+3+c])*S->per[c]);
+  for(int c=0;c<3;c++)if(S->P[WRAP_X+c]>0){int m=S->cell3[3*i+c]%S->across[c];S->cell3[3*i+c]=m<0?m+S->across[c]:m;}
   S->cellOf[i]=(int)bucket(S->cell3[3*i],S->cell3[3*i+1],S->cell3[3*i+2],S->cells);S->cellHead[S->cellOf[i]+1]++;}}
  for(int k=0;k<S->cells;k++)S->cellHead[k+1]+=S->cellHead[k];
  for(int i=nn-1;i>=0;i--)if(S->cellOf[i]>=0)S->cellList[--S->cellHead[S->cellOf[i]+1]]=i;

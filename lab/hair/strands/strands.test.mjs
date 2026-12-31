@@ -256,3 +256,12 @@ test('borders that wrap round: a hair meets the copy of a hair from the other si
  const wide=run([[4.8,0],[5.3,.2]],[500,500]);assert.deepEqual(wide.x,near.x)
  for(const wrap of [[1,8],[10],[-10,8]])assert.throws(()=>near.set('wrap',wrap),/wrap needs/)
 })
+test('borders that wrap round along the third axis too: a block of an endless loc',async()=>{
+ const {open}=await strandSolver(),coil=(y,z,extra)=>({points:Array.from({length:49},(_,i)=>[i*.25,y,z]),natural:'curl',second:[0,1,0],curvature:[.914,0],twist:.383,...extra}),how={inertia:.01,drag:2e4,tolerance:1e-5}
+ const run=(at,wrap)=>{const s=open({hairs:at.map(([y,z],k)=>coil(y,z,k?{twist:-.383,second:[0,-1,.2]}:{})),...how,...(wrap&&{wrap})});for(let k=0;k<at.length;k++)s.hold(s.start[k]).holdSpin(s.start[k]);s.advance(.05,1e-3);return s}
+ // The same two coils, lying: once side by side, once with the lower and upper border of a block of 8 x 10 mm between them.
+ const near=run([[0,4.8],[.2,5.3]]),over=run([[0,4.8],[-7.8,-4.7]],[0,8,10]),free=run([[0,4.8],[-7.8,-4.7]]);let worst=0,moved=0
+ for(let i=0;i<49;i++)for(const [c,shift] of [[0,0],[1,8],[2,10]]){worst=Math.max(worst,Math.abs(near.x[3*i+c]-over.x[3*i+c]),Math.abs(near.x[3*(49+i)+c]-over.x[3*(49+i)+c]-shift));moved=Math.max(moved,Math.abs(over.x[3*i+c]-free.x[3*i+c]))}
+ assert.ok(near.contactsNow().length>0&&over.contactsNow().length===near.contactsNow().length,'they touch');assert.ok(worst<1e-6,`differ by ${worst} mm`);assert.ok(moved>.01,`without the border nothing pushes: ${moved}`)
+ assert.throws(()=>near.set('wrap',[10,8,1]),/wrap needs/);assert.throws(()=>near.set('wrap',[10,8,9,9]),/wrap needs/)
+})

@@ -166,7 +166,7 @@ export class Strands{
  set(name,value){
   if(!(name in settingAt))throw new Error(`Unknown setting ${name}`)
   const list=name==='gravity'||name==='wrap'?value:[+value];if([...list].some(v=>!Number.isFinite(v)))throw new Error(`Setting ${name} is not a number`)
-  if(name==='wrap'){let longest=0;for(const l of this.edgeLength)longest=Math.max(longest,l);if(list.length!==2||list.some(w=>w<0||w>0&&w<6*longest))throw new Error('wrap needs two widths in mm, each 0 (open) or at least six times the longest edge')}
+  if(name==='wrap'){let longest=0;for(const l of this.edgeLength)longest=Math.max(longest,l);if(list.length<2||list.length>3||list.some(w=>w<0||w>0&&w<6*longest))throw new Error('wrap needs two or three widths in mm, each 0 (open) or at least six times the longest edge')}
   this.settings.set(list,settingAt[name]);return this
  }
  /** Reads tool k, or changes the fields that are given. */
