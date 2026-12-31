@@ -20,7 +20,7 @@ const actions = new Set(['set', 'setTogether', 'grow', 'toggleLock', 'lockAll', 
   'isolate', 'crownPair', 'play', 'pause', 'standStill', 'earth', 'releasePulls', 'settleContact', 'spread', 'hold', 'letGo', 'straighten',
   'hairAt', 'pullHair', 'pluck', 'cutHair', 'putAllBack', 'takeHair', 'pickHair', 'showHair', 'selectHair', 'putHairBack', 'setHairMaterial', 'setGrip', 'hairReadings', 'hairRecord', 'crossings',
   'crossingRecord', 'nextCrossing', 'showCrossing', 'part', 'contactSetup', 'growthOf', 'growthReport', 'growthSummary', 'hairsOf', 'setEvents', 'addEvent', 'removeEvent', 'matched', 'matchedFile', 'undo', 'redo',
-  'snapshot', 'restore', 'motionRecord', 'moveTo'])
+  'snapshot', 'restore', 'motionRecord', 'moveTo', 'leftOut'])
 
 // After a step in time the hairs of the pair still have to meet. What is in this
 // list doesn't look at them and goes ahead meanwhile. Everything else waits.

@@ -3,9 +3,11 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {loadEngine} from '../engine.js'
 import {hairId} from '../follicles.js'
+import {setting} from '../settings.js'
 import {Simulation} from '../simulation.js'
 import {boxOf, caseFormat, limits, motionFormat, readyHair, regions, Square, squareId, squareKeys, squareSettings, standOf} from './square.js'
 import {rootKeys} from './strand.js'
+import {squareUses} from './square-settings.js'
 
 const engine = await loadEngine()
 await readyHair()
@@ -285,6 +287,18 @@ test('places by name, and settings that are checked', () => {
   for (const {key, value} of squareSettings) assert.equal(square.settings[key], value)
 })
 
+test('the list of settings that change these hairs is complete, and holds no other', () => {
+  // On an old head and after five years every law of growth has a say.
+  const {settings} = new Square(engine), now = {...settings, 'square.side': 10, 'hair.age': 80, ageDays: 1826}
+  const look = change => { const {key, white} = standOf({...now, ...change}); return key + white.join('') }
+  const usual = look({}), changes = []
+  for (const {key, min: low, max: high, step = 1, options, group} of Object.values(setting)) {
+    if (group === 'scalp' || group === 'square' || key === 'ageDays' || now[key] === undefined) continue
+    const value = now[key], next = typeof value === 'boolean' ? !value : options ? Number(!value) : value + (high - value > value - low ? 1 : -1) * max(step, Math.round((high - low) / 4 / step) * step)
+    if (look({[key]: next}) !== usual) changes.push(key)
+  }
+  assert.deepEqual(changes.sort(), [...squareUses].sort())
+})
 test('every limit is a full entry', () => {
   for (const entry of limits) for (const key of ['id', 'where', 'what', 'why', 'effect', 'evidence']) assert(entry[key], entry.id + ' ' + key)
   assert.equal(new Set(limits.map(l => l.id)).size, limits.length)

@@ -1,7 +1,8 @@
 // The cards of the Scalp view: single hairs on a square of skin. It is a window
 // on the same head as in the other views, so only what changes these hairs is
 // here. How locs are made, retwisted and washed has no effect on them.
-import {limits, regions, squareUses} from '#lab/scalp/square-settings.js'
+import {useEffect, useState} from 'react'
+import {regions, squareUses} from '#lab/scalp/square-settings.js'
 import {Card, closePanel, Folds, More} from '@/components/app/panel'
 import {SettingRow} from '@/components/app/setting-row'
 import {Note, Stat, Title, whole} from '@/components/app/stats'
@@ -59,9 +60,11 @@ export function SquareHair({className}: {className?: string}) {
 }
 // What the picture and the pull do not hold, in the words of the simulator.
 function LeftOut() {
+  const [all, setAll] = useState<{id: string; what: string; effect: string}[]>([])
+  useEffect(() => { let live = true; void lab.call('leftOut').then(list => { if (live && list) setAll(list) }); return () => { live = false } }, [])
   return (
     <ul className="grid gap-2.5 text-xs leading-relaxed text-muted-foreground">
-      {(limits as {id: string; what: string; effect: string}[]).map(({id, what, effect}) => <li key={id}><span className="text-foreground">{what}</span> {effect}</li>)}
+      {all.map(({id, what, effect}) => <li key={id}><span className="text-foreground">{what}</span> {effect}</li>)}
     </ul>
   )
 }

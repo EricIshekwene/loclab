@@ -1211,14 +1211,13 @@ function judge(record,entries){
 
 /** Checks one module.
  * @param {string} source - text of the module [none]
- * @param {object[]|null} [borrowed] - entries of limits that it takes over from another module, see `takenOver` [none]
- * @returns {object} result of survey with problems: line, name and what is missing; and entries: those of its own limits, else the borrowed ones
+ * @returns {object} result of survey with problems: line, name and what is missing
  * @equation none, bookkeeping
  * @source plan section 0 rules 1, 3 and 6, task T9
  * @limits none
  */
-function inspect(source,borrowed=null){
- const found=survey(source),entries=found.limits?.entries??borrowed,problems=[] // not a limit: a module without a list of its own is held against the one it passes on
+function inspect(source){
+ const found=survey(source),entries=found.limits?.entries??null,problems=[]
  for(const record of [...found.functions,...found.constants,...found.classes.map(item=>({...item,kind:'class',marks:[]})),...found.loose.map(item=>({...item,kind:'module'}))]){
   const gaps=judge(record,entries)
   if(gaps.length)problems.push({line:record.line,show:record.show,gaps})
@@ -1233,7 +1232,7 @@ function inspect(source,borrowed=null){
   }
  }
  problems.sort((a,b)=>a.line-b.line)
- return {...found,problems,entries}
+ return {...found,problems}
 }
 
 // ---------------------------------------------------------------- part 4: proof that the test can fail
@@ -1472,11 +1471,7 @@ assert.equal(inspect(around('return Math.max(x,list[0])','','held-back')).proble
 const nested=around('/** Holds back in the middle.\n  * @returns {number} value [mm]\n  * @equation see code\n  * @source assumption\n  * @limits TOLD\n  */\n const inner=()=>Math.max(x,3)\n return inner()','held')
 assert.deepEqual(inspect(nested.replace('TOLD','see the outer one')).problems.map(({show})=>show),['held > inner'],'an entry for the outer function does not hide a cap in an inner one')
 for(const told of ['see limits: held-back','as `held`'])assert.deepEqual(inspect(nested.replace('TOLD',told)).problems,[],`the inner function may lead to the entry in its own block: ${told}`)
-// A module may pass on the list of another one. That list has to name the function as well.
-const passedOn=name=>inspect(around('return Math.min(x,5)'),[{id:'far',where:name,what:'a',why:'b',effect:'c',evidence:'assumption'}]).problems
-assert.deepEqual(passedOn('held'),[],'the list of the other module settles it')
-assert.match(passedOn('another')[0]?.gaps.join()??'nothing',/no entry of limits names it/)
-planted+=4
+planted+=3
 // Code that holds nothing back must stay quiet, or people stop listening to this test.
 for(const body of ['let sum=0\n for(let a=0;a<3;a++)sum+=list[a]*x\n return sum','for(let i=0;i<6;i++)for(let j=0;j<6;j++)list[6*i+j]=x\n return x','for(const item of list)x+=item\n return x',
  'if(!list)return null\n return x','return x>5?1:2','return list&&x','let best=Infinity\n for(const item of list)if(item<best)best=item\n return best+x','return x<list.length',
@@ -1519,31 +1514,20 @@ const folder=new URL('./',import.meta.url)
 const files=readdirSync(folder,{recursive:true}).filter(name=>/\.m?js$/.test(name)&&(!name.includes('.test.')||name==='docs.test.mjs')).sort()
 const sum={files:files.length,functions:0,inShaders:0,classes:0,constants:0,limits:0,cappedLines:0,explainedLines:0,shortCallbacks:0,plantedGapsCaught:planted,withGaps:0}
 const ids=new Map()
-/** Entries of limits that a module takes over from another file of the folder and exports as its own, as square.js does.
- * @param {string} source - text of the module [none]
- * @returns {object[]|null} the entries of that file, or null when the module takes over none [none]
- * @equation none, bookkeeping
- * @source this file
- * @limits sees only the form import {..., limits, ...} from './name.js' with export {limits, ...}
- */
-function takenOver(source){
- const from=/import\s*\{[^}]*\blimits\b[^}]*\}\s*from\s*'\.\/([\w-]+\.js)'/.exec(source)?.[1]
- return from&&/export\s*\{[^}]*\blimits\b/.test(source)?survey(readFileSync(new URL(from,folder),'utf8')).limits.entries:null
-}
 for(const name of files){
  let found
- try{const text=readFileSync(new URL(name,folder),'utf8');found=inspect(text,takenOver(text))}catch(error){ // not a limit: the error is printed and counts as a gap
+ try{found=inspect(readFileSync(new URL(name,folder),'utf8'))}catch(error){ // not a limit: the error is printed and counts as a gap
   console.log(`lab/scalp/${name}: cannot be read, ${error.message}`)
   sum.withGaps++
   continue
  }
- const {functions,classes,constants,limits,entries,notes,callbacks,problems,loose}=found
+ const {functions,classes,constants,limits,notes,callbacks,problems,loose}=found
  for(const id of (limits?.entries??[]).map(entry=>entry.id)){ // not a limit: a module without limits has no ids
   if(ids.has(id))problems.push({line:limits.line,show:`limits entry ${id}`,gaps:[`the id is also used in ${ids.get(id)}`]})
   ids.set(id,name)
  }
  if(process.argv.includes('--list'))for(const record of [...functions,...loose])for(const {line,what} of record.marks)
-  console.log(`${name}:${line} ${record.show}: ${what} -> ${covers(record,entries).join(', ')||'NOT LISTED'}`) // not a limit: words of the list
+  console.log(`${name}:${line} ${record.show}: ${what} -> ${covers(record,limits?.entries).join(', ')||'NOT LISTED'}`) // not a limit: words of the list
  for(const {line,show,gaps} of problems)console.log(`lab/scalp/${name}:${line} ${show}: ${gaps.join('; ')}`)
  sum.functions+=functions.length
  sum.inShaders+=functions.filter(({kind})=>kind==='shader').length
