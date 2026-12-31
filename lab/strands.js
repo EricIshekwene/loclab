@@ -12,7 +12,7 @@ const {ceil, max, min, round, sqrt} = Math
 // The last point of each hair also carries `tip`, so that neighbours in the
 // buffer are never joined.
 export const root = 0, wound = 1, loose = 2, tip = 128
-export const widest = .1, shares = 16
+export const widest = .2, shares = 16
 
 const grown = (old, size) => { const next = new old.constructor(size); next.set(old); return next }
 

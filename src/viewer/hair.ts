@@ -7,7 +7,8 @@ import {shares} from '../../lab/strands.js'
 import type {Level, Row, Strands} from '@/sim/protocol'
 import type {Wanted} from '@/sim/client'
 import {GuideTable, openness} from './guides'
-import {coreMaterial, coreShadowMaterial, frameUniforms, guideMaterial, lineMaterial, maxHidden, ribbonMaterial} from './hair-materials'
+import {feltOn} from './felt'
+import {coreMaterial, coreShadowMaterial, frameUniforms, guideMaterial, lineMaterial, maxHidden, ribbonMaterial, tuftMaterial} from './hair-materials'
 import {lightUniforms} from './light'
 import type {Section} from './section'
 
@@ -18,7 +19,7 @@ const detailBudget = 420e6
 
 interface Part { object: THREE.Line | THREE.Mesh; geometry: THREE.BufferGeometry; cuts: Uint32Array; batch: number; ribbon: boolean }
 interface Drawn {
-  key: string; level: Level; rest: Float32Array; parts: Part[]; core: THREE.Mesh; section: Section
+  key: string; level: Level; rest: Float32Array; parts: Part[]; core: THREE.Mesh; tufts: THREE.Mesh | null; section: Section
   bytes: number; seen: number; share: number; picture: THREE.Texture | null
 }
 interface Loc {
@@ -39,6 +40,7 @@ export class HairLayer {
   private readonly lines = new Map<number, THREE.ShaderMaterial>()
   private readonly ribbons = new Map<number, THREE.ShaderMaterial>()
   private readonly coreLook = coreMaterial()
+  private readonly tuftLook = tuftMaterial()
   private readonly coreShadow = coreShadowMaterial()
   private readonly guideLook = guideMaterial()
   private guides: THREE.Mesh | null = null
@@ -118,6 +120,7 @@ export class HairLayer {
     if (!d) return
     for (const p of d.parts) { this.group.remove(p.object); p.geometry.dispose() }
     this.group.remove(d.core); d.core.geometry.dispose(); d.picture?.dispose()
+    if (d.tufts) this.group.remove(d.tufts)
   }
 
   // Write the guides of each loc for the drawing that it shows now.
@@ -206,10 +209,13 @@ export class HairLayer {
       picture.generateMipmaps = true; picture.anisotropy = this.anisotropy; picture.needsUpdate = true
       bytes += data.byteLength * 1.34
     }
-    const drawn: Drawn = {key, level, rest: loc.rest, parts, core, section, bytes, seen: this.clock, share: section.share, picture}
+    // Up close the tufts between the drawn hairs get a surface of their own.
+    const tufts = level === 'mid' || level === 'full' ? new THREE.Mesh(g, this.tuftLook) : null
+    const drawn: Drawn = {key, level, rest: loc.rest, parts, core, tufts, section, bytes, seen: this.clock, share: section.share, picture}
     const row = (u: Record<string, THREE.IUniform>) => {
       u.uRow.value = loc.row; u.uJoints.value = drawn.rest.length / 3 - 1; u.uMoved.value = loc.moved; u.uRadius.value = loc.info.radius
       if (u.uTint) u.uTint.value = loc.id === this.chosen ? 1 : 0
+      if (u.uFeltAt) feltOn(loc.info.radius, loc.info.length, loc.row, u.uFeltAt.value)
     }
     for (const p of parts) {
       p.object.frustumCulled = false
@@ -235,6 +241,11 @@ export class HairLayer {
     }
     core.onBeforeShadow = () => { row(this.coreShadow.uniforms); this.coreShadow.uniformsNeedUpdate = true }
     this.group.add(core)
+    if (tufts) {
+      tufts.frustumCulled = false; tufts.matrixAutoUpdate = false; tufts.visible = false
+      tufts.onBeforeRender = () => { row(this.tuftLook.uniforms); this.tuftLook.uniformsNeedUpdate = true }
+      this.group.add(tufts)
+    }
     return drawn
   }
 
@@ -313,6 +324,7 @@ export class HairLayer {
         if (!d) continue
         const on = d === loc.shown && !guidesOnly
         d.core.visible = on && this.layer !== 'roots'
+        if (d.tufts) { d.tufts.visible = d.core.visible && loc.inView && frameUniforms.uFelted.value; d.tufts.renderOrder = 10.5 + rank }
         if (!on || !loc.inView) { for (const p of d.parts) p.object.visible = false; continue }
         for (const p of d.parts) {
           const visible = p.batch === 0 || this.pieceInView(loc, p.batch - 1)

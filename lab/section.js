@@ -23,7 +23,7 @@ export const levels = {
 }
 // The length of a loc is cut into pieces that are drawn only when in view.
 export const pieces = 8
-const looseWidth = .032
+const looseWidth = .064
 const hairs = new Hairs()
 
 // ---- Hairs -------------------------------------------------------------------
@@ -36,9 +36,10 @@ function addRoots(g, every) {
     hairs.reserve(N + 1)
     hairs.begin(root, 0, k)
     for (let i = 0; i <= N; i++) {
-      // Both sides of the generated ribbon share a centre. Take one.
+      // Both sides of the generated ribbon share a centre. Take one. It holds
+      // half of the hair's thickness, everything here uses the whole.
       const v = 2 * (k * (N + 1) + i)
-      hairs.add(p[3 * v], p[3 * v + 1], p[3 * v + 2], joint[2 * v], abs(flow[4 * v + 3]), tone[3 * v], tone[3 * v + 1], tone[3 * v + 2])
+      hairs.add(p[3 * v], p[3 * v + 1], p[3 * v + 2], joint[2 * v], 2 * abs(flow[4 * v + 3]), tone[3 * v], tone[3 * v + 1], tone[3 * v + 2])
     }
     hairs.end()
   }
@@ -83,7 +84,7 @@ function addWound(shaft, batchOf) {
     for (let f = 0; f <= n; f++) {
       const {center, u, v, r, x: dist} = frames[f], x = places[f], a = hair.angle(f)
       const radius = woundRadius(hair, s, phase, turned[f], x, r, a), A = radius * cos(a), B = radius * sin(a)
-      const tint = hair.shade * hair.tone(f, a), width = woundWidth(hair, h, s, dist, r)
+      const tint = hair.shade * hair.tone(f, a), width = 2 * woundWidth(hair, h, s, dist, r)
       const px = center.x + A * u.x + B * v.x, py = center.y + A * u.y + B * v.y, pz = center.z + A * u.z + B * v.z
       const cr = round(tint), cg = round(tint * .86), cb = round(tint * .78)
       if (batches[f] !== batch) {

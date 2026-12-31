@@ -10,10 +10,14 @@ export const frameUniforms = {
   uSize: {value: new THREE.Vector2(1, 1)},
   uRootsOnly: {value: false},
   uGlow: {value: new THREE.Color(0xd97757)},
+  // The felted surface between the simulated hairs, see lab/felt.js.
+  uFelt: {value: null as THREE.Texture | null},
+  uFelted: {value: false},
 }
 // Values of one loc. They are set right before it is drawn.
 const locUniforms = () => ({
   uRow: {value: 0}, uJoints: {value: 1}, uMoved: {value: false}, uRadius: {value: 4}, uTint: {value: 0},
+  uFeltAt: {value: new THREE.Vector4(2, 12, 0, 0)}, // Repeats around and along, and where the picture starts.
 })
 const shared = () => ({...lightUniforms, ...frameUniforms, ...locUniforms()})
 export const maxHidden = 32
@@ -39,7 +43,7 @@ Point look(vec3 p, float at, uvec2 rest) {
   o.at = at;
   o.kind = int(tone.a & 127u);
   o.last = tone.a > 127u;
-  o.width = max(0., lay.w) * .1;
+  o.width = max(0., lay.w) * .2;
   o.colour = vec3(tone.rgb) / 255.;
   vec3 t = normalize(lay.xyz + vec3(0., 0., 1e-4)), middle = along(0, at), away = p - middle;
   int i = int(at), last = int(uJoints);
@@ -68,7 +72,8 @@ vec3 colourOf(Point o, vec3 world, vec3 eye, mat3 room) {
   // Hair deep inside gets less light than hair on top.
   float open = openness(o.at) * mix(.42, 1., smoothstep(.45, 1.15, o.lift));
   open *= .55 + .45 * smoothstep(.0, 1.2, o.at);
-  vec3 albedo = o.colour * (o.kind == 0 ? .63 : 1.);
+  // A little less brown than the generator's shades, as in photos of 4C hair.
+  vec3 albedo = o.colour * vec3(.86, .90, .94) * (o.kind == 0 ? .63 : 1.);
   vec3 c = fibre(T, N, V, albedo, open, lit(world, N));
   float edge = pow(1. - abs(dot(N, V)), 2.);
   return mix(c, uGlow * (.25 + .9 * edge), uTint * (.10 + .55 * edge));
@@ -176,6 +181,7 @@ in vec4 place;
 in vec2 at;
 in vec4 tone;
 ${guideTable}
+uniform float uRadius;
 out vec3 vWorld, vNormal, vAxis;
 out vec2 vAt;
 out float vTone, vOpen, vJoint, vShade;
@@ -190,50 +196,98 @@ const corePlace = /* glsl */`
     p = along(1, j) + turned(q, p - along(0, j)); n = turned(q, n); axis = turned(q, axis);
   }
 `
-// The body of a loc. From afar its surface hairs are a picture on it, with
-// their shade and direction, lit in the same way as the hairs themselves.
-export const coreMaterial = () => new THREE.ShaderMaterial({
-  glslVersion: THREE.GLSL3,
-  uniforms: {...shared(), uPicture: {value: null as THREE.Texture | null}, uPictured: {value: false}, uPictureEnd: {value: 1}},
-  vertexShader: /* glsl */`
+const coreMain = (lift: string) => /* glsl */`
 ${coreVertex}
 ${fibreLight}
 void main() {
   ${corePlace}
+  ${lift}
   mat3 room = mat3(modelMatrix);
   vec4 world = modelMatrix * vec4(p, 1.);
   vWorld = world.xyz; vNormal = room * n; vAxis = room * axis; vAt = at; vTone = tone.r; vOpen = openness(j); vJoint = j;
   vShade = lit(vWorld, normalize(vNormal));
   gl_Position = projectionMatrix * viewMatrix * world;
-}`,
-  fragmentShader: /* glsl */`
+}`
+const coreCommon = /* glsl */`
 in vec3 vWorld, vNormal, vAxis;
 in vec2 vAt;
 in float vTone, vOpen, vJoint, vShade;
-uniform sampler2D uPicture;
-uniform bool uPictured;
-uniform float uPictureEnd, uTint;
+uniform sampler2D uFelt;
+uniform bool uFelted;
+uniform vec4 uFeltAt;
+uniform float uTint;
 uniform vec3 uGlow;
 ${fibreLight}
 layout(location = 0) out vec4 colour;
+
+// Short curled hairs in every direction, lit one by one as far as they can be
+// told apart. Further away they turn into a rough dull surface.
+vec3 feltLight(vec4 f, vec3 N, vec3 V, vec3 A, vec3 B) {
+  vec2 d = f.gb * 2. - 1.;
+  float sure = min(1., length(d)), angle = .5 * atan(d.y, d.x + 1e-5);
+  vec3 T = normalize(A * cos(angle) + B * sin(angle));
+  // Tufts that stand out catch light on one side and shade the other.
+  vec3 dx = dFdx(vWorld), dy = dFdy(vWorld), g1 = cross(dy, N), g2 = cross(N, dx);
+  float det = dot(dx, g1);
+  vec3 g = sign(det) * (dFdx(f.a) * g1 + dFdy(f.a) * g2);
+  vec3 M = normalize(abs(det) * N - .34 * g);
+  vec3 albedo = vec3(.030, .0275, .0268);
+  float open = vOpen * (.12 + .88 * f.a), tone = (f.r * 4. * 1.25 + .03) * vTone * 255. / 160.;
+  vec3 one = fibre(T, M, V, albedo, open, vShade), other = fibre(normalize(cross(M, T)), M, V, albedo, open, vShade);
+  return mix(.5 * (one + other), one, sure) * tone;
+}
+vec4 feltHere() { return texture(uFelt, vAt * uFeltAt.xy + uFeltAt.zw); }
+vec3 glow(vec3 c, vec3 N, vec3 V) {
+  float edge = pow(1. - abs(dot(N, V)), 2.);
+  return mix(c, uGlow * (.25 + .9 * edge), uTint * (.10 + .55 * edge));
+}
+`
+// The body of a loc. From afar its surface hairs are a picture on it, with
+// their shade and direction, lit in the same way as the hairs themselves.
+export const coreMaterial = () => new THREE.ShaderMaterial({
+  glslVersion: THREE.GLSL3,
+  uniforms: {...shared(), uPicture: {value: null as THREE.Texture | null}, uPictured: {value: false}, uPictureEnd: {value: 1}},
+  vertexShader: coreMain(''),
+  fragmentShader: /* glsl */`
+${coreCommon}
+uniform sampler2D uPicture;
+uniform bool uPictured;
+uniform float uPictureEnd;
 void main() {
-  vec3 N = normalize(vNormal), V = normalize(cameraPosition - vWorld), A = normalize(vAxis - N * dot(vAxis, N)), B = cross(N, A);
-  // Packed hair below the surface.
-  vec3 albedo = vec3(.0125, .0108, .0098) * (vTone * 255. / 160.);
-  vec3 c = fibre(normalize(A + .5 * B), N, V, albedo, vOpen * .55, vShade);
+  vec3 N = normalize(vNormal), V = normalize(cameraPosition - vWorld), A = normalize(vAxis - N * dot(vAxis, N)), B = cross(N, A), c;
+  vec4 f = vec4(0.);
+  if (uFelted) { f = feltHere(); c = feltLight(f, N, V, A, B); }
+  else c = fibre(normalize(A + .5 * B), N, V, vec3(.0125, .0108, .0098) * (vTone * 255. / 160.), vOpen * .55, vShade);
   if (uPictured) {
     vec4 s = texture(uPicture, vec2(vAt.x, vAt.y / uPictureEnd));
     float cover = s.b;
     if (cover > .004) {
       float lean = (s.g - .5 * cover) / cover * 3.14159265;
-      vec3 tint = vec3(1., .86, .78) * (s.r / cover / 16.);
+      vec3 tint = vec3(.86, .775, .735) * (s.r / cover / 16.);
       vec3 over = fibre(normalize(A * cos(lean) + B * sin(lean)), N, V, tint, vOpen, vShade);
-      c = mix(c, over, cover);
+      // Tufts that stand out lie over the wound hairs.
+      c = mix(c, over, cover * (1. - .85 * smoothstep(.52, .80, f.a)));
     }
   }
-  float edge = pow(1. - abs(dot(N, V)), 2.);
-  c = mix(c, uGlow * (.25 + .9 * edge), uTint * (.10 + .55 * edge));
-  colour = vec4(c, 1.);
+  colour = vec4(glow(c, N, V), 1.);
+}`,
+})
+// Close up the wound hairs are drawn one by one. The tufts above them follow
+// as a second, open surface.
+export const tuftMaterial = () => new THREE.ShaderMaterial({
+  glslVersion: THREE.GLSL3,
+  uniforms: shared(),
+  transparent: true, depthWrite: false,
+  blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
+  vertexShader: coreMain('p += n * (.11 * uRadius + .06);'),
+  fragmentShader: /* glsl */`
+${coreCommon}
+void main() {
+  vec4 f = feltHere();
+  float cover = .85 * smoothstep(.52, .80, f.a);
+  if (cover < .01) discard;
+  vec3 N = normalize(vNormal), V = normalize(cameraPosition - vWorld), A = normalize(vAxis - N * dot(vAxis, N)), B = cross(N, A);
+  colour = vec4(glow(feltLight(f, N, V, A, B), N, V), 1.) * cover;
 }`,
 })
 

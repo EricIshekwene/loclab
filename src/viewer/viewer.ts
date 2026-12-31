@@ -5,6 +5,7 @@ import type {Level, Pose, Row, Settings, Strands} from '@/sim/protocol'
 import type {Wanted} from '@/sim/client'
 import {CameraRig, directions, lens, type Direction, type Insets, type View} from './camera'
 import {Extras} from './extras'
+import {loadFelt} from './felt'
 import {HairLayer, type Layer} from './hair'
 import {loadHead, Patch, shelterHead} from './head'
 import {Lights, lightUniforms} from './light'
@@ -101,6 +102,7 @@ export class Viewer {
     this.hair = new HairLayer(this.slow ? 1 : anisotropy)
     this.hair.onshade = () => this.reshade()
     this.shade.onchange = () => this.invalidate()
+    loadFelt(this.slow ? 2 : anisotropy, () => this.invalidate())
     this.model.add(this.shape, this.hair.group, this.extras.group)
     this.shape.add(this.patch.group)
     this.scene.add(this.model, this.lights.group, this.floor.group)

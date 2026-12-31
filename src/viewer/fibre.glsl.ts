@@ -60,14 +60,15 @@ vec3 lobe(vec3 T, vec3 N, vec3 V, vec3 L, vec3 light, vec3 albedo, float wrap) {
   vec3 T1 = normalize(T - .06 * N), T2 = normalize(T + .10 * N);
   float h1 = dot(T1, H), h2 = dot(T2, H);
   float surface = pow(max(0., 1. - h1 * h1), 42.), inside = pow(max(0., 1. - h2 * h2), 11.);
-  return light * facing * (albedo * across + vec3(.030, .029, .028) * surface + (.012 + .45 * albedo) * .55 * inside);
+  return light * facing * (albedo * across + vec3(.040, .039, .0385) * surface + (.012 + .45 * albedo) * .55 * inside);
 }
 vec3 fibre(vec3 T, vec3 N, vec3 V, vec3 albedo, float open, float shade) {
   vec3 around = mix(uGround, uSky, .5 + .5 * N.z);
   vec3 c = lobe(T, N, V, uKeyFrom, uKey, albedo, .25) * shade;
   c += lobe(T, N, V, uRimFrom, uRim, albedo, .15) * open;
   c += lobe(T, N, V, uFillFrom, uFill, albedo, .5) * (.35 + .65 * open);
-  c += around * open * (albedo + .0035);
+  // Hairs next to it take most of the light from the room away.
+  c += around * open * (.42 * albedo + .0012);
   return c;
 }
 `
