@@ -2,9 +2,10 @@
 //
 //   node lab/hair/strands/studies/many.mjs FOLDER [--at-once 13] [--list hold] [--only name,name]
 //
-// Every run gets its own folder with result.jsonl and log.txt. A run that has its last moment is skipped, so the
-// same command goes on after a stop. While the file FOLDER/PAUSE exists, or a battery is below 25 % and not
-// charging, all runs stand still (they are stopped, not ended) and go on afterwards.
+// Every run gets its own folder with result.jsonl and log.txt. A run that has its last moment is skipped, and one that
+// was cut off goes on from its last saved patch, so the same command goes on after a stop. While the file FOLDER/PAUSE
+// exists, or from a battery below 25 % until it is above 30 % again, all runs stand still (they are stopped, not ended)
+// and go on afterwards. "Charging" is not asked: with a weak charger macOS says so while the battery runs empty.
 import {execFileSync,spawn} from 'node:child_process'
 import {appendFileSync,existsSync,mkdirSync,openSync,readFileSync} from 'node:fs'
 const study=new URL('./hold.mjs',import.meta.url).pathname
@@ -22,17 +23,18 @@ mkdirSync(folder,{recursive:true})
 const say=text=>{const line=`${new Date().toISOString().slice(0,19)}Z ${text}`;console.log(line);appendFileSync(folder+'/many.txt',line+'\n')}
 const wanted=o.only?.split(','),runs=Object.entries(lists[o.list]).filter(([name])=>!wanted||wanted.includes(name)),going=new Map()
 const over=(name,rubs)=>{try{return readFileSync(`${folder}/${name}/result.jsonl`,'utf8').trim().split('\n').some(l=>JSON.parse(l).rubs===rubs)}catch{return false}}
-/** Empty battery that is not being charged (macOS only). */
-const low=()=>{if(process.platform!=='darwin')return false;try{const t=execFileSync('pmset',['-g','batt'],{encoding:'utf8'});return /discharging/.test(t)&&+(t.match(/(\d+)%/)?.[1]??100)<25}catch{return false}}
+/** Level of the battery [%], 100 without one (macOS only). */
+const battery=()=>{if(process.platform!=='darwin')return 100;try{return +(execFileSync('pmset',['-g','batt'],{encoding:'utf8'}).match(/(\d+)%/)?.[1]??100)}catch{return 100}}
+let low=false
 let still=false
-const look=()=>{const stop=existsSync(folder+'/PAUSE')||low();if(stop!==still){still=stop;for(const p of going.values())try{process.kill(-p.pid,stop?'SIGSTOP':'SIGCONT')}catch{}say(stop?'all runs stand still':'all runs go on')}}
+const look=()=>{const level=battery();low=low?level<=30:level<25;const stop=existsSync(folder+'/PAUSE')||low;if(stop!==still){still=stop;for(const p of going.values())try{process.kill(-p.pid,stop?'SIGSTOP':'SIGCONT')}catch{}say(stop?'all runs stand still':'all runs go on')}}
 const timer=setInterval(look,2000)
 for(const signal of ['SIGINT','SIGTERM'])process.on(signal,()=>{for(const p of going.values())try{process.kill(-p.pid,'SIGCONT');process.kill(-p.pid,'SIGTERM')}catch{}process.exit(1)})
 /** Starts one run in a process group of its own, so that it can be stopped together with its solver. */
 const one=(name,options)=>new Promise(done=>{
  const place=`${folder}/${name}`,all={...common,...options};if(over(name,all.rubs)){say(`${name}: already there`);return done()}
  mkdirSync(place,{recursive:true});const book=openSync(place+'/log.txt','w'),began=Date.now()
- const p=spawn(process.execPath,[study,'--out',place,...Object.entries(all).flatMap(([k,v])=>['--'+k,String(v)])],{detached:true,stdio:['ignore',book,book]})
+ const p=spawn(process.execPath,[study,'--out',place,'--resume','1',...Object.entries(all).flatMap(([k,v])=>['--'+k,String(v)])],{detached:true,stdio:['ignore',book,book]})
  going.set(name,p);say(`${name}: started`);if(still)process.kill(-p.pid,'SIGSTOP')
  p.on('close',code=>{going.delete(name);say(`${name}: ${code===0&&over(name,all.rubs)?'finished':'FAILED, code '+code} after ${((Date.now()-began)/6e4).toFixed(1)} min`);done()})
 })

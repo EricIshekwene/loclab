@@ -9,7 +9,7 @@
 // Some hairs have a loose end: new hairs (tip loose) and fallen hairs (root end loose). At a few moments a copy of
 // the patch is dried and tested: single hairs are drawn out, its two halves are moved apart, the loc is lifted.
 import {spawn} from 'node:child_process'
-import {mkdirSync,readFileSync,rmSync,writeFileSync} from 'node:fs'
+import {existsSync,mkdirSync,readFileSync,rmSync,writeFileSync} from 'node:fs'
 import {nativeProgram} from '../native.mjs'
 import {coilOf,scaleFriction,strandSolver,wetFriction} from '../solver.js'
 const {PI,abs,cos,exp,hypot,log,max,round,sin,sqrt}=Math
@@ -152,19 +152,27 @@ export const summary=pulls=>Object.fromEntries([...new Set(pulls.map(p=>`${p.kin
 /** The whole study for one kind of hair. Writes one line of JSON per moment to `out`/result.jsonl. */
 export async function study(wish){
  const o={curl:'4C',free:.3,water:1,rubs:300,side:10,seed:1,jobs:4,friction:clean,set:0,length:20,reach:3,press:.35,beat:2,block:10,pulls:5,threads:1,...wish},solver=await strandSolver(),folder=o.out
- mkdirSync(folder,{recursive:true});const file=folder+'/result.jsonl';writeFileSync(file,'')
+ mkdirSync(folder,{recursive:true});const file=folder+'/result.jsonl'
+ // `--resume 1`: go on from the last moment that has its results and its saved patch, for example after the computer was switched off.
+ let from=-1,spent=0
+ if(o.resume&&existsSync(file)){const lines=readFileSync(file,'utf8').trim().split('\n').filter(Boolean).map(l=>JSON.parse(l)),done=lines.filter(l=>'rubs' in l&&existsSync(`${folder}/state-${l.rubs}.strands`)).at(-1);if(done){from=done.rubs;spent=done.minutes;const was=lines[0].options;for(const k in was)if(!(k in wish)&&k!=='resume')o[k]=was[k]}}
+ if(from<0)writeFileSync(file,'')
  const note=line=>{writeFileSync(file,JSON.stringify(line)+'\n',{flag:'a'});console.log(new Date().toISOString().slice(11,19),JSON.stringify({...line,pulls:undefined}))}
  const P=patch(o),s=P.twist(solver.open(P.scene)),loc=0,r=dice(o.seed+77)
  for(const h of P.list){const a=h.start,z=a+h.nodes-1;if(h.kind!=='root loose')s.hold(a).holdSpin(a);if(h.kind!=='tip loose')s.hold(z,loc).holdSpin(z-1,loc)}
  // Curl differs from hair to hair (SD of ln 0.13) and along each hair (0.12, over about 8 mm).
  if(o.curl!=='straight'){const K=s.natural,keep=exp(-seg/8);for(const h of P.list){const own=.13*bell(r);let n=.12*bell(r);for(let i=h.start;i<h.start+h.nodes;i++){K[3*i]*=exp(own+n);n=keep*n+.12*sqrt(1-keep*keep)*bell(r)}}s.refresh()}
- note({options:{...o,out:undefined},high:+P.high.toFixed(2),heldLength:P.length,hairs:P.list.length,nodes:s.nodes,kinds:P.list.reduce((m,h)=>({...m,[h.kind]:(m[h.kind]??0)+1}),{})})
+ if(from<0)note({options:{...o,out:undefined},high:+P.high.toFixed(2),heldLength:P.length,hairs:P.list.length,nodes:s.nodes,kinds:P.list.reduce((m,h)=>({...m,[h.kind]:(m[h.kind]??0)+1}),{})})
  // The hairs shrink: the loc comes down to the height at which a coil rests. Then everything gets wet.
- s.tool(loc,{velocity:[0,0,-20]});let state=(await run(s.save(),{seconds:(P.length-P.high)/20,threads:o.threads},folder,'shrink')).bytes
+ let state
+ if(from>=0)state=new Uint8Array(readFileSync(`${folder}/state-${from}.strands`))
+ else{
+ s.tool(loc,{velocity:[0,0,-20]});state=(await run(s.save(),{seconds:(P.length-P.high)/20,threads:o.threads},folder,'shrink')).bytes
  {const q=solver.reopen(state);q.tool(loc,{velocity:[0,0,0]});material(q,o.water?{...wet,...wetFriction(scaleFriction(o.friction,2.1*o.friction))}:{...dry,...scaleFriction(o.friction,2.1*o.friction)});state=(await run(q.save(),{seconds:.1,threads:o.threads},folder,'soak')).bytes}
- const marks=new Set([0,30,100,300,1000].filter(n=>n<=o.rubs).concat(o.rubs)),began=performance.now()
- for(let n=0;;n+=o.block){
-  if(marks.has(n)){
+ }
+ const marks=new Set([0,30,100,300,1000].filter(n=>n<=o.rubs).concat(o.rubs)),began=performance.now()-spent*6e4
+ for(let n=max(0,from);;n+=o.block){
+  if(marks.has(n)&&n!==from){
    const q=solver.reopen(state);writeFileSync(`${folder}/state-${n}.strands`,state);writeFileSync(`${folder}/hairs.json`,JSON.stringify({list:P.list,high:P.high,length:P.length}))
    writeFileSync(`${folder}/shape-${n}.bin`,Int16Array.from(q.x,v=>round(v*500))) // places in 1/500 mm, for pictures
    const c=census(q,P.list),pulls=o.pulls?await test(solver,state,P,o,folder,'t'+n):[];note({rubs:n,minutes:+((performance.now()-began)/6e4).toFixed(1),...c,retries:[...retries],summary:summary(pulls),pulls})

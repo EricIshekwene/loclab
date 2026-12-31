@@ -1,7 +1,7 @@
 // Study "loose": how does loose, tightly coiled hair lie above the scalp when it belongs to no loc?
 // The fast drawing (lab/hair/lie.js) is fitted to what comes out here. Runs the native solver (needs clang).
 //
-//   node lab/hair/strands/studies/loose.mjs --out FOLDER [--curl 4C] [--side 14] [--length 30] [--spread .4] [--flip 0] [--stick 1e-5] [--seed 1] [--threads 2] [--seconds 3]
+//   node lab/hair/strands/studies/loose.mjs --out FOLDER [--curl 4C | --turn 6.34 --rise .386] [--side 14] [--length 30] [--spread .4] [--flip 0] [--stick 1e-5] [--seed 1] [--threads 2] [--seconds 3]
 //
 // Every hair is held in its pore. It starts pulled straight up, as after combing or a wash with the head down, and
 // shrinks into its coil among its neighbours. As all hairs start side by side and none can pass another, every
@@ -13,17 +13,21 @@ import {mkdirSync,readFileSync,writeFileSync} from 'node:fs'
 import {nativeProgram} from '../native.mjs'
 import {scaleFriction,strandSolver} from '../solver.js'
 import {curls} from './hold.mjs'
+import {coil} from '../../fibre.js'
 const {PI,atan2,cos,exp,hypot,log,max,min,round,sin,sqrt}=Math
 const seg=.25,clean=.18
 const dice=seed=>{let a=seed*2654435761>>>0;return ()=>{a=a+0x6D2B79F5>>>0;let t=a;t=Math.imul(t^t>>>15,t|1);t^=t+Math.imul(t^t>>>7,t|61);return ((t^t>>>14)>>>0)/4294967296}}
 const bell=r=>sqrt(-2*log(1-r()))*cos(2*PI*r())
 
+/** Curvature and twist of the coil that was asked for: by name, or by hair per turn [mm] and height of a turn over its hair. */
+const coilOf=o=>{if(!o.turn)return curls[o.curl];const c=coil({turnMm:o.turn,coilRise:o.rise});return [c.curvature,c.twist]}
+
 /** Way from b to a, to the nearest copy of b when the borders wrap round every `wrap` mm. */
 export const gap=(a,b,wrap)=>{const x=a[0]-b[0],y=a[1]-b[1];return wrap?[x-wrap*round(x/wrap),y-wrap*round(y/wrap)]:[x,y]}
 
 /** The starting patch: straight hairs of different length, pores as far apart as on a head (190 per cm2). */
-export function start({curl='4C',side=14,length=30,spread=.4,flip=0,stick=0,seed=1,friction=clean,open=0,spacing=.72,tolerance=3e-4,rounds=60}){
- const [k,t]=curls[curl],r=dice(seed),hairs=[],list=[],pores=[],mid=(side-1)/2,turn=2*PI/hypot(k,t);let from=0
+export function start({curl='4C',turn:turnMm,rise,side=14,length=30,spread=.4,flip=0,stick=0,seed=1,friction=clean,open=0,spacing=.72,tolerance=3e-4,rounds=60}){
+ const [k,t]=coilOf({curl,turn:turnMm,rise}),r=dice(seed),hairs=[],list=[],pores=[],mid=(side-1)/2,turn=2*PI/hypot(k,t);let from=0
  for(let i=0;i<side;i++)for(let j=0;j<side;j++){
   const n=round(length*(1-spread*r())/seg)+1,a=2*PI*r();let pore;do pore=[(i-mid)*spacing+.15*bell(r),(j-mid)*spacing+.15*bell(r)];while(pores.some(p=>hypot(...gap(p,pore,open?0:side*spacing))<.2));pores.push(pore)
   const own=exp(.13*bell(r)),keep=exp(-seg/8),bends=[],twists=[];let noise=.12*bell(r),hand=r()<.5?1:-1
@@ -67,7 +71,7 @@ export function look(s,list,turn,wrap=0){
 export async function study(wish){
  const o={curl:'4C',side:14,length:30,spread:.4,flip:0,stick:0,seed:1,threads:2,seconds:3,step:1e-3,...wish},solver=await strandSolver(),folder=o.out;mkdirSync(folder,{recursive:true})
  const {list,scene,wrap}=start(o),s=solver.open(scene);for(const h of list)s.hold(h.start).holdSpin(h.start)
- writeFileSync(`${folder}/hairs.json`,JSON.stringify({list,seg,wrap,options:{...o,out:undefined}}));const turn=2*PI/hypot(...curls[o.curl]),file=`${folder}/result.jsonl`;writeFileSync(file,'')
+ writeFileSync(`${folder}/hairs.json`,JSON.stringify({list,seg,wrap,options:{...o,out:undefined}}));const turn=2*PI/hypot(...coilOf(o)),file=`${folder}/result.jsonl`;writeFileSync(file,'')
  let bytes=s.save(),time=0
  while(time<o.seconds-1e-9){
   const part=min(time<.5?.25:.5,o.seconds-time),from=`${folder}/now.in`,to=`${folder}/now.out`;writeFileSync(from,bytes)
