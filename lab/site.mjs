@@ -1,25 +1,22 @@
-// Deploy only the two standalone documents. Keep the links used by offline
-// cases working on the website, including direct links with URL fragments.
-import {createHash} from 'node:crypto'
-import {mkdirSync,readFileSync,readdirSync,writeFileSync} from 'node:fs'
+// Checks the website after a build and writes its manifest: the commit and the
+// SHA-256 of every file, for lab/verify-live.mjs.
 import assert from 'node:assert/strict'
+import {createHash} from 'node:crypto'
+import {readFileSync, readdirSync, writeFileSync} from 'node:fs'
+import {join, relative} from 'node:path'
+import {fileURLToPath} from 'node:url'
 
-const pages = {'index.html':'LocLab.html','LocLab.html':'LocLab.html','TwoLocs.html':'TwoLocs.html'}
-const digest = bytes => createHash('sha256').update(bytes).digest('hex')
-const commit = process.env.VERCEL_GIT_COMMIT_SHA
-const release = {commit:/^[a-f0-9]{40}$/.test(commit) ? commit : null,sha256:{}}
-mkdirSync('dist',{recursive:true})
-for (const [dest,src] of Object.entries(pages)) {
-  const doc = readFileSync(src)
-  assert.equal(doc.includes('data-workspace="pair"'),src==='TwoLocs.html')
-  for (const id of ['sectionWorker','bundleWorker','fieldWorker','fieldWasm']) {
-    assert(doc.includes('id="'+id+'"'),src+' is missing '+id)
-  }
-  writeFileSync('dist/'+dest,doc)
-  release.sha256[dest]=digest(doc)
-  assert.equal(digest(readFileSync('dist/'+dest)),release.sha256[dest])
+const dist = new URL('../dist/', import.meta.url), commit = process.env.VERCEL_GIT_COMMIT_SHA
+const files = readdirSync(dist, {recursive: true, withFileTypes: true}).filter(f => f.isFile()).map(f => relative(fileURLToPath(dist), join(f.parentPath, f.name)).replaceAll('\\', '/')).filter(f => f !== 'release.json').sort()
+const page = readFileSync(new URL('index.html', dist), 'utf8')
+assert(page.includes('id="root"') && page.includes('/assets/'), 'dist/index.html is not the app')
+// Everything that the app loads on its own while it starts.
+for (const [what, name] of [['the head', /^assets\/head-.*\.bin$/], ['the scalp', /^assets\/scalp-.*\.bin$/], ['the simulator', /^assets\/sim\.worker-.*\.js$/], ['the hair workers', /^assets\/builder\.worker-.*\.js$/]]) {
+  assert(files.some(f => name.test(f)), `${what} is missing from dist/assets`)
 }
-writeFileSync('dist/release.json',JSON.stringify(release,null,2)+'\n')
-// Refuse to upload a stray file accidentally placed in the publish directory.
-assert.deepEqual(readdirSync('dist').sort(),[...Object.keys(pages),'release.json'].sort())
-console.log('Verified Full head, Two locs and the release manifest.')
+// Nothing else may be published by accident.
+const stray = files.filter(f => !/^(index\.html|licences\.txt|assets\/[\w.-]+-[\w-]{6,}\.(js|css|bin|wasm|webp|woff2|json|png|svg))$/.test(f))
+assert.deepEqual(stray, [], 'Unexpected files in dist')
+const sha256 = Object.fromEntries(files.map(f => [f, createHash('sha256').update(readFileSync(new URL(f, dist))).digest('hex')]))
+writeFileSync(new URL('release.json', dist), JSON.stringify({commit: /^[a-f0-9]{40}$/.test(commit) ? commit : null, sha256}, null, 2) + '\n')
+console.log(`The website has ${files.length} files. Manifest written.`)

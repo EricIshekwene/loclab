@@ -2,7 +2,7 @@
 import {useEffect, useState} from 'react'
 import {ArrowLeft, ArrowRight} from 'lucide-react'
 import {fields} from '#lab/design.js'
-import {Card, Folds, More} from '@/components/app/panel'
+import {Card, closePanel, Folds, More} from '@/components/app/panel'
 import {mm, Note, Readings, Stat, whole} from '@/components/app/stats'
 import {Button} from '@/components/ui/button'
 import {NumberField, NumberFieldInput} from '@/components/ui/number-field'
@@ -10,19 +10,21 @@ import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from '@/c
 import {Slider} from '@/components/ui/slider'
 import {saveJson} from '@/state/files'
 import {lab, useCase, useLab, useSettings} from '@/state/lab'
+import {viewOf} from '@/state/views'
 
 const own: [key: string, name: string, unit: string, digits: number][] = [
   ['length', 'Length at the start', 'mm', 1], ['diameter', 'Thickness', 'mm', 2], ['growth', 'Loose at the start', 'mm', 1], ['rate', 'Growth rate', 'mm/day', 3],
   ['u', 'Root, sideways', '%', 1], ['v', 'Root, front to back', '%', 1],
 ]
 
-export function DetailsCard({className}: {className?: string}) {
+export function LocPanel({className}: {className?: string}) {
   const id = useCase(c => c.selected) ?? '', growth = useCase(c => c.growth.find(g => g.id === c.selected)), settings = useSettings(), day = Number(settings.ageDays ?? 0)
   const pair = useCase(c => c.pair) ?? [], neighbours = useCase(c => c.neighbours) ?? [], other = pair.find(p => p !== id) ?? '', two = useLab(s => s.workspace === 'pair')
+  const single = viewOf(useLab(s => s.workspace)).tools.includes('hair')
   const values = useCase(c => c.edits[c.selected]), now = useCase(c => c.traits), crop = !!settings.patch
   if (!id || !growth) return null
   return (
-    <Card title={'Loc ' + id} onClose={() => lab.store.set({details: false})} className={className} label={'Loc ' + id}>
+    <Card title={'Loc ' + id} onClose={closePanel} className={className}>
       <div className="grid grid-cols-2 gap-1.5">
         <Stat label="Length" value={growth.length.toFixed(0)} unit="mm" note={day > 0 ? `${growth.startLength.toFixed(0)} at start` : undefined} />
         <Stat label="Loose at root" value={growth.loose.toFixed(1)} unit="mm" note={day > 0 ? `${growth.startLoose.toFixed(1)} at start` : undefined} />
@@ -37,13 +39,17 @@ export function DetailsCard({className}: {className?: string}) {
           <SelectContent align="end">{neighbours.map(n => <SelectItem key={n} value={n}>{n}</SelectItem>)}</SelectContent>
         </Select>
       </div>
-      {!two && <Button variant="secondary" size="sm" className="mt-2 w-full" onClick={() => void lab.call('isolate', !crop)}>{crop ? 'Show the whole head again' : `Show only ${id} and ${other}`}</Button>}
+      <div className="mt-2 grid grid-cols-2 gap-1.5">
+        <Button variant="secondary" size="sm" onClick={() => { lab.viewer.focus(id, true); lab.away() }}>Zoom to its root</Button>
+        <Button variant="secondary" size="sm" onClick={() => { lab.viewer.focus(id); lab.away() }}>Show the whole loc</Button>
+      </div>
+      {!two && <Button variant="secondary" size="sm" className="mt-1.5 w-full" onClick={() => void lab.call('isolate', !crop)}>{crop ? 'Show all locs again' : `Hide all locs but ${id} and ${other}`}</Button>}
 
       <Folds>
         <More title="Values of this loc only">
           <Own id={id} values={values} now={now} />
         </More>
-        <More title="One single hair"><OneHair /></More>
+        {single && <More title="One single hair"><OneHair /></More>}
       </Folds>
     </Card>
   )
@@ -98,7 +104,7 @@ function OneHair() {
       </div>
       <div className="grid grid-cols-2 gap-1.5">
         <Button variant="secondary" size="sm" onClick={show}>Show it</Button>
-        <Button variant="secondary" size="sm" onClick={() => lab.setTool('pick-hair')}>Pick by clicking</Button>
+        <Button variant="secondary" size="sm" onClick={() => { lab.setTool('hair'); lab.viewer.focus(selected, true); lab.away() }}>Pick by hand</Button>
         {free ? <>
           <Button size="sm" onClick={() => { void lab.call('selectHair', read!.id); lab.setTool('hair') }}>Pull it</Button>
           <Button variant="secondary" size="sm" onClick={() => { void lab.call('putHairBack', read!.id); lab.setTool('look') }}>Put it back</Button>

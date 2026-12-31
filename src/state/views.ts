@@ -1,0 +1,29 @@
+// The three views of a head: all of it, two of its locs, or a square of its
+// scalp. This table says what each of them is for and what it offers.
+import type {Workspace} from '@/sim/protocol'
+import type {Tool} from '@/viewer/viewer'
+import type {PanelName} from './lab'
+
+export type View = Workspace
+export interface ViewInfo {
+  view: View
+  name: string
+  about: string
+  words: string
+  // Shown while it opens.
+  opening: string
+  // The address that opens it.
+  path: string
+  // What a drag can do here. A loc is pulled where there are locs, a single
+  // hair where it is large enough to be seen.
+  tools: Tool[]
+  // The tool that is in the hand when the view opens.
+  first: Tool
+  panels: PanelName[]
+}
+const panels: PanelName[] = ['hair', 'head', 'growth', 'tools', 'tests']
+export const views: ViewInfo[] = [
+  {view: 'head', name: 'Full head', about: 'Every loc on the head', words: 'whole all locs', opening: 'Opening the full head', path: '/', tools: ['pull', 'turn', 'move'], first: 'look', panels},
+  {view: 'pair', name: 'Two locs', about: 'Two neighbours with all their hairs', words: 'pair close strand crop', opening: 'Opening two locs', path: '/two-locs', tools: ['pull', 'hair', 'turn', 'move'], first: 'look', panels},
+]
+export const viewOf = (view: View) => views.find(v => v.view === view)!

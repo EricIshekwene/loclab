@@ -4,7 +4,7 @@ const assert=require('node:assert/strict')
 const {Vector3}=require('three')
 const {scanContacts,addScan}=require('./contacts.js')
 const {pull,extractPair}=require('./pull.js')
-const {caseKey}=require('./view.js')
+const {caseKey}=require('./session.js')
 const {abs,hypot}=Math
 const gap=(x,y)=>hypot(...x.map((v,i)=>v-y[i]))
 const lerp=(x,y,t)=>x.map((v,i)=>v+t*(y[i]-v))

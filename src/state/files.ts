@@ -21,11 +21,19 @@ export async function saveCase() {
 }
 export async function saveMotion() {
   const record = await lab.call('motionRecord')
-  if (record) saveJson('Motion-' + record.start.settings.seed, record); else toast('Nothing has moved yet. Press Moving in the Motion card first.')
+  if (record) saveJson('Motion-' + record.start.settings.seed, record); else toast('Nothing has moved yet. Press Moving in the Tools card first.')
 }
+// A saved picture always has every point of every hair, also of those that are
+// drawn more simply on screen because they are far away.
 export async function savePicture() {
-  const blob = await lab.run('Taking the picture', async () => { await lab.viewer.whenSettled(); return lab.viewer.photo() })
+  await lab.still()
+  let stopped = false
+  const blob = await lab.run('Drawing every hair in full detail', tell => {
+    tell({share: 0, stop: () => { stopped = true }})
+    return lab.viewer.photo({progress: share => tell({share}), stopped: () => stopped})
+  })
   if (blob) save(`LocLab-${seedOf()}.png`, blob)
+  else if (!stopped) toast('No picture was saved, because the view changed meanwhile.', {action: {label: 'Again', onClick: () => void savePicture()}})
 }
 
 const largest = 268435456
