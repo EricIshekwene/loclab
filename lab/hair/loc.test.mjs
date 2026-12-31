@@ -41,7 +41,7 @@ test('new growth at the skin is loose, and an old loc is not',()=>{
  let young=0,old=0;for(let id=0;id<6;id++){const l=make({id}).to(700),b=l.body(),top=l.skin;const near=b.filter(p=>p.place>top-8),far=b.filter(p=>p.place>top-160&&p.place<top-100);young+=near.reduce((s,p)=>s+p.holds,0)/near.length/6;old+=far.reduce((s,p)=>s+p.holds,0)/far.length/6}
  assert.ok(young<.05,`holds per mm at the skin ${young}`);assert.ok(old>.15,`holds per mm in hair of about 400 days ${old}`)
 })
-test('hair without a single loose end hardly locks, and never washed hair that nobody sleeps on stays a coil',()=>{
+test('hair that is never washed, slept on or touched never locks',()=>{
  const still={...usual,washEvery:3650,firstWash:3650,nightMoves:0,touches:0,retwistEvery:0},l=make({values:still,life:new Life({seed:5,values:still})}).to(200);let most=0;for(const p of l.body())if(p.place<-10)most=Math.max(most,p.holds);assert.ok(most<1e-6,`${most} holds per mm without any movement`)
 })
 test('every free number has its range, and its value lies in it',()=>{
@@ -54,4 +54,18 @@ test('a whole head of locs shares one fast program, because a browser allows onl
 test('locs that take turns give the same as one after the other',()=>{
  const life=new Life({seed:6,values:usual}),make=()=>[0,1,2].map(id=>new Loc({seed:6,id,values:usual,count:300+90*id,life})),a=make(),b=make();for(let day=1;day<=160;day+=3)for(const l of a)l.to(day);for(const l of b)l.to(160)
  for(let i=0;i<3;i++){assert.deepEqual([...a[i].holds.subarray(0,a[i].size)],[...b[i].holds.subarray(0,b[i].size)]);assert.deepEqual(a[i].fallen,b[i].fallen);assert.equal(a[i].lost,b[i].lost)}
+})
+test('a rolled root opens in the next wash, an interlocked one mostly stays',()=>{
+ // Order in the youngest 2 to 10 mm, right after the third retwist and after the next wash that comes without one.
+ const kept=by=>{
+  const values={...usual,retwistBy:by},life=new Life({seed:5,values});let twist=0,wash=0;for(let d=1;d<400&&!wash;d++){const a=life.before(d),b=life.before(d+1);if(b.retwists.length===3&&a.retwists.length===2)twist=d+1;else if(twist&&b.washes.length>a.washes.length)wash=d+1}
+  let before=0,after=0;for(let id=0;id<5;id++){const l=make({values,life,id}),order=()=>{const p=l.body().filter(x=>x.place>l.skin-10&&x.place<l.skin-2);return p.reduce((q,x)=>q+x.order,0)/p.length};l.to(twist);const root=l.skin;before+=order()/5;l.to(wash);const p=l.body().filter(x=>x.place>root-10&&x.place<root-2);after+=p.reduce((q,x)=>q+x.order,0)/p.length/5}
+  return {twist,wash,before,after}
+ }
+ for(const by of [0,1]){const r=kept(by);assert.ok(r.before>.65&&r.after<.5*r.before,`by ${by}: ${JSON.stringify(r)}`)}
+ const r=kept(2);assert.ok(r.before>.5&&r.after>.7*r.before,JSON.stringify(r))
+})
+test('a retwist also rolls about the first inch of the loc, and leaves what is locked and what is still in order as it is',()=>{
+ const l=make({count:400}).to(33),was=l.body().map(p=>({...p}));l.retwist();const now=l.body();let below=0
+ for(let i=now.length-1;i>=0;i--){const a=was[i],b=now[i];assert.ok(b.order>=a.order-1e-12,`the order of piece ${i} falls`);if(a.place<0){below+=b.long;if(below<20&&a.holds<.02)assert.ok(b.order>=.85,`${below.toFixed(0)} mm below the new growth: order ${b.order}`);if(below>30)assert.equal(b.order,a.order)}}
 })

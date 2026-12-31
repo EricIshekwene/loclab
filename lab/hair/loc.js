@@ -24,13 +24,18 @@ const young=4000,wetYoung=.45
 const alike=7
 /** Days that are handed to the fast program (days.c) at once. */
 const chunk=64
-/** How each start lays the hair: order 0 = loose crowd, 1 = every hair beside the same neighbours; hair per mm of loc. @source assumption, read off photos of fresh starts; a comb coil keeps the coil of the hair, interlocked and braided hair is stretched */
-export const starts=[{name:'Comb coils',order:.95,contour:2.1},{name:'Two-strand twists',order:.9,contour:1.6},{name:'Braids',order:.95,contour:1.35},{name:'Palm rolled',order:.8,contour:1.7},{name:'Interlocked',order:.8,contour:1.3},{name:'Left alone',order:0,contour:2.4}]
-/** What a retwist makes of loose new growth. @source assumption, read off photos of fresh retwists */
-export const retwists=[{name:'Palm roll',order:.9,contour:1.3},{name:'Comb twist',order:.9,contour:1.4},{name:'Interlock',order:.9,contour:1.2}]
+/** How each start lays the hair. `order` 0 = loose crowd, 1 = every hair beside the same neighbours. `coil` = hair per mm of loc above 1, as a share of what the
+ * free coil of the same hair has: 1 = as in its own coil, 0 = pulled straight. `pulled` = the hair was pulled out of its own coil for it. @source assumption, read off photos of fresh
+ * starts of 4C hair (free coil 2.59 mm of hair per mm): a comb coil has about 2.1, two-strand twists 1.6, braids 1.35, palm rolled 1.7, interlocked 1.3 */
+export const starts=[{name:'Comb coils',order:.95,coil:.69},{name:'Two-strand twists',order:.9,coil:.377,pulled:1},{name:'Braids',order:.95,coil:.22,pulled:1},{name:'Palm rolled',order:.8,coil:.44,pulled:1},{name:'Interlocked',order:.8,coil:.19,pulled:1},{name:'Left alone',order:0,coil:.88}]
+/** What a retwist makes of loose hair. `steady` = share of the shortening in a wash that it keeps away: an interlocked root is a knot, a rolled one is a single twist that nothing holds.
+ * `opens` = share of the law `untwist` that acts on it: a wash opens a roll (06-P09), but the loops of an interlock only the way back through them opens; it stays neat 4 to 8 times longer (06-I11).
+ * `reach` = loc below the new growth that is rolled with it [mm]: "the new growth plus about the first inch of mature loc" (06-P03, trade article); the comb is taken to do the same,
+ * an interlock pulls the loc through its base and turns only the new growth. @source `order`, `coil` and `steady` are assumptions, read off photos of fresh retwists of 4C hair */
+export const retwists=[{name:'Palm roll',order:.9,coil:.19,steady:0,opens:1,reach:25},{name:'Comb twist',order:.9,coil:.25,steady:0,opens:1,reach:25},{name:'Interlock',order:.9,coil:.126,steady:.8,opens:0,reach:0}]
 
 // Lists in the memory of days.c, in the same order as there.
-const settings=['day','size','from','fallen','lost','lostMm','farthest','g0','night','own','wide','rest','newHair','twisted','wind','windShare','loops','loss','tail','stir','squash','pack','packLoose','packCoil','packLocked','packHold','stiffen','shrink','drawIn','endFree','half','keepOrder','keepContour']
+const settings=['day','size','from','fallen','lost','lostMm','farthest','g0','night','own','wide','rest','newHair','twisted','wind','windShare','loops','loss','tail','stir','squash','pack','packLoose','packCoil','packLocked','packHold','stiffen','shrink','drawIn','endFree','half','keepOrder','keepContour','keepSteady','untwist','reach','begun']
 const holes=['run','area','first','born','stops','falls','next','speed','generation','out','chance','full','bornAt','stopAt','gone']
 const pieces=['hairs','hair','volume','tips','roots','tipTurns','rootTurns','holds','order','packing','contour','luck','force','held','gain','mess','slips','deep','keep','pass','fit','up','down']
 const fallen=['k','gen','tip','root','speed','born','old','chance','loose','age']
@@ -57,11 +62,11 @@ export class Loc{
   // Length of the hair of every hole on day 0: nothing is longer than `startMm`, many hairs are broken off below that, and a young hair is shorter still.
   const first=same?same.first:Float64Array.from({length:count},(_,k)=>this.clock.phase(k)===4?0:min(values.startMm*pow(draw(seed,P.cut,this.who[k]),values.startUneven),this.clock.made(k)))
   let low=0,high=0;for(let k=0;k<count;k++){const r=run?run[k]:0;low=min(low,r-first[k]);high=max(high,r)}
-  const from=floor(low/piece)-1,L=this.laws,keep=retwists[values.retwistBy]??retwists[0],now={day:0,size:ceil(high/piece)+1-from,from,farthest:high,night:nightShare(normal,values),own:exp(L.luckLoc*bell(seed,P.loc,id)),wide:2*sqrt(mean/PI),rest:1/values.coilRise,newHair:values.newHairMm,twisted:this.start.contour<2?1:0,half:stagesOf.halfLocked,keepOrder:keep.order,keepContour:keep.contour,...L}
+  const from=floor(low/piece)-1,L=this.laws,rest=max(1.02,1/values.coilRise),keep=retwists[values.retwistBy]??retwists[0],now={day:0,size:ceil(high/piece)+1-from,from,farthest:high,night:nightShare(normal,values),own:exp(L.luckLoc*bell(seed,P.loc,id)),wide:2*sqrt(mean/PI),rest,newHair:values.newHairMm,twisted:this.start.pulled??0,half:stagesOf.halfLocked,keepOrder:keep.order,keepContour:1+(rest-1)*keep.coil,keepSteady:keep.steady,reach:keep.reach,begun:1+(rest-1)*this.start.coil,...L,untwist:L.untwist*keep.opens}
   this.#fit(now.size,64)
   for(const name of settings)this.#s[at[name]]=now[name]??0
   this.run.set(run??new Float64Array(count));this.area.set(section);this.first.set(first);this.#lucky(0);for(let k=0;k<count;k++)this.#hole(k)
-  for(let i=0;i<now.size;i++){const begun=from+i<0,o=begun?this.start.order:0;this.order[i]=o;this.packing[i]=L.packLoose+(L.packCoil-L.packLoose)*o;this.contour[i]=begun?this.start.contour:now.rest}
+  for(let i=0;i<now.size;i++){const begun=from+i<0,o=begun?this.start.order:0;this.order[i]=o;this.packing[i]=L.packLoose+(L.packCoil-L.packLoose)*o;this.contour[i]=begun?now.begun:rest}
   this.#with(x=>{for(let k=0;k<count;k++)if(first[k]>0)x.first(k,this.clock.made(k)>first[k]+1e-9?1:0)})
  }
  /** Makes the lists longer when more pieces or more fallen hairs need room. */

@@ -21,12 +21,16 @@ export function packInside(about,shots){
  for(const s of shots){if(s.length!==each)throw new Error('A step of the block has the wrong number of places');for(const v of s){const n=round(v/unit);if(abs(n)>32767)throw new Error(`${v} mm does not fit into the file`);view.setInt16(at,n,true);at+=2}}
  return out
 }
-/** Reads such a file. @returns {{about:object,shares:number[],ways:Float32Array[]}} `ways[q]` = along, across 1, across 2 [mm] of place p in row r at 3 (r places + p) */
+/** Reads such a file. @returns {{about:object,shares:number[],ways:Float32Array[],along2:number,across2:number}} `ways[q]` = along, across 1, across 2 [mm] of place p in row r at 3 (r places + p);
+ * `along2`, `across2` = mean square of the part of the hair that runs along the loc and across it [mm^2 per mm^2 of hair], so that a loc with other hair per mm can stretch the ways and keep the length of the hair */
 export function readInside(bytes){
  const b=bytes instanceof Uint8Array?bytes:new Uint8Array(bytes),view=new DataView(b.buffer,b.byteOffset,b.byteLength);if(b[0]!==73||b[1]!==78||b[2]!==83||b[3]!==49)throw new Error('This is no solved block of a loc')
  const length=view.getUint32(4,true),about=JSON.parse(new TextDecoder().decode(b.subarray(8,8+length))),each=3*about.rows*about.places;let at=8+4*ceil(length/4)
  const ways=about.shares.map(()=>{const w=new Float32Array(each);for(let k=0;k<each;k++,at+=2)w[k]=view.getInt16(at,true)*about.unit;return w})
- return {about,shares:about.shares,ways}
+ let along2=0,across2=0;const {rows,places}=about,all=rows*places*ways.length;for(const w of ways)for(let r=0;r<rows;r++)for(let p=0;p<places;p++){
+  const i=3*(r*places+p),j=3*(r*places+(p+1)%places),x=1/about.along+(w[j]-w[i])/about.step,y=(w[j+1]-w[i+1])/about.step,z=(w[j+2]-w[i+2])/about.step;along2+=x*x/all;across2+=(y*y+z*z)/all
+ }
+ return {about,shares:about.shares,ways,along2,across2}
 }
 
 /** The solved block nearest to a hair and to its length per mm of loc. */
