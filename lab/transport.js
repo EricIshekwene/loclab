@@ -3,6 +3,8 @@
 import {production} from './follicles.js'
 import {scanContacts,witness} from './parting/contacts.js'
 import {deficit,pitchMm,curlWindow} from './tufts.js'
+import {shell} from './head-data.js'
+import {surfaceGuard} from './skin-correction.js'
 import {excursion} from './regrowth.js'
 import {Vector3} from 'three'
 
@@ -74,47 +76,83 @@ function advection(old,row,stats){
  return {x:y,motion,valid,N,hairs,windows:row.windows,lengths:row.lengths,radius:row.radius}
 }
 const gapBetween=(p,i,q,j)=>Math.hypot(p[i]-q[j],p[i+1]-q[j+1],p[i+2]-q[j+2])
+// The scale in [0,hi] at which a hair has its length, as `times` halvings of
+// the range find it. The length is a convex function of the scale, so it passes
+// the target once, and the halvings end in the cell of a fixed grid in which it
+// does. Newton steps from the present shape lead there with far fewer sums. The
+// last two sums, at both ends of the cell, are the comparisons that the
+// halvings end with: the result is the same number, bit for bit. Where the
+// length hardly depends on the scale, rounding could decide: halve there.
+function scaleFor(arc,target,zero,hi,times){
+ const cell=hi/2**times
+ if(target-zero>1e-5*target){
+   let lo=0,top=hi,q=1
+   for(let i=0;i<9;i++){
+     q-=(arc(q)-target)/arc.slope
+     const m=min(top/cell-1,max(lo/cell,Math.floor(q/cell)))
+     const x=m*cell===lo||arc(m*cell)<target,y=(m+1)*cell===top||arc((m+1)*cell)>=target
+     if(x&&y)return (m+.5)*cell
+     if(x)lo=(m+1)*cell;else top=m*cell
+     q=min(top,max(lo,q))
+     if(!Number.isFinite(q))break
+   }
+ }
+ let lo=0,top=hi
+ for(let i=0;i<times;i++){
+   const q=(lo+top)*.5
+   if(arc(q)<target)lo=q;else top=q
+ }
+ return (lo+top)*.5
+}
 // Restore the contour around the local curl axis on held material.
 // Both this axis and the fallback chord preserve the pin and endpoint.
-function localFit(x,start,N,w,length,base,deltas){
+function localFit(x,start,N,w,length,base,deltas,edges){
  for(let i=0;i<=N;i++){
    const span=3*min(i,w,N-i)
    for(let d=0;d<3;d++){
      const j=3*i+d,k=start+j
      base[j]=(x[k-span]+x[k+span])*.5
-     if(i)deltas[j-3]=x[k]-x[k-3]-(base[j]-base[j-3])
+     if(i){
+       edges[j-3]=base[j]-base[j-3]
+       deltas[j-3]=x[k]-x[k-3]-edges[j-3]
+     }
    }
  }
+ const n=3*N
+ // The length at scale q, and how fast it grows there.
  function arc(q){
-   let sum=0
-   for(let i=0;i<3*N;i+=3){
-     const a=base[i+3]-base[i]+q*deltas[i]
-     const b=base[i+4]-base[i+1]+q*deltas[i+1]
-     const c=base[i+5]-base[i+2]+q*deltas[i+2]
-     sum+=sqrt(a*a+b*b+c*c)
+   let sum=0,slope=0
+   for(let i=0;i<n;i+=3){
+     const u=deltas[i],v=deltas[i+1],w=deltas[i+2]
+     const a=edges[i]+q*u
+     const b=edges[i+1]+q*v
+     const c=edges[i+2]+q*w
+     const l=sqrt(a*a+b*b+c*c)
+     sum+=l
+     if(l)slope+=(a*u+b*v+c*w)/l
    }
+   arc.slope=slope
    return sum
  }
- if(abs(arc(1)-length)<2e-6)return true
- if(arc(0)>length)return false
- let lo=0,hi=1
- while(hi<64&&arc(hi)<length)hi*=2
- if(arc(hi)<length)return false
- for(let i=0;i<26;i++){
-   const q=(lo+hi)*.5
-   if(arc(q)<length)lo=q;else hi=q
- }
- for(let i=3;i<3*N;i++)x[start+i]=base[i]+(lo+hi)*.5*(x[start+i]-base[i])
+ const one=arc(1)
+ if(abs(one-length)<2e-6)return true
+ const zero=arc(0)
+ if(zero>length)return false
+ let hi=1,top=one
+ while(hi<64&&top<length)top=arc(hi*=2)
+ if(top<length)return false
+ const q=scaleFor(arc,length,zero,hi,26)
+ for(let i=3;i<n;i++)x[start+i]=base[i]+q*(x[start+i]-base[i])
  return true
 }
 
 function refit(row,dirty=null){
  const {x,N,hairs,lengths}=row
- const u=new Float64Array(3*N),centre=new Float64Array(3*(N+1))
+ const u=new Float64Array(3*N),centre=new Float64Array(3*(N+1)),edges=new Float64Array(3*N)
  for(let k=0;k<hairs;k++){
    if(!lengths[k]||dirty&&!dirty[k])continue
    const j=3*k*(N+1),z=j+3*N
-   if(row.windows?.[k]&&localFit(x,j,N,row.windows[k],lengths[k],centre,u))continue
+   if(row.windows?.[k]&&localFit(x,j,N,row.windows[k],lengths[k],centre,u,edges))continue
    const a=(x[z]-x[j])/N,b=(x[z+1]-x[j+1])/N,c=(x[z+2]-x[j+2])/N
    for(let i=0;i<3*N;i+=3){
      u[i]=x[j+i+3]-x[j+i]-a;u[i+1]=x[j+i+4]-x[j+i+1]-b;u[i+2]=x[j+i+5]-x[j+i+2]-c
@@ -151,15 +189,16 @@ function ribbon(row,pad=0){
 // radii for the broad scan and rebuild before either side exhausts its
 // margin. Recompute each actual tapered witness at the uninflated size.
 // A final independent, unpadded full scan checks the cached result.
+// Two hairs that both kept still since the last visit touch as they did.
 function neighbourList(pair,rows){
  const buffer=.055
  const [a,b]=rows,surfaces=rows.map(r=>ribbon(r))
- let anchors,candidates
+ let anchors,candidates,hits
  return visit=>{
    let refresh=!anchors
    for(const [k,r] of rows.entries()){
-     const p=surfaces[k].attributes.position.array,x=r.x
-     for(let i=0;i<x.length;i+=3){
+     const p=surfaces[k].attributes.position.array,x=r.x,n=3*(r.N+1)
+     for(let h=0;h<r.hairs;h++)if(r.moved[h])for(let i=h*n;i<(h+1)*n;i+=3){
        p[2*i]=x[i];p[2*i+1]=x[i+1];p[2*i+2]=x[i+2]
        if(!refresh&&(x[i]-anchors[k][i])**2+(x[i+1]-anchors[k][i+1])**2+
            (x[i+2]-anchors[k][i+2])**2>buffer*buffer)refresh=true
@@ -167,7 +206,7 @@ function neighbourList(pair,rows){
    }
    if(refresh){
      anchors=rows.map(r=>r.x.slice())
-     candidates=[]
+     candidates=[];hits=[]
      scanContacts(pair,rows.map(r=>ribbon(r,buffer+.00001)),(ka,kb,ea,eb)=>{
        candidates.push(ka,kb,ea,eb)
        return false
@@ -176,25 +215,69 @@ function neighbourList(pair,rows){
    const [A,B]=surfaces.map(g=>g.attributes)
    for(let n=0;n<candidates.length;n+=4){
      const ka=candidates[n],kb=candidates[n+1],ea=candidates[n+2],eb=candidates[n+3]
-     const hit=witness(A.position.array,A.flow.array,6*(ka*(a.N+1)+ea),
-       B.position.array,B.flow.array,6*(kb*(b.N+1)+eb))
+     if(refresh||a.moved[ka]||b.moved[kb])
+       hits[n/4]=witness(A.position.array,A.flow.array,6*(ka*(a.N+1)+ea),
+         B.position.array,B.flow.array,6*(kb*(b.N+1)+eb))
+     const hit=hits[n/4]
      if(hit)visit(ka,kb,ea,eb,hit)
    }
+   for(const r of rows)r.moved.fill(0)
  }
 }
 // A local, radius-aware scalp constraint for the root portion. Refit
 // the material budget after correcting inward motion. Retain and report
 // residual intrusion at mobile samples instead of claiming clearance.
+// A hair that was clear of the scalp stays so until it moves. A point needs a
+// closer look only within a round cone around a piece of scalp on show, up to
+// the highest place of that piece. `highest` bounds the bilinear grid of the
+// head by its corners.
+let guards=0
+function pieces(boxes){
+ const at=(u,v)=>[Math.sin(u),Math.sin(v)*Math.cos(u),Math.cos(v)*Math.cos(u)]
+ // Half a step from every corner of the fine grid: four times that bounds it.
+ if(!guards)for(let i=0;i<1072;i++)for(let j=0;j<1328;j++)
+   guards=max(guards,4*surfaceGuard((i+.5)/400-1.34,(j+.5)/400-1.12))
+ return boxes.map(([u,v,w,h])=>{
+   const axis=at(u,v),U=abs(w)*.5+.01,V=abs(h)*.5+.01
+   let least=1,highest=0
+   for(let i=-4;i<=4;i++)for(let j=-4;j<=4;j++){
+     const edge=at(u+i*U/4,v+j*V/4)
+     least=min(least,axis[0]*edge[0]+axis[1]*edge[1]+axis[2]*edge[2])
+   }
+   const cell=(x,most)=>min(most,max(0,Math.floor(50*x)))
+   for(let i=cell(u-U+1.34,134);i<=cell(u+U+1.34,133)+1;i++)
+     for(let j=cell(v-V+1.12,166);j<=cell(v+V+1.12,165)+1;j++)highest=max(highest,shell[j*135+i])
+   // A few degrees wider than its corners.
+   const angle=Math.acos(max(-1,least))+.06
+   return {axis,share:angle<1.5?Math.cos(angle)**2:0,highest:highest+guards+.01}
+ })
+}
+const everywhere=[[0,.54,2.68,3.32]]
+function over({axis,share,top},x,y,z,far){
+ const along=x*axis[0]+y*axis[1]+z*axis[2]
+ return far<=top&&(!share||along>0&&along*along>=share*far)
+}
 function scalp(row,s,correct){
- const {x,N,hairs,lengths,radius}=row
- const p=new Vector3(),dirty=new Uint8Array(hairs)
+ const {x,N,hairs,lengths,radius,clear}=row
+ const p=new Vector3(),dirty=new Uint8Array(hairs),width=s.width,depth=s.depth
+ if(!row.near){
+   const widest=radius.reduce((a,b)=>max(a,b))
+   row.near=pieces(s.patchBoxes?.length?s.patchBoxes:everywhere)
+   for(const piece of row.near)piece.top=(piece.highest+widest)**2
+   row.top=max(...row.near.map(piece=>piece.top))
+ }
+ const {near,top}=row
  let residual=0
- for(let k=0;k<hairs;k++)if(lengths[k]){
+ for(let k=0;k<hairs;k++)if(lengths[k]&&!clear[k]){
+   clear[k]=1
    for(let i=1;i<N;i++){
      const j=k*(N+1)+i
+     const X=x[3*j]/width,Y=(x[3*j+1]-8)/depth,Z=x[3*j+2]-53,far=X*X+Y*Y+Z*Z
+     if(far>top||!near.some(a=>over(a,X,Y,Z,far)))continue
      p.fromArray(x,3*j)
      const d=deficit(p,s)+radius[j]*smooth(i*lengths[k]/(N*.32))*smooth((N-i)*lengths[k]/(N*.32))
      if(!(d>0))continue
+     clear[k]=0
      residual=max(d,residual)
      if(correct){
        dirty[k]=1
@@ -204,7 +287,10 @@ function scalp(row,s,correct){
      }
    }
  }
- if(correct)refit(row,dirty)
+ if(correct){
+   for(let k=0;k<hairs;k++)if(dirty[k])row.moved[k]=1
+   refit(row,dirty)
+ }
  return residual
 }
 // Linear shape functions distribute the contact impulse. Smooth it along
@@ -218,11 +304,14 @@ function push(row,k,e,t,delta,scale){
  }
 }
 function at(p,j,t,k){return p[j*3+k]*(1-t)+p[(j+1)*3+k]*t}
-export function advance(before,after){
+// The hairs of two locs from one date to the next. It can stop after every pass
+// and go on later. The result does not depend on that.
+export function* meeting(before,after){
  const stats={from:before[0].day,day:after[0].day,owners:after.map(r=>r.id),carried:0,renewed:0,previouslyEmpty:0,
    sweeps:0,frictionSteps:0,tangentialCorrectionMm:0,status:'unresolved'}
  const rows=after.map((row,i)=>advection(before[i],row,stats))
  for(const [i,r] of rows.entries()){
+   r.moved=new Uint8Array(r.hairs).fill(1);r.clear=new Uint8Array(r.hairs)
    refit(r)
    scalp(r,after[i],true)
  }
@@ -230,6 +319,7 @@ export function advance(before,after){
  const [a,b]=rows
  const scan=adaptive?neighbourList(after,rows):fn=>scanContacts(after,rows.map(r=>ribbon(r)),fn)
  let stalls=0
+ const delta=[0,0,0]
  stats.residuals=[]
  for(const r of rows){
    r.weight=new Float32Array(r.x.length/3);r.correction=new Float32Array(r.x.length);r.dirty=new Uint8Array(r.hairs)
@@ -245,19 +335,19 @@ export function advance(before,after){
      peakMm=max(peakMm,depth);sumSquaredMm2+=max(0,depth)**2
      if(pass===limit||depth<=0)return
      const i=ka*(a.N+1)+ea,j=kb*(b.N+1)+eb
-     const n=[0,1,2].map(k=>at(a.x,i,t,k)-at(b.x,j,u,k))
-     const len=Math.hypot(...n)
+     let nx=at(a.x,i,t,0)-at(b.x,j,u,0),ny=at(a.x,i,t,1)-at(b.x,j,u,1),nz=at(a.x,i,t,2)-at(b.x,j,u,2)
+     const len=Math.hypot(nx,ny,nz)
      if(len<1e-10)return
-     for(let k=0;k<3;k++)n[k]/=len
-     const delta=n.map(x=>x*depth)
+     nx/=len;ny/=len;nz/=len
+     delta[0]=nx*depth;delta[1]=ny*depth;delta[2]=nz*depth
      if(a.valid[i]&&a.valid[i+1]&&b.valid[j]&&b.valid[j+1]){
-       const m=n.map((v,k)=>at(a.motion,i,t,k)-at(b.motion,j,u,k))
-       const normal=n.reduce((s,v,k)=>s+v*m[k],0)
-       const slip=m.map((x,k)=>x-normal*n[k])
-       const dist=Math.hypot(...slip)
+       const mx=at(a.motion,i,t,0)-at(b.motion,j,u,0),my=at(a.motion,i,t,1)-at(b.motion,j,u,1),mz=at(a.motion,i,t,2)-at(b.motion,j,u,2)
+       const normal=0+nx*mx+ny*my+nz*mz
+       const sx=mx-normal*nx,sy=my-normal*ny,sz=mz-normal*nz
+       const dist=Math.hypot(sx,sy,sz)
        if(dist>1e-8){
          const limit=min(dist,.28*depth)
-         for(let k=0;k<3;k++)delta[k]-=limit*slip[k]/dist
+         delta[0]-=limit*sx/dist;delta[1]-=limit*sy/dist;delta[2]-=limit*sz/dist
          friction++;sliding+=limit
        }
      }
@@ -276,11 +366,17 @@ export function advance(before,after){
    if(stats.stop)break
    stats.frictionSteps+=friction;stats.tangentialCorrectionMm+=sliding
    for(const r of rows){
-     for(let i=0;i<r.x.length;i++)r.x[i]+=r.correction[i]/max(1,r.weight[Math.floor(i/3)])
+     const n=3*(r.N+1)
+     // The first time every hair is written, which also turns -0 into 0.
+     for(let k=0;k<r.hairs;k++)if(r.dirty[k]||!stats.sweeps){
+       for(let i=k*n;i<(k+1)*n;i++)r.x[i]+=r.correction[i]/max(1,r.weight[Math.floor(i/3)])
+       if(r.dirty[k]){r.moved[k]=1;r.clear[k]=0}
+     }
      refit(r,r.dirty)
    }
    rows.forEach((r,i)=>scalp(r,after[i],true))
    stats.sweeps++
+   yield
  }
  if(adaptive){
    const audit=scanContacts(after,rows.map(r=>ribbon(r)))
@@ -291,6 +387,12 @@ export function advance(before,after){
  }
  stats.sampleScalpResidualMm=max(...rows.map((r,i)=>scalp(r,after[i],false)))
  return {stats,positions:rows.map(r=>r.x)}
+}
+export function advance(before,after){
+ const steps=meeting(before,after)
+ let step
+ do step=steps.next();while(!step.done)
+ return step.value
 }
 
 export function encode(x){
