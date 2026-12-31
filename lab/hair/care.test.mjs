@@ -8,21 +8,13 @@ import {checkEvents} from './events.js'
 import {thickness} from './fibre.js'
 import {Life,nightShare,washing} from './life.js'
 import {Loc,mmBetween} from './loc.js'
+import {books} from './test-tools.mjs'
 import {usual} from './variables.js'
 
 const count=300,run=Float64Array.from({length:count},(_,k)=>5*((k*.618)%1)),sections=[{id:'L01.06',box:[-.4,.4,.1,.1]},{id:'R01.06',box:[.4,.4,.1,.1]},{id:'L02.01',box:[-.1,1.35,.1,.1]}]
 const make=(events=[],{id=1,seed=5,values=usual,...more}={})=>{const care=careOf(checkEvents(events),sections,()=>count).get('L01.06')??[];return new Loc({seed,id,values,count,run,care,...more})}
 const lists=['hairs','hair','volume','tips','roots','tipTurns','rootTurns','holds','order','added','packing','contour','held'],same=(a,b,what)=>{assert.equal(a.size,b.size,what);for(const name of lists)for(let i=0;i<a.size;i++)assert.ok(Object.is(a[name][i],b[name][i]),`${what}: ${name} of piece ${i} is ${a[name][i]}, not ${b[name][i]}`);assert.deepEqual(a.fallen,b.fallen,what);assert.deepEqual(a.counts(),b.counts(),what)}
 const root=(l,mm=10)=>{const p=l.body().filter(x=>x.place>l.skin-mm&&x.place<l.skin-2);return p.reduce((s,x)=>s+x.order,0)/p.length},total=(l,name)=>{let s=0;for(let i=0;i<l.size;i++)s+=l[name][i]*l.hair[i];return s}
-const books=l=>{ // length of every hair of every hole, from the books of the clock and from the lists of the loc
- const c=l.clock,G=c.growth;let far=0,made=0;const held=new Float64Array(count);for(const f of l.fallen)held[f.k]+=(f.old?Math.max(0,Math.min(f.root,l.run[f.k])-f.tip):0)+f.speed*Math.max(0,f.root-Math.max(f.tip,f.born+l.run[f.k]))
- for(let k=0;k<count;k++){
-  let ever=0;for(const h of c.life(k,l.day)){const from=h.generation===0&&l.first[k]>0?0:Math.max(0,h.born),to=Math.min(h.stops,l.day);ever+=(h.generation===0&&l.first[k]>0?l.first[k]:0)+h.speed*Math.max(0,G.at(Math.max(from,to))-G.at(from))}
-  const r=l.run[k],tip=l.tipOf(k),top=l.rootOf(k),old=c.generation[k]===0&&l.first[k]>0,stands=!l.out[k]&&c.generation[k]>=0&&c.born[k]<=l.day?(old?Math.max(0,Math.min(r,top)-tip):0)+c.speed[k]*Math.max(0,top-Math.max(tip,old?r:0)):0
-  far=Math.max(far,Math.abs(ever-stands-held[k]-l.gone[k]-l.cutOff[k]));made+=ever
- }
- return {far,made}
-}
 const day=100
 
 test('an act on day D is done when the head is D days old, and never before',()=>{

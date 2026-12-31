@@ -12,8 +12,8 @@ extern unsigned char __heap_base;
 // Same order as `settings`, `holes`, `pieces`, `gones` in loc.js.
 enum {DAY,SIZE,FROM,FALLEN,LOST,LOSTMM,CUTMM,FARTHEST,G0,NIGHT,OWN,WIDE,REST,NEWHAIR,WIND,WINDSHARE,LOOPS,LOSS,TAIL,STIR,SQUASH,PACK,PACKLOOSE,PACKCOIL,PACKLOCKED,PACKHOLD,STIFFEN,SHRINK,UNTWIST,DRAWIN,ENDFREE,HALF,WAYS,SETTINGS=64};
 enum {RUN,AREA,FIRST,BORN,STOPS,FALLS,NEXT,SPEED,GEN,OUT,CHANCE,FULL,BORNAT,STOPAT,GONEMM,CUTOFF,CUTAT,NATURAL,HOLES};
-enum {HAIRS,HAIR,VOLUME,TIPS,ROOTS,TIPTURNS,ROOTTURNS,HOLDS,ORD,PACKING,CONT,ADDED,STEADY,OPENS,OWNCOIL,STYLE,LUCK,FORCE,HELD,GAIN,MESS,SLIPS,DEEP,KEEP,PASS,FIT,UP,DOWN,PIECES};
-enum {WHO,GENERATION,TIP,ROOT,HAIRSPEED,BIRTH,OLD,LUCKY,LOOSE,AGE,BROKEN,GONES};
+enum {HAIRS,HAIR,VOLUME,TIPS,ROOTS,TIPTURNS,ROOTTURNS,HOLDS,ORD,PACKING,CONT,ADDED,STEADY,OPENS,OWNCOIL,STYLE,LUCK,FORCE,HELD,GAIN,MESS,SLIPS,DEEP,KEEP,PASS,FIT,UP,DOWN,WOUND,PIECES};
+enum {WHO,GENERATION,TIP,ROOT,HAIRSPEED,BIRTH,OLD,LUCKY,LOOSE,AGE,BROKEN,FREE,GONES};
 // A day: how far its water wets the hair (0 to 1), how the hair is twisted at its end (0 = not, else number of the way + 1), friction of its strokes against the usual one, strokes.
 enum {WET,TWIST,SLICK,STROKES,RUBS=0,PRESS,SLIDE,FADE,ATNIGHT,STROKE,DAYSIZE=STROKES+4*STROKE};
 // A way of twisting: order, hair per mm of loc, share of the shortening in water that it keeps away, share of it that water opens, loc below the new growth that is twisted too [mm].
@@ -78,10 +78,16 @@ static number away(int k,number from,number to,number speed,number born,int old)
  const number a=most(from,born+r);if(to>a){lay(k,a,to,speed,-1,begins(k,speed,born,old));mm+=speed*(to-a);}
  return mm;
 }
+/** Hair from a loose root end at the place x up to the first hold that another hair has on it: every second hold, and 50 mm at most, as in step 3 of `tangle`. */
+static number slackAt(number x,number tip){
+ const number *holds=part(HOLDS);number sum=0,at=x;
+ for(int i=pieceOf(x-1e-9);i>=0&&at>tip;i--){const number from=(S[FROM]+i)*piece,l=at-from,more=(.5*holds[i]+1./50)*l;if(sum+more>=1)return x-most(tip,at-l*(1-sum)/more);sum+=more;at=from;}
+ return x-most(tip,at);
+}
 /** The hair of hole k comes out of the skin. Its root end is loose in the loc from now on. */
 static void falls(int k){
  const int q=(int)S[FALLEN]++,old=kindOf(k);const number r=hole(RUN)[k],root=hole(STOPS)[k]<=0?0:hole(STOPAT)[k],born=old?0:most(0,hole(BORNAT)[k]);
- hole(OUT)[k]=1;fell(WHO)[q]=k;fell(GENERATION)[q]=hole(GEN)[k];fell(TIP)[q]=tipOf(k);fell(ROOT)[q]=most(root+r,fell(TIP)[q]);fell(HAIRSPEED)[q]=hole(SPEED)[k];fell(BIRTH)[q]=born;fell(OLD)[q]=old;fell(LUCKY)[q]=hole(CHANCE)[k];fell(LOOSE)[q]=1;fell(AGE)[q]=fell(BROKEN)[q]=0;
+ hole(OUT)[k]=1;fell(WHO)[q]=k;fell(GENERATION)[q]=hole(GEN)[k];fell(TIP)[q]=tipOf(k);fell(ROOT)[q]=most(root+r,fell(TIP)[q]);fell(HAIRSPEED)[q]=hole(SPEED)[k];fell(BIRTH)[q]=born;fell(OLD)[q]=old;fell(LUCKY)[q]=hole(CHANCE)[k];fell(LOOSE)[q]=1;fell(AGE)[q]=fell(BROKEN)[q]=0;fell(FREE)[q]=slackAt(fell(ROOT)[q],fell(TIP)[q]);
  addEnd(part(ROOTS),part(ROOTTURNS),pieceOf(fell(ROOT)[q]-1e-9));
 }
 /** The hair of hole k as it stands on day 0, from its tip to the skin; `cut` = its tip was cut, so it is as thick as the rest. */
@@ -122,8 +128,16 @@ void export(pluck)(int k,int away){falls(k);taken(away);}
 void export(snap)(int k,number x,int away){
  const number tip=tipOf(k);if(hole(OUT)[k]>0||hole(GEN)[k]<0||!(tip<x))return;
  const int q=(int)S[FALLEN]++,old=kindOf(k);
- fell(WHO)[q]=k;fell(GENERATION)[q]=hole(GEN)[k];fell(TIP)[q]=tip;fell(ROOT)[q]=x;fell(HAIRSPEED)[q]=hole(SPEED)[k];fell(BIRTH)[q]=old?0:most(0,hole(BORNAT)[k]);fell(OLD)[q]=old;fell(LUCKY)[q]=hole(CHANCE)[k];fell(LOOSE)[q]=fell(BROKEN)[q]=1;fell(AGE)[q]=0;
+ fell(WHO)[q]=k;fell(GENERATION)[q]=hole(GEN)[k];fell(TIP)[q]=tip;fell(ROOT)[q]=x;fell(HAIRSPEED)[q]=hole(SPEED)[k];fell(BIRTH)[q]=old?0:most(0,hole(BORNAT)[k]);fell(OLD)[q]=old;fell(LUCKY)[q]=hole(CHANCE)[k];fell(LOOSE)[q]=fell(BROKEN)[q]=1;fell(AGE)[q]=0;fell(FREE)[q]=slackAt(x,tip);
  addEnd(part(ROOTS),part(ROOTTURNS),pieceOf(x-1e-9));hole(CUTAT)[k]=x;addEnd(part(TIPS),part(TIPTURNS),pieceOf(x));taken(away);
+}
+/** A hand takes a part of the fallen hair q out of this loc: what lies between two places, one of them beyond an end of the hair. When both are, the whole hair is gone, and the last one of the list takes its number. */
+void export(clip)(int q,number from,number to){
+ const int k=(int)fell(WHO)[q];const number tip=fell(TIP)[q],root=fell(ROOT)[q],a=most(from,tip),b=least(to,root);if(!(a<b)||(a>tip&&b<root))return;
+ const number made=away(k,a,b,fell(HAIRSPEED)[q],fell(BIRTH)[q],(int)fell(OLD)[q]);S[LOSTMM]+=made;hole(GONEMM)[k]+=made;
+ if(b>=root){number *e=part(ROOTS)+pieceOf(root-1e-9);*e=most(0,*e-1);if(a>tip){addEnd(part(ROOTS),part(ROOTTURNS),pieceOf(a-1e-9));fell(ROOT)[q]=a;fell(FREE)[q]=slackAt(a,tip);return;}}
+ number *t=part(TIPS)+pieceOf(tip);*t=most(0,*t-1);if(b<root){addEnd(part(TIPS),part(TIPTURNS),pieceOf(b));fell(TIP)[q]=b;return;}
+ S[LOST]+=!(fell(BROKEN)[q]>0);const int end=(int)(S[FALLEN]-=1);each(i,GONES)F[i*goneRoom+q]=F[i*goneRoom+end];
 }
 /** Everything that lies nearer to the tip than the place x is cut off. Every hair that was cut has a new, blunt end there. */
 void export(cut)(number x){
@@ -181,7 +195,9 @@ static void tangle(const number *day){
  //    goes round over 50 mm at most. `fit` = windings that still find room in a piece, `up` and `down` = in all pieces that an end can reach from here,
  //    towards the skin (tips) and towards the tip (root ends). In a coil or twist the hairs lie side by side and do not cross, so there is less to wind round.
  //    New hair that grew into a piece brings no holds, so their mean falls.
- const number touch=S[WINDSHARE]/S[WIDE],wind=S[WIND];
+ //    `WOUND` = how far an end that began without a winding has come: 1 - e^-WOUND of its room.
+ const number touch=S[WINDSHARE]/S[WIDE],wind=S[WIND];number *wound=part(WOUND);
+ pieces2(i,n)wound[i]+=wind*force[i]*(1-order[i]);
  pieces2(i,n){
   const number l=hair[i],h=l>0?holds[i]*held[i]/l:holds[i],stop=.5*h+1./50,p=power(-stop*piece),open=touch*packing[i]*(1-order[i])-h;
   holds[i]=h;pass[i]=p;fit[i]=l>0&&open>0?open*(1-p)/stop:0;

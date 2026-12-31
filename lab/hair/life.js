@@ -8,8 +8,10 @@
 // when the head is D days old, so it comes at the end of day D - 1. A night on day D is the night that ends then.
 import {bell,purposes as P} from './random.js'
 import {exp,pow,rise} from './mathx.js'
-const {max}=Math
+const {floor,max,min}=Math
 
+/** Days between two separations that are counted for somebody who separates every day. */
+const weekly=7
 /** Grip of a thing against hair, over the grip of hair against hair. Above about 1 it drags hairs along instead of sliding over them.
  * @source 07-D23, S15: cotton 1.7, silk 1.1 (a seller's test); a wet hand 1.6 is an assumption; a hand that only touches 1.3, assumption
  */
@@ -50,7 +52,7 @@ export class Life{
  constructor({seed,values,care=[]}){
   this.seed=seed;this.values=values;this.spans=[{from:0,values}]
   for(const e of care){
-   if(e.kind==='habits'){const {washEvery,retwistEvery,retwistBy,nightCover}=e,now={...this.spans.at(-1).values,washEvery,retwistEvery,retwistBy,nightCover};if(this.spans.at(-1).from===e.day)this.spans.pop();this.spans.push({from:e.day,values:now})}
+   if(e.kind==='habits'){const {washEvery,retwistEvery,retwistBy,nightCover,separateBy}=e,now={...this.spans.at(-1).values,washEvery,retwistEvery,retwistBy,nightCover,separateBy};if(this.spans.at(-1).from===e.day)this.spans.pop();this.spans.push({from:e.day,values:now})}
    else if(e.kind==='wash')this.#lists[1].given.push(e.day-1);else if(e.kind==='retwist'||e.kind==='interlock')this.#lists[2].given.push(e.day-1)
   }
  }
@@ -71,6 +73,18 @@ export class Life{
   }
   return days
  }
+ /** Life-day after `day` on which a habit comes next, Infinity when it never does. @param {1|2} which - wash, retwist */
+ #next(which,day){for(let until=day+64;;until*=2){const list=this.#to(which,until),d=list.find(d=>d.day>day&&d.own);if(d)return d.day;if(this.#lists[which].over||until>1e7)return Infinity}}
+ /** Next age of the head after `day` at which the roots may be separated by habit, see `separateBy` in variables.js: in the morning of a day with a retwist, after a wash, or once a week for somebody who does it every day (`weekly`). Days on which habits change are among them.
+  * @source that a week is short enough is an assumption: what has crossed in seven days slides out as easily as what has crossed in one */
+ nextParting(day){
+  const by=this.at(day).separateBy,change=this.spans.find(s=>s.from>day)?.from??Infinity
+  return min(change,by>0?this.#next(2,day):Infinity,by===2?this.#next(1,day-1)+1:by===3?(floor(day/weekly)+1)*weekly:Infinity)
+ }
+ /** Are the roots separated by habit in the morning of this day, because it brings a retwist? */
+ partedBefore(day){return this.at(day).separateBy>0&&this.retwisted(day)}
+ /** Were the roots separated by habit in the evening before the head was so many days old: after a wash, or because somebody does it every day? */
+ partedAfter(day){const by=day>0?this.at(day-1).separateBy:0;return by===2?this.washed(day-1):by===3&&day%weekly===0}
  washed(day){return this.#to(1,day).some(d=>d.day===day&&d.own)}
  retwisted(day){return this.#to(2,day).some(d=>d.day===day&&d.own)}
  /** Days before `day` on which the hair of the whole head was washed, and on which it was retwisted. `habits` = only those that no event asked for. */

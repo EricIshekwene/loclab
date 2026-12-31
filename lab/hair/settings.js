@@ -14,6 +14,10 @@ export const switchKey=prefix+'on'
 export const hairBase=Object.freeze({[switchKey]:false,...Object.fromEntries(hairSettings.map(v=>[v.key,v.value]))})
 /** Does a case know the growth engine? Cases from before it have none of these settings and keep the hair they were saved with. */
 export const hasHair=settings=>settings[switchKey]!==undefined
+/** Variables that came after the first saved cases with grown locs. */
+const later=['separateBy']
+/** Settings of a saved case with the usual value for every variable that did not exist yet when it was saved. */
+export const completedHair=settings=>({...Object.fromEntries(later.map(key=>[prefix+key,usual[key]])),...settings})
 /** What is wrong with the hair settings of a case from outside, in words, or null. */
 export function wrongHair(settings){
  for(const key of Object.keys(settings))if(key.startsWith(prefix)&&!Object.hasOwn(hairBase,key))return 'Unknown setting '+key

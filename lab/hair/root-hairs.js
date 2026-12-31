@@ -50,7 +50,7 @@ function find(sum,value,first){let a=0,b=sum.length-1;while(b-a>1){const m=(a+b)
  *  userData: hairs, N, packed = one place per point, lengths = length of the line of each hair (0 = empty hole), freeMask = 1 for hairs that nothing holds, follicles = direction out of the skin at each hole, diameters [mm]
  * @limits the line has a point every 0.5 mm, so it is up to 1 % shorter than the hair in a coil of 4C hair. A hair that has no second hold is fixed at its tip
  */
-export function rootHairs(h,s,{count=footprint(h,s).hairs,block=loadedInside(valuesOf(s))[0],fixed=false}={}){
+export function rootHairs(h,s,{count=footprint(h,s).hairs,block=loadedInside(valuesOf(s)),fixed=false}={}){
  const {loc,records}=grownTo(h,s,count),{mm:first,loose}=firstHolds(loc),mm=fixed?firstHolds(loc,1).mm:first,N=max(fewest,min(most,ceil(mm.reduce((a,x)=>max(a,x),0)/grain))),points=new Float32Array(3*count*(N+1)),joint=new Float32Array(count*(N+1)),lengths=new Float64Array(count),diameters=new Float32Array(count),last=h.line.length-1;let free=0
  for(let k=0;k<count;k++){diameters[k]=sqrt(records.wide[k]*records.thin[k])/1000;for(let i=0;i<=N;i++)for(let c=0;c<3;c++)points[3*(k*(N+1)+i)+c]=records.position[3*k+c]}
  hairsAlong(h,s,count,{block,every:grain,want:()=>false,stubs:k=>mm[k]},x=>{
