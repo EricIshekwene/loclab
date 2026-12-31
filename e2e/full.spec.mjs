@@ -1,0 +1,153 @@
+// The full head. A change here takes much longer than with two locs, so these
+// tests only ask what is special about it.
+import {readFile} from 'node:fs/promises'
+import {expect, patterns, test} from './app.mjs'
+
+test.use({workspace: 'head'})
+test.describe.configure({timeout: 240_000})
+
+const locs = app => app.look(() => lab.viewer.hair.locs.length)
+const chosen = app => app.look(() => lab.case.selected)
+const details = async (app, id) => {
+  await app.tap(await app.on(id, .4)); await expect.poll(() => chosen(app)).toBe(id)
+  await app.page.getByRole('group', {name: 'Loc ' + id}).getByRole('button', {name: 'Details'}).click()
+  await expect(app.card).toHaveAttribute('aria-label', 'Loc ' + id)
+}
+// A loc in the middle of the picture that nothing hides.
+const inFront = app => app.look(() => {
+  const {viewer} = lab, {insets, width, height} = viewer.rig, x = (insets.left + width - insets.right) / 2, y = insets.top + .42 * (height - insets.top - insets.bottom)
+  for (let r = 0; r < 160; r += 8) for (let a = 0; a < 6.28; a += .5) { const hit = viewer.pick(x + r * Math.cos(a), y + r * Math.sin(a), 0); if (hit?.kind === 'loc') return hit.id }
+  return ''
+})
+
+test('full: first look', async ({app}) => {
+  await app.opening()
+  expect(await locs(app)).toBe(134)
+  await expect(app.page.getByText('134 locs')).toBeVisible({visible: !app.phone})
+})
+
+test('full: only locs are pulled', async ({app}) => {
+  const {page} = app
+  await app.openCard('Tools')
+  await expect(app.button('Pull a loc')).toBeVisible(); await expect(app.card.getByRole('button', {name: /hair/i})).toHaveCount(0)
+  await page.keyboard.press('h'); expect(await app.look(() => lab.state.tool)).toBe('look')
+  await app.button('Close tools').click()
+  await page.getByRole('button', {name: /^LocLab/}).click()
+  await page.getByPlaceholder('What do you want to do?').fill('Pull a')
+  await expect(page.getByRole('option', {name: 'Pull a loc'})).toBeVisible(); await expect(page.getByRole('option', {name: 'Pull a hair'})).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await app.openTest('Hairs that cross over'); await expect(app.card).toContainText('works in Two locs')
+  await page.keyboard.press('Escape'); await app.landed()
+
+  // Pull one of them.
+  const id = await inFront(app)
+  await details(app, id)
+  await expect(app.card.getByRole('button', {name: 'One single hair'})).toHaveCount(0)
+  await app.button(`Close loc ${id.toLowerCase()}`, false).or(app.card.getByRole('button', {name: /^Close/})).first().click(); await app.landed()
+  await page.keyboard.press('p'); expect(await app.look(() => lab.state.tool)).toBe('pull')
+  const from = await app.on(id, .6), line = () => app.look(id => [...lab.viewer.hair.find(id).live], id), start = await line()
+  await app.drag(from, [from[0] + 50, from[1] + 10], async () => {
+    await expect.poll(async () => Math.max(...(await line()).map((v, i) => Math.abs(v - start[i])))).toBeGreaterThan(4)
+  })
+  await app.openCard('Tools'); await app.press('Undo all pulls')
+  await expect.poll(async () => Math.max(...(await line()).map((v, i) => Math.abs(v - start[i])))).toBeLessThan(1)
+})
+
+test('full: neighbours', async ({app}) => {
+  const {page} = app, id = await inFront(app)
+  await details(app, id)
+  // Any of its neighbours.
+  await app.card.getByRole('combobox', {name: 'Neighbour'}).click()
+  const names = (await page.getByRole('option').allInnerTexts()).map(t => t.trim()); expect(names.length).toBeGreaterThan(2)
+  const near = names.at(-1); await page.getByRole('option', {name: near}).click()
+  await expect.poll(() => app.look(() => [...lab.case.pair].sort())).toEqual([id, near].sort())
+  // Only these two, then all again.
+  await app.press(`Hide all locs but ${id} and ${near}`); expect(await locs(app)).toBe(2)
+  await app.press('Show all locs again'); expect(await locs(app)).toBe(134)
+  // The same two in Two locs, and back.
+  await app.press(`Open ${id} and ${near} in Two locs`)
+  await expect(page.getByRole('tab', {name: 'Two locs'})).toHaveAttribute('aria-selected', 'true')
+  expect(await app.look(() => lab.viewer.hair.locs.map(l => l.info.id).sort())).toEqual([id, near].sort())
+  await page.getByRole('tab', {name: 'Full head'}).click(); await app.still()
+  expect(await locs(app)).toBe(134)
+})
+
+test('full: one head in every view', async ({app}) => {
+  const {page} = app, tab = async name => { await page.getByRole('tab', {name}).click(); await app.still() }
+  await app.openCard('Hair'); await app.type('length', 90)
+  const tall = await app.look(() => Object.fromEntries(lab.viewer.hair.locs.map(l => [l.info.id, l.info.length])))
+  await tab('Two locs')
+  expect(await app.value('length')).toBe(90)
+  for (const [id, length] of await app.look(() => lab.viewer.hair.locs.map(l => [l.info.id, l.info.length]))) expect(length).toBeCloseTo(tall[id], 3)
+  await app.openCard('Hair'); await app.type('length', 60)
+  await tab('Full head')
+  expect(await app.value('length')).toBe(60)
+  // One step back undoes what came from the other view.
+  await page.getByRole('button', {name: 'Undo', exact: true}).first().click(); await app.still()
+  expect(await app.value('length')).toBe(90)
+})
+
+test('full: number of locs and parting', async ({app}) => {
+  await app.openCard('Hair')
+  const least = await app.look(() => lab.case.settings.count)
+  await app.type('count', 60); expect(await locs(app)).toBe(60)
+  await app.unfold('Parting')
+  for (const name of [patterns[2], patterns[0]]) {
+    const before = await app.look(() => lab.viewer.hair.locs.map(l => l.live[0]).join())
+    await app.card.getByRole('radio', {name}).or(app.card.getByRole('button', {name, exact: true})).first().click(); await app.still()
+    expect(await app.value('pattern')).toBe(patterns.indexOf(name))
+    expect(await app.look(() => lab.viewer.hair.locs.map(l => l.live[0]).join())).not.toBe(before)
+  }
+  await app.page.keyboard.press('Control+z'); await app.still(); await app.page.keyboard.press('Control+z'); await app.still(); await app.page.keyboard.press('Control+z'); await app.still()
+  expect(await locs(app)).toBe(least)
+})
+
+test('full: the floor stays put', async ({app}) => {
+  // Where the floor is, and how strong it is drawn.
+  const floor = () => app.look(async () => { await lab.viewer.whenSettled(); const {group} = lab.viewer.floor, [grid, shadow] = group.children; return {shown: group.visible, at: shadow.getWorldPosition(shadow.position.clone()).toArray(), grid: grid.visible} })
+  const start = await floor()
+  expect(start.shown).toBe(true)
+  await app.given({ageDays: 365})
+  expect(await floor()).toEqual(start)
+  // From below there is no floor over the head.
+  await app.look(() => { const {rig} = lab.viewer; rig.fly({pitch: -.6}, performance.now(), 1); lab.viewer.invalidate() }); await app.landed()
+  expect((await floor()).shown).toBe(false)
+  await app.page.keyboard.press('1'); await app.landed(); expect((await floor()).at).toEqual(start.at)
+})
+
+test('full: a newer change replaces an unfinished one', async ({app}) => {
+  const {page} = app
+  await app.openCard('Hair')
+  const field = app.row('length').getByRole('textbox'), slow = []
+  for (const length of [120, 80, 100]) { await field.fill(String(length)); await field.press('Enter'); await page.waitForTimeout(400) }
+  // The interface answers while the head is being made.
+  for (const name of ['Growth', 'Head', 'Hair']) { const t = Date.now(); await app.openCard(name); slow.push(Date.now() - t) }
+  expect(await app.look(() => !!lab.state.task || !lab.viewer.hair.complete), 'the head is still being made').toBe(true)
+  expect(Math.max(...slow), 'ms until a card is open').toBeLessThan(2500)
+  await app.still()
+  expect(await app.value('length')).toBe(100)
+  const longest = await app.look(() => Math.max(...lab.viewer.hair.locs.map(l => l.info.length)))
+  expect(longest).toBeGreaterThan(95); expect(longest).toBeLessThan(150)
+})
+
+test('full: a picture can be stopped', async ({app}) => {
+  const {page} = app, before = await app.camera(), saved = []
+  page.on('download', d => saved.push(d.suggestedFilename()))
+  await app.menu('Save a picture')
+  const line = page.getByRole('status').filter({hasText: 'Drawing every hair in full detail'})
+  await expect(line).toBeVisible({timeout: 60_000}); await expect(line).toContainText('%')
+  await line.getByRole('button', {name: 'Cancel'}).click()
+  await expect(line).toBeHidden({timeout: 60_000}); await app.still()
+  expect(saved).toEqual([]); expect(await app.camera()).toEqual(before)
+  expect(await app.look(() => lab.viewer.hair.complete)).toBe(true)
+})
+
+test('full: a case from an earlier version', async ({app}) => {
+  const text = await readFile(new URL('../examples/crown90.json', import.meta.url), 'utf8'), old = JSON.parse(text)
+  const data = await app.page.evaluateHandle(text => { const data = new DataTransfer(); data.items.add(new File([text], 'crown90.json')); return data }, text)
+  await app.page.dispatchEvent('main', 'drop', {dataTransfer: data})
+  await expect(app.told('crown90.json is open.')).toBeVisible({timeout: 120_000}); await app.still()
+  expect(await app.value('ageDays')).toBe(90); expect(await locs(app)).toBe(old.strands.length)
+  const lines = await app.look(() => Object.fromEntries(lab.viewer.hair.locs.map(l => [l.info.id, [...l.live]])))
+  for (const h of old.strands) for (const [i, v] of h.line.flat().entries()) if (Math.abs(lines[h.id][i] - v) > 1e-3) throw Error(`${h.id} lies elsewhere: ${lines[h.id][i]} and ${v}`)
+})

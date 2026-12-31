@@ -4,7 +4,8 @@ import type {Settings, Workspace} from '@/sim/protocol'
 import {setting} from '#lab/settings.js'
 import type {PanelName} from './lab'
 
-export interface Start { workspace: Workspace; change?: Settings; panel?: PanelName; page?: string }
+// `trials` opens a plan with twelve growth trials.
+export interface Start { workspace: Workspace; change?: Settings; panel?: PanelName; page?: string; trials?: boolean }
 
 // `marked` is the view that an offline file names inside.
 export function startFrom({pathname, search, hash}: {pathname: string; search: string; hash: string}, marked = ''): Start {
@@ -19,7 +20,7 @@ export function startFrom({pathname, search, hash}: {pathname: string; search: s
     case '#contact': return {workspace, change: {patch: true, ageDays: 90}, panel: 'tests', page: 'roots'}
     case '#series': return {workspace, change: {patch: true, ageDays: 90}, panel: 'tests', page: 'compare'}
     case '#week': return {workspace, change: {patch: true, ageDays: 7}, panel: 'tests', page: 'compare'}
-    case '#trials': return {workspace, change: {patch: true, ageDays: 90}, panel: 'tests', page: 'plan'}
+    case '#trials': return {workspace, change: {patch: true, ageDays: 90}, panel: 'tests', page: 'plan', trials: true}
     case '#head7': return pair ? {workspace} : {workspace, change: {ageDays: 7}, panel: 'tests', page: 'roots'}
     default: return {workspace}
   }

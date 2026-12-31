@@ -153,7 +153,7 @@ export class Viewer {
     this.watch.observe(canvas.parentElement ?? canvas)
     this.resize()
     this.listen()
-    canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); this.events.trouble('The graphics card stopped. Reload the page to go on.') })
+    canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); this.events.trouble('The graphics card of this device stopped, so nothing can be drawn any more. The case itself is still there.') })
   }
 
   async loadHead() {
@@ -279,9 +279,14 @@ export class Viewer {
     return new Float32Array(out)
   }
   go(direction: Direction, now = false) {
-    const {yaw, pitch} = directions[direction], crop = this.settings.patch
-    // The piece of scalp is best seen from a little higher.
-    this.fly(this.rig.frame(this.points(), yaw, crop && direction === 'threeQuarter' ? .34 : pitch), now)
+    const {yaw, pitch} = directions[direction]
+    if (direction !== 'threeQuarter' || !this.settings.patch) return this.fly(this.rig.frame(this.points(), yaw, pitch), now)
+    // A piece of scalp is best seen from a little higher, and from the side its hair grows on.
+    const out = new THREE.Vector3()
+    for (const loc of this.hair.locs) out.add(new THREE.Vector3(...loc.info.normal as [number, number, number]))
+    out.applyQuaternion(this.model.quaternion).normalize()
+    const side = Math.hypot(out.x, out.y) > .5 ? Math.atan2(out.x, -out.y) : 0
+    this.fly(this.rig.frame(this.points(), side + yaw, .34), now)
   }
   // Bring everything back into view from where the camera is now.
   fit(now = false) { const {to} = this.rig.destination; this.fly(this.rig.frame(this.points(), to.yaw, to.pitch), now) }
@@ -350,12 +355,13 @@ export class Viewer {
       for (let i = 3; i < last; i += 3) {
         a.fromArray(live, i - 3); b.fromArray(live, i)
         const off = Math.sqrt(local.distanceSqToSegment(a, b, onRay, onLoc)), middle = onRay.distanceTo(local.origin)
-        if (off > info.radius + Math.max(.6, slack / this.rig.density(middle))) continue
+        if (off > info.radius + (slack && Math.max(.6, slack / this.rig.density(middle)))) continue
         // Its surface lies in front of its middle. Where the pointer is on the
         // loc, the spot is exactly under the pointer.
-        const along = Math.abs(b.sub(a).normalize().dot(local.direction)), depth = middle - Math.sqrt(Math.max(0, info.radius ** 2 - off ** 2) / Math.max(.1, 1 - along * along))
+        const along = Math.abs(b.sub(a).normalize().dot(local.direction)), depth = middle - Math.sqrt(Math.max(0, info.radius ** 2 - off ** 2) / Math.max(.25, 1 - along * along))
         if (skin && depth > skin.distance + .3) continue
-        const value = depth + Math.max(0, off - info.radius) * 60
+        // What is under the pointer comes before what is only close to it.
+        const value = off < info.radius ? depth : 1e6 + depth + (off - info.radius) * 60
         if (value < score) {
           score = value
           b.fromArray(live, i)
@@ -382,10 +388,10 @@ export class Viewer {
   private listen() {
     const {canvas, rig} = this, pointers = new Map<number, {x: number; y: number}>()
     const at = (e: {clientX: number; clientY: number}) => { const r = canvas.getBoundingClientRect(); return {x: e.clientX - r.left, y: e.clientY - r.top} }
-    // The spot under the pointer: on the hair, on the skin, or in the plane
-    // through the middle of the subject.
+    // The spot exactly under the pointer: on the hair, on the skin, or in the
+    // plane through the middle of the subject.
     const grab = (x: number, y: number) => {
-      const hit = this.pick(x, y)
+      const hit = this.pick(x, y, 0)
       if (hit) return hit.point.clone()
       rig.ray(x, y, caster)
       plane.setFromNormalAndCoplanarPoint(b.set(0, 0, 1).applyQuaternion(rig.camera.quaternion), rig.target)

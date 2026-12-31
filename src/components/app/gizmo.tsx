@@ -1,6 +1,7 @@
 // Which way the head is seen from. Each ball is a side of the head. It turns
 // with the camera, and a click flies to that side. The ball of the opposite side
-// then lies hidden behind it, so another click goes there.
+// then lies hidden behind it, so another click goes there. Left and right are
+// named as the locs are: L05.03 grows on the left side, as seen from the front.
 import {useEffect, useRef} from 'react'
 import * as THREE from 'three'
 import {cn} from 'cn'
@@ -9,8 +10,8 @@ import type {Direction} from '@/viewer/camera'
 import {Hint} from './hint'
 
 const sides: [Direction, string, string, [number, number, number], string?][] = [
-  ['front', 'F', 'Front', [0, -1, 0], '1'], ['back', 'B', 'Back', [0, 1, 0], '3'], ['left', 'R', 'Right side', [-1, 0, 0], '4'],
-  ['right', 'L', 'Left side', [1, 0, 0], '5'], ['crown', 'T', 'Crown', [0, 0, 1], '2'],
+  ['front', 'F', 'Front', [0, -1, 0], '1'], ['back', 'B', 'Back', [0, 1, 0], '3'], ['left', 'L', 'Left side', [-1, 0, 0], '4'],
+  ['right', 'R', 'Right side', [1, 0, 0], '5'], ['crown', 'T', 'Crown', [0, 0, 1], '2'],
 ]
 const opposite: Partial<Record<Direction, Direction>> = {front: 'back', back: 'front', left: 'right', right: 'left'}
 const nameOf = (side?: Direction) => sides.find(s => s[0] === side)?.[2]

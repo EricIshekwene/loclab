@@ -4,16 +4,19 @@ import {expect, test} from './app.mjs'
 const show = async app => { await app.page.keyboard.press('v'); await expect(app.card).toHaveAttribute('aria-label', 'What to show') }
 
 test('view: directions', async ({app}) => {
-  const {page} = app, ball = name => page.getByRole('group', {name: 'Look from'}).getByRole('button', {name, exact: true})
+  const {page} = app, start = await app.camera(), ball = name => page.getByRole('group', {name: 'Look from'}).getByRole('button', {name, exact: true})
   const looksFrom = async side => { await app.landed(); expect(await app.look(() => lab.viewer.rig.facing())).toBe(side) }
   // The opposite side lies behind the ball in front: another click goes there.
-  for (const [name, side, shown] of [['Front', 'front', 'Front'], ['Front', 'back', 'Back'], ['Right side', 'left', 'Right side'], ['Right side', 'right', 'Left side'], ['Crown', 'crown', 'Crown'], ['Back', 'back', 'Back']]) {
+  for (const [name, side, shown] of [['Front', 'front', 'Front'], ['Front', 'back', 'Back'], ['Left side', 'left', 'Left side'], ['Left side', 'right', 'Right side'], ['Crown', 'crown', 'Crown'], ['Back', 'back', 'Back']]) {
     await ball(name).click()
     await looksFrom(side)
     await expect(ball(shown)).toHaveAttribute('aria-pressed', 'true')
   }
-  const keys = {1: 'front', 2: 'crown', 3: 'back', 4: 'left', 5: 'right', 0: 'threeQuarter'}
+  const keys = {1: 'front', 2: 'crown', 3: 'back', 4: 'left', 5: 'right'}
   for (const [key, side] of Object.entries(keys)) { await page.keyboard.press(key); await looksFrom(side) }
+  await page.keyboard.press('0'); await app.landed()
+  const again = await app.camera()
+  expect([again.yaw, again.pitch, again.tall].map(v => v.toFixed(2))).toEqual([start.yaw, start.pitch, start.tall].map(v => v.toFixed(2)))
   await app.menu('Back'); await looksFrom('back')
   // Right is the head's own right, as a hairdresser would say it.
   await page.keyboard.press('4')
@@ -54,7 +57,7 @@ test('view: turning', async ({app}) => {
 
 test('view: the view turns around the spot that is held', async ({app}) => {
   const [id] = await app.look(() => lab.case.pair), spot = await app.on(id, .3)
-  const held = await app.look(([x, y]) => lab.viewer.pick(x, y).point.toArray(), spot)
+  const held = await app.look(([x, y]) => lab.viewer.pick(x, y, 0).point.toArray(), spot)
   await app.drag(spot, [spot[0] + 60, spot[1] + 20], () => null)
   await app.landed()
   const now = await app.look(p => { const s = lab.viewer.rig.project(new lab.viewer.rig.target.constructor(...p)); return [s.x, s.y] }, held)
@@ -63,7 +66,7 @@ test('view: the view turns around the spot that is held', async ({app}) => {
 
 test('view: zoom', async ({app}) => {
   const {page} = app, [id] = await app.look(() => lab.case.pair), spot = await app.on(id, .3), before = await app.camera()
-  const held = await app.look(([x, y]) => lab.viewer.pick(x, y).point.toArray(), spot)
+  const held = await app.look(([x, y]) => lab.viewer.pick(x, y, 0).point.toArray(), spot)
   // What is under the pointer, or between two fingers, stays there.
   if (app.phone) await app.pinch(spot, 40, 110)
   else { await page.mouse.move(...spot); for (let i = 0; i < 5; i++) { await page.mouse.wheel(0, -120); await page.waitForTimeout(30) } }
