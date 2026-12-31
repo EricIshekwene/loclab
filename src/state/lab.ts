@@ -10,8 +10,8 @@ import type {Direction, Insets} from '@/viewer/camera'
 import type {Layer} from '@/viewer/hair'
 import {Viewer, type Aim, type Hit, type Tool} from '@/viewer/viewer'
 import {makeStore, useStore} from './store'
-import {spanFor, widerSpan} from './time'
-import {viewOf} from './views'
+import {lastDay, spanFor, widerSpan} from './time'
+import {canPull, viewOf} from './views'
 
 // `loc` belongs to the chosen loc and `show` to the 3D view. The others are in
 // the rail.
@@ -200,6 +200,7 @@ class Lab {
     store.set({cases: {...cases, [state.workspace]: state}})
     if (state.workspace !== workspace) return
     if (this.offer?.steps !== state.steps) this.endOffer()
+    if (!canPull(this.state.tool, state.settings)) this.setTool('look')
     // A changed scalp comes without new hair, so the viewer hears about it here.
     if (before && skinOf(before) !== skinOf(state.settings)) this.viewer.dress(state.settings)
     this.viewer.choose(state.selected)
@@ -316,19 +317,19 @@ class Lab {
   // hairs follow where it stops.
   async grow() {
     if (this.state.growing || !this.case) return
-    const {span} = this.state
-    let day = Number(this.case.settings.ageDays), last = performance.now()
+    const {span} = this.state, last = lastDay(this.case.settings)
+    let day = Number(this.case.settings.ageDays), before = performance.now()
     if (day >= span * .98) day = 0
     store.set({growing: true})
     const speed = span / 14
     while (this.state.growing && day < span) {
       const now = performance.now()
-      day = Math.min(span, day + speed * Math.min(1.2, (now - last) / 1000)); last = now
-      const ageDays = Math.min(Math.round(day), setting.ageDays.max)
+      day = Math.min(span, day + speed * Math.min(1.2, (now - before) / 1000)); before = now
+      const ageDays = Math.min(Math.round(day), last)
       store.set({draft: {ageDays}})
       try { await this.client.look(this.state.workspace, {ageDays}) } catch { break }
       await this.shapesShown()
-      if (ageDays === setting.ageDays.max) break
+      if (ageDays === last) break
     }
     const ageDays = this.state.draft.ageDays
     store.set({growing: false})

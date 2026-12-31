@@ -1,11 +1,12 @@
 // What the locs look like on day 0.
+import type {ReactNode} from 'react'
 import {cn} from 'cn'
 import {patterns, settings, stages} from '#lab/settings.js'
 import {Card, closePanel, Folds, More} from '@/components/app/panel'
 import {StageMark} from '@/components/app/marks'
 import {LockButton, SettingRow, type Item} from '@/components/app/setting-row'
 import {SwitchRow} from '@/components/app/switch-row'
-import {GrownMore, GrownRows, GrownSwitch, grownFolds, useGrown} from './grown'
+import {GrownMore, GrownRows, GrownSwitch, HowTheyLie, grownFolds, lies, useGrown} from './grown'
 import {Button} from '@/components/ui/button'
 import {ToggleGroup, ToggleGroupItem} from '@/components/ui/toggle-group'
 import {lab, useCase, useLab, useSetting} from '@/state/lab'
@@ -26,7 +27,7 @@ export function HairPanel({className}: {className?: string}) {
   )
 }
 
-function Parting() {
+function Parting({children}: {children?: ReactNode}) {
   const pattern = Number(useSetting('pattern') ?? 0)
   return (
     <More title="Parting">
@@ -35,6 +36,7 @@ function Parting() {
         {(patterns as string[]).map((name, i) => <ToggleGroupItem key={name} value={String(i)} className="h-8 flex-1 rounded-full text-muted-foreground aria-pressed:bg-accent aria-pressed:text-accent-foreground">{name}</ToggleGroupItem>)}
       </ToggleGroup>
       <p className={cn('mt-2 text-xs text-muted-foreground')}>Another pattern parts the scalp again, so values of single locs are lost.</p>
+      {children}
     </More>
   )
 }
@@ -45,7 +47,7 @@ function GrownHair() {
   return <>
     <GrownRows on="hair" />
     {!pair && <SettingRow name="count" />}
-    <Folds holds={{...grownFolds('hair'), Parting: ['pattern']}}><GrownMore on="hair" /><Parting /></Folds>
+    <Folds holds={{...grownFolds('hair'), ...lies, Parting: ['pattern', 'scatter']}}><GrownMore on="hair" /><HowTheyLie /><Parting><SettingRow name="scatter" /></Parting></Folds>
   </>
 }
 

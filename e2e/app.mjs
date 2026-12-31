@@ -151,11 +151,13 @@ export class Studio {
     const {min, max, step, label} = setting[key], row = this.row(key), reads = () => this.value(key), grid = share => Number((min + Math.round((max - min) * share / step) * step).toFixed(6))
     await row.scrollIntoViewIfNeeded()
     const usual = await this.usual(key), top = limitedBy[key] ? await this.value(limitedBy[key]) : max, field = row.getByRole('textbox')
-    const typed = [.3, .45, .6, .2, .1].map(grid).find(v => Math.abs(v - usual) > step && v <= top), far = (Math.min(min + .8 * (max - min), top) - min) / (max - min)
+    const typed = [.3, .45, .6, .2, .1].map(grid).find(v => Math.abs(v - usual) > step && v <= top)
+    // Not to where it was: there is nothing to reset then.
+    const share = Math.abs((usual - min) / (max - min) - .8) < .1 ? .5 : .8, far = (Math.min(min + share * (max - min), top) - min) / (max - min)
     await field.fill(String(this.shown(key, typed))); await field.press('Enter')
     await expect.poll(reads, `${key} typed`).toBeCloseTo(typed, 5)
-    await this.slide(key, .8)
-    await expect.poll(async () => Math.abs((await reads() - min) / (max - min) - far), `${key} slid to 80 %`).toBeLessThan(.04 + step / (max - min))
+    await this.slide(key, share)
+    await expect.poll(async () => Math.abs((await reads() - min) / (max - min) - far), `${key} slid to ${100 * share} %`).toBeLessThan(.04 + step / (max - min))
     await row.getByRole('button', {name: 'Reset ' + label.toLowerCase(), exact: true}).click()
     await expect.poll(reads, `${key} back to usual`).toBeCloseTo(usual, 5)
     if (!lockable.includes(key)) return

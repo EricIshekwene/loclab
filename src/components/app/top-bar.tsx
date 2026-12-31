@@ -12,7 +12,7 @@ export const command = lab.keyName
 
 export function MenuButton({small = false}: {small?: boolean}) {
   const locs = useCase(c => c.settings.count), length = useCase(c => c.settings.length), wide = useCase(c => c.settings.diameter)
-  const crop = useCase(c => !!c.settings.patch)
+  const crop = useCase(c => !!c.settings.patch), today = useCase(c => c.long)
   return (
     <div className="pointer-events-auto flex flex-col items-start gap-1.5">
       <Hint text="Open, save, search and everything else" keys={command + 'K'}>
@@ -22,7 +22,7 @@ export function MenuButton({small = false}: {small?: boolean}) {
       </Hint>
       {locs !== undefined && !small && (
         <p className="tabular pl-3 text-xs text-muted-foreground">
-          {crop ? '2 locs' : `${locs} locs`} · {Number(length)} mm long · {Number(wide)} mm thick
+          {crop ? '2 locs' : `${locs} locs`} · {today ? `about ${Math.round(today)} mm long today` : `${Number(length)} mm long · ${Number(wide)} mm thick`}
         </p>
       )}
     </div>

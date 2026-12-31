@@ -101,6 +101,36 @@ export interface Growth {
   history: Record<string, number> | null
   [key: string]: unknown
 }
+// What a loc that is made of its own hairs says about itself. The words behind
+// each number stand above `summaryOf` in lab/hair/summary.js.
+export interface Grown {
+  id: string
+  day: number
+  grown: number
+  length: number
+  width: number
+  grams: number
+  holes: number
+  standing: number
+  growing: number
+  resting: number
+  empty: number
+  held: number
+  lost: number
+  lostMm: number
+  fresh: number
+  // Growth of an average hair since the last retwist, or since the start.
+  since: number
+  washes: number
+  retwists: number
+  sinceWash: number | null
+  sinceRetwist: number | null
+  loose: number
+  half: number
+  locked: number
+  free: number
+  stage: 'loose' | 'half locked' | 'locked'
+}
 export interface PlanCase { name: string; split: string; stage: number; count: number; current: boolean; opened: boolean }
 export interface Plan {
   scope: string; input: Settings; block?: number; round: number; locked: number; stale: boolean
@@ -129,6 +159,10 @@ export interface CaseState {
   carried: Record<string, any> | null
   settling: boolean
   growth: Growth[]
+  // The same two locs when they are made of their own hairs, else nothing.
+  grown: Grown[]
+  // How long they are on average today, all locs on show. In mm.
+  long: number | null
   // Starting values of the active loc.
   traits: Record<string, number>
   released: {id: string; kind: HairKind; owner: string; serial: number; material: string}[]
