@@ -8,6 +8,8 @@ import {checkedViews, drawPlan} from './draw-study.js'
 import {sameLinks} from './felting.js'
 import {checkRecords, geometryFor} from './individual.js'
 import {validateProbes} from './probes.js'
+import {careOf} from './hair/care.js'
+import {checkEvents} from './hair/events.js'
 import {hairBase, hasHair, switchKey, wrongHair} from './hair/settings.js'
 import {completed, hasScalp, scalpKeys, wrongIn} from './scalp/settings.js'
 import {base, bounds, lockable, olderFileDefaults, specs} from './settings.js'
@@ -73,7 +75,12 @@ export function checkedCase(record, legacy = false) {
   const {locks, pair} = record
   check(Array.isArray(locks) && new Set(locks).size === locks.length && locks.every(k => lockable.includes(k)))
   check(Array.isArray(pair) && pair.length === 2 && adjacent(...pair.map(id => grid.find(h => h.id === id))))
-  return {settings, edits, locks, pair}
+  if (record.events === undefined) return {settings, edits, locks, pair}
+  // What is done to the head on certain days. Its own sentences say what is wrong with it.
+  const events = checkEvents(record.events)
+  check(!events.length || settings[switchKey] === true, 'Only locs that are made of their own hairs know care on a certain day.')
+  careOf(events, grid, () => 1)
+  return {settings, edits, locks, pair, events}
 }
 
 // A trial plan. Returns the plan rebuilt from its inputs, never the file's own cases.
@@ -89,11 +96,11 @@ export function checkedStudy(o, workspace) {
   const legacyHistory = !growth && !Object.hasOwn(o, 'opened') || o.legacyHistory === true
   const origin = tagged ? o.workspace : input.patch ? workspace : 'head'
   if (origin !== workspace) return {workspace: origin}
-  const source = checkedCase({settings: input, locks: o.source.locks, edits: o.source.edits, pair: o.source.pair})
+  const source = checkedCase({settings: input, locks: o.source.locks, edits: o.source.edits, pair: o.source.pair, events: o.source.events})
   if (growth) check(input.arealRoots && Number.isSafeInteger(o.block))
   const expected = growth
-    ? drawPlan(input, new Set(source.locks), source.pair, source.edits, o.block)
-    : plan(input, new Set(source.locks), specs, o.scope === 'seeds', source.pair, source.edits, Object.hasOwn(o, 'round') ? o.round : 0)
+    ? drawPlan(input, new Set(source.locks), source.pair, source.edits, o.block, source.events)
+    : plan(input, new Set(source.locks), specs, o.scope === 'seeds', source.pair, source.edits, Object.hasOwn(o, 'round') ? o.round : 0, source.events)
   const opened = checkedViews(expected, !growth && !Object.hasOwn(o, 'opened') ? [] : o.opened)
   const cases = o.cases.map((c, i) => {
     const t = checkedCase(c)
@@ -129,7 +136,7 @@ export function fileWorkspace(o) {
 export function checkedPose(o, independent, guides) {
   const legacy = o.version === 'LocLab.2'
   check(legacy || o.version === 'LocLab.3', 'This is not a LocLab case.')
-  const {settings, edits, locks, pair} = checkedCase(o, legacy), camera = checkedCamera(o.camera)
+  const {settings, edits, locks, pair, events = []} = checkedCase(o, legacy), camera = checkedCamera(o.camera)
   vector(o.head.position, 3, 241)
   check(abs(new Quaternion(...vector(o.head.quaternion, 4, 1.001)).length() - 1) < 1e-5)
   vector(o.shift, 3, 61)
@@ -141,7 +148,7 @@ export function checkedPose(o, independent, guides) {
   check(['unlocked', 'seeds', 'growth'].includes(o.scope ?? 'unlocked'))
   check((o.independentPair === true) === independent && (!independent || settings.patch))
 
-  let inventory = guides({...settings, gravity}, edits, pair, false)
+  let inventory = guides({...settings, gravity}, edits, pair, false, events)
   check(Array.isArray(o.strands) && Array.isArray(o.background) &&
     o.strands.length === (settings.patch ? 2 : settings.count) && o.background.length === inventory.length - o.strands.length)
   const saved = new Map([...o.strands, ...o.background].map(h => [h.id, h]))
@@ -153,7 +160,7 @@ export function checkedPose(o, independent, guides) {
     const rest = saved.get(h.id)?.rest
     return Array.isArray(rest) && h.rest.some((p, i) => !equal(p, rest[i]))
   })
-  if (older) inventory = guides({...settings, gravity}, edits, pair, true)
+  if (older) inventory = guides({...settings, gravity}, edits, pair, true, events)
 
   const lines = new Map(), velocities = new Map(), feeds = new Map()
   for (const h of inventory) {
@@ -186,7 +193,7 @@ export function checkedPose(o, independent, guides) {
     }
     lines.set(h.id, a.line)
   }
-  return {legacy, older, settings, edits, locks, pair, camera, gravity, inventory, lines, velocities, feeds}
+  return {legacy, older, settings, edits, locks, pair, events, camera, gravity, inventory, lines, velocities, feeds}
 }
 
 // The parts of a case that hang on the posed guides. Call after the lines are in place.

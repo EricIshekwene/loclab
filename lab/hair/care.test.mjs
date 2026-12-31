@@ -1,9 +1,11 @@
 // node --test lab/hair/care.test.mjs   Care on chosen days: what each event does to a loc, and that nothing else changes.
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import {partition} from '../grid.js'
 import {careOf,until} from './care.js'
 import {Clock,phases} from './clock.js'
 import {checkEvents} from './events.js'
+import {thickness} from './fibre.js'
 import {Life,nightShare,washing} from './life.js'
 import {Loc,mmBetween} from './loc.js'
 import {usual} from './variables.js'
@@ -55,7 +57,7 @@ test('an interlock stays in the wash where a palm roll opens, on the same head',
 })
 test('a night on cotton moves more than one in a bonnet; the side that is lain on gets most of it',()=>{
  const night=(cover,more={})=>total(make([...Array(30).keys()].map(i=>({day:day-i,kind:'sleep',cover,...more}))).to(day),'holds'),cotton=night(0),satin=night(1),bonnet=night(2);assert.ok(cotton>satin&&satin>bonnet,`${cotton} ${satin} ${bonnet}`);assert.ok(night(0,{hours:12})>cotton&&night(0,{hours:3})<cotton)
- const v=usual,left=[1,0,0],right=[-1,0,0],back=[0,1,0];assert.ok(nightShare(left,v,0)>.8&&nightShare(right,v,0)<.1&&nightShare(right,v,1)>.8&&nightShare(back,v,2)>.8);assert.equal(nightShare(left,v),nightShare(right,v));assert.equal(nightShare(left,v,4),nightShare(left,v))
+ const v=usual,left=[-1,0,0],right=[1,0,0],back=[0,1,0];assert.ok(nightShare(left,v,0)>.8&&nightShare(right,v,0)<.1&&nightShare(right,v,1)>.8&&nightShare(back,v,2)>.8);assert.equal(nightShare(left,v),nightShare(right,v));assert.equal(nightShare(left,v,4),nightShare(left,v))
 })
 test('a cut takes so many millimetres off the end, leaves blunt ends, and every hair is accounted for',()=>{
  for(const mm of [5,20,1000])for(const at of [0,day,400]){
@@ -86,6 +88,19 @@ test('a hair that breaks leaves the asked length on the scalp and grows on; what
  const share=day=>{const l=make([{day,kind:'pluck',hairs:100,where:{locs:['L01.06']}}]).to(day),p=make().to(day);return (l.counts().held-p.counts().held)/100};assert.equal(share(0),0);assert.ok(share(20)>0&&share(20)<share(400)&&share(400)>.8,`${share(20)} on day 20, ${share(400)} on day 400`)
  for(const l of [out(0),out(1),out(2)]){assert.equal(l.counts().standing,plain.counts().standing-holes.length);assert.ok(books(l.to(at+300)).far<.01)}
 })
+test('the books of every piece of the loc are the sum of its hairs, in length and in volume, also where hair was cut, pulled out or broken',()=>{
+ const events=[{day:20,kind:'cut',fromTipMm:6},{day:50,kind:'pluck',hairs:40},{day:90,kind:'snap',hairs:30,leftMm:12,away:2},{day:130,kind:'cut',fromTipMm:14},{day:131,kind:'shed',share:20}],fine=.05
+ for(const long of [40,151])for(const at of [0,19,20,50,90,129,130,260,600]){
+  const l=make(events,{values:{...usual,startMm:long}}).to(at),c=l.clock,mm=new Float64Array(l.size),mm3=new Float64Array(l.size)
+  // From place to place along one hair; on day 0 the hair below `run` counts as it is, above it a place is `speed` mm of hair. Its thickness goes by the way from the tip it was born with.
+  const add=(k,tip,root,speed,old,born)=>{const r=l.run[k],had=l.first[k],thin=!old||had>=(c.life(k,0).at(-1)?.generation===0?made0[k]:0)-1e-9;for(let x=tip;x<root-1e-12;){const edge=(Math.floor(x/2+1e-12)+1)*2,to=Math.min(root,edge,old&&x<r?r:Infinity,x+fine),s=old&&x<r?1:speed,m=(x+to)/2,from=old?had+(m<r?m-r:speed*(m-r)):speed*(m-born-r),i=Math.floor(m/2)-l.at(0)/2;mm[i]+=s*(to-x);mm3[i]+=s*(to-x)*l.area[k]*(thin?thickness(usual,from,0)**2:1);x=to}}
+  const made0=(()=>{const c0=make([],{values:{...usual,startMm:long}}).clock;return Float64Array.from({length:count},(_,k)=>c0.made(k))})()
+  for(let k=0;k<count;k++)if(l.lengthOf(k)>0){const old=c.generation[k]===0&&l.first[k]>0&&c.born[k]<0;add(k,l.tipOf(k),l.rootOf(k),c.speed[k],old,Math.max(0,l.bornAt[k]))}
+  for(const f of l.fallen)add(f.k,f.tip,f.root,f.speed,f.old,f.born)
+  let far=0,wide=0;for(let i=0;i<l.size;i++){far=Math.max(far,Math.abs(mm[i]-l.hair[i]));wide=Math.max(wide,Math.abs(mm3[i]-l.volume[i]));assert.ok(l.volume[i]>-1e-9,`day ${at}: ${l.volume[i]} mm3 in piece ${i}`)}
+  assert.ok(far<1e-6,`day ${at}: ${far} mm of hair are missing in a piece`);assert.ok(wide<1e-4,`day ${at}: ${wide} mm3 are missing in a piece`)
+ }
+})
 test('hairs that break by chance: as many as asked for, only those that are long enough, and the same ones on every computer',()=>{
  const plain=make().to(200),l=make([{day:200,kind:'snap',hairs:50,leftMm:12,where:{locs:['L01.06']}}]).to(200),short=[];for(let k=0;k<count;k++)if(l.lengthOf(k)!==plain.lengthOf(k)){assert.ok(Math.abs(l.lengthOf(k)-12)<1e-9);short.push(k)}assert.equal(short.length,50);same(l,make([{day:200,kind:'snap',hairs:50,leftMm:12,where:{locs:['L01.06']}}]).to(200),'again')
  const all=make([{day:200,kind:'snap',hairs:5000,leftMm:12}]).to(200);for(let k=0;k<count;k++)assert.ok(all.lengthOf(k)<=12+1e-9);assert.throws(()=>checkEvents([{day:1,kind:'snap',holes:[3],leftMm:[1,2],where:{locs:['L01.06']}}]),/one length for each hair/);assert.throws(()=>checkEvents([{day:1,kind:'pluck',holes:[3,3],where:{locs:['L01.06']}}]),/each once/);assert.throws(()=>checkEvents([{day:1,kind:'pluck',holes:[3]}]),/one loc at a time/)
@@ -103,6 +118,9 @@ test('habits can change on a day: from then on the head lives by the new ones',(
 test('events reach the locs they name: the whole head, a part of it, or single ones',()=>{
  const holes=h=>({'L01.06':500,'R01.06':300,'L02.01':200})[h.id],give=e=>careOf(checkEvents([e]),sections,holes),names=m=>[...m.keys()]
  assert.deepEqual(names(give({day:3,kind:'wash'})),['L01.06','R01.06','L02.01']);assert.equal(give({day:3,kind:'wash'}).get('L01.06')[0].head,true);assert.deepEqual(names(give({day:3,kind:'cut',where:{region:'back'}})),['L02.01']);assert.equal(give({day:3,kind:'cut',where:{region:'back'}}).get('L02.01')[0].head,undefined)
- assert.deepEqual(names(give({day:3,kind:'cut',where:{locs:['R01.06']}})),['R01.06']);assert.throws(()=>give({day:3,kind:'cut',where:{locs:['X9']}}),/no loc called "X9"/);assert.equal(careOf([],sections,holes).size,0);assert.equal(give({day:3,kind:'cutloose'}).size,0)
+ assert.deepEqual(names(give({day:3,kind:'cut',where:{locs:['R01.06']}})),['R01.06']);assert.throws(()=>give({day:3,kind:'cut',where:{locs:['X9']}}),/no loc called "X9"/)
+ // The left side is that of the locs whose names begin with L, as in the interface, and a night on the left side lies on them.
+ const grid=partition({count:134,pattern:0});for(const [letter,region] of [['L','left side'],['R','right side']]){const of=[...careOf(checkEvents([{day:3,kind:'cut',where:{region}}]),grid,()=>1).keys()];assert.ok(of.length>5&&of.every(id=>id.startsWith(letter)),`${region}: ${of}`)}
+ const [u,v]=grid.find(h=>h.id==='L05.03').box,out=[Math.sin(u),Math.sin(v)*Math.cos(u),Math.cos(v)*Math.cos(u)];assert.ok(nightShare(out,usual,0)>.5&&nightShare(out,usual,1)<.2);assert.equal(careOf([],sections,holes).size,0);assert.equal(give({day:3,kind:'cutloose'}).size,0)
  for(const hairs of [1,7,100,5000]){const m=give({day:3,kind:'pluck',hairs});assert.equal([...m.values()].reduce((s,[e])=>s+e.hairs,0),Math.min(hairs,1000))}
 })

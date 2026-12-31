@@ -16,7 +16,7 @@ import {capacity, resolution} from './capacity.js'
 import {clearance} from './clearance.js'
 import {checkedAttachments, checkedPose, checkedSettings, checkedStudy, sameValue} from './case-file.js'
 import {followCrossing, layCrossing} from './crossing.js'
-import {makeInventory, makePairInventory, plan, shuffleSeed, unusedRound, varied} from './design.js'
+import {eventsFor, makeInventory, makePairInventory, plan, shuffleSeed, unusedRound, varied} from './design.js'
 import {drawPlan, firstUnused, trialKey} from './draw-study.js'
 import {filamentFlexure, poseFilament, resetFilament} from './filament.js'
 import {advanceReleased, movedGuides, movedHead} from './filament-motion.js'
@@ -28,7 +28,12 @@ import {Parting} from './parting/session.js'
 import {releasePose} from './release-pose.js'
 import {fit, hairNow, hairUnder, movement, nearest, skinOnRay} from './scalp/drawn.js'
 import {choices as handed, Host, moveHand, readHost} from './scalp/host.js'
+import {careOf, until} from './hair/care.js'
+import {checkEvents} from './hair/events.js'
+import {countedBy, grownTo, livesOf, on as grown} from './hair/grown.js'
+import {headOf, recordOf} from './hair/record.js'
 import {hairBase} from './hair/settings.js'
+import {summaryOf} from './hair/summary.js'
 import {hasScalp, scalpBase, scalpKeys, scalpOf, withoutScalp} from './scalp/settings.js'
 import {PulledHairs, readPulled} from './scalp/surface-pull.js'
 import {coreOnRay, jointsOnRay, stretchOf, surfaceId, surfaceOf, surfaceUnder} from './scalp/surface.js'
@@ -122,6 +127,8 @@ export class Simulation {
     this.settings = this.dressed({...base, patch: this.independent})
     this.locks = this.usualLocks()
     this.edits = {}
+    // What is done to the head on certain days, see lab/hair/events.js. Only locs of the growth engine know it.
+    this.events = []
     this.pair = crownPair.slice()
     this.selected = ''
     this.inventory = []
@@ -187,11 +194,12 @@ export class Simulation {
     this.generate()
     return this
   }
-  // The head of another view: its settings, locks, own values and chosen locs.
-  take({settings, locks, edits, pair}) {
+  // The head of another view: its settings, locks, own values, chosen locs and what was done to it.
+  take({settings, locks, edits, pair, care}) {
     this.settings = this.dressed({...settings, patch: this.settings.patch})
     this.locks = new Set(locks)
     this.edits = structuredClone(edits)
+    this.events = care
     this.pair = pair.slice()
   }
   /** Show the head that was on screen in another view here as well. That is one step to undo. What is the same head already keeps its pose.
@@ -204,7 +212,7 @@ export class Simulation {
   adopt(other) {
     const next = this.dressed({...other.settings, patch: this.settings.patch})
     const {pair} = other, two = pair.every(id => this.pair.includes(id))
-    if (sameValue(next, this.settings) && sameValue(other.edits, this.edits) && (two || !this.independent)) {
+    if (sameValue(next, this.settings) && sameValue(other.edits, this.edits) && sameValue(other.care, this.care) && (two || !this.independent)) {
       this.locks = new Set(other.locks)
       if (!two) this.changePair(pair)
       this.touch('state')
@@ -301,27 +309,29 @@ export class Simulation {
 
   // Guides are a pure function of the case, so the last few sets are kept.
   // Going back to one, by undo or by hand, returns it at once.
-  drawn(settings, edits, pair, older = false) {
+  drawn(settings, edits, pair, older = false, events = []) {
     // The scalp moves the guides of a case. It does not change how they are made.
     const used = withoutScalp(settings)
     for (const key of ['patch', 'cross', 'slack', 'damping']) delete used[key]
     // Only the free-hanging pair is settled with its own weight and stiffness.
     if (!this.independent) for (const key of ['stiffness', 'density']) delete used[key]
-    const key = JSON.stringify([used, edits, this.independent ? pair : null, older])
+    // What comes later than today changes nothing yet.
+    const done = grown(settings) ? until(events, settings.ageDays) : []
+    const key = JSON.stringify([used, edits, this.independent ? pair : null, older, ...(done.length ? [done] : [])])
     let inventory = this.generated.get(key)
     if (inventory) this.generated.delete(key)
     else {
       inventory = this.independent
-        ? makePairInventory(this.engine, settings, edits, pair, older)
-        : makeInventory(this.engine, settings, edits, older)
+        ? makePairInventory(this.engine, settings, edits, pair, older, done)
+        : makeInventory(this.engine, settings, edits, older, done)
       while (this.generated.size >= keptInventories) this.generated.delete(this.generated.keys().next().value)
     }
     this.generated.set(key, inventory)
     return inventory
   }
   // The same guides, back in the pose that they were generated in.
-  guides(settings, edits, pair, older) {
-    const inventory = this.drawn(settings, edits, pair, older)
+  guides(settings, edits, pair, older, events) {
+    const inventory = this.drawn(settings, edits, pair, older, events)
     for (const h of inventory) {
       h.line = h.rest.map(p => p.slice())
       delete h.velocity; delete h.feed
@@ -338,7 +348,7 @@ export class Simulation {
     this.generatedAt = this.settings.gravity
     if (this.independent) this.settings.patch = true
     this.older = false
-    this.inventory = this.guides(this.settings, this.edits, resetSections ? crownPair : this.pair)
+    this.inventory = this.guides(this.settings, this.edits, resetSections ? crownPair : this.pair, false, this.events)
     this.archive.clear()
     if (resetSections) { this.pair = crownPair.slice(); this.selected = '' }
     this.crop()
@@ -454,6 +464,12 @@ export class Simulation {
       for (let i = 1, j = (k * (N + 1) + 1) * stride; i <= N; i++, j += stride) sum += hypot(points[j] - points[j - stride], points[j + 1] - points[j + 1 - stride], points[j + 2] - points[j + 2 - stride])
       return sum
     })
+    if (grown(s)) {
+      // The clock of the growth engine knows what every hair does. A pore without a hair has no phase.
+      const life = livesOf(h, s, hairs)
+      return {points, stride, steps: N, lengths: long, loose: freeMask, generation: Int32Array.from({length: hairs}, (_, k) => max(0, life(k).generation)),
+        phaseOf: (k, day) => { const {stage} = life(k, day); return stage < 4 ? stage : null }}
+    }
     return {points, stride, steps: N, lengths: long, loose: freeMask,
       generation: s.cycling ? Int32Array.from({length: hairs}, (_, k) => production(s, h, k).generation ?? 0) : null,
       phaseOf: s.cycling ? (k, day) => production({...s, ageDays: day}, h, k).phase : null}
@@ -469,6 +485,14 @@ export class Simulation {
   lifeOf(owner, serial) {
     const h = this.find(owner), s = this.settings
     if (!h || serial >= footprint(h, s).hairs) return null
+    if (grown(s)) {
+      // How long the hair is today is known: it may have been cut before. Other days follow from its growth.
+      const life = livesOf(h, s, footprint(h, s).hairs), now = life(serial), long = grownTo(h, s, footprint(h, s).hairs).loc.lengthOf(serial)
+      return {startMm: 0, rate: now.rate || null, at: day => {
+        const p = life(serial, day), same = p.generation === now.generation
+        return {generation: max(0, p.generation), phase: p.phase, activeMm: p.phase === 'empty' ? 0 : same ? max(0, long + p.activeMm - now.activeMm) : p.activeMm, rate: p.rate}
+      }}
+    }
     return {startMm: null, rate: s.rate, at: day => {
       const p = production({...s, ageDays: day}, h, serial)
       return {generation: p.generation ?? 0, phase: p.phase ?? 'anagen', activeMm: p.activeMm ?? p.produced, rate: p.rate}
@@ -484,7 +508,7 @@ export class Simulation {
   plant(saved = null) {
     const {living, settings: s} = this
     if (!living) return
-    const census = JSON.stringify([s.seed, s.count, s.pattern, s.fibreDensity, s.arealRoots])
+    const census = JSON.stringify([s.seed, s.count, s.pattern, s.fibreDensity, s.arealRoots, ...(grown(s) ? countedBy(s) : [])])
     if (!saved && this.census && census !== this.census) living.forget()
     this.census = census
     living.plant({strands: this.strands, settings: s, gravity: this.generatedAt, saved})
@@ -636,6 +660,7 @@ export class Simulation {
       if (!this.locks.has('curl')) this.settings.curl = stageCurls[value]
     }
     const regrid = key === 'count' || key === 'pattern'
+    if (key !== 'slack') this.keepCare({...this.settings, [key]: value})
     if (regrid) {
       this.edits = {}
       this.notice('The scalp was parted again. Undo brings the previous locs back.')
@@ -653,6 +678,7 @@ export class Simulation {
     const regrid = next.count !== this.settings.count || next.pattern !== this.settings.pattern
     this.halt(); this.mark()
     const bare = sameValue(withoutScalp(next), withoutScalp(this.settings))
+    if (!bare) this.keepCare(next)
     if (next.seed !== this.settings.seed) this.regroupAll()
     this.settings = next
     if (bare) { this.reskin(); return }
@@ -671,12 +697,13 @@ export class Simulation {
     if (!skip) this.settleGrowth()
     const before = carry ? this.awaiting ?? this.owners().map(h => frame(h, this.settings, this.hairOf(h))) : null
     this.halt(); this.mark()
+    this.keepCare(checked)
     this.settings = checked
     this.generate({before})
   }
   canCarry(partial) {
     const s = this.settings
-    return !!(s.cycling && s.arealRoots && s.coherentRoots && !this.changed && !this.playing && !this.released.length && !this.pulled.altered &&
+    return !!(!grown(s) && s.cycling && s.arealRoots && s.coherentRoots && !this.changed && !this.playing && !this.released.length && !this.pulled.altered &&
       Object.keys(partial).length === 1 && partial.ageDays > s.ageDays)
   }
 
@@ -685,7 +712,7 @@ export class Simulation {
     const settings = checkedSettings({...this.settings, ...partial}), {patch} = settings
     // Another grid has other sections, so nothing that names one carries over.
     const regrid = settings.count !== this.settings.count || settings.pattern !== this.settings.pattern
-    const pair = regrid ? crownPair : this.pair, inventory = this.drawn(settings, regrid ? {} : this.edits, pair)
+    const pair = regrid ? crownPair : this.pair, inventory = this.drawn(settings, regrid ? {} : this.edits, pair, false, eventsFor(this.care, this.settings, settings))
     const shown = patch ? pair.map(id => inventory.find(h => h.id === id)) : inventory
     const boxes = patch ? {patchBoxes: shown.map(h => h.box)} : null
     // Copies in the generated pose. The guides on screen can be these same ones.
@@ -707,6 +734,7 @@ export class Simulation {
     this.staticPose = true
     this.settings = this.dressed(stock(stage, everything ? this.independent : this.settings.patch))
     this.edits = {}
+    this.events = []
     this.locks = this.usualLocks()
     this.scope = 'unlocked'
     this.selected = ''
@@ -719,6 +747,7 @@ export class Simulation {
   adjust(id, values) {
     if (!this.find(id)) return
     this.halt(); this.mark()
+    this.keepCare()
     if (Object.keys(values).length) {
       this.edits = {...this.edits, [id]: {...values}}
       this.locks.add('count'); this.locks.add('pattern')
@@ -732,6 +761,105 @@ export class Simulation {
     this.generate()
   }
 
+  // ---- Care on certain days --------------------------------------------------
+
+  /** Everything that is done to this head on certain days: the list of the case, and what hands did to single hairs since the head was last grown, as events of today.
+   * @returns {object[]} list as `checkEvents` in lab/hair/events.js gives it; empty for locs of the older kind [none]
+   * @equation none, bookkeeping
+   * @source `lost` in lab/scalp/host.js
+   * @limits none
+   */
+  get care() {
+    const {living, settings: s, events} = this, lost = grown(s) && living ? living.lost().filter(e => e.stubMm < Infinity) : []
+    if (!lost.length) return grown(s) ? events : []
+    const groups = new Map()
+    for (const {owner, serial, state, stubMm, kept} of lost) {
+      const out = state === 'out', name = [owner, out, kept].join()
+      // A root that let go while its loc was pulled stays in the loc like a hair that fell by itself. What a hand pulled out of it is gone.
+      if (!groups.has(name)) groups.set(name, {day: s.ageDays, kind: out ? 'pluck' : 'snap', where: {locs: [owner]}, holes: [], away: kept ? 2 : 1, ...(out ? {} : {leftMm: []})})
+      const {holes, leftMm} = groups.get(name)
+      holes.push(serial); leftMm?.push(stubMm)
+    }
+    return checkEvents([...events, ...groups.values()])
+  }
+  /** Before a head is grown again: what hands did to its hairs goes into the list, so that it stays done, and the scalp begins a new diary. What the next head cannot know is dropped.
+   * @param {object} next - settings of the head that comes [as in lab/settings.js]
+   * @returns {undefined} changes events and living
+   * @equation none, `eventsFor` in lab/design.js
+   * @source this file
+   * @limits none
+   */
+  keepCare(next = this.settings) {
+    if (!grown(this.settings)) return
+    const {care} = this, kept = eventsFor(care, this.settings, next), gone = care.length - kept.length
+    if (gone) this.notice(gone + (gone > 1 ? ' entries of the care list name' : ' entry of the care list names') + ' locs or hairs that this head does not have, so ' + (gone > 1 ? 'they are' : 'it is') + ' gone. Undo brings the list back.')
+    this.events = gone ? checkEvents(kept) : care
+    this.living?.forget()
+  }
+  /** Sets the whole list of what is done to this head on certain days. One step to undo. Entries of later days wait for their day.
+   * @param {object[]} list - events, see lab/hair/events.js [none]
+   * @returns {undefined} changes the case; throws with a sentence for the person when something in the list is wrong or cannot be done yet
+   * @equation none, the head grows again when anything up to today has changed
+   * @source this file
+   * @limits none
+   */
+  setEvents(list) {
+    const {settings: s} = this
+    if (!grown(s)) throw Error('Care on a certain day needs locs that are made of their own hairs.')
+    const events = checkEvents(list)
+    careOf(events, partition(s), () => 1) // names a loc that is not on this head
+    if (sameValue(events, this.events)) return
+    const again = !sameValue(until(events, s.ageDays), until(this.events, s.ageDays))
+    this.halt(); this.mark()
+    this.events = events
+    if (!again) return
+    this.keepCare()
+    this.generate()
+  }
+  /** Adds one entry to that list.
+   * @param {object} event - kind, where, its options, and day; without a day it is done today [none]
+   * @returns {number} its number in the list [none]
+   * @equation none, bookkeeping
+   * @source `setEvents`
+   * @limits none
+   */
+  addEvent({day = this.settings.ageDays, ...event}) {
+    const known = new Set(this.events.map(e => e.id)), list = checkEvents([...this.events, {...event, day}])
+    this.setEvents(list)
+    return list.find(e => !known.has(e.id)).id
+  }
+  /** Takes one entry off that list, as if it had never been done.
+   * @param {number} id - its number [none]
+   * @returns {undefined} changes the case
+   * @equation none, bookkeeping
+   * @source `setEvents`
+   * @limits none
+   */
+  removeEvent(id) {
+    if (!this.events.some(e => e.id === id)) throw Error('This is no longer on the list.')
+    this.setEvents(this.events.filter(e => e.id !== id))
+  }
+  /** Every hair of a loc in rows: hole, number in its hole, state, birth, end of growth, fall, length, cut end, first hold.
+   * @param {string} id - name of the loc [none]
+   * @returns {object[]} see `recordOf` in lab/hair/record.js [mm, day]
+   * @equation none, bookkeeping
+   * @source lab/hair/record.js
+   * @limits only locs that are made of their own hairs have it
+   */
+  hairsOf(id = this.active) {
+    if (!grown(this.settings)) throw Error('Only locs that are made of their own hairs can list them.')
+    return recordOf(this.handled([this.find(id)])[0], this.settings)
+  }
+  // Grown locs as hands have left them. The diary of the scalp becomes part of their shape only when days pass, the count of their hairs is right at once.
+  handled(list) {
+    const {care, settings: s} = this
+    if (care === this.events) return list
+    const all = careOf(until(care, s.ageDays), partition(s), h => footprint(h, s).hairs)
+    return list.map(h => all.has(h.id) ? {...h, care: all.get(h.id)} : h)
+  }
+  // Trials that need the hairs of the older locs.
+  olderOnly(what) { if (grown(this.settings)) throw Error(what + ' does not work with locs that are made of their own hairs yet.') }
+
   // ---- Chance ---------------------------------------------------------------
 
   // New starting lengths and loose roots on the same head.
@@ -739,6 +867,7 @@ export class Simulation {
     const resume = this.playing, s = this.settings
     if ((this.locks.has('length') || s.lengthSpread === 0) && this.locks.has('growth')) return
     this.halt(); this.mark()
+    this.keepCare()
     if (!this.locks.has('growth')) s.growthKey = s.growthKey % 2147483646 + 1
     if (!this.locks.has('length') && s.lengthSpread > 0) s.lengthKey = s.lengthKey % 2147483646 + 1
     this.generate()
@@ -749,7 +878,7 @@ export class Simulation {
   randomize(onlySeed = this.scope === 'seeds') {
     const s = this.settings, next = varied(s, this.locks, specs, shuffleSeed(s.seed), onlySeed)
     const same = s.count === next.count && s.pattern === next.pattern
-    this.applyTrial({settings: next, edits: same ? this.edits : {}, pair: same ? this.pair : crownPair, locks: [...this.locks]})
+    this.applyTrial({settings: next, edits: same ? this.edits : {}, pair: same ? this.pair : crownPair, locks: [...this.locks], events: eventsFor(this.care, s, next)})
   }
 
   // ---- Trial plans ----------------------------------------------------------
@@ -758,7 +887,7 @@ export class Simulation {
   seen(t) { return this.history.has(trialKey(this.study, t)) }
   matches(t) {
     return sameValue([...this.locks].sort(), [...t.locks].sort()) && sameValue(t.edits, this.edits) &&
-      sameValue(t.pair, this.pair) && sameValue(t.settings, this.settings)
+      sameValue(t.pair, this.pair) && sameValue(t.settings, this.settings) && sameValue(t.events ?? [], this.events)
   }
   matchesPlan() {
     const {study} = this
@@ -777,8 +906,8 @@ export class Simulation {
     if (scope === 'growth' && !s.arealRoots) throw Error('This older case has no individual hairs. Load a preset first.')
     this.noteOpened()
     this.study = scope === 'growth'
-      ? drawPlan(s, this.locks, this.pair, this.edits, firstUnused(s.productionKey, this.openedDraws))
-      : plan(s, this.locks, specs, scope === 'seeds', this.pair, this.edits, unusedRound(s.seed, this.openedSeeds))
+      ? drawPlan(s, this.locks, this.pair, this.edits, firstUnused(s.productionKey, this.openedDraws), this.events)
+      : plan(s, this.locks, specs, scope === 'seeds', this.pair, this.edits, unusedRound(s.seed, this.openedSeeds), this.events)
     this.baseline ??= this.entry('Baseline')
     this.touch('state')
   }
@@ -805,6 +934,7 @@ export class Simulation {
     this.locks = new Set(t.locks)
     this.pair = t.pair.slice()
     this.edits = structuredClone(t.edits)
+    this.events = checkEvents(t.events ?? [])
     this.selected = ''
     this.regroupAll()
     this.staticPose = this.settings.gravity === 9.81
@@ -880,6 +1010,7 @@ export class Simulation {
   // Two other locs, in the view that has only two. One step to undo.
   showPair(pair) {
     this.halt(); this.mark()
+    this.keepCare()
     this.pair = pair
     this.regroupAll()
     this.generate()
@@ -921,6 +1052,7 @@ export class Simulation {
     this.halt()
     if (this.independent && !crownPair.every(id => this.pair.includes(id))) {
       this.mark()
+      this.keepCare()
       this.generate({resetSections: true})
       return
     }
@@ -1525,7 +1657,7 @@ export class Simulation {
       if (this.changed) this.publish()
       const g = this.hairOf(h)
       if (!Number.isInteger(serial) || serial < 0 || serial >= g.userData.hairs) throw Error('Choose a hair number from 1 to ' + g.userData.hairs + '.')
-      if (!g.userData.lengths?.[serial] && this.settings.arealRoots) throw Error('This hair has just shed. Move time forward for new growth.')
+      if (!g.userData.lengths?.[serial] && this.settings.arealRoots) throw Error(grown(this.settings) ? 'No hair stands in this pore today. The next one grows by its own clock.' : 'This hair has just shed. Move time forward for new growth.')
       if (this.living?.fate(id)?.state === 'out') throw Error('This hair has come out. Its pore is empty.')
       if (this.released.length >= freeHairLimit) throw Error('Put back one of the ' + freeHairLimit + ' released hairs first.')
       try { f = this.loosen(h, serial, g) }
@@ -1901,6 +2033,7 @@ export class Simulation {
   }
   // The trial that follows touching hairs across the part of the pair.
   part(action, ...args) {
+    this.olderOnly('The trial at the part')
     if (!partActions.has(action)) throw Error('Unknown action ' + action)
     if (action === 'scan') this.settleGrowth()
     return this.parting[action](...args)
@@ -1908,6 +2041,7 @@ export class Simulation {
   // Everything that a trial of root contact starts from. It runs in a worker of
   // its own and takes the exact hairs of every loc on screen.
   contactSetup({amplitudeMm, friction, steps, compare}, view = {}) {
+    this.olderOnly('The trial of root contact')
     if (!(amplitudeMm >= 0 && amplitudeMm <= .24 && friction >= 0 && friction <= 1 && [4, 8, 16].includes(steps) && typeof compare === 'boolean'))
       throw Error('The press can be 0 to 240 µm and the friction 0 to 1.')
     const {settings: s} = this
@@ -1943,8 +2077,15 @@ export class Simulation {
     this.info = {...this.engine.metrics(this.strands, this.facade), clearance: now}
     this.raisePeaks(now, this.info.maxSkinIntrusion)
   }
-  // Growth of one loc, summed over its hairs.
+  /** Growth of one loc, summed over its hairs.
+   * @param {string} id - name of the loc [none]
+   * @returns {any} for a loc that is made of its own hairs what `summaryOf` in lab/hair/summary.js gives, else lengths [mm], rate [mm/day] and history
+   * @equation none, bookkeeping
+   * @source lab/hair/summary.js, lab/follicles.js
+   * @limits none
+   */
   growthOf(id = this.active) {
+    if (grown(this.settings)) return {id, ...summaryOf(this.handled([this.find(id)])[0], this.settings)}
     const h = this.find(id), s = this.settings, {samples, ...sum} = sectionLedger(h, s)
     return {...sum, id, history: h.history ?? null, length: h.L, startLength: h.history?.baseLength ?? h.L,
       startLoose: h.history?.baseLoose ?? h.traits.growth, loose: h.history?.loose ?? h.traits.growth, rate: h.history?.rate ?? s.rate}
@@ -1958,11 +2099,16 @@ export class Simulation {
   // The whole head in numbers. With `everyHair` it is the file that people
   // save: every loc, every hair and the comparison with published rates.
   growthReport(everyHair = false) {
+    if (grown(this.settings)) return {
+      version: 'LocLab.Growth.2', units: {length: 'mm', weight: 'g', time: 'days'}, settings: {...this.settings}, events: this.care, selected: this.active,
+      ...headOf(this.handled(this.inventory), this.settings), ...(everyHair ? {hairs: Object.fromEntries(this.inventory.map(h => [h.id, this.hairsOf(h.id)]))} : {}),
+    }
     return growthReport(this.settings, this.inventory, this.active, everyHair)
   }
   // What the growth card shows: the head, the chosen loc and how the loose
   // hair at its root changed from day to day.
   growthSummary() {
+    if (grown(this.settings)) return headOf(this.handled(this.inventory), this.settings)
     const {sections, hairTotals, comparison, locking, selected} = this.growthReport(), row = sections.find(r => r.id === selected)
     // Pairs that can hand on a pull, strongest first.
     const holding = sections.flatMap(r => (r.links ?? []).filter(l => l.loading?.stations && r.id < l.id)
@@ -1970,8 +2116,8 @@ export class Simulation {
     return {locs: sections.length, hairTotals, comparison, locking: locking ?? null, row, trend: row ? looseTrend(this.settings, row) : [], holding}
   }
   // The same head with today's care, without care and with a retwist today.
-  matched() { return matchedTable(this.settings, this.find(this.active)) }
-  matchedFile() { return matchedRows(this.settings, this.inventory, this.edits) }
+  matched() { this.olderOnly('This comparison'); return matchedTable(this.settings, this.find(this.active)) }
+  matchedFile() { this.olderOnly('This comparison'); return matchedRows(this.settings, this.inventory, this.edits) }
   // The last run as a file: where it started, every input and where it ended.
   motionRecord() {
     this.pause()
@@ -1992,6 +2138,7 @@ export class Simulation {
     }
     return {
       label, settings: {...this.settings}, locks: [...this.locks], edits: this.edits, pair: this.pair.slice(), selected: this.selected,
+      events: this.events,
       staticPose: this.staticPose, generatedAt: this.generatedAt, changed: this.changed, ticks: this.ticks, shift: this.shift.slice(),
       peaks: {...this.peaks}, head: this.head(), scope: this.scope, inventory: this.inventory, pose, carried: this.carried,
       probes: structuredClone(this.probesAtHome()), archive: structuredClone([...this.archive]), released: structuredClone(this.released),
@@ -2033,7 +2180,8 @@ export class Simulation {
   bringBack(e) {
     this.halt()
     this.awaiting = e.awaiting
-    const inventory = e.inventory ?? this.guides({...e.settings, gravity: e.generatedAt}, e.edits, e.pair, e.older)
+    this.events = e.events ?? []
+    const inventory = e.inventory ?? this.guides({...e.settings, gravity: e.generatedAt}, e.edits, e.pair, e.older, this.events)
     for (const h of inventory) {
       const saved = e.pose.get(h.id)
       for (let i = 0; i < h.line.length; i++) h.line[i] = [saved.line[3 * i], saved.line[3 * i + 1], saved.line[3 * i + 2]]
@@ -2063,13 +2211,16 @@ export class Simulation {
     this.solver?.checkpoint()
     for (const [key, group] of this.archive) anchor(group.probes, this.owners(key.split(',')), this.head())
     const s = this.settings, {camera, display = 'hair', trace: traced = false, showProbes = false} = view
+    // What was done to each loc follows from the list of events.
+    const own = list => grown(s) ? list.map(({care, ...h}) => h) : list
     return {
       version: 'LocLab.3', ...(this.carried ? {feedStats: this.carried} : {}), ...(this.independent ? {independentPair: true} : {}),
+      ...(this.events.length ? {events: this.events} : {}),
       // A hair that has gone back into the surface of its loc is no longer chosen.
       released: this.released, hairIdNow: this.released.some(r => r.id === this.hair) || this.pulled.find(this.hair) ? this.hair : '', gripPercent: this.gripPercent, showProbes, staticPose: this.staticPose,
       settings: {...s}, scope: this.scope, generatedAt: this.generatedAt, changed: this.changed, locks: [...this.locks],
-      edits: this.edits, pair: this.pair.slice(), shift: this.shift, selected: this.selected, strands: this.places ? this.strands.map(h => ({...h, line: this.placeOf(h)})) : this.strands,
-      background: s.patch ? this.inventory.filter(h => !this.pair.includes(h.id)) : [], head: this.head(), ticks: this.ticks, camera,
+      edits: this.edits, pair: this.pair.slice(), shift: this.shift, selected: this.selected, strands: own(this.places ? this.strands.map(h => ({...h, line: this.placeOf(h)})) : this.strands),
+      background: own(s.patch ? this.inventory.filter(h => !this.pair.includes(h.id)) : []), head: this.head(), ticks: this.ticks, camera,
       crossing: this.crossing, probes: this.probesAtHome(), archive: [...this.archive],
       metrics: {...this.engine.metrics(this.strands, this.facade), clearance: clearance(this.strands)}, peaks: this.peaks, display, trace: traced,
       ...(this.living ? {scalp: this.living.toJSON(), pulled: this.pulled.records} : {}),
@@ -2079,7 +2230,7 @@ export class Simulation {
   // Replace the case with a saved one. Returns the saved view. Nothing changes
   // if any part of the file fails its check.
   restore(record) {
-    const make = (settings, edits, pair, older) => this.guides(settings, edits, pair, older)
+    const make = (settings, edits, pair, older, events) => this.guides(settings, edits, pair, older, events)
     // Reading a file can touch the guides on screen when both are the same set.
     const now = this.inventory.length ? this.entry('Open file') : null
     let c, archive, scalp = null, pulled = []
@@ -2101,6 +2252,7 @@ export class Simulation {
     this.awaiting = null
     Object.assign(this, {
       older: c.older, inventory: c.inventory, settings, locks: new Set(plain ? [...c.locks, ...scalpKeys] : c.locks), edits: c.edits, pair: c.pair.slice(), selected: record.selected || '',
+      events: c.events,
       staticPose: record.staticPose ?? (!record.changed && record.ticks === 0 && settings.gravity === 9.81),
       generatedAt: c.gravity, changed: legacy ? true : !!record.changed, ticks: record.ticks, shift: record.shift.slice(),
       peaks: legacy ? {} : {...record.peaks}, archive, scope: record.scope ?? 'unlocked', carried: record.feedStats || null,

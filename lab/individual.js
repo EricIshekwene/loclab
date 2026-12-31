@@ -2,17 +2,20 @@ import * as T from 'three'
 import {production,hairId,footprint} from './follicles.js'
 import {rootedFibres} from './groom.js'
 import {makeFilament,filamentFlexure,validateFilament,resetFilament} from './filament.js'
+import {on as grown} from './hair/grown.js'
+import {rootHairs} from './hair/root-hairs.js'
 const v=p=>new T.Vector3(...p)
 export function sample(h,k,g){
- const {N,hairs,diameters,follicles}=g.userData
+ const {N,hairs,diameters,follicles,packed}=g.userData,stride=packed?3:6
  if(!Number.isInteger(k)||k<0||k>=hairs)throw Error('Unknown follicle')
  const p=g.attributes.position.array
  return {points:Array.from({length:N+1},(_,i)=>{
-   const j=(k*(N+1)+i)*6
+   const j=(k*(N+1)+i)*stride
    return [p[j],p[j+1],p[j+2]]
  }),normal:[...follicles.subarray(3*k,3*k+3)],diameterMm:diameters[k]}
 }
 export function geometryFor(h,s,patch){
+ if(grown(s))return rootHairs(h,s)
  const curve=new T.CatmullRomCurve3(h.line.map(v))
  return rootedFibres(h,{...s,...h.traits,row:0,patch},curve)
 }
@@ -21,7 +24,7 @@ export function free(h,k,g,s,head,material='illustrative',patch=s.patch){
  const {paused,rate,generation}=production(s,h,k)
  const state=makeFilament(points,normal,0,filamentFlexure[material],diameterMm)
  resetFilament(state,head)
- return {id:hairId(h,k),owner:h.id,serial:k,diameterMm,paused,rate,...(s.cycling?{generation}:{}),material,state,patch}
+ return {id:hairId(h,k),owner:h.id,serial:k,diameterMm,paused,rate,...(s.cycling||grown(s)?{generation}:{}),material,state,patch}
 }
 export const materialLength=r=>r.state.lengths.reduce((a,b)=>a+b,0)
 export function gripAt(r,percent){
@@ -94,14 +97,14 @@ export function trace(h,g,other,records,settings){
    released:records.some(r=>r.owner===h.id&&r.serial===e.serial)}))
 }
 export function closestHair(g,ray,tolerance,unused){
- const {N,hairs}=g.userData,p=g.attributes.position.array
+ const {N,hairs,packed}=g.userData,p=g.attributes.position.array,stride=packed?3:6
  let best=Infinity,serial=-1,A=new T.Vector3(),B=new T.Vector3(),x=new T.Vector3(),y=new T.Vector3()
  for(let k=0;k<hairs;k++){
    if(unused.has(k))continue
-   let j=k*(N+1)*6
+   let j=k*(N+1)*stride
    A.fromArray(p,j)
    for(let i=1;i<=N;i++){
-     B.fromArray(p,j+=6)
+     B.fromArray(p,j+=stride)
      const d=ray.distanceSqToSegment(A,B,x,y)
      if(d<=tolerance*tolerance){
        const value=16*Math.sqrt(d)+x.distanceTo(ray.origin)

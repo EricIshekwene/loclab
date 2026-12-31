@@ -1,6 +1,6 @@
 import {uniform,cycleProduction} from './cycles.js'
 import {surface} from './grid.js'
-import {holesIn,on as grown} from './hair/grown.js'
+import {holesIn,livesOf,on as grown} from './hair/grown.js'
 import {Vector3 as V} from 'three'
 export const cohortRates=[
  {group:'South Africa',n:114,rate:.272,sd:.037},
@@ -9,7 +9,14 @@ export const cohortRates=[
  {group:'Brazil VI–VIII',n:null,rate:.339,sd:.054}
 ]
 export const hairId=(h,k)=>h.id+'/H'+String(k+1).padStart(4,'0')
+// Lives of the holes of a loc of the growth engine. A loc on a new day is a new object.
+const lived=new WeakMap()
+function lifeIn(h,s){
+ const known=lived.get(h);if(known?.s===s)return known.life
+ const life=livesOf(h,s,footprint(h,s).hairs);lived.set(h,{s,life});return life
+}
 export function production(s,h,k,retired){
+ if(grown(s)){const p=lifeIn(h,s)(k);return {...p,paused:false,produced:p.activeMm}}
  const representative=h.history?.rate??s.rate??.256
  // Keep the starting loose length and the historic case key unchanged.
  // Only the per-follicle pass receives the additional growth draw.

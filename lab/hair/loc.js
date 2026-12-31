@@ -42,7 +42,7 @@ export const retwists=[{name:'Palm roll',order:.9,coil:.19,steady:0,opens:1,reac
 
 // Lists in the memory of days.c, in the same order as there.
 const settings=['day','size','from','fallen','lost','lostMm','cutMm','farthest','g0','night','own','wide','rest','newHair','wind','windShare','loops','loss','tail','stir','squash','pack','packLoose','packCoil','packLocked','packHold','stiffen','shrink','untwist','drawIn','endFree','half','ways']
-const holes=['run','area','first','born','stops','falls','next','speed','generation','out','chance','full','bornAt','stopAt','gone','cutOff','cutAt']
+const holes=['run','area','first','born','stops','falls','next','speed','generation','out','chance','full','bornAt','stopAt','gone','cutOff','cutAt','natural']
 const pieces=['hairs','hair','volume','tips','roots','tipTurns','rootTurns','holds','order','packing','contour','added','steady','opens','ownCoil','style','luck','force','held','gain','mess','slips','deep','keep','pass','fit','up','down']
 const fallen=['k','gen','tip','root','speed','born','old','chance','loose','age','broken']
 /** Friction of wet hair with conditioner against wet hair without it. @source 03-FRI-032, 0.67 to 0.75, three hairs of one head; 0.61 for a cream rinse on bleached hair (03-FRI-037) */
