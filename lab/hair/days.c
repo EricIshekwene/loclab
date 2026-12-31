@@ -108,10 +108,11 @@ static void tangle(const number *day){
  each(i,n){number m=0;const int from=i<3?-i:-3,to=i>n-4?n-1-i:3;for(int j=from;j<=to;j++)m+=(4-(j<0?-j:j))*(1-order[i+j]);mess[i]=m/16;}
  // 3. Loose ends wind round what they touch. An end is free up to the first hold that another hair has on it, which is every second hold; hair without any
  //    goes round over 50 mm at most. `fit` = windings that still find room in a piece, `up` and `down` = in all pieces that an end can reach from here,
- //    towards the skin (tips) and towards the tip (root ends). New hair that grew into a piece brings no holds, so their mean falls.
+ //    towards the skin (tips) and towards the tip (root ends). In a coil or twist the hairs lie side by side and do not cross, so there is less to wind round.
+ //    New hair that grew into a piece brings no holds, so their mean falls.
  const number touch=S[WINDSHARE]/S[WIDE],wind=S[WIND];
  pieces2(i,n){
-  const number l=hair[i],h=l>0?holds[i]*held[i]/l:holds[i],stop=.5*h+1./50,p=power(-stop*piece),open=touch*packing[i]-h;
+  const number l=hair[i],h=l>0?holds[i]*held[i]/l:holds[i],stop=.5*h+1./50,p=power(-stop*piece),open=touch*packing[i]*(1-order[i])-h;
   holds[i]=h;pass[i]=p;fit[i]=l>0&&open>0?open*(1-p)/stop:0;
  }
  number far1=0;for(int i=n-1;i>=0;i--){up[i]=far1=fit[i]+(i<n-1&&hairs[i]>0?pass[i]*least(1,hairs[i+1]/hairs[i]):0)*far1;}
@@ -134,7 +135,7 @@ static void tangle(const number *day){
  // 5. Holds: from loose ends, from loops, minus those that slip open. Of the windings of one end only the outermost can.
  const number loss=S[LOSS],loops=S[LOOPS];
  pieces2(i,n){
-  const number had=holds[i],l=hair[i],open=touch*packing[i]-had,lack=open>0?open:0,more=gain[i]/(l>0?l:1)+loops*(1-power(-wind*force[i]*(1-order[i])))*lack,h=(had+(more<lack?more:lack))*power(-loss*force[i]*slips[i]);
+  const number had=holds[i],l=hair[i],open=touch*packing[i]*(1-order[i])-had,lack=open>0?open:0,more=gain[i]/(l>0?l:1)+loops*(1-power(-wind*force[i]*(1-order[i])))*lack,h=(had+(more<lack?more:lack))*power(-loss*force[i]*slips[i]);
   holds[i]=l>0?h:had;held[i]=l;
  }
  pieces2(i,n){

@@ -15,7 +15,7 @@ import {openingsOf} from '../scalp/openings.js'
 import {Hairs,packHairs,root,wound} from '../strands.js'
 import {thickness} from './fibre.js'
 import {hairsAlong,grownTo} from './grown.js'
-import {cos,sin} from './mathx.js'
+import {cos,rise,sin} from './mathx.js'
 import {draw,purposes as P} from './random.js'
 import {bent} from './way.js'
 const {PI,ceil,floor,hypot,max,min,round,sqrt}=Math
@@ -91,7 +91,9 @@ function tube(h,S,axes,plan,joint){
  for(let r=0;r<rings;r++){
   const z=min(h.L,r*h.L/(rings-1));while(i>0&&S.s[i-1]<z)i--;const j=max(0,min(S.n-1,i-1)),span=S.s[j]-S.s[j+1],f=span>1e-9?1-(z-S.s[j+1])/span:0,wide=z<S.height?S.base*2:S.wide[j],o=max(0,min(1,S.ord[j]))
   // Below the place where the loc begins, only a thin stem: the hairs that come together there are drawn one by one.
-  const stem=plan.shape?1:z<S.height?.35*z/max(.01,S.height):1,tip=min(1,.25+(h.L-z)/max(.5,wide)),R=wide/2*(plan.shape?1:(1-o)*.68+o*.5)*stem*tip
+  const stem=plan.shape?1:z<S.height?.35*z/max(.01,S.height):1,tip=min(1,(plan.shape?.25:0)+(h.L-z)/max(.5,wide)),
+   // Where few hairs or loose hairs lie, one sees through them, so nothing closed may stand there.
+   closed=plan.shape?1:rise(S.loc.hairs[j],40,250)*rise(S.pack[j],.03,.1),R=wide/2*(plan.shape?1:(1-o)*.68+o*.5)*stem*tip*closed
   way.at(z,A)
   for(let q=0;q<=sides;q++,t++){
    const a=2*PI*q/sides,ca=cos(a),sa=sin(a),rr=R*outline(S,j,f,a);for(let c=0;c<3;c++){place[4*t+c]=A[c]+rr*(ca*A[3+c]+sa*A[6+c]);flat[3*t+c]=ca*A[3+c]+sa*A[6+c]}
