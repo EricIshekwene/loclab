@@ -7,6 +7,7 @@ import * as THREE from 'three'
 import * as looks from '../../lab/scalp/skin-material.js'
 import {hairCode, setHairStates} from '../../lab/scalp/geometry.js'
 import {scalpOf} from '../../lab/scalp/settings.js'
+import {sightShader} from '../../lab/scalp/sight.js'
 import type {Lost, Settings} from '@/sim/protocol'
 import {lightUniforms, softShadow} from './light'
 import {scalpUniforms} from './scalp'
@@ -36,9 +37,11 @@ const {bufferGeometry, createRoots, createSkin, createTissue, plainTiles, tilesO
 }
 export {bufferGeometry}
 
-// The light of the studio in a material of three.js. Its shadow is the soft one
-// that the hair uses too, with an edge that gets wider with the distance. On the
-// head, `open` is how much of the room each point sees past the locs.
+// The light of the studio in a material of three.js. Its shadows are the soft
+// ones that the hair uses too, with an edge that gets wider with the distance.
+// On the head, `open` is how much of the room each point sees past the locs, and
+// `vRoom` how much it sees past the head itself: of the weak light from the front,
+// of what the skin mirrors, and of even light.
 const studio = (sheltered: boolean) => (shader: Shader) => {
   Object.assign(shader.uniforms, lightUniforms)
   const swap = (text: string, from: string | RegExp, to: string) => {
@@ -46,20 +49,25 @@ const studio = (sheltered: boolean) => (shader: Shader) => {
     if (next === text) throw Error('The light of three.js has changed: ' + String(from).slice(0, 60))
     return next
   }
-  let vertex = swap(shader.vertexShader, '#include <project_vertex>', /* glsl */`#include <project_vertex>
- vOpen = ${sheltered ? 'open' : '1.'}; vStudio = (modelMatrix * vec4(transformed, 1.)).xyz; vFacing = inverseTransformDirection(transformedNormal, viewMatrix);`)
-  shader.vertexShader = `${sheltered ? 'attribute float open;\n' : ''}varying float vOpen;\nvarying vec3 vStudio, vFacing;\n${vertex}`
+  const vertex = swap(shader.vertexShader, '#include <project_vertex>', /* glsl */`#include <project_vertex>
+ vOpen = ${sheltered ? 'open' : '1.'}; vStudio = (modelMatrix * vec4(transformed, 1.)).xyz; vFacing = inverseTransformDirection(transformedNormal, viewMatrix);
+ ${sheltered ? /* glsl */`{
+  mat3 toHead = inverse(mat3(modelMatrix));
+  vec3 facing = normalize(vFacing), from = isOrthographic ? vec3(viewMatrix[0][2], viewMatrix[1][2], viewMatrix[2][2]) : normalize(cameraPosition - vStudio);
+  vRoom = vec3(roomSeen(normalize(toHead * uFillFrom)), roomSeen(normalize(toHead * reflect(-from, facing))), roomLight());
+ }` : 'vRoom = vec3(1.);'}`)
+  shader.vertexShader = `${sheltered ? `attribute float open;\nuniform vec3 uFillFrom;\n${sightShader}` : ''}varying float vOpen;\nvarying vec3 vStudio, vFacing, vRoom;\n${vertex}`
   // lights_fragment_begin is already written out in the skin, but not in the other materials.
   let text = shader.fragmentShader.replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin)
-  text = swap(text, /getShadow\( directionalShadowMap\[ i \][^;]*vDirectionalShadowCoord\[ i \] \)/, 'keyShadow(vStudio, normalize(vFacing))')
-  // The lights after the first one come from the other sides. Locs around a point take a part of them away.
+  text = swap(text, /getShadow\( directionalShadowMap\[ i \][^;]*vDirectionalShadowCoord\[ i \] \)/, '(UNROLLED_LOOP_INDEX == 0 ? keyShadow(vStudio, normalize(vFacing)) : rimShadow(vStudio, normalize(vFacing)))')
+  // The last light is weak and has no shadow of its own. Locs around a point and the head itself take a part of it away.
   text = swap(text, /getDirectionalLightInfo\( directionalLight, directLight \);/, `getDirectionalLightInfo( directionalLight, directLight );
-  #if UNROLLED_LOOP_INDEX > 0
-  directLight.color *= mix(.3, 1., vOpen);
+  #if UNROLLED_LOOP_INDEX > 1
+  directLight.color *= mix(.3, 1., vOpen) * vRoom.x;
   #endif`)
   text = swap(text, '#include <lights_fragment_end>', /* glsl */`#include <lights_fragment_end>
- reflectedLight.indirectDiffuse *= mix(vec3(vOpen), vec3(1.), material.diffuseColor * .8); reflectedLight.indirectSpecular *= vOpen;`)
-  shader.fragmentShader = `uniform vec3 uKeyFrom;\nvarying float vOpen;\nvarying vec3 vStudio, vFacing;\n${swap(text, '#include <lights_physical_pars_fragment>', `#include <lights_physical_pars_fragment>\n${softShadow}`)}`
+ reflectedLight.indirectDiffuse *= mix(vec3(vOpen * vRoom.z), vec3(1.), material.diffuseColor * .8); reflectedLight.indirectSpecular *= vOpen * vRoom.y;`)
+  shader.fragmentShader = `uniform vec3 uKeyFrom, uRimFrom;\nvarying float vOpen;\nvarying vec3 vStudio, vFacing, vRoom;\n${swap(text, '#include <lights_physical_pars_fragment>', `#include <lights_physical_pars_fragment>\n${softShadow}`)}`
 }
 
 const numbers = (settings: Settings) => scalpOf(settings) as Record<string, number>
