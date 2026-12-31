@@ -1,0 +1,115 @@
+// The card of one loc, and one hair of it.
+import {expect, test} from './app.mjs'
+
+const chosen = app => app.look(() => lab.case.selected)
+const label = (app, id) => app.page.getByRole('group', {name: 'Loc ' + id})
+// Click a loc and open its card.
+async function details(app, which = 0) {
+  const id = await app.look(which => lab.case.pair[which], which)
+  await app.tap(await app.on(id, .4))
+  await expect.poll(() => chosen(app)).toBe(id)
+  await label(app, id).getByRole('button', {name: 'Details'}).click()
+  await expect(app.card).toHaveAttribute('aria-label', 'Loc ' + id)
+  return id
+}
+
+test('loc: details', async ({app}) => {
+  const {page} = app, id = await details(app), other = await app.look(() => lab.case.pair[1])
+  const {length, hairs} = await app.look(() => lab.case.growth.find(g => g.id === lab.case.selected))
+  await expect(app.card).toContainText(`Length${Math.round(length)}mm`)
+  await expect(app.card).toContainText('Root hairs' + hairs)
+  // Its neighbour, chosen from the list.
+  const list = app.card.getByRole('combobox', {name: 'Neighbour'})
+  await expect(list).toContainText(other)
+  await list.click()
+  const options = page.getByRole('option'), next = await options.filter({hasNotText: other}).first().innerText()
+  await options.filter({hasText: next}).first().click(); await app.still()
+  expect(await app.look(() => lab.case.pair)).toEqual([id, next])
+  expect(await chosen(app)).toBe(id)
+  // Put it down: on its label, with Esc, or by clicking beside it.
+  await label(app, id).getByRole('button', {name: 'Let go of this loc'}).click()
+  await expect.poll(() => chosen(app)).toBe('')
+  await expect(app.card).toBeHidden()
+  await app.tap(await app.on(id, .4)); await expect.poll(() => chosen(app)).toBe(id)
+  await page.keyboard.press('Escape'); await expect.poll(() => chosen(app)).toBe('')
+  await app.tap(await app.on(id, .4)); await expect.poll(() => chosen(app)).toBe(id)
+  await app.tap(await app.beside()); await expect.poll(() => chosen(app)).toBe('')
+  // Found by its name.
+  await app.menu(next); await expect.poll(() => chosen(app)).toBe(next)
+  await app.landed()
+  await expect(label(app, next)).toBeVisible()
+})
+
+test('loc: closer', async ({app}) => {
+  const {page} = app, id = await details(app), start = await app.camera()
+  await app.press('Zoom to its root'); await app.landed()
+  const root = await app.camera()
+  expect(root.tall).toBeLessThan(start.tall * .5)
+  await app.press('Show the whole loc'); await app.landed()
+  expect((await app.camera()).tall).toBeGreaterThan(root.tall * 1.5)
+  await label(app, id).getByRole('button', {name: 'Zoom to the root'}).click(); await app.landed()
+  expect((await app.camera()).tall).toBeCloseTo(root.tall, 0)
+  // The way back: both locs whole, as large as the screen allows.
+  expect((await app.framed()).inside).toBeLessThan(.9)
+  await page.getByRole('button', {name: 'Fit', exact: true}).click()
+  const {inside, fills} = await app.framed()
+  expect(inside).toBe(1); expect(fills).toBeGreaterThan(.85)
+})
+
+test('loc: own values', async ({app}) => {
+  const id = await details(app), length = () => app.look(id => lab.viewer.hair.find(id).info.length, id), before = await length(), other = await app.look(() => lab.viewer.hair.find(lab.case.pair[1]).info.length)
+  const fold = await app.unfold('Values of this loc only'), apply = fold.getByRole('button', {name: 'Apply to ' + id}), back = fold.getByRole('button', {name: 'As generated'})
+  await expect(apply).toBeDisabled(); await expect(back).toBeDisabled()
+  const own = {'Length at the start': 120, Thickness: 6.5, 'Loose at the start': 3, 'Growth rate': .3}
+  for (const [name, value] of Object.entries(own)) await fold.getByRole('textbox', {name}).fill(String(value))
+  await apply.click(); await app.still()
+  expect(await app.look(id => lab.case.edits[id], id)).toEqual({length: 120, diameter: 6.5, growth: 3, rate: .3})
+  expect(await length()).toBeCloseTo(120, 0)
+  expect(await app.look(() => lab.viewer.hair.find(lab.case.pair[1]).info.length)).toBeCloseTo(other, 1)
+  // The root can be moved too.
+  await fold.getByRole('textbox', {name: 'Root, sideways'}).fill('12'); await app.page.keyboard.press('Enter'); await app.still()
+  expect((await app.look(id => lab.case.edits[id], id)).u).toBe(12)
+  await back.click(); await app.still()
+  expect(await app.look(id => lab.case.edits[id], id)).toBeUndefined()
+  expect(await length()).toBeCloseTo(before, 1)
+})
+
+test('loc: one hair', async ({app}) => {
+  const {page} = app, id = await details(app), released = () => app.look(() => lab.case.released.map(r => r.serial))
+  const fold = await app.unfold('One single hair'), number = fold.getByRole('textbox', {name: /^Hair number/})
+  await expect(number).toHaveValue('1')
+  await fold.getByRole('button', {name: 'Next hair'}).click(); await expect(number).toHaveValue('2')
+  await fold.getByRole('button', {name: 'Previous hair'}).click(); await fold.getByRole('button', {name: 'Previous hair'}).click()
+  const total = Number((await number.getAttribute('aria-label')).split(' to ')[1])
+  await expect(number).toHaveValue(total.toLocaleString('en'))
+  await number.fill('12'); await number.press('Enter')
+  await expect(fold).toContainText(`${id}/`)
+  await fold.getByRole('button', {name: 'Show it'}).click(); await app.landed()
+  await expect(page.getByRole('button', {name: 'Fit', exact: true})).toBeVisible()
+  expect(await released()).toEqual([])
+
+  // Taken out, held somewhere else, bent like something else, and dropped.
+  await fold.getByRole('button', {name: 'Take it out and pull it'}).click(); await app.still()
+  expect(await released()).toEqual([11])
+  expect(await app.look(() => lab.state.tool)).toBe('hair')
+  const grip = fold.getByRole('slider', {name: 'Place of the grip'})
+  await grip.focus(); await page.keyboard.press('Home')
+  await expect.poll(() => app.look(() => lab.case.gripPercent)).toBe(1)
+  await page.keyboard.press('End')
+  await expect.poll(() => app.look(() => lab.case.gripPercent)).toBe(100)
+  await app.choose('Bending model', 'A hair switch')
+  await expect.poll(() => app.look(() => lab.case.material)).toBe('switchHair')
+  const tip = () => app.look(() => lab.viewer.extras.along(lab.case.hair, 1, -1)), high = await tip()
+  await fold.getByRole('button', {name: 'Let go and watch it fall'}).click()
+  await expect.poll(tip).not.toEqual(high)
+  await fold.getByRole('button', {name: 'Stop the motion'}).click()
+  await expect.poll(() => app.look(() => lab.case.playing)).toBe(false)
+  const {name, json} = await app.file(() => fold.getByRole('button', {name: 'Save this hair'}).click())
+  expect(name).toMatch(new RegExp(`^LocLab-${id}-.*\\.json$`)); expect(json.version).toBe('LocLab.Fibre.1')
+
+  // Back into the loc. Then a second one by hand.
+  await fold.getByRole('button', {name: 'Put it back'}).click(); await app.still()
+  expect(await released()).toEqual([])
+  await fold.getByRole('button', {name: 'Pick by hand'}).click(); await app.landed()
+  expect(await app.look(() => lab.state.tool)).toBe('hair')
+})

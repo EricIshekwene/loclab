@@ -2,7 +2,7 @@
 // headers of vercel.json, compressed, and with files loaded from memory.
 //   node e2e/serve.mjs [port] [folder]
 import {createServer} from 'node:http'
-import {readFile} from 'node:fs/promises'
+import {readFile, stat} from 'node:fs/promises'
 import {gzipSync} from 'node:zlib'
 import path from 'node:path'
 
@@ -17,9 +17,11 @@ createServer(async (request, response) => {
   const name = rewrites.find(r => r.source === asked)?.destination ?? (asked.endsWith('/') ? asked + 'index.html' : asked), file = path.join(root, name)
   if (!file.startsWith(root)) { response.writeHead(403).end(); return }
   try {
-    if (!ready.has(file)) {
+    // A new build replaces what is kept.
+    const {mtimeMs: made} = await stat(file)
+    if (ready.get(file)?.made !== made) {
       const body = await readFile(file), type = types[path.extname(file).slice(1)] ?? 'application/octet-stream', packed = !/image|woff2/.test(type)
-      ready.set(file, {type, packed, body: packed ? gzipSync(body) : body})
+      ready.set(file, {made, type, packed, body: packed ? gzipSync(body) : body})
     }
     const {type, packed, body} = ready.get(file), own = headers.filter(h => new RegExp('^' + h.source + '$').test(asked)).flatMap(h => h.headers.map(({key, value}) => [key, value]))
     response.writeHead(200, {'Content-Type': type, ...(packed ? {'Content-Encoding': 'gzip'} : {}), ...Object.fromEntries(own)}).end(body)

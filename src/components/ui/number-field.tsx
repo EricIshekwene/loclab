@@ -1,5 +1,6 @@
 // Same look as the shadcn inputs, on Base UI's number field. shadcn has no
 // number field of its own yet.
+import type { KeyboardEvent } from "react"
 import { NumberField as NumberFieldPrimitive } from "@base-ui/react/number-field"
 import { cn } from "cn"
 
@@ -13,10 +14,20 @@ function NumberField({ className, ...props }: NumberFieldPrimitive.Root.Props) {
   )
 }
 
-function NumberFieldInput({ className, ...props }: NumberFieldPrimitive.Input.Props) {
+// Base UI takes a typed number when the field is left. Enter means the same: on
+// a phone it also puts the keyboard away.
+function take(event: KeyboardEvent<HTMLInputElement>) {
+  const field = event.currentTarget
+  if (event.key !== "Enter" || field.form) return
+  field.blur()
+  if (!matchMedia("(pointer: coarse)").matches) field.focus()
+}
+
+function NumberFieldInput({ className, onKeyDown, ...props }: Omit<NumberFieldPrimitive.Input.Props, "className"> & { className?: string }) {
   return (
     <NumberFieldPrimitive.Input
       data-slot="number-field-input"
+      onKeyDown={(event) => { onKeyDown?.(event); take(event) }}
       className={cn(
         "tabular h-9 w-full min-w-0 rounded-4xl border border-input bg-card px-3 py-1 text-base transition-colors outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-[3px] aria-invalid:ring-destructive/20 md:text-sm",
         className

@@ -112,6 +112,7 @@ export interface CaseState {
   playing: boolean
   changed: boolean
   ticks: number
+  steps: number
   canUndo: boolean
   canRedo: boolean
   held: string

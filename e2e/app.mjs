@@ -2,11 +2,16 @@
 // use it like a person does, and the rule that nothing fails in the background.
 //
 // Everything is done with the mouse, a finger or the keyboard. `lab` in the page
-// is only used to look: which values the simulator has, and where a loc is on
-// screen.
+// is only used to look (which values the simulator has, where a loc is on
+// screen) and to set up the case that a test starts from.
 import {readFile} from 'node:fs/promises'
+import {createRequire} from 'node:module'
 import {test as base, expect} from '@playwright/test'
 export {expect}
+const load = createRequire(import.meta.url)
+export const {setting, stock, lockable, stages, stageLengths, stageDiameters, patterns} = load('../lab/settings.js')
+// Settings that can't be larger than another one.
+const {relations} = load('../lab/scalp/evidence.js'), limitedBy = Object.fromEntries(relations.map(r => ['scalp.' + r.low, 'scalp.' + r.high]))
 
 const quiet = () => {
   const {lab} = window
@@ -19,7 +24,7 @@ export class Studio {
 
   // ---- The page ------------------------------------------------------------------
 
-  async open(address) {
+  async open(address, {whole = true} = {}) {
     if (!this.page) {
       const page = this.page = await this.context.newPage()
       page.on('pageerror', e => this.trouble.push(e.message))
@@ -29,7 +34,7 @@ export class Studio {
     // Only an address with another path or search opens the page anew.
     await this.page.goto('about:blank')
     await this.page.goto(path + (path.includes('?') ? '&' : '?') + 'test' + (hash && '#' + hash))
-    await this.still()
+    if (whole) await this.still(); else await this.page.waitForFunction(() => window.lab?.case && !lab.state.task, null, {timeout: 60_000, polling: 60})
     await this.fine(.4)
   }
   // These tests ask whether things work, not how they look. Software graphics
@@ -50,15 +55,18 @@ export class Studio {
       await lab.ask('loadPreset', 3, true)
       lab.setSpan(365)
       lab.face('threeQuarter', true)
-      document.querySelectorAll('[data-sonner-toast] button[data-close-button]').forEach(b => b.click())
       document.activeElement?.blur()
     }, workspace)
     await this.still()
+    await expect(this.page.locator('[data-sonner-toast]')).toHaveCount(0)
   }
   // Nothing is being worked out, and everything in view has its hairs.
   async still(timeout = 60_000) { await this.page.waitForFunction(quiet, null, {timeout, polling: 60}) }
   // The picture is finished and smooth as well.
   async finished() { await this.still(); await this.page.evaluate(() => Promise.race([lab.viewer.whenSettled(), new Promise(r => setTimeout(r, 30000))])) }
+
+  // The case that a test starts from.
+  async given(change) { await this.page.evaluate(change => lab.apply(change), change); await this.still() }
 
   // ---- Reading -------------------------------------------------------------------
 
@@ -111,18 +119,46 @@ export class Studio {
   // Drag its slider to a share of the way.
   async slide(key, share) {
     const slider = this.row(key).locator('[data-slot="slider-track"]')
-    await slider.scrollIntoViewIfNeeded()
+    await this.row(key).scrollIntoViewIfNeeded()
     const thumb = await this.row(key).locator('[data-slot="slider-thumb"]').boundingBox(), track = await slider.boundingBox()
     const y = track.y + track.height / 2
-    await this.drag([thumb.x + thumb.width / 2, y], [track.x + share * track.width, y])
-    await this.still()
+    await this.drag([thumb.x + thumb.width / 2, y], [track.x + share * track.width, y], {steps: 5, wait: 8})
   }
+  // A message at the top of the screen, and what it offers.
+  told(text) { return this.page.locator('[data-sonner-toast]').filter({hasText: text}).first() }
   async toggle(key, on) {
     const flip = this.row(key).getByRole('switch')
     if (await flip.getAttribute('aria-checked') !== String(on)) await flip.click()
     await expect(flip).toHaveAttribute('aria-checked', String(on))
     await this.still()
   }
+
+  // The value that a setting has when nobody changed it, at the present stage.
+  async usual(key) { return stock(Number(await this.value('stage')))[key] ?? setting[key].value }
+  // What a person sees in the field of a setting: shares as a percentage.
+  shown(key, value) {
+    const {unit, max, share} = setting[key], percent = share || unit === 'share' || (!unit && max <= 1)
+    return percent ? Number((value * 100).toFixed(6)) : value
+  }
+  // Use everything that one setting has: type, slide, go back and lock.
+  async use(key) {
+    const {min, max, step, label} = setting[key], row = this.row(key), reads = () => this.value(key), grid = share => Number((min + Math.round((max - min) * share / step) * step).toFixed(6))
+    await row.scrollIntoViewIfNeeded()
+    const usual = await this.usual(key), top = limitedBy[key] ? await this.value(limitedBy[key]) : max, field = row.getByRole('textbox')
+    const typed = [.3, .45, .6, .2, .1].map(grid).find(v => Math.abs(v - usual) > step && v <= top), far = (Math.min(min + .8 * (max - min), top) - min) / (max - min)
+    await field.fill(String(this.shown(key, typed))); await field.press('Enter')
+    await expect.poll(reads, `${key} typed`).toBeCloseTo(typed, 5)
+    await this.slide(key, .8)
+    await expect.poll(async () => Math.abs((await reads() - min) / (max - min) - far), `${key} slid to 80 %`).toBeLessThan(.04 + step / (max - min))
+    await row.getByRole('button', {name: 'Reset ' + label.toLowerCase(), exact: true}).click()
+    await expect.poll(reads, `${key} back to usual`).toBeCloseTo(usual, 5)
+    if (!lockable.includes(key)) return
+    // A new case locks some of its settings by itself.
+    const lock = row.getByRole('button', {name: 'Lock ' + label.toLowerCase(), exact: true}), was = await lock.getAttribute('aria-pressed') === 'true'
+    for (const on of [!was, was]) { await lock.click(); await expect(lock).toHaveAttribute('aria-pressed', String(on)) }
+  }
+  // Every setting with a slider in a part of the card.
+  keysIn(area) { return area.locator('[data-setting]:has([data-slot="slider-track"])').evaluateAll(rows => rows.map(row => row.dataset.setting)) }
 
   // ---- The hand -----------------------------------------------------------------------
 
@@ -160,14 +196,15 @@ export class Studio {
   // A place on a loc that is really that loc under the pointer: not hidden by a
   // card or by another loc. `share` is how far along the loc it should be.
   async on(id, share = .5) {
+    await this.landed()
     const spot = await this.page.evaluate(([id, share]) => {
       const {viewer} = lab, loc = viewer.hair.find(id), n = loc.live.length / 3, canvas = viewer.renderer.domElement
       const order = Array.from({length: n}, (_, i) => i).sort((a, b) => Math.abs(a / n - share) - Math.abs(b / n - share))
       for (const i of order) {
         const p = viewer.locate(loc.live.subarray(3 * i, 3 * i + 3))
         if (!p.inside || document.elementFromPoint(p.x, p.y) !== canvas) continue
-        const hit = viewer.pick(p.x, p.y)
-        if (hit?.kind === 'loc' && hit.id === id) return [p.x, p.y]
+        const hit = viewer.pick(p.x, p.y, 0)
+        if (hit?.kind === 'loc' && hit.id === id && Math.abs(hit.at - i) < 1.5) return [p.x, p.y]
       }
       return null
     }, [id, share])
@@ -176,6 +213,7 @@ export class Studio {
   }
   // A place where nothing but background is.
   async beside() {
+    await this.landed()
     const spot = await this.page.evaluate(() => {
       const {viewer} = lab, canvas = viewer.renderer.domElement
       for (let y = innerHeight * .3; y < innerHeight * .75; y += 14) for (let x = innerWidth - 24; x > innerWidth * .5; x -= 14) {
@@ -187,6 +225,46 @@ export class Studio {
     return spot
   }
   camera() { return this.page.evaluate(() => { const {rig} = lab.viewer; return {yaw: rig.yaw, pitch: rig.pitch, tall: rig.tall, target: rig.target.toArray(), flying: rig.flying} }) }
+  // How well the picture shows everything: the share of points that lie in the
+  // part of the screen left free by cards, and how much of it they fill.
+  async framed() {
+    await this.landed()
+    return this.page.evaluate(() => {
+      const {rig} = lab.viewer, {insets, width, height} = rig, points = lab.viewer.points(), v = rig.target.clone(), box = [1e9, 1e9, -1e9, -1e9]
+      const free = [insets.left, insets.top, width - insets.right, height - insets.bottom]
+      let n = 0
+      for (let i = 0; i < points.length; i += 3) {
+        const {x, y} = rig.project(v.fromArray(points, i))
+        if (x > free[0] - 1 && x < free[2] + 1 && y > free[1] - 1 && y < free[3] + 1) n++
+        box[0] = Math.min(box[0], x); box[1] = Math.min(box[1], y); box[2] = Math.max(box[2], x); box[3] = Math.max(box[3], y)
+      }
+      return {inside: n / (points.length / 3), fills: Math.max((box[2] - box[0]) / (free[2] - free[0]), (box[3] - box[1]) / (free[3] - free[1]))}
+    })
+  }
+  // The share of all points of the hair and the head that no card or button hides.
+  free() {
+    return this.look(() => {
+      const {viewer} = lab, points = viewer.points(), canvas = viewer.renderer.domElement, p = viewer.rig.target.clone()
+      let n = 0
+      for (let i = 0; i < points.length; i += 3) { const {x, y} = viewer.rig.project(p.fromArray(points, i)); if (document.elementFromPoint(x, y) === canvas) n++ }
+      return n / (points.length / 3)
+    })
+  }
+  // Everything that can be pressed, typed in or dragged and is on screen now.
+  controls() {
+    return this.look(() => {
+      const seen = e => { const r = e.getBoundingClientRect(), s = getComputedStyle(e); return r.width > 1 && r.height > 1 && s.visibility !== 'hidden' && r.top < innerHeight && r.bottom > 0 }
+      return [...document.querySelectorAll('button, input, select, summary, [role=slider], a')].filter(seen).map(e => (e.getAttribute('aria-label') || e.textContent || '').trim())
+    })
+  }
+  // The view as it opens: the subject whole and large, nothing over it, few controls.
+  async opening() {
+    const {inside, fills} = await this.framed(), list = await this.controls()
+    expect(inside, 'all of it is on screen').toBe(1)
+    expect(fills, 'as large as the free part of the screen').toBeGreaterThan(.85)
+    expect(await this.free(), 'nothing lies over it').toBe(1)
+    expect(list.length, list.join(' · ')).toBeLessThanOrEqual(18)
+  }
   async landed() { await this.page.waitForFunction(() => !lab.viewer.rig.busy, null, {timeout: 15000, polling: 40}) }
 
   // ---- Files ------------------------------------------------------------------------------

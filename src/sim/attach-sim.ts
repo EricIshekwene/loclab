@@ -80,8 +80,8 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
     const {settings: s} = sim
     return {
       kind: 'state', workspace: sim.workspace as Workspace, settings: {...s}, locks: [...sim.locks] as string[], edits: sim.edits, pair: sim.pair.slice(),
-      selected: sim.selected, neighbours: sim.neighbours(), sections: sim.inventory.map((h: any) => h.id),
-      staticPose: sim.staticPose, playing: sim.playing && !sim.resting, changed: sim.changed, ticks: sim.ticks, canUndo: sim.canUndo, canRedo: sim.canRedo,
+      selected: sim.selected, neighbours: sim.neighbours(), sections: sim.cells.map((h: any) => h.id),
+      staticPose: sim.staticPose, playing: sim.playing && !sim.resting, changed: sim.changed, ticks: sim.ticks, steps: sim.steps, canUndo: sim.canUndo, canRedo: sim.canRedo,
       held: sim.grip?.kind ?? '', info: sim.info, peaks: sim.peaks,
       carried: sim.carried && {...sim.carried, residuals: undefined}, settling: !!sim.awaiting,
       growth: sim.pair.map((id: string) => sim.growthOf(id)), traits: sim.traitsOf(),
