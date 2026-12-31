@@ -9,6 +9,8 @@
 //   grownTo(h, settings)               the loc on the day of the case
 //   guideFor(h, settings)              its length and half widths, for the motion engine
 //   hairsAlong(h, settings, {block}, take)   every hair in head axes [mm], along the guide `h.line` as it hangs now
+//
+// What was done to a loc on certain days comes with its section or guide as `h.care` (care.js); without it only the habits count.
 import {scalpOf} from '../scalp/settings.js'
 import {rootRecords} from '../scalp/follicle.js'
 import {areaAt,emptyShare} from './areas.js'
@@ -42,7 +44,7 @@ const usualHalf=(count,section)=>sqrt(count*section*1.5/.17/PI)
 const pulled=v=>v.start===5&&!v.retwistEvery?.3:1
 
 const lives=new Map(),kept=new Map()
-const lifeOf=(seed,v)=>{const key=seed+JSON.stringify(v);if(!lives.has(key)){while(lives.size>=8)lives.delete(lives.keys().next().value);lives.set(key,new Life({seed,values:v}))}return lives.get(key)}
+const lifeOf=(seed,v,care)=>{const own=care.filter(e=>e.head),key=seed+JSON.stringify([v,own]);if(!lives.has(key)){while(lives.size>=8)lives.delete(lives.keys().next().value);lives.set(key,new Life({seed,values:v,care:own}))}return lives.get(key)}
 
 /** Everything about a section that does not change with the days: its holes, flat axes on the skin, and its loc on day 0. The last few hundred are kept. */
 export function sectionOf(h,s,count){
@@ -51,8 +53,8 @@ export function sectionOf(h,s,count){
  const records=rootRecords({slot:h,count,settings:scalp,width:s.width,depth:s.depth,seed:s.seed,refine:fine}),n=h.n,a=across([1,0,0],n)??across([0,1,0],n),b=cross(n,a),at=new Float64Array(2*count),rise=new Float64Array(count),speed=new Float64Array(count)
  for(let k=0;k<count;k++){let x=0,y=0,z=0;for(let c=0;c<3;c++){const d=records.position[3*k+c]-h.p[c];x+=d*a[c];y+=d*b[c];z+=d*n[c]}at[2*k]=x;at[2*k+1]=y;rise[k]=z;speed[k]=areaAt(records.u[k],records.v[k]).speed}
  let area=0;for(let k=0;k<count;k++)area+=PI/4*records.wide[k]*records.thin[k]/1e6/count
- const given={seed:s.seed,id:number(h.id),values:v,count,who:holesOf(records),wide:records.wide,thin:records.thin,run:runs(at,count,usualHalf(count,area),pulled(v)),area:speed,normal:n,life:lifeOf(s.seed,v)}
- S={records,given,at,axes:{side:a,along:b,out:n},dip:bowl(at,rise,count),first:new Loc(given),loc:null,shape:null}
+ const given={seed:s.seed,id:number(h.id),values:v,count,who:holesOf(records),wide:records.wide,thin:records.thin,run:runs(at,count,usualHalf(count,area),pulled(v)),area:speed,normal:n,life:lifeOf(s.seed,v,[])}
+ S={records,given,at,axes:{side:a,along:b,out:n},dip:bowl(at,rise,count),first:new Loc(given),loc:null,shape:null,care:''}
  while(kept.size>=300)kept.delete(kept.keys().next().value);kept.set(key,S);return S
 }
 /** Number of a section from its name (L01.06, R01.06 …), so that every loc has draws of its own on every parting. */
@@ -64,9 +66,20 @@ function bowl(at,rise,count){
  return [0,1,2].map(i=>det(A.map((row,j)=>row.map((x,q)=>q===i?r[j]:x)))/D)
 }
 
-/** The loc of a section on the day of the case. Going on from the last day is quick; an earlier day starts again from day 0. */
+const none=Object.freeze([])
+/** Goes on with a loc for which more was asked since. Only what is new on its present day has to be done now.
+ * @returns {Loc|null} null when something before that day has changed, or when the new act takes the place of a habit that was done on that day already: then the loc starts again from day 0
+ */
+function goOn(loc,life,care){
+ const day=loc.day,done=l=>l.filter(e=>e.day<=day),a=done(loc.care),b=done(care),more=b.slice(a.length),before=day>0?loc.life.on(day-1):null
+ if(a.length>b.length||JSON.stringify(a)!==JSON.stringify(b.slice(0,a.length))||more.some(e=>e.day<day||e.kind==='sleep'||before?.washed&&e.kind==='wash'||before?.retwisted&&(e.kind==='retwist'||e.kind==='interlock')))return null
+ const next=loc.with({life,care});for(const e of more)if(e.kind!=='habits')next.happen(e);return next
+}
+/** The loc of a section on the day of the case. Going on from the last day is quick, also when something new is asked for on that day; an earlier day or a changed past starts again from day 0. */
 export function grownTo(h,s,count){
- const S=sectionOf(h,s,count),day=dayOf(s);if(!S.loc||S.loc.day>day){S.loc=new Loc({...S.given,same:S.first});S.shape=null}
+ const S=sectionOf(h,s,count),day=dayOf(s),care=h.care??none,key=care.length?JSON.stringify(care):'';let life=S.loc?.life
+ if(S.care!==key||!S.loc){life=lifeOf(s.seed,S.given.values,care);S.care=key;S.shape=null;if(S.loc)S.loc=S.loc.day<=day?goOn(S.loc,life,care):null}
+ if(!S.loc||S.loc.day>day){S.loc=new Loc({...S.given,life,care,same:S.first});S.shape=null}
  if(S.loc.day<day){S.loc.to(day);S.shape=null}
  S.shape??=shapeOf(S.loc,{at:S.at});return S
 }
