@@ -5,6 +5,7 @@ import {mkdirSync, readFileSync, writeFileSync} from 'node:fs'
 import {gunzipSync, gzipSync} from 'node:zlib'
 import data from './data.js'
 import fuzz from './fuzz.js'
+import {packSight, sightOf} from './scalp/sight.js'
 import {pack, unpack} from './volume.js'
 
 const out = new URL('../src/generated/', import.meta.url)
@@ -20,6 +21,8 @@ const floats = i => { const b = Buffer.from(data.raw[i], 'base64'); return new F
   const b = Buffer.from(data.raw[3], 'base64'), index = Uint16Array.from(new Uint32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.length)))
   const head = new Uint32Array([place.length / 3, index.length])
   write('head.bin', Buffer.concat([head, place, normal, at, index].map(a => Buffer.from(a.buffer, a.byteOffset, a.byteLength))))
+  // How much of the room each point sees past the head itself.
+  write('sight.bin', Buffer.from(packSight(sightOf({position: place, normal, index})).buffer))
 }
 
 // The same head as it came, for the trial of root contact. It is only loaded
