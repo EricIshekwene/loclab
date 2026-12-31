@@ -1,0 +1,158 @@
+// The Hair card, another head by chance, and the way back.
+import {expect, patterns, stageDiameters, stageLengths, stages, test} from './app.mjs'
+
+const lengths = app => app.look(() => lab.viewer.hair.locs.map(l => l.info.length))
+const some = app => app.look(() => { const {stage, length, diameter, seed} = lab.case.settings; return {stage, length, diameter, seed} })
+
+test('hair: stage', async ({app}) => {
+  await app.openCard('Hair')
+  const group = app.card.getByRole('group', {name: 'Stage of the locs'})
+  for (const [i, name] of [...stages.entries()].reverse()) {
+    await group.getByRole('button', {name}).click()
+    await expect.poll(() => app.value('stage')).toBe(i)
+    await expect(group.getByRole('button', {name})).toHaveAttribute('aria-pressed', 'true')
+  }
+  const lock = app.button('Lock stage')
+  await lock.click(); await expect(lock).toHaveAttribute('aria-pressed', 'true')
+  await app.page.getByRole('button', {name: 'Randomize'}).click(); await app.still()
+  expect(await app.value('stage')).toBe(0)
+})
+
+test('hair: sliders', async ({app}) => {
+  await app.openCard('Hair')
+  for (const key of ['length', 'diameter', 'growth']) await app.use(key)
+  // While the slider moves, the locs follow. The setting changes at the end.
+  const before = await app.value('length'), size = () => app.look(() => lab.viewer.hair.locs[0].info.length)
+  const long = await size(), row = app.row('length'), thumb = await row.locator('[data-slot="slider-thumb"]').boundingBox(), track = await row.locator('[data-slot="slider-track"]').boundingBox(), y = track.y + track.height / 2
+  await app.drag([thumb.x + thumb.width / 2, y], [track.x + track.width * .9, y], async () => {
+    await expect.poll(size).toBeGreaterThan(long * 1.3)
+    expect(await app.value('length')).toBe(before)
+  })
+  await expect.poll(() => app.value('length')).toBeGreaterThan(before * 1.3)
+  // Nonsense changes nothing, and too much becomes the most that is possible.
+  const now = await app.value('length')
+  await app.type('length', 'abc'); expect(await app.value('length')).toBe(now)
+  await app.type('length', 99999)
+  await expect.poll(() => app.value('length')).toBe(await app.look(() => Number(document.querySelector('[data-setting="length"] input[type=range]').max)))
+})
+
+test('hair: how the locs differ', async ({app}) => {
+  await app.openCard('Hair')
+  const fold = await app.unfold('How the locs differ'), keys = await app.keysIn(fold)
+  expect(keys.length).toBeGreaterThan(3)
+  for (const key of keys) await app.use(key)
+})
+
+test('hair: lengths', async ({app}) => {
+  await app.openCard('Hair'); await app.unfold('How the locs differ')
+  const before = await lengths(app), settings = await some(app)
+  await app.press('Draw new lengths')
+  expect(await lengths(app)).not.toEqual(before)
+  expect(await some(app)).toEqual(settings)
+})
+
+test('hair: parting', async ({app}) => {
+  await app.openCard('Hair')
+  const fold = await app.unfold('Parting'), group = fold.getByRole('group', {name: 'Parting pattern'})
+  for (const i of [1, 2, 0]) {
+    await group.getByRole('button', {name: patterns[i]}).click()
+    await expect.poll(() => app.value('pattern')).toBe(i)
+  }
+  const lock = fold.getByRole('button', {name: 'Lock pattern'}), locks = () => app.look(() => lab.case.locks), before = await locks()
+  await lock.click(); await expect(lock).toHaveAttribute('aria-pressed', 'true')
+  expect(await locks()).toEqual([...before, 'pattern'])
+})
+
+test('hair: surface', async ({app}) => {
+  await app.openCard('Hair'); await app.unfold('Roots and surface')
+  for (const [key, on] of [['coherentRoots', false], ['organicShaft', false], ['coherentRoots', true], ['organicShaft', true]]) {
+    await app.toggle(key, on)
+    expect(!!await app.value(key)).toBe(on)
+  }
+})
+
+test('hair: together', async ({app}) => {
+  await app.openCard('Hair')
+  const collect = app.card.getByRole('switch', {name: /^Apply changes together/}), pill = app.page.getByRole('group', {name: 'Collected changes'}), start = await some(app)
+  await collect.click()
+  await expect(pill).toContainText('Change what you like')
+  const change = async () => {
+    await app.type('length', 200); await app.type('diameter', 9)
+    await expect(pill).toContainText('2 changes collected')
+    expect(await some(app)).toEqual(start)
+  }
+  await change()
+  await pill.getByRole('button', {name: 'Drop them'}).click()
+  await expect(pill).toContainText('Change what you like')
+  await expect(app.row('length').getByRole('textbox')).toHaveValue(String(start.length))
+  await change()
+  // The pill stays when the card is closed.
+  await app.button('Close hair').click()
+  await pill.getByRole('button', {name: 'Apply'}).click()
+  await expect.poll(() => some(app)).toEqual({...start, length: 200, diameter: 9})
+  await app.still()
+  // Both are one step back.
+  await app.page.getByRole('button', {name: 'Undo', exact: true}).first().click()
+  await expect.poll(() => some(app)).toEqual(start)
+  await pill.getByRole('button', {name: 'Stop collecting'}).click()
+  await expect(pill).toBeHidden()
+})
+
+test('hair: start again', async ({app}) => {
+  const start = await some(app)
+  await app.openCard('Hair')
+  await app.type('length', 210); await app.type('diameter', 10)
+  await app.press('Reset everything')
+  expect(await some(app)).toEqual(start)
+  await app.told('Everything is back to the start').getByRole('button', {name: 'Undo'}).click()
+  await expect.poll(async () => (await some(app)).length).toBe(210)
+})
+
+test('hair: new head', async ({app}) => {
+  const {page} = app, box = page.getByRole('dialog', {name: 'New head'}), start = await some(app)
+  await app.menu('New head…')
+  await expect(box.getByRole('button', {name: /mm/})).toHaveCount(stages.length)
+  await box.getByRole('button', {name: /^Starter/}).click()
+  await expect(box).toBeHidden(); await app.still()
+  expect(await some(app)).toMatchObject({stage: 0, length: stageLengths[0], diameter: stageDiameters[0]})
+  await app.menu('New head…')
+  await box.getByRole('button', {name: 'Back to the very first case'}).click(); await app.still()
+  expect(await some(app)).toEqual(start)
+  await app.menu('New head…')
+  await page.keyboard.press('Escape')
+  await expect(box).toBeHidden()
+})
+
+test('hair: randomize', async ({app}) => {
+  const {page} = app, before = await app.values()
+  await app.openCard('Hair')
+  await app.button('Lock length').click()
+  await expect.poll(() => app.look(() => lab.case.locks)).toContain('length')
+  await page.getByRole('button', {name: 'Randomize'}).click(); await app.still()
+  const after = await app.values(), changed = Object.keys(after).filter(key => after[key] !== before[key])
+  // What is locked stays, also what a new case locks by itself.
+  for (const key of await app.look(() => lab.case.locks)) expect(after[key], key).toEqual(before[key])
+  expect(after.seed).not.toBe(before.seed)
+  expect(changed.length).toBeGreaterThan(10)
+  await app.told('Another head').getByRole('button', {name: 'Undo'}).click()
+  await expect.poll(() => app.values()).toEqual(before)
+  await app.menu('Randomize'); await app.still()
+  expect((await app.values()).seed).not.toBe(before.seed)
+})
+
+test('hair: undo and redo', async ({app}) => {
+  const {page} = app, start = await app.value('length'), reads = value => expect.poll(() => app.value('length')).toBe(value)
+  const undo = page.getByRole('button', {name: 'Undo', exact: true}).first(), redo = page.getByRole('button', {name: 'Redo', exact: true})
+  await app.openCard('Hair')
+  await app.type('length', 190); await app.type('length', 205)
+  await undo.click(); await reads(190)
+  await redo.click(); await reads(205)
+  await expect(redo).toBeHidden()
+  await page.evaluate(() => document.activeElement.blur())
+  await page.keyboard.press('Control+z'); await reads(190)
+  await app.still(); await page.keyboard.press('Control+z'); await reads(start)
+  await app.still(); await page.keyboard.press('Control+Shift+z'); await reads(190)
+  await app.still(); await page.keyboard.press('Control+y'); await reads(205)
+  await app.still(); await app.menu('Undo'); await reads(190)
+  await app.still(); await app.menu('Redo'); await reads(205)
+})

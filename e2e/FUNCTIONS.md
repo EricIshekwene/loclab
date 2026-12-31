@@ -14,7 +14,7 @@ another view, says so.
 | Old control | Now | Test |
 | --- | --- | --- |
 | Open workspaces (Studio, Trials) | Card "Tests", page "Try many heads" | tests: many heads |
-| Full head, Two locs | Tabs at the top | start: views |
+| Full head, Two locs | Tabs at the top. Both show the same head | full: one head in every view |
 | Undo last edit | Button beside Randomize, menu, Ctrl or ⌘ Z. Redo is new | hair: undo and redo |
 | Save view as PNG | Menu "Save a picture", always in full detail | files: picture |
 | Instructions | Menu "How LocLab works" | start: help |
@@ -23,7 +23,7 @@ another view, says so.
 | Hide settings, settings sheet | Close the card, or Esc | start: cards |
 | 3/4, Front, Crown, Back | Balls of the small axis figure, keys 0 to 5, menu. Both sides are new | view: directions |
 | Hair, Roots, Guides | Card "What to show" (V), menu | view: layers |
-| Root contact badge | Page "Hairs that touch over time" says what ran for which day | tests: root contact |
+| Root contact badge | Page "Press two roots together" says what ran for which day | tests: root contact |
 | Retry, Open Two locs instead | A failure says what happened. Detail is chosen to fit the memory, so a head that is too large no longer happens | start: failure |
 | Fit this view | "Fit" (F), menu | view: fit |
 | Zoom in, zoom out | Wheel, pinch, + and −, menu | view: zoom |
@@ -32,7 +32,7 @@ another view, says so.
 | Pan | Right button, Shift, or two fingers | view: turning |
 | Pull loc | Card "Tools" (P), or click a loc and drag it | tools: pull a loc |
 | Pull hair | Card "Tools" (H), in Two locs only: Eric's rule for the views | tools: pull a hair |
-| Upright | R, card "Tools", menu | tools: head |
+| Upright | R, card "Tools", menu | tools: the head |
 | Inspect this loc | Click a loc: its label, then "Details" | loc: details |
 | Root | Label or card of the loc: "Zoom to its root" | loc: closer |
 | Fit loc | Card of the loc: "Show the whole loc" | loc: closer |
@@ -46,8 +46,8 @@ another view, says so.
 | Loose hairs gather in groups | Card "Hair", "Roots and surface" | hair: surface |
 | Irregular winding | Card "Hair", "Roots and surface" | hair: surface |
 | Redraw starting lengths | Card "Hair", "How the locs differ": "Draw new lengths" | hair: lengths |
-| Measure root contact | Card "Tests", page "Hairs that touch over time" | tests: root contact |
-| Choose on head | "Open these two in Two locs" on the full head | loc: one pair in both views |
+| Measure root contact | Card "Tests", page "Press two roots together" | tests: root contact |
+| Choose on head | "Open L01.06 and R01.06 in Two locs" on the card of a loc. In Two locs the menu opens any loc by its name | full: neighbours |
 | Focus hair, previous, next, number | Card of the loc in Two locs, "One single hair" | loc: one hair |
 | Pull this hair, Pick in view | "Take it out and pull it", "Pick by hand", or drag any hair | loc: one hair |
 | Released hairs | List in "One single hair" | loc: one hair |
@@ -55,7 +55,7 @@ another view, says so.
 | Bending model | "Bending model" | loc: one hair |
 | Play release | "Let go and watch it fall" | loc: one hair |
 | Regroup | "Put it back", also on the label of the hair | loc: one hair |
-| Data of a hair | "Save its data" | loc: one hair |
+| Data of a hair | "Save this hair" | loc: one hair |
 | What moves | Text in "One single hair" | loc: one hair |
 | Next crossing | Page "Hairs that cross over": "Show the next one" | tests: crossings |
 | Save projected crossings | Same page: "Save the list" | tests: crossings |
@@ -63,16 +63,16 @@ another view, says so.
 | Shadows | Card "What to show" | view: switches |
 | Show crossing, show through the hair | Same page: "Show it through the hair" | tests: crossings |
 | Loc ID | Menu, "Go to a loc" | loc: details |
-| Neighbor | Card of the loc: "Neighbour" | loc: details |
+| Neighbor | Card of the loc: "Neighbour", now in both views | loc: details |
 | Focus root | "Zoom to its root" | loc: closer |
 | Crown pair | Card "Head": "Choose the two locs at the crown" | head: where to look |
 | Release pulls | Card "Tools": "Undo all pulls" | tools: pull a loc |
 | Pull X01 | Page "Hairs that cross over": "Pull the test strand" | tests: crossings |
 | Spread pair | Card "Tools", "Two locs against each other" | tools: two locs |
-| Recenter | Card "Tools", "Turn or move the head": "Head to the middle" | tools: head |
-| Camera only during playback | No longer needed: dragging always moves only the camera, and "Turn the head" is a tool of its own | tools: head |
-| Tilt head, Move | Card "Tools", "Turn or move the head" | tools: head |
-| Orbit after moving the head | Put the tool down: X on its label, or Esc | tools: head |
+| Recenter | Card "Tools", "Turn or move the head": "Head to the middle" | tools: the head |
+| Camera only during playback | No longer needed: dragging always moves only the camera, and "Turn the head" is a tool of its own | tools: the head |
+| Tilt head, Move | Card "Tools", "Turn or move the head" | tools: the head |
+| Orbit after moving the head | Put the tool down: X on its label, or Esc | tools: the head |
 | Adjust this loc: values, clear, apply | Card of the loc: "Values of this loc only" | loc: own values |
 | Show F01 and F02, Pull F01, Pull F02 | Page "Hairs that cross over" | tests: crossings |
 | Release | Let go of the mouse. "Undo all pulls" frees everything | tools: pull a loc |
@@ -80,15 +80,15 @@ another view, says so.
 | Save last motion | Card "Tools", "Readings", or menu | files: motion |
 | Trial plans | Page "Try many heads" | tests: many heads |
 | Compare growth | Page "With and without care" | tests: with and without care |
-| Swap baseline | "Change over", also in the menu | tests: many heads |
+| Swap baseline | "Change over", also in the menu | tests: change over to a kept case |
 | What changes from trial to trial | Same name | tests: many heads |
 | Lock settings, Unlock all | "Lock all", "Unlock all" | tests: many heads |
-| Set baseline | "Keep this case", also in the menu | tests: many heads |
+| Set baseline | "Keep this case", also in the menu | tests: change over to a kept case |
 | Build 12 trials | "Make twelve trials" | tests: many heads |
 | Save study | "Save these trials" | tests: many heads |
 | Save existing, Rebuild & save, Cancel | A question before trials are saved that no longer fit the case | tests: many heads |
 | Open saved trial, Rebuild, Cancel | A question before such a trial is opened | tests: many heads |
-| Randomize growth | Card "Growth": "Let the same head grow differently" | growth: another growth |
+| Randomize growth | Card "Growth": "Let the same head grow differently" | growth: differences |
 | Randomize unlocked | "Randomize" at the lower right | hair: randomize |
 | Seed, copy | Card "Head": number of the head. Copies when clicked | head: shape |
 | Close | Close the card | start: cards |
@@ -102,7 +102,7 @@ another view, says so.
 | Part pattern and its lock | Card "Hair", "Parting" | hair: parting |
 | Gravity, stiffness, damping, density | Card "Tools" | tools: motion |
 | Number field, slider and lock of every setting | The same three on every setting, with a way back to the usual value | hair: sliders |
-| Edit together (dialog), Apply once, Cancel, Close | Card "Hair": "Apply changes together" | hair: together |
+| Edit together (dialog), Apply once, Cancel, Close | Card "Hair": "Apply changes together", then "Apply" or "Drop them" at the bottom | hair: together |
 | Growth duration | Time card, and the exact time | growth: time |
 | Growth switches | Card "Growth" | growth: switches |
 | Retwist, separation | Card "Growth", "Care on a certain day", and the track of the time card | growth: care |
@@ -117,7 +117,7 @@ another view, says so.
 | Old control | Now | Test |
 | --- | --- | --- |
 | Compare with a control run | "Run it again without the press" | tests: root contact |
-| Run contact trial, Cancel | "Press the two roots together", "Cancel" | tests: root contact |
+| Run contact trial, Cancel | "Press the two roots", "Cancel" | tests: root contact |
 | Press and release: amount, friction, steps | "How hard and how long" | tests: root contact |
 | Start, Hold, Release, Control | "Moment to show" | tests: root contact |
 | Region | "Between which locs" | tests: root contact |

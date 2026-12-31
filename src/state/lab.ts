@@ -2,6 +2,7 @@
 // interface reads the store and calls the methods here. Nothing else talks to
 // the workers.
 import {toast} from 'sonner'
+import {relations} from '#lab/scalp/evidence.js'
 import {setting} from '#lab/settings.js'
 import {SimClient} from '@/sim/client'
 import type {CaseState, HairKind, Settings, Strands, Workspace} from '@/sim/protocol'
@@ -89,6 +90,20 @@ const skinOf = (settings: Settings) => Object.entries(settings).filter(([key]) =
 const doing = (change: Settings) => Object.keys(change).every(ofScalp) ? 'Changing the scalp' : 'ageDays' in change ? `Growing to day ${Number(change.ageDays).toLocaleString('en')}`
   : 'count' in change || 'pattern' in change ? 'Parting the scalp again' : 'seed' in change ? 'Making another head' : 'Updating the hair'
 
+// Some settings can't be larger than another one. Then the smaller one gives
+// way, and the person is told why.
+function inOrder(change: Settings, now: Settings) {
+  for (const {low, high, why} of relations as {low: string; high: string; why: string}[]) {
+    const a = 'scalp.' + low, b = 'scalp.' + high
+    if (!(a in change || b in change)) continue
+    const top = Number(change[b] ?? now[b]), {min, step} = setting[a]
+    if (!(Number(change[a] ?? now[a]) > top)) continue
+    change[a] = Number((min + Math.floor((top - min) / step + 1e-6) * step).toFixed(6))
+    toast(`“${setting[a].label}” can’t be more than “${setting[b].label}”: ${why}.`)
+  }
+  return change
+}
+
 class Lab {
   readonly store = store
   readonly keyName = /mac|iphone|ipad/i.test(navigator.platform) ? '⌘' : 'Ctrl '
@@ -111,31 +126,17 @@ class Lab {
 
   // ---- Starting -------------------------------------------------------------------
 
+  // False when this browser can't draw in 3D at all.
   start(canvas: HTMLCanvasElement, workspace: Workspace, change?: Settings) {
-    if (this.started) return
+    if (this.started) return true
     this.started = true
     store.set({workspace})
-    const viewer = this.viewer = new Viewer(canvas, {
-      want: jobs => this.client.build(jobs),
-      tap: (hit, _event, aim) => this.tap(hit, aim),
-      hold: grip => {
-        if (grip.aim) return this.holdHair(grip.aim)
-        // The label of a loc goes where the hand is.
-        if (grip.kind === 'loc') store.set({held: grip.index})
-        return this.call('hold', grip)
-      },
-      drag: target => this.client.drag(this.state.workspace, target),
-      drop: () => { void this.call('letGo') },
-      hover: (_hit, aim) => { if (this.state.tool === 'hair') void this.point(aim) },
-      view: () => this.look(),
-      frame: () => {
-        const {first, done} = viewer.hair.progress
-        store.set({shapes: first, hairs: viewer.hair.complete ? 1 : Math.min(.99, done)})
-        for (const watcher of this.watchers) watcher()
-      },
-      shown: () => { if (viewer.hair.progress.first === 1) for (const go of this.shownWaiters.splice(0)) go() },
-      trouble: message => store.set({broken: message}),
-    })
+    try { this.viewer = this.view(canvas) } catch (error) {
+      console.warn(error)
+      store.set({broken: 'This browser can’t draw in 3D right now. LocLab needs WebGL 2. Turn on hardware acceleration in the settings of the browser, or open LocLab in another one.'})
+      return false
+    }
+    const {viewer} = this
     this.client = new SimClient({
       strands: message => {
         const fresh = viewer.setStrands(this.onstrands(message)), scene = message.workspace + (message.settings.patch ? ':pair' : '')
@@ -164,14 +165,41 @@ class Lab {
       notices: list => list.forEach(n => (n.kind === 'warning' ? toast.warning : toast)(n.text)),
     })
     this.client.onbroken = message => store.set({broken: message})
-    if (workspace === 'head') void viewer.loadHead().catch(() => store.set({broken: 'The head could not be loaded. Check the connection and reload the page.'}))
+    if (workspace === 'head') this.fetchHead()
     this.begun = this.run('Starting the simulator', () => this.client.ready.then(() => this.client.open(workspace, change)))
+    return true
+  }
+  private fetchHead() { void this.viewer.loadHead().catch(() => store.set({broken: 'The head could not be loaded. Check the connection, then reload the page.'})) }
+  private view(canvas: HTMLCanvasElement): Viewer {
+    const viewer: Viewer = new Viewer(canvas, {
+      want: jobs => this.client.build(jobs),
+      tap: (hit, _event, aim) => this.tap(hit, aim),
+      hold: grip => {
+        if (grip.aim) return this.holdHair(grip.aim)
+        // The label of a loc goes where the hand is.
+        if (grip.kind === 'loc') store.set({held: grip.index})
+        return this.call('hold', grip)
+      },
+      drag: target => this.client.drag(this.state.workspace, target),
+      drop: () => { void this.call('letGo') },
+      hover: (_hit, aim) => { if (this.state.tool === 'hair') void this.point(aim) },
+      view: () => this.look(),
+      frame: () => {
+        const {first, done} = viewer.hair.progress
+        store.set({shapes: first, hairs: viewer.hair.complete ? 1 : Math.min(.99, done)})
+        for (const watcher of this.watchers) watcher()
+      },
+      shown: () => { if (viewer.hair.progress.first === 1) for (const go of this.shownWaiters.splice(0)) go() },
+      trouble: message => store.set({broken: message}),
+    })
+    return viewer
   }
 
   private receive(state: CaseState) {
     const {cases, span, workspace} = this.state, day = Number(state.settings.ageDays), before = cases[state.workspace]?.settings
     store.set({cases: {...cases, [state.workspace]: state}})
     if (state.workspace !== workspace) return
+    if (this.offer?.steps !== state.steps) this.endOffer()
     // A changed scalp comes without new hair, so the viewer hears about it here.
     if (before && skinOf(before) !== skinOf(state.settings)) this.viewer.dress(state.settings)
     this.viewer.choose(state.selected)
@@ -244,7 +272,7 @@ class Lab {
     while (this.queue.length) {
       const all = this.queue.splice(0), now = this.case?.settings ?? empty
       const stage = all.findLast(c => 'stage' in c)
-      const rest = Object.fromEntries(Object.entries(Object.assign({}, ...all) as Settings).filter(([key, value]) => key !== 'stage' && value !== now[key]))
+      const rest = Object.fromEntries(Object.entries(inOrder(Object.assign({}, ...all), now)).filter(([key, value]) => key !== 'stage' && value !== now[key]))
       if (stage) await this.act('Updating the hair', 'set', 'stage', stage.stage)
       const keys = Object.keys(rest)
       if (!keys.length) { if (!stage) await this.client.look(this.state.workspace, null).catch(() => {}); continue }
@@ -256,7 +284,7 @@ class Lab {
   }
   collect(on: boolean) { if (!on) this.forget(); store.set({together: on}) }
   applyCollected() {
-    const {draft} = this.state
+    const draft = inOrder({...this.state.draft}, this.case?.settings ?? empty)
     store.set({together: false})
     if (Object.keys(draft).length) void this.apply(draft).then(() => store.set({together: true})); else store.set({together: true})
   }
@@ -273,7 +301,10 @@ class Lab {
     await this.act('Making another head', 'randomize')
     if (this.case?.settings.seed !== before) this.offerUndo('Another head. Locked settings stayed as they were.')
   }
-  offerUndo(text: string) { toast(text, {action: {label: 'Undo', onClick: () => this.undo()}}) }
+  // The offer ends with the next step. Later it would take back something else.
+  offerUndo(text: string) { this.offer = {steps: this.case?.steps, id: toast(text, {action: {label: 'Undo', onClick: () => this.undo()}})} }
+  private offer: {steps?: number; id: string | number} | null = null
+  private endOffer() { if (this.offer) { toast.dismiss(this.offer.id); this.offer = null } }
   undo() { this.stopGrowing(); if (this.case?.canUndo) void this.act('Going back', 'undo') }
   redo() { this.stopGrowing(); if (this.case?.canRedo) void this.act('Going forward', 'redo') }
 
@@ -319,10 +350,10 @@ class Lab {
   async open(workspace: Workspace, change?: Settings, own = false) {
     if (workspace === this.state.workspace && !change) return
     const view = viewOf(workspace)
-    this.stopGrowing()
+    this.stopGrowing(); this.endOffer()
     store.set(s => ({workspace, draft: empty, page: '', panel: s.panel === 'loc' || (s.panel && s.panel !== 'show' && !view.panels.includes(s.panel)) ? null : s.panel}))
     this.setTool(view.first)
-    if (workspace === 'head' && !this.viewer.headLoaded) void this.viewer.loadHead()
+    if (workspace === 'head' && !this.viewer.headLoaded) this.fetchHead()
     await this.run(view.opening, () => this.client.open(workspace, change, own))
     const day = Number(this.case?.settings.ageDays ?? 0)
     store.set({span: spanFor(day)})
@@ -444,7 +475,11 @@ class Lab {
     if (alone && !this.case?.settings.patch) await this.call('isolate', true)
     this.viewer.focus(a, true); this.away()
   }
-  goToLoc(id: string) { this.choose(id); this.viewer.focus(id); this.away() }
+  async goToLoc(id: string) {
+    // In a view with two locs it may have to be made first.
+    if (this.viewer.hair.find(id)) this.choose(id); else await this.act('Opening loc ' + id, 'choose', id)
+    this.viewer.focus(id); this.away()
+  }
   // The view that was saved with a case.
   lookLike(camera: {yaw: number; pitch: number; height: number; center: number[]; lens?: number}) {
     const {rig} = this.viewer

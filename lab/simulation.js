@@ -21,7 +21,7 @@ import {drawPlan, firstUnused, trialKey} from './draw-study.js'
 import {filamentFlexure, poseFilament, resetFilament} from './filament.js'
 import {advanceReleased, movedGuides, movedHead} from './filament-motion.js'
 import {footprint, hairId, production, sectionLedger} from './follicles.js'
-import {adjacent} from './grid.js'
+import {adjacent, partition} from './grid.js'
 import {closestHair, free, geometryFor, gripAt, materialLength, sample, trace} from './individual.js'
 import {advance as moveProbes, anchor, makeProbes, poseTip} from './probes.js'
 import {Parting} from './parting/session.js'
@@ -166,6 +166,8 @@ export class Simulation {
 
     this.past = []
     this.future = []
+    // How many steps were made or taken back, so that an offer to undo ends with the next one.
+    this.steps = 0
     // True for a file whose sharp bends are no longer generated that way.
     this.older = false
   }
@@ -200,9 +202,10 @@ export class Simulation {
    */
   adopt(other) {
     const next = this.dressed({...other.settings, patch: this.settings.patch})
-    if (sameValue(next, this.settings) && sameValue(other.edits, this.edits)) {
+    const {pair} = other, two = pair.every(id => this.pair.includes(id))
+    if (sameValue(next, this.settings) && sameValue(other.edits, this.edits) && (two || !this.independent)) {
       this.locks = new Set(other.locks)
-      this.changePair(other.pair)
+      if (!two) this.changePair(pair)
       this.touch('state')
       return false
     }
@@ -221,9 +224,12 @@ export class Simulation {
   find(id) { return this.inventory.find(h => h.id === id) }
   owners(pair = this.pair) { return pair.map(id => this.find(id)) }
   head() { return {position: this.position.toArray(), quaternion: this.rotation.toArray()} }
+  // Every section of the head. The view with two locs makes only the hair of
+  // those two, but any two neighbours can be chosen there.
+  get cells() { return this.independent ? partition(this.settings) : this.inventory }
   neighbours(id = this.active) {
-    const h = this.find(id)
-    return h ? this.inventory.filter(o => adjacent(h, o)).map(o => o.id) : []
+    const {cells} = this, h = cells.find(o => o.id === id)
+    return h ? cells.filter(o => adjacent(h, o)).map(o => o.id) : []
   }
   visibleHairs() { return this.released.filter(r => this.strands.some(h => h.id === r.owner)) }
   currentHair() { return this.visibleHairs().find(r => r.id === this.hair) }
@@ -846,16 +852,23 @@ export class Simulation {
   // ---- Selecting ------------------------------------------------------------
 
   choose(id, neighbour) {
-    const h = this.find(id)
-    if (!h) return
-    const near = this.inventory.filter(o => adjacent(h, o))
-    const second = near.find(t => t.id === neighbour) || near.find(t => this.pair.includes(t.id)) || near[0]
-    const same = this.pair.includes(id) && this.pair.includes(second.id)
-    if (!same) this.changePair([id, second.id])
+    const near = this.neighbours(id)
+    if (!near.length) return
+    const second = near.find(t => t === neighbour) || near.find(t => this.pair.includes(t)) || near[0]
+    const same = this.pair.includes(id) && this.pair.includes(second)
+    if (!same) { if (this.independent) this.showPair([id, second]); else this.changePair([id, second]) }
     this.selected = id
     this.measure(); this.touch('state')
   }
   deselect() { this.selected = ''; this.touch('state') }
+
+  // Two other locs, in the view that has only two. One step to undo.
+  showPair(pair) {
+    this.halt(); this.mark()
+    this.pair = pair
+    this.regroupAll()
+    this.generate()
+  }
 
   // Test hairs and the X01 position belong to a pair. Put away one, take out the other.
   changePair(pair) {
@@ -1972,6 +1985,7 @@ export class Simulation {
     }
   }
   mark(label = '') {
+    this.steps++
     this.remember(this.entry(label))
     this.future.length = 0
     this.touch('state')
@@ -1988,6 +2002,7 @@ export class Simulation {
   undo() {
     const last = this.past.pop()
     if (!last) return
+    this.steps++
     this.halt()
     this.future.push(this.entry(last.label))
     this.bringBack(last)
@@ -1995,6 +2010,7 @@ export class Simulation {
   redo() {
     const next = this.future.pop()
     if (!next) return
+    this.steps++
     this.halt()
     this.remember(this.entry(next.label))
     this.bringBack(next)

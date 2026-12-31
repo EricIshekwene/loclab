@@ -18,7 +18,7 @@ import type {Item} from './setting-row'
 import {command} from './top-bar'
 
 const homes: Record<string, [PanelName, string?]> = {hair: ['hair'], vary: ['hair'], head: ['head'], motion: ['tools'], material: ['tools'], growth: ['growth'], crossing: ['tests', 'crossing']}
-const sides: [Direction, string, string][] = [['front', 'Front', '1'], ['crown', 'Crown', '2'], ['back', 'Back', '3'], ['left', 'Right side', '4'], ['right', 'Left side', '5'], ['threeQuarter', 'Three-quarter view', '0']]
+const sides: [Direction, string, string][] = [['front', 'Front', '1'], ['crown', 'Crown', '2'], ['back', 'Back', '3'], ['left', 'Left side', '4'], ['right', 'Right side', '5'], ['threeQuarter', 'Three-quarter view', '0']]
 // Retwist and separation days are set where they happen, on the time track.
 const careDays = new Set(['serviceDay', 'separationDay', 'capture'])
 
@@ -98,7 +98,7 @@ function Everything() {
           ))}
         </CommandGroup>
         <CommandGroup heading="Go to a loc">
-          {sections.map(id => <Act key={id} icon={<Focus />} words="loc section" run={() => lab.goToLoc(id)}>{id}</Act>)}
+          {sections.map(id => <Act key={id} icon={<Focus />} words="loc section" run={() => void lab.goToLoc(id)}>{id}</Act>)}
         </CommandGroup>
         <CommandGroup heading="Help">
           <Act icon={<Keyboard />} words="shortcuts keys mouse controls how" run={() => lab.store.set({dialog: 'help'})}>How LocLab works</Act>

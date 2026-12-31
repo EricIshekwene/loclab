@@ -124,6 +124,8 @@ export class Extras {
     }
     return line[0]
   }
+  // One of the two loose test hairs, F01 or F02.
+  probe(id: string) { return this.pose?.probes.find(p => p.id === id)?.line ?? null }
   // Show where a hair runs, without releasing it.
   find(line: number[][] | null) { this.found.set(line ? [line] : []) }
 
@@ -149,6 +151,8 @@ export class Extras {
     ;(ball.mesh.material as THREE.MeshBasicMaterial).color.set(colour)
     ball.mesh.position.set(at[0], at[1], at[2]); ball.mesh.scale.setScalar(size); ball.mesh.visible = true
   }
+  // Whether lines with such a name are on screen.
+  shows(prefix: string) { return [...this.custom].some(([name, s]) => name.startsWith(prefix) && s.mesh.visible) }
   clear(prefix: string) {
     for (const [name, s] of this.custom) if (name.startsWith(prefix)) s.set([])
     for (const [name, {mesh}] of this.balls) if (name.startsWith(prefix)) mesh.visible = false

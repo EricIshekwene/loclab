@@ -1,0 +1,204 @@
+// What the hand can do, and the forces on the hair.
+import {expect, setting, test} from './app.mjs'
+
+const line = (app, id) => app.look(id => [...lab.viewer.hair.find(id).live], id)
+const apart = (a, b) => Math.max(...a.map((v, i) => Math.abs(v - b[i])))
+const pair = app => app.look(() => lab.case.pair)
+const tool = app => app.look(() => lab.state.tool)
+// Grab a loc at a share of its length and draw it so far to the side that it is
+// tight: `more` times as far from its root as it is long up to the hand, on the
+// side where the screen has more room.
+async function tight(app, id, share, more = 1.06) {
+  const from = await app.on(id, share)
+  const to = await app.look(([id, [x, y], more]) => {
+    const {viewer} = lab, {live} = viewer.hair.find(id), hit = viewer.pick(x, y, 0), root = viewer.locate(live.subarray(0, 3))
+    let long = 0
+    for (let i = 3; i <= 3 * hit.index; i += 3) long += Math.hypot(live[i] - live[i - 3], live[i + 1] - live[i - 2], live[i + 2] - live[i - 1])
+    return [root.x + long * more * viewer.rig.density(root.depth) * (root.x < innerWidth / 2 ? 1 : -1), root.y + 40]
+  }, [id, from, more])
+  return [from, to]
+}
+
+test('tools: pull a loc', async ({app}) => {
+  const {page} = app, [id, other] = await pair(app), start = await line(app, id), label = page.getByRole('group', {name: 'Loc ' + id})
+  await app.openCard('Tools')
+  await app.button('Pull a loc').click()
+  await expect(app.button('Pull a loc')).toHaveAttribute('aria-pressed', 'true')
+  await app.button('Close tools').click()
+  await expect(page.getByRole('status').filter({hasText: 'Pull a loc'})).toBeVisible()
+  // It follows the hand, and its label tells the force.
+  const [from, to] = await tight(app, id, .55)
+  const seen = await app.drag(from, to, async () => {
+    await expect(label).toContainText(/^(?!0\.0+ N)[\d.]+ N · [\d.]+ k?g/)
+    await expect(label).toContainText(/skin up \d/)
+    await expect.poll(async () => apart(await line(app, id), start)).toBeGreaterThan(8)
+    return line(app, id)
+  })
+  // The place that was grabbed is under the hand.
+  const near = await app.look(([x, y]) => { const hit = lab.viewer.pick(x, y); return hit?.id }, to)
+  expect(near).toBe(id)
+  await expect(label).toContainText(/highest pull \d/)
+  expect(apart(await line(app, id), seen)).toBeLessThan(40)
+  await app.openCard('Tools')
+  await app.press('Undo all pulls')
+  await expect.poll(async () => apart(await line(app, id), start)).toBeLessThan(1)
+  await app.button('Pull a loc').click()
+  expect(await tool(app)).toBe('look')
+
+  // Without a tool: click it, then drag it. The other loc turns the view.
+  await app.button('Close tools').click()
+  await app.tap(await app.on(id, .55)); await expect(label).toBeVisible()
+  const spot = await app.on(id, .55), camera = await app.camera()
+  await app.drag(spot, [spot[0] + 40, spot[1] - 20], () => expect.poll(async () => apart(await line(app, id), start)).toBeGreaterThan(5))
+  expect((await app.camera()).yaw).toBe(camera.yaw)
+  const far = await app.on(other, .7)
+  await app.drag(far, [far[0] + 40, far[1]]); await app.landed()
+  expect((await app.camera()).yaw).not.toBe(camera.yaw)
+})
+
+test('tools: hairs lost', async ({app}) => {
+  // A hard pull takes hairs with it. They stay away until they are put back.
+  const [id] = await pair(app), lost = () => app.look(() => { const l = lab.case.readings?.lost; return l ? l.release + l.break + l.cut : 0 })
+  await app.page.keyboard.press('p')
+  const [from, to] = await tight(app, id, .5, 1.3)
+  await app.drag(from, to, {steps: 14, wait: 40}, () => expect.poll(lost).toBeGreaterThan(0))
+  await app.openCard('Tools')
+  await expect(app.card).toContainText(/Hairs lost: [\d,]+/)
+  await app.press('Put back')
+  expect(await lost()).toBe(0)
+  await expect(app.card).not.toContainText('Hairs lost')
+})
+
+test('tools: pull a hair', async ({app}) => {
+  const {page} = app, [id] = await pair(app)
+  await page.keyboard.press('h')
+  expect(await tool(app)).toBe('hair')
+  await expect(page.getByRole('status').filter({hasText: 'Pull a hair'})).toBeVisible()
+  await app.look(id => { lab.goToLoc(id); lab.viewer.focus(id, true) }, id); await app.landed()
+  // A place where a hair lies under the pointer.
+  const spot = await app.look(async id => {
+    const {viewer} = lab, loc = viewer.hair.find(id), canvas = viewer.renderer.domElement
+    for (let i = 1; i < 24; i++) {
+      const p = viewer.locate(loc.live.subarray(3 * i, 3 * i + 3))
+      for (let dx = -40; dx <= 40; dx += 5) {
+        const x = p.x + dx, y = p.y
+        if (!p.inside || y < 150 || y > innerHeight * .7 || document.elementFromPoint(x, y) !== canvas) continue
+        const aim = viewer.aimAt(x, y, false), found = await lab.ask('hairAt', aim.ray, aim.tolerance / 4, aim.pixel)
+        if (found && !found.free) return {x, y, id: found.id, serial: found.serial, owner: found.owner}
+      }
+    }
+    return null
+  }, id)
+  expect(spot, 'a hair that can be reached').not.toBeNull()
+  if (!app.phone) {
+    await page.mouse.move(spot.x - 3, spot.y); await page.mouse.move(spot.x, spot.y)
+    await expect.poll(() => app.look(() => lab.viewer.renderer.domElement.style.cursor)).toBe('grab')
+  }
+  const label = page.getByRole('group', {name: /^Hair [\d,]+$/})
+  await app.drag([spot.x, spot.y], [spot.x + 34, spot.y - 26], {steps: 16, wait: 30}, async () => {
+    await expect(label).toBeVisible()
+    await expect(label).toContainText(/ N · /)
+  })
+  const out = await app.look(() => lab.case.released.map(r => r.id))
+  expect(out).toHaveLength(1)
+  await expect(label).toContainText(/of loc/)
+  await label.getByRole('button', {name: 'Put the hair back'}).click()
+  await expect.poll(() => app.look(() => lab.case.released.length)).toBe(0)
+  // A click takes it out without pulling.
+  await app.tap([spot.x, spot.y])
+  await expect.poll(() => app.look(() => lab.case.released.length)).toBe(1)
+  await page.getByRole('button', {name: 'Put this tool down'}).click()
+  expect(await tool(app)).toBe('look')
+})
+
+test('tools: motion', async ({app}) => {
+  await app.openCard('Tools')
+  const [id] = await pair(app), group = app.card.getByRole('group', {name: 'Motion'}), start = await line(app, id), playing = () => app.look(() => lab.case.playing)
+  await expect(group.getByRole('button', {name: 'Still'})).toHaveAttribute('aria-pressed', 'true')
+  await app.use('gravity')
+  await app.type('gravity', 3)
+  await group.getByRole('button', {name: 'Moving'}).click()
+  await expect.poll(playing).toBe(true)
+  await expect.poll(async () => apart(await line(app, id), start)).toBeGreaterThan(1)
+  await expect(app.card).toContainText(/The hair moves/)
+  await group.getByRole('button', {name: 'Still'}).click()
+  await expect.poll(playing).toBe(false)
+  await app.press('Let it hang under Earth’s gravity')
+  await expect.poll(() => app.value('gravity')).toBeCloseTo(9.81, 1)
+  await expect.poll(playing).toBe(true)
+  await group.getByRole('button', {name: 'Still'}).click()
+  await expect.poll(playing).toBe(false)
+  await app.press('Back to rest')
+  await app.menu('Let the hair move'); await expect.poll(playing).toBe(true)
+  await app.menu('Hold the hair still'); await expect.poll(playing).toBe(false)
+})
+
+test('tools: the head', async ({app}) => {
+  const {page} = app, pose = () => app.look(() => { const {model} = lab.viewer; return {turn: model.quaternion.toArray(), place: lab.viewer.offsetOf().toArray()} })
+  await app.openCard('Tools')
+  const fold = await app.unfold('Turn or move the head'), turned = async () => 1 - Math.abs((await pose()).turn[3]), moved = async () => Math.hypot(...(await pose()).place)
+  await fold.getByRole('button', {name: 'Turn the head'}).click()
+  const from = await app.beside(), camera = await app.camera()
+  await app.drag(from, [from[0] - 70, from[1] + 30])
+  await expect.poll(turned).toBeGreaterThan(.002)
+  expect((await app.camera()).yaw).toBe(camera.yaw)
+  await fold.getByRole('button', {name: 'Head upright'}).click(); await expect.poll(turned).toBeLessThan(1e-6)
+  await fold.getByRole('button', {name: 'Move the head'}).click()
+  await app.drag(from, [from[0] - 60, from[1] + 20])
+  await expect.poll(moved).toBeGreaterThan(5)
+  await fold.getByRole('button', {name: 'Head to the middle'}).click(); await expect.poll(moved).toBeLessThan(.01)
+  // Upright with one key. Esc puts the tool down.
+  await fold.getByRole('button', {name: 'Turn the head'}).click()
+  await app.drag(from, [from[0] - 70, from[1] + 30]); await expect.poll(turned).toBeGreaterThan(.002)
+  await page.evaluate(() => document.activeElement.blur())
+  await page.keyboard.press('r'); await expect.poll(turned).toBeLessThan(1e-6)
+  await page.keyboard.press('Escape'); expect(await tool(app)).toBe('look')
+})
+
+test('tools: two locs', async ({app}) => {
+  const [a, b] = await pair(app), gap = async () => { const p = await line(app, a), q = await line(app, b); return Math.hypot(...[0, 1, 2].map(i => p.at(i - 3) - q.at(i - 3))) }
+  await app.openCard('Tools'); await app.unfold('Two locs against each other')
+  const before = await gap()
+  await app.press(`Draw ${a} and ${b} apart`)
+  await expect.poll(gap).toBeGreaterThan(before + 5)
+  await app.press('Push locs apart where they overlap')
+  await app.press('Undo all pulls')
+  await expect.poll(gap).toBeLessThan(before + 1)
+})
+
+test('tools: material', async ({app}) => {
+  await app.openCard('Tools')
+  const fold = await app.unfold('Material of the locs'), keys = await app.keysIn(fold)
+  expect(keys).toEqual(expect.arrayContaining(['stiffness', 'damping', 'density']))
+  for (const key of keys) await app.use(key)
+})
+
+test('tools: fingers and blades', async ({app}) => {
+  await app.openCard('Tools')
+  const keys = await app.keysIn(await app.unfold('Fingers and blades'))
+  expect(keys.length).toBeGreaterThan(3)
+  for (const key of keys) { expect(setting[key].source ?? setting[key].help).toBeTruthy(); await app.use(key) }
+  // A sliding finger can't hold more than a resting one. The value stops there, and a message says why.
+  await app.type('scalp.skinFriction', app.shown('scalp.skinFriction', .9))
+  await expect(app.told('a sliding finger cannot grip more than a resting one')).toBeVisible()
+  expect(await app.value('scalp.skinFriction')).toBe(await app.value('scalp.skinFrictionStart'))
+})
+
+test('tools: readings', async ({app}) => {
+  const [id] = await pair(app)
+  await app.openCard('Tools')
+  const pull = await app.unfold('What the pull does'), all = await app.unfold('Readings')
+  await expect(all.locator('dt')).toHaveCount(7)
+  await expect(all.getByRole('button', {name: 'Save the last motion'})).toBeDisabled()
+  await expect(pull).toContainText('they do not tell what is safe')
+  await app.page.keyboard.press('p')
+  const [from, to] = await tight(app, id, .5)
+  await app.drag(from, to, () => expect(pull).toContainText(/Pull now(?!0\.0+ N)[\d.]+ N/))
+  await expect(pull).toContainText(/Highest pull[\d.]+ N/)
+  await app.card.getByRole('group', {name: 'Motion'}).getByRole('button', {name: 'Moving'}).click()
+  await expect.poll(() => app.look(() => lab.case.recorded)).toBeGreaterThan(20)
+  await app.card.getByRole('group', {name: 'Motion'}).getByRole('button', {name: 'Still'}).click()
+  const {name, json} = await app.file(() => all.getByRole('button', {name: 'Save the last motion'}).click())
+  expect(name).toBe(`Motion-${await app.value('seed')}.json`)
+  expect(json.format).toBe('LocLab.Motion.4')
+})

@@ -34,7 +34,7 @@ export function LocPanel({className}: {className?: string}) {
 
       <div className="mt-3 flex items-center gap-2">
         <span className="flex-1 text-sm">Neighbour</span>
-        <Select items={neighbours.map(n => ({value: n, label: n}))} value={other} onValueChange={n => void lab.call('choose', id, n)}>
+        <Select items={neighbours.map(n => ({value: n, label: n}))} value={other} onValueChange={n => void lab.act('Opening ' + n, 'choose', id, n)}>
           <SelectTrigger size="sm" className="w-28" aria-label="Neighbour"><SelectValue /></SelectTrigger>
           <SelectContent align="end">{neighbours.map(n => <SelectItem key={n} value={n}>{n}</SelectItem>)}</SelectContent>
         </Select>
@@ -56,7 +56,8 @@ export function LocPanel({className}: {className?: string}) {
   )
 }
 
-function Own({id, values = {}, now}: {id: string; values?: Record<string, number>; now?: Record<string, number>}) {
+const none: Record<string, number> = {}
+function Own({id, values = none, now}: {id: string; values?: Record<string, number>; now?: Record<string, number>}) {
   const [typed, setTyped] = useState<Record<string, number | null>>({})
   useEffect(() => setTyped({}), [id, values])
   const next = {...values, ...typed}, changed = Object.keys(typed).some(k => typed[k] !== (values[k] ?? null))

@@ -1,0 +1,123 @@
+// Pictures and files, also those that earlier versions saved.
+import {readFile} from 'node:fs/promises'
+import {expect, test} from './app.mjs'
+
+const read = path => readFile(new URL(path, import.meta.url), 'utf8')
+const state = app => app.look(() => {
+  const {settings, locks, edits, pair, day} = lab.case, {rig, model} = lab.viewer
+  return {settings, locks: [...locks].sort(), edits, pair, day, camera: [rig.yaw, rig.pitch, rig.tall, ...rig.target.toArray()].map(v => Number(v.toFixed(2))), head: model.quaternion.toArray(), lines: lab.viewer.hair.locs.map(l => [...l.live])}
+})
+// Open a file through the menu.
+async function choose(app, name, text) {
+  const [chooser] = await Promise.all([app.page.waitForEvent('filechooser'), app.menu(/^Open a file/, 'Open a file')])
+  await chooser.setFiles({name, mimeType: 'application/json', buffer: Buffer.from(text)})
+}
+// Drag a file from the desktop onto the page.
+async function drop(app, name, text) {
+  const data = await app.page.evaluateHandle(([name, text]) => { const data = new DataTransfer(); data.items.add(new File([text], name, {type: 'application/json'})); return data }, [name, text])
+  await app.page.dispatchEvent('main', 'dragenter', {dataTransfer: data})
+  await expect(app.page.getByText('Drop the file to open it')).toBeVisible()
+  await app.page.dispatchEvent('main', 'drop', {dataTransfer: data})
+  await expect(app.page.getByText('Drop the file to open it')).toBeHidden()
+}
+const opened = async (app, name) => { await expect(app.told(`${name} is open.`)).toBeVisible({timeout: 60_000}); await app.still(); await app.landed() }
+
+test('files: picture', async ({app}) => {
+  const {name, body} = await app.file(() => app.menu('Save a picture'))
+  expect(name).toBe(`LocLab-${await app.value('seed')}.png`)
+  expect(body.subarray(1, 4).toString()).toBe('PNG')
+  const canvas = await app.look(() => { const {width, height} = lab.viewer.renderer.domElement; return {width, height} })
+  expect({width: body.readUInt32BE(16), height: body.readUInt32BE(20)}).toEqual(canvas)
+  // There is hair in it, and a light page around it.
+  const tones = await app.look(async bytes => {
+    const image = await createImageBitmap(new Blob([Uint8Array.from(atob(bytes), c => c.charCodeAt(0))])), sheet = new OffscreenCanvas(image.width, image.height).getContext('2d')
+    sheet.drawImage(image, 0, 0)
+    const {data} = sheet.getImageData(0, 0, image.width, image.height)
+    let dark = 0, light = 0
+    for (let i = 0; i < data.length; i += 4) { const v = data[i] + data[i + 1] + data[i + 2]; if (v < 150) dark++; if (v > 690) light++ }
+    return {dark: 4 * dark / data.length, light: 4 * light / data.length}
+  }, body.toString('base64'))
+  expect(tones.dark).toBeGreaterThan(.02); expect(tones.light).toBeGreaterThan(.5)
+})
+
+test('files: save', async ({app}) => {
+  const {page} = app
+  // A case with a bit of everything: settings, a lock, a loc of its own, a pull and another view.
+  await app.given({ageDays: 60, curlTurnMm: 6}); await app.look(() => lab.ask('toggleLock', 'length', true))
+  const id = await app.look(() => lab.case.pair[0])
+  await app.look(id => lab.ask('adjust', id, {length: 120}), id)
+  await app.look(() => lab.face('back')); await app.landed()
+  const before = await state(app)
+  const {name, json} = await app.file(() => app.menu('Save this case'))
+  expect(name).toBe(`LocLab-${before.settings.seed}-crop.json`)
+  expect(json.version).toBe('LocLab.3'); expect(json.independentPair).toBe(true)
+  // Something else in between.
+  await app.look(() => lab.act('Making the head', 'loadPreset', 0, true)); await app.still(); await app.look(() => lab.face('crown')); await app.landed()
+  expect(await state(app)).not.toEqual(before)
+  await choose(app, name, JSON.stringify(json)); await opened(app, name)
+  expect(await state(app)).toEqual(before)
+  // The case from before is one undo away.
+  await app.told(`${name} is open.`).getByRole('button', {name: 'Undo'}).click()
+  await expect.poll(() => app.value('stage')).toBe(0)
+  await page.keyboard.press('Escape')
+})
+
+test('files: open', async ({app}) => {
+  const before = await state(app)
+  for (const [name, text, words] of [
+    ['notes.json', 'these are not the hairs you are looking for', 'This file can’t be read.'],
+    ['other.json', '{"version": "Something.1", "hairs": 4}', 'This is not a LocLab case or study. Nothing was changed.'],
+    ['broken.json', JSON.stringify({...JSON.parse(await read('../examples/crown-730.json')), pair: ['L01.06', 'L01.06']}), ''],
+  ]) {
+    await drop(app, name, text)
+    const said = app.page.locator('[data-sonner-toast][data-type="warning"]').first()
+    await expect(said).toBeVisible(); if (words) await expect(said).toContainText(words)
+    await app.still()
+    expect(await state(app), name).toEqual(before)
+    await expect(said).toBeHidden()
+  }
+  await drop(app, 'crown-730.json', await read('../examples/crown-730.json')); await opened(app, 'crown-730.json')
+  expect(await app.value('ageDays')).toBe(730)
+})
+
+test('files: motion', async ({app}) => {
+  await app.menu('Save the last motion')
+  await expect(app.told('Nothing has moved yet')).toBeVisible()
+  await app.menu('Let the hair move')
+  await app.page.waitForTimeout(600)
+  await app.menu('Hold the hair still'); await app.still()
+  const {name, json} = await app.file(() => app.menu('Save the last motion'))
+  expect(name).toBe(`Motion-${await app.value('seed')}.json`)
+  expect(json.format).toBe('LocLab.Motion.4')
+})
+
+// These four were saved with the interface from before the redesign.
+test('files: from earlier versions', async ({app}) => {
+  const old = JSON.parse(await read('fixtures/pair-before-redesign.json'))
+  await choose(app, 'pair.json', JSON.stringify(old)); await opened(app, 'pair.json')
+  expect(await app.look(() => lab.case.pair)).toEqual(old.pair)
+  for (const [key, value] of Object.entries(old.settings)) expect(await app.value(key), key).toEqual(value)
+  // Every loc lies exactly where it lay.
+  const lines = await app.look(() => Object.fromEntries(lab.viewer.hair.locs.map(l => [l.info.id, [...l.live]])))
+  for (const h of old.strands) h.line.flat().forEach((v, i) => expect(lines[h.id][i]).toBeCloseTo(v, 3))
+
+  // The first format did not keep how a loc came about.
+  const {generatedAt, probes, archive, peaks, scalp, ...first} = old
+  const plain = {...first, version: 'LocLab.2', strands: old.strands.map(({rest, velocity, history, links, offset, traits, ...h}) => h)}
+  await choose(app, 'first.json', JSON.stringify(plain)); await opened(app, 'first.json')
+  expect(await app.value('seed')).toBe(old.settings.seed)
+
+  // A trial plan opens its page.
+  const study = JSON.parse(await read('fixtures/study-before-redesign.json'))
+  await choose(app, 'study.json', JSON.stringify(study))
+  await expect(app.told('The trial plan is open.')).toBeVisible({timeout: 60_000}); await app.still()
+  await expect(app.card).toHaveAttribute('aria-label', 'Try many heads')
+  expect(await app.look(() => lab.case.plan?.cases.length ?? lab.case.study?.cases.length)).toBe(study.cases.length)
+
+  // A root contact test can be run again with the same press.
+  const contact = JSON.parse(await read('fixtures/contact-before-redesign.json'))
+  await choose(app, 'contact.json', JSON.stringify(contact)); await opened(app, 'contact.json')
+  await expect(app.card).toHaveAttribute('aria-label', 'Press two roots together')
+  expect(await app.look(() => { const {amplitudeMm, friction, steps, compare} = lab.state.trial; return {amplitudeMm, friction, steps, compare} }))
+    .toEqual({amplitudeMm: contact.config.amplitudeMm, friction: contact.config.friction, steps: contact.config.steps, compare: contact.config.compare})
+})

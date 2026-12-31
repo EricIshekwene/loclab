@@ -39,7 +39,7 @@ export function TimeCard({beside}: {beside?: ReactNode}) {
     <div ref={box} className={cn('relative min-w-0 flex-1 pt-3 pb-4', small && 'mx-1.5 mt-1.5')}>
       {events.map(event => <EventEditor key={event.id} event={event} left={place(event.day)} hidden={event.day > span} />)}
       <Slider.Root
-        value={Math.min(shown, span)} min={0} max={span} step={1} largeStep={Math.max(1, Math.round(span / 24))} aria-label="Time"
+        value={Math.min(shown, span)} min={0} max={span} step={1} largeStep={Math.max(1, Math.round(span / 24))}
         onValueChange={(value, {reason}) => {
           const day = Math.min(value as number, last)
           lab.stopGrowing()
@@ -60,7 +60,7 @@ export function TimeCard({beside}: {beside?: ReactNode}) {
             {future && <div className="absolute inset-y-0 left-0 rounded-full bg-accent" style={{width: place(shown)}} />}
             <div className="absolute inset-y-0 left-0 rounded-full bg-primary" style={{width: place(Math.min(applied, shown))}} />
             <Slider.Thumb
-              getAriaValueText={(_, value) => `Day ${value}, ${about(value)}`}
+              aria-label="Time" getAriaValueText={(_, value) => `Day ${value}, ${about(value)}`}
               className="block size-4 rounded-full border border-primary bg-card shadow-xs ring-ring/30 transition-[box-shadow] outline-none after:absolute after:-inset-2 hover:ring-4 active:ring-6 has-focus-visible:ring-4 has-focus-visible:ring-ring/50 pointer-coarse:size-5"
             />
           </Slider.Track>
