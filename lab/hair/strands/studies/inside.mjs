@@ -36,7 +36,7 @@ export function start({turn=6.34,rise=.386,flip=.3,period=16,along=1.5,rows=14,s
 }
 
 export async function study(wish){
- const o={along:1.5,packs:'.03,.05,.08,.12,.17',threads:1,seed:1,squeeze:.99,...wish},solver=await strandSolver(),folder=o.out;mkdirSync(folder,{recursive:true})
+ const o={along:1.5,packs:'.03,.05,.08,.12,.17',threads:1,seed:1,squeeze:.99,brake:1,...wish},solver=await strandSolver(),folder=o.out;mkdirSync(folder,{recursive:true})
  const {list,size,goal,scene}=start(o),file=`${folder}/result.jsonl`,packs=String(o.packs).split(',').map(Number),hair=list.reduce((q,h)=>q+h.nodes*seg,0)
  let s=solver.open(scene),time=0,wall=0,done=[]
  for(const h of list)for(const [node,edge] of [[h.start,h.start],[h.start+h.nodes-1,h.start+h.nodes-2]]){s.hold(node);s.guide[edge]=.03/seg**2;s.aim[3*edge]=seg;s.aim[3*edge+1]=s.aim[3*edge+2]=0}
@@ -50,6 +50,8 @@ export async function study(wish){
   const report=await new Promise((ok,fail)=>{const p=spawn(nativeProgram(),['run',from,to,'--seconds',String(seconds),'--step',String(step),'--threads',String(o.threads)],{stdio:['ignore','pipe','inherit']});let t='';p.stdout.on('data',d=>t+=d);p.on('close',()=>{try{ok(JSON.parse(t.trim().split('\n').at(-1)))}catch(e){fail(e)}})})
   if(!report.finished)throw new Error('The solver got stuck');wall+=report.wall;time+=seconds;s=solver.reopen(new Uint8Array(readFileSync(to)))
  }
+ // Single places that jump are held back alone, else one of them slows down the whole block (README, "Brake").
+ s.set('brake',o.brake)
  /** Changes the size of the block: every place moves in proportion, so no hair passes another. */
  const resize=(...f)=>{const x=s.x;for(let i=0;i<x.length;i++)x[i]*=f[i%3];for(let c=0;c<3;c++)size[c]*=f[c];s.set('wrap',size)}
  const note=name=>{const shot={name,size:size.slice(),share:+share().toFixed(4),time:+time.toFixed(3),wall:round(wall),touching:s.contactsNow().length};writeFileSync(`${folder}/shape-${name}.bin`,Float32Array.from(s.x));writeFileSync(`${folder}/state-${name}.strands`,s.save());writeFileSync(file,JSON.stringify(shot)+'\n',{flag:'a'});console.log(new Date().toISOString().slice(11,19),JSON.stringify(shot));done.push(shot)}

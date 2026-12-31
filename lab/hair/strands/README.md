@@ -56,9 +56,13 @@ Implicit Euler. With q the speeds, M the mass (times `inertia`), D = `drag` · m
 
 **Slow mode for rubbing:** `inertia` small or 0 and `drag` above 0. Then a hair creeps to rest at a speed set by the drag, and long steps are allowed. Forces at rest are right; speeds of snapping hairs are not.
 
+**Brake (`brake: 1`, only for scenes on their way to rest):** where two hairs come free of each other, a stretch of hair springs away at once. In the slow mode its spring is far stronger than its drag, so it goes the same way in one step however short the step is, until the step is some ten millionths of a second long. In a dense block with ten thousand touching places there is always such a place, and it sets the step for all. With the brake a pair that went further than allowed does not shorten the step. Its nodes get a drag of their own, c = (way / 0.65 of the allowed way − 1) / (give of the node · dt), the step is done again (up to 8 times), and the drag goes down by itself as the place slows down. So a spring that is let loose takes several steps instead of one; everything else goes on. If more than 6 % of all nodes are on the brake, the whole scene is moving, and then the step does get shorter. A brake acts only while something moves: the shape at rest and its forces are the same without it (checked below). Paths and heat in between are not, so leave it off where a tool works on the hair and its work counts. `state().braked` and `state().again` count.
+
+It pays where something always jumps: one press of 1 % and 8 ms of a block with 56 hairs, 21,504 nodes and 8 % hair takes 14 s, before the brake and the new pair list about 50 minutes. In a block of 16 hairs it costs more than it saves (329 tries against 151).
+
 ## Contact
 
-Pairs of near edges come from a grid that is renewed when something has moved by most of `margin`. For each pair: nearest points at a and d on the edges, direction n from B to A, gap g = distance − half width of A towards n − half width of B towards n. Tools: plane, cylinder, sphere, capsule, with speed, turning and a swing. A `mover` touches nothing and only carries held nodes; every other tool can hold nodes too. `through: h` lets hair h pass through a tool that stops all others.
+Pairs of near edges come from a grid. Every edge looks ahead for itself: three of its present steps, at least half of `margin` and at most five times `margin`. The list is renewed when a node has used up most of its own look. (Before, the fastest place of the whole scene set the look for all: a dense block then carried 5.7 million near pairs for 11,000 places that touch, now 0.13 million, with the same steps.) For each pair: nearest points at a and d on the edges, direction n from B to A, gap g = distance − half width of A towards n − half width of B towards n. Tools: plane, cylinder, sphere, capsule, with speed, turning and a swing. A `mover` touches nothing and only carries held nodes; every other tool can hold nodes too. `through: h` lets hair h pass through a tool that stops all others.
 
 **Borders that wrap round:** with `wrap: [Px, Py]` the scene repeats every Px mm along x and Py mm along y, for ever; with a third width also along z (a block from the middle of an endless loc, see `studies/inside.mjs`). A hair then also touches the copy of a hair from the other side; no hair is copied in memory. So a small patch stands like a piece cut from a wide scalp, and results can be laid side by side. The distance to a neighbour is always the one to its nearest copy, so Px and Py must be more than twice the reach of an edge (they are checked), and one hair must not lie across itself over more than half of Px. `winding(i0,i1,j0,j1,[x,y])` takes the shift to the copy that is meant. Tools do not repeat: use only planes that lie flat across z in such a scene.
 
@@ -93,7 +97,8 @@ After each step every near pair is checked: the way of the two edges against eac
 | `rounds`, `tolerance` | 200, 1e-5 mm | outer loop of the contacts |
 | `sweeps`, `overRelax` | 2, 1.6 | passes over the places per round; how far a round goes |
 | `moveLimit` | 0.5 | hair widths, see "No passing" |
-| `margin` | 0.1 mm | how far the pair list looks ahead |
+| `margin` | 0.1 mm | how far the pair list looks ahead for two slow edges; fast ones look further |
+| `brake` | 0 | 1: places that jump are held back alone, see "Brake" |
 | `pushOut` | 0.3 | share of an overlap that a step takes back |
 | `contacts`, `selfSkip` | 1, 3 | contact on; edges of one hair closer than this do not touch, −1: a hair never touches itself |
 | `sliding`, `lightLoad`, `adhesion`, `spinRub` | 1, 0, 0, 1 | friction when moving over friction at rest; exponent p of a rise at light load: below 1 mN of push friction is multiplied by (1 mN / push)^p, 0 = none; sticking force per place [N]; friction also turns the hair |
@@ -124,7 +129,9 @@ Tolerances were written down before the runs and not changed; only the row on th
 | swinging beam: beat; loss when the step doubles | 5.821 ms; 2 | 5.823 ms; 1.95 | 1 %; 10 % | pass |
 | no jump at 500, 5000, 50000 mm/s and in a rubbed patch | winding changes < ½ a step | held | – | pass |
 | two hairs wound three times, at rest and springing open: turns, force of the link | 3; sum of its places | 3.00; same | 6 %; 1e-9 | pass |
-| two coils that touch across a wrapped border against the same two side by side, along each axis | same places | 1e-6 mm | 1e-6 mm | pass |
+| two coils that touch across a wrapped border against the same two side by side, along each axis | same places | 1e-6 mm across, 2.5e-5 mm along z, as much as when the plain scene is moved by 1e-13 mm | 1e-6 mm or 5 times what rounding does | pass |
+| hook that slips off a hair, with and without `brake`: places at rest | same | 1e-14 mm | 1e-6 mm | pass |
+| dense block of 16 hairs, pressed by 12 % per side: nearest place of two hairs, in parts of their width | as near as without the brake | 0.92, without 0.86 | 0.95 of it | pass |
 | 1, 3, 4 threads and WebAssembly; going on = reopening | same bytes | same bytes | 0 | pass |
 
 ## Speed
@@ -143,7 +150,7 @@ The last column counts the shorter steps that follow a refused one. It comes fro
 
 ## File
 
-`save()` and the program use one format, little endian, every item filled up to 8 bytes: int32 × 8 {`STR1`, version 1, hairs, nodes, tools, pairs, 0, 0}; first node of each hair and the end, int32 × (hairs + 1); settings 32, counters 32, energies 32, list state 4; then per node (N nodes, 64-bit numbers unless said otherwise) places 3N, speeds 3N, spin N, second axis 3N, twist N, rest lengths N, half widths N, half thicknesses N, natural curvature and twist 3N, the same as used in the formula 3N; material 6 per hair, loop weight 1 per hair; holds int32 N, spin holds int32 N, loads 3N, guides N, aims 3N; tools 40 each, tool places at the last list 6 each, places at the last list 3N, tension N, holder forces 4N; and if there are pairs: first edge, second edge, state (int32 each) and force 3 each.
+`save()` and the program use one format, little endian, every item filled up to 8 bytes: int32 × 8 {`STR1`, version 2, hairs, nodes, tools, pairs, 0, 0}; first node of each hair and the end, int32 × (hairs + 1); settings 32, counters 32, energies 32, list state 4; then per node (N nodes, 64-bit numbers unless said otherwise) places 3N, speeds 3N, spin N, second axis 3N, twist N, rest lengths N, half widths N, half thicknesses N, natural curvature and twist 3N, the same as used in the formula 3N; material 6 per hair, loop weight 1 per hair; holds int32 N, spin holds int32 N, loads 3N, guides N, aims 3N; tools 40 each, tool places at the last list 6 each, places at the last list 3N, tension N, holder forces 4N; reach of an edge and look of the tools, look of every edge N, look of every node N, brake N (version 1 has none of these five, and its list is made anew); and if there are pairs: first edge, second edge, state (int32 each) and force 3 each.
 
 ## Limits
 
