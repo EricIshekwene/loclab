@@ -6,6 +6,9 @@ import {Focus} from 'lucide-react'
 import {cn} from 'cn'
 import {Callout} from '@/components/app/callout'
 import {Chance} from '@/components/app/chance'
+import {CommandMenu} from '@/components/app/command-menu'
+import {Dialogs} from '@/components/app/dialogs'
+import {DropZone} from '@/components/app/drop-zone'
 import {Gizmo} from '@/components/app/gizmo'
 import {ProgressPill} from '@/components/app/progress-pill'
 import {Rail} from '@/components/app/rail'
@@ -16,7 +19,7 @@ import {usePhone} from '@/components/app/use-screen'
 import {Button} from '@/components/ui/button'
 import {Toaster} from '@/components/ui/sonner'
 import {TooltipProvider} from '@/components/ui/tooltip'
-import {panelOf} from '@/panels'
+import {DetailsCard, panelOf} from '@/panels'
 import type {Start} from '@/state/links'
 import {lab, useLab} from '@/state/lab'
 import {useKeys} from '@/state/keys'
@@ -30,7 +33,7 @@ export function App({start}: {start: Start}) {
   useEffect(() => {
     if (!ready) return
     const high = innerHeight
-    lab.setInsets(phone ? {left: 0, right: 0, top: 64, bottom: panel || details ? Math.min(high * .46, 420) + 176 : 196}
+    lab.setInsets(phone ? {left: 0, right: 0, top: 64, bottom: panel || details ? high * .42 + 190 : 206}
       : {left: panel ? 440 : 96, right: details ? 372 : 96, top: 64, bottom: 116}, first.current)
     first.current = false
   }, [ready, phone, panel, details])
@@ -43,8 +46,8 @@ export function App({start}: {start: Start}) {
         {ready && <>
           <Callout />
           <div className="pointer-events-none absolute inset-0 flex flex-col p-5 max-md:p-3 max-md:pb-[max(.75rem,env(safe-area-inset-bottom))]">
-            <header className="grid grid-cols-[1fr_auto_1fr] items-start gap-3">
-              <MenuButton />
+            <header className="grid grid-cols-[1fr_auto_1fr] items-start gap-3 max-md:grid-cols-[2.75rem_1fr_2.75rem] max-md:justify-items-center">
+              <MenuButton small={phone} />
               <Workspaces />
               <div className="flex flex-col items-end gap-2">
                 <ViewButton />
@@ -53,17 +56,17 @@ export function App({start}: {start: Start}) {
               </div>
             </header>
             {!phone && (
-              <div className="absolute top-32 bottom-32 left-5 flex items-center gap-3">
+              <div className="absolute top-26 bottom-30 left-5 flex items-start gap-3">
                 <Rail />
                 {Panel && <Panel key={panel} className="max-h-full w-84 slide-in-from-left-2" />}
               </div>
             )}
+            {!phone && details && <DetailsCard className="absolute top-56 right-5 bottom-24 h-fit max-h-[calc(100%-20rem)] w-80 slide-in-from-right-2" />}
             <footer className="mt-auto grid gap-2">
               <ProgressPill />
               {phone ? <>
-                {Panel && <Panel key={panel} className="max-h-[46dvh] slide-in-from-bottom-4" />}
-                <div className="flex justify-end"><Chance small /></div>
-                <TimeCard small />
+                {details ? <DetailsCard className="max-h-[42dvh] slide-in-from-bottom-4" /> : Panel && <Panel key={panel} className="max-h-[42dvh] slide-in-from-bottom-4" />}
+                <TimeCard beside={<Chance small />} />
                 <div className="floating pointer-events-auto rounded-[24px] p-1"><Rail flat /></div>
               </> : (
                 <div className="grid grid-cols-[1fr_minmax(0,40rem)_1fr] items-end gap-4">
@@ -76,7 +79,8 @@ export function App({start}: {start: Start}) {
           </div>
         </>}
       </main>
-      <Toaster position={phone ? 'top-center' : 'top-center'} offset={76} />
+      {ready && <><CommandMenu /><Dialogs /><DropZone /></>}
+      <Toaster position="top-center" offset={76} />
     </TooltipProvider>
   )
 }

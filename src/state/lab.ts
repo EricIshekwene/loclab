@@ -33,7 +33,7 @@ export interface AppState {
   spotlight: string
   details: boolean
   menu: boolean
-  dialog: '' | 'new' | 'help' | 'shortcuts' | 'about'
+  dialog: '' | 'new' | 'help' | 'about'
   tool: Tool
   // Where the chosen loc was clicked, as a place along its guide.
   held: number
@@ -51,13 +51,14 @@ export interface AppState {
   speed: number
   span: number
   growing: boolean
-  tour: boolean
+  // The setup of a root contact trial that came with a file.
+  trial: {amplitudeMm: number; friction: number; steps: number; compare: boolean} | null
 }
 
 const store = makeStore<AppState>({
   workspace: 'head', cases: {}, draft: {}, together: false, task: null, shapes: 0, hairs: 0, broken: '', panel: null, page: '', spotlight: '',
   details: false, menu: false, dialog: '', tool: 'look', held: 0, layer: 'hair', felt: true, shadows: true, grid: false, flat: false, finest: false,
-  probes: false, trace: false, facing: 'threeQuarter', away: false, speed: 1, span: 365, growing: false, tour: false,
+  probes: false, trace: false, facing: 'threeQuarter', away: false, speed: 1, span: 365, growing: false, trial: null,
 })
 export const useLab = <R,>(pick: (state: AppState) => R) => useStore(store, pick)
 const empty: Settings = {}
@@ -77,9 +78,12 @@ const doing = (change: Settings) => 'ageDays' in change ? `Growing to day ${Numb
 
 class Lab {
   readonly store = store
+  readonly keyName = /mac|iphone|ipad/i.test(navigator.platform) ? '⌘' : 'Ctrl '
   viewer!: Viewer
   client!: SimClient
   private started = false
+  // Done once the first case is there. Nothing can be asked before that.
+  private begun: Promise<unknown> = new Promise(() => {})
   private readonly watchers = new Set<() => void>()
   private readonly tasks: Task[] = []
   private readonly shownWaiters: (() => void)[] = []
@@ -136,7 +140,7 @@ class Lab {
     })
     this.client.onbroken = message => store.set({broken: message})
     if (workspace === 'head') void viewer.loadHead().catch(() => store.set({broken: 'The head could not be loaded. Check the connection and reload the page.'}))
-    void this.run('Starting the simulator', () => this.client.ready.then(() => this.client.open(workspace, change)))
+    this.begun = this.run('Starting the simulator', () => this.client.ready.then(() => this.client.open(workspace, change)))
   }
 
   private receive(state: CaseState) {
@@ -163,10 +167,15 @@ class Lab {
   }
   // A quick action without a progress line. A failure still tells why.
   async call(method: string, ...args: unknown[]): Promise<any> {
+    await this.begun
     try { return await this.client.call(this.state.workspace, method, ...args) }
     catch (error) { toast.warning(error instanceof Error ? error.message : String(error)); return undefined }
   }
-  act(text: string, method: string, ...args: unknown[]) { return this.run(text, () => this.client.call(this.state.workspace, method, ...args)) }
+  // Like call, but the one who asks deals with a failure.
+  async ask(method: string, ...args: unknown[]): Promise<any> { await this.begun; return this.client.call(this.state.workspace, method, ...args) }
+  act(text: string, method: string, ...args: unknown[]) {
+    return this.run(text, async () => { await this.begun; return this.client.call(this.state.workspace, method, ...args) })
+  }
 
   // ---- Settings -------------------------------------------------------------------------
 
@@ -222,6 +231,11 @@ class Lab {
     if (Object.keys(draft).length) void this.apply(draft).then(() => store.set({together: true})); else store.set({together: true})
   }
   lock(key: string, on: boolean) { void this.call('toggleLock', key, on) }
+  async keepBaseline() { await this.call('holdBaseline'); toast('This case is kept. Change something, then change over from the menu to compare.') }
+  retwistNow() {
+    const day = Number(this.case?.settings.ageDays ?? 0)
+    void this.apply({serviceDay: day}).then(() => this.offerUndo(`Retwisted on day ${day.toLocaleString('en')}. The day is on the time track.`))
+  }
 
   async randomize() {
     this.stopGrowing()
@@ -329,7 +343,43 @@ class Lab {
     store.set({held: at})
     void this.call('choose', id)
   }
-  leave() { this.viewer.choose(''); store.set({details: false}); void this.call('deselect') }
+  leave() { this.viewer.choose(''); this.viewer.extras.find(null); store.set({details: false}); void this.call('deselect') }
+
+  // ---- Single hairs and pairs -----------------------------------------------------------------------
+
+  // Point out where one hair of the chosen loc runs, without moving it.
+  async showHair(serial: number) {
+    const found = await this.call('showHair', serial) as {line: number[][]; free: boolean} | undefined
+    if (!found) return
+    const {viewer} = this
+    viewer.extras.find(found.free ? null : found.line)
+    viewer.inspect(found.line, this.case?.selected || this.case?.pair[0])
+    this.away()
+  }
+  async takeHair(serial: number) {
+    const found = await this.act('Taking the hair out', 'takeHair', serial) as {line: number[][]} | undefined
+    if (!found) return
+    this.viewer.extras.find(null)
+    this.viewer.inspect(found.line, this.case?.selected)
+    this.away(); this.setTool('hair')
+  }
+  async lookAtPair([a, b]: [string, string], alone: boolean) {
+    await this.call('choose', a, b)
+    if (alone && !this.case?.settings.patch) await this.call('isolate', true)
+    this.viewer.focus(a, true); this.away()
+  }
+  goToLoc(id: string) { this.choose(id); this.viewer.focus(id); this.away() }
+  // The view that was saved with a case.
+  lookLike(camera: {yaw: number; pitch: number; height: number; center: number[]; lens?: number}) {
+    const {rig} = this.viewer
+    this.viewer.fly(rig.fromRecord(camera), true)
+    this.look()
+  }
+  // A close-up was asked for, so the way back should be in sight.
+  away() { store.set({away: true}) }
+  copy(text: string, told: string) {
+    navigator.clipboard.writeText(text).then(() => toast(told), () => toast.warning('The browser did not allow copying. The text is: ' + text))
+  }
 
   show(panel: PanelName | null, page = '') { store.set({panel, page}) }
 }

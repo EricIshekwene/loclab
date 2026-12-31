@@ -1,5 +1,6 @@
 // The top of the screen: the menu, the two workspaces and what is shown.
 import {ChevronDown, Eye} from 'lucide-react'
+import {cn} from 'cn'
 import {Button} from '@/components/ui/button'
 import {Tabs, TabsList, TabsTrigger} from '@/components/ui/tabs'
 import {lab, useCase, useLab} from '@/state/lab'
@@ -8,20 +9,20 @@ import {Hint} from './hint'
 import {Logo} from './marks'
 import {ViewOptions} from './view-options'
 
-export const command = /mac|iphone|ipad/i.test(navigator.platform) ? '⌘' : 'Ctrl '
+export const command = lab.keyName
 
-export function MenuButton() {
+export function MenuButton({small = false}: {small?: boolean}) {
   const locs = useCase(c => c.settings.count), length = useCase(c => c.settings.length), wide = useCase(c => c.settings.diameter)
   const crop = useCase(c => !!c.settings.patch)
   return (
     <div className="pointer-events-auto flex flex-col items-start gap-1.5">
       <Hint text="Open, save, search and everything else" keys={command + 'K'}>
-        <Button variant="ghost" className="floating h-11 gap-2 rounded-full pr-3 pl-2 text-[15px] font-semibold hover:bg-card" onClick={() => lab.store.set({menu: true})} aria-haspopup="dialog">
-          <Logo className="size-7" />LocLab<ChevronDown className="text-muted-foreground" />
+        <Button variant="ghost" className={cn('floating h-11 gap-2 rounded-full text-[15px] font-semibold hover:bg-card', small ? 'w-11 p-0' : 'pr-3 pl-2')} onClick={() => lab.store.set({menu: true})} aria-haspopup="dialog" aria-label="LocLab menu">
+          <Logo className="size-7" />{!small && <>LocLab<ChevronDown className="text-muted-foreground" /></>}
         </Button>
       </Hint>
-      {locs !== undefined && (
-        <p className="tabular pl-3 text-xs text-muted-foreground max-md:hidden">
+      {locs !== undefined && !small && (
+        <p className="tabular pl-3 text-xs text-muted-foreground">
           {crop ? '2 locs' : `${locs} locs`} · {Number(length)} mm long · {Number(wide)} mm thick
         </p>
       )}

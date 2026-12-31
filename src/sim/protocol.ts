@@ -85,6 +85,8 @@ export interface CaseState {
   carried: Record<string, any> | null
   settling: boolean
   growth: Growth[]
+  // Starting values of the active loc.
+  traits: Record<string, number>
   released: {id: string; owner: string; serial: number; material: string}[]
   hair: string
   gripPercent: number
