@@ -23,12 +23,12 @@ export function areaAt(u,v){
  return {speed:speed/w,density:density/w}
 }
 
-/** Name of the part of the head that a place belongs to: that of the nearest named place. The temples belong to the sides. u > 0 is the wearer's left.
+/** Name of the part of the head that a place belongs to: that of the nearest named place. The temples belong to the sides. The left side is that of the locs whose names begin with L (u < 0): left as seen from the front.
  * @returns {string} one of `regions` in events.js
  */
 export function regionAt(u,v){
  const x=u<0?-u:u;let best='',near=Infinity;for(const [name,a,b] of spots){const d=(x-a)**2+(v-b)**2;if(d<near){near=d;best=name}}
- return best==='temple'||best==='side'?(u>0?'left side':'right side'):best
+ return best==='temple'||best==='side'?(u<0?'left side':'right side'):best
 }
 
 /** Share of the holes that hold no hair at a random moment.

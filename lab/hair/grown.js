@@ -9,11 +9,14 @@
 //   grownTo(h, settings)               the loc on the day of the case
 //   guideFor(h, settings)              its length and half widths, for the motion engine
 //   hairsAlong(h, settings, {block}, take)   every hair in head axes [mm], along the guide `h.line` as it hangs now
+//   livesOf(h, settings)               what every hole does on any day, for the scalp
+//   countedBy(settings)                what the numbers of the holes depend on
 //
 // What was done to a loc on certain days comes with its section or guide as `h.care` (care.js); without it only the habits count.
 import {scalpOf} from '../scalp/settings.js'
 import {rootRecords} from '../scalp/follicle.js'
 import {areaAt,emptyShare} from './areas.js'
+import {Clock,phases} from './clock.js'
 import {Life} from './life.js'
 import {Loc} from './loc.js'
 import {holesOf} from './loose.js'
@@ -37,6 +40,9 @@ const mostJoints=480
  * @equation density of the person x density of the area against the mean head x area / (1 - share of empty holes)
  */
 export function holesIn(h,s,area){const v=valuesOf(s),[u,w]=h.box;return 4*max(1,round(area/100*v.density*areaAt(u,w).density/(1-emptyShare(v))/4))}
+
+/** What decides how many holes a section has, and so which hair a number names: two cases of the same head with the same list count their hairs alike. */
+export const countedBy=s=>{const v=valuesOf(s);return [s.width,s.depth,v.density,emptyShare(v)]}
 
 /** Half width a locked loc of so many hairs has [mm]; only used to say how far the hairs of a section run over the scalp before they stand up. @equation r^2 = hairs x section x 1.5 mm hair per mm of loc / 0.17 / pi */
 const usualHalf=(count,section)=>sqrt(count*section*1.5/.17/PI)
@@ -82,6 +88,28 @@ export function grownTo(h,s,count){
  if(!S.loc||S.loc.day>day){S.loc=new Loc({...S.given,life,care,same:S.first});S.shape=null}
  if(S.loc.day<day){S.loc.to(day);S.shape=null}
  S.shape??=shapeOf(S.loc,{at:S.at});return S
+}
+const named=['anagen','catagen','telogen','telogen','empty'],lifeAt=new WeakMap()
+/** What the holes of a section do, for any day, with everything that was done to them up to that day.
+ * @param {object} h - section or guide with its `care` @param {object} s - settings @param {number} count - holes of the section
+ * @returns {(k:number,day?:number)=>object} life of hole k on a day (that of the case when none is given), with the names of lab/follicles.js:
+ *  generation = number of the hair, -1 while the hole has not had one yet; phase = anagen, catagen, telogen or empty; stage = the same as a number, see `phases`, with 3 for a hair that only waits to fall;
+ *  activeMm = what this hair has grown since day 0 or since its birth [mm]; startMm = its length on day 0 [mm]; rate = its growth on that day [mm/day]
+ */
+export function livesOf(h,s,count){
+ const known=lifeAt.get(h);if(known?.s===s&&known.count===count)return known.life
+ const S=sectionOf(h,s,count),acts=(h.care??none).filter(e=>e.kind==='pluck'||e.kind==='shed'||e.kind==='childbirth'),{seed,values,who}=S.given,today=dayOf(s);let clock=null,done=0
+ const on=day=>{
+  if(!clock||clock.day>day){clock=new Clock({seed,values,count,who,growth:S.first.clock.growth,same:S.first.clock});done=0}
+  if(clock.day===day&&!(done<acts.length&&acts[done].day<=day))return clock
+  for(;done<acts.length&&acts[done].day<=day;done++){clock.to(acts[done].day);clock.happen(acts[done])}
+  return clock.to(day)
+ }
+ const life=(k,day=today)=>{
+  const c=on(day),g=c.growth,stage=c.phase(k),speed=c.speed[k],made=c.generation[k]<0?0:speed*max(0,g.at(min(day,c.stops[k]))-g.at(max(0,c.born[k])))
+  return {generation:c.generation[k],phase:named[stage],stage,activeMm:stage===phases.empty?0:made,startMm:S.first.first[k],rate:stage===phases.growing?speed*(g.at(day+1)-g.at(day)):0}
+ }
+ lifeAt.set(h,{s,count,life});return life
 }
 /** Length of the loc, mean half width, and at every joint of the motion engine half width, hair in the cut, packing and holds, see `guideOf` in shape.js. */
 export function guideFor(h,s,count){

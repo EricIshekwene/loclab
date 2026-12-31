@@ -20,6 +20,9 @@ const kind=(group,kind,label,help,options,more={})=>Object.freeze({group,kind,la
 /** Parts of the head that `where.region` knows. */
 export const regions=Object.freeze(['front','crown','left side','right side','back','nape'])
 
+/** What a hand takes away with a hair that it pulls out or breaks. */
+const comesAway=choice('away','Comes away',['What the loc does not hold','All of it','Nothing at first'],0,'input',[S.choice],'"Nothing at first": it lies in the loc like a hair that fell by itself, and drops out within two weeks if nothing holds it.')
+
 /** @type {object[]} {kind, label, group, help, options, where: 'any' | 'locs' | 'head', ready} */
 export const eventKinds=Object.freeze([
  kind('Washing','wash','Wash','Wet, soapy hair is rubbed with the fingers. The strongest strokes that hair gets. Water also opens a twist.',[
@@ -60,7 +63,8 @@ export const eventKinds=Object.freeze([
  kind('Changes','repair','Repair a thin place','Loose hair is hooked in where the loc is thin.',[number('atMm','At','mm',10,0,1500,1,professional,[S.advice,'06-RTS'])],{where:'locs'}),
  kind('Changes','closetip','Close the end','The end is hooked or curled shut.',[],{where:'any'}),
  kind('Changes','combout','Comb out','Opens locs with conditioner and a comb.',[number('minutes','Per loc','min',20,1,240,1,professional,[S.advice,'05-stages'])]),
- kind('Hair and body','pluck','Pull out single hairs','They come out with the root and grow back by their own clock. What the loc holds stays in it.',[number('hairs','Hairs','',1,1,100000,1,'input',[S.choice])],{where:'any',ready:true}),
+ kind('Hair and body','pluck','Pull out single hairs','They come out with the root and grow back by their own clock.',[number('hairs','Hairs','',1,1,100000,1,'input',[S.choice]),comesAway],{ready:true}),
+ kind('Hair and body','snap','Break single hairs','The end comes off. The rest stands in the scalp and grows on.',[number('hairs','Hairs','',1,1,100000,1,'input',[S.choice],'Which ones is chance.'),number('leftMm','Left on the scalp','mm',10,0,3000,.5,'input',[S.choice],'Measured along the hair. Hairs that are shorter stay as they are.'),comesAway],{ready:true}),
  kind('Hair and body','cutloose','Cut loose hair','All hair that belongs to no loc is cut to one length.',[number('mm','To','mm',10,1,3000,1,'input',[S.choice])],{ready:true}),
  kind('Hair and body','shed','Sudden shedding','A share of the growing hairs goes to rest at once and falls 2 to 3 months later.',[number('share','Share','%',20,1,100,1,'input',[S.choice])],{where:'head',ready:true}),
  kind('Hair and body','childbirth','Birth of a child','More hairs than usual go to rest, seen about four months later.',[number('share','More hairs at rest','%',3,0,40,.5,measured,[S.birth,'01-I07'],'Points on top of the usual share, four months after the birth. Small on average, large in a few women.')],{where:'head',ready:true}),
@@ -75,7 +79,7 @@ export const eventKind=Object.freeze(Object.fromEntries(eventKinds.map(k=>[k.kin
 /** Checks a list of events, fills in what was left out and sorts it by day. Never changes the list that is given.
  * @param {object[]} list - events as described above
  * @param {{anything?:boolean}} [o] - anything: accept kinds the engine cannot do yet (for saved files that are only shown)
- * @returns {object[]} new list: each with id, day, order, kind, where and all options. A plucking of one loc may name its hairs: `holes` = their numbers in the section
+ * @returns {object[]} new list: each with id, day, order, kind, where and all options. `pluck` and `snap` on one loc may name the hairs: `holes` = their numbers in the section; `leftMm` of `snap` is then one number for all of them or a list
  * @throws {Error} with the first thing that is wrong, in a sentence for the person in front of the screen
  */
 export function checkEvents(list,{anything=false}={}){
@@ -95,13 +99,17 @@ export function checkEvents(list,{anything=false}={}){
    place=region!==undefined?{region}:{locs:[...locs]}
   }else if(K.where==='locs')throw new Error(`${K.label} needs the names of the locs.`)
   if(kind==='combine'&&place.locs.length<2)throw new Error('Combine locs: name at least two.')
-  const options={};for(const o of K.options){
+  const options={},single=given.holes!==undefined&&(kind==='pluck'||kind==='snap');if(single){
+   const {holes,leftMm}=given;delete given.holes;if(!Array.isArray(holes)||!holes.length||!holes.every(k=>Number.isInteger(k)&&k>=0)||new Set(holes).size!==holes.length||place?.locs?.length!==1)throw new Error(`${K.label}: hairs are named by the numbers of their holes, each once, for one loc at a time.`)
+   options.holes=[...holes];given.hairs=holes.length;if(Array.isArray(leftMm)){if(kind!=='snap'||leftMm.length!==holes.length||!leftMm.every(x=>typeof x==='number'&&x>=0&&x<Infinity))throw new Error(`${K.label}: give one length for each hair.`);options.leftMm=[...leftMm];delete given.leftMm}
+  }
+  for(const o of K.options){
+   if(options[o.key]!==undefined)continue
    const x=given[o.key]??o.value;delete given[o.key]
    if(o.options?!(Number.isInteger(x)&&x>=0&&x<o.options.length):!(typeof x==='number'&&x>=o.min&&x<=o.max))throw new Error(`${K.label}: ${o.label} ${o.options?`has the choices 0 to ${o.options.length-1}`:`goes from ${o.min} to ${o.max}${o.unit?' '+o.unit:''}`}, not ${x}.`)
    if(!o.ready&&K.ready&&!anything&&x!==o.value)throw new Error(`${K.label}: "${o.label}" is planned, but the engine does not use it yet.`)
    options[o.key]=x
   }
-  if(kind==='pluck'&&given.holes!==undefined){const {holes}=given;delete given.holes;if(!Array.isArray(holes)||!holes.length||!holes.every(k=>Number.isInteger(k)&&k>=0)||place?.locs?.length!==1)throw new Error('Pull out single hairs: holes are named by whole numbers, for one loc at a time.');options.holes=[...holes];options.hairs=holes.length}
   const extra=Object.keys(given)[0];if(extra)throw new Error(`${K.label} has no "${extra}".`)
   while(id===undefined&&ids.has(next))next++;if(id===undefined)ids.add(next)
   return {id:id??next,day,order:k,kind,...(place&&{where:place}),...options}

@@ -44,3 +44,8 @@ test('what is asked for on a day happens to loose hair too: cut, plucked, shed; 
  const late=[...lengths(l,400)],stops=[...l.clock.stops];lengths(l,95);assert.deepEqual([...lengths(l,400)],late);assert.deepEqual([...l.clock.stops],stops);assert.deepEqual([...lengths(make({care}),400)],late)
  let resting=0,growing=0;lengths(l,121);lengths(plain,121);for(let k=0;k<count;k++){if(plain.phase(k)===phases.growing)growing++;if(plain.phase(k)===phases.growing&&l.phase(k)!==phases.growing)resting++}assert.ok(resting>.45*growing&&resting<.62*growing,`${resting} of ${growing} rest`)
 })
+test('a loose hair that breaks keeps the asked length and grows on',()=>{
+ const care=[{id:7,day:80,kind:'snap',hairs:40,leftMm:6}],l=make({care}),plain=make();lengths(plain,80);lengths(l,80);const hit=[];for(let k=0;k<count;k++)if(l.length(k)!==plain.length(k)){assert.ok(Math.abs(l.length(k)-6)<1e-9&&plain.length(k)>6);hit.push(k)}
+ assert.equal(hit.length,40);const made=hit.map(k=>l.clock.made(k)),gen=hit.map(k=>l.generation(k));lengths(l,110);hit.forEach((k,i)=>{if(l.generation(k)===gen[i]&&l.length(k)>0)assert.ok(Math.abs(l.length(k)-6-l.clock.made(k)+made[i])<1e-9)})
+ const holes=hit.slice(0,3),named=make({care:[{id:7,day:80,kind:'snap',holes,leftMm:[1,2,3]}]});lengths(named,80);holes.forEach((k,i)=>assert.ok(Math.abs(named.length(k)-i-1)<1e-9))
+})

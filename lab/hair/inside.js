@@ -39,18 +39,17 @@ export function nearestInside({turnMm,coilRise,flipChance,along},list=insideList
  for(const c of list){const d=(log(turnMm/c.turnMm)/log(1.2))**2+((coilRise-c.coilRise)/.05)**2+((flipChance-c.flipChance)/.2)**2+(log(along/c.along)/log(1.25))**2;if(d<least){least=d;best=c}}
  return {...best,away:sqrt(least)}
 }
-const loading=new Map(),ready=new Map()
+const loading=new Map(),ready=new Map(),filesFor=v=>{const {turnMm,coilRise}=nearestInside({along:1.5,...v});return insideList.filter(c=>c.turnMm===turnMm&&c.coilRise===coilRise).sort((a,b)=>a.along-b.along).map(c=>c.file)}
+const load=file=>{if(!loading.has(file))loading.set(file,(async()=>{
+ const url=new URL(`./insides/${file}`,import.meta.url),block=readInside(url.protocol==='file:'?await (await import(/* @vite-ignore */'node:fs/promises')).readFile(url):await (await fetch(url)).arrayBuffer());ready.set(file,block);return block
+})().catch(e=>{loading.delete(file);throw e}));return loading.get(file)}
 /** Loads the blocks that fit a person's hair, once: all lengths per mm that are there for the nearest coil. @returns {Promise<object[]>} ordered by `along` */
-export function insideFor(v){
- const {turnMm,coilRise}=nearestInside({along:1.5,...v}),files=insideList.filter(c=>c.turnMm===turnMm&&c.coilRise===coilRise).sort((a,b)=>a.along-b.along).map(c=>c.file)
- return Promise.all(files.map(file=>{if(!loading.has(file))loading.set(file,(async()=>{
-  const url=new URL(`./insides/${file}`,import.meta.url),block=readInside(url.protocol==='file:'?await (await import(/* @vite-ignore */'node:fs/promises')).readFile(url):await (await fetch(url)).arrayBuffer());ready.set(file,block);return block
- })().catch(e=>{loading.delete(file);throw e}));return loading.get(file)}))
-}
-/** The same blocks, when `insideFor` has loaded them before. */
+export const insideFor=v=>Promise.all(filesFor(v).map(load))
+/** Loads every block once, for a program that has to answer for any hair without waiting: the simulator. */
+export const insideAll=()=>Promise.all(insideList.map(c=>load(c.file)))
+/** The same blocks, when `insideFor` or `insideAll` has loaded them before. */
 export function loadedInside(v){
- const {turnMm,coilRise}=nearestInside({along:1.5,...v}),files=insideList.filter(c=>c.turnMm===turnMm&&c.coilRise===coilRise).sort((a,b)=>a.along-b.along).map(c=>c.file)
- return files.map(f=>{const b=ready.get(f);if(!b)throw new Error('The solved blocks for this curl are not loaded yet: wait for insideFor(values) first');return b})
+ return filesFor(v).map(f=>{const b=ready.get(f);if(!b)throw new Error('The solved blocks for this curl are not loaded yet: wait for insideFor(values) first');return b})
 }
 /** Two kept steps around a share of hair, and how far it is between them. */
 export function between(shares,share){let q=0;while(q<shares.length-2&&share>shares[q+1])q++;const f=(log(share)-log(shares[q]))/(log(shares[q+1])-log(shares[q]));return [q,max(0,min(1,f))]}

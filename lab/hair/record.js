@@ -1,0 +1,43 @@
+// The books of a grown loc, hair by hair, for files and for whoever wants to follow a single hair.
+import {footprint,hairId} from '../follicles.js'
+import {grownTo,livesOf} from './grown.js'
+import {mmBetween} from './loc.js'
+import {firstHolds} from './root-hairs.js'
+import {summaryOf} from './summary.js'
+const {min}=Math
+
+const states=['growing','shrinking','resting','ready to fall'],little=1e-6
+/** Every hair that belongs to a loc today: those that stand in the scalp, and those that the loc still holds although they came out or broke off.
+ * @param {object} h - section or guide of the loc @param {object} s - settings of the case @param {number} [count] - holes of the section
+ * @returns {{id:string,hole:number,generation:number,state:string,born:number|null,stopped:number|null,fell:number|null,lengthMm:number,cut:boolean,holdMm:number|null,held:boolean}[]} hole by hole, the oldest hair of a hole first
+ *  id = name of the hole, as the scalp calls the hair that stands in it; hole = its number in the section, from 0; generation = number of the hair in its hole, 0 = the first one since day 0
+ *  state = growing, shrinking, resting, ready to fall (all four stand in the scalp), fallen (came out with its root, lies in the loc) or broken off (its outer part lies in the loc, the rest still stands)
+ *  born, stopped, fell = day of birth, end of growth, day it came out, before 0 = before the start; null = has not happened, or for a piece that broke off: not kept
+ *  lengthMm = its length today; cut = its end is blunt, because it was cut or broke off; holdMm = hair from the skin to the first place where the loc holds it, null when nothing does or when it does not stand in the scalp; held = something in the loc holds it
+ */
+export function recordOf(h,s,count=footprint(h,s).hairs){
+ const {loc}=grownTo(h,s,count),{clock:c,day}=loc,g=c.growth,life=livesOf(h,s,count),{mm,loose}=firstHolds(loc),inside=new Map(),out=[]
+ for(const f of loc.fallen){if(!inside.has(f.k))inside.set(f.k,[]);inside.get(f.k).push(f)}
+ for(let k=0;k<count;k++){
+  const id=hairId(h,k),run=loc.run[k],own=inside.get(k);if(own){
+   const past=c.life(k,day);for(const f of own.sort((a,b)=>a.gen-b.gen||b.root-a.root)){
+    const was=past.find(x=>x.generation===f.gen),first=f.old?run-loc.first[k]:run+f.born // where its own first tip would be
+    const worn=f.old&&!!was&&was.speed*(g.at(min(0,was.stops))-g.at(was.born))>loc.first[k]+little // it had grown longer before day 0 than it was then
+    out.push({id,hole:k,generation:f.gen,state:f.broken?'broken off':'fallen',born:was?.born??null,stopped:f.broken?null:was?.stops??null,fell:f.broken?null:was?.falls??null,lengthMm:mmBetween(f.tip,f.root,f.speed,f.old,run),cut:worn||f.tip>first+little,holdMm:null,held:!f.loose})
+   }
+  }
+  const long=loc.lengthOf(k);if(long>0)out.push({id,hole:k,generation:c.generation[k],state:states[life(k).stage]??states[0],born:c.born[k],stopped:c.stops[k]<=day?c.stops[k]:null,fell:null,lengthMm:long,cut:c.made(k)>long+little,holdMm:loose[k]?null:mm[k],held:!loose[k]})
+ }
+ return out
+}
+
+/** All locs of a head together, counted from their hairs.
+ * @param {object[]} all - guides of the locs @param {object} s - settings of the case
+ * @returns {{locs:object[],totals:object}} locs = `summaryOf` for each, with its id; totals: locs, holes, standing, growing, resting, empty, held, lost, lostMm [mm], grams; length and width as {least, middle, most} [mm]; stages = number of locs that are loose, half locked and locked
+ */
+export function headOf(all,s){
+ const locs=all.map(h=>({id:h.id,...summaryOf(h,s)})),sum=key=>locs.reduce((a,l)=>a+l[key],0),range=key=>{const l=locs.map(x=>x[key]).sort((a,b)=>a-b);return {least:l[0]??0,middle:l[l.length>>1]??0,most:l.at(-1)??0}},totals={locs:locs.length}
+ for(const key of ['holes','standing','growing','resting','empty','held','lost','lostMm','grams'])totals[key]=sum(key)
+ totals.length=range('length');totals.width=range('width');totals.stages={loose:0,'half locked':0,locked:0};for(const l of locs)totals.stages[l.stage]++
+ return {locs,totals}
+}
