@@ -188,7 +188,8 @@ export function drawGrown(h, s, level, {block, count, shade}) {
   return {
     id: h.id, level, strands, core, body, picture: null,
     shade: drawn ? shade({points: roots, stride: 3, steps, count, normals, widths, lengths}, s) : null,
-    openings: openingsOf({points: roots, stride: 3, steps, count, normals, widths, lengths, width: s.width, depth: s.depth}),
+    // A first look at the shape of the loc has no hairs, so it cannot tell where they stand in the skin.
+    openings: drawn ? openingsOf({points: roots, stride: 3, steps, count, normals, widths, lengths, width: s.width, depth: s.depth}) : null,
     stats: {time, ms: performance.now() - started, hairs: all, shown, metres: drawn ? length / 1000 : undefined, generated, drawn: strands.points - strands.hairs, freeEnds, longest, day: loc.day},
   }
 }

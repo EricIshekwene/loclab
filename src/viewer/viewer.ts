@@ -477,7 +477,7 @@ export class Viewer {
       pinch = null
       const d = drag
       drag = null
-      this.dragging = false
+      this.dragging = this.holdsLoc = false
       if (!d) return
       if (d.started) {
         if (d.kind === 'turn-view') rig.release(d.spot, e.timeStamp)
@@ -515,6 +515,7 @@ export class Viewer {
   }
 
   private dragging = false
+  private holdsLoc = false
   // A finger may land further beside a hair than a mouse.
   private aimAt(x: number, y: number, touch: boolean, distance = this.rig.distance): Aim {
     const pixel = 1 / this.rig.density(distance)
@@ -533,6 +534,7 @@ export class Viewer {
       : tool === 'hair' ? {kind: 'hair', aim: this.aimAt(drag.from.x, drag.from.y, !!drag.touch, hit?.distance)}
       : tool === 'probe' ? {kind: 'probe', id: this.probe} : {kind: tool}
     if (!grip) { drag.kind = 'turn-view'; return }
+    this.holdsLoc = grip.kind === 'loc'
     drag.waiting = true
     drag.quaternion = this.model.quaternion.clone()
     drag.position = this.offsetOf()
@@ -654,7 +656,8 @@ export class Viewer {
     const passed = now - this.last, dt = Math.min(.1, Math.max(.001, passed / 1000)), continuous = this.wasMoving && passed < 5000
     this.last = now
     const flying = this.rig.tick(now, dt)
-    if (flying) { this.touched = performance.now(); this.gathered = 0; this.events.view() }
+    if (flying) this.events.view()
+    if (this.lightUp() || flying) { this.touched = performance.now(); this.gathered = 0 }
     const from = performance.now(), moving = flying || this.dragging || from - this.touched < 140, filling = !moving && this.filling
     this.adapt(moving, continuous, passed)
     this.wasMoving = moving
@@ -668,6 +671,9 @@ export class Viewer {
     else this.follow(from)
     if (this.settled) for (const go of this.settledWaiters.splice(0)) go()
   }
+
+  // The light on the chosen loc. In the hand a loc shows its own color, so that its hairs can be seen.
+  private lightUp() { return this.hair.light(performance.now(), this.holdsLoc, this.rig.reducedMotion) }
 
   // For measuring: every hair in every picture, also while things move.
   steady = false
@@ -721,8 +727,6 @@ export class Viewer {
     }
     renderer.info.reset()
     const height = this.size.height * this.ratio * this.scale
-    // In the hand a loc shows its own color again, so that its hairs can be seen.
-    this.hair.glow = this.dragging && this.tool === 'pull' ? .3 : 1
     this.hair.update(rig.camera, height, model.matrixWorld, gathering ? 1 : this.quality, this.fixedLevel)
     this.floor.update(rig.pitch, rig.density(), !this.settings.patch)
     // The studio turns with the viewer, so the light is good from all sides.

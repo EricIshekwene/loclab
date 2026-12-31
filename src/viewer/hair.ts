@@ -280,7 +280,8 @@ export class HairLayer {
     const drawn: Drawn = {key, level, rest: loc.rest, length: loc.info.length, radius: loc.info.radius, parts, core, tufts, section, bytes, seen: this.clock, picture, fates: null}
     const row = (u: Record<string, THREE.IUniform>) => {
       u.uRow.value = loc.row; u.uJoints.value = drawn.rest.length / 3 - 1; u.uMoved.value = loc.moved; u.uRadius.value = loc.info.radius; u.uOval.value = section.body?.flat ?? 1; u.uGrown.value = !!section.body
-      if (u.uTint) u.uTint.value = loc.id === this.chosen ? this.glow : 0
+      // Of a loc of real hairs only the outline lights up: its hairs are what one wants to see.
+      if (u.uTint) u.uTint.value = (this.lit.get(loc.id) ?? 0) * (section.body ? .4 : 1)
       if (u.uFeltAt) feltOn(loc.info.radius, loc.info.length, loc.row, u.uFeltAt.value)
     }
     for (const p of parts) {
@@ -383,8 +384,21 @@ export class HairLayer {
 
   // ---- Every frame -------------------------------------------------------------
 
-  // How brightly the chosen loc is lit up.
-  glow = 1
+  // How brightly each loc is lit up, from 0 to 1. The light of the chosen one goes on
+  // and off within a moment, not at once. In the hand a loc shows its own color.
+  private readonly lit = new Map<string, number>()
+  private litAt = 0
+  // Says whether the light is still changing.
+  light(now: number, held: boolean, atOnce: boolean) {
+    const share = atOnce ? 1 : 1 - Math.exp(-Math.min(100, Math.max(0, now - this.litAt)) / 70)
+    this.litAt = now
+    let changing = false
+    for (const {id} of this.locs) {
+      const to = id === this.chosen && !held ? 1 : 0, from = this.lit.get(id) ?? 0, next = Math.abs(to - from) < .02 ? to : from + (to - from) * share
+      if (next !== from) { this.lit.set(id, next); changing = true }
+    }
+    return changing
+  }
   setLayer(layer: Layer) { this.layer = layer; frameUniforms.uRootsOnly.value = layer === 'roots'; this.shadowChanged = true; for (const loc of this.locs) this.pick(loc) }
   // Returns whether that changes the picture.
   choose(id: string) {
