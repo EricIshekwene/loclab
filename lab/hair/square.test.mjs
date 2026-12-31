@@ -4,10 +4,12 @@ import test from 'node:test'
 import {readFileSync} from 'node:fs'
 import {surface} from '../grid.js'
 import {rootRecords} from '../scalp/follicle.js'
+import {scalpOf} from '../scalp/settings.js'
 import {hairBase} from '../settings.js'
 import {packCrowd,readCrowd,nearestCrowd} from './crowd.js'
 import {crowdList} from './crowds/list.js'
-import {Loose,holesOf} from './loose.js'
+import {livesOf,sectionOf} from './grown.js'
+import {Loose,holesOf,speedsOf} from './loose.js'
 import {valuesOf} from './settings.js'
 import {hairsOf,readySquare} from './square.js'
 
@@ -29,7 +31,7 @@ test('every hair begins at its own hole, in the direction of its hole, and stays
 })
 test('every hair is as long as its clock says, on every day, short and long',()=>{
  for(const o of [{},{mm:4},{mm:38},{mm:120},{day:400,cutDay:0,mm:20},{day:90}]){
-  const q=square(o),loose=new Loose({seed,values:{...valuesOf(settings),startMm:1e9},count:q.count,who:holesOf(q.records),wide:q.records.wide,thin:q.records.thin,cuts:[{day:o.cutDay??o.day??0,mm:o.mm??50}]}).to(o.day??0),ratio=[]
+  const q=square(o),loose=new Loose({seed,values:{...valuesOf(settings),startMm:1e9},count:q.count,who:holesOf(q.records),...speedsOf(q.records,scalpOf(settings),valuesOf(settings),seed),cuts:[{day:o.cutDay??o.day??0,mm:o.mm??50}]}).to(o.day??0),ratio=[]
   for(let k=0;k<q.count;k++){assert.ok(Math.abs(q.lengths[k]-loose.length(k))<1e-3);assert.equal(q.phase[k],loose.phase(k));assert.equal(q.generation[k],loose.generation(k));if(q.lengths[k]>3)ratio.push(long(q,k)/q.lengths[k])}
   assert.ok(quantile(ratio,.05)>.93&&quantile(ratio,.95)<1.07,`${JSON.stringify(o)}: ${quantile(ratio,.05)} to ${quantile(ratio,.95)} of its length`)
  }
@@ -42,6 +44,21 @@ test('a pulled-out hair leaves an empty hole and all others as they are; it come
  const before=square({day:30,cutDay:0}),k=[...before.lengths.keys()].find(k=>before.phase[k]===0&&before.lengths[k]>20),lost=[{serial:k,day:30}]
  const now=square({day:30,cutDay:0,lost});assert.equal(now.lengths[k],0);assert.equal(now.phase[k],4);for(let j=0;j<now.count;j++)if(j!==k){assert.equal(now.lengths[j],before.lengths[j]);assert.deepEqual(at(now,j,40),at(before,j,40))}
  let day=30,q;do q=square({day:day+=10,cutDay:0,lost});while(!q.lengths[k]&&day<400);assert.ok(q.lengths[k]>0&&q.lengths[k]<5&&q.generation[k]===before.generation[k]+1,`day ${day}: ${q.lengths[k]} mm`);assert.ok(far(at(q,k,0),at(before,k,0))<1e-3);const later=square({day:day+60,cutDay:0,lost});assert.ok(later.lengths[k]>q.lengths[k]+10)
+})
+test('a hair that breaks leaves a stub, and the stub grows on',()=>{
+ const before=square({day:30,cutDay:0}),[a,b]=[...before.lengths.keys()].filter(k=>before.phase[k]===0&&before.lengths[k]>20),care=[{id:1,kind:'snap',day:30,holes:[a,b],leftMm:[6,9.5]}],now=square({day:30,cutDay:0,care}),later=square({day:60,cutDay:0,care}),free=square({day:60,cutDay:0})
+ assert.ok(Math.abs(now.lengths[a]-6)<1e-3&&Math.abs(now.lengths[b]-9.5)<1e-3);for(let j=0;j<now.count;j++)if(j!==a&&j!==b)assert.equal(now.lengths[j],before.lengths[j])
+ for(const [k,left] of [[a,6],[b,9.5]]){assert.equal(later.generation[k],before.generation[k]);assert.ok(later.lengths[k]-left>4,`${later.lengths[k]} mm`);assert.ok(Math.abs(later.lengths[k]-left-(free.lengths[k]-before.lengths[k]))<1e-3);
+  // The end is as thick as the hair was where it broke.
+  const x=left/before.lengths[k]*before.steps,i=Math.floor(x),o=k*(before.steps+1)+i,was=before.thick[o]+(x-i)*(before.thick[o+1]-before.thick[o]);assert.ok(Math.abs(now.thick[k*(now.steps+1)+now.steps]-was)<.02,`${was} before, ${now.thick[k*(now.steps+1)+now.steps]} after`)}
+ const calm=square({day:60},20),shed=square({day:60,care:[{id:2,kind:'shed',day:10,share:40}]},20),resting=q=>[...q.phase].filter(p=>p===1||p===2||p===3).length/q.count;assert.ok(resting(shed)-resting(calm)>.25,`${resting(calm)} and ${resting(shed)} at rest`)
+})
+test('a hole lives the same life in the square as in a loc, also when the head has white hair',()=>{
+ for(const more of [{},{'hair.whiteShare':.4}]){
+  const s={...settings,...more,seed,ageDays:300},h={id:'L01.06',box:[.05,.3,.2,.2],p:place(.05,.3),n:[0,0,1]},count=600,{records}=sectionOf(h,s,count),life=livesOf(h,s,count),q=hairsOf({count,records,settings:{...s,'square.hairMm':200},seed,day:300});let compared=0
+  for(let k=0;k<count;k++){const l=life(k);assert.equal(q.phase[k],l.stage);if(l.generation>0&&l.phase!=='empty'){compared++;assert.equal(q.generation[k],l.generation);assert.ok(Math.abs(q.lengths[k]-l.activeMm)<1e-3)}}
+  assert.ok(compared>50,`${compared} hairs of a second generation`)
+ }
 })
 test('the same head gives the same hair, another place or another head other hair',()=>{
  const a=square(),b=square();assert.deepEqual(a.points,b.points);assert.notDeepEqual(square({seed:5}).points,a.points);assert.ok(Math.abs(square({},20).count/a.count/4-1)<.02)
