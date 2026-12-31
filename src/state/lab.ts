@@ -1,0 +1,336 @@
+// One place that connects the interface, the 3D view and the simulator. The
+// interface reads the store and calls the methods here. Nothing else talks to
+// the workers.
+import {toast} from 'sonner'
+import {setting} from '#lab/settings.js'
+import {SimClient} from '@/sim/client'
+import type {CaseState, Settings, Workspace} from '@/sim/protocol'
+import type {Direction, Insets} from '@/viewer/camera'
+import type {Layer} from '@/viewer/hair'
+import {Viewer, type Hit, type Tool} from '@/viewer/viewer'
+import {makeStore, useStore} from './store'
+import {spanFor, widerSpan} from './time'
+
+export type PanelName = 'hair' | 'head' | 'growth' | 'motion' | 'tests'
+export interface Task { text: string; since: number }
+
+export interface AppState {
+  workspace: Workspace
+  cases: Partial<Record<Workspace, CaseState>>
+  // Values that are on screen but not applied yet.
+  draft: Settings
+  // Collect changes and apply them in one go.
+  together: boolean
+  task: Task | null
+  // Shares of the locs that have a shape, and that have all their hairs.
+  shapes: number
+  hairs: number
+  broken: string
+  panel: PanelName | null
+  // A page inside a panel, such as one of the tests.
+  page: string
+  // A setting that was looked up and should stand out for a moment.
+  spotlight: string
+  details: boolean
+  menu: boolean
+  dialog: '' | 'new' | 'help' | 'shortcuts' | 'about'
+  tool: Tool
+  // Where the chosen loc was clicked, as a place along its guide.
+  held: number
+  layer: Layer
+  felt: boolean
+  shadows: boolean
+  grid: boolean
+  flat: boolean
+  finest: boolean
+  probes: boolean
+  trace: boolean
+  facing: Direction | ''
+  away: boolean
+  // How fast motion runs compared with real time.
+  speed: number
+  span: number
+  growing: boolean
+  tour: boolean
+}
+
+const store = makeStore<AppState>({
+  workspace: 'head', cases: {}, draft: {}, together: false, task: null, shapes: 0, hairs: 0, broken: '', panel: null, page: '', spotlight: '',
+  details: false, menu: false, dialog: '', tool: 'look', held: 0, layer: 'hair', felt: true, shadows: true, grid: false, flat: false, finest: false,
+  probes: false, trace: false, facing: 'threeQuarter', away: false, speed: 1, span: 365, growing: false, tour: false,
+})
+export const useLab = <R,>(pick: (state: AppState) => R) => useStore(store, pick)
+const empty: Settings = {}
+export const caseOf = (s: AppState) => s.cases[s.workspace]
+export const useCase = <R,>(pick: (state: CaseState) => R): R | undefined => useStore(store, s => { const c = caseOf(s); return c && pick(c) })
+// The value of a setting as it is on screen, applied or not.
+export const useSetting = (key: string) => useStore(store, s => s.draft[key] ?? caseOf(s)?.settings[key])
+export const useSettings = () => useStore(store, s => caseOf(s)?.settings ?? empty)
+
+const growthKeys = new Set(['ageDays', 'rate', 'serviceDay', 'capture', 'separationDay', 'cohesion', 'wearDays', 'mixMm', 'idlePct', 'hairSpreadPct',
+  'fibreDensity', 'projection', 'rateSpread', 'productionKey', 'naturalLocking', 'joinRoots', 'cycling', 'fieldGrowth', 'coherentRoots', 'organicShaft'])
+// These act on motion only. They need no new hair.
+const motionKeys = new Set(['gravity', 'stiffness', 'damping', 'density'])
+
+const doing = (change: Settings) => 'ageDays' in change ? `Growing to day ${Number(change.ageDays).toLocaleString('en')}`
+  : 'count' in change || 'pattern' in change ? 'Parting the scalp again' : 'seed' in change ? 'Making another head' : 'Updating the hair'
+
+class Lab {
+  readonly store = store
+  viewer!: Viewer
+  client!: SimClient
+  private started = false
+  private readonly watchers = new Set<() => void>()
+  private readonly tasks: Task[] = []
+  private readonly shownWaiters: (() => void)[] = []
+  private readonly views = new Map<string, ReturnType<Viewer['rig']['view']>>()
+  private framed: {tall: number; x: number; y: number; z: number} | null = null
+  private scene = ''
+
+  get state() { return store.get() }
+  get case() { return caseOf(store.get()) }
+
+  // ---- Starting -------------------------------------------------------------------
+
+  start(canvas: HTMLCanvasElement, workspace: Workspace, change?: Settings) {
+    if (this.started) return
+    this.started = true
+    store.set({workspace})
+    const viewer = this.viewer = new Viewer(canvas, {
+      want: jobs => this.client.build(jobs),
+      tap: (hit, _event, ray, tolerance) => this.tap(hit, ray, tolerance),
+      hold: grip => this.call('hold', grip),
+      drag: target => this.client.drag(this.state.workspace, target),
+      drop: () => { void this.call('letGo') },
+      hover() {},
+      view: () => this.look(),
+      frame: () => {
+        const {first, done} = viewer.hair.progress
+        store.set({shapes: first, hairs: viewer.hair.complete ? 1 : Math.min(.99, done)})
+        for (const watcher of this.watchers) watcher()
+      },
+      shown: () => { if (viewer.hair.progress.first === 1) for (const go of this.shownWaiters.splice(0)) go() },
+      trouble: message => store.set({broken: message}),
+    })
+    this.client = new SimClient({
+      strands: message => {
+        const fresh = viewer.setStrands(message), scene = message.workspace + (message.settings.patch ? ':pair' : '')
+        if (fresh) {
+          // Each scene keeps its own view.
+          if (this.scene && this.scene !== scene) this.views.set(this.scene, viewer.rig.view())
+          const known = this.views.get(scene)
+          this.scene = scene
+          if (known) { viewer.fly(known, true); this.look() } else this.face('threeQuarter', true)
+        }
+        viewer.choose(this.case?.selected ?? '')
+      },
+      pose: pose => { viewer.setPose(pose); if (pose.speed !== this.state.speed) store.set({speed: pose.speed}) },
+      state: state => this.receive(state),
+      section: (key, level, section) => {
+        viewer.add(key, level, section)
+        const {first, done} = viewer.hair.progress
+        store.set({shapes: first, hairs: viewer.hair.complete ? 1 : Math.min(.99, done)})
+      },
+      failed: (key, level, error) => { console.error('Hair could not be made', key, level, error); viewer.hair.failed(key, level) },
+      notices: list => list.forEach(n => (n.kind === 'warning' ? toast.warning : toast)(n.text)),
+    })
+    this.client.onbroken = message => store.set({broken: message})
+    if (workspace === 'head') void viewer.loadHead().catch(() => store.set({broken: 'The head could not be loaded. Check the connection and reload the page.'}))
+    void this.run('Starting the simulator', () => this.client.ready.then(() => this.client.open(workspace, change)))
+  }
+
+  private receive(state: CaseState) {
+    const {cases, span, workspace} = this.state, day = Number(state.settings.ageDays)
+    store.set({cases: {...cases, [state.workspace]: state}})
+    if (state.workspace !== workspace) return
+    this.viewer.choose(state.selected)
+    this.viewer.extras.chosenHair = state.hair
+    this.viewer.extras.refresh()
+    this.viewer.invalidate()
+    if (day > span * .985 || span > spanFor(day) * 2.1) store.set({span: spanFor(day)})
+    if (!state.selected && this.state.details) store.set({details: false})
+  }
+
+  // ---- Asking the simulator ---------------------------------------------------------
+
+  // Run something and show what is being done if it takes a while.
+  async run<T>(text: string, job: () => Promise<T>): Promise<T | undefined> {
+    const task = {text, since: performance.now()}
+    this.tasks.push(task); store.set({task: this.tasks[0]})
+    try { return await job() }
+    catch (error) { toast.warning(error instanceof Error ? error.message : String(error)); return undefined }
+    finally { this.tasks.splice(this.tasks.indexOf(task), 1); store.set({task: this.tasks[0] ?? null}) }
+  }
+  // A quick action without a progress line. A failure still tells why.
+  async call(method: string, ...args: unknown[]): Promise<any> {
+    try { return await this.client.call(this.state.workspace, method, ...args) }
+    catch (error) { toast.warning(error instanceof Error ? error.message : String(error)); return undefined }
+  }
+  act(text: string, method: string, ...args: unknown[]) { return this.run(text, () => this.client.call(this.state.workspace, method, ...args)) }
+
+  // ---- Settings -------------------------------------------------------------------------
+
+  // Show a value while a slider or the time track moves. Of several in a row
+  // the simulator only looks at the newest.
+  preview(change: Settings) {
+    const draft = {...this.state.draft, ...change}
+    store.set({draft})
+    if (this.state.together) return
+    const keys = Object.keys(change)
+    if (keys.every(key => motionKeys.has(key))) {
+      if (this.case?.playing) for (const key of keys) void this.call('set', key, change[key])
+      return
+    }
+    void this.client.look(this.state.workspace, draft).catch(() => {})
+  }
+  // Take a preview back.
+  forget() {
+    if (!Object.keys(this.state.draft).length) return
+    store.set({draft: empty})
+    void this.client.look(this.state.workspace, null).catch(() => {})
+  }
+
+  private queue: Settings[] = []
+  private applying = false
+  apply(change: Settings) {
+    store.set(s => ({draft: {...s.draft, ...change}}))
+    if (this.state.together) return Promise.resolve()
+    this.queue.push(change)
+    return this.flush()
+  }
+  // Changes that arrive while the simulator is busy are applied in one go.
+  private async flush() {
+    if (this.applying) return
+    this.applying = true
+    while (this.queue.length) {
+      const all = this.queue.splice(0), now = this.case?.settings ?? empty
+      const stage = all.findLast(c => 'stage' in c)
+      const rest = Object.fromEntries(Object.entries(Object.assign({}, ...all) as Settings).filter(([key, value]) => key !== 'stage' && value !== now[key]))
+      if (stage) await this.act('Updating the hair', 'set', 'stage', stage.stage)
+      const keys = Object.keys(rest)
+      if (!keys.length) { if (!stage) await this.client.look(this.state.workspace, null).catch(() => {}); continue }
+      await (keys.every(key => growthKeys.has(key)) ? this.act(doing(rest), 'grow', rest)
+        : keys.length === 1 ? this.act(doing(rest), 'set', keys[0], rest[keys[0]]) : this.act(doing(rest), 'setTogether', rest))
+    }
+    this.applying = false
+    store.set({draft: empty})
+  }
+  collect(on: boolean) { if (!on) this.forget(); store.set({together: on}) }
+  applyCollected() {
+    const {draft} = this.state
+    store.set({together: false})
+    if (Object.keys(draft).length) void this.apply(draft).then(() => store.set({together: true})); else store.set({together: true})
+  }
+  lock(key: string, on: boolean) { void this.call('toggleLock', key, on) }
+
+  async randomize() {
+    this.stopGrowing()
+    const before = this.case?.settings.seed
+    await this.act('Making another head', 'randomize')
+    if (this.case?.settings.seed !== before) this.offerUndo('Another head. Locked settings stayed as they were.')
+  }
+  offerUndo(text: string) { toast(text, {action: {label: 'Undo', onClick: () => this.undo()}}) }
+  undo() { this.stopGrowing(); if (this.case?.canUndo) void this.act('Going back', 'undo') }
+  redo() { this.stopGrowing(); if (this.case?.canRedo) void this.act('Going forward', 'redo') }
+
+  // ---- Time -----------------------------------------------------------------------------
+
+  widen() { store.set(s => ({span: widerSpan(s.span)})) }
+  setSpan(span: number) { store.set({span}) }
+  // Let time run along the track. Every step shows the shape of all locs. The
+  // hairs follow where it stops.
+  async grow() {
+    if (this.state.growing || !this.case) return
+    const {span} = this.state
+    let day = Number(this.case.settings.ageDays), last = performance.now()
+    if (day >= span * .98) day = 0
+    store.set({growing: true})
+    const speed = span / 14
+    while (this.state.growing && day < span) {
+      const now = performance.now()
+      day = Math.min(span, day + speed * Math.min(1.2, (now - last) / 1000)); last = now
+      const ageDays = Math.min(Math.round(day), setting.ageDays.max)
+      store.set({draft: {ageDays}})
+      try { await this.client.look(this.state.workspace, {ageDays}) } catch { break }
+      await this.shapesShown()
+      if (ageDays === setting.ageDays.max) break
+    }
+    const ageDays = this.state.draft.ageDays
+    store.set({growing: false})
+    if (typeof ageDays === 'number') await this.apply({ageDays})
+  }
+  stopGrowing() { if (this.state.growing) store.set({growing: false}) }
+  private shapesShown() {
+    return new Promise<void>(resolve => { this.shownWaiters.push(resolve); setTimeout(resolve, 2500) })
+  }
+
+  // ---- Workspaces and files ----------------------------------------------------------------
+
+  async open(workspace: Workspace, change?: Settings) {
+    if (workspace === this.state.workspace && !change) return
+    this.stopGrowing(); this.setTool('look')
+    store.set({workspace, draft: empty, details: false, page: ''})
+    if (workspace === 'head' && !this.viewer.headLoaded) void this.viewer.loadHead()
+    await this.run(workspace === 'pair' ? 'Opening two locs' : 'Opening the full head', () => this.client.open(workspace, change))
+    const day = Number(this.case?.settings.ageDays ?? 0)
+    store.set({span: spanFor(day)})
+  }
+
+  // ---- The 3D view -----------------------------------------------------------------------------
+
+  onFrame(watcher: () => void) { this.watchers.add(watcher); return () => { this.watchers.delete(watcher) } }
+  face(direction: Direction, now = false) {
+    this.viewer.go(direction, now)
+    this.remember()
+    store.set({facing: direction, away: false})
+  }
+  fit() { this.viewer.fit(); this.remember(); store.set({away: false}) }
+  // The camera flies there. Compare later views with where it is going.
+  private remember() { const {to} = this.viewer.rig.destination; this.framed = {tall: to.tall, x: to.target.x, y: to.target.y, z: to.target.z} }
+  // The camera moved by hand.
+  private look() {
+    const {rig} = this.viewer
+    if (rig.flying) return
+    const facing = rig.facing()
+    const {framed} = this, size = framed ? rig.tall / framed.tall : 1
+    const away = !!framed && (Math.abs(Math.log(size)) > .06 || Math.hypot(rig.target.x - framed.x, rig.target.y - framed.y, rig.target.z - framed.z) > .09 * framed.tall)
+    store.set({facing, away})
+  }
+  setInsets(insets: Insets, now = false) { this.viewer?.setInsets(insets, now); if (this.viewer && !this.state.away) this.refit() }
+  private refit() { this.viewer.reframe(); this.remember() }
+  setTool(tool: Tool) { this.viewer.tool = tool; store.set({tool}) }
+  setLayer(layer: Layer) { this.viewer.setLayer(layer); store.set({layer}) }
+  setView(change: Partial<Pick<AppState, 'felt' | 'shadows' | 'grid' | 'flat' | 'finest' | 'probes' | 'trace'>>) {
+    const {viewer} = this
+    if (change.felt !== undefined) viewer.setFelt(change.felt)
+    if (change.shadows !== undefined) viewer.setShadows(change.shadows)
+    if (change.grid !== undefined) viewer.floor.gridOn = change.grid
+    if (change.flat !== undefined) viewer.setFlat(change.flat)
+    if (change.finest !== undefined) viewer.fixedLevel = change.finest ? 'full' : null
+    if (change.probes !== undefined) { viewer.extras.showProbes = change.probes; viewer.extras.refresh() }
+    if (change.trace !== undefined) { viewer.extras.trace = change.trace; viewer.extras.refresh() }
+    viewer.invalidate()
+    store.set(change)
+  }
+
+  private tap(hit: Hit | null, ray: {origin: number[]; direction: number[]}, tolerance: number) {
+    const {tool} = this.state
+    if (tool === 'pick-hair') {
+      void this.act('Looking for that hair', 'pickHair', ray, tolerance).then(found => {
+        if (found) this.setTool('hair'); else toast('No hair there. Zoom in and click a hair at the root of the chosen loc.')
+      })
+      return
+    }
+    if (hit?.kind === 'loc') this.choose(hit.id, hit.at)
+    else if (this.case?.selected) this.leave()
+  }
+  choose(id: string, at = 0) {
+    this.viewer.choose(id)
+    store.set({held: at})
+    void this.call('choose', id)
+  }
+  leave() { this.viewer.choose(''); store.set({details: false}); void this.call('deselect') }
+
+  show(panel: PanelName | null, page = '') { store.set({panel, page}) }
+}
+export const lab = new Lab()

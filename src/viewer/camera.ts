@@ -51,6 +51,19 @@ export class CameraRig {
   private get shifting() { const g = this.goal(); return abs(g.x - this.shift.x) + abs(g.y - this.shift.y) > .5 }
   private goal() { const {left, right, top, bottom} = this.insets; return {x: (left - right) / 2, y: (top - bottom) / 2} }
 
+  get flying() { return !!this.flight }
+  // Where the camera is, or where it is on its way to.
+  get destination() {
+    const to = this.flight?.to ?? this.view()
+    return {to: {...to, tall: 2 * to.distance * tan(to.lens / 360 * PI)}}
+  }
+  // The name of the direction it looks from, when it is one with a name.
+  facing(): Direction | '' {
+    for (const [name, d] of Object.entries(directions) as [Direction, {yaw: number; pitch: number}][])
+      if (abs(this.pitch - d.pitch) < .05 && (abs(d.pitch) > 1.5 || abs(around(this.yaw - d.yaw)) < .05)) return name
+    return ''
+  }
+
   view(): View { return {yaw: this.yaw, pitch: this.pitch, target: this.target.clone(), distance: this.distance, lens: this.camera.fov} }
   stop() { this.flight = null; this.wheel.left = 0; this.glide.yaw = this.glide.pitch = 0 }
 

@@ -5,8 +5,9 @@ import type {Level, Pose, Row, Settings, Strands} from '@/sim/protocol'
 import type {Wanted} from '@/sim/client'
 import {CameraRig, directions, lens, type Direction, type Insets, type View} from './camera'
 import {Extras} from './extras'
-import {loadFelt} from './felt'
+import {feltReady, loadFelt} from './felt'
 import {HairLayer, type Layer} from './hair'
+import {frameUniforms} from './hair-materials'
 import {loadHead, Patch, shelterHead} from './head'
 import {Lights, lightUniforms} from './light'
 import {ScalpShade} from './scalp-shade'
@@ -49,6 +50,9 @@ export class Viewer {
   // Show the head without waiting for hair.
   bare = false
   probe = ''
+  // The loc that a drag pulls, because it was clicked before.
+  chosen = ''
+  private painted = true
 
   private readonly scene = new THREE.Scene()
   // Head and hair move together inside this frame.
@@ -114,7 +118,7 @@ export class Viewer {
     this.hair = new HairLayer(this.slow ? 1 : anisotropy)
     this.hair.onshade = () => this.reshade()
     this.shade.onchange = () => { if (this.filling) this.arrived(); else this.invalidate() }
-    loadFelt(this.slow ? 2 : anisotropy, () => { if (this.hair.locs.length) this.invalidate() })
+    loadFelt(this.slow ? 2 : anisotropy, () => { frameUniforms.uFelted.value = this.painted; if (this.hair.locs.length) this.invalidate() })
     this.model.add(this.shape, this.hair.group, this.extras.group)
     this.shape.add(this.patch.group)
     this.scene.add(this.model, this.lights.group, this.floor.group)
@@ -217,10 +221,11 @@ export class Viewer {
   }
   go(direction: Direction, now = false) {
     const {yaw, pitch} = directions[direction], crop = this.settings.patch
-    this.fly(crop && direction === 'threeQuarter' ? this.rig.frame(this.points('roots'), .5, .5, 1.35) : this.rig.frame(this.points(), yaw, pitch), now)
+    // The piece of scalp is best seen from a little higher.
+    this.fly(this.rig.frame(this.points(), yaw, crop && direction === 'threeQuarter' ? .34 : pitch), now)
   }
   // Bring everything back into view from where the camera is now.
-  fit(now = false) { this.fly(this.rig.frame(this.points(), this.rig.yaw, this.rig.pitch), now) }
+  fit(now = false) { const {to} = this.rig.destination; this.fly(this.rig.frame(this.points(), to.yaw, to.pitch), now) }
   // Closer to one loc, or to its root.
   focus(id: string, root = false) {
     const loc = this.hair.find(id)
@@ -242,10 +247,18 @@ export class Viewer {
     this.touch(); this.events.view()
   }
   setInsets(insets: Insets, now = false) { this.rig.setInsets(insets, now); this.invalidate() }
+  // The same direction, fitted to the free area again.
+  reframe() { if (this.hair.locs.length || this.headLoaded) this.fit() }
+  // The painted curls on the surface of the locs. Without them only hairs that
+  // the simulator made are drawn.
+  setFelt(on: boolean) { this.painted = on; frameUniforms.uFelted.value = on && feltReady(); this.invalidate() }
+  setShadows(on: boolean) { this.renderer.shadowMap.enabled = on; this.hair.shadowChanged = true; this.shadowed = false; this.invalidate() }
   setFlat(flat: boolean) { this.fly({lens: flat ? lens.flat : lens.normal}) }
+  // One step around the subject, for the arrow keys.
+  nudge(x: number, y: number) { this.rig.stop(); this.rig.turn(x * .12, y * .12, this.rig.target.clone()); this.touch(); this.events.view() }
   zoom(factor: number) { this.rig.scroll(Math.log(factor), this.rig.target); this.touch() }
   setLayer(layer: Layer) { this.layer = layer; this.hair.setLayer(layer); this.reshade(); this.invalidate() }
-  choose(id: string) { this.hair.choose(id); this.invalidate() }
+  choose(id: string) { if (id === this.chosen) return; this.chosen = id; this.hair.choose(id); this.invalidate() }
 
   // ---- Pointing at things --------------------------------------------------------------
 
@@ -320,7 +333,9 @@ export class Viewer {
         return
       }
       const spot = grab(p.x, p.y), sideways = e.button === 1 || e.button === 2 || e.shiftKey
-      const tool = sideways ? 'look' : this.tool, view = tool === 'look' || tool === 'pick-hair'
+      // The chosen loc can be pulled without a tool. Everything else turns the view.
+      const under = !sideways && this.tool === 'look' && this.chosen ? this.pick(p.x, p.y) : null
+      const tool = sideways ? 'look' : under?.kind === 'loc' && under.id === this.chosen ? 'pull' : this.tool, view = tool === 'look' || tool === 'pick-hair'
       drag = {kind: sideways ? 'pan' : view ? 'turn-view' : 'held', ...p, from: p, spot, depth: depthOf(spot), started: false, tool, hit: null, start: null, waiting: false}
       if (drag.kind === 'held' && tool === 'pull') drag.hit = this.pick(p.x, p.y)
     })
@@ -434,7 +449,7 @@ export class Viewer {
     if (now - this.hoverTime < 40 && x >= 0) return
     this.hoverTime = now
     const hit = x < 0 ? null : this.pick(x, y, 3)
-    const sure = this.tool === 'pull' ? hit?.kind === 'loc' : false
+    const sure = hit?.kind === 'loc' && (this.tool === 'pull' || (this.tool === 'look' && hit.id === this.chosen))
     this.canvas.style.cursor = this.tool === 'pick-hair' ? 'crosshair' : sure ? 'grab' : hit?.kind === 'loc' ? 'pointer' : 'default'
     this.events.hover(hit)
   }

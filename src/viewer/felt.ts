@@ -5,6 +5,9 @@ import {feltMm, feltSize} from '../../lab/felt.js'
 import {frameUniforms} from './hair-materials'
 import PaintWorker from './scalp-shade.worker?worker'
 
+let ready = false
+export const feltReady = () => ready
+
 export function loadFelt(anisotropy: number, done: () => void) {
   const worker = new PaintWorker({name: 'felt'})
   worker.onmessage = ({data}: MessageEvent<Uint8Array<ArrayBuffer>>) => {
@@ -12,7 +15,7 @@ export function loadFelt(anisotropy: number, done: () => void) {
     const t = new THREE.DataTexture(data, feltSize, feltSize, THREE.RGBAFormat)
     t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter
     t.generateMipmaps = true; t.anisotropy = anisotropy; t.needsUpdate = true
-    frameUniforms.uFelt.value = t; frameUniforms.uFelted.value = true
+    frameUniforms.uFelt.value = t; ready = true
     done()
   }
   worker.postMessage('felt')
