@@ -52,7 +52,7 @@ export class Studio {
       lab.stopGrowing(); lab.store.set({menu: false, dialog: ''}); lab.collect(false); lab.show(null)
       await lab.open(workspace)
       lab.setTool('look'); lab.setLayer('hair'); lab.leave()
-      lab.setView({felt: true, shadows: true, grid: false, flat: false, finest: false, probes: false, trace: false})
+      lab.hide(false); lab.setView({light: 'studio', felt: true, shadows: true, grid: false, flat: false, finest: false, probes: false, trace: false})
       await lab.ask('lockAll', false); await lab.ask('releasePulls')
       await lab.ask('loadPreset', 3, true)
       lab.setSpan(365)

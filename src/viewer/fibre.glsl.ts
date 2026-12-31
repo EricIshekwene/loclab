@@ -41,33 +41,36 @@ vec4 turn(float at) {
 
 export const fibreLight = /* glsl */`
 uniform vec3 uKeyFrom, uKey, uRimFrom, uRim, uFillFrom, uFill, uSky, uGround;
-uniform sampler2D uShadow;
-uniform mat4 uShadowMatrix;
-uniform float uShadowTexel, uShadowOn;
+uniform sampler2D uShadow, uRimShadow;
+uniform mat4 uShadowMatrix, uRimShadowMatrix;
+uniform float uShadowTexel, uShadowOn, uSpin;
 uniform vec2 uShadowSize;
+uniform vec3 uLampSize; // Half of the angle that each light fills, seen from the head.
 
-float depthOf(vec2 uv) { return dot(texture2D(uShadow, uv), vec4(255. / 256., 255. / 65536., 255. / 16777216., 1. / 16777216.)); }
-// How much of the key light reaches a point.
-float lit(vec3 world, vec3 normal) {
+float depthOf(sampler2D map, vec2 uv) { return dot(texture(map, uv), vec4(255. / 256., 255. / 65536., 255. / 16777216., 1. / 16777216.)); }
+// How much of a light reaches a point.
+float litBy(sampler2D map, mat4 place, vec3 from, vec3 world, vec3 normal) {
   if (uShadowOn == 0.) return 1.;
-  vec4 s = uShadowMatrix * vec4(world + normal * 1.1 + uKeyFrom * .5, 1.);
+  vec4 s = place * vec4(world + normal * 1.1 + from * .5, 1.);
   vec3 p = s.xyz / s.w;
   if (p.x <= 0. || p.x >= 1. || p.y <= 0. || p.y >= 1. || p.z >= 1.) return 1.;
   float r = 1.6 * uShadowTexel, z = p.z;
-  return .25 * (step(z, depthOf(p.xy + vec2(-r, -.4 * r))) + step(z, depthOf(p.xy + vec2(.4 * r, -r)))
-              + step(z, depthOf(p.xy + vec2(r, .4 * r))) + step(z, depthOf(p.xy + vec2(-.4 * r, r))));
+  return .25 * (step(z, depthOf(map, p.xy + vec2(-r, -.4 * r))) + step(z, depthOf(map, p.xy + vec2(.4 * r, -r)))
+              + step(z, depthOf(map, p.xy + vec2(r, .4 * r))) + step(z, depthOf(map, p.xy + vec2(-.4 * r, r))));
 }
-// The share of the key light that gets through the hair in front of a point. The
-// shadow picture holds the outer shape of every loc, so its distance from the
-// point is the way of the light through the hair. "dark" = how fast it dies [1/mm].
-float through(vec3 world, float dark) {
-  if (uShadowOn == 0.) return 1.;
-  vec4 s = uShadowMatrix * vec4(world, 1.);
+float lit(vec3 world, vec3 normal) { return litBy(uShadow, uShadowMatrix, uKeyFrom, world, normal); }
+// The way of light through the hair in front of a point [mm], at four places
+// around it. The shadow picture holds the outer shape of every loc, so its
+// distance from the point is that way. The larger the light, the wider apart
+// its rays come in.
+vec4 wayIn(sampler2D map, mat4 place, vec3 world, float size) {
+  if (uShadowOn == 0.) return vec4(0.);
+  vec4 s = place * vec4(world, 1.);
   vec3 p = s.xyz / s.w;
-  if (p.x <= 0. || p.x >= 1. || p.y <= 0. || p.y >= 1. || p.z >= 1.) return 1.;
-  float r = 1.6 * uShadowTexel, k = -dark * uShadowSize.y;
-  return .25 * (exp(k * max(0., p.z - depthOf(p.xy + vec2(-r, -.4 * r)))) + exp(k * max(0., p.z - depthOf(p.xy + vec2(.4 * r, -r))))
-              + exp(k * max(0., p.z - depthOf(p.xy + vec2(r, .4 * r)))) + exp(k * max(0., p.z - depthOf(p.xy + vec2(-.4 * r, r)))));
+  if (p.x <= 0. || p.x >= 1. || p.y <= 0. || p.y >= 1. || p.z >= 1.) return vec4(0.);
+  float first = max(0., p.z - depthOf(map, p.xy)), r = max(1.6 * uShadowTexel, min(8., first * uShadowSize.y * size) / uShadowSize.x), a = 6.2831853 * uSpin;
+  vec2 u = r * vec2(cos(a), sin(a)), v = vec2(-.5 * u.x - .866 * u.y, .866 * u.x - .5 * u.y);
+  return uShadowSize.y * vec4(first, max(vec3(0.), p.z - vec3(depthOf(map, p.xy + u), depthOf(map, p.xy + v), depthOf(map, p.xy - u - v))));
 }
 // The way of light through a round loc [mm]: from a point to where the light
 // comes from. O leads from the middle line to the point, A runs along the loc.
@@ -92,43 +95,92 @@ vec3 lobe(vec3 T, vec3 N, vec3 V, vec3 L, vec3 light, vec3 albedo, float wrap) {
   float surface = pow(max(0., 1. - h1 * h1), 42.), inside = pow(max(0., 1. - h2 * h2), 11.);
   return light * facing * (albedo * across + vec3(.070, .0685, .0675) * surface + (.012 + .45 * albedo) * .55 * inside);
 }
-// Light that one of many hairs sends to the eye. No surface turns towards the
-// light or away from it, the light only gets weaker on its way through the hair.
-// Black hair lets hardly any light through, so what one sees is its surface: a
-// mirror for each side that a round hair has, a little blurred by its scales.
-// This is the first lobe of Marschner and others, "Light scattering from human
-// hair fibers" (2003): index 1.55, blurred by 5 degrees (5 to 10 were measured).
-// "seen" is the angle between the eye and the plane across the hair.
-vec3 glint(vec3 T, vec3 V, float seen, vec3 L, vec3 light, vec3 albedo) {
-  float tl = clamp(dot(T, L), -1., 1.), tv = sin(seen), across = sqrt(1. - tl * tl), from = asin(tl), lean = .5 * (from + seen), apart = cos(.5 * (from - seen));
-  float around = clamp((dot(L, V) - tl * tv) / max(1e-3, across * cos(seen)), -1., 1.), half_ = sqrt(.5 + .5 * around);
-  // Share of light that a surface sends back, for light in all directions of swing (Fresnel).
-  float c = apart * half_, g = sqrt(1.55 * 1.55 - 1. + c * c), r = (g - c) / (g + c), q = (c * (g + c) - 1.) / (c * (g - c) + 1.), back = .5 * r * r * (1. + q * q);
-  const float blur = .0873;
-  float mirror = exp(-.5 * lean * lean / (blur * blur)) / (blur * 2.5066) * .25 * half_ * back / (apart * apart);
-  return light * across * (.45 * albedo + 3.14159 * mirror);
-}
+// Light that one of many hairs sends to the eye, without its shine. No surface
+// turns towards the light or away from it, the light only gets weaker on its way
+// through the hair. The shine changes within a third of a millimetre along a
+// coil, so it is worked out for every pixel, see hairShine. "gets" tells how much
+// of the three lamps arrives here.
+struct Lit { vec3 even; vec3 gets; };
+
+// A small lamp throws the sharp shadow of one hair on the next, so a stretch of
+// hair is in the light or in the dark. "share" = how much light gets that deep
+// on average: by chance that share of all stretches is lit. Large lamps blur the
+// shadows until only the average is left. Half a millimetre behind a hair, its
+// shadow is as wide as the gap to the next one, .16 mm, for a lamp of 9 degrees.
+float dappled(float share, float chance, float size) { return mix(share, step(chance, share), exp(-6.25 * size)); }
+float hash(int n, int k) { uint h = uint(n) * 747796405u + uint(k) * 2891336453u; h = ((h >> ((h >> 28u) + 4u)) ^ h) * 277803737u; return float((h >> 22u) ^ h) / 4294967296.; }
 // O leads from the middle line of the loc to the hair, A runs along the loc,
-// body = half width of the loc and how fast light dies in it.
-vec3 amongHairs(vec3 world, vec3 T, vec3 N, vec3 V, vec3 O, vec3 A, vec2 body, vec3 albedo, float open) {
-  float dark = body.y, begun = clamp(dark, 0., 1.), seen = asin(clamp(dot(T, V), -.9999, .9999));
+// body = half width of the loc and how fast light dies in it, "who" = number of
+// the point, for the chance.
+Lit amongHairs(vec3 world, vec3 T, vec3 N, vec3 O, vec3 A, vec2 body, vec3 albedo, float open, int who) {
+  float dark = body.y, begun = clamp(dark, 0., 1.), denser = max(dark, .6);
+  Lit l;
   // Over the scalp, before the loc begins, the skin below decides what a hair gets.
-  vec3 facing = mix(clamp((vec3(dot(N, uKeyFrom), dot(N, uRimFrom), dot(N, uFillFrom)) + .25) / 1.25, 0., 1.), vec3(1.), begun);
-  vec3 c = glint(T, V, seen, uKeyFrom, uKey, albedo) * facing.x * through(world, max(dark, .6));
-  c += glint(T, V, seen, uRimFrom, uRim, albedo) * facing.y * open * exp(-dark * wayOut(O, A, uRimFrom, body.x));
-  c += glint(T, V, seen, uFillFrom, uFill, albedo) * facing.z * (.35 + .65 * open) * exp(-dark * wayOut(O, A, uFillFrom, body.x));
+  l.gets = mix(clamp((vec3(dot(N, uKeyFrom), dot(N, uRimFrom), dot(N, uFillFrom)) + .25) / 1.25, 0., 1.), vec3(1.), begun);
+  float own = wayOut(O, A, uKeyFrom, body.x);
+  vec4 way = uShadowOn == 0. ? vec4(own) : wayIn(uShadow, uShadowMatrix, world, uLampSize.x);
+  l.gets.x *= dappled(dot(exp(-denser * way), vec4(.25)), hash(who, 1), uLampSize.x);
+  if (uRim.x > 0.) {
+    // The loc itself is known exactly. The shadow picture tells what else stands in front, such as the head.
+    own = wayOut(O, A, uRimFrom, body.x);
+    float past = dot(exp(-denser * max(vec4(0.), wayIn(uRimShadow, uRimShadowMatrix, world, uLampSize.y) - own - 1.)), vec4(.25));
+    l.gets.y *= open * dappled(past * exp(-dark * own), hash(who, 2), uLampSize.y);
+  }
+  l.gets.z *= (.35 + .65 * open) * exp(-dark * wayOut(O, A, uFillFrom, body.x));
+  vec3 along = vec3(dot(T, uKeyFrom), dot(T, uRimFrom), dot(T, uFillFrom)), across = sqrt(max(vec3(0.), 1. - along * along)) * l.gets;
+  l.even = .45 * albedo * (uKey * across.x + uRim * across.y + uFill * across.z);
   // Light from all sides falls about twice as fast as a single ray.
-  vec3 around = mix(uGround, uSky, .5 + .5 * N.z);
-  c += around * open * exp(-1.9 * dark * max(0., body.x - length(O))) * (.3 * albedo + .006);
-  return c;
+  l.even += mix(uGround, uSky, .5 + .5 * N.z) * open * exp(-1.9 * dark * max(0., body.x - length(O))) * (.3 * albedo + .006);
+  return l;
 }
-vec3 fibre(vec3 T, vec3 N, vec3 V, vec3 albedo, float open, float shade) {
+// "shade" and "behind" = how much of the two lights with a shadow gets here.
+vec3 fibre(vec3 T, vec3 N, vec3 V, vec3 albedo, float open, float shade, float behind) {
   vec3 around = mix(uGround, uSky, .5 + .5 * N.z);
   vec3 c = lobe(T, N, V, uKeyFrom, uKey, albedo, .25) * shade;
-  c += lobe(T, N, V, uRimFrom, uRim, albedo, .15) * open;
+  if (uRim.x > 0.) c += lobe(T, N, V, uRimFrom, uRim, albedo, .15) * open * behind;
   c += lobe(T, N, V, uFillFrom, uFill, albedo, .5) * (.35 + .65 * open);
   // Hairs next to it take most of the light from the room away.
   c += around * open * (.42 * albedo + .0012);
   return c;
+}
+`
+
+// The shine of a hair. Black hair lets hardly any light through, so what one sees
+// is its surface: a mirror for each side that the hair has, a little blurred by
+// its scales and by the size of the lamp. This is the first lobe of Marschner and
+// others, "Light scattering from human hair fibers" (2003): index 1.55, blurred
+// by 5 degrees (5 to 10 were measured).
+// Coiled hair is an oval in cross section, uOval = its short side divided by its
+// long one. A flat side is a wide mirror and an edge a narrow one: the light that
+// a side sends back goes with the radius of its curve. F looks out of the flat
+// side. So a hair flashes where its flat side faces between the light and the eye.
+// "breadth" = how wide the oval looks from here, in widths of a round hair.
+// Close by, "bright.x" is where across the hair the light is seen, from -1 to 1
+// along "right", and "bright.y" how wide that line is.
+export const hairShine = /* glsl */`
+uniform float uOval;
+float shine(vec3 T, vec3 F, vec3 V, vec3 L, float size, float breadth, vec3 right, out vec2 bright) {
+  float tl = clamp(dot(T, L), -1., 1.), tv = clamp(dot(T, V), -1., 1.), al = sqrt(max(1e-6, 1. - tl * tl)), av = sqrt(max(1e-6, 1. - tv * tv));
+  float from = asin(tl), seen = asin(tv), lean = .5 * (from + seen), apart = cos(.5 * (from - seen));
+  vec3 l = (L - T * tl) / al, v = (V - T * tv) / av, side = l + v;
+  float wide = length(side), half_ = .5 * wide;
+  side /= max(1e-4, wide);
+  // Share of light that a surface sends back, for light in all directions of swing (Fresnel).
+  float c = apart * half_, g = sqrt(1.55 * 1.55 - 1. + c * c), r = (g - c) / (g + c), q = (c * (g + c) - 1.) / (c * (g - c) + 1.), back = .5 * r * r * (1. + q * q);
+  // Within one pixel the hair turns, too.
+#ifdef PIXEL
+  float turns = .29 * fwidth(lean);
+#else
+  float turns = 0.;
+#endif
+  float rough = .0076 + .0625 * size * size, blur = sqrt(rough + turns * turns);
+  float mirror = exp(-.5 * lean * lean / (blur * blur)) / (blur * 2.5066) * .25 * half_ * back / (apart * apart);
+  float f = dot(side, F), curve = 1. / (uOval * f * f + (1. - f * f) / uOval);
+  curve *= sqrt(curve);
+  // The point of the oval that has this side as its surface.
+  vec3 flat_ = cross(T, F);
+  float e = dot(side, flat_), s = 1. / sqrt(e * e / uOval + f * f * uOval);
+  bright = vec2(s * (e / uOval * dot(flat_, right) + f * uOval * dot(F, right)) / breadth, sqrt(rough) * curve * max(.05, dot(side, v)) / breadth);
+  return 3.14159 * al * mirror * curve / breadth;
 }
 `

@@ -10,7 +10,7 @@ import {HairLayer, layers, type Layer} from './hair'
 import {frameUniforms} from './hair-materials'
 import {loadHead, shelterHead} from './head'
 import {Pieces} from './piece'
-import {Lights, lightUniforms} from './light'
+import {Lights, lightUniforms, type LightName} from './light'
 import {setHeadSize, setSkin} from './scalp'
 import {ScalpShade} from './scalp-shade'
 import {Skins} from './skin'
@@ -98,7 +98,6 @@ export class Viewer {
   private shadeTimer = 0
   private openTimer = 0
   private opened = ''
-  private lampYaw = NaN
   private size = {width: 1, height: 1}
   private disposed = false
   private sheltered = false
@@ -252,7 +251,6 @@ export class Viewer {
     const centre = box.getCenter(new THREE.Vector3()), radius = box.getSize(new THREE.Vector3()).length() / 2
     this.lights.frame(centre, radius + 12)
     this.rig.room = radius
-    this.lampYaw = NaN
   }
   // The scalp's own shading follows once a group of locs has arrived.
   private reshade() {
@@ -348,6 +346,7 @@ export class Viewer {
   // the simulator made are drawn.
   setFelt(on: boolean) { this.painted = on; frameUniforms.uFelted.value = on && feltReady(); this.invalidate() }
   setShadows(on: boolean) { this.renderer.shadowMap.enabled = on; this.hair.shadowChanged = true; this.shadowed = false; this.invalidate() }
+  setLight(name: LightName) { this.lights.use(name); this.invalidate() }
   setFlat(flat: boolean) { this.fly({lens: flat ? lens.flat : lens.normal}) }
   // One step around the subject, for the arrow keys.
   nudge(x: number, y: number) { this.rig.stop(); this.rig.turn(x * .12, y * .12, this.rig.target.clone()); this.touch(); this.events.view() }
@@ -727,20 +726,22 @@ export class Viewer {
     this.hair.update(rig.camera, height, model.matrixWorld, gathering ? 1 : this.quality, this.fixedLevel)
     this.floor.update(rig.pitch, rig.density(), !this.settings.patch)
     // The studio turns with the viewer, so the light is good from all sides.
-    if (this.lampYaw !== rig.yaw) { this.lights.follow(rig.yaw); this.lampYaw = rig.yaw; this.hair.shadowChanged = true }
+    if (this.lights.follow(rig.yaw, rig.pitch)) this.hair.shadowChanged = true
     // The first shapes already cast the shadows of the finished locs.
     if (this.hair.shadowChanged && !(filling && this.hair.progress.first === 1 && this.shadowed)) {
       renderer.shadowMap.needsUpdate = true; this.hair.shadowChanged = false
       this.shadowed = this.hair.progress.first === 1
     }
     this.extras.update(rig.camera, height)
-    this.lights.share(renderer)
+    const shaded = this.lights.share(renderer)
     renderer.setRenderTarget(this.frameTarget)
     renderer.setClearColor(0, 0); renderer.clear()
     renderer.render(this.scene, rig.camera)
     if (gathering) {
       this.finish.gather(renderer, this.frameTarget.texture, this.sumTarget, 1 / (this.gathered + 1))
       this.gathered++
+      // A picture from before the first shadows does not count.
+      if (!shaded) { this.gathered = 0; this.next() }
     }
     this.finish.present(renderer, gathering ? this.sumTarget.texture : this.frameTarget.texture, null, this.size.width / this.size.height)
     return this.hair.wanted()

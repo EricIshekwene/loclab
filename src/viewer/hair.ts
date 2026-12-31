@@ -279,7 +279,7 @@ export class HairLayer {
     const tufts = !section.body && (level === 'near' || level === 'mid' || level === 'full') ? new THREE.Mesh(g, this.tuftLook) : null
     const drawn: Drawn = {key, level, rest: loc.rest, length: loc.info.length, radius: loc.info.radius, parts, core, tufts, section, bytes, seen: this.clock, picture, fates: null}
     const row = (u: Record<string, THREE.IUniform>) => {
-      u.uRow.value = loc.row; u.uJoints.value = drawn.rest.length / 3 - 1; u.uMoved.value = loc.moved; u.uRadius.value = loc.info.radius
+      u.uRow.value = loc.row; u.uJoints.value = drawn.rest.length / 3 - 1; u.uMoved.value = loc.moved; u.uRadius.value = loc.info.radius; u.uOval.value = section.body?.flat ?? 1; u.uGrown.value = !!section.body
       if (u.uTint) u.uTint.value = loc.id === this.chosen ? this.glow : 0
       if (u.uFeltAt) feltOn(loc.info.radius, loc.info.length, loc.row, u.uFeltAt.value)
     }
@@ -582,13 +582,13 @@ export class HairLayer {
   shades() { return this.locs.flatMap(l => { const d = l.shown?.section.shade ? l.shown : l.base; return d?.section.shade ? [d.section.shade] : [] }) }
 
   stats() {
-    let bytes = 0, segments = 0, hairs = 0
+    let bytes = 0, segments = 0, hairs = 0, shown = 0
     const levels: Record<string, number> = {}
     for (const l of this.locs) {
       for (const d of [l.base, l.detail, l.kept]) if (d) bytes += d.bytes
-      if (l.shown) { levels[l.shown.level] = (levels[l.shown.level] ?? 0) + 1; hairs += l.shown.section.stats.hairs; if (l.inView) segments += l.shown.section.stats.drawn }
+      if (l.shown) { levels[l.shown.level] = (levels[l.shown.level] ?? 0) + 1; hairs += l.shown.section.stats.hairs; shown += l.shown.section.stats.shown ?? l.shown.section.stats.hairs; if (l.inView) segments += l.shown.section.stats.drawn }
     }
-    return {locs: this.locs.length, bytes: bytes + this.table.span * this.locs.length * 48, segments, hairs, levels}
+    return {locs: this.locs.length, bytes: bytes + this.table.span * this.locs.length * 64, segments, hairs, shown, levels}
   }
   find(id: string) { return this.byId.get(id) }
 

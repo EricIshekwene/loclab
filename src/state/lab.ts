@@ -8,6 +8,7 @@ import {SimClient} from '@/sim/client'
 import type {CaseState, HairKind, Settings, Strands, Workspace} from '@/sim/protocol'
 import type {Direction, Insets} from '@/viewer/camera'
 import type {Layer} from '@/viewer/hair'
+import type {LightName} from '@/viewer/light'
 import {Viewer, type Aim, type Hit, type Tool} from '@/viewer/viewer'
 import {makeStore, useStore} from './store'
 import {lastDay, spanFor, widerSpan} from './time'
@@ -42,6 +43,9 @@ export interface AppState {
   // Where the chosen loc was clicked, as a place along its guide.
   held: number
   layer: Layer
+  light: LightName
+  // Only the picture: all panels are hidden.
+  alone: boolean
   felt: boolean
   shadows: boolean
   grid: boolean
@@ -61,7 +65,7 @@ export interface AppState {
 
 const store = makeStore<AppState>({
   workspace: 'head', cases: {}, draft: {}, together: false, task: null, shapes: 0, hairs: 0, broken: '', panel: null, page: '', spotlight: '',
-  menu: false, dialog: '', tool: 'look', held: 0, layer: 'hair', felt: true, shadows: true, grid: false, flat: false, finest: false,
+  menu: false, dialog: '', tool: 'look', held: 0, layer: 'hair', light: 'studio', alone: false, felt: true, shadows: true, grid: false, flat: false, finest: false,
   probes: false, trace: false, facing: 'threeQuarter', away: false, speed: 1, span: 365, growing: false, trial: null,
 })
 export const useLab = <R,>(pick: (state: AppState) => R) => useStore(store, pick)
@@ -386,10 +390,11 @@ class Lab {
   private refit() { this.viewer.reframe(); this.remember() }
   setTool(tool: Tool) { this.viewer.setTool(tool); if (tool !== 'hair') void this.point(null); store.set({tool}) }
   setLayer(layer: Layer) { this.viewer.setLayer(layer); store.set({layer}) }
-  setView(change: Partial<Pick<AppState, 'felt' | 'shadows' | 'grid' | 'flat' | 'finest' | 'probes' | 'trace'>>, sure = false) {
+  setView(change: Partial<Pick<AppState, 'light' | 'felt' | 'shadows' | 'grid' | 'flat' | 'finest' | 'probes' | 'trace'>>, sure = false) {
     const {viewer} = this
     // Very much hair in full detail needs a yes first.
     if (change.finest && !sure && viewer.hair.fullBytes > 1.2e9) { store.set({dialog: 'finest'}); return }
+    if (change.light) viewer.setLight(change.light)
     if (change.felt !== undefined) viewer.setFelt(change.felt)
     if (change.shadows !== undefined) viewer.setShadows(change.shadows)
     if (change.grid !== undefined) viewer.floor.gridOn = change.grid
@@ -401,7 +406,15 @@ class Lab {
     store.set(change)
   }
 
+  // Hide all panels, or bring them back. A tap on the picture brings them back too.
+  hide(alone = !this.state.alone) {
+    if (alone === this.state.alone) return
+    store.set({alone})
+    if (alone) toast(matchMedia('(pointer: coarse)').matches ? 'Tap the picture to bring the panels back.' : 'Press Esc or click the picture to bring the panels back.', {id: 'alone', duration: 2500}); else toast.dismiss('alone')
+  }
+
   private tap(hit: Hit | null, aim: Aim) {
+    if (this.state.alone) { this.hide(false); return }
     if (this.state.tool === 'hair') { void this.pickHair(aim); return }
     if (hit?.kind === 'loc') this.choose(hit.id, hit.at)
     else if (this.case?.selected) this.leave()

@@ -1,7 +1,7 @@
 // Everything in one place, by name. Opens from the LocLab button or a key.
 import {useState, type ReactNode} from 'react'
 import {
-  Camera, Clapperboard, CornerUpLeft, CornerUpRight, Dices, Eye, FlaskConical, FolderOpen, Focus, GitCompareArrows, HandHelping, Info, Keyboard, Pause, Play, Replace, RotateCcw, Save, ScanFace, SlidersHorizontal, Sprout, Tornado, ZoomIn, ZoomOut,
+  Camera, Clapperboard, CornerUpLeft, CornerUpRight, Dices, Eye, EyeOff, FlaskConical, FolderOpen, Focus, GitCompareArrows, HandHelping, Info, Keyboard, Pause, Play, Replace, RotateCcw, Save, ScanFace, SlidersHorizontal, Sprout, Tornado, ZoomIn, ZoomOut, Lightbulb,
 } from 'lucide-react'
 import {defaultFilter} from 'cmdk'
 import {switchKey} from '#lab/hair/settings.js'
@@ -9,7 +9,7 @@ import {hairSettings, scalpSettings, settings, switches} from '#lab/settings.js'
 import {Command, CommandDialog, CommandGroup, CommandInput, CommandItem, CommandList, CommandShortcut} from '@/components/ui/command'
 import * as grown from '@/panels/grown'
 import {cardOf, useLiving} from '@/panels/scalp'
-import {flags, layers} from '@/panels/show'
+import {flagsOf, layers, lights} from '@/panels/show'
 import {pages} from '@/panels/tests'
 import {tools} from '@/panels/tools'
 import {chooseFile, saveCase, saveMotion, savePicture} from '@/state/files'
@@ -84,7 +84,8 @@ function Everything() {
     ]],
     ['View', [
       ...views.filter(v => v.view !== here.view).map(({view, name, about, words}) => ({name, icon: <ScanFace />, words: about + ' ' + words, run: () => void lab.open(view)})),
-      {name: 'What to show…', icon: <Eye />, keys: 'V', words: 'eye display options layers shadows grid', run: () => lab.show('show')},
+      {name: 'What to show…', icon: <Eye />, keys: 'V', words: 'eye display options layers shadows grid light', run: () => lab.show('show')},
+      {name: 'Hide all panels', icon: <EyeOff />, keys: 'M', words: 'clean only model full screen interface', run: () => lab.hide(true)},
     ]],
     ['Do', [
       ...tools.filter(t => here.tools.includes(t.tool) && canPull(t.tool, now)).map(({tool: id, name, key, icon: Icon}) => ({name: tool === id ? name + ': stop' : name, icon: <Icon />, keys: key, words: 'tool drag hand', run: () => lab.setTool(tool === id ? 'look' : id)})),
@@ -99,7 +100,8 @@ function Everything() {
       {name: 'Zoom in', icon: <ZoomIn />, keys: '+', words: 'view camera closer larger', run: () => lab.viewer.zoom(.7)},
       {name: 'Zoom out', icon: <ZoomOut />, keys: '−', words: 'view camera away smaller', run: () => lab.viewer.zoom(1.4)},
       ...layers.filter(l => l[0] !== shown).map(([layer, name, about]) => ({name: `Show the ${name.toLowerCase()}`, icon: <Eye />, words: 'layer display ' + about, run: () => lab.setLayer(layer)})),
-      ...flags.map(({flag, name, note, words, invert = false}) => ({name: `${name}: turn ${state[flag] !== invert ? 'off' : 'on'}`, icon: <Eye />, words: note + ' ' + words, run: () => lab.setView({[flag]: !state[flag]})})),
+      ...lights.filter(l => l[0] !== state.light).map(([light, name, about]) => ({name: `Light: ${name.toLowerCase()}`, icon: <Lightbulb />, words: 'lamp sun shine studio ' + about, run: () => lab.setView({light})})),
+      ...flagsOf(ownHairs).map(({flag, name, note, words, invert = false}) => ({name: `${name}: turn ${state[flag] !== invert ? 'off' : 'on'}`, icon: <Eye />, words: note + ' ' + words, run: () => lab.setView({[flag]: !state[flag]})})),
     ]],
     ['Cards', [
       ...panels.map(({name, label, icon: Icon, about}) => ({name: label, icon: <Icon />, words: about, run: () => lab.show(name)})),

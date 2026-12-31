@@ -5,17 +5,17 @@
 // out:
 //
 //   draft  only the outer shape of the loc, for the first moment
-//   far    a quarter of the hairs, each drawn four times as opaque
-//   near   half of them, twice as opaque
-//   mid    all of them, as far in as an eye can see
-//   full   all of them, twice as many points, exact numbers
+//   far    half of the hairs, each drawn twice as wide
+//   near   all of them, as far in as an eye can see from there
+//   mid    the same, further in
+//   full   all of them down to the middle, with twice as many points and exact numbers
 //   core   only the dark inside
 //
-// From afar a hair is a small part of a pixel wide, so a quarter of them with
-// four times the cover gives the same picture (stochastic simplification: Cook
-// and others, "Stochastic simplification of aggregate detail", 2007). Which
-// ones are left is fixed by their place in the cross section, spread evenly,
-// and every level holds the hairs of the lighter ones.
+// From afar a hair is a small part of a pixel wide, so half of them with twice
+// the cover give nearly the same picture (stochastic simplification: Cook and
+// others, "Stochastic simplification of aggregate detail", 2007). Fewer hairs
+// that are wider still make a head look dark and grainy. Which ones are left is
+// fixed by their place in the cross section, spread evenly.
 //
 // The hairs of the body are stored from the middle of the loc to its surface.
 // Drawn in this order, the nearer hair lies on top. `body` tells the drawing
@@ -90,12 +90,12 @@ export function drawGrown(h, s, level, {block, count, shade}) {
   const joint = z => min(joints - .0001, max(0, z / h.L * joints)), deep = plan.exact ? layers : 1
   const pieceOf = plan.split ? z => min(pieces - 1, max(0, floor(z / h.L * pieces))) : () => 0
   const widths = new Float32Array(count), lengths = new Float32Array(count), {steps} = first, roots = new Float32Array(3 * (steps + 1) * count)
-  let usual = 0
+  let usual = 0, flat = 0
   for (let k = 0; k < count; k++) {
     for (let i = 0; i <= steps; i++) for (let q = 0; q < 3; q++) roots[3 * ((steps + 1) * k + i) + q] = records.position[3 * k + q]
-    widths[k] = sqrt(records.wide[k] * records.thin[k]) / 1000; usual += widths[k] / count
+    widths[k] = sqrt(records.wide[k] * records.thin[k]) / 1000; usual += widths[k] / count; flat += records.thin[k] / records.wide[k] / count
   }
-  const body = bodyOf(h, S, joints, usual), way = bent(h.line, h.L, axes.side, axes.out)
+  const body = {...bodyOf(h, S, joints, usual), flat}, way = bent(h.line, h.L, axes.side, axes.out)
 
   hairs.clear()
   let generated = 0, all = 0, shown = 0, longest = 0, freeEnds = 0, held = 0, length = 0
@@ -179,7 +179,7 @@ export function drawGrown(h, s, level, {block, count, shade}) {
     time.hairs = performance.now() - mark
   }
   let mark = performance.now()
-  const strands = packHairs(hairs, joints, {slack: plan.slack, exact: plan.exact, batches: 1 + deep * (plan.split ? pieces : 1)})
+  const strands = packHairs(hairs, joints, {slack: plan.slack, exact: plan.exact, batches: 1 + deep * (plan.split ? pieces : 1), flattened: true})
   strands.share = share || 1; strands.layers = deep
   time.pack = performance.now() - mark; mark = performance.now()
   const core = tube(h, S, way, plan, joint)

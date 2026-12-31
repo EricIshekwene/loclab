@@ -1,13 +1,23 @@
 // What the 3D view shows. None of this changes the simulation.
+import {useEffect, useState} from 'react'
+import {EyeOff} from 'lucide-react'
 import {SwitchRow} from '@/components/app/switch-row'
 import {Card, closePanel} from '@/components/app/panel'
-import {Note} from '@/components/app/stats'
+import {Note, whole} from '@/components/app/stats'
+import {Button} from '@/components/ui/button'
+import {Kbd} from '@/components/ui/kbd'
 import {ToggleGroup, ToggleGroupItem} from '@/components/ui/toggle-group'
-import {lab, useLab} from '@/state/lab'
+import {lab, useCase, useLab} from '@/state/lab'
+import {switchKey} from '#lab/hair/settings.js'
 import type {Layer} from '@/viewer/hair'
+import type {LightName} from '@/viewer/light'
 
 export const layers: [Layer, string, string][] = [
   ['hair', 'Hair', 'Every loc with its hairs.'], ['roots', 'Roots', 'Only the hair near the scalp.'], ['guides', 'Guides', 'The line that each loc follows in the simulator.'],
+]
+export const lights: [LightName, string, string][] = [
+  ['studio', 'Studio', 'Soft light from the left, a second lamp from behind.'], ['window', 'Window', 'Very soft light from one side.'],
+  ['sun', 'Sun', 'Hard light from high up, under a blue sky. Hairs flash in short points.'], ['flash', 'Flash', 'A small lamp right above the camera.'],
 ]
 export type Flag = 'felt' | 'shadows' | 'grid' | 'flat' | 'finest'
 // `invert` marks a switch that is on when its flag is off.
@@ -19,20 +29,45 @@ export const flags: {flag: Flag; name: string; note: string; words: string; inve
   {flag: 'flat', name: 'No perspective', note: 'For comparing sizes, as in a drawing', words: 'orthographic flat lens camera'},
 ]
 
+// Locs of nothing but their own hairs have nothing painted on them.
+export const flagsOf = (ownHairs: boolean) => flags.filter(f => !ownHairs || f.flag !== 'felt')
+
 export function ShowPanel({className}: {className?: string}) {
-  const layer = useLab(s => s.layer)
+  const layer = useLab(s => s.layer), light = useLab(s => s.light), ownHairs = useCase(c => c.settings[switchKey] === true) ?? false
   return (
     <Card title="What to show" onClose={closePanel} className={className}>
-      <ToggleGroup value={[layer]} onValueChange={([value]) => { if (value) lab.setLayer(value as Layer) }} className="w-full gap-1 rounded-full bg-muted p-1" aria-label="Layer">
-        {layers.map(([value, name]) => (
-          <ToggleGroupItem key={value} value={value} className="h-9 flex-1 rounded-full text-muted-foreground aria-pressed:bg-accent aria-pressed:text-accent-foreground">{name}</ToggleGroupItem>
-        ))}
-      </ToggleGroup>
-      <Note className="mt-1.5 mb-2">{layers.find(l => l[0] === layer)![2]}</Note>
-      {flags.map(item => <Flick key={item.flag} {...item} />)}
+      <Choice label="Layer" all={layers} value={layer} pick={value => lab.setLayer(value)} />
+      <Choice label="Light" all={lights} value={light} pick={value => lab.setView({light: value})} title />
+      {flagsOf(ownHairs).map(item => <Flick key={item.flag} {...item} />)}
+      {ownHairs && layer === 'hair' && <Drawn />}
       <Note className="mt-2">None of this changes the simulation.</Note>
+      <Button variant="secondary" size="sm" className="mt-3 w-full" onClick={() => lab.hide(true)}><EyeOff />Hide all panels<Kbd className="ml-1 pointer-coarse:hidden">M</Kbd></Button>
     </Card>
   )
+}
+function Choice<T extends string>({label, all, value, pick, title = false}: {label: string; all: [T, string, string][]; value: T; pick(value: T): void; title?: boolean}) {
+  return (
+    <div className="mb-2.5 grid gap-1.5">
+      {title && <span className="text-sm font-medium" aria-hidden>{label}</span>}
+      <ToggleGroup value={[value]} onValueChange={([next]) => { if (next) pick(next as T) }} className="w-full gap-1 rounded-full bg-muted p-1" aria-label={label}>
+        {all.map(([id, name]) => (
+          <ToggleGroupItem key={id} value={id} className="h-9 min-w-0 flex-1 rounded-full px-2 text-muted-foreground aria-pressed:bg-accent aria-pressed:text-accent-foreground">{name}</ToggleGroupItem>
+        ))}
+      </ToggleGroup>
+      <Note>{all.find(l => l[0] === value)![2]}</Note>
+    </div>
+  )
+}
+// How many of the hairs the picture holds. From afar it is every second one.
+function Drawn() {
+  const [now, setNow] = useState({shown: 0, hairs: 0})
+  useEffect(() => {
+    const read = () => { const {shown, hairs} = lab.viewer.hair.stats(); setNow(old => old.shown === shown && old.hairs === hairs ? old : {shown, hairs}) }
+    read()
+    return lab.onFrame(read)
+  }, [])
+  if (!now.shown) return null
+  return <Note className="mt-2">{now.shown < .98 * now.hairs ? `Drawn from here: ${whole(now.shown)} of ${whole(now.hairs)} hairs, each a little wider to make up for the others. Closer by, all of them are drawn.` : `All ${whole(now.hairs)} hairs are drawn, as deep into each loc as light can reach.`}</Note>
 }
 function Flick({flag, name, note, invert = false}: {flag: Flag; name: string; note: string; invert?: boolean}) {
   const on = useLab(s => s[flag]) !== invert

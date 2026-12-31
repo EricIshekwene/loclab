@@ -138,3 +138,55 @@ test('view: switches', async ({app}) => {
   await app.menu('Shadows: turn off')
   expect(await app.look(() => lab.state.shadows)).toBe(false)
 })
+
+test('view: light', async ({app}) => {
+  await show(app)
+  const {page} = app, light = name => app.card.getByRole('group', {name: 'Light'}).getByRole('button', {name, exact: true})
+  const picture = async () => { await app.finished(); return page.screenshot({clip: app.phone ? {x: 60, y: 130, width: 270, height: 180} : {x: 560, y: 180, width: 560, height: 480}}) }
+  const lamp = () => app.look(() => { const {position, target} = lab.viewer.lights.key; return position.clone().sub(target.position).normalize().toArray() })
+  const all = [await picture()]
+  for (const [name, id] of [['Window', 'window'], ['Sun', 'sun'], ['Flash', 'flash']]) {
+    await light(name).click()
+    await expect(light(name)).toHaveAttribute('aria-pressed', 'true')
+    expect(await app.look(() => lab.state.light)).toBe(id)
+    const now = await picture()
+    expect(all.some(p => p.equals(now)), `${name} looks like another light`).toBe(false)
+    all.push(now)
+  }
+  // Back in the studio nothing is left of the others.
+  await light('Studio').click()
+  expect((await picture()).equals(all[0])).toBe(true)
+  // The lamp of the camera goes up with it, the sun stays where it is.
+  await app.menu('Light: flash', 'flash'); await page.keyboard.press('2'); await app.finished()
+  expect((await lamp())[2]).toBeGreaterThan(.95)
+  await app.menu('Light: sun', 'sun'); await app.finished()
+  const above = await lamp()
+  await page.keyboard.press('0'); await app.finished()
+  expect((await lamp())[2]).toBeCloseTo(above[2], 3)
+})
+
+test('view: only the picture', async ({app}) => {
+  await app.openCard('Hair')
+  const {page} = app, rail = page.getByRole('navigation', {name: 'Settings'})
+  if (app.phone) { await show(app); await app.button('Hide all panels', false).click() } else await page.keyboard.press('m')
+  await expect(rail).toBeHidden(); await expect(app.card).toBeHidden()
+  // Nothing lies over the picture, and what it shows is whole and in the middle.
+  expect(await app.controls()).toEqual([])
+  const {inside, fills} = await app.framed()
+  expect(inside).toBe(1); expect(fills).toBeGreaterThan(.85)
+  await expect(page.locator('[data-sonner-toast]')).toHaveCount(0, {timeout: 8000})
+  expect(await app.free()).toBe(1)
+  // It can still be turned. A tap brings everything back and does nothing else.
+  const before = await app.camera(), from = await app.beside()
+  await app.drag(from, [from[0] - 80, from[1] + 24]); await app.landed()
+  expect(Math.abs((await app.camera()).yaw - before.yaw)).toBeGreaterThan(.1)
+  await expect(rail).toBeHidden()
+  const [id] = await app.look(() => lab.case.pair)
+  await app.tap(await app.on(id, .5))
+  await expect(rail).toBeVisible(); await expect(app.card).toBeVisible()
+  expect(await app.look(() => lab.case.selected ?? '')).toBe('')
+  if (app.phone) return
+  await page.keyboard.press('m'); await expect(rail).toBeHidden()
+  await page.keyboard.press('Escape'); await expect(rail).toBeVisible()
+  await expect(app.card).toHaveAttribute('aria-label', 'Hair')
+})

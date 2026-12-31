@@ -6,12 +6,13 @@
 // Hairs are stored in shuffled order. The first part of the list is then an
 // even sample of all hairs, which is what gets drawn while things move.
 
-const {ceil, max, min, round, sqrt} = Math
+const {PI, abs, atan2, ceil, floor, max, min, round, sqrt} = Math
 
 // Kinds of hair, stored with the colour. The drawing treats them differently.
 // The last point of each hair also carries `tip`, so that neighbours in the
-// buffer are never joined.
-export const root = 0, wound = 1, loose = 2, tip = 128
+// buffer are never joined. `flat` says that the three bytes of the direction are
+// two for the direction and one for how the flat side of the hair is turned.
+export const root = 0, wound = 1, loose = 2, flat = 64, tip = 128
 export const widest = .2, shares = 16
 
 const grown = (old, size) => { const next = new old.constructor(size); next.set(old); return next }
@@ -92,6 +93,29 @@ function thin(hairs, h, slack, longest, out) {
 
 const scatter = i => { i = Math.imul(i ^ i >>> 16, 0x7feb352d); i = Math.imul(i ^ i >>> 15, 0x846ca68b); return (i ^ i >>> 16) >>> 0 }
 
+// Two directions across a hair that runs along x, y, z. The drawing finds the
+// same two (Duff and others, "Building an orthonormal basis, revisited", 2017).
+const across = (x, y, z, out) => {
+  const sign = z >= 0 ? 1 : -1, a = -1 / (sign + z), b = x * y * a
+  out[0] = 1 + sign * x * x * a; out[1] = sign * b; out[2] = -sign * x; out[3] = b; out[4] = sign + y * y * a; out[5] = -y
+}
+const basis = new Float64Array(6)
+// The unit direction in two bytes: the octahedron laid flat (Cigolla and others,
+// "A survey of efficient representations for independent unit vectors", 2014).
+function folded(x, y, z, bytes, t) {
+  const n = 1 / (abs(x) + abs(y) + abs(z))
+  let u = x * n, v = y * n
+  if (z < 0) { const w = u; u = (1 - abs(v)) * (w >= 0 ? 1 : -1); v = (1 - abs(w)) * (v >= 0 ? 1 : -1) }
+  u = round(u * 127); v = round(v * 127)
+  bytes[t] = u; bytes[t + 1] = v
+  // What the drawing will read.
+  u /= 127; v /= 127
+  let zz = 1 - abs(u) - abs(v)
+  if (zz < 0) { const k = -zz; u += u >= 0 ? -k : k; v += v >= 0 ? -k : k }
+  const l = 1 / sqrt(u * u + v * v + zz * zz)
+  across(u * l, v * l, zz * l, basis)
+}
+
 // Turn collected hairs into buffers for the graphics card.
 //   exact false: `pack` with 16 bytes a point, coordinates to about 1/65000 of
 //                the section
@@ -100,7 +124,10 @@ const scatter = i => { i = Math.imul(i ^ i >>> 16, 0x7feb352d); i = Math.imul(i 
 // `parts` does the same for the wound and loose hairs, and for what a root hair
 // has in later batches, three numbers for each piece: 4 x number of the hair +
 // kind, first point, how many.
-export function packHairs(hairs, joints, {slack = 0, longest = 24, exact = false, batches = 1} = {}) {
+// `flattened` also stores how the flat side of every hair is turned: a hair is an
+// oval in cross section and bends most easily over its flat side, so in a curl
+// that side looks to the middle of the curl and away from it.
+export function packHairs(hairs, joints, {slack = 0, longest = 24, exact = false, batches = 1, flattened = false} = {}) {
   const {count, from, point, width, tone, kind, batch, name, rank} = hairs
   if (kept.length < hairs.points + 1) kept = new Uint32Array(2 * hairs.points)
   const starts = new Uint32Array(count + 1)
@@ -142,6 +169,7 @@ export function packHairs(hairs, joints, {slack = 0, longest = 24, exact = false
       if (rooted(h)) { slots[2 * name[h]] = v; slots[2 * name[h] + 1] = z - a }
       else { parts[q++] = 4 * name[h] + kind[h]; parts[q++] = v; parts[q++] = z - a }
     }
+    let nx = 0, ny = 0, nz = 0
     for (let k = a; k < z; k++) {
       const i = kept[k], p = 4 * i, c = 3 * i
       // Direction along the generated hair, not along the shortened one.
@@ -159,10 +187,21 @@ export function packHairs(hairs, joints, {slack = 0, longest = 24, exact = false
         shorts[s + 3] = round(point[p + 3] / joints * 65534 - 32767)
       }
       const t = at + tail
-      bytes[t] = round(dx / d * 127); bytes[t + 1] = round(dy / d * 127); bytes[t + 2] = round(dz / d * 127)
+      if (flattened) {
+        // Towards the middle of the curl. Where the hair runs straight, the side stays as it was.
+        const b = 4 * max(first, i - 2), e = 4 * min(last, i + 2), x = dx / d, y = dy / d, w = dz / d
+        let bx = point[b] + point[e] - 2 * point[p], by = point[b + 1] + point[e + 1] - 2 * point[p + 1], bz = point[b + 2] + point[e + 2] - 2 * point[p + 2]
+        if (i - first < 2 || last - i < 2 || bx * bx + by * by + bz * bz < 1e-8) { bx = 0; by = 0; bz = 0 }
+        const along = bx * x + by * y + bz * w, l = sqrt(max(0, bx * bx + by * by + bz * bz - along * along))
+        if (l > 1e-4) { nx = (bx - along * x) / l; ny = (by - along * y) / l; nz = (bz - along * w) / l }
+        folded(x, y, w, bytes, t)
+        const turn = atan2(nx * basis[3] + ny * basis[4] + nz * basis[5], nx * basis[0] + ny * basis[1] + nz * basis[2]) / PI
+        // Both flat sides are alike, so half a turn is all there is.
+        bytes[t + 2] = round((turn - floor(turn)) * 255) - 128
+      } else { bytes[t] = round(dx / d * 127); bytes[t + 1] = round(dy / d * 127); bytes[t + 2] = round(dz / d * 127) }
       const w = width[i]
       bytes[t + 3] = w > 0 ? max(1, min(127, round(w / widest * 127))) : 0
-      colour[t + 4] = tone[c]; colour[t + 5] = tone[c + 1]; colour[t + 6] = tone[c + 2]; colour[t + 7] = k === z - 1 ? kind[h] | tip : kind[h]
+      colour[t + 4] = tone[c]; colour[t + 5] = tone[c + 1]; colour[t + 6] = tone[c + 2]; colour[t + 7] = kind[h] | (k === z - 1 ? tip : 0) | (flattened ? flat : 0)
       index[e++] = v++
     }
     index[e++] = stop
