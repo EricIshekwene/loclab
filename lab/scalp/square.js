@@ -957,14 +957,14 @@ export class Square extends Simulation {
 
   // ---- Time --------------------------------------------------------------------------
 
-  /** Lets time run and writes down what the hand does.
+  /** Starts to write down what the hand does.
    * @returns {undefined} fills recording
    * @equation none, bookkeeping
-   * @source `Simulation.play`
+   * @source `Simulation.record`
    * @limits none
    */
-  play() {
-    super.play()
+  record() {
+    super.record()
     this.recording.format = motionFormat
   }
   /** Lets one step of 1/90 s pass, from nothing but the state of the case and its inputs. The same frames from the same start give the same end.
@@ -976,6 +976,7 @@ export class Square extends Simulation {
    */
   advance([p, q, , gravity, stiffness, damping, density, , hair, hand = null, piece = null, taken = null]) {
     const {living, released} = this, before = this.head()
+    this.pinned = false
     Object.assign(this.settings, {gravity, stiffness, damping, density})
     if (taken && !released.some(r => r.id === taken.id)) released.push(structuredClone(taken))
     const lost = living.step({strands: [], head: before, gravity, hand, firm: 1, calm: true}, released)
@@ -1022,15 +1023,16 @@ export class Square extends Simulation {
    * @param {object} view - what only the screen knows [see below]
    * @param {object} view.camera - where the camera stands [none]
    * @param {string} view.display - what is on show, hair or roots [none]
+   * @param {boolean} exact - true for a recording, which starts right here; false: a case whose clock runs for a hand goes on with that when it is opened [none]
    * @returns {object} plain data in the format `caseFormat` [none]
    * @equation none, bookkeeping
    * @source this file, `toJSON` in host.js
    * @limits standing hairs are not in it, they follow from the settings
    */
-  snapshot({camera, display = 'hair'} = {}) {
+  snapshot({camera, display = 'hair'} = {}, exact = false) {
     const {settings, locks, edits, events, pair, scope, staticPose, generatedAt, changed, ticks, released, gone, hair, gripPercent, material, living, stand} = this
     return {version: caseFormat, settings: {...settings}, locks: [...locks], edits, ...(events.length ? {events} : {}), pair: pair.slice(), scope, staticPose, generatedAt, changed, ticks, head: this.head(), camera, display,
-      hairs: stand.count, released, ...(Object.keys(gone).length ? {gone} : {}), hairIdNow: this.currentHair() ? hair : '', gripPercent, material, scalp: living.toJSON()}
+      hairs: stand.count, released, ...(Object.keys(gone).length ? {gone} : {}), hairIdNow: this.currentHair() ? hair : '', gripPercent, material, scalp: living.toJSON(), ...(this.resting && !exact ? {settling: true} : {})}
   }
   /** Replaces the case with a saved one. Nothing changes if any part of the file fails its check.
    * @param {object} record - result of `snapshot` [none]
@@ -1069,6 +1071,7 @@ export class Square extends Simulation {
     if (now) { this.remember(now); this.future.length = 0 }
     if (!this.currentHair()) this.hair = ''
     this.publish(); this.measure(); this.noteOpened(); this.touch('state')
+    if (record.settling) { this.stir(); this.runOut() }
     return {camera, display: ['hair', 'roots'].includes(display) ? display : 'hair'}
   }
 }
