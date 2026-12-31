@@ -67,16 +67,17 @@ export class Growth{
  * @param {Float32Array|number[]} [o.thick] - thickness of the hair of this hole over the mean of the head
  * @param {{day:number, share:number}[]} [o.pulls] - days on which hands, comb or water pull at all hairs: share of the ready hairs that come out
  * @param {{who:number, day:number, kind:string}[]} [o.touched] - single hairs that were pulled out (`pluck`) or sent to rest (`shock`)
+ * @param {Clock} [o.same] - a clock of the same holes: its present state is copied instead of being drawn again
  */
 export class Clock{
- constructor({seed,values,count,who,area,thick,pulls=[],touched=[],growth}){
+ constructor({seed,values,count,who,area,thick,pulls=[],touched=[],growth,same}){
   this.seed=seed|0;this.values=values;this.count=count;this.rates=ratesOf(values);this.growth=growth??new Growth(values)
   this.who=who??Int32Array.from({length:count},(_,k)=>k);this.pulls=pulls
   this.factor=new Float64Array(count).fill(1);for(let k=0;k<count;k++)this.factor[k]=(area?area[k]:1)*(thick?pow(thick[k],values.speedThickness):1)
   this.touched=new Map();for(const t of touched){if(!this.touched.has(t.who))this.touched.set(t.who,[]);this.touched.get(t.who).push(t)}for(const l of this.touched.values())l.sort((x,y)=>x.day-y.day)
   /** Number of the hair in its hole; day of birth, end of growth, ready, fall, next birth; own speed [mm per mm of the average hair]. */
   this.generation=new Int32Array(count);this.born=new Float64Array(count);this.stops=new Float64Array(count);this.ready=new Float64Array(count);this.falls=new Float64Array(count);this.next=new Float64Array(count);this.speed=new Float64Array(count)
-  this.day=0;for(let k=0;k<count;k++)this.#start(k)
+  this.day=0;if(same){for(const list of ['generation','born','stops','ready','falls','next','speed'])this[list].set(same[list]);this.day=same.day}else for(let k=0;k<count;k++)this.#start(k)
  }
  /** Season: growth that is due to end in summer ends a little sooner.
   * @equation S(t) = t + a (365.25/2 pi) sin(2 pi (t + d0 - 180)/365.25), growth ends when S has gone on by the drawn time

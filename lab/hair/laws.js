@@ -13,7 +13,7 @@ export const lawList=Object.freeze([
  law('squash','Squeeze at which half of a stroke counts','share',.3,[.1,.6],'assumption; a rub of 3 mm over 7 mm of loose hair (0.4) works in the strand physics','runs with 1, 3 and 8 mm'),
  law('endFree','Loc at the free end over which a stroke builds up its full work','mm',4,[0,15],'assumption: a free end goes along with what rubs it, so its hairs move less against each other','runs with a bundle that is rubbed at its end and in its middle'),
  law('soft','Coiled hair against straight rods when it is squeezed','share',.3,[.05,1],'assumption; straight rods 04-FEL-044, 046','pressing a patch'),
- law('pack','Way to the final packing per stroke','share',.01,[.002,.05],'assumption','runs with a free bundle'),
+ law('pack','Way to the final packing per stroke','share',.1,[.02,.3],'assumption: holds pull the hairs together at once, so the packing follows them within some ten strokes','runs with a free bundle'),
  law('packLoose','Hair in loose hair','share',.03,[.02,.05],'counted from hairs per area and their height','loose patches'),
  law('packCoil','Hair in a fresh coil or twist','share',.18,[.1,.35],'assumption: hairs side by side lie closer than in a felt; twisted cotton yarn 0.38 to 0.6 (04-FEL-077)','photos of fresh coils with a known number of hairs'),
  law('packLocked','Hair in a locked loc','share',.17,[.09,.2],'three other fibres under random stirring (04-FEL-016, 042, 045)','a loc that is weighed and measured'),

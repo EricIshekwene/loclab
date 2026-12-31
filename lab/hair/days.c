@@ -12,7 +12,7 @@ extern unsigned char __heap_base;
 // Same order as `settings`, `holes`, `pieces`, `gones` in loc.js.
 enum {DAY,SIZE,FROM,FALLEN,LOST,LOSTMM,FARTHEST,G0,NIGHT,OWN,WIDE,REST,NEWHAIR,TWISTED,WIND,WINDSHARE,LOOPS,LOSS,TAIL,STIR,SQUASH,PACK,PACKLOOSE,PACKCOIL,PACKLOCKED,PACKHOLD,STIFFEN,SHRINK,DRAWIN,ENDFREE,HALF,KEEPORDER,KEEPCONTOUR,SETTINGS=48};
 enum {RUN,AREA,FIRST,BORN,STOPS,FALLS,NEXT,SPEED,GEN,OUT,CHANCE,FULL,BORNAT,STOPAT,GONEMM,HOLES};
-enum {HAIRS,HAIR,VOLUME,TIPS,ROOTS,TIPTURNS,ROOTTURNS,HOLDS,ORD,PACKING,CONT,LUCK,FORCE,NEAR,GAIN,MESS,SLIPS,DEEP,PIECES};
+enum {HAIRS,HAIR,VOLUME,TIPS,ROOTS,TIPTURNS,ROOTTURNS,HOLDS,ORD,PACKING,CONT,LUCK,FORCE,NEAR,GAIN,MESS,SLIPS,DEEP,KEEP,PIECES};
 enum {WHO,GENERATION,TIP,ROOT,HAIRSPEED,BIRTH,OLD,LUCKY,LOOSE,AGE,GONES};
 enum {WASHED,RETWISTED,STROKES,RUBS=0,PRESS,SLIDE,FADE,ATNIGHT,STROKE,DAYSIZE=2+4*STROKE};
 static const number piece=2;
@@ -24,12 +24,12 @@ static number *S,*H,*P,*F,*G,*D;static int count,room,goneRoom,dayRoom;
 static inline number least(number a,number b){return a<b?a:b;}
 static inline number most(number a,number b){return a>b?a:b;}
 static inline int whole(number x){return (int)__builtin_floor(x);}
-/** e to the power x, as in mathx.js (fdlibm). */
+/** e to the power x for x from -700 to 700, as in mathx.js (fdlibm), without a branch, so that two at a time can be worked out. */
 static inline number power(number x){
- if(!(x>-700))return 0;if(x>700)x=700;
+ x=x<-700?-700:x;x=x>700?700:x;
  const number ln2hi=6.93147180369123816490e-01,ln2lo=1.90821492927058770002e-10,ln2=.6931471805599453,k=__builtin_floor(x/ln2+.5),h=x-k*ln2hi,l=k*ln2lo,r=h-l,t=r*r;
  const number c=r-t*(1.66666666666666019037e-01+t*(-2.77777777770155933842e-03+t*(6.61375632143793436117e-05+t*(-1.65339022054652515390e-06+t*4.13813679705723846039e-08)))),y=1-((l-r*c/(2-c))-h);
- union {unsigned long long bits;number value;} two;two.bits=(unsigned long long)((long long)k+1023)<<52;return y*two.value;
+ union {unsigned long long bits;number value;} two;two.value=k+6755399441055744.;two.bits=(two.bits+1023)<<52;return y*two.value;
 }
 /** Shares the memory: arrays for `c` holes, `r` pieces, `g` fallen hairs, `d` days. Gives the bytes that are needed. */
 int export(place)(int c,int r,int g,int d){
@@ -89,19 +89,23 @@ static void drop(void){
   const int end=(int)(S[FALLEN]-=1);each(a,GONES)F[a*goneRoom+q]=F[a*goneRoom+end];q--;
  }
 }
+/** Lets the compiler work on two pieces at a time: the arrays never overlap. */
+#define pieces2(i,n) _Pragma("clang loop vectorize(assume_safety)") for(int i=0;i<(n);i++)
 /** What the strokes of a day do. */
 static void tangle(const number *day){
  const int n=(int)S[SIZE];number *hairs=part(HAIRS),*hair=part(HAIR),*tips=part(TIPS),*roots=part(ROOTS),*tipTurns=part(TIPTURNS),*rootTurns=part(ROOTTURNS),*holds=part(HOLDS),*order=part(ORD),*packing=part(PACKING),*contour=part(CONT),*luck=part(LUCK);
- number *force=part(FORCE),*near=part(NEAR),*gain=part(GAIN),*mess=part(MESS),*slips=part(SLIPS),*deep=part(DEEP);
+ number *force=part(FORCE),*near=part(NEAR),*gain=part(GAIN),*mess=part(MESS),*slips=part(SLIPS),*deep=part(DEEP),*keep=part(KEEP);
  // 1. Strokes that reach each piece: how far it gives way decides how much of a stroke works on its hairs. A free end goes along with what rubs it.
  number far=0;for(int i=n-1;i>=0;i--){const number l=hairs[i]>0?hair[i]/hairs[i]/contour[i]:0;deep[i]=far+l/2;far+=l;force[i]=0;gain[i]=0;}
  for(const number *s=day+STROKES;s<day+DAYSIZE&&s[RUBS]>0;s+=STROKE){
-  const number rubs=s[RUBS]*(s[ATNIGHT]>0?S[NIGHT]:1)*S[OWN],q2=S[SQUASH]*S[SQUASH];
-  each(i,n){const number p=packing[i],give=s[PRESS]/(p*p*p),g2=give*give,o=order[i];force[i]+=rubs*(g2/(g2+q2)*(1-o)+s[SLIDE]*o)*(s[FADE]>0?power(-deep[i]/s[FADE]):1);}
+  const number rubs=s[RUBS]*(s[ATNIGHT]>0?S[NIGHT]:1)*S[OWN],press=s[PRESS],slide=s[SLIDE],fade=s[FADE],q2=S[SQUASH]*S[SQUASH];
+  if(fade>0)pieces2(i,n)keep[i]=power(-deep[i]/fade);else pieces2(i,n)keep[i]=1;
+  pieces2(i,n){const number p=packing[i],give=press/(p*p*p),g2=give*give,o=order[i];force[i]+=rubs*(g2/(g2+q2)*(1-o)+slide*o)*keep[i];}
  }
- each(i,n)force[i]*=luck[i]*(S[ENDFREE]>0?1-power(-(far-deep[i])/S[ENDFREE]):1);
+ const number end=S[ENDFREE];if(end>0)pieces2(i,n)force[i]*=1-power(-(far-deep[i])/end);
+ pieces2(i,n)force[i]*=luck[i];
  // 2. Means over about one coil turn (3 pieces to both sides); beyond the end of the loc there is nothing.
- each(i,n){number h=0,m=0;for(int j=-3;j<=3;j++){const int q=i+j;if(q<0||q>=n)continue;const number g=4-(j<0?-j:j);h+=g*holds[q];m+=g*(1-order[q]);}near[i]=h/16;mess[i]=m/16;}
+ each(i,n){number h=0,m=0;const int from=i<3?-i:-3,to=i>n-4?n-1-i:3;for(int j=from;j<=to;j++){const number g=4-(j<0?-j:j);h+=g*holds[i+j];m+=g*(1-order[i+j]);}near[i]=h/16;mess[i]=m/16;}
  // 3. Loose ends wind round what they touch. A tip lies towards the root of its hair, a root end towards its tip.
  each(i,n){
   const number t=tips[i],r=roots[i],f=force[i];if(!(t>0||r>0)||!(f>0))continue;
@@ -111,21 +115,22 @@ static void tangle(const number *day){
  }
  // 4. A hold slips open when the loose side of one of its hairs is pulled through. That side has to slip through every hold it still has first: the chance
  //    falls with their number. Counted from the tips towards the skin, and for hairs that fell from their root end towards the tip.
- number loose=0;each(i,n){const number h=hairs[i];if(i&&loose>0)loose*=power(-holds[i-1]*piece/S[TAIL]);loose+=tips[i];slips[i]=h>0?least(1,loose/h):0;if(roots[i]>0&&h>0)loose*=most(0,1-roots[i]/h);}
- loose=0;for(int i=n-1;i>=0;i--){const number h=hairs[i];if(i<n-1&&loose>0)loose*=power(-holds[i+1]*piece/S[TAIL]);loose+=roots[i];if(h>0){slips[i]+=least(1,loose/h);if(tips[i]>0)loose*=most(0,1-tips[i]/h);}}
- each(i,n){
-  if(!(hair[i]>0))continue;
-  const number f=force[i],lost=S[LOSS]*f,all=S[WINDSHARE]*packing[i]/S[WIDE],had=holds[i];
-  // 5. Holds: from loose ends, from loops, minus those that slip open. Of the windings of one end only the outermost can.
-  const number h=(had+gain[i]/hair[i]+(all>had?S[LOOPS]*(1-power(-S[WIND]*f*(1-order[i])))*(all-had):0))*power(-lost*slips[i]);holds[i]=h;
-  if(tipTurns[i]>1e-6)tipTurns[i]*=power(-lost*(1-power(-tipTurns[i]/S[TAIL]))*S[TAIL]/tipTurns[i]);
-  if(rootTurns[i]>1e-6)rootTurns[i]*=power(-lost*(1-power(-rootTurns[i]/S[TAIL]))*S[TAIL]/rootTurns[i]);
-  // 6. Order goes, faster beside places where it is gone already. 7. Packing follows the holds. 8. So does the length.
-  order[i]*=power(-S[STIR]*f*(mess[i]+.02));
-  const number close=h*h/(h*h+S[PACKHOLD]*S[PACKHOLD]),puff=S[PACKLOOSE]+(S[PACKCOIL]-S[PACKLOOSE])*order[i],stiff=h/S[STIFFEN];
-  packing[i]+=(puff+(S[PACKLOCKED]-puff)*close-packing[i])*(1-power(-S[PACK]*f));
-  if(day[WASHED]>0)contour[i]+=(S[REST]-contour[i])*S[SHRINK]/(1+stiff*stiff)*(1-.8*order[i]*S[TWISTED]);
-  contour[i]+=(S[REST]-contour[i])*(1-power(-S[DRAWIN]*f))*h/(h+S[STIFFEN]);
+ const number tail=S[TAIL];pieces2(i,n)keep[i]=power(-holds[i]*piece/tail);
+ number loose=0;each(i,n){const number h=hairs[i];if(i)loose*=keep[i-1];loose+=tips[i];slips[i]=h>0?least(1,loose/h):0;if(roots[i]>0&&h>0)loose*=most(0,1-roots[i]/h);}
+ loose=0;for(int i=n-1;i>=0;i--){const number h=hairs[i];if(i<n-1)loose*=keep[i+1];loose+=roots[i];if(h>0){slips[i]+=least(1,loose/h);if(tips[i]>0)loose*=most(0,1-tips[i]/h);}}
+ // 5. Holds: from loose ends, from loops, minus those that slip open. Of the windings of one end only the outermost can.
+ const number loss=S[LOSS],loops=S[LOOPS],wind=S[WIND],touch=S[WINDSHARE]/S[WIDE];
+ pieces2(i,n){const number had=holds[i],l=hair[i],lack=touch*packing[i]-had,h=(had+gain[i]/(l>0?l:1)+loops*(1-power(-wind*force[i]*(1-order[i])))*(lack>0?lack:0))*power(-loss*force[i]*slips[i]);holds[i]=l>0?h:had;}
+ pieces2(i,n){
+  const number a=loss*force[i]*tail,t=tipTurns[i],r=rootTurns[i],t1=t>1e-6?t:1,r1=r>1e-6?r:1;
+  tipTurns[i]=t>1e-6?t*power(-a*(1-power(-t1/tail))/t1):t;rootTurns[i]=r>1e-6?r*power(-a*(1-power(-r1/tail))/r1):r;
+ }
+ // 6. Order goes, faster beside places where it is gone already. 7. Packing follows the holds. 8. So does the length.
+ const number stir=S[STIR],pack=S[PACK],loosely=S[PACKLOOSE],coiled=S[PACKCOIL],locked=S[PACKLOCKED],hold2=S[PACKHOLD]*S[PACKHOLD],stiffen=S[STIFFEN],rest=S[REST],shrink=day[WASHED]>0?S[SHRINK]:0,steady=.8*S[TWISTED],draw=S[DRAWIN];
+ pieces2(i,n){
+  const number f=force[i],h=holds[i],o=order[i]*power(-stir*f*(mess[i]+.02)),close=h*h/(h*h+hold2),puff=loosely+(coiled-loosely)*o,stiff=h/stiffen,p=packing[i];number c=contour[i];const int is=hair[i]>0;
+  order[i]=is?o:order[i];packing[i]=is?p+(puff+(locked-puff)*close-p)*(1-power(-pack*f)):p;
+  c+=(rest-c)*shrink/(1+stiff*stiff)*(1-steady*o);c+=(rest-c)*(1-power(-draw*f))*h/(h+stiffen);contour[i]=is?c:contour[i];
  }
  if(day[RETWISTED]>0)retwist();
  drop();

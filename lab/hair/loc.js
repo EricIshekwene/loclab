@@ -32,7 +32,7 @@ export const retwists=[{name:'Palm roll',order:.9,contour:1.3},{name:'Comb twist
 // Lists in the memory of days.c, in the same order as there.
 const settings=['day','size','from','fallen','lost','lostMm','farthest','g0','night','own','wide','rest','newHair','twisted','wind','windShare','loops','loss','tail','stir','squash','pack','packLoose','packCoil','packLocked','packHold','stiffen','shrink','drawIn','endFree','half','keepOrder','keepContour']
 const holes=['run','area','first','born','stops','falls','next','speed','generation','out','chance','full','bornAt','stopAt','gone']
-const pieces=['hairs','hair','volume','tips','roots','tipTurns','rootTurns','holds','order','packing','contour','luck','force','near','gain','mess','slips','deep']
+const pieces=['hairs','hair','volume','tips','roots','tipTurns','rootTurns','holds','order','packing','contour','luck','force','near','gain','mess','slips','deep','keep']
 const fallen=['k','gen','tip','root','speed','born','old','chance','loose','age']
 const at=Object.freeze(Object.fromEntries(settings.map((name,i)=>[name,i]))),settingRoom=48,strokeSize=5,daySize=2+4*strokeSize
 
@@ -44,13 +44,14 @@ export class Loc{
   * @param {number} o.count - holes in the section @param {ArrayLike<number>} [o.who] - their numbers on the head @param {ArrayLike<number>} [o.wide] @param {ArrayLike<number>} [o.thin] - width and thickness of their hair [um]
   * @param {ArrayLike<number>} [o.run] - way of every hair over the scalp to its loc [mm] @param {ArrayLike<number>} [o.area] - speed of the area against the mean of the head
   * @param {number[]} [o.normal] - direction out of the skin @param {Life} [o.life] - habits, shared by all locs of a head @param {object} [o.laws] - other free numbers @param {object[]} [o.touched] - hairs that were plucked or shocked @param {object} [o.growth] - growth of the average hair, shared by all locs
+  * @param {Loc} [o.same] - the same section on day 0, made before: its hairs are copied instead of being drawn again (for other habits or other laws)
   */
- constructor({seed,id=0,values,count,who,wide,thin,run,area,normal=[0,0,1],life,laws={},touched=[],growth}){
+ constructor({seed,id=0,values,count,who,wide,thin,run,area,normal=[0,0,1],life,laws={},touched=[],growth,same}){
   this.seed=seed;this.id=id;this.values=values;this.count=count;this.laws={...usualLaws,...laws};this.life=life??new Life({seed,values});this.start=starts[values.start]??starts[0]
   this.who=who??Int32Array.from({length:count},(_,k)=>k);const w=k=>(wide?wide[k]:98)/1000,t=k=>(thin?thin[k]:58)/1000,section=Float64Array.from({length:count},(_,k)=>PI/4*w(k)*t(k));let mean=0;for(const a of section)mean+=a/count
-  this.clock=new Clock({seed,values,count,who:this.who,area,thick:Float64Array.from(section,a=>sqrt(a/mean)),touched,growth})
+  this.clock=new Clock({seed,values,count,who:this.who,area,thick:Float64Array.from(section,a=>sqrt(a/mean)),touched,growth,same:same?.clock})
   // Length of the hair of every hole on day 0: cut to `startMm`, never quite evenly, and less where a young hair stands.
-  const first=Float64Array.from({length:count},(_,k)=>this.clock.phase(k)===4?0:min(values.startMm*exp(values.startUneven*bell(seed,P.cut,this.who[k])),this.clock.made(k)))
+  const first=same?same.first:Float64Array.from({length:count},(_,k)=>this.clock.phase(k)===4?0:min(values.startMm*exp(values.startUneven*bell(seed,P.cut,this.who[k])),this.clock.made(k)))
   let low=0,high=0;for(let k=0;k<count;k++){const r=run?run[k]:0;low=min(low,r-first[k]);high=max(high,r)}
   const from=floor(low/piece)-1,L=this.laws,keep=retwists[values.retwistBy]??retwists[0],now={day:0,size:ceil(high/piece)+1-from,from,farthest:high,night:nightShare(normal,values),own:exp(L.luckLoc*bell(seed,P.loc,id)),wide:2*sqrt(mean/PI),rest:1/values.coilRise,newHair:values.newHairMm,twisted:this.start.contour<2?1:0,half:stagesOf.halfLocked,keepOrder:keep.order,keepContour:keep.contour,...L}
   this.#x=new WebAssembly.Instance(module,{}).exports;this.#fit(now.size,64)
