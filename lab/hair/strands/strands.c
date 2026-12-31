@@ -156,8 +156,8 @@ static int inverse(const M4*a,M4*r,double low){
 }
 
 // ---------------------------------------------------------------- the state
-enum{GRAVITY_X,GRAVITY_Y,GRAVITY_Z,INERTIA,DRAG,NEWTONS,NEWTON_TOL,OUTERS,OUTER_TOL,SWEEPS,MOVE_LIMIT,SKIN,PUSH,KINETIC,LIGHT,ADHESION,SELF_SKIP,RELAX,CONTACTS,SPIN_RUB,WRAP_X,WRAP_Y,WRAP_Z,NUMBERS=32};
-enum{I_TIME,I_STEP,I_STEPS,I_REJECTED,I_NEWTONS,I_OUTERS,I_LEFT,I_CONTACTS,I_PAIRS,I_COLOURS,I_GAP,I_MOVE,I_BUILDS,I_SOFTER,I_UNSETTLED,I_SOLVES,I_CLOSEST};
+enum{GRAVITY_X,GRAVITY_Y,GRAVITY_Z,INERTIA,DRAG,NEWTONS,NEWTON_TOL,OUTERS,OUTER_TOL,SWEEPS,MOVE_LIMIT,SKIN,PUSH,KINETIC,LIGHT,ADHESION,SELF_SKIP,RELAX,CONTACTS,SPIN_RUB,WRAP_X,WRAP_Y,WRAP_Z,BRAKE,NUMBERS=32};
+enum{I_TIME,I_STEP,I_STEPS,I_REJECTED,I_NEWTONS,I_OUTERS,I_LEFT,I_CONTACTS,I_PAIRS,I_COLOURS,I_GAP,I_MOVE,I_BUILDS,I_SOFTER,I_UNSETTLED,I_SOLVES,I_CLOSEST,I_BRAKED,I_AGAIN};
 enum{E_KINETIC,E_STRETCH,E_BEND,E_TWIST,E_HEIGHT,E_GUIDE,E_WORK,E_RUB,E_DRAG,E_LOAD,E_LOST};
 enum{MAT_E,MAT_G,MAT_RHO,MAT_MU,MAT_SCALES,MAT_SPARE,MATS=6};
 enum{T_KIND,T_P0,T_P1=4,T_RADIUS=7,T_MU,T_SCALES,T_VELOCITY,T_TURN=13,T_CENTRE=16,T_SWING=19,T_FREQUENCY=22,T_PHASE,T_FORCE,T_TORQUE=27,T_NEW0=30,T_NEW1=33,T_SHIFT=36,T_THROUGH=39,TOOLS=40};
@@ -189,9 +189,10 @@ struct Sim{
  // pairs that are near each other, with the force kept from the step before
  int np,npTool,capP;int*pa,*pb,*ps;double*pr;
  Contact*con;int*act,na;int*ord,*colourStart,nc;int*colourOf;uint64_t*used;
- int *cellOf,*cellHead,*cellList,*cell3,cells;int*cnt;
+ int *cellOf,*cellHead,*cellList,*cell3,cells;int*cnt,*found;
+ double*look,*room,*went,*brake; // how far the list looks ahead from each edge, what that leaves each node, way of the last try, extra drag (N s/mm)
  double P[NUMBERS],info[NUMBERS],energy[NUMBERS];
- double dt,dtSoft,skinNow,geo,shrink;int newton,relaxOnly,useW,base,built,adapt;
+ double dt,dtSoft,skinNow,geo,shrink,reach,toolLook;int newton,base,built,adapt,tries,failed,form;
  int across[3];double per[3]; // cells across the patch and cells per mm where its borders wrap round
  double*links;int nl,capL;
  void*pool;
@@ -252,7 +253,7 @@ Sim*OUT(ss_create)(int hairs,const int*counts,int tools,int threads){
  int**ints[]={&S->hold,&S->holdSpin};for(int k=0;k<2;k++){*ints[k]=take(sizeof(int)*(nn+1));for(int i=0;i<nn;i++)(*ints[k])[i]=-1;}
  double**three[]={&S->x,&S->v,&S->m1,&S->kap,&S->load,&S->aim,&S->x0,&S->v0,&S->m10,&S->t,&S->t0,&S->m2,&S->kd,&S->xl};
  for(unsigned k=0;k<sizeof(three)/sizeof(*three);k++)*three[k]=take(sizeof(double)*3*(nn+2));
- double**one[]={&S->spin,&S->tau,&S->rest,&S->ha,&S->hb,&S->guide,&S->spin0,&S->tau0,&S->len,&S->mass,&S->spinMass,&S->did,&S->pull};
+ double**one[]={&S->spin,&S->tau,&S->rest,&S->ha,&S->hb,&S->guide,&S->spin0,&S->tau0,&S->len,&S->mass,&S->spinMass,&S->did,&S->pull,&S->look,&S->room,&S->went,&S->brake};
  for(unsigned k=0;k<sizeof(one)/sizeof(*one);k++)*one[k]=take(sizeof(double)*(nn+2));
  double**four[]={&S->bs,&S->f,&S->q,&S->p,&S->pold,&S->h,&S->vr,&S->vh,&S->react};
  for(unsigned k=0;k<sizeof(four)/sizeof(*four);k++)*four[k]=take(sizeof(double)*4*(nn+2));
@@ -275,7 +276,7 @@ Sim*OUT(ss_create)(int hairs,const int*counts,int tools,int threads){
 void OUT(ss_free)(Sim*S){
 #ifndef __wasm__
  closePool(S);
- void*all[]={S->start,S->hairOf,S->hold,S->holdSpin,S->x,S->v,S->m1,S->kap,S->load,S->aim,S->x0,S->v0,S->m10,S->t,S->t0,S->m2,S->kd,S->xl,S->spin,S->tau,S->rest,S->ha,S->hb,S->guide,S->spin0,S->tau0,S->len,S->mass,S->spinMass,S->did,S->pull,
+ void*all[]={S->start,S->hairOf,S->hold,S->holdSpin,S->x,S->v,S->m1,S->kap,S->load,S->aim,S->x0,S->v0,S->m10,S->t,S->t0,S->m2,S->kd,S->xl,S->spin,S->tau,S->rest,S->ha,S->hb,S->guide,S->spin0,S->tau0,S->len,S->mass,S->spinMass,S->did,S->pull,S->look,S->room,S->went,S->brake,
   S->bs,S->f,S->q,S->p,S->pold,S->h,S->Z,S->W,S->IW,S->vr,S->vh,S->react,S->rho,S->hprim,S->hdual,S->hres,S->mat,S->tool,S->tl,S->fix,S->mark,S->touched,S->A0,S->A1,S->A2,S->Di,S->L1,S->L2,S->used,S->cellOf,S->cellList,S->cell3,S->cnt,S->cellHead,
   S->pa,S->pb,S->ps,S->pr,S->con,S->act,S->ord,S->colourStart,S->colourOf,S->links};
  for(unsigned k=0;k<sizeof(all)/sizeof(*all);k++)drop(all[k]);
@@ -560,7 +561,7 @@ static void equations(Sim*S,int h,double geo){
    f[4*i+c]=push-dt*f[4*i+c]+(S->newton>0?dt2*y[4*i+c]:0);
   }
   for(int c=0;c<4;c++){S->A0[j].c[c]*=dt2;S->A1[j].c[c]*=dt2;S->A2[j].c[c]*=dt2;}
-  double d=m*(in+dt*dr);for(int c=0;c<3;c++)S->A0[j].c[c][c]+=d;S->A0[j].c[3][3]+=J*(in+dt*dr)+(i==n-1?1:0);
+  double d=m*(in+dt*dr)+dt*S->brake[j];for(int c=0;c<3;c++)S->A0[j].c[c][c]+=d;S->A0[j].c[3][3]+=J*(in+dt*dr)+(i==n-1?1:0);
  }
  // What the held places add to the right side of their free neighbours.
  for(int i=0;i<n;i++){
@@ -601,21 +602,25 @@ INLINE v4 copyOf(Sim*S,int a,int b){
 }
 INLINE int wraps(Sim*S){return S->P[WRAP_X]>0||S->P[WRAP_Y]>0||S->P[WRAP_Z]>0;}
 INLINE unsigned bucket(int x,int y,int z,int cells){return ((unsigned)x*73856093u^(unsigned)y*19349663u^(unsigned)z*83492791u)&(unsigned)(cells-1);}
+/* Near edges of every edge. Of two edges the one that looks further finds the pair (with the same look the one with
+   the lower number), so a few fast places do not make the list long for all the others. */
 static void pairsOf(Sim*S,int from,int to,int wk){
- (void)wk;int fill=S->base;
+ (void)wk;int fill=S->base,round=wraps(S);
  for(int i=from;i<to;i++){
-  int n=0,*out=fill?S->pb+S->cnt[i]:0,round=wraps(S);
-  if(i+1<S->nn&&S->hairOf[i+1]==S->hairOf[i]){
-   v4 p=get3(S->x+3*i),d1=get3(S->x+3*i+3)-p;double wi=larger(S->ha[i],S->hb[i]);
-   for(int m=0;m<27;m++){
-    int cx=S->cell3[3*i]+m%3-1,cy=S->cell3[3*i+1]+m/3%3-1,cz=S->cell3[3*i+2]+m/9-1;
-    if(S->P[WRAP_X]>0)cx=(cx+S->across[0])%S->across[0];if(S->P[WRAP_Y]>0)cy=(cy+S->across[1])%S->across[1];if(S->P[WRAP_Z]>0)cz=(cz+S->across[2])%S->across[2];unsigned b=bucket(cx,cy,cz,S->cells);
+  int n=0,*out=fill?S->found+S->cnt[i]:0;double mine=S->look[i];
+  if(mine>0){
+   v4 p=get3(S->x+3*i),d1=get3(S->x+3*i+3)-p;double wi=larger(S->ha[i],S->hb[i]);int lo[3],hi[3];
+   for(int c=0;c<3;c++){int r=1+(int)((S->reach+2*mine)*S->per[c]*(1-1e-12));lo[c]=-r;hi[c]=r;if(S->P[WRAP_X+c]>0&&2*r+1>S->across[c]){lo[c]=0;hi[c]=S->across[c]-1;}}
+   for(int z=lo[2];z<=hi[2];z++)for(int y=lo[1];y<=hi[1];y++)for(int x=lo[0];x<=hi[0];x++){
+    int cell[3]={S->cell3[3*i]+x,S->cell3[3*i+1]+y,S->cell3[3*i+2]+z};
+    if(round)for(int c=0;c<3;c++)if(S->P[WRAP_X+c]>0){int m=cell[c]%S->across[c];cell[c]=m<0?m+S->across[c]:m;}
+    unsigned b=bucket(cell[0],cell[1],cell[2],S->cells);
     for(int k=S->cellHead[b];k<S->cellHead[b+1];k++){
-     int j=S->cellList[k];if(j<=i||S->cell3[3*j]!=cx||S->cell3[3*j+1]!=cy||S->cell3[3*j+2]!=cz)continue;
-     if(S->hairOf[j]==S->hairOf[i]&&(S->P[SELF_SKIP]<0||j-i<=(int)S->P[SELF_SKIP]))continue;
+     int j=S->cellList[k];double his=S->look[j];if(j==i||his>mine||(his==mine&&j<i)||S->cell3[3*j]!=cell[0]||S->cell3[3*j+1]!=cell[1]||S->cell3[3*j+2]!=cell[2])continue;
+     if(S->hairOf[j]==S->hairOf[i]&&(S->P[SELF_SKIP]<0||(j>i?j-i:i-j)<=(int)S->P[SELF_SKIP]))continue;
      v4 q=get3(S->x+3*j),d2=get3(S->x+3*j+3)-q;if(round)q+=copyOf(S,i,j);double u,v;nearest(p,d1,q,d2,0,&u,&v);
-     v4 d=p+d1*u-q-d2*v;double lim=wi+larger(S->ha[j],S->hb[j])+S->skinNow;if(dot(d,d)>=lim*lim)continue;
-     if(fill){int at=n;while(at>0&&out[at-1]>j){out[at]=out[at-1];at--;}out[at]=j;S->pa[S->cnt[i]+n]=i;}
+     v4 d=p+d1*u-q-d2*v;double lim=wi+larger(S->ha[j],S->hb[j])+mine+his;if(dot(d,d)>=lim*lim)continue;
+     if(fill)out[n]=j;
      n++;
     }
    }
@@ -630,11 +635,30 @@ static int toolNear(Sim*S,int k,int i,double*gap){
  double u,v;v4 d1=get3(S->x+3*i+3)-p,d2=kind==SPHERE?(v4){0}:get3(T+T_P1)-q;nearest(p,d1,q,d2,kind==CYLINDER,&u,&v);
  *gap=size(p+d1*u-q-d2*v)-T[T_RADIUS];return 1;
 }
+/* Puts n pairs in order by a and then by b (two passes of counting, the second keeps the order of the first). */
+static void inOrder(int*a,int*b,int n,int top){
+ int*at=take(sizeof(int)*(top+2)),*c=take(sizeof(int)*(n+1)),*d=take(sizeof(int)*(n+1));
+ for(int turn=0;turn<2;turn++){
+  const int*x=turn?c:a,*y=turn?d:b,*key=turn?x:y;int*u=turn?a:c,*v=turn?b:d;
+  for(int k=0;k<=top;k++)at[k]=0;
+  for(int k=0;k<n;k++)at[key[k]+1]++;
+  for(int k=0;k<top;k++)at[k+1]+=at[k];
+  for(int k=0;k<n;k++){int o=at[key[k]]++;u[o]=x[k];v[o]=y[k];}
+ }
+ drop(at);drop(c);drop(d);
+}
 /* New list of near pairs. The forces of pairs that were in the old list are kept. */
-static void neighbours(Sim*S,double reachMore){
- int nn=S->nn;double most=0,wide=0;
- for(int i=0;i+1<nn;i++)if(S->hairOf[i]==S->hairOf[i+1]){most=larger(most,S->len[i]);wide=larger(wide,larger(S->ha[i],S->hb[i]));}
- S->skinNow=larger(S->P[SKIN],reachMore);double cell=most+2*wide+S->skinNow,inv=1/cell;
+static void neighbours(Sim*S){
+ int nn=S->nn;double most=0,wide=0,low=.5*S->P[SKIN],high=5*S->P[SKIN],top=low;
+ // An edge looks three steps ahead, as fast as its nodes are now or were in a try that failed.
+ for(int i=0;i<nn;i++){double way=size(get3(S->p+4*i))*S->dt;S->went[i]=S->failed?larger(way,S->went[i]):way;S->room[i]=high;S->look[i]=0;}
+ for(int i=0;i+1<nn;i++)if(S->hairOf[i]==S->hairOf[i+1]){
+  most=larger(most,S->len[i]);wide=larger(wide,larger(S->ha[i],S->hb[i]));
+  double l=smaller(high,larger(low,3*larger(S->went[i],S->went[i+1])));S->look[i]=l;top=larger(top,l);S->room[i]=smaller(S->room[i],l);S->room[i+1]=smaller(S->room[i+1],l);
+ }
+ double pace=0;
+ for(int k=0;k<S->nt;k++){const double*T=S->tool+TOOLS*k;if(T[T_KIND]>0){v4 a=get3(T+T_NEW0)-get3(T+T_P0),b=get3(T+T_NEW1)-get3(T+T_P1);double w=T[T_KIND]==PLANE?10:1;pace=larger(pace,root(larger(dot(a,a),w*w*dot(b,b))));}}
+ S->toolLook=smaller(high,larger(low,3*pace));S->skinNow=2*top;S->reach=most+2*wide;double inv=1/(S->reach+2*low);
  for(int c=0;c<3;c++){double w=S->P[WRAP_X+c];S->per[c]=inv;if(w>0){S->across[c]=(int)__builtin_floor(w*inv);if(S->across[c]<3)S->across[c]=3;S->per[c]=S->across[c]/w;}}
  for(int k=0;k<=S->cells;k++)S->cellHead[k]=0;
  for(int i=0;i<nn;i++){S->cellOf[i]=-1;if(i+1<nn&&S->hairOf[i]==S->hairOf[i+1]){
@@ -648,13 +672,15 @@ static void neighbours(Sim*S,double reachMore){
  {int total=0;for(int i=0;i<nn;i++)if(S->cellOf[i]>=0)total++;S->cellHead[S->cells]=total;}
  S->base=0;each(S,pairsOf,nn,256);
  int total=0;for(int i=0;i<nn;i++){int c=S->cnt[i];S->cnt[i]=total;total+=c;}S->cnt[nn]=total;
+ S->found=take(sizeof(int)*(total+1));S->base=1;each(S,pairsOf,nn,256);
  int tools=0;double g;
- for(int k=0;k<S->nt;k++)if(S->tool[TOOLS*k]>0)for(int i=0;i<nn;i++)if(S->hairOf[i]+1!=(int)S->tool[TOOLS*k+T_THROUGH]&&toolNear(S,k,i,&g)&&g<wide+S->skinNow)tools++;
+ for(int k=0;k<S->nt;k++)if(S->tool[TOOLS*k]>0)for(int i=0;i<nn;i++)if(S->hairOf[i]+1!=(int)S->tool[TOOLS*k+T_THROUGH]&&toolNear(S,k,i,&g)&&g<wide+S->room[i]+S->toolLook)tools++;
  int all=total+tools,oldN=S->np,*oa=S->pa,*ob=S->pb,*os=S->ps;double*or=S->pr;
  int cap=all+all/4+64;S->pa=take(sizeof(int)*cap);S->pb=take(sizeof(int)*cap);S->ps=take(sizeof(int)*cap);S->pr=take(sizeof(double)*3*cap);
- S->base=1;each(S,pairsOf,nn,256);
+ for(int i=0;i<nn;i++)for(int k=S->cnt[i];k<S->cnt[i+1];k++){int j=S->found[k];S->pa[k]=j<i?j:i;S->pb[k]=j<i?i:j;}
+ drop(S->found);S->found=0;inOrder(S->pa,S->pb,total,nn);
  S->npTool=total;int at=total;
- for(int k=0;k<S->nt;k++)if(S->tool[TOOLS*k]>0)for(int i=0;i<nn;i++)if(S->hairOf[i]+1!=(int)S->tool[TOOLS*k+T_THROUGH]&&toolNear(S,k,i,&g)&&g<wide+S->skinNow){S->pa[at]=i;S->pb[at]=-1-k;at++;}
+ for(int k=0;k<S->nt;k++)if(S->tool[TOOLS*k]>0)for(int i=0;i<nn;i++)if(S->hairOf[i]+1!=(int)S->tool[TOOLS*k+T_THROUGH]&&toolNear(S,k,i,&g)&&g<wide+S->room[i]+S->toolLook){S->pa[at]=i;S->pb[at]=-1-k;at++;}
  S->np=all;
  int o=0;for(int k=0;k<all;k++){
   while(o<oldN){int hair=ob[o]>=0,mine=S->pb[k]>=0;int less=hair!=mine?hair>mine:hair?(oa[o]<S->pa[k]||(oa[o]==S->pa[k]&&ob[o]<S->pb[k])):(ob[o]>S->pb[k]||(ob[o]==S->pb[k]&&oa[o]<S->pa[k]));if(less)o++;else break;}
@@ -666,13 +692,14 @@ static void neighbours(Sim*S,double reachMore){
  for(int k=0;k<S->nt;k++)for(int c=0;c<6;c++)S->tl[6*k+c]=S->tool[TOOLS*k+T_P0+c];
  S->built=1;S->info[I_BUILDS]++;S->info[I_PAIRS]=all;
 }
-/* Largest way of a node or tool since the list was made (x = present or new places). */
-static double strayed(Sim*S,int newPose){
+/* Largest way of a node or tool since the list was made, over the way that the list allows. Up to 1 no pair is missing.
+   ahead 1 counts the way of this step too, at the speeds of the first guess. */
+static double strayed(Sim*S,int ahead){
  double m=0,g=0;
- for(int i=0;i<S->nn;i++){v4 d=get3(S->x+3*i)-get3(S->xl+3*i);m=larger(m,dot(d,d));}
+ for(int i=0;i<S->nn;i++){v4 d=get3(S->x+3*i)-get3(S->xl+3*i);double w=size(d);if(ahead)w+=size(get3(S->p+4*i))*S->dt;w/=S->room[i];if(!(w<=m))m=w;}
  for(int k=0;k<S->nt;k++){const double*T=S->tool+TOOLS*k;if(T[T_KIND]<=0)continue;
-  v4 a=get3(T+(newPose?T_NEW0:T_P0))-get3(S->tl+6*k),b=get3(T+(newPose?T_NEW1:T_P1))-get3(S->tl+6*k+3);double w=T[T_KIND]==PLANE?10:1;g=larger(g,larger(dot(a,a),w*w*dot(b,b)));}
- return root(m)+larger(root(m),root(g));
+  v4 a=get3(T+T_NEW0)-get3(S->tl+6*k),b=get3(T+T_NEW1)-get3(S->tl+6*k+3);double w=T[T_KIND]==PLANE?10:1;g=larger(g,larger(dot(a,a),w*w*dot(b,b)));}
+ return larger(m,root(g)/S->toolLook);
 }
 
 // ---------------------------------------------------------------- contacts
@@ -916,7 +943,7 @@ static void settle(Sim*S){
   int s=S->start[h],e=S->start[h+1],held=0;
   for(int j=s;j<e;j++){
    const unsigned char*x=S->fix+4*j;held|=x[0]|(j<e-1&&x[3]);v4 v=get3(q+4*j);
-   drag+=dt*P[DRAG]*(S->mass[j]*dot(v,v)+(j<e-1?S->spinMass[j]*q[4*j+3]*q[4*j+3]:0));load+=dt*dot(get3(S->load+3*j),v);
+   drag+=dt*(P[DRAG]*(S->mass[j]*dot(v,v)+(j<e-1?S->spinMass[j]*q[4*j+3]*q[4*j+3]:0))+S->brake[j]*dot(v,v));load+=dt*dot(get3(S->load+3*j),v);
    for(int c=0;c<4;c++)S->react[4*j+c]=0;
    put3(S->v+3*j,v);S->spin[j]=q[4*j+3];S->pull[j]=j<e-1?S->bs[4*j+3]*(S->len[j]-S->rest[j]):0;
   }
@@ -927,14 +954,41 @@ static void settle(Sim*S){
  E[E_WORK]+=work;E[E_RUB]+=rub;E[E_DRAG]+=drag;E[E_LOAD]+=load;
  for(int k=0;k<S->nt;k++){double*T=S->tool+TOOLS*k;put3(T+T_P0,get3(T+T_NEW0));put3(T+T_P1,get3(T+T_NEW1));put3(T+T_CENTRE,get3(T+T_CENTRE)+get3(T+T_SHIFT));}
 }
+/* A place where two hairs come free runs further in one step than two near hairs may, however short the step is, as
+   long as its own spring is stronger than its drag. Instead of a shorter step for the whole scene, such a place gets a
+   drag of its own (`brake`), so large that it goes about .65 of the allowed way, and loses it when it is through.
+   At rest a brake does nothing. near: largest way of a pair over the allowed one; returns 1 when the step has to be done again. */
+static int restrain(Sim*S,double*near,int failed){
+ double dt=S->dt,goal=.65;int braked=0,again=0;double*want=S->went;
+ for(int i=0;i<S->nn;i++)want[i]=0;
+ for(int k=0;k<S->np;k++){
+  const Contact*C=S->con+k;double w=C->bias;if(!(w>.3))continue;
+  int e[4]={S->pa[k],S->pa[k]+1,S->pb[k]>=0?S->pb[k]:-1,S->pb[k]>=0?S->pb[k]+1:-1};double way[4]={0},most=0;
+  for(int j=0;j<4;j++)if(e[j]>=0){way[j]=size(get3(S->x+3*e[j])-get3(S->x0+3*e[j]));most=larger(most,way[j]);}
+  for(int j=0;j<4;j++)if(e[j]>=0&&way[j]>.35*most)want[e[j]]=larger(want[e[j]],w);
+ }
+ for(int h=0;h<S->nh;h++){
+  int s=S->start[h],e=S->start[h+1],any=0;for(int i=s;i<e;i++)any|=S->brake[i]>0||want[i]>goal;
+  if(!any)continue;
+  if(!S->touched[h]&&!S->hprim[h]){give(S,h);S->hprim[h]=1;}
+  for(int i=s;i<e;i++)if(!S->fix[4*i]&&(S->brake[i]>0||want[i]>goal)){
+   const M4*z=S->Z+i;double own=3/(z->c[0][0]+z->c[1][1]+z->c[2][2]),had=dt*S->brake[i],now=had,w=want[i]/goal;
+   if(w>1){now+=own*(smaller(w,8)*(failed?1.2:1)-1);if(want[i]>1)again=1;}
+   else if(!failed)now=larger(0,now+own*(larger(w,.7)-1));
+   S->brake[i]=now/dt;if(now>0)braked++;
+  }
+ }
+ S->info[I_BRAKED]=braked;
+ // With many places on the brake the whole scene is moving, and then the step has to be shorter.
+ // A pair that went too far and that no brake can hold (held nodes, tools) keeps its way: then the step is too long.
+ if(again||*near<=1){double share=(double)braked/S->nn/.06;*near=again?smaller(share,1):share;}
+ return again;
+}
 /* One step of dt seconds. Returns 1 when it counts, 0 when it was thrown away (then the scene is as before). */
 int OUT(ss_step)(Sim*S,double dt){
  double*I=S->info,*P=S->P;S->dt=dt;S->geo=1;S->newton=0;S->shrink=.5;int touching=P[CONTACTS]>0&&(S->nh>1||S->nt>0||P[SELF_SKIP]>=0);
  poses(S,dt);each(S,begin,S->nh,8);
- if(touching){
-  double fast=0;for(int i=0;i<S->nn;i++)fast=larger(fast,dot(get3(S->p+4*i),get3(S->p+4*i)));fast=root(fast)*dt;
-  if(!S->built||strayed(S,1)+2*fast>.8*S->skinNow)neighbours(S,smaller(6*fast,10*P[SKIN]));
- }else{S->np=0;S->na=0;}
+ if(touching){if(!S->built||S->failed||strayed(S,1)>.8)neighbours(S);}else{S->np=0;S->na=0;}
  int most=(int)P[NEWTONS];
  for(int it=0;it<most;it++){
   S->newton=it;each(S,setUp,S->nh,4);
@@ -950,21 +1004,27 @@ int OUT(ss_step)(Sim*S,double dt){
  }
  each(S,arrive,S->nh,8);
  double worst=0;for(int h=0;h<S->nh;h++)if(!(S->hres[h]<=worst))worst=S->hres[h];
- double gap=1e30,low=1e30;
+ double gap=1e30,low=1e30,near=0;int again=0;S->failed=0;
  if(S->np){
-  each(S,passing,S->np,256);for(int k=0;k<S->np;k++)if(!(S->con[k].bias<=worst))worst=S->con[k].bias;
-  double s=strayed(S,1)/S->skinNow;if(!(s<=worst))worst=s;
+  each(S,passing,S->np,256);for(int k=0;k<S->np;k++)if(!(S->con[k].bias<=near))near=S->con[k].bias;
+  if(P[BRAKE]>0&&S->tries<8&&near<1e6)again=restrain(S,&near,near>1||!(worst<=1));
+  if(!(near<=worst))worst=near;
+  double s=strayed(S,0);
+  if(!(s<=1)){ // Something ran out of the list: no answer. When it ran less far than the list can look, one longer list is enough.
+   double way=0;for(int i=0;i<S->nn;i++){double w=size(get3(S->x+3*i)-get3(S->x0+3*i));S->went[i]=w;if(!(w<=way))way=w;}
+   if(3*way<=5*P[SKIN]&&S->tries<8){S->failed=1;again=1;}else if(!(s<=worst))worst=s;
+  }
   for(int k=0;k<S->npTool;k++){const Contact*C=S->con+k;if(C->clear>=gap&&C->clear>0)continue;gap=smaller(gap,C->clear);low=smaller(low,C->start/(C->start-C->clear));}
  }
  I[I_MOVE]=worst;I[I_CONTACTS]=S->na;I[I_COLOURS]=S->nc;
- if(!(worst<=1)){
-  S->shrink=worst<1e6?smaller(.7,larger(.05,.85/worst)):.05;
+ if(again||!(worst<=1)){
+  if(again&&worst<=1){S->shrink=1;S->tries++;I[I_AGAIN]++;}else{S->shrink=worst<1e6?smaller(.7,larger(.05,.85/worst)):.05;S->tries=0;}
   for(int i=0;i<3*S->nn;i++){S->x[i]=S->x0[i];S->v[i]=S->v0[i];S->m1[i]=S->m10[i];S->t[i]=S->t0[i];}
   for(int i=0;i<S->nn;i++){S->spin[i]=S->spin0[i];S->tau[i]=S->tau0[i];}
   for(int h=0;h<S->nh;h++)lay(S,h);
   I[I_REJECTED]++;return 0;
  }
- settle(S);
+ settle(S);S->tries=0;
  I[I_TIME]+=dt;I[I_STEP]=dt;I[I_STEPS]++;I[I_GAP]=gap;if(low<I[I_CLOSEST])I[I_CLOSEST]=low;
  return 1;
 }
@@ -1057,6 +1117,7 @@ static size_t walk(Sim*S,unsigned char*at,int mode){
  ITEM(S->x,D*3*N);ITEM(S->v,D*3*N);ITEM(S->spin,D*N);ITEM(S->m1,D*3*N);ITEM(S->tau,D*N);ITEM(S->rest,D*N);ITEM(S->ha,D*N);ITEM(S->hb,D*N);ITEM(S->kap,D*3*N);ITEM(S->kd,D*3*N);
  ITEM(S->mat,D*MATS*(size_t)S->nh);ITEM(S->rho,D*(size_t)S->nh);ITEM(S->hold,4*N);ITEM(S->holdSpin,4*N);ITEM(S->load,D*3*N);ITEM(S->guide,D*N);ITEM(S->aim,D*3*N);
  ITEM(S->tool,D*TOOLS*(size_t)S->nt);ITEM(S->tl,D*6*(size_t)S->nt);ITEM(S->xl,D*3*N);ITEM(S->pull,D*N);ITEM(S->react,D*4*N);
+ if(S->form>1){double more[2]={S->reach,S->toolLook};ITEM(more,D*2);S->reach=more[0];S->toolLook=more[1];ITEM(S->look,D*N);ITEM(S->room,D*N);ITEM(S->brake,D*N);}else if(mode==2)S->built=0;
  if(S->np){ITEM(S->pa,4*(size_t)S->np);ITEM(S->pb,4*(size_t)S->np);ITEM(S->ps,4*(size_t)S->np);ITEM(S->pr,D*3*(size_t)S->np);}
  return n;
 }
@@ -1065,13 +1126,13 @@ void*OUT(ss_room)(int bytes){return take((size_t)bytes);}
 void OUT(ss_drop)(void*p){drop(p);}
 /* Writes the whole scene to `out` (or only counts when out is 0). Returns the bytes. Layout: README "File". */
 int OUT(ss_pack)(Sim*S,unsigned char*out){
- int head[8]={0x31525453,1,S->nh,S->nn,S->nt,S->np,0,0};size_t n=0;unsigned char*at=out;int mode=out?1:0;
+ S->form=2;int head[8]={0x31525453,2,S->nh,S->nn,S->nt,S->np,0,0};size_t n=0;unsigned char*at=out;int mode=out?1:0;
  n+=item(&at,head,sizeof(head),mode);n+=item(&at,S->start,4*(size_t)(S->nh+1),mode);return (int)(n+walk(S,at,mode));
 }
 Sim*OUT(ss_unpack)(unsigned char*in,int threads){
- int head[8];unsigned char*at=in;item(&at,head,sizeof(head),2);if(head[0]!=0x31525453||head[1]!=1||head[2]<0)return 0;
+ int head[8];unsigned char*at=in;item(&at,head,sizeof(head),2);if(head[0]!=0x31525453||head[1]<1||head[1]>2||head[2]<0)return 0;
  int*start=(int*)at,*counts=take(sizeof(int)*(head[2]+1));for(int h=0;h<head[2];h++)counts[h]=start[h+1]-start[h];at+=(4*(size_t)(head[2]+1)+7)&~(size_t)7;
- Sim*S=ss_create(head[2],counts,head[4],threads);drop(counts);if(!S)return 0;S->np=head[5];
+ Sim*S=ss_create(head[2],counts,head[4],threads);drop(counts);if(!S)return 0;S->np=head[5];S->form=head[1];
  int cap=S->np+64;S->capP=cap;S->pa=take(4*cap);S->pb=take(4*cap);S->ps=take(4*cap);S->pr=take(sizeof(double)*3*cap);S->con=take(sizeof(Contact)*cap);S->act=take(4*cap);S->ord=take(4*cap);S->colourOf=take(4*cap);S->colourStart=take(4*70);
  walk(S,at,2);for(int h=0;h<S->nh;h++)layOut(S,h,0);double*keep=take(sizeof(double)*3*(S->nn+1));__builtin_memcpy(keep,S->kd,sizeof(double)*3*S->nn);ss_material(S);__builtin_memcpy(S->kd,keep,sizeof(double)*3*S->nn);drop(keep);
  S->dt=1;S->newton=0;each(S,meet,S->np,128); // so that contacts and links can be read before the first step

@@ -14,8 +14,8 @@ const {PI,hypot}=Math
 const arrays=['start','x','v','spin','second','twistNow','edgeLength','halfWidth','halfThickness','natural','material','holdBy','holdSpinBy','load','guide','tools','settings','info','energy','reaction','tension','links','hairOf','aim']
 const stride={x:3,v:3,second:3,natural:3,load:3,aim:3,reaction:4,material:6}
 const whole=new Set(['start','holdBy','holdSpinBy','hairOf'])
-const settingAt={gravity:0,inertia:3,drag:4,newtonSteps:5,newtonTolerance:6,rounds:7,tolerance:8,sweeps:9,moveLimit:10,margin:11,pushOut:12,sliding:13,lightLoad:14,adhesion:15,selfSkip:16,overRelax:17,contacts:18,spinRub:19,wrap:20}
-const infoAt={time:0,step:1,steps:2,rejected:3,newtonSteps:4,rounds:5,left:6,contacts:7,pairs:8,colours:9,gap:10,move:11,lists:12,softened:13,unsettled:14,closest:16}
+const settingAt={gravity:0,inertia:3,drag:4,newtonSteps:5,newtonTolerance:6,rounds:7,tolerance:8,sweeps:9,moveLimit:10,margin:11,pushOut:12,sliding:13,lightLoad:14,adhesion:15,selfSkip:16,overRelax:17,contacts:18,spinRub:19,wrap:20,brake:23}
+const infoAt={time:0,step:1,steps:2,rejected:3,newtonSteps:4,rounds:5,left:6,contacts:7,pairs:8,colours:9,gap:10,move:11,lists:12,softened:13,unsettled:14,closest:16,braked:17,again:18}
 const energyAt={motion:0,stretch:1,bend:2,twist:3,height:4,guide:5,work:6,rub:7,drag:8,load:9}
 const kinds={mover:0,plane:1,cylinder:2,sphere:3,capsule:4}
 const toolAt={kind:0,from:1,to:4,normal:4,radius:7,friction:8,scales:9,velocity:10,turn:13,centre:16,swing:19,frequency:22,phase:23,force:24,torque:27,through:39}
@@ -84,6 +84,7 @@ export const limits={
  'strands-blend':'How friction changes between with, across and against the scales is a cosine; only the ends were measured.',
  'strands-time':'Implicit Euler: motion loses energy to the step size. Swinging hair needs short steps, slow rubbing does not.',
  'strands-slow':'In the slow mode the mass is small and a drag holds the hair back. Speeds of snapping hairs then mean nothing; forces at rest do.',
+ 'strands-brake':'With `brake` a place that jumps is slowed down by a drag of its own. The shape at rest is the same, the way to it and the heat are not. Leave it off where the work of a tool counts.',
  'strands-loop':'The loop between hairs and contacts can stop at its round limit before all agree; state().unsettled counts this. Hairs that snap may overlap for a few steps, but never pass each other.',
  'strands-knot':'The pull of a tight knot with friction comes out 1.6 to 1.9 times the published formula (README.md, "What is open"). Do not use it until that is settled.',
  'strands-adhesion':'Sticking force is one number per touching place, not per length, and ends when the gap passes 5 % of the hair width.'

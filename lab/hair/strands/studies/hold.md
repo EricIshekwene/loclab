@@ -1,6 +1,6 @@
 # Study "hold": does hair lock through loops, or only through loose ends?
 
-**Status: pass marks fixed on 31 December 2026, before the first full run. No result yet.**
+**Status: finished for wet 4C hair on 31 December 2026, two seeds each. Loops are a second source of hold beside loose ends. The pass marks were fixed before the first full run and not changed.**
 
 ## Why
 
@@ -47,6 +47,29 @@ At 0, 30, 100 and 300 rubs a copy is dried and tested, always at 20 mm/s:
 - If loose ends give no gain either (less than twice the spread between seeds), the experiment says nothing about locking. Then the way of rubbing is changed, not the mark.
 
 Also reported, without a mark: turns per loose hair against rubs, the order of the curls, wet against dry, little against much friction.
+
+## Result
+
+Four runs of `hold.mjs --curl 4C --water 1 --rubs 300 --side 8 --length 20 --reach 3 --press .35 --beat 2 --friction .18`, seeds 1 and 2, once with `--free .3` and once with `--free 0`. Pull in mN, mean over the first 10 mm:
+
+| | rubs | halves, seed 1 | seed 2 | lift, seed 1 | seed 2 | windings per held hair | per young / fallen hair |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 30 % loose ends | 0 | 2.7 | 2.7 | 17.5 | 30.9 | 0.4 | 1.0 / 1.8 |
+| | 30 | 8.0 | 9.1 | 24.8 | 38.0 | 0.6 | 1.7 / 2.4 |
+| | 100 | 13.4 | 12.9 | 58.3 | 59.0 | 0.85 | 1.7 / 4.1 |
+| | 300 | 30.8 | 41.0 | 65.4 | 84.5 | 1.05 | 2.3 / 4.7 |
+| every end held | 0 | 1.3 | 1.8 | 23.1 | 30.8 | 0.03 | |
+| | 30 | 1.7 | 1.8 | 25.9 | 50.3 | 0.08 | |
+| | 100 | 2.8 | 2.1 | 38.6 | 52.8 | 0.13 | |
+| | 300 | 9.6 | 6.3 | 38.7 | 62.2 | 0.15 | |
+
+- **Gain with every end held against the gain with loose ends: 19 % for the halves (30 and 12 %), 46 % for the lift (33 and 59 %).** Both means lie between 10 and 50 %, so by the marks loops are a second source and the engine needs its own term for them. It has one (`loops` in `laws.js`). For the lift one of the two seeds lies above 50 %, so this mark is met narrowly.
+- The runs do speak: loose ends gain 33 and 51 mN, and the two seeds differ by 10 and 6 mN.
+- Hair that is held at both ends hardly winds round its neighbours (0.15 windings per hair against 1.05 beside loose ends, 2.3 round the tip of a young hair and 4.7 round the root end of a fallen one). `passed` was empty at every moment. What it gains comes from coils that hook and jam, not from turns.
+- What it means for the engine: with loose ends the patch has 0.124 holds per mm of hair after 300 rubs (two for each winding). If loops add X, X / (0.124 + X) is the share above, so X = 0.030 (halves) or 0.107 per mm (lift). Of the 0.237 touching places per mm that can hold at this packing (`windShare` / hair width x 0.022) that is **0.13 (halves) or 0.45 (lift)**. The dated heads want 0.067 to 0.13. The value stands at 0.1.
+- Eleven of the 120 pieces of ten rubs had to be tried a second time with steps a quarter as long (`retries`: 2, 2, 2 and 5 in the four runs). Nothing was left out.
+
+Still to do: dry hair, small movements, other curls, more friction and less (13 kinds of patch in all).
 
 ## What it cannot say
 
