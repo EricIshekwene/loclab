@@ -67,7 +67,7 @@ export class Growth{
  * @param {Float32Array|number[]} [o.thick] - thickness of the hair of this hole over the mean of the head
  * @param {{day:number, share:number}[]} [o.pulls] - days on which hands, comb or water pull at all hairs: share of the ready hairs that come out
  * @param {{who:number, day:number, kind:string}[]} [o.touched] - single hairs that were pulled out (`pluck`) or sent to rest (`shock`)
- * @param {Clock} [o.same] - a clock of the same holes: its present state is copied instead of being drawn again
+ * @param {Clock|object} [o.same] - a clock of the same holes, or its `state`: it is copied instead of being drawn again
  */
 export class Clock{
  #given
@@ -80,6 +80,8 @@ export class Clock{
   this.generation=new Int32Array(count);this.born=new Float64Array(count);this.stops=new Float64Array(count);this.ready=new Float64Array(count);this.falls=new Float64Array(count);this.next=new Float64Array(count);this.speed=new Float64Array(count)
   this.day=0;if(same){this.factor.set(same.factor);for(const list of ['generation','born','stops','ready','falls','next','speed'])this[list].set(same[list]);this.day=same.day;for(const [w,l] of same.touched)this.touched.set(w,[...l])}else for(let k=0;k<count;k++)this.#start(k)
  }
+ /** Everything that is known of these holes today, as plain lists: goes into another clock as `same`, also in another worker. */
+ get state(){const {day,factor,touched}=this;return {day,factor,touched:[...touched],...Object.fromEntries(['generation','born','stops','ready','falls','next','speed'].map(list=>[list,this[list]]))}}
  /** Forgets what events did and goes back to day 0, so that they can be done again in their order. */
  forget(){this.touched=new Map(this.#given.map(([w,l])=>[w,[...l]]));return this.to(-1).to(0)}
  /** Season: growth that is due to end in summer ends a little sooner.

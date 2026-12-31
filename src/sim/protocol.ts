@@ -196,11 +196,15 @@ export type ToSim =
   | {kind: 'call'; workspace: Workspace; method: string; args: unknown[]; ticket: number}
   | {kind: 'look'; workspace: Workspace; change: Settings | null; ticket: number}
   | {kind: 'drag'; workspace: Workspace; target: unknown}
+// Read at once, before everything that waits: what is growing stays on the day that it has reached.
+export type Stop = {kind: 'stop'}
 export type FromSim =
   | Strands | Pose | CaseState
   | {kind: 'answer'; ticket: number; value?: any; error?: string; notices: Notice[]}
   // Something happened while time was running, for example a hair came out.
   | {kind: 'notices'; workspace: Workspace; notices: Notice[]}
+  // Locs are growing for the request with this ticket: the day that all of them have reached, first and last day.
+  | {kind: 'progress'; workspace: Workspace; ticket: number; day: number; from: number; to: number}
   | {kind: 'ready'}
 
 // The exact root hairs of one loc for the contact solver: centre lines, radii

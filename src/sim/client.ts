@@ -1,6 +1,6 @@
 // The page's side of the simulation. Everything heavy runs in workers: one for
 // the simulator and a few that turn guides into hairs.
-import type {CaseState, Exact, FromBuilder, FromSim, Level, Notice, Pose, Settings, Strands, ToBuilder, ToSim, Workspace} from './protocol'
+import type {CaseState, Exact, FromBuilder, FromSim, Level, Notice, Pose, Settings, Stop, Strands, ToBuilder, ToSim, Workspace} from './protocol'
 import type {Section} from '@/viewer/section'
 import scalpUrl from '@/generated/scalp.bin?url'
 import SimWorker from './sim.worker?worker'
@@ -13,6 +13,7 @@ export interface Listener {
   section(key: string, level: Level, section: Section, stored: boolean): void
   failed(key: string, level: Level, error: string): void
   notices(notices: Notice[]): void
+  progress?(day: number, from: number, to: number): void
 }
 // `stock` is the finished level that would do instead of a draft, if it is there.
 export interface Wanted { id: string; key: string; level: Level; stock: Level; order: number }
@@ -74,7 +75,7 @@ export class SimClient {
     this.waiting.clear()
     this.onbroken?.(message)
   }
-  private send(message: ToSim, transfer: Transferable[] = []) { this.sim.postMessage(message, transfer) }
+  private send(message: ToSim | Stop, transfer: Transferable[] = []) { this.sim.postMessage(message, transfer) }
 
   private receive(m: FromSim) {
     if (m.kind === 'strands') {
@@ -86,6 +87,7 @@ export class SimClient {
     else if (m.kind === 'state') this.listener.state(m)
     else if (m.kind === 'ready') this.began()
     else if (m.kind === 'notices') this.listener.notices(m.notices)
+    else if (m.kind === 'progress') this.listener.progress?.(m.day, m.from, m.to)
     else {
       if (m.notices.length) this.listener.notices(m.notices)
       this.settle(m.ticket, m.value, m.error)
@@ -107,6 +109,8 @@ export class SimClient {
   // Show other settings without applying them. `null` goes back to the case.
   look(workspace: Workspace, change: Settings | null) { return this.ask(ticket => ({kind: 'look', workspace, change, ticket})) }
   drag(workspace: Workspace, target: unknown) { this.send({kind: 'drag', workspace, target}) }
+  // Locs that are growing stop within a moment. The case then stays on the day that all of them have reached.
+  stopGrowing() { this.send({kind: 'stop'}) }
 
   // Everything that should be built now, in order. It replaces the last list.
   build(jobs: Wanted[]) {
