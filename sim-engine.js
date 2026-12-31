@@ -1291,15 +1291,18 @@
       }
       for(const s of strands)project(s);
       enforceLengths(false);
-      let grabbed=-1,goal;
+      let grabbed=-1,goal,ropes=null;
       if(grab && start.has(grab.id) && Number.isFinite(grab.index) && grab.index>0 && grab.target?.length===3 && grab.target.every(Number.isFinite)) {
         const base=start.get(grab.id),s=strands[c.owner[base]];
         const j=clip(Math.round(grab.index),1,s.line.length-1);
         grabbed=base+j;
         const reach=j*s.L/(s.line.length-1),root=seats?Array.from(rest.subarray(3*base,3*base+3)):s.p;
-        const scale=min(1,reach/(distance(root,grab.target)||1));
+        // Hairs between the hand and the loc: they only pull, and only when they are tight.
+        ropes=grab.ropes??null;
+        const more=ropes?max(...ropes.map(x=>x.within+Math.hypot(...x.arm))):0;
+        const scale=min(1,(reach+more)/(distance(root,grab.target)||1));
         goal=root.map((a,k)=>a+(grab.target[k]-a)*scale);
-        support(goal,c.radius[grabbed]+.25,c.shape,true);
+        if(!ropes)support(goal,c.radius[grabbed]+.25,c.shape,true);
       }
       const linkStep=1-exp(-linkRate*dt2),linkDamp=1-exp(-2*sqrt(linkRate/3)*dt);
       const bend=dt2*stiffnessRatio*(settings.freeHang?88000:14000),relax=bend/(1+1.5*bend);
@@ -1316,7 +1319,18 @@
             b[k]+=.5*corr;
           }
         }
-        if(grabbed>=0){
+        if(ropes)for(const {arm,within} of ropes){
+          const p=pts[grabbed],way=goal.map((x,k)=>x-p[k]-arm[k]),far=Math.hypot(...way);
+          if(far<=within)continue;
+          for(let k=0;k<3;k++){
+            const step=way[k]*(1-within/far);
+            for(let u=-4;u<=4;u++){
+              const a=grabbed+u;
+              if(c.owner[a]===c.owner[grabbed]&&inv[a])pts[a][k]+=step*exp(-.17*u*u);
+            }
+          }
+        }
+        else if(grabbed>=0){
           const p=pts[grabbed],d=distance(p,goal);
           // Compliant manipulation. Limit the force as the pointer gets ahead,
           // and dissipate the local grip velocity using a spring dashpot.

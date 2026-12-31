@@ -312,6 +312,11 @@ const settings={
   who:'nobody for a loc. Nearest: helmet lining on the scalp of 5 cadaver heads',
   rows:['02-G04'],
   note:'Sideways force over pressing force where a pulled loc bends round the head. The helmet lining gave 0.29. A loc also rubs on other hair, which was not measured.'},
+ locHold:{group:'The loc itself',title:'Hair length that a loc holds as firmly as the hair is strong',unit:'mm',value:26,min:5,max:120,step:1,kind:'assumption',
+  spread:evenLog(14,47,'14 to 47 mm: every coil turn counts, friction 0.5 to 0.15'),
+  who:'nobody: no hair was ever pulled out of a loc in a test. Fibres in a yarn lock when friction times all turns reaches about 7 (a calculation)',
+  rows:['07-L01','06-146'],
+  note:'A hair with less than this inside the loc slides out, one with more snaps. Seven divided by the friction gives the turns, 6.3 mm of 4C hair the length of a turn. Only turns round other hairs count, so in truth it may be longer.'},
  padWidth:{group:'Hand and tools',title:'Width of the fingertip',unit:'mm',value:16,min:3,max:40,step:.5,kind:'derived',
   spread:even(12,20,'12 to 20 mm, an assumption'),
   rows:['09-F27'],
@@ -759,7 +764,8 @@ const papers=[
  ['Umar et al., A new universal follicular unit excision classification system (Clin Cosmet Investig Dermatol) (2022)','https://pmc.ncbi.nlm.nih.gov/articles/PMC9249093/'],
  ['Pradhan S, Hansen A, Chakrabarti BK. Failure processes in elastic fiber bundles. Rev Mod Phys 82:499-555 (arXiv 0808.1375) (2010)','https://arxiv.org/pdf/0808.1375'],
  ['Vorechovsky M, Chudoba R. Stochastic modeling of multi-filament yarns: II. Random properties over the length and size effect. Int J Solids Struct 43:435-458 (2006)','https://www.fce.vutbr.cz/STM/vorechovsky.m/papers/2j.pdf'],
- ['Beatty et al., Viscoelastic Properties of Human Facial Skin and Comparisons with Facial Prosthetic Elastomers. Materials 16:2023 (2023)','https://pmc.ncbi.nlm.nih.gov/articles/PMC10004410/']
+ ['Beatty et al., Viscoelastic Properties of Human Facial Skin and Comparisons with Facial Prosthetic Elastomers. Materials 16:2023 (2023)','https://pmc.ncbi.nlm.nih.gov/articles/PMC10004410/'],
+ ['Warren PB, Ball RC, Goldstein RE. Why clothes do not fall apart: tension transmission in staple yarns. Phys Rev Lett 120:158001 (arXiv 1804.07606) (2018)','https://arxiv.org/pdf/1804.07606']
 ]
 
 /** Research rows used above: what was measured, the numbers found, on whom and where, and the place of the paper in `papers`.
@@ -1018,6 +1024,7 @@ const rows={
  '07-B04':['Same comb force read two ways: shared by all hairs or held by one','0.0029 to 0.118 N per hair','about 160 straight hairs between two comb teeth, loose tress',142],
  '07-H19':['A "gentle pull" between thumb and index fingertips','6.34 (5.36 to 7.32) N','three occupational therapists, 3 pulls each, fingertips on a test object, not hair',119],
  '07-H20':['Strongest pull between thumb and index fingertips before the object slipped out','14.84 (11.27 to 18.41) N','healthy adult men, Malaysia, n = 50, fingertips on a test object, not hair',119],
+ '07-L01':['Friction times turning angle at which staple fibres lock and carry any pull','7.3 (at least about 7)','model yarn, 1,000 to 10,000 computed samples, not hair',152],
  '07-W04':['Bulk density of locked hair implied by a hair-order estimate','0.18 to 0.28 g/cm3','loc extensions',120],
  '07-W11':['Water held by a wet type 4 hair tress after pre-combing','1.2 g water per g dry hair','virgin Walker type 4 hair, South African supplier, 0.5 g tresses about 12 cm long, loose hair tress',121],
  '07-W15':['Density of hair fibre used in calculations','1.32 g/cm3','human scalp hair, hair fibre',122],

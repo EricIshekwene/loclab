@@ -44,7 +44,7 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
       probes: sim.probes.map((p: any) => ({id: p.id, owner: p.owner, line: p.line})),
       hairs: sim.hairLines() as HairPath[], crossing: sim.crossing?.line ?? null, speed,
       skin: living?.skin ?? null, lost: told ? lost : null, readings: living?.readings ?? null,
-      pieces: living?.pieces.map((p: any) => ({id: p.id, kind: p.kind, owner: p.owner, serial: p.serial, line: p.line, radiusMm: p.radiusMm, bulb: p.bulb})) ?? [],
+      pieces: living?.pieces.map((p: any) => ({id: p.id, kind: p.kind, owner: p.owner, serial: p.serial, line: p.line, radiusMm: p.radius, bulb: p.bulb})) ?? [],
     }
   }
   const postPose = (pose: Pose) => post(pose, [...(pose.lines ? [pose.lines.buffer] : []), ...(pose.skin?.levels.flatMap(g => g ? [g.data.buffer] : []) ?? [])] as Transferable[])

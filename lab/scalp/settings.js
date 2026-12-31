@@ -106,6 +106,17 @@ export function drawScalp(settings,locks,seed){
  return Object.fromEntries(Object.entries(drawn).map(([key,value])=>[prefix+key,value]))
 }
 
+// Settings that came after the first files with a living scalp.
+const later=[prefix+'locHold']
+/** Gives a case that was saved before a scalp setting existed the usual value of that setting.
+ * @param {object} settings - settings of a case with a living scalp [none]
+ * @returns {object} the same settings with nothing of `later` missing [unit of each entry]
+ * @equation none, bookkeeping
+ * @source evidence.js
+ * @limits only for settings that were added later; any other missing one is still a fault, see `wrongIn`
+ */
+export const completed=settings=>({...Object.fromEntries(later.map(key=>[key,scalpBase[key]])),...settings})
+
 /** Checks the scalp settings of a case that comes from outside.
  * @param {object} settings - settings of a case [none]
  * @returns {(string|null)} first thing that is wrong, in words, or null [none]

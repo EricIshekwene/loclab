@@ -420,14 +420,14 @@ export class Host{
  }
 
  /** The numbers for the screen.
-  * @returns {object} {kind, loc, hair, pullN, peakN, liftMm, slideMm, turnDeg, hairs, pulling, topTenthShare, largestN, pressN, pressMm, slipping, gripMm, coilMm, stretchMm, slipMm, lost}: see `tell` in index.js; peakN = highest pull since the hand took hold [N, mm, deg, none]
+  * @returns {object} {kind, loc, hair, pullN, handN, peakN, liftMm, slideMm, turnDeg, hairs, pulling, topTenthShare, largestN, pressN, pressMm, slipping, gripMm, coilMm, stretchMm, slipMm, lost}: see `tell` in index.js; peakN = highest pull since the hand took hold [N, mm, deg, none]
   * @equation none, bookkeeping
   * @source index.js
   * @limits none; none of these numbers says what is good or bad for a person
   */
  get readings(){
-  const {kind,loc,hair,pullN,liftMm,slideMm,turnDeg,hairs,pulling,topTenthShare,largestN,pressN,pressMm,slipping,gripMm,coilMm,stretchMm,slipMm,lost}=this.scalp.readings
-  return {kind,loc,hair,pullN,peakN:this.peakN,liftMm,slideMm,turnDeg,hairs,pulling,topTenthShare,largestN,pressN,pressMm,slipping,gripMm,coilMm,stretchMm,slipMm,lost:{...lost}}
+  const {kind,loc,hair,pullN,handN,liftMm,slideMm,turnDeg,hairs,pulling,topTenthShare,largestN,pressN,pressMm,slipping,gripMm,coilMm,stretchMm,slipMm,lost}=this.scalp.readings
+  return {kind,loc,hair,pullN,handN,peakN:this.peakN,liftMm,slideMm,turnDeg,hairs,pulling,topTenthShare,largestN,pressN,pressMm,slipping,gripMm,coilMm,stretchMm,slipMm,lost:{...lost}}
  }
  /** The movement of the skin for the viewer.
   * @returns {(object|null)} {levels: [wide grid, fine grid or null]}, copies; null when the skin is at rest [mm, ratio]
