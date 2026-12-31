@@ -7,8 +7,8 @@ import {Simulation} from '../simulation.js'
 import {along,movement} from './drawn.js'
 import {scalpOf} from './settings.js'
 import {coilScale,fibreState} from './strand.js'
-import {choices,coreOnRay,holdOf,jointsOnRay,limits,pullAt,reachOf,rootingOf,snapPlace,surfaceId,surfaceOf,surfaceUnder} from './surface.js'
-const {abs,exp,hypot,max,min}=Math,began=performance.now(),notes=[]
+import {choices,coreOnRay,gripRound,holdOf,jointsOnRay,limits,pullAt,reachOf,rootingOf,snapPlace,stretchOf,surfaceId,surfaceOf,surfaceUnder,wayRound} from './surface.js'
+const {PI,abs,acos,cos,exp,hypot,max,min,sin,sqrt}=Math,began=performance.now(),notes=[]
 const near=(a,b,eps,what)=>assert.ok(abs(a-b)<=eps,`${what}: ${a} is not within ${eps} of ${b}`)
 const sim=new Simulation(globalThis.LabEngine,'pair').open(),settings=scalpOf(sim.settings),at=(list,k)=>[list[3*k],list[3*k+1],list[3*k+2]]
 const files=new Map(sim.owners().map(h=>{const guide=sim.drawnFrom.find(b=>b.id===h.id);return [h.id,{h,guide,surface:surfaceOf(guide,sim.settings)}]}))
@@ -99,8 +99,24 @@ for(const {h,surface:f} of files.values()){
  notes.push(`${h.id}: ${(100*rooted/n).toFixed(0)} % still in their root, ${(100*slides/n).toFixed(0)} % slide before they snap, ${free} with a free end`)
 }
 
-// 8. Names, places where a hair snaps, and what this file admits.
-assert.equal(surfaceId('L01.06',123),'L01.06/S0124')
+// 8. The way round a loc: a quarter turn on its surface, the same from every side, no other way with one bend is shorter, it changes with the hand just as its direction at the hand says, and the friction is that of a rope on a post.
+{
+ const post={at:[1,2,3],axis:[0,0,1],radius:4},on=(angle,r,z=0)=>[1+r*cos(angle),2+r*sin(angle),3+z],quarter=wayRound(on(0,4),on(PI/2,4),post)
+ near(quarter.long,4*PI/2,1e-9,'a quarter turn');near(quarter.turn,PI/2,1e-9,'its angle');near(hypot(...quarter.way.map((x,k)=>x-[-1,0,0][k])),0,1e-9,'its direction');near(wayRound(on(0,4),on(.3,9),post).long,hypot(...on(0,4).map((x,k)=>x-on(.3,9)[k])),1e-12,'a way that nothing blocks')
+ near(gripRound(PI/2,{wetness:0}),exp(.15*PI/2),1e-12,'friction of dry hair');near(gripRound(PI/2,{wetness:1}),exp(.34*PI/2),1e-12,'friction of wet hair');assert.equal(gripRound(0,{}),1)
+ let turned=0
+ for(let n=0;n<400;n++){
+  const r1=4+(n%7)*.4,r2=4.001+(n%11)*.9,angle=(n+.5)/400*3.1,z=(n%5-2)*2.5,a=on(.4,r1),b=on(.4+(n%2?angle:-angle),r2,z),{long,way,turn}=wayRound(a,b,post),straight=hypot(...a.map((x,k)=>x-b[k]))
+  assert.ok(long>=straight-1e-9);near(hypot(...way),1,1e-9,'length of the direction');near(wayRound(b,a,post).long,long,1e-9,'the way back');turned+=turn>0
+  if(turn>0){let best=Infinity;for(let s=0;s<=200;s++)for(const q of [acos(4/r2),acos(4/r2)+(s-100)*.004]){const p=acos(4/r1)+(s-100)*.004,arc=angle-p-q;if(arc<0||p<0||q<0||p>acos(4/r1)+1e-12||q>acos(4/r2)+1e-12)continue;const flat=sqrt(r1*r1+16-8*r1*cos(p))+4*arc+sqrt(r2*r2+16-8*r2*cos(q));best=min(best,hypot(flat,z))}near(long,best,1e-6,'another way is shorter')}
+  if(abs(turn)>1e-3||turn===0)for(const d of [[1,0,0],[0,1,0],[0,0,1]]){const h=1e-5,at=s=>wayRound(a,b.map((x,k)=>x+s*h*d[k]),post);if(at(1).turn>0===turn>0&&at(-1).turn>0===turn>0)near((at(1).long-at(-1).long)/(2*h),way[0]*d[0]+way[1]*d[1]+way[2]*d[2],1e-4,'direction at the hand')}
+ }
+ assert.ok(turned>150);near(wayRound(on(0,4),on(1,2),post).long,4,1e-9,'a hand in the loc counts as lying on it')
+}
+
+// 9. Names, places where a hair snaps, and what this file admits.
+assert.equal(surfaceId('L01.06',123),'L01.06/S0124');assert.deepEqual(stretchOf('L01.06/S0124'),{owner:'L01.06',stretch:123});assert.deepEqual(stretchOf(surfaceId('R01.06',12345)),{owner:'R01.06',stretch:12345})
+for(const wrong of ['L01.06/H0124','L01.06','/S0001','L01.06/S124','L01.06/S0000','L01.06/S00124',''])assert.equal(stretchOf(wrong),null,wrong)
 {const all=new Set();for(let k=0;k<400;k++)for(const turn of [0,1]){const x=snapPlace({seed:9},k,turn);assert.ok(x>=.05&&x<=.95);assert.equal(x,snapPlace({seed:9},k,turn));all.add(x)}assert.ok(all.size>790)}
 for(const {id,where,what,why,effect,evidence} of limits)assert.ok(id.startsWith('surface-')&&where&&what&&why&&effect&&['measured','derived','assumption'].includes(evidence))
 console.log('Hairs on the surface of the locs: list, finder, hold and reach passed.',notes.join('; '),((performance.now()-began)/1000).toFixed(1)+' s')

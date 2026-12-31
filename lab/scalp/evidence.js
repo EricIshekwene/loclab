@@ -431,6 +431,9 @@ const constants={
  fatDensity:fixed('Density of fat','kg/m3',911,812,961,'measured',['01-L156'],'Body fat.'),
  galeaDensity:fixed('Density of the galea and the bone lining','kg/m3',1142,1110,1174,'assumption',['01-L158'],'Tendon as a stand-in.'),
  looseDensity:fixed('Density of the loose layer','kg/m3',1027,961,1068,'assumption',['01-L157'],'General connective tissue as a stand-in.'),
+ // Hair on hair, file 06
+ hairFriction:fixed('Friction of dry hair on hair','none',.15,.11,.24,'measured',['06-080'],'Clean hair that slides with the scales. Against the scales it is higher.'),
+ hairFrictionWet:fixed('Friction of wet hair on hair','none',.34,.15,.36,'measured',['06-080'],'Same test.'),
  // Layout, files 03 and 04
  hairDensity:fixed('Hairs on the scalp','per cm2',194,130,290,'assumption',['04-D01','04-T01'],
   'Set by the simulator, not by a study. 38 adults born in central or western Africa had 190, SD 40. Other groups of African descent had 139 to 190, about 155 in the middle, so sums over a root may be a quarter too high.'),
@@ -765,7 +768,8 @@ const papers=[
  ['Pradhan S, Hansen A, Chakrabarti BK. Failure processes in elastic fiber bundles. Rev Mod Phys 82:499-555 (arXiv 0808.1375) (2010)','https://arxiv.org/pdf/0808.1375'],
  ['Vorechovsky M, Chudoba R. Stochastic modeling of multi-filament yarns: II. Random properties over the length and size effect. Int J Solids Struct 43:435-458 (2006)','https://www.fce.vutbr.cz/STM/vorechovsky.m/papers/2j.pdf'],
  ['Beatty et al., Viscoelastic Properties of Human Facial Skin and Comparisons with Facial Prosthetic Elastomers. Materials 16:2023 (2023)','https://pmc.ncbi.nlm.nih.gov/articles/PMC10004410/'],
- ['Warren PB, Ball RC, Goldstein RE. Why clothes do not fall apart: tension transmission in staple yarns. Phys Rev Lett 120:158001 (arXiv 1804.07606) (2018)','https://arxiv.org/pdf/1804.07606']
+ ['Warren PB, Ball RC, Goldstein RE. Why clothes do not fall apart: tension transmission in staple yarns. Phys Rev Lett 120:158001 (arXiv 1804.07606) (2018)','https://arxiv.org/pdf/1804.07606'],
+ ['Schwartz AM, Knowles DC. Frictional effects in human hair. J Soc Cosmet Chem 14:455-463 (1963)','https://library.scconline.org/v014n09/29']
 ]
 
 /** Research rows used above: what was measured, the numbers found, on whom and where, and the place of the paper in `papers`.
@@ -1018,6 +1022,7 @@ const rows={
  '06-137':['Hairdressing scissors, load to close them with nothing between the blades','0.29 (0.1 to 0.39) N at the finger ring','hairdressing scissors',116],
  '06-139':['Scissors cutting a bundle of nylon threads','4.2 (0.3 to 4.2) N at the finger ring, 10 threads of 0.2 mm','nylon threads 0.2 mm',117],
  '06-146':['Coil geometry of natural type 4 hair: hair length per turn and pitch','6.34 (6.34 to 10.43) mm of hair per turn, 4c','hair shed by volunteers aged 20-50, washed in 1% sodium lauryl sulfate and air dried; one sample per Walker type; 12-15 strands per sample, scalp',118],
+ '06-080':['Sliding friction of clean hair on hair, with the scales','0.15 dry, 0.34 wet','hair of unnamed donors, drawn over a drum covered with hair, scalp',153],
  '06-147':['Force against stretch of one natural type 4 hair while its coils open','2.7 (1.3 to 17.3) mN at stretch ratio 1.00 (4b)','hair shed by volunteers aged 20-50, washed in 1% sodium lauryl sulfate and air dried; one sample per Walker type; one curve per type, n = 3, scalp',118],
  '06-148':['Yield load and break stress of one natural 4a, 4b and 4c hair','352 (250 to 393) mN at yield, 4c','hair shed by volunteers aged 20-50, washed in 1% sodium lauryl sulfate and air dried; one sample per Walker type; one curve per type, n = 3, scalp',118],
  '07-B01':['Load is not shared equally by the hairs in a combed bundle','','5 g, 32 cm tresses of about 3,000 straight Asian and Caucasian hairs, loose tress',142],

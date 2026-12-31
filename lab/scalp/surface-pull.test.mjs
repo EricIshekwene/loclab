@@ -10,7 +10,7 @@ import {PulledHairs,choices,cutOff,lengthen,limits,readPulled} from './surface-p
 import {surfaceOf} from './surface.js'
 const {abs,hypot,max,min}=Math,began=performance.now(),notes=[],sum=list=>list.reduce((a,b)=>a+b,0)
 const near=(a,b,eps,what)=>assert.ok(abs(a-b)<=eps,`${what}: ${a} is not within ${eps} of ${b}`)
-const apart=(a,b)=>hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2])
+const apart=(a,b)=>hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]),unit=a=>{const size=hypot(...a);return a.map(x=>x/size)}
 const coil=n=>Array.from({length:n},(_,i)=>[1.8*Math.sin(i/4),1.8-1.8*Math.cos(i/4),i*.05]),make=line=>makeFilament(line,[0,0,1],0,filamentFlexure.illustrative,.07,false)
 
 // 1. A hair that slides out gets longer by just that much, in short pieces, and its other end keeps its shape.
@@ -49,9 +49,26 @@ for(let n=0;n<8;n++){
  const drawn=pulled.lines([h],{id:record.id,target:place});assert.equal(drawn.length,1);assert.ok(drawn[0].held);drawn[0].line.forEach((p,i)=>near(apart(p,before.parts[0].state.line[i]),0,1e-6,'point '+i+' of the hair in the hand'))
  assert.ok(pulled.open(()=>h.line));assert.equal(record.held,null);assert.equal(record.parts.length,1);assert.equal(!!record.parts[0].other,loop)
  record.parts[0].state.line.forEach((p,i)=>near(apart(p,before.parts[0].state.line[i]),0,1e-6,'point '+i+' after the hand has opened'))
- // Nothing has changed, so the hair goes back into the drawing after a second.
- for(let s=0;s<choices.settle*90+2;s++)pulled.step({strands:[h],head,gravity:9.81,dt:1/90})
- assert.equal(pulled.records.length,0);assert.equal(pulled.bare.length,0)
+ // Nothing has changed, so after a second the hair lies exactly where it was drawn. It waits there until a hand takes another one, then it goes back into the drawing.
+ assert.ok(pulled.busy);for(let s=0;s<choices.settle*90+2;s++)pulled.step({strands:[h],head,gravity:9.81,dt:1/90})
+ assert.ok(!pulled.busy&&!pulled.altered);assert.equal(pulled.bare.length,1);record.parts[0].state.line.forEach((p,i)=>near(apart(p,before.parts[0].state.line[i]),0,1e-6,'point '+i+' after a second'))
+ const next=pulled.loosen(surface,k+1,world);pulled.put(next.id,next);assert.ok(next.last&&!record.last);pulled.step({strands:[h],head,gravity:9.81,dt:1/90});assert.deepEqual(pulled.records.map(r=>r.id),[next.id])
+}
+
+// 3b. A hair that is pulled across its loc, or right round it, lies on the loc. No point of it gets inside, and the hand has it all the time.
+{
+ let most=0,turned=0
+ for(let n=0;n<12;n++){
+  const {pulled,record,at,middle,way}=take(Math.floor((n+.5)/12*surface.from.length)),{girth}=record,j=record.from,axis=unit(along(h.line,j+.5).map((x,a)=>x-along(h.line,j-.5)[a])),side=[way[1]*axis[2]-way[2]*axis[1],way[2]*axis[0]-way[0]*axis[2],way[0]*axis[1]-way[1]*axis[0]],turnsBack=n%3===2
+  pulled.grab(record,0,middle,h.line);assert.ok(girth>0&&girth<=choices.outside,'girth '+girth)
+  for(let s=1;s<=60;s++){
+   const hand=at.map((x,a)=>x+side[a]*.12*s-(turnsBack?way[a]*.12*s:0)),line=pulled.step({strands:[h],head,gravity:9.81,dt:1/90},{id:record.id,target:hand})&&pulled.lines([h],{id:record.id,target:hand}).find(l=>l.held).line
+   turned=max(turned,...pulled.arms(record,h,hand).map(a=>a.turn));near(min(...line.map(p=>apart(p,hand))),0,1e-6,'the hand has lost the hair')
+   if(s%10===0)for(const p of line){let deep=-Infinity;for(let i=1;i<h.line.length;i++){const a=h.line[i-1],w=h.line[i].map((x,k)=>x-a[k]),o=p.map((x,k)=>x-a[k]),t=max(0,min(1,(o[0]*w[0]+o[1]*w[1]+o[2]*w[2])/(w[0]**2+w[1]**2+w[2]**2)));deep=max(deep,girth*(h.radii[i-1]+t*(h.radii[i]-h.radii[i-1]))-hypot(...o.map((x,k)=>x-t*w[k])))}if(apart(p,hand)>1e-6)most=max(most,deep)}
+  }
+ }
+ assert.ok(most<.08,'a hair runs '+most.toFixed(3)+' mm inside its loc');assert.ok(turned>.8,'no hair went round its loc: '+turned)
+ notes.push(`round the loc by up to ${(turned*57.3).toFixed(0)} deg, at most ${most.toFixed(3)} mm in it`)
 }
 
 // 4. The hand asks nothing of the loc while the hair is slack, and pulls it along when the hair is tight, never harder than the hair allows.
@@ -73,7 +90,7 @@ for(let n=0;n<8;n++){
   pulled.grab(record,0,middle,h.line)
   let low=Infinity
   for(let s=1;s<=240&&record.held;s++){
-   const hand=at.map((x,a)=>x+way[a]*.25*s),snag={id:record.id,target:hand},arms=pulled.arms(record,h.line,hand),{limitN,most,first,snaps}=pulled.share(record,arms,settings,Infinity)
+   const hand=at.map((x,a)=>x+way[a]*.25*s),snag={id:record.id,target:hand},arms=pulled.arms(record,h,hand),{limitN,most,first,snaps}=pulled.share(record,arms,settings,Infinity)
    if(most>0){
     const got=pulled.give({...snag,slide:[first,most*arms[first].along]},{h,settings,readings:still,slipMm:0,host})
     near(pulled.pullN,limitN,1e-12,'pull at which it gives')
@@ -102,7 +119,7 @@ for(let n=0;n<8;n++){
 {
  const {pulled,record,at,middle,way}=take(Math.floor(.5*surface.from.length)),host={pieces:[],count:0}
  pulled.grab(record,0,middle,h.line)
- for(let s=1;s<=400&&record.held&&!record.snaps;s++){const hand=at.map((x,a)=>x+way[a]*.25*s),arms=pulled.arms(record,h.line,hand),{most,first}=pulled.share(record,arms,settings,Infinity);if(most>0)pulled.give({id:record.id,target:hand,slide:[first,most*arms[first].along]},{h,settings,readings:still,slipMm:0,host})}
+ for(let s=1;s<=400&&record.held&&!record.snaps;s++){const hand=at.map((x,a)=>x+way[a]*.25*s),arms=pulled.arms(record,h,hand),{most,first}=pulled.share(record,arms,settings,Infinity);if(most>0)pulled.give({id:record.id,target:hand,slide:[first,most*arms[first].along]},{h,settings,readings:still,slipMm:0,host})}
  pulled.rest(()=>h.line,true);assert.equal(pulled.records.length,1);assert.ok(record.changed)
  const list=pulled.bare;assert.equal(list,pulled.bare,'a new list without a reason');assert.deepEqual(list,[{owner:h.id,kind:record.kind,number:record.number,from:record.from,to:record.to,whole:record.whole}])
  const copy=new PulledHairs();copy.restore(readPulled(JSON.parse(JSON.stringify(pulled.snapshot())),[h]));assert.deepEqual(copy.records,pulled.records);assert.deepEqual(copy.lines([h]),pulled.lines([h]))

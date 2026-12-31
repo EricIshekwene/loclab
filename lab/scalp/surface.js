@@ -16,7 +16,7 @@ import {choices as pointer,fit,nearest} from './drawn.js'
 import {evidence} from './evidence.js'
 import {coilRatio,coilScale,hairLaw,stretchAt} from './strand.js'
 
-const {exp,floor,hypot,log,max,min,sqrt}=Math
+const {acos,exp,floor,hypot,log,max,min,sqrt}=Math
 const fixed=Object.fromEntries(Object.entries(evidence).filter(([,x])=>!x.setting).map(([key,x])=>[key,x.value]))
 
 /** Numbers of this file that are choices, not measurements.
@@ -41,8 +41,51 @@ export const limits=[
  {id:'surface-root',where:'holdOf',what:'A hair on the surface that still sits in its root never comes out by the root, and the root does not feel the pull.',why:'Friction in the loc takes up the pull within a few millimetres. Only within about 2 mm of the scalp would the root feel it.',effect:'Hairs on the lowest 2 mm of a loc hold a little too well.',evidence:'derived'},
  {id:'surface-crimp',where:'reachOf',what:'Hair inside the loc gets 5 % longer where the pull draws it straight.',why:'It lies in small bends there. How strong they are was never measured.',effect:'A pulled hair comes 1 to 2 mm out of the loc before it slides, and goes back when it is let go.',evidence:'assumption'},
  {id:'surface-core',where:'coreOnRay',what:'The body of the loc hides what lies behind 89 % of its drawn radius.',why:'The surface of the body is uneven by up to 11 %.',effect:'At the very edge of a loc a hair on its far side can be taken.',evidence:'derived'},
+ {id:'surface-round',where:'wayRound, gripRound',what:'For a tight hair the loc is a round post, straight and as thick as at the place where the hair goes in. The hair takes the shortest way round it and rubs on it like a rope on a post.',why:'A short way round a loc hardly notices that the loc is bent or uneven. How a hair rubs along the fuzz of a loc was never measured, so the friction of hair on hair is used.',effect:'With a quarter turn round the loc the hand can pull 27 % harder before the hair slides out.',evidence:'assumption'},
  {id:'surface-painted',where:'surfaceUnder',what:'From afar the wound hairs are only painted on the loc. They can be taken all the same.',why:'They are thinner than a pixel there.',effect:'A hair that was taken stays in the painting until one comes closer.',evidence:'derived'}
 ]
+
+/** Shortest way of a tight hair from the place where it leaves the loc to the hand. Where the body of the loc is in between, the hair lies round it.
+ * @param {number[]} from - place where it leaves the loc [mm]
+ * @param {number[]} to - place of the hand [mm]
+ * @param {object} body - {at, axis, radius}: a point on the middle line of the loc, its direction there, radius of the part that a hair does not get through [mm, none, mm]
+ * @returns {object} {long, way, turn}: length of the way [mm]; unit vector in which the hair arrives at the hand [none]; angle by which it bends round the loc, 0 for a straight way [rad]
+ * @equation the loc is a cylinder of radius b. Seen along it the hair is straight when the angle between both places is at most acos(b / r1) + acos(b / r2). Else P = sqrt(r1^2 - b^2) + b a + sqrt(r2^2 - b^2), a = what the angle has more. Unrolled, the hair is a straight line: long = sqrt(P^2 + h^2), h = distance along the loc; it bends by a P / long
+ * @source geometry: shortest line on a cylinder
+ * @limits surface-round
+ */
+export function wayRound(from,to,{at,axis,radius}){
+ const e=[0,0,0],n=[0,0,0],way=[0,0,0]
+ let rise=0,first=0,second=0
+ for(let k=0;k<3;k++){e[k]=from[k]-at[k];n[k]=to[k]-at[k];way[k]=to[k]-from[k];first+=e[k]*axis[k];second+=n[k]*axis[k]}
+ rise=second-first
+ const straight=hypot(...way),size=max(1e-9,straight) // not a limit: guards 0/0
+ for(let k=0;k<3;k++){e[k]-=first*axis[k];n[k]-=second*axis[k];way[k]/=size}
+ const near=hypot(...e),far=hypot(...n)
+ if(near<1e-6||far<1e-6)return {long:straight,way,turn:0}
+ // A hand cannot be inside the loc. There it counts as lying on it.
+ const b=min(radius,near),r=max(far,b),turn=acos(max(-1,min(1,(e[0]*n[0]+e[1]*n[1]+e[2]*n[2])/(near*far))))-acos(b/near)-acos(b/r)
+ if(!(turn>0))return {long:straight,way,turn:0}
+ const free=sqrt(r*r-b*b),flat=sqrt(near*near-b*b)+b*turn+free,long=hypot(flat,rise)
+ // At the hand: n points away from the middle line, m across it towards the place where the hair comes from.
+ let m=[0,0,0],along=0
+ for(let k=0;k<3;k++){n[k]/=far;along+=e[k]*n[k]}
+ for(let k=0;k<3;k++)m[k]=e[k]-along*n[k]
+ // Right behind the loc both ways round are equally long.
+ if(hypot(...m)<1e-6*near)m=[axis[1]*n[2]-axis[2]*n[1],axis[2]*n[0]-axis[0]*n[2],axis[0]*n[1]-axis[1]*n[0]]
+ const wide=hypot(...m)
+ for(let k=0;k<3;k++)way[k]=flat/long*(free*n[k]-b*m[k]/wide)/r+rise/long*axis[k]
+ return {long,way,turn:turn*flat/long}
+}
+/** How much harder the hand can pull than the place where the hair goes into the loc feels, because the hair lies round the loc.
+ * @param {number} turn - angle by which it bends round the loc [rad]
+ * @param {object} settings - scalp settings; uses wetness [as in evidence.js]
+ * @returns {number} pull of the hand over pull at the loc, at least 1 [ratio]
+ * @equation exp(mu turn), mu from dry to wet hair with the wetness
+ * @source Euler and Eytelwein for a rope round a post; mu from evidence.js, hairFriction and hairFrictionWet
+ * @limits surface-round
+ */
+export const gripRound=(turn,{wetness=0})=>exp((fixed.hairFriction+wetness*(fixed.hairFrictionWet-fixed.hairFriction))*turn)
 
 /** Every hair on the surface of a loc, in the pose for which the loc was drawn.
  * @param {object} h - guide of the loc, as given to `buildSection` in lab/section.js [mm]
@@ -137,6 +180,17 @@ export function surfaceOf(h,s){
  * @limits the numbers change with the length and the settings of the loc
  */
 export const surfaceId=(owner,k)=>owner+'/S'+String(k+1).padStart(4,'0')
+/** The free stretch that a name stands for.
+ * @param {string} id - result of `surfaceId`, or any other text [none]
+ * @returns {(object|null)} {owner, stretch}: loc, number of the stretch from 0; null when it is no such name [none]
+ * @equation inverse of `surfaceId`
+ * @source this file
+ * @limits whether there is such a stretch is not checked
+ */
+export function stretchOf(id){
+ const [,owner,number]=/^(.+)\/S(\d{4,})$/.exec(id)??[],stretch=Number(number)-1
+ return owner&&stretch>=0&&surfaceId(owner,stretch)===id?{owner,stretch}:null
+}
 
 /** Which joints of a loc a pointer passes closely enough to touch a hair there.
  * @param {object} surface - result of `surfaceOf` [mm]

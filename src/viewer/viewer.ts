@@ -197,6 +197,7 @@ export class Viewer {
     setSkin(pose.skin)
     this.hair.setReleased(pose.hairs)
     this.hair.setLost(pose.lost)
+    this.hair.setBare(pose.bare)
     this.skins.setLost(pose.lost)
   }
   private place(pose: Pose) {

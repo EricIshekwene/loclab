@@ -16,8 +16,15 @@ export interface Row {
   normal: [number, number, number]
   box: [number, number, number, number]
 }
+// Where a hair was taken: on the way from the scalp into a loc, or on the surface of a loc, wound round it or loose.
+export type HairKind = 'root' | 'wound' | 'loose'
 // `held`: the hand has it. The line includes how the skin has moved and how far the hair is stretched.
-export interface HairPath { id: string; owner: string; serial: number; line: number[][]; diameterMm: number; held: boolean }
+// On the surface of a loc `serial` counts free stretches. A hair that came apart there gives one
+// line for each part, the others with #2, #3 behind the name.
+export interface HairPath { id: string; kind: HairKind; owner: string; serial: number; line: number[][]; diameterMm: number; held: boolean }
+// A stretch of hair on the surface of a loc that is out, so that the loc is drawn without it. Which
+// hair: kind (1 wound, 2 loose) and number, as in lab/strands.js. From joint to joint of its guide, or the whole hair.
+export interface Bare { owner: string; kind: number; number: number; from: number; to: number; whole: boolean }
 
 // How the skin has moved: 4 numbers per place of an even grid over the angles u
 // and v of lab/grid.js, x fastest. Movement x, y, z in mm, then how much it is stretched.
@@ -80,6 +87,7 @@ export interface Pose {
   pieces: Piece[]
   // Null means: the same as before.
   lost: Lost[] | null
+  bare: Bare[] | null
   readings: Readings | null
 }
 
@@ -122,7 +130,7 @@ export interface CaseState {
   growth: Growth[]
   // Starting values of the active loc.
   traits: Record<string, number>
-  released: {id: string; owner: string; serial: number; material: string}[]
+  released: {id: string; kind: HairKind; owner: string; serial: number; material: string}[]
   hair: string
   gripPercent: number
   material: string

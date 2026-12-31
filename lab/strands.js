@@ -38,6 +38,8 @@ export class Hairs {
     this.width = grown(this.width, this.room)
     this.tone = grown(this.tone, 3 * this.room)
   }
+  // `name` is the number of the hair in its kind. The pieces of a hair that is
+  // drawn in several batches share it.
   begin(kind, batch = 0, name = -1) {
     if (this.count + 2 > this.from.length) {
       const size = 2 * this.from.length
@@ -92,6 +94,9 @@ const scatter = i => { i = Math.imul(i ^ i >>> 16, 0x7feb352d); i = Math.imul(i 
 //   exact false: `pack` with 16 bytes a point, coordinates to about 1/65000 of
 //                the section
 //   exact true:  `place` with 16 bytes a point, as generated, and `pack` with 8
+// `slots` tells where each root hair is: its first point and how many it has.
+// `parts` does the same for the wound and loose hairs, three numbers for each
+// piece: 4 x number of the hair + kind, first point, how many.
 export function packHairs(hairs, joints, {slack = 0, longest = 24, exact = false, batches = 1} = {}) {
   const {count, from, point, width, tone, kind, batch, name} = hairs
   if (kept.length < hairs.points + 1) kept = new Uint32Array(2 * hairs.points)
@@ -123,13 +128,16 @@ export function packHairs(hairs, joints, {slack = 0, longest = 24, exact = false
   const bytes = new Int8Array(data), colour = new Uint8Array(data)
   const wide = total + count > 65535, stop = wide ? 0xffffffff : 0xffff
   const index = new (wide ? Uint32Array : Uint16Array)(total + count)
-  let names = 0
-  for (let h = 0; h < count; h++) names = max(names, name[h] + 1)
-  const slots = new Uint32Array(2 * names), ends = new Uint32Array(count + 1)
-  let v = 0, e = 0
+  let names = 0, others = 0
+  for (let h = 0; h < count; h++) if (kind[h] === root) names = max(names, name[h] + 1); else if (name[h] >= 0) others++
+  const slots = new Uint32Array(2 * names), parts = new Uint32Array(3 * others), ends = new Uint32Array(count + 1)
+  let v = 0, e = 0, q = 0
   for (let o = 0; o < count; o++) {
     const h = order[o], a = starts[h], z = starts[h + 1], first = from[h], last = from[h + 1] - 1
-    if (name[h] >= 0) { slots[2 * name[h]] = v; slots[2 * name[h] + 1] = z - a }
+    if (name[h] >= 0) {
+      if (kind[h] === root) { slots[2 * name[h]] = v; slots[2 * name[h] + 1] = z - a }
+      else { parts[q++] = 4 * name[h] + kind[h]; parts[q++] = v; parts[q++] = z - a }
+    }
     for (let k = a; k < z; k++) {
       const i = kept[k], p = 4 * i, c = 3 * i
       // Direction along the generated hair, not along the shortened one.
@@ -166,7 +174,7 @@ export function packHairs(hairs, joints, {slack = 0, longest = 24, exact = false
       cuts[c++] = ends[at]; cuts[c++] = ends[at] + at
     }
   }
-  return {pack: new Uint32Array(data), place, exact, index, cuts, batches, slots, points: total, hairs: count, joints, low: [lx, ly, lz], size: [sx, sy, sz]}
+  return {pack: new Uint32Array(data), place, exact, index, cuts, batches, slots, parts, points: total, hairs: count, joints, low: [lx, ly, lz], size: [sx, sy, sz]}
 }
 
 // How far apart, at most, the drawn lines are from the generated ones. For tests.

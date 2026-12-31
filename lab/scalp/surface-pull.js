@@ -14,18 +14,18 @@ import {filamentFlexure,makeFilament,resetFilament,validateFilament} from '../fi
 import {along,movement,turnAfter,turned} from './drawn.js'
 import {addPiece,makePiece} from './pieces.js'
 import {coilRatio,coilScale,fibreState,stretchAt} from './strand.js'
-import {holdOf,pullAt,reachOf,rootingOf,snapPlace,surfaceId} from './surface.js'
+import {gripRound,holdOf,pullAt,reachOf,rootingOf,snapPlace,surfaceId,wayRound} from './surface.js'
 
 const {abs,ceil,cos,hypot,max,min,round,sin}=Math
 const middle=[0,8,53]
 
 /** Numbers of this file that are choices, not measurements.
- * @returns {object} {live: how many of the newest pulled hairs move by themselves [none]; least: pull below which a hair counts as loose [N]; loose: how far a hair may be from tight before the hand counts as empty [mm]; patience: steps that it must be loose for that [none]; settle: time after which an unchanged hair goes back into the drawing [s]; swing: time that a changed hair gets to come to rest [s]; step: longest piece between two points of new hair [mm]; flat: smallest share of a movement of the loc that makes a hair longer [ratio]; most: number of pulled hairs that a file may hold [none]}
+ * @returns {object} {live: how many of the newest pulled hairs move by themselves [none]; least: pull below which a hair counts as loose [N]; outside: a hair that stands off its loc lies on this share of the radius when it is drawn round it [ratio]; loose: how far a hair may be from tight before the hand counts as empty [mm]; patience: steps that it must be loose for that [none]; settle: time after which an unchanged hair goes back into the drawing [s]; swing: time that a changed hair gets to come to rest [s]; step: longest piece between two points of new hair [mm]; flat: smallest share of a movement of the loc that makes a hair longer [ratio]; most: number of pulled hairs that a file may hold [none]}
  * @equation none, choices
  * @source this file
  * @limits pull-live, pull-loose
  */
-export const choices={live:6,least:.002,loose:.05,patience:4,settle:1,swing:1.5,step:.6,flat:.05,most:64}
+export const choices={live:6,least:.002,outside:1.05,loose:.05,patience:4,settle:1,swing:1.5,step:.6,flat:.05,most:64}
 
 /** Everything this module cuts, freezes, fills in or assumes.
  * @returns {object[]} entries {id, where, what, why, effect, evidence} [none]
@@ -34,12 +34,12 @@ export const choices={live:6,least:.002,loose:.05,patience:4,settle:1,swing:1.5,
  * @limits covers this module only
  */
 export const limits=[
- {id:'pull-straight',where:'PulledHairs.arms',what:'Between the loc and the hand a tight hair is a straight line. It does not wrap round its own loc, and it can be drawn through it.',why:'The loc would have to turn about itself, and nobody has measured how easily a loc does.',effect:'A hair that is pulled to the far side of its loc is a few millimetres too long.',evidence:'assumption'},
+ {id:'pull-straight',where:'PulledHairs.arms',what:'A tight hair goes straight to the hand, or round its own loc where that is in the way. A hand that gets into the loc counts as lying on it.',why:'The hair cannot cut through the loc. The hand would push the loc away, but it has no body here.',effect:'The loc comes along a little later than under a real finger.',evidence:'assumption'},
  {id:'pull-turn',where:'PulledHairs.plan',what:'The pull acts on the middle of the loc, moved by the place where the hair goes in. It does not twist the loc.',why:'The solver of the locs has no twist.',effect:'In truth the loc rolls a little towards the hand.',evidence:'assumption'},
  {id:'pull-live',where:'PulledHairs.step',what:'The six newest pulled hairs swing and spring. Older ones keep their shape and only move with the loc.',why:'Speed.',effect:'An old loop stands still in a shaken loc.',evidence:'assumption'},
  {id:'pull-loose',where:'PulledHairs.plan',what:'A hair pulls when it takes more than 0.002 N to span the way to the hand. Below that the hand counts as empty.',why:'A curl opens with less than that. It is a tenth of the weight of a loc.',effect:'None that can be seen.',evidence:'derived'},
- {id:'pull-back',where:'PulledHairs.step',what:'A hair that was only drawn tight and let go lies as before after one second.',why:'It has not moved in the loc.',effect:'In truth it may lie a little differently.',evidence:'assumption'},
- {id:'pull-alone',where:'PulledHairs.step',what:'Pulled hairs touch neither the skin nor other hairs.',why:'Speed.',effect:'A loop can hang through the loc next to it.',evidence:'assumption'},
+ {id:'pull-back',where:'PulledHairs.step',what:'A hair that was only drawn tight and let go lies exactly as before after one second.',why:'It has not moved in the loc.',effect:'In truth it may lie a little differently.',evidence:'assumption'},
+ {id:'pull-alone',where:'PulledHairs.step',what:'Pulled hairs lie on the bodies of the locs. They touch neither the skin nor single hairs.',why:'Speed.',effect:'A long loop near the root can hang into the skin.',evidence:'assumption'},
  {id:'pull-curl',where:'lengthen',what:'Hair that slides out of the loc curls in one plane, with the curl of the head.',why:'How it lay inside the loc is not known.',effect:'The new curl looks more regular than a real one.',evidence:'assumption'},
  {id:'pull-snap-place',where:'PulledHairs.snap',what:'A hair snaps at a random place between loc and hand, on the side that is nearest to its limit. The weakest place counts for both sides until it has snapped.',why:'Weak places are random. It could also snap just inside the loc.',effect:'The stub is as long as it is by chance. A loop snaps a little too early when the weak place is on the slacker side.',evidence:'assumption'},
  {id:'pull-count',where:'PulledHairs.give',what:'Hairs that snap or slide out of the surface are not written into the diary of the scalp.',why:'The diary counts roots, and the root of such a hair stays where it is.',effect:'The numbers of lost hairs are those of roots only.',evidence:'derived'}
@@ -247,12 +247,19 @@ export class PulledHairs{
   */
  begin(){this.slack=0;this.pullN=0;this.peakN=0}
  /** Is there still something going on after the hand has opened?
-  * @returns {boolean} true while a hair is held, swings after it was let go, or waits to go back into the drawing [none]
-  * @equation age < `choices.swing`
+  * @returns {boolean} true while a hair is held, swings after it was let go, or is on its way back to where it was drawn [none]
+  * @equation age < `choices.swing`, or `choices.settle` for a hair that has not changed
   * @source this file
   * @limits a hair that swings for longer stops where it is when the case comes to rest
   */
- get busy(){return this.records.some(r=>r.held||!r.changed||r.age<choices.swing)}
+ get busy(){return this.records.some(r=>r.held||r.age<(r.changed?choices.swing:choices.settle))}
+ /** Is any hair no longer as it was drawn?
+  * @returns {boolean} true when one is held, has slid out of its loc or has snapped [none]
+  * @equation none, bookkeeping
+  * @source this file
+  * @limits a hair that was only looked at does not count
+  */
+ get altered(){return this.records.some(r=>r.held||r.changed)}
  /** Forgets all of them: every hair is again where it was drawn.
   * @returns {undefined} nothing
   * @equation none, bookkeeping
@@ -268,7 +275,7 @@ export class PulledHairs{
   * @limits none
   */
  find(id){return this.records.find(r=>r.id===id)??null}
- /** Takes one hair back, or puts one in.
+ /** Takes one hair back, or puts one in. The one that comes in is the last one that a hand had. It stays out of the drawing until a hand takes another one, also when nothing about it has changed.
   * @param {string} id - its name [none]
   * @param {(object|null)} record - what replaces it, or null [none]
   * @returns {undefined} changes records
@@ -278,9 +285,17 @@ export class PulledHairs{
   */
  put(id,record=null){
   this.records=this.records.filter(r=>r.id!==id)
-  if(record)this.records.push(record)
+  if(record){for(const r of this.records)r.last=false;record.last=true;this.records.push(record)}
   this.revision++
  }
+ /** Lays a hair that has not changed where it was drawn.
+  * @param {object} record - see `loosen`; its points change in place [none]
+  * @returns {undefined} places as at the start, no speed
+  * @equation line = natural shape, which is the drawn one
+  * @source this file
+  * @limits pull-back
+  */
+ lay({parts}){for(const {state} of parts){state.line=state.rest.map(p=>p.slice());resetFilament(state,state.frame)}}
 
  // ---- Taking hold ----------------------------------------------------------
 
@@ -292,7 +307,7 @@ export class PulledHairs{
   * @param {object} world.grown - {rate, share}, see `rootingOf` [mm/day, ratio]
   * @param {object} world.records - root records of the loc [none]
   * @param {object} world.settings - scalp settings [as in evidence.js]
-  * @returns {object} record: {id, owner, kind, serial, number, from, to, hair, diameterMm, line: guide for which the points were made [mm], parts: [{end, other, state}], held: null, changed, age}
+  * @returns {object} record: {id, owner, kind, serial, number, from, to, hair, girth: distance of its deepest point from the middle line of the loc, as a share of the radius, diameterMm, line: guide for which the points were made [mm], parts: [{end, other, state}], held: null, changed, last: true for the one that a hand had last, age}
   * @equation none, it puts the parts together
   * @source surface.js for hold and strength
   * @limits as `rootingOf`
@@ -306,9 +321,63 @@ export class PulledHairs{
   if(list.length<3)list.splice(1,0,list[0].map((x,k)=>(x+list[1][k])/2))
   const [end,other]=ends.map(e=>e&&{joint:joint[e.point],place:[points[3*e.point],points[3*e.point+1],points[3*e.point+2]],buriedMm:e.buriedMm,rooted:e.rooted,slidMm:0})
   end.place=list[0].slice();if(other)other.place=list.at(-1).slice()
+  // The part of the loc that it lies on: nothing of it is deeper than this.
+  let girth=choices.outside
+  for(let i=first;i<=last;i++)girth=min(girth,this.depth([points[3*i],points[3*i+1],points[3*i+2]],guide).share)
   const state=makeFilament(list,this.outOf(guide.line,end),0,filamentFlexure.illustrative,max(.01,min(.3,widthMm)),false) // not a limit: the range of the solver, far beyond any hair
   return {id:surfaceId(owner,stretch),owner,kind:kinds[which],serial:stretch,number:numbers[which],from:joint[first],to:joint[last],whole:surface.starts[which]===first&&surface.starts[which+1]===last+1,seed,root,
-   hair:{areaMm2,bending,breakN,soundN},diameterMm:widthMm,line:guide.line.map(p=>p.slice()),parts:[{end,other,state}],main:0,held:null,snaps:0,changed:false,age:0}
+   hair:{areaMm2,bending,breakN,soundN},girth,diameterMm:widthMm,line:guide.line.map(p=>p.slice()),parts:[{end,other,state}],main:0,held:null,snaps:0,changed:false,last:false,age:0}
+ }
+ /** Radius of a loc at a place along it.
+  * @param {number[]} radii - radius at every point of its guide [mm]
+  * @param {number} joint - place along the guide [none]
+  * @returns {number} radius [mm]
+  * @equation straight between two points
+  * @source geometry
+  * @limits none
+  */
+ radiusAt(radii,joint){const i=min(radii.length-2,Math.floor(joint));return radii[i]+(joint-i)*(radii[i+1]-radii[i])}
+ /** The locs as a pulled hair meets them.
+  * @param {object[]} strands - guides now, {id, line, radii} [mm]
+  * @param {object} record - see `loosen` [none]
+  * @param {object} end - end of the part whose axes are wanted [mm]
+  * @param {object} here - where that end is now, result of `seat` [mm, none]
+  * @returns {object[]} entries {line, radii} in the axes of the end: other locs with their full radius, its own one with the radius on which this hair lies [mm]
+  * @equation radius of the own loc = girth x r - half the width of the hair
+  * @source geometry
+  * @limits pull-alone
+  */
+ bodies(strands,record,end,here){
+  return strands.map(({id,line,radii})=>({line:line.map(p=>inward(end,here,p)),radii:id===record.owner?radii.map(r=>max(0,record.girth*r-record.diameterMm/2)):radii})) // not a limit: a radius
+ }
+ /** How deep a point lies in a loc.
+  * @param {number[]} p - the point [mm]
+  * @param {object} h - guide of the loc, {line, radii} [mm]
+  * @returns {object} {share: distance from the middle line over the radius there [ratio], out: vector from the middle line to the point [mm]}
+  * @equation the piece of the guide for which the share is smallest
+  * @source geometry; the solver of single hairs sees a loc in the same way
+  * @limits the guide is straight between two of its points
+  */
+ depth(p,{line,radii}){
+  let share=Infinity,out=[0,0,0]
+  for(let i=1;i<line.length;i++){
+   const a=line[i-1],b=line[i],x=b[0]-a[0],y=b[1]-a[1],z=b[2]-a[2],u=p[0]-a[0],v=p[1]-a[1],w=p[2]-a[2],t=max(0,min(1,(u*x+v*y+w*z)/(x*x+y*y+z*z))),c=u-t*x,d=v-t*y,e=w-t*z,now=hypot(c,d,e)/max(1e-6,radii[i-1]+t*(radii[i]-radii[i-1])) // not a limit: a place on this piece of the guide, and no radius is 0
+   if(now<share){share=now;out=[c,d,e]}
+  }
+  return {share,out}
+ }
+ /** Moves a point that got into the loc out to where the hair lies on it.
+  * @param {number[]} p - point in head axes [mm]
+  * @param {object} h - guide of the loc now, {line, radii} [mm]
+  * @param {number} girth - share of the radius on which the hair lies [ratio]
+  * @returns {number[]} the point, or one straight outside of it [mm]
+  * @equation p + d (girth / share - 1), d = vector from the middle line to p
+  * @source `depth`
+  * @limits a point right on the middle line stays there
+  */
+ lifted(p,h,girth){
+  const {share,out}=this.depth(p,h)
+  return share<girth&&share>1e-6?p.map((x,k)=>x+out[k]*(girth/share-1)):p
  }
  /** Direction in which a hair leaves the loc at an end.
   * @param {number[][]} line - guide of the drawing [mm]
@@ -377,20 +446,21 @@ export class PulledHairs{
 
  /** The lengths of hair between the loc and the hand.
   * @param {object} record - held hair [none]
-  * @param {number[][]} now - guide of the loc now [mm]
+  * @param {object} h - guide of the loc now, {line, radii} [mm]
   * @param {number[]} hand - place of the hand [mm]
-  * @returns {object[]} entries {part, index, beyond, end, at, long, buried, rest, distance, way, along}: part, number of the held point in it, points behind the hand, end; where it leaves the loc [mm]; its length; hair hidden in the loc [mm]; distance over length without a pull [ratio]; distance to the hand [mm]; unit vector to it [none]; how much longer it gets when the loc moves away from the hand by 1 [ratio]
-  * @equation along = max(0.05, way . u), u = direction from the middle of the ends to the hand
-  * @source geometry
+  * @returns {object[]} entries {part, index, beyond, end, at, long, buried, rest, distance, turn, straight, along, toward}: part, number of the held point in it, points behind the hand, end; where it leaves the loc [mm]; its length; hair hidden in the loc [mm]; distance over length without a pull [ratio]; way of the hair to the hand [mm]; angle by which it lies round the loc on that way [rad]; straight distance to the hand [mm]; how much longer the way and the straight distance get when the loc moves away from the hand by 1 [ratio]
+  * @equation along = max(0.05, w . u), w = direction in which the hair arrives at the hand, u = direction from the middle of the ends to the hand; the same for the straight line. A small step of the hand by d makes the shortest way longer by w . d
+  * @source `wayRound` in surface.js
   * @limits pull-straight
   */
- arms(record,now,hand){
-  const move=movement({from:record.line,to:now}),list=record.held.map(({part,index})=>{
-   const {end,state}=record.parts[part],{at}=seat(end,move),long=upTo(state.lengths,index),way=less(hand,at),distance=hypot(...way)
-   return {part:record.parts[part],index,beyond:state.line.length-1-index,end,at,long,buried:end.buriedMm,rest:max(.05,min(.995,hypot(...less(state.rest[index],state.rest[0]))/long)),distance,way:unit(way)} // not a limit: a hair is never quite straight, and a full circle still has a width
+ arms(record,{line:now,radii},hand){
+  const move=movement({from:record.line,to:now}),last=now.length-1,list=record.held.map(({part,index})=>{
+   const {end,state}=record.parts[part],{at}=seat(end,move),long=upTo(state.lengths,index),direct=less(hand,at)
+   const {long:distance,way,turn}=wayRound(at,hand,{at:along(now,end.joint),axis:unit(less(along(now,min(last,end.joint+.5)),along(now,max(0,end.joint-.5)))),radius:record.girth*this.radiusAt(radii,end.joint)}) // not a limit: at both ends of the loc its direction is that of the last piece
+   return {part:record.parts[part],index,beyond:state.line.length-1-index,end,at,long,buried:end.buriedMm,rest:max(.05,min(.995,hypot(...less(state.rest[index],state.rest[0]))/long)),distance,way,turn,straight:hypot(...direct),direct:unit(direct)} // not a limit: a hair is never quite straight, and a full circle still has a width
   })
-  const u=unit(less(hand,[0,1,2].map(k=>list.reduce((sum,a)=>sum+a.at[k],0)/list.length)))
-  for(const a of list)a.along=max(choices.flat,a.way[0]*u[0]+a.way[1]*u[1]+a.way[2]*u[2])
+  const u=unit(less(hand,[0,1,2].map(k=>list.reduce((sum,a)=>sum+a.at[k],0)/list.length))),share=w=>max(choices.flat,w[0]*u[0]+w[1]*u[1]+w[2]*u[2])
+  for(const a of list){a.along=share(a.way);a.toward=share(a.direct)}
   return list
  }
  /** How hard the hand can pull at a hair, and how the pull is shared by its two sides.
@@ -408,7 +478,7 @@ export class PulledHairs{
   const pullsAt=shift=>arms.map(a=>pullAt(side(a),hair,world,a.distance-shift*a.along)),sumOf=pulls=>pulls.reduce((sum,T,i)=>sum+T*arms[i].along,0)
   let most=-Infinity,first=0,snaps=false
   arms.forEach((a,i)=>{
-   const hold=holdOf({buriedMm:a.buried,rooted:a.end.rooted},hair,settings.locHold),gives=min(hold,hair.breakN),shift=(a.distance-reachOf(side(a),hair,world,gives))/a.along
+   const hold=holdOf({buriedMm:a.buried,rooted:a.end.rooted},hair,settings.locHold)*gripRound(a.turn,settings),gives=min(hold,hair.breakN),shift=(a.distance-reachOf(side(a),hair,world,gives))/a.along
    if(shift>most){most=shift;first=i;snaps=hair.breakN<=hold}
   })
   const limitN=sumOf(pullsAt(most)),loose=max(...arms.map(a=>(a.distance-reachOf(side(a),hair,world,0))/a.along))
@@ -430,12 +500,12 @@ export class PulledHairs{
   * @param {Function} world.lifts - lifts(index): weight that a hand carries when it holds the loc at this point [N]
   * @param {object} world.readings - readings of the scalp after its last balance [N]
   * @returns {object} {loc, hand, snag}: for the solver of the locs {id, index, target, ropes}, or null when the hair is too weak to carry the loc; for the scalp a hand of kind loc with a rope, or null when the hair hangs loose; for this file {id, target, slide}
-  * @equation the loc may be `distance - shift along` from the hand, for each side; rope length = distance of the loc from the hand - shift - give x pull along the loc
+  * @equation the loc may be `straight - shift toward` from the hand, for each side; rope length = distance of the loc from the hand - shift - give x pull along the loc
   * @source this file
   * @limits pull-turn, pull-loose
   */
  plan(record,hand,{h,settings,lifts,readings}){
-  const arms=this.arms(record,h.line,hand),last=h.line.length-1,joint=arms.reduce((sum,a)=>sum+a.end.joint,0)/arms.length,index=max(1,min(last,round(joint))),at=h.line[index] // not a limit: the root itself stays in the scalp
+  const arms=this.arms(record,h,hand),last=h.line.length-1,joint=arms.reduce((sum,a)=>sum+a.end.joint,0)/arms.length,index=max(1,min(last,round(joint))),at=h.line[index] // not a limit: the root itself stays in the scalp
   const weight=lifts(index),mine=readings.kind==='loc'&&readings.loc===h.id,pull=mine?max(readings.handN,choices.least):max(weight,choices.least),{shift,give,limitN,first,most}=this.share(record,arms,settings,pull) // not a limit: see pull-loose
   const snag={id:record.id,target:hand.slice()}
   // A hair that is not strong enough to carry the loc slides instead of lifting it.
@@ -443,7 +513,7 @@ export class PulledHairs{
    this.slack=0
    return {loc:null,hand:null,snag:most>0?{...snag,slide:[first,most*arms[first].along]}:snag}
   }
-  const loc={id:h.id,index,target:hand.slice(),ropes:arms.map(a=>({arm:less(a.at,at),within:max(0,a.distance-shift*a.along)}))} // not a limit: a distance
+  const loc={id:h.id,index,target:hand.slice(),ropes:arms.map(a=>({arm:less(a.at,at),within:max(0,a.straight-shift*a.toward)}))} // not a limit: a distance
   this.slack=shift<-choices.loose?this.slack+1:0
   if(this.slack>choices.patience||shift<-choices.loose&&!mine)return {loc,hand:null,snag}
   const taut=mine?readings.pullN:0,length=hypot(...less(hand,at))-shift-give*taut
@@ -465,7 +535,7 @@ export class PulledHairs{
  give(snag,{h,settings,readings,slipMm,host}){
   const record=this.find(snag.id),out=[]
   if(!record?.held||!h)return out
-  const arms=this.arms(record,h.line,snag.target),{limitN,first,snaps,spanN}=this.share(record,arms,settings,Infinity),[which,way]=snag.slide??[first,slipMm*arms[first].along]
+  const arms=this.arms(record,h,snag.target),{limitN,first,snaps,spanN}=this.share(record,arms,settings,Infinity),[which,way]=snag.slide??[first,slipMm*arms[first].along]
   this.pullN=snag.slide?limitN:readings.kind==='loc'&&readings.loc===h.id?readings.handN:min(spanN,limitN) // not a limit: a hair that has given carries no more than that
   if(way>0&&arms[which])out.push(...(snaps&&first===which?this.snap(record,arms,which,limitN,h,host):this.slide(record,arms,which,way,limitN,h,settings,host)))
   for(const {forceN} of out)this.pullN=forceN
@@ -575,25 +645,32 @@ export class PulledHairs{
   this.records=this.records.filter((record,rank)=>{
    const h=strands.find(t=>t.id===record.owner)
    if(!h)return true
-   const move=movement({from:record.line,to:h.line})
+   const move=movement({from:record.line,to:h.line}),home=!record.held&&!record.changed&&record.age>=choices.settle
    record.parts.forEach((part,k)=>{
     const {end,other,state}=part,here=seat(end,move),frame=carrier(end,here,head),arm=record.held?.find(a=>a.part===k)
-    if(rank<live&&!record.held){resetFilament(state,frame);return}
+    if((rank<live||home)&&!record.held){resetFilament(state,frame);return}
     const held=arm?{index:arm.index,target:inward(end,here,snag.target)}:other?{index:state.line.length-1,target:inward(end,here,seat(other,move).at)}:null
-    advanceHair(state,frame,gravity,held,[],dt)
+    advanceHair(state,frame,gravity,held,this.bodies(strands,record,end,here),dt)
    })
-   if(record.held)return true
+   if(record.held||home)return !home||record.last||this.gone()
    record.age+=dt
    if(record.changed||record.age<choices.settle)return true
-   this.revision++
-   return false
+   this.lay(record)
+   return record.last||this.gone()
   })
   return true
  }
+ /** Notes that a hair has gone back into the drawing.
+  * @returns {boolean} false: it is no longer one of the pulled hairs [none]
+  * @equation none, bookkeeping
+  * @source this file
+  * @limits none
+  */
+ gone(){this.revision++;return false}
  /** Puts the hairs in order when the clock stops.
   * @param {Function} lineOf - lineOf(owner): guide of a loc now, or nothing [mm]
   * @param {boolean} still - true when their movement ends as well, false when it goes on later [none]
-  * @returns {undefined} hairs that have not changed go back into the drawing
+  * @returns {undefined} hairs that have not changed lie where they were drawn; all but the last one that a hand had go back into the drawing
   * @equation none, bookkeeping
   * @source this file
   * @limits pull-back
@@ -601,9 +678,10 @@ export class PulledHairs{
  rest(lineOf,still){
   if(!this.records.length)return
   this.open(lineOf)
-  const kept=this.records.filter(r=>r.changed)
+  const kept=this.records.filter(r=>r.changed||r.last)
   if(kept.length!==this.records.length)this.revision++
   this.records=kept
+  for(const r of kept)if(!r.changed){this.lay(r);r.age=choices.settle}
   if(still)for(const {parts} of kept)for(const {state} of parts)resetFilament(state,null)
  }
 
@@ -626,7 +704,7 @@ export class PulledHairs{
    /** Points of one part in head axes, drawn out to the hand when it is held.
     * @param {number} k - number of the part [none]
     * @returns {number[][]} points [mm]
-    * @equation p + gap min(1, arc / arc of the held point)
+    * @equation p + gap min(1, arc / arc of the held point), then out of the loc, see `lifted`
     * @source host.js
     * @limits pull-straight
     */
@@ -635,7 +713,7 @@ export class PulledHairs{
     if(!arm)return line
     const gap=less(snag.target,line[arm.index]),long=upTo(state.lengths,arm.index)
     let arc=0
-    return line.map((p,i)=>{if(i)arc+=state.lengths[i-1];const w=min(1,arc/long);return p.map((x,a)=>x+w*gap[a])})
+    return line.map((p,i)=>{if(i)arc+=state.lengths[i-1];const w=min(1,arc/long),q=p.map((x,a)=>x+w*gap[a]);return i&&i!==arm.index?this.lifted(q,h,record.girth):q})
    }
    const add=(name,line,spots,held)=>out.push({id:name,owner,kind,serial,line,diameterMm,held,record,spots})
    if(record.held?.length===2){
@@ -673,7 +751,7 @@ export class PulledHairs{
  readings(id,hand,{h,settings,pullN}){
   const record=this.find(id)
   if(!record?.held||!h)return null
-  const arms=this.arms(record,h.line,hand),{pulls,limitN,snaps}=this.share(record,arms,settings,pullN),{hair}=record,fibre=fibreState(settings),scale=rest=>max(1e-7,coilScale(hair.bending,rest,settings.curlRadius)) // not a limit: guards a straight hair against 0/0
+  const arms=this.arms(record,h,hand),{pulls,limitN,snaps}=this.share(record,arms,settings,pullN),{hair}=record,fibre=fibreState(settings),scale=rest=>max(1e-7,coilScale(hair.bending,rest,settings.curlRadius)) // not a limit: guards a straight hair against 0/0
   let coilMm=0,stretchMm=0
   arms.forEach(({long,rest},i)=>{const ratio=coilRatio(pulls[i],rest,scale(rest));coilMm+=long*(ratio-rest);stretchMm+=long*ratio*stretchAt(pulls[i]/hair.areaMm2,fibre)})
   return {coilMm,stretchMm,slipMm:record.parts.reduce((sum,{end,other})=>sum+end.slidMm+(other?.slidMm??0),0),holdN:snaps?Infinity:limitN,snapN:snaps?limitN:Infinity} // not a limit: a loose end has not slid
@@ -714,7 +792,7 @@ export function readPulled(list,inventory){
   const h=inventory.find(t=>t.id===r?.owner)
   if(!h||!Number.isSafeInteger(r.serial)||r.serial<0||r.id!==surfaceId(r.owner,r.serial)||seen.has(r.id))fail('its name')
   seen.add(r.id)
-  if((r.kind!==1&&r.kind!==2)||!Number.isSafeInteger(r.number)||!number(r.from,0,4096)||!number(r.to,0,4096)||typeof r.whole!=='boolean'||!Number.isSafeInteger(r.seed)||!Number.isSafeInteger(r.root)||!Number.isSafeInteger(r.snaps)||typeof r.changed!=='boolean'||!number(r.age))fail('its numbers')
+  if((r.kind!==1&&r.kind!==2)||!Number.isSafeInteger(r.number)||!number(r.from,0,4096)||!number(r.to,0,4096)||typeof r.whole!=='boolean'||!Number.isSafeInteger(r.seed)||!Number.isSafeInteger(r.root)||!Number.isSafeInteger(r.snaps)||typeof r.changed!=='boolean'||typeof r.last!=='boolean'||!number(r.age)||!number(r.girth,0,choices.outside))fail('its numbers')
   if(!number(r.diameterMm,.005,.3)||!r.hair||!['areaMm2','bending','breakN','soundN'].every(key=>number(r.hair[key])&&r.hair[key]>0))fail('its strength')
   if(!Array.isArray(r.line)||r.line.length!==h.line.length||!r.line.every(place))fail('its loc')
   if(!Array.isArray(r.parts)||!r.parts.length||r.parts.length>8||!r.parts.every(p=>p&&sound(p.end)&&(p.other===null||sound(p.other))&&p.state?.wall===false&&validateFilament(p.state)))fail('its shape')

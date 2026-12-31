@@ -39,7 +39,9 @@ const light=sim.readings,went=far(start,lines())
 assert.ok(went>20&&went<60,'the loc went '+went+' mm');assert.ok(light.pullN>.003&&light.pullN<.06,'pull '+light.pullN);assert.ok(light.liftMm>0&&light.liftMm<1);assert.equal(light.slipMm,0);assert.ok(far([start[1]],[lines()[1]])<.5,'the other loc went along')
 assert.equal(sim.hairLines().find(l=>l.id===got.id).held,true)
 sim.letGo();const steps=rest()
-assert.ok(far(start,lines())<.1,'the loc did not come home: '+far(start,lines()));assert.equal(sim.pulled.records.length,0,'a hair that has not changed goes back into the drawing');assert.equal(sim.chosenHair,'')
+assert.ok(far(start,lines())<.1,'the loc did not come home: '+far(start,lines()))
+// The hair lies exactly where it was drawn, and it is still the chosen one.
+assert.equal(sim.chosenHair,got.id);assert.equal(sim.pulled.records.length,1);assert.equal(sim.pulled.altered,false);{const now=sim.hairLines().find(l=>l.id===got.id).line,move=hypot(...now[0].map((x,k)=>x-seen.line[0][k]));assert.ok(move<.15&&now.length===seen.line.length&&now.every((p,i)=>hypot(...p.map((x,k)=>x-seen.line[i][k]))<.15),'the hair lies elsewhere: '+move)}
 notes.push(`40 mm at ${light.pullN.toFixed(3)} N, home after ${(steps/90).toFixed(1)} s`)
 
 // 3. A case whose hair went back can be saved and opened. A pull that is replayed ends the same.
@@ -57,7 +59,7 @@ notes.push(`gave at ${peak.toFixed(2)} N after ${way} mm`)
 
 // 5. Saved, opened, undone and done again: number for number the same.
 const now=all();{const other=new Simulation(globalThis.LabEngine,'pair').open();other.restore(plain(sim.snapshot(view)));assert.deepEqual(all(other),now);assert.equal(other.chosenHair,got.id);assert.deepEqual(plain(other.hairLines()),plain(sim.hairLines()))}
-sim.undo();assert.equal(sim.pulled.records.length,0);assert.ok(far(start,lines())<.1);sim.redo();assert.deepEqual(all(),now)
+sim.undo();assert.equal(sim.pulled.altered,false);assert.equal(sim.chosenHair,got.id);assert.ok(far(start,lines())<.1);sim.redo();assert.deepEqual(all(),now)
 
 // 6. The same hair again, at its new place, until it is out. Then a replay of that.
 const second=sim.pullHair(seek(got.id),.3,.05);assert.equal(second.id,got.id);assert.equal(sim.hairAt(ray(second.at),.3,.05)?.free??true,true)
@@ -75,6 +77,11 @@ drag(run.at,150,()=>sim.grip?.kind!=='hair');sim.letGo();for(let k=0;k<45;k++)si
 assert.equal(sim.pulled.records.length,run.id===got.id?1:2);sim.selectHair(got.id);assert.equal(sim.chosenHair,got.id)
 assert.throws(()=>sim.contactSetup({amplitudeMm:.1,friction:.2,steps:4,compare:false}),/taken out back/)
 sim.putHairBack(got.id);assert.equal(sim.pulled.find(got.id),null);sim.undo();assert.ok(sim.pulled.find(got.id))
+
+// 8b. A click without a drag only takes the hair out to look at it. That stands in the way of nothing.
+{const other=new Simulation(globalThis.LabEngine,'pair').open(),one=other.takeHair('R01.06/S0100');assert.equal(one.serial,99);assert.equal(other.chosenHair,'R01.06/S0100');assert.equal(other.selected,'R01.06');assert.equal(other.pulled.altered,false);assert.equal(other.pulled.bare.length,1);assert.deepEqual(plain(other.hairLines().find(l=>l.id===one.id).line),plain(one.line))
+other.takeHair('L01.06/S0200');assert.equal(other.chosenHair,'L01.06/S0200');assert.equal(other.canCarry({ageDays:1}),true);other.undo();assert.equal(other.chosenHair,'R01.06/S0100');other.undo();assert.equal(other.chosenHair,'');assert.equal(other.pulled.records.length,0)
+for(const wrong of ['R01.06/S99999','L09.99/S0001','L01.06'])assert.throws(()=>other.takeHair(wrong),Error)}
 
 // 9. The skin can get other numbers without that. A new day makes the loc anew, so the hairs go back, with a word about it.
 sim.takeNotices();sim.set('scalp.locHold',40);assert.ok(sim.pulled.find(got.id));assert.equal(sim.canCarry({ageDays:sim.settings.ageDays+1}),false)

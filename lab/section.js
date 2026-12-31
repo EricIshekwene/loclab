@@ -58,12 +58,14 @@ function addRoots(g) {
 }
 
 // Loose hairs keep one shade and one width over their length. `batchOf` puts
-// them with the piece of the loc that they hang on.
+// them with the piece of the loc that they hang on. They are counted in the
+// order in which they are made, like in surfaceOf of lab/scalp/surface.js.
 function addLoose(shaft, batchOf) {
   const hi = shaft.h.radii.length - 1
-  let r = 0, g = 0, b = 0, batch = -1, steps = 0
+  let r = 0, g = 0, b = 0, batch = -1, steps = 0, number = -1
   const path = {
     start(shade) {
+      number++
       if (batch >= 0) hairs.end()
       r = min(255, round(shade * 255)); g = min(255, round(shade * .81 * 255)); b = min(255, round(shade * .7 * 255))
       batch = -1
@@ -71,11 +73,11 @@ function addLoose(shaft, batchOf) {
     },
     to(x, y, z, t) {
       const joint = min(hi - .0001, max(0, t * hi)), here = batchOf(joint)
-      if (batch < 0) { batch = here; hairs.begin(loose, batch) }
+      if (batch < 0) { batch = here; hairs.begin(loose, batch, number) }
       else if (here !== batch && ++steps > 80) {
         // A hair along the whole loc continues in the next piece.
         hairs.add(x, y, z, joint, looseWidth, r, g, b); hairs.end()
-        batch = here; hairs.begin(loose, batch); steps = 0
+        batch = here; hairs.begin(loose, batch, number); steps = 0
       }
       hairs.add(x, y, z, joint, looseWidth, r, g, b)
     },
@@ -89,7 +91,7 @@ function addWound(shaft, batchOf) {
   const {h, s, n, frames, phase, swirl, joint} = shaft
   const {hairs: list, places} = woundHairs(h, s, frames, phase, rng(h.seed ^ 0x7931)), turned = Float64Array.from(places, swirl)
   const joints = frames.map((_, f) => min(f / n * (h.line.length - 1), h.line.length - 1.0001)), batches = joints.map(batchOf)
-  for (const hair of list) {
+  list.forEach((hair, number) => {
     hairs.reserve(n + 1 + 2 * pieces)
     let batch = -1
     for (let f = 0; f <= n; f++) {
@@ -100,12 +102,12 @@ function addWound(shaft, batchOf) {
       const cr = round(tint), cg = round(tint * .86), cb = round(tint * .78)
       if (batches[f] !== batch) {
         if (batch >= 0) { hairs.add(px, py, pz, joints[f], width, cr, cg, cb); hairs.end() }
-        batch = batches[f]; hairs.begin(wound, batch)
+        batch = batches[f]; hairs.begin(wound, batch, number)
       }
       hairs.add(px, py, pz, joints[f], width, cr, cg, cb)
     }
     hairs.end()
-  }
+  })
 }
 
 // ---- The core ----------------------------------------------------------------
@@ -295,7 +297,7 @@ export function buildSection(h, s, level, paths = null) {
 // Every buffer of a finished section, to hand it over without a copy.
 export function buffersOf(section) {
   const {strands, core, picture, shade, openings} = section
-  return [strands.pack.buffer, ...(strands.place ? [strands.place.buffer] : []), strands.index.buffer, strands.cuts.buffer, strands.slots.buffer, ...Object.values(core).map(a => a.buffer),
+  return [strands.pack.buffer, ...(strands.place ? [strands.place.buffer] : []), strands.index.buffer, strands.cuts.buffer, strands.slots.buffer, strands.parts.buffer, ...Object.values(core).map(a => a.buffer),
     ...(picture ? [picture.data.buffer] : []), ...(shade ? [shade.data.buffer] : []), ...(openings ? openingBuffers(openings) : [])]
 }
 export const bytesOf = section => buffersOf(section).reduce((sum, b) => sum + b.byteLength, 0)

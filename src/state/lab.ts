@@ -4,7 +4,7 @@
 import {toast} from 'sonner'
 import {setting} from '#lab/settings.js'
 import {SimClient} from '@/sim/client'
-import type {CaseState, Settings, Strands, Workspace} from '@/sim/protocol'
+import type {CaseState, HairKind, Settings, Strands, Workspace} from '@/sim/protocol'
 import type {Direction, Insets} from '@/viewer/camera'
 import type {Layer} from '@/viewer/hair'
 import {Viewer, type Aim, type Hit, type Tool} from '@/viewer/viewer'
@@ -71,7 +71,7 @@ export const useCase = <R,>(pick: (state: CaseState) => R): R | undefined => use
 export const useSetting = (key: string) => useStore(store, s => s.draft[key] ?? caseOf(s)?.settings[key])
 export const useSettings = () => useStore(store, s => caseOf(s)?.settings ?? empty)
 
-interface FoundHair { id: string; owner: string; serial: number; free: boolean; line: number[][]; index: number }
+interface FoundHair { id: string; kind: HairKind; owner: string; serial: number; free: boolean; line: number[][]; index: number }
 // How far along a line one of its points is, in percent of its length.
 function shareOf(line: number[][], index: number) {
   const steps = line.map((p, i) => i ? Math.hypot(p[0] - line[i - 1][0], p[1] - line[i - 1][1], p[2] - line[i - 1][2]) : 0), sum = (list: number[]) => list.reduce((a, b) => a + b, 0)
@@ -410,7 +410,7 @@ class Lab {
     if (found.free) await this.call('selectHair', found.id)
     else {
       if (found.owner !== this.case?.selected) await this.call('choose', found.owner)
-      if (!await this.act('Taking the hair out', 'takeHair', found.serial)) return
+      if (!await this.act('Taking the hair out', 'takeHair', found.kind === 'root' ? found.serial : found.id)) return
     }
     this.grip = {id: found.id, index: Math.max(1, found.index)}
     await this.call('setGrip', shareOf(found.line, this.grip.index))

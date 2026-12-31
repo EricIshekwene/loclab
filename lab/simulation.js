@@ -30,7 +30,7 @@ import {fit, hairNow, hairUnder, movement, nearest, skinOnRay} from './scalp/dra
 import {choices as handed, Host, moveHand, readHost} from './scalp/host.js'
 import {hasScalp, scalpBase, scalpKeys, scalpOf, withoutScalp} from './scalp/settings.js'
 import {PulledHairs, readPulled} from './scalp/surface-pull.js'
-import {coreOnRay, jointsOnRay, surfaceId, surfaceOf, surfaceUnder} from './scalp/surface.js'
+import {coreOnRay, jointsOnRay, stretchOf, surfaceId, surfaceOf, surfaceUnder} from './scalp/surface.js'
 import {appearanceOf, sectionKey} from './section-key.js'
 import {matchedRows, matchedTable} from './series.js'
 import {base, crownPair, liveKeys, lockable, specs, stageCurls, stageLengths, startingLocks, stock} from './settings.js'
@@ -655,7 +655,7 @@ export class Simulation {
   }
   canCarry(partial) {
     const s = this.settings
-    return !!(s.cycling && s.arealRoots && s.coherentRoots && !this.changed && !this.playing && !this.released.length && !this.pulled.records.length &&
+    return !!(s.cycling && s.arealRoots && s.coherentRoots && !this.changed && !this.playing && !this.released.length && !this.pulled.altered &&
       Object.keys(partial).length === 1 && partial.ageDays > s.ageDays)
   }
 
@@ -1457,9 +1457,9 @@ export class Simulation {
   // Carry released hairs over to a new set of guides, where they still exist.
   replant(reset) {
     if (this.pulled.records.length) {
+      if (this.pulled.altered) this.notice('Hairs that were pulled out of the surface of a loc went back into it. Undo brings them out again.')
       this.pulled.clear()
       if (!this.currentHair()) this.hair = ''
-      this.notice('Hairs that were pulled out of the surface of a loc went back into it. Undo brings them out again.')
     }
     if (!this.released.length) return
     const cache = new Map(), next = []
@@ -1480,8 +1480,15 @@ export class Simulation {
     if (!this.currentHair()) this.hair = ''
   }
 
-  // Free one hair of the active loc so it can be pulled on its own.
+  /** Takes one hair out of its loc, so that it can be looked at and pulled on its own.
+   * @param {(number|string)} serial - number of a root hair of the chosen loc, or the name of a hair on the surface of any loc, see `surfaceId` in lab/scalp/surface.js [none]
+   * @returns {object} {id, serial, line}: name, number, points [none, mm]
+   * @equation none, it puts the parts together
+   * @source this file
+   * @limits as `loosen` here and in lab/scalp/surface-pull.js
+   */
   takeHair(serial) {
+    if (typeof serial === 'string') return this.takeSurface(serial)
     const h = this.find(this.active), id = hairId(h, serial)
     this.settleGrowth()
     this.halt()
@@ -1502,6 +1509,43 @@ export class Simulation {
     this.hair = f.id
     this.touch('state', 'pose')
     return {id: f.id, serial, line: f.state.line}
+  }
+  /** Takes a hair of the surface of a loc out of the drawing without pulling it.
+   * @param {string} id - its name [none]
+   * @returns {object} as `takeHair`
+   * @equation none, it puts the parts together
+   * @source lab/scalp/surface-pull.js
+   * @limits as `loosen` in lab/scalp/surface-pull.js
+   */
+  takeSurface(id) {
+    const {pulled} = this, {owner, stretch} = stretchOf(id) ?? {}, h = this.living && this.independent && this.owners().find(o => o.id === owner)
+    if (!h) throw Error('There is no hair with the name ' + id + ' in this view.')
+    this.settleGrowth()
+    this.halt()
+    if (!pulled.find(id)) {
+      if (this.released.length + pulled.records.length >= freeHairLimit) throw Error('Put back one of the ' + freeHairLimit + ' released hairs first.')
+      const record = this.loosenSurface(this.find(owner), stretch)
+      this.mark()
+      pulled.put(id, record)
+    }
+    this.selected = owner
+    this.hair = id
+    this.touch('state', 'pose')
+    return {id, serial: stretch, line: pulled.lines(this.strands).find(l => l.id === id).line}
+  }
+  /** Makes a hair of the surface of a loc a hair of its own, in the place where it is drawn.
+   * @param {object} h - guide of its loc now [mm]
+   * @param {number} stretch - number of the free stretch [none]
+   * @returns {object} record, see `loosen` in lab/scalp/surface-pull.js
+   * @equation none, it puts the parts together
+   * @source lab/scalp/surface-pull.js
+   * @limits as there
+   */
+  loosenSurface(h, stretch) {
+    const {settings: s, living, pulled} = this, shown = this.drawnFrom.find(b => b.id === h.id), surface = this.surfaceFor(shown)
+    if (!(stretch < surface.from.length)) throw Error('Loc ' + h.id + ' has ' + surface.from.length + ' pieces of hair on its surface.')
+    try { return pulled.loosen(surface, stretch, {guide: shown, grown: {rate: s.rate, share: s.projection}, records: living.scalp.learn(h.id).records, settings: scalpOf(s)}) }
+    catch { throw Error('This hair cannot be taken in its current shape.') }
   }
   /** Makes one hair of a loc a hair of its own, in the place where it is drawn now.
    * @param {object} h - guide of its loc [mm]
@@ -1563,7 +1607,14 @@ export class Simulation {
       if (hit && hit.score < score) { score = hit.score; best = {h, kind: kindNames[surface.kinds[surface.hair[hit.stretch]]], serial: hit.stretch, index: hit.index, f: null, pulled: null, at: hit.at, surface, move} }
     }
     const spot = {far: 0, along: 0, t: 0}
-    /** Looks at a hair that is out of its loc. */
+    /** Looks at a hair that is out of its loc. It becomes the best one when it fits the pointer better than all before.
+     * @param {number[][]} line - its points [mm]
+     * @param {object} found - what to return for it, without the number of the point [none]
+     * @returns {undefined} changes best and score
+     * @equation smallest `fit` over its pieces
+     * @source `nearest` and `fit` in lab/scalp/drawn.js
+     * @limits as `findHair`
+     */
     const look = (line, found) => {
       for (let i = 1; i < line.length; i++) {
         nearest(ray.origin, ray.direction, line[i - 1], line[i], spot)
@@ -1654,12 +1705,9 @@ export class Simulation {
    * @source lab/scalp/surface-pull.js
    * @limits as `pullHair`
    */
-  pullSurface({h, kind, serial, index, pulled: free, at, surface}) {
-    const {living, pulled} = this, entry = this.entry(), starts = !this.playing || !!this.stopping, shown = this.drawnFrom.find(b => b.id === h.id), id = surfaceId(h.id, serial)
-    if (!free) {
-      try { pulled.put(id, pulled.loosen(surface, serial, {guide: shown, grown: {rate: this.settings.rate, share: this.settings.projection}, records: living.scalp.learn(h.id).records, settings: scalpOf(this.settings)})) }
-      catch { throw Error('This hair cannot be taken in its current shape.') }
-    }
+  pullSurface({h, kind, serial, index, pulled: free, at}) {
+    const {living, pulled} = this, entry = this.entry(), starts = !this.playing || !!this.stopping, id = surfaceId(h.id, serial)
+    if (!free) pulled.put(id, this.loosenSurface(h, serial))
     this.remember(entry); this.future.length = 0
     this.selected = h.id
     this.hair = id
@@ -1835,7 +1883,7 @@ export class Simulation {
     if (!(amplitudeMm >= 0 && amplitudeMm <= .24 && friction >= 0 && friction <= 1 && [4, 8, 16].includes(steps) && typeof compare === 'boolean'))
       throw Error('The press can be 0 to 240 µm and the friction 0 to 1.')
     const {settings: s} = this
-    if (this.visibleHairs().length || this.pulled.records.length) throw Error('Put the hairs that were taken out back first. Their shape has changed.')
+    if (this.visibleHairs().length || this.pulled.altered) throw Error('Put the hairs that were taken out back first. Their shape has changed.')
     if (!s.arealRoots || !s.coherentRoots) throw Error('This test needs roots that loosen over time. Turn that on in the Growth card.')
     this.pause(); this.settleGrowth()
     if (this.strands.some((h, i) => sectionKey(h, s) !== this.sections[i].key)) this.publish()

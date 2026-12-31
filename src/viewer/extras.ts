@@ -8,16 +8,17 @@ import {layers} from './hair'
 // A line with a width in millimetres that never gets thinner than some pixels.
 class Strip {
   readonly mesh: THREE.Mesh
-  private readonly uniforms = {uWidth: {value: .1}, uLeast: {value: 1.5}, uPixels: {value: 1}, uColour: {value: new THREE.Color()}, uGlowing: {value: 0}, uAlpha: {value: 1}}
+  private readonly uniforms = {uWidth: {value: .1}, uLeast: {value: 1.5}, uPixels: {value: 1}, uColour: {value: new THREE.Color()}, uGlowing: {value: 0}, uAlpha: {value: 1}, uNearer: {value: 0}}
   private count = 0
-  constructor(colour: number, {width = .1, least = 1.5, over = false, alpha = 1, glowing = 0, under = false} = {}) {
-    Object.assign(this.uniforms, {uWidth: {value: width}, uLeast: {value: least}, uColour: {value: new THREE.Color(colour)}, uAlpha: {value: alpha}, uGlowing: {value: glowing}})
+  // `nearer`: by how many mm it counts as closer to the viewer when it is compared with what lies in front of it.
+  constructor(colour: number, {width = .1, least = 1.5, over = false, alpha = 1, glowing = 0, under = false, nearer = 0} = {}) {
+    Object.assign(this.uniforms, {uWidth: {value: width}, uLeast: {value: least}, uColour: {value: new THREE.Color(colour)}, uAlpha: {value: alpha}, uGlowing: {value: glowing}, uNearer: {value: nearer}})
     this.mesh = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.ShaderMaterial({
       glslVersion: THREE.GLSL3, uniforms: this.uniforms, transparent: true, depthTest: !over, depthWrite: !over && !under, side: THREE.DoubleSide,
       blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
       vertexShader: /* glsl */`
 in vec3 along; in float side;
-uniform float uWidth, uLeast, uPixels; out float vSide;
+uniform float uWidth, uLeast, uPixels, uNearer; out float vSide;
 void main() {
   vec4 view = modelViewMatrix * vec4(position, 1.);
   vec3 right = cross(normalMatrix * along, normalize(-view.xyz));
@@ -25,6 +26,9 @@ void main() {
   view.xyz += right / max(1e-5, length(right)) * side * size * .5;
   vSide = side;
   gl_Position = projectionMatrix * view;
+  // Same place on the screen, other depth.
+  vec4 front = projectionMatrix * vec4(view.xy, min(view.z + uNearer, -1.), 1.);
+  gl_Position.z = front.z / front.w * gl_Position.w;
 }`,
       fragmentShader: /* glsl */`
 in float vSide; uniform vec3 uColour; uniform float uGlowing, uAlpha; layout(location = 0) out vec4 colour;
@@ -71,8 +75,9 @@ export class Extras {
   readonly group = new THREE.Group()
   private readonly released = new Strip(0x3a2118, {width: .085, least: 1.6})
   // The hair in the hand, with a light edge so that it stands out from the rest.
-  private readonly halo = new Strip(0xfff4ea, {width: .18, least: 5.5, glowing: 1, alpha: .85, under: true})
-  private readonly current = new Strip(accent, {width: .1, least: 2.6, glowing: .7})
+  // The fuzz of its loc does not hide it, the loc itself does.
+  private readonly halo = new Strip(0xfff4ea, {width: .18, least: 5.5, glowing: 1, alpha: .85, under: true, nearer: .6})
+  private readonly current = new Strip(accent, {width: .1, least: 2.6, glowing: .7, nearer: .7})
   private readonly found = new Strip(accent, {width: .1, least: 2.4, over: true, glowing: 1})
   private readonly probes = [new Strip(0x4d79c7, {width: .16, least: 2.2, glowing: .4}), new Strip(0xb9762a, {width: .16, least: 2.2, glowing: .4})]
   private readonly crossing = new Strip(dark, {width: .2, least: 1.4})
