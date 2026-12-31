@@ -3,8 +3,11 @@
 //  1. unitField   places the small hair groups (follicular units) for the whole head at once.
 //                 A section then takes the groups that lie inside it. So groups never overlap
 //                 across a border and the order in which sections are asked for does not matter.
-//  2. rootRecords gives the engine's fixed number of hairs to those groups and draws the shape,
-//                 grip and phase of each root.
+//  2. holeRecords gives every group the number of hairs that belongs to it and draws the shape, grip and
+//                 phase of each root. A hole then is the same in every piece of scalp that contains it,
+//                 so a new parting only moves the borders. How many holes a piece has is a result.
+//     rootRecords does the same for cases from before the growth engine: there the simulator has a fixed
+//                 number of hairs for a section, and the groups are filled until it is met.
 //  3. folliclePath returns one root as a curve from the opening down to the bulb or club.
 //
 // A coiled root is a bow with a hook at its lower end (research note 03). The angle runs from the
@@ -13,6 +16,7 @@
 //
 // Lengths in mm, places (u, v) in radians, angles in degrees unless a name says otherwise.
 import {uniform} from '../cycles.js'
+import {areaAt} from '../hair/areas.js'
 import {surfaceGuard} from '../skin-correction.js'
 import {defaults,evidence,normalQuantile,normalShare} from './evidence.js'
 import {layoutAt,scalpPoint,turnAbout} from './regions.js'
@@ -36,35 +40,41 @@ export const limits=[
  {id:'root-front-edge',where:'hairsPerUnit',what:'Hairs per group grow from 1 at the front edge to the usual number 10 mm behind it, along a straight line. The nape and the edges round the ears have no such zone.',
   why:'Hairline surgeons place single hairs in the first cm (04-U39). Nobody counted them.',effect:'Look of the hairline.',evidence:'assumption'},
  {id:'root-lone-unit',where:'rootRecords',what:'A section so small that no group lies in it gets one group in its middle.',why:'The engine always gives at least 4 hairs.',effect:'That group may stand closer than 0.9 mm to another section\'s group. `lone` in the records tells.',evidence:'assumption'},
- {id:'root-row',where:'rootRecords',what:'Hairs of a group stand in one straight row, one hair width to 0.2 mm apart. In 60 % of the groups the row lies across the flow, in the others at any angle.',
+ {id:'hole-density',where:'sizesOf, holeRecords',what:'How the density of hair changes over the head comes from three places that were counted on 427 people of African descent (crown, back, temple). Front, side and nape are set between them. `factor` of the layout table is not used here.',
+  why:'It is the only count by place in people with this hair (Loussouarn et al. 2016, see `areas` in lab/hair/variables.js). The layout table mixes other groups of people.',effect:'The mean of the whole head is 5 % above the setting, which is the mean of the three places.',evidence:'derived'},
+ {id:'hole-size',where:'groupSize',what:'A group has 0 to 5 hairs, by chance around the mean of its place. More than 5 per group are never drawn. A head with fewer hairs than groups leaves groups without hair.',
+  why:'The formula of note 04 fits six counted mixtures for 1 to 5 hairs. Sparse heads were not counted by group.',effect:'Above 5 hairs per group (390 holes per cm2 at 78 groups) the density of the setting is not reached. The density of the settings ends at 340.',evidence:'derived'},
+ {id:'hole-clump',where:'holeRecords',what:'Hairs of one group share direction and bend as the 4 hairs of a clump do in older cases.',
+  why:'What neighbours share has to belong to the group, or it would change with the parting. Hairs that leave the skin together also lean together.',effect:'How orderly neighbours look.',evidence:'assumption'},
+ {id:'root-row',where:'drawRoots',what:'Hairs of a group stand in one straight row, one hair width to 0.2 mm apart. In 60 % of the groups the row lies across the flow, in the others at any angle.',
   why:'Only the share and the spacing were published (04-U26, U37).',effect:'Real groups also form triangles. A row can reach 0.4 mm over the border of its section.',evidence:'derived'},
- {id:'root-clump',where:'rootRecords',what:'The 4 hairs of a clump lean and bend nearly the same way: their direction differs by 0.4 of directionScatter, their bend by 13 degrees. Two neighbouring clumps are drawn apart from each other.',
+ {id:'root-clump',where:'drawRoots',what:'The 4 hairs of a clump lean and bend nearly the same way: their direction differs by 0.4 of directionScatter, their bend by 13 degrees. Two neighbouring clumps are drawn apart from each other.',
   why:'Hairs of one curl clump share the direction of the bend (03-S27, S36). Inside one photograph roots differed little (03-P15, P21, P22). How far this likeness reaches over the scalp is unknown.',effect:'How orderly neighbours look.',evidence:'assumption'},
  {id:'root-clump-match',where:'handOut',what:'Hairs are given to clumps by sorting both in bands. A clump can take hairs from up to three neighbouring groups.',
   why:'Clumps have 4 hairs, groups 1 to 5.',effect:'The middle of a clump lies about 1.4 mm from where the older drawing had it. For about 5 % of clumps that drawing chose the opposite end of the section.',evidence:'assumption'},
  {id:'root-turn-ends',where:'turnTable, turnFrom',what:'Below the 10th and above the 90th percentile the bend runs straight to 14 and 129 degrees. With follicleTurn above 1 the part over 129 is squeezed so that it stays under 165.',
   why:'14 roots were measured, the largest bend was 129. A root cannot turn back up to the skin.',effect:'At follicleTurn 1 nothing is squeezed.',evidence:'derived'},
  {id:'root-hook-ends',where:'hookTable',what:'The hook runs from 0 to 101 degrees, straight beyond the outer percentiles.',why:'21 bulbs were measured.',effect:'Rare shapes only.',evidence:'derived'},
- {id:'root-hook-link',where:'rootRecords',what:'Roots with a strong bend get a weaker hook (correlation -0.43).',why:'Hook 27 degrees in the strongly bent group, 47 in the open one (03-P21, P22).',effect:'Shape only.',evidence:'derived'},
+ {id:'root-hook-link',where:'drawRoots',what:'Roots with a strong bend get a weaker hook (correlation -0.43).',why:'Hook 27 degrees in the strongly bent group, 47 in the open one (03-P21, P22).',effect:'Shape only.',evidence:'derived'},
  {id:'root-exit-spread',where:'exitFrom',what:'A root that bends more leaves flatter: 0.39 degrees per degree. The spread shrinks where hairs lie flat: full above 35 degrees, none at 5.',
   why:'The slope was measured on 13 roots (03-M01). The shrinking keeps hairs from leaving into the skin.',effect:'The mean of a region stays the value of regions.js.',evidence:'assumption'},
- {id:'root-exit-caps',where:'exitFrom',what:'Exit angles are kept between 5 and 120 degrees, and exit plus bend stay below 179.9.',why:'Below 5 the hair would run inside the skin. Above 180 a root would turn back up.',
+ {id:'root-exit-caps',where:'exitFrom, drawRoots',what:'Exit angles are kept between 5 and 120 degrees, and exit plus bend stay below 179.9.',why:'Below 5 the hair would run inside the skin. Above 180 a root would turn back up.',
   effect:'`capped` in the records counts these hairs. With the default settings about 7 in 1000, all of them level ones.',evidence:'assumption'},
- {id:'root-hook-cap',where:'rootRecords',what:'A hook stops when the bulb points 10 degrees downwards. It never turns the bulb back up.',why:'Bend and hook were measured on different roots, so some drawn pairs do not fit together.',effect:'`capped.hooked` counts them: about 2 in 100 with the default settings, more when hairs leave flat.',evidence:'assumption'},
- {id:'root-longest',where:'rootRecords',what:'A growing root is at most 7.1 mm long. If a flat root would need more to reach its depth, it stays shallower.',why:'7.1 mm is the longest graft in note 03 (D15).',effect:'None with the default settings. With exitBlend 0 roots at the temple become shallower. `capped.long` counts them.',evidence:'assumption'},
+ {id:'root-hook-cap',where:'drawRoots',what:'A hook stops when the bulb points 10 degrees downwards. It never turns the bulb back up.',why:'Bend and hook were measured on different roots, so some drawn pairs do not fit together.',effect:'`capped.hooked` counts them: about 2 in 100 with the default settings, more when hairs leave flat.',evidence:'assumption'},
+ {id:'root-longest',where:'drawRoots',what:'A growing root is at most 7.1 mm long. If a flat root would need more to reach its depth, it stays shallower.',why:'7.1 mm is the longest graft in note 03 (D15).',effect:'None with the default settings. With exitBlend 0 roots at the temple become shallower. `capped.long` counts them.',evidence:'assumption'},
  {id:'root-two-shapes',where:'bowOf',what:'Where along the root the bend and the hook start is known for two shapes (bend 46 and 98 degrees). Between them it is mixed, outside them the nearer one is used.',
   why:'Only two follicles with a full centre line exist (03, table A and B).',effect:'Shape between the end points.',evidence:'derived'},
- {id:'root-depth-range',where:'rootRecords',what:'Growing roots stay between 1.8 spreads above and 2.1 below the mean depth: 2.0 to 3.4 mm by default. The curve is flatter than a bell so that mean and SD still fit.',why:'Published lowest and highest values (03-M02), and SD (03-P20).',effect:'No very shallow and no very deep roots.',evidence:'derived'},
- {id:'root-depth-link',where:'rootRecords',what:'Strongly bent roots reach 0.2 mm less deep than open ones (correlation -0.3).',why:'2.6 against 2.8 mm in two groups of 7 and 6 roots (03-P21, P22).',effect:'Keeps bent roots from getting too long. 5 % are still longer than 4.3 mm, the longest one published.',evidence:'derived'},
- {id:'root-depth-place',where:'rootRecords',what:'Depth is the same in every region.',why:'Crown and back had much the same depth (03-D10, D11). Coiled hair was never measured by region.',effect:'None known.',evidence:'assumption'},
+ {id:'root-depth-range',where:'drawRoots',what:'Growing roots stay between 1.8 spreads above and 2.1 below the mean depth: 2.0 to 3.4 mm by default. The curve is flatter than a bell so that mean and SD still fit.',why:'Published lowest and highest values (03-M02), and SD (03-P20).',effect:'No very shallow and no very deep roots.',evidence:'derived'},
+ {id:'root-depth-link',where:'drawRoots',what:'Strongly bent roots reach 0.2 mm less deep than open ones (correlation -0.3).',why:'2.6 against 2.8 mm in two groups of 7 and 6 roots (03-P21, P22).',effect:'Keeps bent roots from getting too long. 5 % are still longer than 4.3 mm, the longest one published.',evidence:'derived'},
+ {id:'root-depth-place',where:'drawRoots',what:'Depth is the same in every region.',why:'Crown and back had much the same depth (03-D10, D11). Coiled hair was never measured by region.',effect:'None known.',evidence:'assumption'},
  {id:'root-flat-bow',where:'folliclePath',what:'A root bends in one plane. Its twist, less than one turn, is left out.',why:'No source gives its size (03-S34, S40).',effect:'Roots look flatter than real ones.',evidence:'assumption'},
- {id:'root-resting-shape',where:'folliclePath, rootRecords',what:'A resting root is the upper part of the growing one without hook, down to 1.2 mm (SD 0.12, 1.0 to 1.7).',why:'No picture of a resting coiled root exists (03-M03).',effect:'Where resting hairs hold.',evidence:'assumption'},
- {id:'root-shrinking',where:'rootRecords, settlePhase',what:'A shrinking root sits at a random point between its growing and its resting depth, its hook fading in step. Without a growth cycle 1 % of all hairs shrink.',why:'2 weeks of 4 years (04). The way up was not measured in mm.',effect:'About 1 hair in 100.',evidence:'assumption'},
+ {id:'root-resting-shape',where:'folliclePath, drawRoots',what:'A resting root is the upper part of the growing one without hook, down to 1.2 mm (SD 0.12, 1.0 to 1.7).',why:'No picture of a resting coiled root exists (03-M03).',effect:'Where resting hairs hold.',evidence:'assumption'},
+ {id:'root-shrinking',where:'drawRoots, settlePhase',what:'A shrinking root sits at a random point between its growing and its resting depth, its hook fading in step. Without a growth cycle 1 % of all hairs shrink.',why:'2 weeks of 4 years (04). The way up was not measured in mm.',effect:'About 1 hair in 100.',evidence:'assumption'},
  {id:'root-still-phase',where:'settlePhase',what:'Without a growth cycle of the case the phase of a hair does not change with the day.',why:'Phases then come from restingShare alone.',effect:'Turn growth cycles on to see hairs change phase.',evidence:'assumption'},
  {id:'root-ready',where:'settlePhase',what:'Hairs ready to fall are a random part of the resting ones: readyShare over restingShare. A paused hair counts as resting. The clock of locs made of their own hairs knows this state, so there nothing is drawn by chance.',why:'The older cycle model does not know this state.',effect:'With older locs it is random which hairs come out easily.',evidence:'assumption'},
- {id:'root-hold-place',where:'rootRecords',what:'Hold does not depend on region, depth, bend or width of the root.',why:'No source gives such a link in numbers (05).',effect:'Deep, bent roots may hold better than shown.',evidence:'assumption'},
- {id:'root-width-shape',where:'rootRecords',what:'Long and short side of a hair vary together: the ratio of the two varies by 13 %. There are no fine hairs under 30 um.',why:'Published ratios run from 1.4 to 2.24 (04-S02 to S07). About 10 % of real scalp hairs are fine (04-S12 to S20), the engine draws none.',effect:'Fewer thin, weak hairs than on a real scalp.',evidence:'assumption'},
- {id:'root-person',where:'rootRecords',what:'`holdFactor` contains one factor for the whole head, drawn from the seed.',why:'holdPersonSpread describes it.',effect:'The middle hold of another head differs from holdGrowing by about 10 %. The usual head (seed 2026) was made a middle person, factor 1.00. `person` in the records gives the factor.',evidence:'derived'},
+ {id:'root-hold-place',where:'drawRoots',what:'Hold does not depend on region, depth, bend or width of the root.',why:'No source gives such a link in numbers (05).',effect:'Deep, bent roots may hold better than shown.',evidence:'assumption'},
+ {id:'root-width-shape',where:'drawRoots',what:'Long and short side of a hair vary together: the ratio of the two varies by 13 %. There are no fine hairs under 30 um.',why:'Published ratios run from 1.4 to 2.24 (04-S02 to S07). About 10 % of real scalp hairs are fine (04-S12 to S20), the engine draws none.',effect:'Fewer thin, weak hairs than on a real scalp.',evidence:'assumption'},
+ {id:'root-person',where:'drawRoots',what:'`holdFactor` contains one factor for the whole head, drawn from the seed.',why:'holdPersonSpread describes it.',effect:'The middle hold of another head differs from holdGrowing by about 10 %. The usual head (seed 2026) was made a middle person, factor 1.00. `person` in the records gives the factor.',evidence:'derived'},
  {id:'root-steps',where:'depthOf, folliclePath',what:'A root is added up in 48 straight steps.',why:'Speed.',effect:'Below 0.001 mm.',evidence:'derived'}
 ]
 
@@ -77,7 +87,7 @@ const steps=48
  * @limits root-person
  */
 const salt={strip:0x11a7,along:0x23b9,across:0x35c3,size:0x47d1,repair:0x59e5,row:0x6bf7,turned:0x7d03,gap:0x8f11,clumpTurn:0x9123,hairTurn:0xa335,hook:0xb547,exit:0xc759,
- depth:0xd96b,clumpWay:0xeb7d,hairWay:0xfd8f,person:0x1113b,hold:0x121b3,width:0x133c5,shape:0x145d7,phase:0x157e9,ready:0x169fb,club:0x17c0d,shrink:0x18e1f,weak:0x1a031}
+ depth:0xd96b,clumpWay:0xeb7d,hairWay:0xfd8f,person:0x1113b,hold:0x121b3,width:0x133c5,shape:0x145d7,phase:0x157e9,ready:0x169fb,club:0x17c0d,shrink:0x18e1f,weak:0x1a031,holes:0x1b243}
 
 /** Draw from the bell curve that belongs to one trait of one hair.
  * @param {number} seed - seed of the head [none]
@@ -292,6 +302,85 @@ export function unitsInside(field,box){
 
 // ---------------------------------------------------------------- 2. hairs
 
+/** Hairs of a group from one draw.
+ * @param {number} mean - hairs per group at its place, 1 to 5 [hairs]
+ * @param {number} draw - even draw of the group, 0 to 1 [none]
+ * @returns {number} 1 to 5 [hairs]
+ * @equation size = 1 + Binomial(4, (m - 1)/4), m = mean
+ * @source 04-layout (b) step 3, fits six counted mixtures within 3.3 points
+ * @limits see limits: root-unit-size, hole-size
+ */
+function drawSize(mean,draw){
+ const p=min(1,max(0,(mean-1)/4))
+ let size=1
+ for(let k=0,chance=(1-p)**4,sum=chance;k<4&&draw>=sum;k++){
+  chance=p<1?chance*(4-k)/(k+1)*p/(1-p):Number(k===3) // not a limit: next term of the binomial
+  sum+=chance;size++
+ }
+ return size
+}
+
+/** Hairs of a group that nobody has given a number of hairs.
+ * @param {object} place - result of `layoutAt` at its middle [none]
+ * @param {number} density - holes at that place [per cm2]
+ * @param {number} draw - even draw of the group, 0 to 1 [none]
+ * @returns {number} 0 to 5 [hairs]
+ * @equation mean = 1 + (density/groups - 1) x zone, zone from 0 at the front edge to 1 at 10 mm behind it; with a mean below 1 the group has one hair with that chance
+ * @source 04-layout (b) step 3; front edge 04-U39
+ * @limits see limits: hole-size, root-front-edge
+ */
+function groupSize(place,density,draw){
+ const zone=min(1,place.edge/fixed.singleZone),mean=1+(density/place.units-1)*zone
+ return mean<1?Number(draw<mean):drawSize(mean,draw) // not a limit: chance of a group on a sparse head to have a hair at all
+}
+
+const sized=new WeakMap()
+/** Hairs of every group of a head, worked out when a group is first asked for.
+ * @param {object} field - result of `unitField` [none]
+ * @param {number[]} units - group numbers [none]
+ * @param {number} density - holes of this head, mean of crown, back and temple [per cm2]
+ * @param {object} settings - scalp settings the field was made with [units of evidence.js]
+ * @param {number} seed - seed of the head [none]
+ * @returns {Int8Array} hairs by group number; -1 where nobody has asked yet [hairs]
+ * @equation density of a place = density x share of the place, see `areaAt`
+ * @source `areas` in lab/hair/variables.js: Loussouarn et al. 2016, 427 people of African descent
+ * @limits see limits: hole-density
+ */
+function sizesOf(field,units,density,settings,seed){
+ let known=sized.get(field)
+ if(!known)sized.set(field,known=new Map())
+ let sizes=known.get(density)
+ if(!sizes){
+  if(known.size>=4)known.delete(known.keys().next().value) // not a limit: a store, a missing head is counted again
+  known.set(density,sizes=new Int8Array(field.count).fill(-1))
+ }
+ for(const i of units)if(sizes[i]<0){
+  const u=field.u[i],v=field.v[i]
+  sizes[i]=groupSize(layoutAt(u,v,settings),density*areaAt(u,v).density,uniform(seed,i,salt.holes))
+ }
+ return sizes
+}
+
+/** Number of holes in a piece of scalp.
+ * @param {object} options - the piece and the head [none]
+ * @param {number[]} options.box - middle and size of the piece: u, v, width, height [rad]
+ * @param {number} options.density - holes of this head, mean of crown, back and temple [per cm2]
+ * @param {object} options.settings - scalp settings; missing ones get their default [units of evidence.js]
+ * @param {number} options.width - factor on the width of the head [ratio]
+ * @param {number} options.depth - factor on the length of the head [ratio]
+ * @param {number} options.seed - seed of the head [none]
+ * @returns {number} `count` of `holeRecords` for the same piece [hairs]
+ * @equation sum of the hairs of all groups whose middle lies in the piece
+ * @source `sizesOf`
+ * @limits see limits: hole-density, hole-size
+ */
+export function countHoles({box,density,settings:given=usual,width=1,depth=1,seed=2026}){
+ const settings={...usual,...given},field=unitField({seed,unitDensity:settings.unitDensity,width,depth}),units=unitsInside(field,box),sizes=sizesOf(field,units,density,settings,seed)
+ let count=0
+ for(const i of units)count+=sizes[i]
+ return count
+}
+
 /** How many hairs each group of a section gets. The sum is exactly the engine's count.
  * @param {object[]} places - result of `layoutAt` for every group [none]
  * @param {number[]} units - group numbers [none]
@@ -313,12 +402,7 @@ export function hairsPerUnit(places,units,count,seed){
  const usualSize=weight>1e-9?(count-single)/weight:0
  let left=count
  for(let i=0;i<n;i++){
-  const mean=1+(usualSize*share[i]-1)*zone[i],p=min(1,max(0,(mean-1)/4)),draw=uniform(seed,units[i],salt.size)
-  let size=1
-  for(let k=0,chance=(1-p)**4,sum=chance;k<4&&draw>=sum;k++){
-   chance=p<1?chance*(4-k)/(k+1)*p/(1-p):Number(k===3) // not a limit: next term of the binomial
-   sum+=chance;size++
-  }
+  const size=drawSize(1+(usualSize*share[i]-1)*zone[i],uniform(seed,units[i],salt.size))
   sizes[i]=size;left-=size
  }
  const order=Array.from({length:n},(_,i)=>i).sort((a,b)=>uniform(seed,units[a],salt.repair)-uniform(seed,units[b],salt.repair)||a-b)
@@ -614,24 +698,86 @@ export function rootRecords({slot,count,settings:given=usual,width=1,depth=1,see
  // A section too small to hold a group gets one in its middle.
  const unitU=units.map(i=>i<0?box[0]:field.u[i]),unitV=units.map(i=>i<0?box[1]:field.v[i])
  const n=units.length,places=units.map((_,i)=>layoutAt(unitU[i],unitV[i],settings)),{sizes,empty,crowded}=hairsPerUnit(places,units,count,seed)
- const across=Float64Array.from(unitU,u=>(u-box[0])/Math.abs(box[2])*2),along=Float64Array.from(unitV,v=>(v-box[1])/box[3]*2),p=[0,0,0]
- const {group,member}=handOut(count,sizes,across,along,Math.sign(box[2])||1,shapeOf(box,width,depth)) // not a limit: a section without width does not exist
+ const across=Float64Array.from(unitU,u=>(u-box[0])/Math.abs(box[2])*2),along=Float64Array.from(unitV,v=>(v-box[1])/box[3]*2)
+ const {group,member}=handOut(count,sizes,across,along,Math.sign(box[2])||1,shapeOf(box,width,depth)),clump=new Int32Array(count),shared=new Int32Array(count) // not a limit: a section without width does not exist
+ for(let hair=0;hair<count;hair++){
+  const lead=4*floor(hair/4)
+  clump[hair]=lead/4;shared[hair]=units[group[lead]]*64+member[lead]
+ }
+ return drawRoots({units,unitU,unitV,places,sizes},{group,member,clump,shared},{settings,width,depth,seed,day,phaseOf,refine},{empty,crowded,lone})
+}
+
+/** All holes of a piece of scalp, each with the root that belongs to it. A hole is the same in every piece that contains it.
+ * @param {object} options - the piece and the head [none]
+ * @param {object} options.slot - the piece; only `box` is read: middle and size in u and v [rad]
+ * @param {number} options.density - holes of this head, mean of crown, back and temple, with those that are empty at the moment [per cm2]
+ * @param {object} options.settings - scalp settings; missing ones get their default [units of evidence.js]
+ * @param {number} options.width - factor on the width of the head [ratio]
+ * @param {number} options.depth - factor on the length of the head [ratio]
+ * @param {number} options.seed - seed of the head, the same for all its pieces [none]
+ * @param {number} options.day - day that is handed to `phaseOf` [days]
+ * @param {Function|null} options.phaseOf - (hair, day) gives the phase from the cycle model, see `told` in settlePhase; without it the share of resting hairs decides [none]
+ * @param {boolean} options.refine - true adds the small skin correction that the engine uses with `coherentRoots` [none]
+ * @returns {object} the same arrays as `rootRecords`; `count` is a result; `hole` is the number of each hole on the head: group x 64 + place in the group [none]
+ * @equation holes = all hairs of all groups whose middle lies in the piece, group after group
+ * @source `sizesOf`, `drawRoots`
+ * @limits see limits: hole-density, hole-size, hole-clump, root-row; a piece without any group has no hair
+ */
+export function holeRecords({slot,density,settings:given=usual,width=1,depth=1,seed=2026,day=0,phaseOf=null,refine=false}){
+ const settings={...usual,...given},field=unitField({seed,unitDensity:settings.unitDensity,width,depth}),inside=unitsInside(field,slot.box),all=sizesOf(field,inside,density,settings,seed)
+ const units=inside.filter(i=>all[i]>0),unitU=units.map(i=>field.u[i]),unitV=units.map(i=>field.v[i]),places=units.map((_,i)=>layoutAt(unitU[i],unitV[i],settings)),sizes=Int32Array.from(units,i=>all[i])
+ const count=sizes.reduce((s,x)=>s+x,0),group=new Int32Array(count),member=new Int32Array(count),shared=new Int32Array(count)
+ for(let g=0,hair=0;g<units.length;g++)for(let k=0;k<sizes[g];k++,hair++){group[hair]=g;member[hair]=k;shared[hair]=units[g]*64}
+ return drawRoots({units,unitU,unitV,places,sizes},{group,member,clump:group,shared},{settings,width,depth,seed,day,phaseOf,refine},{empty:inside.length-units.length,crowded:0,lone:false})
+}
+
+/** Draws every root of a piece, once it is known which group it stands in.
+ * @param {object} groups - every group of the piece [none]
+ * @param {number[]} groups.units - its number on the head [none]
+ * @param {number[]} groups.unitU - its middle from side to side [rad]
+ * @param {number[]} groups.unitV - its middle from front to back [rad]
+ * @param {object[]} groups.places - result of `layoutAt` there [none]
+ * @param {Int32Array} groups.sizes - its hairs [hairs]
+ * @param {object} hairs - every hair of the piece [none]
+ * @param {Int32Array} hairs.group - its group, counted in this piece [none]
+ * @param {Int32Array} hairs.member - its place in the group [none]
+ * @param {Int32Array} hairs.clump - bundle it belongs to, counted in this piece [none]
+ * @param {Int32Array} hairs.shared - number whose draws it has in common with its bundle [none]
+ * @param {object} options - the head and the day [none]
+ * @param {object} options.settings - every scalp setting [units of evidence.js]
+ * @param {number} options.width - factor on the width of the head [ratio]
+ * @param {number} options.depth - factor on the length of the head [ratio]
+ * @param {number} options.seed - seed of the head [none]
+ * @param {number} options.day - day that is handed to `phaseOf` [days]
+ * @param {Function|null} options.phaseOf - (hair, day) gives the phase from the cycle model, or null [none]
+ * @param {boolean} options.refine - true adds the small skin correction [none]
+ * @param {object} told - what is only handed on [none]
+ * @param {number} told.empty - how many groups have no hair [none]
+ * @param {number} told.crowded - how many groups have more than 5 hairs [none]
+ * @param {boolean} told.lone - true when the piece had no group of its own [none]
+ * @returns {object} see `rootRecords`
+ * @equation exit = cos E x bend + sin E x normal; hold factor = exp(person SD x z) x exp(hair SD x z)
+ * @source PLAN section 5; shape 03-follicle; groups and directions 04-layout; hold 05-12
+ * @limits see the whole list `limits`
+ */
+function drawRoots({units,unitU,unitV,places,sizes},{group,member,clump,shared:bundle},{settings,width,depth,seed,day,phaseOf,refine},{empty,crowded,lone}){
+ const count=group.length,n=units.length,p=[0,0,0]
  const out={count,units:n,u:new Float64Array(count),v:new Float64Array(count),position:new Float64Array(3*count),normal:new Float32Array(3*count),exit:new Float32Array(3*count),bend:new Float32Array(3*count),
-  unit:new Int32Array(count),clump:new Int32Array(count),turn:new Float32Array(count),angle:new Float32Array(count),hook:new Float32Array(count),depth:new Float32Array(count),length:new Float32Array(count),
+  unit:new Int32Array(count),hole:new Int32Array(count),clump,turn:new Float32Array(count),angle:new Float32Array(count),hook:new Float32Array(count),depth:new Float32Array(count),length:new Float32Array(count),
   fullLength:new Float32Array(count),wide:new Float32Array(count),thin:new Float32Array(count),holdFactor:new Float32Array(count),phase:new Uint8Array(count),weak:new Float64Array(count),
   person:exp(settings.holdPersonSpread*bell(seed,0,salt.person)),empty,crowded,lone,capped:{flat:0,steep:0,level:0,hooked:0,long:0}}
  const shared=places.map((place,i)=>rowOf(place,unitU[i],unitV[i],sizes[i],units[i],settings.hairWide,width,depth,seed))
  const usualTurn=turnFrom(.5,settings.follicleTurn),shallow=normalShare((depthBell.low-depthBell.shift)/depthBell.widen),deep=normalShare((depthBell.high-depthBell.shift)/depthBell.widen)
  const clubLow=normalShare((1-fixed.clubDepth)/.12),clubHigh=normalShare((1.7-fixed.clubDepth)/.12)
  for(let hair=0;hair<count;hair++){
-  const g=group[hair],home=shared[g],place=places[g],lead=4*floor(hair/4),key=units[g]*64+member[hair],clump=units[group[lead]]*64+member[lead]
+  const g=group[hair],home=shared[g],place=places[g],key=units[g]*64+member[hair],common=bundle[hair]
   const shift=home.gaps[member[hair]]-home.middle,u=home.u+shift*home.stepU,v=home.v+shift*home.stepV
   sizedPoint(u,v,width,depth,p)
   if(refine){
    const more=surfaceGuard(u,v)
    p[0]+=width*more*sin(u);p[1]+=depth*more*sin(v)*cos(u);p[2]+=more*cos(v)*cos(u)
   }
-  const bent=sqrt(clumpShare.turn)*bell(seed,clump,salt.clumpTurn)+sqrt(1-clumpShare.turn)*bell(seed,key,salt.hairTurn),turn=turnFrom(normalShare(bent),settings.follicleTurn)
+  const bent=sqrt(clumpShare.turn)*bell(seed,common,salt.clumpTurn)+sqrt(1-clumpShare.turn)*bell(seed,key,salt.hairTurn),turn=turnFrom(normalShare(bent),settings.follicleTurn)
   let hook=settings.bulbHook*readTable(hookTable,normalShare(hookLink*bent+sqrt(1-hookLink**2)*bell(seed,key,salt.hook)))
   let angle=exitFrom(place.exit,turn,usualTurn,place.exitScatter*bell(seed,key,salt.exit))
   if(angle<5){angle=5;out.capped.flat++}
@@ -649,14 +795,14 @@ export function rootRecords({slot,count,settings:given=usual,width=1,depth=1,see
    deepest=grown+(min(club,grown)-grown)*passed // not a limit: a very shallow root does not get deeper when it rests
    length=lengthAt(deepest,full,angle,turn,left,bow)
   }
-  const way=place.directionScatter*radians*(sqrt(clumpShare.way)*bell(seed,clump,salt.clumpWay)+sqrt(1-clumpShare.way)*bell(seed,key,salt.hairWay)),bend=turnAbout(home.flow,home.normal,way)
+  const way=place.directionScatter*radians*(sqrt(clumpShare.way)*bell(seed,common,salt.clumpWay)+sqrt(1-clumpShare.way)*bell(seed,key,salt.hairWay)),bend=turnAbout(home.flow,home.normal,way)
   const c=cos(angle*radians),s=sin(angle*radians),thick=bell(seed,key,salt.width),oval=bell(seed,key,salt.shape)
   out.u[hair]=u;out.v[hair]=v
   for(let k=0;k<3;k++){
    out.position[3*hair+k]=p[k];out.normal[3*hair+k]=home.normal[k];out.bend[3*hair+k]=bend[k]
    out.exit[3*hair+k]=c*bend[k]+s*home.normal[k]
   }
-  out.unit[hair]=units[g];out.clump[hair]=lead/4
+  out.unit[hair]=units[g];out.hole[hair]=key
   out.turn[hair]=turn;out.angle[hair]=angle;out.hook[hair]=left
   out.depth[hair]=deepest;out.length[hair]=length;out.fullLength[hair]=full
   out.wide[hair]=settings.hairWide*exp(settings.hairSpread*(sqrt(.8)*thick+sqrt(.2)*oval))

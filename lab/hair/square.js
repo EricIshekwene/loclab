@@ -3,7 +3,7 @@
 //   await readySquare(settings)                      // loads the patch of solved hair, once
 //   const {steps, points, lengths} = hairsOf({box, sideMm, count, records, settings, seed, day})
 //
-// The holes, their directions and their thickness come from the scalp (`rootRecords`). How long a hair is today comes from
+// The holes, their directions and their thickness come from the scalp (`holesAt` in grown.js). How long a hair is today comes from
 // its clock. How it lies comes from a patch of coils that was solved with the strand physics (crowd.js): every group of
 // hairs gets the nearest group of the patch that has enough hairs. Near the skin the solved hair is led to its own hole and
 // direction; from about 4 mm of hair on it lies exactly as it was solved among its neighbours.
@@ -68,7 +68,7 @@ function pairUp(mine,theirs,give){
 /** All hairs of the square today.
  * @param {object} o
  * @param {number[]} [o.box] - middle and size of the square: u, v, width, height [rad] @param {number} [o.sideMm] - its side [mm]; both only name the square, the holes say where it is
- * @param {number} o.count - number of holes @param {object} o.records - result of `rootRecords` for them @param {object} [o.settings] - settings of the case: `square.hairMm`, `hair.*`, `scalp.*`
+ * @param {number} o.count - number of holes @param {object} o.records - result of `holesAt` for them @param {object} [o.settings] - settings of the case: `square.hairMm`, `hair.*`, `scalp.*`
  * @param {number} [o.seed] - number of the head @param {number} [o.day] - day since day 0
  * @param {number} [o.cutDay] - day on which all hair was cut to `square.hairMm`; without it the hair is kept at that length
  * @param {{serial:number,day:number}[]} [o.lost] - hairs that were pulled out with their root, and when; `serial` = number of the hole

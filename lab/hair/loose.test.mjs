@@ -1,7 +1,7 @@
 // node --test lab/hair/loose.test.mjs   Loose hair: length today, cuts, pulled hairs that come back.
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {Loose,holesOf} from './loose.js'
+import {Loose} from './loose.js'
 import {phases} from './clock.js'
 import {usual} from './variables.js'
 const count=600,who=Int32Array.from({length:count},(_,k)=>k),make=more=>new Loose({seed:7,values:usual,count,who,...more})
@@ -34,10 +34,6 @@ test('a hair that is pulled out leaves an empty hole and comes back by its clock
 test('going back gives the same head as never having gone on',()=>{
  const a=make({cuts:[{day:60,mm:20}]});lengths(a,900);const back=lengths(a,90),fresh=lengths(make({cuts:[{day:60,mm:20}]}),90);assert.deepEqual(back,fresh)
 })
-test('holes keep their number whatever piece of the scalp is asked for',()=>{
- const all=holesOf({count:6,unit:Int32Array.of(9,9,4,4,4,2)}),part=holesOf({count:3,unit:Int32Array.of(4,4,4)});assert.deepEqual([...all],[576,577,256,257,258,128]);assert.deepEqual([...part],[256,257,258])
-})
-
 test('what is asked for on a day happens to loose hair too: cut, plucked, shed; going back and on again gives the same',()=>{
  const care=[{id:1,day:50,kind:'cutloose',mm:20},{id:2,day:90,kind:'pluck',hairs:30},{id:3,day:90,kind:'wash'},{id:4,day:120,kind:'shed',share:50}],l=make({care}),plain=make({cuts:[{day:50,mm:20}]})
  const at=lengths(l,50);for(let k=0;k<count;k++)assert.ok(at[k]<=20+1e-9);lengths(plain,90);lengths(l,90);let gone=0;for(let k=0;k<count;k++)gone+=plain.length(k)>0&&l.length(k)===0?1:0;assert.equal(gone,30)

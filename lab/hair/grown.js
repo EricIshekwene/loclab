@@ -5,7 +5,7 @@
 // hair have no effect. The motion engine still bends the loc and lets it hang; it gets its length and width from here.
 //
 //   on(settings)                       is the case grown?
-//   holesIn(h, settings)               how many hair holes the section has
+//   holesIn(h, settings)               how many hair holes the section has; `holesAt` = each of them with its root
 //   grownTo(h, settings)               the loc on the day of the case
 //   guideFor(h, settings)              its length and half widths, for the motion engine
 //   nameOf(h, settings)                everything that decides what a loc is on that day; `isTold`, `tell` = guides somebody else has made
@@ -16,8 +16,8 @@
 //
 // What was done to a loc on certain days comes with its section or guide as `h.care` (care.js); without it only the habits count.
 import {scalpOf} from '../scalp/settings.js'
-import {rootRecords} from '../scalp/follicle.js'
-import {areaAt,emptyShare} from './areas.js'
+import {countHoles,holeRecords} from '../scalp/follicle.js'
+import {emptyShare} from './areas.js'
 import {Clock,phases} from './clock.js'
 import {Life} from './life.js'
 import {Loc} from './loc.js'
@@ -37,14 +37,20 @@ const jointMm=r=>min(5,max(3.5,1.35*r))
 /** Most joints of one loc in the motion engine. @source sim-engine.js; a loc of more than 1.7 m gets longer pieces, not fewer hairs */
 const mostJoints=480
 
-/** Hair holes of a section: those with a hair and those that are empty at the moment. Always groups of four, as the scalp counts them.
- * @param {{box:number[]}} h - section @param {object} s - settings of the case @param {number} area - of the section [mm^2]
- * @equation density of the person x density of the area against the mean head x area / (1 - share of empty holes)
+/** What decides which holes the head has and where: the same list, the same holes, whatever way the head is parted. `density` = holes per cm2 with those that are empty at the moment, mean of crown, back and temple.
+ * @equation density = hairs per cm2 of the person / (1 - share of empty holes)
  */
-export function holesIn(h,s,area){const v=valuesOf(s),[u,w]=h.box;return 4*max(1,round(area/100*v.density*areaAt(u,w).density/(1-emptyShare(v))/4))}
+const headOf=s=>{const v=valuesOf(s);return {density:v.density/(1-emptyShare(v)),settings:scalpOf(s),width:s.width,depth:s.depth,seed:s.seed}}
+/** Every hole in a piece of scalp of this head, those with a hair and those that are empty at the moment, with the root of each. A section, the square of scalp and the scalp under a loc all take their holes from here, so one hole is the same in all of them.
+ * @param {number[]} box - middle and size of the piece: u, v, width, height [rad] @param {object} s - settings of the case
+ * @param {{day?:number,phaseOf?:Function,refine?:boolean}} [more] - see `holeRecords` in lab/scalp/follicle.js
+ */
+export const holesAt=(box,s,more={})=>holeRecords({slot:{box},...headOf(s),...more})
+/** How many holes a section has: `count` of `holesAt`. */
+export const holesIn=(h,s)=>countHoles({box:h.box,...headOf(s)})
 
 /** What decides how many holes a section has, and so which hair a number names: two cases of the same head with the same list count their hairs alike. */
-export const countedBy=s=>{const v=valuesOf(s);return [s.width,s.depth,v.density,emptyShare(v)]}
+export const countedBy=s=>{const {density,settings,width,depth}=headOf(s);return [width,depth,density,settings.unitDensity]}
 
 /** Half width a locked loc of so many hairs has [mm]; only used to say how far the hairs of a section run over the scalp before they stand up. @equation r^2 = hairs x section x 1.5 mm hair per mm of loc / 0.17 / pi */
 const usualHalf=(count,section)=>sqrt(count*section*1.5/.17/PI)
@@ -64,7 +70,8 @@ export function sectionOf(h,s,count){
  const key=keyOf(h,s,count);let S=kept.get(key)
  if(S){kept.delete(key);kept.set(key,S);return S}
  const v=valuesOf(s),scalp=scalpOf(s),fine=refined(s)
- const records=rootRecords({slot:h,count,settings:scalp,width:s.width,depth:s.depth,seed:s.seed,refine:fine}),n=h.n,a=across([1,0,0],n)??across([0,1,0],n),b=cross(n,a),at=new Float64Array(2*count),rise=new Float64Array(count)
+ const records=holesAt(h.box,s,{refine:fine});if(records.count!==count||!count)throw RangeError(`${h.id} has ${records.count} holes, not ${count}`)
+ const n=h.n,a=across([1,0,0],n)??across([0,1,0],n),b=cross(n,a),at=new Float64Array(2*count),rise=new Float64Array(count)
  for(let k=0;k<count;k++){let x=0,y=0,z=0;for(let c=0;c<3;c++){const d=records.position[3*k+c]-h.p[c];x+=d*a[c];y+=d*b[c];z+=d*n[c]}at[2*k]=x;at[2*k+1]=y;rise[k]=z}
  let area=0;for(let k=0;k<count;k++)area+=PI/4*records.wide[k]*records.thin[k]/1e6/count
  const given={seed:s.seed,id:number(h.id),values:v,count,who:holesOf(records),wide:records.wide,thin:records.thin,run:runs(at,count,usualHalf(count,area),pulled(v)),...speedsOf(records,scalp,v,s.seed),normal:n,life:lifeOf(s.seed,v,[])}

@@ -119,7 +119,7 @@ export class Scalp{
   * @param {number} options.seed - seed of the head [none]
   * @param {number} options.day - day of the case [day]
   * @param {number} options.gravity - weight under which the locs came to rest [m/s2]
-  * @param {Function} options.drawn - drawn(h) -> {points, stride, steps, lengths, loose, generation, phaseOf}: hairs of a loc in the resting pose [see roots.js]
+  * @param {Function} options.drawn - drawn(h) -> {points, stride, steps, lengths, loose, generation, phaseOf, holes}: hairs of a loc in the resting pose; `phaseOf` and `holes` see `recordsOf` [see roots.js]
   * @param {(object|null)} options.ledger - diary of lost hairs, or null for an empty one [none]
   * @param {object} options.cuts - cut locs, {id: {arcMm, day}} [mm, day]
   * @returns {Scalp} scalp at rest
@@ -490,7 +490,7 @@ export class Scalp{
   * @limits roots-drawn-length, roots-caught
   */
  rootsUnder(h){
-  const {points,stride,steps,lengths,loose,generation=null,phaseOf=null}=this.drawn(h),records=this.recordsOf(h,lengths.length,phaseOf)
+  const {points,stride,steps,lengths,loose,generation=null,phaseOf=null,holes=null}=this.drawn(h),records=this.recordsOf(h,lengths.length,phaseOf,holes)
   return {id:h.id,...rootsOf({points,stride,steps,lengths,loose,records,generation,placeOf:this.built.map.placeOf})}
  }
  /** Name of a hair, the same as everywhere in the simulator.
@@ -525,15 +525,17 @@ export class Scalp{
   * @param {object} slot - guide of the loc, or the plot: id and box [none, rad]
   * @param {number} count - number of its hairs [none]
   * @param {(Function|null)} phaseOf - phase of a hair on a day, or null for the draw of follicle.js [none]
-  * @returns {object} result of `rootRecords`
+  * @param {(Function|null)} holes - ({day, phaseOf}) gives the records themselves where the holes belong to the head, see `holeRecords`; null in cases where the simulator has a fixed number of hairs for a loc [none]
+  * @returns {object} result of `rootRecords` or `holeRecords`
   * @equation none, bookkeeping
   * @source follicle.js
   * @limits none
   */
- recordsOf(slot,count,phaseOf=null){
+ recordsOf(slot,count,phaseOf=null,holes=null){
   const known=this.records.get(slot.id)
   if(known)return known.records
-  const {settings,width,depth,seed,day}=this,records=rootRecords({slot,count,settings,width,depth,seed,day,phaseOf})
+  const {settings,width,depth,seed,day}=this,records=holes?holes({day,phaseOf}):rootRecords({slot,count,settings,width,depth,seed,day,phaseOf})
+  if(records.count!==count)throw RangeError(slot.id+' has '+records.count+' holes, but '+count+' hairs are drawn')
   this.records.set(slot.id,{slot,records})
   return records
  }
@@ -561,8 +563,8 @@ export class Scalp{
   const slot=this.locs.get(owner)?.strand??this.plots.get(owner)
   if(!slot)throw RangeError('No such place on the scalp: '+owner)
   if(this.born?.owner!==owner){
-   const {lengths,generation=null,phaseOf=null}=this.drawn(slot)
-   this.born={owner,generation,records:this.recordsOf(slot,lengths.length,phaseOf)}
+   const {lengths,generation=null,phaseOf=null,holes=null}=this.drawn(slot)
+   this.born={owner,generation,records:this.recordsOf(slot,lengths.length,phaseOf,holes)}
   }
   return this.born
  }
