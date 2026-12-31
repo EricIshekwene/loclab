@@ -320,7 +320,9 @@
       vx=(pt[0]-prev[0])/h;vy=(pt[1]-prev[1])/h;vz=(pt[2]-prev[2])/h;
       line.push(pt);
     }
-    return {id:s.id,p,n,seed,r,L,line,radii,...(s.traits?{traits:s.traits,offset:s.offset}:{}),box:s.box?.slice(),patch:!!o.patch,width:o.width,depth:o.depth};
+    // Of a grown loc also what lies in the cut at every joint: hair [mm^3 per mm of loc], share of it, holds between the hairs [per mm of hair].
+    const inside=own?{inside:{area:own.area,packing:own.packing,holds:own.holds}}:{};
+    return {id:s.id,p,n,seed,r,L,line,radii,...inside,...(s.traits?{traits:s.traits,offset:s.offset}:{}),box:s.box?.slice(),patch:!!o.patch,width:o.width,depth:o.depth};
   }
 
   // Reusable uniform spatial grid. Modulo wrapping can add candidates, but the

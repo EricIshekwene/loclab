@@ -5,8 +5,11 @@
 // much of the hair lies inside the loc on both sides, and how many holds other hairs have on it there.
 //
 // Lengths in mm, places in head axes. A "joint" is a place along the guide of the loc, counted in its points.
+import {footprint} from '../follicles.js'
 import {grownTo,hairsAlong} from './grown.js'
+import {loadedInside} from './inside.js'
 import {angle} from './mathx.js'
+import {valuesOf} from './settings.js'
 import {outline,pieceAt} from './shape.js'
 import {bent} from './way.js'
 const {floor,hypot,max,min,sqrt}=Math
@@ -23,19 +26,19 @@ const stands=1,fell=2
 /** Every free stretch of a grown loc.
  * @param {object} h - guide of the loc: id, seed, line, L, radii, box, p, n [mm]
  * @param {object} s - settings of the case
- * @param {object} o - `count` = holes of the section, `block` = solved hair (inside.js)
+ * @param {object} [o] - `count` = holes of the section, `block` = solved hair (inside.js); without them they are looked up, and `insideFor(valuesOf(s))` has to be done before
  * @returns {object} the fields of `surfaceOf` in lab/scalp/surface.js, and
  *  per hair: hole; generation = which hair of the hole; width [mm]; rooted = 1 when it stands in the scalp; long = its length [mm]
  *  per stretch, in the order from the root end to the tip: fromRoot = hair between its root end and the first point of the stretch [mm];
  *  buried = two numbers, hair inside the loc before and behind it, until it is free again or ends [mm]; held = two numbers, holds of other hairs on these two parts
  * @limits a hair that is held on the outside by another one still counts as one stretch; `held` only counts the holds inside
  */
-export function surfaceOfGrown(h,s,{count,block}){
+export function surfaceOfGrown(h,s,{count=footprint(h,s).hairs,block=loadedInside(valuesOf(s))[0]}={}){
  const {shape:S,loc,records,axes}=grownTo(h,s,count),way=bent(h.line,h.L,axes.side,axes.out),last=h.line.length-1,joints=h.radii.length-1,A=new Float64Array(12),half=z=>{const q=min(joints-1e-6,max(0,z/h.L*joints)),i=floor(q);return h.radii[i]+(q-i)*(h.radii[i+1]-h.radii[i])}
  let room=1<<16,points=new Float32Array(3*room),joint=new Float32Array(room),total=0,deep=new Float32Array(4096)
  const starts=[0],kinds=[],numbers=[],hole=[],generation=[],width=[],rooted=[],long=[],from=[],to=[],hair=[],open=[],fromRoot=[],buried=[],held=[];let out=0
  hairsAlong(h,s,count,{block,every},x=>{
-  const n=x.count,step=x.mm/(n-1),id=kinds.length,first=starts.at(-1),number=x.standing?x.hole:out++
+  const {count:n,step}=x,id=kinds.length,first=starts.at(-1),number=x.standing?x.hole:out++
   if(deep.length<n)deep=new Float32Array(2*n)
   // How deep every point lies: 0 on the middle line, 1 at the edge. Below the place where the loc begins nothing counts as inside.
   for(let i=0;i<n;i++){const z=x.places[i];way.at(z,A);const a=x.points[3*i]-A[0],b=x.points[3*i+1]-A[1],c=x.points[3*i+2]-A[2],d=a*A[9]+b*A[10]+c*A[11],[piece,part]=pieceAt(S,z);deep[i]=sqrt(max(0,a*a+b*b+c*c-d*d))/max(.05,half(z)*outline(S,piece,part,angle(a*A[3]+b*A[4]+c*A[5],a*A[6]+b*A[7]+c*A[8])))}

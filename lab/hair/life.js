@@ -41,6 +41,8 @@ export class Life{
  }
  washed(day){const v=this.values;return this.#days(this.#wash,v.firstWash,v.washEvery,day,1).includes(day)}
  retwisted(day){const v=this.values;return this.#days(this.#twist,v.retwistEvery*7,v.retwistEvery*7,day,2).includes(day)}
+ /** Days before `day` on which the hair was washed, and on which it was retwisted. */
+ before(day){this.washed(day);this.retwisted(day);const past=list=>list.filter(d=>d<day);return {washes:past(this.#wash),retwists:past(this.#twist)}}
  /** Strokes of one day, the same list for every loc of the head. The night stroke still has to be multiplied by `nightShare` of the place. */
  on(day){let d=this.#days1.get(day);if(!d){d=this.day(day,1);this.#days1.set(day,d)}return d}
  #days1=new Map()
