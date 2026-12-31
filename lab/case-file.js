@@ -10,7 +10,7 @@ import {checkRecords, geometryFor} from './individual.js'
 import {validateProbes} from './probes.js'
 import {careOf} from './hair/care.js'
 import {checkEvents} from './hair/events.js'
-import {hairBase, hasHair, switchKey, wrongHair} from './hair/settings.js'
+import {completedHair, hairBase, hasHair, switchKey, wrongHair} from './hair/settings.js'
 import {completed, hasScalp, scalpKeys, wrongIn} from './scalp/settings.js'
 import {base, bounds, lockable, olderFileDefaults, specs} from './settings.js'
 
@@ -56,9 +56,9 @@ export function checkedSettings(record) {
   }
   // The same goes for cases from before the growth engine.
   if (hasHair(record)) {
-    const wrong = wrongHair(record)
+    const whole = completedHair(record), wrong = wrongHair(whole)
     check(!wrong, wrong)
-    for (const key of Object.keys(hairBase)) out[key] = record[key]
+    for (const key of Object.keys(hairBase)) out[key] = whole[key]
   }
   return out
 }

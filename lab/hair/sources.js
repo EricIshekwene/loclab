@@ -32,6 +32,7 @@ export const sources=Object.freeze({
  sleep:from('664 Danish workers, several nights at home','Skarpsno et al. 2017','https://pmc.ncbi.nlm.nih.gov/articles/PMC5677378/'),
  touch:from('39 students in an office in China, straight hair','Zhang et al. 2020','https://pmc.ncbi.nlm.nih.gov/articles/PMC7320184/'),
  retwist:from('two salons, and 14 readers who wrote how long theirs stayed neat','The Digital Loctician 2021 and salon pages','https://digitalloctician.com/how-long-should-a-retwist-last/'),
+ separateHabit:from('advice from salons, after each wash or at least once a week, and a wearer of locs who did it for six months','RK Naturals; DreadlocKulture; Expanding Beauty 2011','https://www.rknaturals.com/education-and-faqs'),
  // for events
  knots:from('three hairs of one European head, tied in knots','Chevalier 2017','http://nicochevalier.net/wp-content/uploads/2017/09/2017-NChevalier-Hair-on-Hair-Friction.pdf'),
  silk:from('80 strands of hair on silk and on cotton, tested for a seller of silk; satin was not tested','Mulberry Park Silks','https://ca.mulberryparksilks.com/blogs/mulberry/silk-pillowcases-lab-tested'),
@@ -41,6 +42,7 @@ export const sources=Object.freeze({
  interlocking:from('people who interlock their own locs, and the course page of a loctician','The Kinky Apothecary 2013; Dr. Kari Williams','https://thekinkyapothecary.blogspot.com/2013/07/locs-101-new-growth-interlocking-vs.html'),
  crochet:from('a maker of locs with 13 years of experience, mostly straight European hair','DaddyDread 2026','https://daddydread.com/how-to-retwist-dreads/'),
  separating:from('a salon and a licensed loctician','Raging Roots Studio; The Digital Loctician 2015','https://ragingrootsstudio.com/separating/'),
+ separatePull:from('nobody measured a hand at a loc: calculated from the grip of fingers, 6 to 15 N','own calculation'),
  birth:from('116 women, different ones before the birth and after it','Gizlenti and Ekmekci 2014','https://doi.org/10.1111/jdv.12188'),
  helmet:from('people who jogged with a helmet','Annals of Biomedical Engineering 2025','https://pmc.ncbi.nlm.nih.gov/articles/PMC11929699/'),
  moving:from('ten students in daily life','Frontiers in Human Neuroscience 2019','https://pmc.ncbi.nlm.nih.gov/articles/PMC6558158/'),
