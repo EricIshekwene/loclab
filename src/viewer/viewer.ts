@@ -675,6 +675,8 @@ export class Viewer {
     }
     renderer.info.reset()
     const height = this.size.height * this.ratio * this.scale
+    // In the hand a loc shows its own color again, so that its hairs can be seen.
+    this.hair.glow = this.dragging && this.tool === 'pull' ? .3 : 1
     this.hair.update(rig.camera, height, model.matrixWorld, gathering ? 1 : this.quality, this.fixedLevel)
     this.floor.update(rig.pitch, rig.density(), !this.settings.patch)
     // The studio turns with the viewer, so the light is good from all sides.

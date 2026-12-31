@@ -24,8 +24,10 @@ export function Callout() {
   const id = byHair ? hair?.id ?? '' : chosen, share = useRef(1)
   share.current = grip / 100
   // How hard it is pulled now, and how hard it was pulled last.
-  const readings = useCase(c => c.readings), pull = readings?.kind === (byHair ? 'hair' : 'loc') ? readings : null, last = useRef({id: '', peakN: 0})
-  if (pull) last.current = {id, peakN: pull.peakN}
+  const readings = useCase(c => c.readings), last = useRef({id: '', peakN: 0})
+  // A hair that has snapped or come out is no longer pulled, though a piece of it is still in the hand.
+  const held = readings?.kind === (byHair ? 'hair' : 'loc') ? readings : null, pull = held && !(held.pullN < .0005 && held.peakN > .02) ? held : null
+  if (held) last.current = {id, peakN: held.peakN}
   const peak = !pull && last.current.id === id && last.current.peakN >= .005 ? `highest pull ${last.current.peakN.toFixed(2)} N` : ''
   const card = useRef<HTMLDivElement>(null), line = useRef<SVGPolylineElement>(null), dot = useRef<HTMLSpanElement>(null)
   useEffect(() => {

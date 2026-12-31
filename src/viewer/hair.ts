@@ -28,7 +28,7 @@ const fullPoint = 24, fullRing = 1208
 
 interface Part { object: THREE.Line | THREE.Mesh; geometry: THREE.BufferGeometry; cuts: Uint32Array; batch: number; ribbon: boolean; packed: boolean }
 interface Drawn {
-  key: string; level: Level; rest: Float32Array; parts: Part[]; core: THREE.Mesh; tufts: THREE.Mesh | null; section: Section
+  key: string; level: Level; rest: Float32Array; length: number; radius: number; parts: Part[]; core: THREE.Mesh; tufts: THREE.Mesh | null; section: Section
   bytes: number; seen: number; picture: THREE.Texture | null
   fates: {of: Fates; texture: THREE.DataTexture; count: number} | null
 }
@@ -263,10 +263,10 @@ export class HairLayer {
     }
     // Up close the tufts between the drawn hairs get a surface of their own.
     const tufts = level === 'near' || level === 'mid' || level === 'full' ? new THREE.Mesh(g, this.tuftLook) : null
-    const drawn: Drawn = {key, level, rest: loc.rest, parts, core, tufts, section, bytes, seen: this.clock, picture, fates: null}
+    const drawn: Drawn = {key, level, rest: loc.rest, length: loc.info.length, radius: loc.info.radius, parts, core, tufts, section, bytes, seen: this.clock, picture, fates: null}
     const row = (u: Record<string, THREE.IUniform>) => {
       u.uRow.value = loc.row; u.uJoints.value = drawn.rest.length / 3 - 1; u.uMoved.value = loc.moved; u.uRadius.value = loc.info.radius
-      if (u.uTint) u.uTint.value = loc.id === this.chosen ? 1 : 0
+      if (u.uTint) u.uTint.value = loc.id === this.chosen ? this.glow : 0
       if (u.uFeltAt) feltOn(loc.info.radius, loc.info.length, loc.row, u.uFeltAt.value)
     }
     for (const p of parts) {
@@ -365,6 +365,8 @@ export class HairLayer {
 
   // ---- Every frame -------------------------------------------------------------
 
+  // How brightly the chosen loc is lit up.
+  glow = 1
   setLayer(layer: Layer) { this.layer = layer; frameUniforms.uRootsOnly.value = layer === 'roots'; this.shadowChanged = true; for (const loc of this.locs) this.pick(loc) }
   // Returns whether that changes the picture.
   choose(id: string) {
@@ -375,10 +377,12 @@ export class HairLayer {
   }
 
   private pick(loc: Loc) {
-    const {base, detail} = loc
-    const close = closeUp(loc.wish) && detail && detail.key === loc.key
-    // A finished drawing of the current hairs is always better than an older one.
-    const next = close ? detail : base?.key === loc.key ? base : detail?.key === loc.key ? detail : base ?? detail
+    const {base, detail, shown, key} = loc
+    // A drawing of the current hairs is better than an older one, except that
+    // the old close-up of a loc that only lies differently stays until the new
+    // one is there.
+    const close = closeUp(loc.wish) && detail && (detail.key === key || (detail === shown && this.follows(loc)))
+    const next = close ? detail : base?.key === key ? base : detail?.key === key ? detail : shown && (shown === base || shown === detail) ? shown : base ?? detail
     if (next === loc.shown) return
     loc.shown = next
     loc.stale = true
@@ -495,15 +499,21 @@ export class HairLayer {
     }
   }
 
+  // A loc that only lies differently keeps its hairs: they follow it to the new
+  // place, and the new ones replace them when they are finished.
+  private follows({shown, info}: Loc) {
+    return !this.preview && !!shown && shown.level !== 'draft' && shown.rest.length === 3 * info.joints && shown.radius === info.radius && Math.abs(shown.length - info.length) < 1e-6
+  }
   // Which drawings are missing, most useful first. Returns null when the last
   // answer still holds.
   wanted(): Wanted[] | null {
     const jobs: Wanted[] = []
-    for (const {id, key, base, detail, wish, inView, density, order, failed} of this.locs) {
+    for (const loc of this.locs) {
+      const {id, key, base, detail, wish, inView, density, order, failed} = loc
       const place = order - 60 * Math.min(density, 20), stock: Level = wish === 'near' && inView ? 'near' : 'far', close = closeUp(wish)
       const has = base?.key === key ? plain[base.level]! : 0
       const add = (level: Level, rank: number) => { if (!failed.has(level)) jobs.push({id, key, level, stock, order: rank * 1e5 + place}) }
-      if (!has && detail?.key !== key) add('draft', inView ? 0 : 1)
+      if (!has && detail?.key !== key && !this.follows(loc)) add('draft', inView ? 0 : 1)
       if (this.preview || this.hold) continue
       if (close && inView && !(detail?.key === key && detail.level === wish)) add(wish, 2)
       if (has < plain[stock]!) add(stock, inView ? (close ? 5 : has === plain.far ? 3.5 : 3) : 4)
@@ -524,7 +534,7 @@ export class HairLayer {
     if (!this.locs.length) return {first: 0, done: 0}
     let first = 0, done = 0
     for (const l of this.locs) {
-      if (l.shown?.key === l.key) first++
+      if (l.shown?.key === l.key || this.follows(l)) first++
       if (l.base?.key === l.key && l.base.level !== 'draft') done++
     }
     return {first: first / this.locs.length, done: done / this.locs.length}

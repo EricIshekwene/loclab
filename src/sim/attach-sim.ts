@@ -125,7 +125,16 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
       post({kind: 'ready'})
       return
     }
-    if (message.kind === 'drag') { showing?.drag(message.target); return }
+    if (message.kind === 'drag') {
+      if (!showing) return
+      const notices = () => { const list = showing!.takeNotices(); if (list.length) post({kind: 'notices', workspace: showing!.workspace as Workspace, notices: list}) }
+      try { showing.drag(message.target) }
+      catch { showing.letGo() }
+      // While time runs, the clock shows what the hand does. Otherwise every
+      // step of the hand has its own answer.
+      if (!showing.playing) { report(showing); notices() }
+      return
+    }
     const answer = (value?: unknown, error?: string) =>
       post({kind: 'answer', ticket: message.ticket, value, error, notices: showing?.takeNotices() ?? []})
     try {
