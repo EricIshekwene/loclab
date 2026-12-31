@@ -22,6 +22,13 @@ const floats = i => { const b = Buffer.from(data.raw[i], 'base64'); return new F
   write('head.bin', Buffer.concat([head, place, normal, at, index].map(a => Buffer.from(a.buffer, a.byteOffset, a.byteLength))))
 }
 
+// The same head as it came, for the trial of root contact. It is only loaded
+// when such a trial runs, and gives exactly the numbers it always gave.
+{
+  const points = floats(0), b = Buffer.from(data.raw[3], 'base64'), index = Uint16Array.from(new Uint32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.length)))
+  write('contact-head.bin', Buffer.concat([new Uint32Array([points.length / 3, index.length]), points, index].map(a => Buffer.from(a.buffer, a.byteOffset, a.byteLength))))
+}
+
 // Distances to the scalp for the contact solver. Each value is stored as the
 // difference from what its neighbours predict, which compresses 2.4 times better.
 {

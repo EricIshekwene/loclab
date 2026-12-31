@@ -14,3 +14,6 @@ dist/
 dist-offline/
 .vercel/
 src/generated/
+measured/
+test-results/
+playwright-report/

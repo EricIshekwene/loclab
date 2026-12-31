@@ -6,7 +6,7 @@ import type {Wanted} from '@/sim/client'
 import {CameraRig, directions, lens, type Direction, type Insets, type View} from './camera'
 import {Extras} from './extras'
 import {feltReady, loadFelt} from './felt'
-import {HairLayer, type Layer} from './hair'
+import {HairLayer, layers, type Layer} from './hair'
 import {frameUniforms} from './hair-materials'
 import {loadHead, Patch, shelterHead} from './head'
 import {Lights, lightUniforms} from './light'
@@ -14,16 +14,20 @@ import {ScalpShade} from './scalp-shade'
 import type {Section} from './section'
 import {Finish, Floor} from './stage'
 
-export type Tool = 'look' | 'turn' | 'move' | 'pull' | 'hair' | 'probe' | 'crossing' | 'pick-hair'
+export type Tool = 'look' | 'turn' | 'move' | 'pull' | 'hair' | 'probe' | 'crossing'
 export type Hit = {kind: 'loc'; id: string; index: number; at: number; point: THREE.Vector3; distance: number}
   | {kind: 'head'; point: THREE.Vector3; distance: number}
 
 // What the viewer reports. The interface decides what it means.
+export interface Ray { origin: number[]; direction: number[] }
+// What a drag takes hold of. For a single hair it is whatever hair lies closest
+// to the ray, in the frame of the head.
+export interface Grip { kind: Tool | 'loc'; id?: string; index?: number; ray?: Ray; tolerance?: number }
 export interface Events {
   want(jobs: Wanted[]): void
-  tap(hit: Hit | null, event: PointerEvent, ray: {origin: number[]; direction: number[]}, tolerance: number): void
+  tap(hit: Hit | null, event: PointerEvent, ray: Ray, tolerance: number): void
   // A drag that changes the simulation. `hold` answers with the start point.
-  hold(grip: {kind: string; id?: string; index?: number}): Promise<any>
+  hold(grip: Grip): Promise<any>
   drag(target: unknown): void
   drop(): void
   hover(hit: Hit | null): void
@@ -65,6 +69,7 @@ export class Viewer {
   private head: THREE.Mesh | null = null
   private frameTarget: THREE.WebGLRenderTarget
   private sumTarget: THREE.WebGLRenderTarget
+  private readonly makeTarget: (samples: number, depth: boolean, type: THREE.TextureDataType) => THREE.WebGLRenderTarget
   private readonly canvas: HTMLCanvasElement
   private readonly events: Events
   private strands: Strands | null = null
@@ -106,7 +111,7 @@ export class Viewer {
     this.renderer.info.autoReset = false
     this.renderer.autoClear = false
     const float = gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float')
-    const target = (samples: number, depth: boolean, type: THREE.TextureDataType) => new THREE.WebGLRenderTarget(4, 4, {
+    const target = this.makeTarget = (samples: number, depth: boolean, type: THREE.TextureDataType) => new THREE.WebGLRenderTarget(4, 4, {
       samples, type: float ? type : THREE.UnsignedByteType, depthBuffer: depth, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false,
     })
     // Software renderers leave bright edges between their tiles when they
@@ -116,12 +121,14 @@ export class Viewer {
     this.lights = new Lights(this.slow ? 1024 : 2048)
     const anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy())
     this.hair = new HairLayer(this.slow ? 1 : anisotropy)
+    this.hair.strong = !this.slow
     this.hair.onshade = () => this.reshade()
     this.shade.onchange = () => { if (this.filling) this.arrived(); else this.invalidate() }
     loadFelt(this.slow ? 2 : anisotropy, () => { frameUniforms.uFelted.value = this.painted; if (this.hair.locs.length) this.invalidate() })
     this.model.add(this.shape, this.hair.group, this.extras.group)
     this.shape.add(this.patch.group)
     this.scene.add(this.model, this.lights.group, this.floor.group)
+    this.rig.camera.layers.enableAll()
     this.rig.reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches
     this.watch = new ResizeObserver(() => this.resize())
     this.watch.observe(canvas.parentElement ?? canvas)
@@ -175,7 +182,7 @@ export class Viewer {
   }
   add(key: string, level: Level, section: Section) {
     const before = this.hair.progress.first
-    if (!this.hair.add(key, level, section)) return
+    if (!this.hair.add(key, level, section) || this.taking) return
     // The first complete head and the finished one are shown at once.
     if (this.hair.complete || (before < 1 && this.hair.progress.first === 1)) this.invalidate()
     else this.arrived()
@@ -197,7 +204,8 @@ export class Viewer {
   }
   // The scalp's own shading follows once a group of locs has arrived.
   private reshade() {
-    if (this.shadeTimer) return
+    // The hairs of a picture bring the same shade once more.
+    if (this.shadeTimer || this.taking) return
     this.shadeTimer = window.setTimeout(() => {
       this.shadeTimer = 0
       this.shade.set(this.layer === 'guides' ? [] : this.hair.shades())
@@ -235,10 +243,23 @@ export class Viewer {
     for (let i = 0; i < end; i += 3) for (const s of [[reach, 0, 0], [-reach, 0, 0], [0, reach, 0], [0, -reach, 0], [0, 0, reach], [0, 0, -reach]]) {
       p.set(live[i] + s[0], live[i + 1] + s[1], live[i + 2] + s[2]).applyMatrix4(this.model.matrixWorld); points.push(p.x, p.y, p.z)
     }
-    // Look at it from outside of the head.
-    const out = p.fromArray(loc.info.normal).applyQuaternion(this.model.quaternion), flat = Math.hypot(out.x, out.y)
-    const yaw = flat > .15 ? Math.atan2(out.x, -out.y) : this.rig.yaw, pitch = Math.max(.12, Math.min(1.2, Math.atan2(out.z, flat) * (root ? .85 : .45)))
+    const {yaw, pitch} = this.outside(loc.info.normal, root ? .85 : .45)
     this.fly(this.rig.frame(new Float32Array(points), yaw, pitch, root ? 1.2 : 1.12))
+  }
+  // Looking at a place on the head from outside of it.
+  private outside(normal: ArrayLike<number>, lift: number) {
+    const out = new THREE.Vector3(normal[0], normal[1], normal[2]).applyQuaternion(this.model.quaternion), flat = Math.hypot(out.x, out.y)
+    return {yaw: flat > .15 ? Math.atan2(out.x, -out.y) : this.rig.yaw, pitch: Math.max(.12, Math.min(1.2, Math.atan2(out.z, flat) * lift))}
+  }
+  // Closer to a few points of the head's own frame, such as one hair.
+  inspect(points: number[][], owner = '', around = .8) {
+    if (!points.length) return
+    const out: number[] = [], p = new THREE.Vector3()
+    for (const q of points) for (const s of [[around, 0, 0], [-around, 0, 0], [0, around, 0], [0, -around, 0], [0, 0, around], [0, 0, -around]]) {
+      p.set(q[0] + s[0], q[1] + s[1], q[2] + s[2]).applyMatrix4(this.model.matrixWorld); out.push(p.x, p.y, p.z)
+    }
+    const loc = this.hair.find(owner), {yaw, pitch} = loc ? this.outside(loc.info.normal, .85) : this.rig
+    this.fly(this.rig.frame(new Float32Array(out), yaw, pitch, 1.25))
   }
   fly(view: Partial<View>, now = false) {
     const time = performance.now()
@@ -258,7 +279,9 @@ export class Viewer {
   nudge(x: number, y: number) { this.rig.stop(); this.rig.turn(x * .12, y * .12, this.rig.target.clone()); this.touch(); this.events.view() }
   zoom(factor: number) { this.rig.scroll(Math.log(factor), this.rig.target); this.touch() }
   setLayer(layer: Layer) { this.layer = layer; this.hair.setLayer(layer); this.reshade(); this.invalidate() }
-  choose(id: string) { if (id === this.chosen) return; this.chosen = id; this.hair.choose(id); this.invalidate() }
+  // The chosen loc is lit up, unless the hand works on single hairs.
+  choose(id: string) { this.chosen = id; if (this.hair.choose(this.tool === 'hair' ? '' : id)) this.invalidate() }
+  setTool(tool: Tool) { this.tool = tool; this.choose(this.chosen) }
 
   // ---- Pointing at things --------------------------------------------------------------
 
@@ -312,7 +335,7 @@ export class Viewer {
     const depthOf = (p: THREE.Vector3) => rig.project(p).depth
     interface Drag {
       kind: 'turn-view' | 'pan' | 'held'; x: number; y: number; from: {x: number; y: number}; spot: THREE.Vector3; depth: number; started: boolean; tool: Tool
-      hit: Hit | null; start: any; waiting: boolean; quaternion?: THREE.Quaternion; position?: THREE.Vector3
+      hit: Hit | null; start: any; waiting: boolean; over?: boolean; touch?: boolean; quaternion?: THREE.Quaternion; position?: THREE.Vector3
     }
     let drag: Drag | null = null, pinch: {length: number; x: number; y: number; spot: THREE.Vector3} | null = null, tapped = {time: 0, x: 0, y: 0}
 
@@ -327,7 +350,7 @@ export class Viewer {
       pointers.set(e.pointerId, p)
       rig.stop()
       if (pointers.size === 2) {
-        if (drag?.kind === 'held' && drag.started) this.events.drop()
+        if (drag?.kind === 'held' && drag.started) this.letGo(drag)
         drag = null
         const m = measure(); pinch = {...m, spot: grab(m.x, m.y)}
         return
@@ -335,9 +358,10 @@ export class Viewer {
       const spot = grab(p.x, p.y), sideways = e.button === 1 || e.button === 2 || e.shiftKey
       // The chosen loc can be pulled without a tool. Everything else turns the view.
       const under = !sideways && this.tool === 'look' && this.chosen ? this.pick(p.x, p.y) : null
-      const tool = sideways ? 'look' : under?.kind === 'loc' && under.id === this.chosen ? 'pull' : this.tool, view = tool === 'look' || tool === 'pick-hair'
+      const tool = sideways ? 'look' : under?.kind === 'loc' && under.id === this.chosen ? 'pull' : this.tool, view = tool === 'look'
       drag = {kind: sideways ? 'pan' : view ? 'turn-view' : 'held', ...p, from: p, spot, depth: depthOf(spot), started: false, tool, hit: null, start: null, waiting: false}
-      if (drag.kind === 'held' && tool === 'pull') drag.hit = this.pick(p.x, p.y)
+      if (drag.kind === 'held' && (tool === 'pull' || tool === 'hair')) drag.hit = this.pick(p.x, p.y)
+      drag.touch = e.pointerType !== 'mouse'
     })
     canvas.addEventListener('pointermove', e => {
       const p = at(e)
@@ -375,7 +399,7 @@ export class Viewer {
       if (!d) return
       if (d.started) {
         if (d.kind === 'turn-view') rig.release(d.spot, e.timeStamp)
-        if (d.kind === 'held') this.events.drop()
+        if (d.kind === 'held') this.letGo(d)
         this.touch()
         return
       }
@@ -389,7 +413,7 @@ export class Viewer {
         return
       }
       tapped = {time: e.timeStamp, ...p}
-      this.events.tap(hit, e, this.modelRay(p.x, p.y), 5 / rig.density(hit?.distance ?? rig.distance))
+      this.events.tap(hit, e, this.modelRay(p.x, p.y), this.reach(e.pointerType !== 'mouse', hit?.distance))
     }
     canvas.addEventListener('pointerup', end)
     canvas.addEventListener('pointercancel', end)
@@ -409,23 +433,34 @@ export class Viewer {
   }
 
   private dragging = false
+  // How far beside a hair a finger or a mouse may land, in mm at that distance.
+  private reach(touch: boolean, distance = this.rig.distance) { return (touch ? 14 : 6) / this.rig.density(distance) }
   private beginHold(drag: any) {
     const {tool} = drag
-    const grip = tool === 'pull' ? drag.hit?.kind === 'loc' ? {kind: 'loc', id: drag.hit.id, index: drag.hit.index} : null
-      : tool === 'hair' ? {kind: 'hair'} : tool === 'probe' ? {kind: 'probe', id: this.probe} : tool === 'crossing' ? {kind: 'crossing'} : {kind: tool}
+    const {hit} = drag, loc = hit?.kind === 'loc' ? hit : null
+    const grip: Grip | null = tool === 'pull' ? loc && {kind: 'loc', id: loc.id, index: loc.index}
+      : tool === 'hair' ? {kind: 'hair', id: loc?.id, ray: this.modelRay(drag.from.x, drag.from.y), tolerance: this.reach(drag.touch, hit?.distance)}
+      : tool === 'probe' ? {kind: 'probe', id: this.probe} : {kind: tool}
     if (!grip) { drag.kind = 'turn-view'; return }
     drag.waiting = true
     drag.quaternion = this.model.quaternion.clone()
     drag.position = this.offsetOf()
     this.events.hold(grip).then(start => {
       drag.waiting = false
-      if (!start) { drag.kind = 'turn-view'; return }
+      if (!start) { drag.kind = drag.over ? '' : 'turn-view'; return }
       drag.start = start
       if (Array.isArray(start) && tool !== 'crossing') {
         const spot = new THREE.Vector3(...start as [number, number, number]).applyMatrix4(this.model.matrixWorld)
         drag.depth = this.rig.project(spot).depth
       }
-    }, () => { drag.waiting = false; drag.kind = 'turn-view' })
+      // The pointer has moved on meanwhile, or has already let go.
+      this.moveHeld(drag, drag)
+      if (drag.over) this.events.drop()
+    }, () => { drag.waiting = false; drag.kind = drag.over ? '' : 'turn-view' })
+  }
+  private letGo(drag: any) {
+    drag.over = true
+    if (!drag.waiting && drag.start) this.events.drop()
   }
   private offsetOf() { return this.model.position.clone().sub(middle).add(offset.copy(middle).applyQuaternion(this.model.quaternion)) }
   private moveHeld(drag: any, p: {x: number; y: number}) {
@@ -449,8 +484,8 @@ export class Viewer {
     if (now - this.hoverTime < 40 && x >= 0) return
     this.hoverTime = now
     const hit = x < 0 ? null : this.pick(x, y, 3)
-    const sure = hit?.kind === 'loc' && (this.tool === 'pull' || (this.tool === 'look' && hit.id === this.chosen))
-    this.canvas.style.cursor = this.tool === 'pick-hair' ? 'crosshair' : sure ? 'grab' : hit?.kind === 'loc' ? 'pointer' : 'default'
+    const sure = hit?.kind === 'loc' && (this.tool === 'pull' || this.tool === 'hair' || (this.tool === 'look' && hit.id === this.chosen))
+    this.canvas.style.cursor = sure ? 'grab' : hit?.kind === 'loc' ? 'pointer' : 'default'
     this.events.hover(hit)
   }
 
@@ -473,7 +508,10 @@ export class Viewer {
   }
 
   // Something changed: draw again.
-  invalidate() { this.gathered = 0; this.next() }
+  invalidate() { this.gathered = 0; this.disturbed = true; this.next() }
+  // While a picture is taken for a file, the one on screen rests.
+  private taking = false
+  private disturbed = false
   private next() {
     clearTimeout(this.restTimer); this.restTimer = 0
     if (!this.raf && !this.disposed) this.raf = requestAnimationFrame(this.draw)
@@ -517,13 +555,14 @@ export class Viewer {
 
   private readonly draw = (now: number) => {
     this.raf = 0
-    if (this.disposed) return
-    const dt = Math.min(.1, Math.max(.001, (now - this.last) / 1000)), continuous = now - this.last < 400
+    if (this.disposed || this.taking) return
+    const passed = now - this.last, dt = Math.min(.1, Math.max(.001, passed / 1000)), continuous = this.wasMoving && passed < 5000
     this.last = now
     const flying = this.rig.tick(now, dt)
     if (flying) { this.touched = performance.now(); this.gathered = 0; this.events.view() }
     const from = performance.now(), moving = flying || this.dragging || from - this.touched < 140, filling = !moving && this.filling
-    this.adapt(moving, continuous, dt * 1000)
+    this.adapt(moving, continuous, passed)
+    this.wasMoving = moving
     if (filling && this.slow) this.quality = 1 / 8
     this.news = false
 
@@ -535,34 +574,48 @@ export class Viewer {
     if (this.settled) for (const go of this.settledWaiters.splice(0)) go()
   }
 
+  // For measuring: every hair in every picture, also while things move.
+  steady = false
   // While things move, draw as many hairs as the graphics card can handle.
   private adapt(moving: boolean, continuous: boolean, ms: number) {
-    if (!moving) {
+    if (!moving || this.steady) {
       this.quality = 1
       if (this.scale !== 1) this.fitTargets(1)
       return
     }
-    if (continuous) this.slowest += (ms - this.slowest) * .3
-    if (this.quality === 1 && this.gathered === 0 && !continuous) this.quality = this.start
-    if (!continuous) return
-    if (this.slowest > 27) this.quality = Math.max(1 / 16, this.quality * .72)
-    else if (this.slowest < 19.5) this.quality = Math.min(1, this.quality * 1.15)
-    this.start = this.quality
-    // The last resort is a smaller picture.
-    if (this.slowest > 60 && this.quality <= 1 / 15 && this.scale > .5) this.fitTargets(.5)
+    if (!continuous) { this.quality = this.start.quality; this.fitTargets(this.start.scale); return }
+    this.slowest += (ms - this.slowest) * (ms > 120 ? .8 : .3)
+    // Near by, the time goes into pixels, so a coarser picture helps most. From
+    // afar it goes into the number of hairs.
+    const near = this.rig.density() * this.ratio > 12
+    if (this.slowest > 27) {
+      if (this.scale > .5 && (near ? this.slowest > 45 : this.slowest > 60 && this.quality <= 1 / 15)) { this.fitTargets(.5); this.slowest *= .4 }
+      else this.quality = Math.max(1 / 16, this.quality * Math.max(.3, Math.min(.72, 27 / this.slowest)))
+    } else if (this.slowest < 19.5) {
+      if (this.quality < 1) this.quality = Math.min(1, this.quality * 1.15)
+      else if (this.scale < 1 && this.slowest < 7) this.fitTargets(1)
+    }
+    this.start = {quality: this.quality, scale: this.scale}
   }
-  private start = this.quality
+  // What the last motion could keep up with. The next one begins there.
+  private start = {quality: 1, scale: 1}
+  private wasMoving = false
 
+  // Step `i` of a smooth picture: the view moves by a part of a pixel, and the
+  // soft shadows are tested at other places.
+  private shift(i: number) {
+    const x = halton(i + 1, 2) - .5, y = halton(i + 1, 3) - .5
+    this.rig.jitter = i || this.slow ? {x: x / this.ratio, y: y / this.ratio} : {x: 0, y: 0}
+    this.rig.apply()
+    lightUniforms.uSpin.value = i * .618034 % 1
+  }
   private render(moving: boolean, filling: boolean) {
     const {renderer, rig, model} = this, gathering = !moving && !filling
     // Points inside one pixel, evenly spread, so edges become smooth.
     if (gathering) {
       this.frames = this.slow ? 6 : 24
-      const i = this.gathered, x = halton(i + 1, 2) - .5, y = halton(i + 1, 3) - .5
-      rig.jitter = i || this.slow ? {x: x / this.ratio, y: y / this.ratio} : {x: 0, y: 0}
-    } else rig.jitter = {x: 0, y: 0}
-    rig.apply()
-    lightUniforms.uSpin.value = gathering ? this.gathered * .618034 % 1 : 0
+      this.shift(this.gathered)
+    } else { rig.jitter = {x: 0, y: 0}; rig.apply(); lightUniforms.uSpin.value = 0 }
     // Too slow for every step of a motion, so the last shade stays until it ends.
     if (!moving && !this.sheltered && this.head && !this.settings.patch && this.hair.locs.length) {
       shelterHead(this.head, this.hair.locs.map(l => l.live), this.hair.locs.map(l => l.info.radius))
@@ -601,13 +654,81 @@ export class Viewer {
     }
   }
 
-  // The picture on screen as a file.
-  async photo(options: {scale?: number; clear?: boolean} = {}): Promise<Blob> {
-    const {scale = 1, clear = false} = options, w = Math.round(this.size.width * this.ratio * scale), h = Math.round(this.size.height * this.ratio * scale)
+  // Draws what is in view with every hair and every generated point, whatever
+  // its size on screen. The locs are made and drawn a few at a time, from the
+  // back to the front, so that very long hair fits into memory too. Returns null
+  // when `stopped` says so, or when something changed meanwhile.
+  private async inFull(progress: (share: number) => void, stopped: () => boolean) {
+    const {renderer, rig, hair} = this, {camera} = rig, {width: w, height: h} = this.sumTarget, all = hair.lighter(), exact = hair.exact()
+    const frames = Math.max(6, Math.min(this.slow ? 6 : 16, Math.floor(4e8 / (12 * w * h)))), pause = (ms = 0) => new Promise(r => setTimeout(r, ms))
+    const make = (depth: boolean) => { const t = this.makeTarget(0, depth, THREE.HalfFloatType); t.setSize(w, h); return t }
+    const targets = Array.from({length: frames}, () => make(true)), sum = make(false), height = this.size.height * this.ratio
+    const draw = (layer: number) => {
+      hair.update(camera, height, this.model.matrixWorld, 1, null)
+      camera.layers.set(layer)
+      targets.forEach((target, i) => { this.shift(i); renderer.setRenderTarget(target); renderer.render(this.scene, camera) })
+      camera.layers.enableAll()
+    }
+    this.taking = true; this.disturbed = false
+    const over = () => stopped() || this.disturbed || this.disposed
+    let finished = false
+    try {
+      renderer.setClearColor(0, 0)
+      for (const target of targets) { renderer.setRenderTarget(target); renderer.clear() }
+      hair.only = {ids: new Set(), level: 'core'}
+      draw(layers.solid)
+      // First all cores, because they hide what lies behind them. Then the
+      // hairs, from the back to the front. Groups of 250 MB at a time. The locs
+      // that are complete already are the closest.
+      const stages = [{level: 'core', layer: layers.core, size: (l: typeof all[0]) => l.core, share: .1}, {level: 'full', layer: layers.hair, size: (l: typeof all[0]) => l.bytes, share: .9}] as const
+      let before = 0
+      for (const {level, layer, size, share} of stages) {
+        const groups: string[][] = []
+        for (let k = 0; k < all.length;) {
+          const some: string[] = []
+          for (let room = 25e7; k < all.length && (!some.length || room > size(all[k])); k++) { room -= size(all[k]); some.push(all[k].id) }
+          groups.push(some)
+        }
+        let done = 0
+        for (const some of [...groups, exact]) {
+          if (!some.length) continue
+          hair.only = {ids: new Set(some), level}
+          hair.update(camera, height, this.model.matrixWorld, 1, null)
+          const jobs = hair.wanted()
+          if (jobs) this.events.want(jobs)
+          while (hair.waiting && !over()) { progress(before + share * (done + some.length - hair.waiting) / all.length); await pause(40) }
+          if (over()) return null
+          draw(layer)
+          if (some !== exact) { hair.letGo(); done += some.length }
+          await pause()
+        }
+        before += share
+      }
+      draw(layers.marks)
+      targets.forEach((target, i) => this.finish.gather(renderer, target.texture, sum, 1 / (i + 1)))
+      finished = true
+      progress(1)
+      return sum
+    } finally {
+      for (const target of targets) target.dispose()
+      if (!finished) sum.dispose()
+      hair.only = null; this.taking = false
+      this.invalidate()
+    }
+  }
+  // The view as a file, with every generated point of every hair. With `full`
+  // false it is the picture on screen.
+  async photo(options: {scale?: number; clear?: boolean; full?: boolean; progress?(share: number): void; stopped?(): boolean} = {}): Promise<Blob | null> {
+    const {scale = 1, clear = false, full = true, progress = () => {}, stopped = () => false} = options
+    await this.whenSettled()
+    const detailed = full && this.hair.lighter().length ? await this.inFull(progress, stopped) : null
+    if (stopped() || (full && !detailed && this.hair.lighter().length)) return null
+    const w = Math.round(this.size.width * this.ratio * scale), h = Math.round(this.size.height * this.ratio * scale)
     const target = new THREE.WebGLRenderTarget(w, h, {type: THREE.UnsignedByteType, depthBuffer: false})
     this.finish.show.uniforms.uClear.value = clear
-    this.finish.present(this.renderer, this.gathered ? this.sumTarget.texture : this.frameTarget.texture, target, w / h)
+    this.finish.present(this.renderer, detailed?.texture ?? (this.gathered ? this.sumTarget.texture : this.frameTarget.texture), target, w / h)
     this.finish.show.uniforms.uClear.value = false
+    detailed?.dispose()
     const data = new Uint8Array(4 * w * h)
     this.renderer.readRenderTargetPixels(target, 0, 0, w, h, data)
     target.dispose()

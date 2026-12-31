@@ -1,8 +1,10 @@
 import {field,trial} from './kernel.js'
+import {useHead} from './mesh.js'
 let sim
 onmessage=async({data:m})=>{
  try{
   if(m.type==='start'){
+   if(m.head)useHead(m.head)
    sim=await field(m.wasm,m.sections,m.settings,m.pair)
    postMessage({type:'request',index:0});return
   }

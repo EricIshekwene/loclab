@@ -6,8 +6,9 @@ import type {PanelName} from './lab'
 
 export interface Start { workspace: Workspace; change?: Settings; panel?: PanelName; page?: string }
 
-export function startFrom({pathname, search, hash}: {pathname: string; search: string; hash: string}): Start {
-  const pair = /two-?locs/i.test(pathname) || new URLSearchParams(search).get('w') === 'pair', workspace: Workspace = pair ? 'pair' : 'head'
+// `marked` is the view that an offline file names inside.
+export function startFrom({pathname, search, hash}: {pathname: string; search: string; hash: string}, marked = ''): Start {
+  const pair = /two-?locs/i.test(pathname) || new URLSearchParams(search).get('w') === 'pair' || (marked === 'pair' && !/^\/(head)?$/.test(pathname)), workspace: Workspace = pair ? 'pair' : 'head'
   const dated = /^#growth-(\d{1,9})$/.exec(hash), day = dated ? Number(dated[1]) : -1
   if (dated && day <= setting.ageDays.max) return {workspace, change: {ageDays: day}, panel: pair ? 'growth' : undefined}
   switch (hash) {

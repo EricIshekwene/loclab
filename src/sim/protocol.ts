@@ -3,7 +3,7 @@ import type {Section} from '@/viewer/section'
 
 export type Workspace = 'head' | 'pair'
 export type Settings = Record<string, number | boolean>
-export type Level = 'draft' | 'far' | 'mid' | 'full'
+export type Level = 'draft' | 'far' | 'mid' | 'full' | 'core'
 
 // One loc as the viewer needs it. `key` names its exact hairs.
 export interface Row {
@@ -16,7 +16,36 @@ export interface Row {
   normal: [number, number, number]
   box: [number, number, number, number]
 }
-export interface HairPath { id: string; owner: string; serial: number; line: number[][]; diameterMm: number }
+// `held`: the hand has it. The line includes how the skin has moved and how far the hair is stretched.
+export interface HairPath { id: string; owner: string; serial: number; line: number[][]; diameterMm: number; held: boolean }
+
+// How the skin has moved: 4 numbers per place of an even grid over the angles u
+// and v of lab/grid.js, x fastest. Movement x, y, z in mm, then how much it is stretched.
+export interface SkinGrid { u0: number; v0: number; du: number; dv: number; nu: number; nv: number; data: Float32Array }
+// A hair or loc that came off. It lies in the hand or falls.
+export interface Piece { id: string; kind: 'hair' | 'loc'; owner: string; serial: number; line: number[][]; radiusMm: number; bulb: boolean }
+// A hair that is no longer whole: out with its root, snapped or cut. `stubMm` still
+// stands on the head. `kept`: its outer part is still in the loc.
+export interface Lost { owner: string; serial: number; state: 'out' | 'snapped' | 'cut'; stubMm: number; kept: boolean }
+// What a pull does to the scalp now. Newtons, millimetres and degrees. None of
+// these numbers says what is good or bad for a person.
+export interface Readings {
+  kind: 'none' | 'loc' | 'hair' | 'press' | 'twist'
+  // Pull of the hand now, and the largest since it took hold.
+  pullN: number; peakN: number
+  // How the skin rises and slides, how the root of the loc turns.
+  liftMm: number; slideMm: number; turnDeg: number
+  // Hairs that hold, hairs that are tight, share of the hardest tenth, largest pull in one hair.
+  hairs: number; pulling: number; topTenthShare: number; largestN: number
+  pressN: number; pressMm: number
+  // Does the loc slip through the hand, and by how much?
+  slipping: boolean; gripMm: number
+  // One hair: how much its coil has opened, how far its fibre is stretched and how far its root has slid.
+  coilMm: number; stretchMm: number; slipMm: number
+  // Hairs lost in this case so far.
+  lost: {release: number; break: number; cut: number}
+  [key: string]: unknown
+}
 
 // A new set of guides to draw. Hairs are generated for exactly this pose.
 export interface Strands {
@@ -46,6 +75,12 @@ export interface Pose {
   hairs: HairPath[]
   crossing: number[][] | null
   speed: number
+  // Null while the skin is at rest.
+  skin: {levels: (SkinGrid | null)[]} | null
+  pieces: Piece[]
+  // Null means: the same as before.
+  lost: Lost[] | null
+  readings: Readings | null
 }
 
 export interface Growth {
@@ -85,6 +120,8 @@ export interface CaseState {
   carried: Record<string, any> | null
   settling: boolean
   growth: Growth[]
+  // Starting values of the active loc.
+  traits: Record<string, number>
   released: {id: string; owner: string; serial: number; material: string}[]
   hair: string
   gripPercent: number
@@ -93,6 +130,7 @@ export interface CaseState {
   baseline: boolean
   plan: Plan | null
   recorded: number
+  readings: Readings | null
 }
 export interface Notice { text: string; kind: 'info' | 'warning' }
 
@@ -105,11 +143,23 @@ export type ToSim =
 export type FromSim =
   | Strands | Pose | CaseState
   | {kind: 'answer'; ticket: number; value?: any; error?: string; notices: Notice[]}
+  // Something happened while time was running, for example a hair came out.
+  | {kind: 'notices'; workspace: Workspace; notices: Notice[]}
   | {kind: 'ready'}
 
+// The exact root hairs of one loc for the contact solver: centre lines, radii
+// and which hairs have a free tip.
+export interface Exact { x: Float32Array; r: Float32Array; free: Int32Array }
 export type ToBuilder =
   | {kind: 'port'; port: MessagePort}
+  // For the trial of root contact. A pose gets a name, and a drawing of it is
+  // asked for with the key of the loc, a # and that name.
+  | {kind: 'exact'; key: string; ticket: number}
+  | {kind: 'path'; key: string; serial: number; ticket: number}
+  | {kind: 'pose'; key: string; pose: string; x: Float32Array}
+  | {kind: 'forget-poses'}
   | {kind: 'build'; jobs: {id: string; key: string; level: Level; order: number}[]; received: number}
 export type FromBuilder =
   | {kind: 'section'; key: string; level: Level; section: Section; stored: boolean}
   | {kind: 'failed'; key: string; level: Level; error: string}
+  | {kind: 'answer'; ticket: number; value?: any; error?: string}

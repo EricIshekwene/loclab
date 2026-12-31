@@ -13,7 +13,7 @@
 // sections whose name starts with L lie at x < 0, on the wearer's RIGHT.
 //
 // Lengths in mm, places (u, v) in radians, angles in degrees.
-import data from '../data.js'
+import {shell} from '../head-data.js'
 import {defaults,evidence,layerTable,layoutTable,pressTable} from './evidence.js'
 const {PI,abs,atan2,cos,exp,floor,hypot,max,min,sin,sqrt}=Math
 
@@ -82,7 +82,7 @@ const usual=defaults(),radians=PI/180
 export function scalpPoint(u,v,out=[0,0,0]){
  // The last cell ends a hair before the last column, so its neighbour exists.
  const x=min(max((u-startU)*perRadian,0),columns-1-1e-9),y=min(max((v-startV)*perRadian,0),rows-1-1e-9)
- const i=floor(x),j=floor(y),r=x-i,t=y-j,k=j*columns+i,d=data.shell
+ const i=floor(x),j=floor(y),r=x-i,t=y-j,k=j*columns+i,d=shell
  const radius=(1-t)*((1-r)*d[k]+r*d[k+1])+t*((1-r)*d[k+columns]+r*d[k+columns+1])
  const side=min(max(u,startU),endU),back=min(max(v,startV),endV)
  out[0]=radius*sin(side)

@@ -6,12 +6,18 @@ import {Focus} from 'lucide-react'
 import {cn} from 'cn'
 import {Callout} from '@/components/app/callout'
 import {Chance} from '@/components/app/chance'
+import {CommandMenu} from '@/components/app/command-menu'
+import {Dialogs} from '@/components/app/dialogs'
+import {DropZone} from '@/components/app/drop-zone'
 import {Gizmo} from '@/components/app/gizmo'
+import {Guard} from '@/components/app/guard'
 import {ProgressPill} from '@/components/app/progress-pill'
 import {Rail} from '@/components/app/rail'
+import {ScaleBar} from '@/components/app/scale-bar'
 import {Stage} from '@/components/app/stage'
 import {TimeCard} from '@/components/app/time-card'
-import {MenuButton, ViewButton, Workspaces} from '@/components/app/top-bar'
+import {ToolPill} from '@/components/app/tool-pill'
+import {MenuButton, Views} from '@/components/app/top-bar'
 import {usePhone} from '@/components/app/use-screen'
 import {Button} from '@/components/ui/button'
 import {Toaster} from '@/components/ui/sonner'
@@ -22,7 +28,7 @@ import {lab, useLab} from '@/state/lab'
 import {useKeys} from '@/state/keys'
 
 export function App({start}: {start: Start}) {
-  const phone = usePhone(), panel = useLab(s => s.panel), details = useLab(s => s.details), away = useLab(s => s.away)
+  const phone = usePhone(), panel = useLab(s => s.panel), away = useLab(s => s.away)
   const [ready, setReady] = useState(false), first = useRef(true)
   const Panel = panel && panelOf[panel]
   useKeys()
@@ -30,10 +36,10 @@ export function App({start}: {start: Start}) {
   useEffect(() => {
     if (!ready) return
     const high = innerHeight
-    lab.setInsets(phone ? {left: 0, right: 0, top: 64, bottom: panel || details ? Math.min(high * .46, 420) + 176 : 196}
-      : {left: panel ? 440 : 96, right: details ? 372 : 96, top: 64, bottom: 116}, first.current)
+    lab.setInsets(phone ? {left: 0, right: 0, top: 64, bottom: panel ? high * .42 + 190 : 206}
+      : {left: panel ? 440 : 96, right: innerWidth < 1100 ? 24 : 96, top: 64, bottom: 116}, first.current)
     first.current = false
-  }, [ready, phone, panel, details])
+  }, [ready, phone, panel])
 
   return (
     <TooltipProvider delay={450}>
@@ -41,34 +47,33 @@ export function App({start}: {start: Start}) {
         <h1 className="sr-only">LocLab</h1>
         <Stage {...start} ready={() => setReady(true)} />
         {ready && <>
-          <Callout />
+          <Guard className="absolute bottom-40 left-1/2 -translate-x-1/2"><Callout /></Guard>
           <div className="pointer-events-none absolute inset-0 flex flex-col p-5 max-md:p-3 max-md:pb-[max(.75rem,env(safe-area-inset-bottom))]">
-            <header className="grid grid-cols-[1fr_auto_1fr] items-start gap-3">
-              <MenuButton />
-              <Workspaces />
-              <div className="flex flex-col items-end gap-2">
-                <ViewButton />
-                <Gizmo />
-                {away && <Button variant="ghost" className="floating pointer-events-auto h-10 animate-in rounded-full bg-card px-3.5 fade-in-0" onClick={() => lab.fit()}><Focus className="text-primary" />Fit</Button>}
-              </div>
+            <header className="grid grid-cols-[1fr_auto_1fr] items-start gap-3 max-md:grid-cols-[2.75rem_1fr] max-md:gap-2">
+              <MenuButton small={phone} />
+              <div className="grid justify-items-center gap-2"><Views /><Guard><ToolPill /></Guard></div>
             </header>
+            <div className="absolute top-5 right-5 flex flex-col items-end gap-2 max-md:top-16 max-md:right-2">
+              <Gizmo />
+              {away && <Button variant="ghost" className="floating pointer-events-auto h-10 animate-in rounded-full bg-card px-3.5 fade-in-0" onClick={() => lab.fit()}><Focus className="text-primary" />Fit</Button>}
+            </div>
+            {phone && <ScaleBar className="absolute top-16 left-3" />}
             {!phone && (
-              <div className="absolute top-32 bottom-32 left-5 flex items-center gap-3">
+              <div className="absolute top-26 bottom-30 left-5 flex items-start gap-3">
                 <Rail />
-                {Panel && <Panel key={panel} className="max-h-full w-84 slide-in-from-left-2" />}
+                {Panel && <Guard key={panel}><Panel className="max-h-full w-84 slide-in-from-left-2" /></Guard>}
               </div>
             )}
             <footer className="mt-auto grid gap-2">
               <ProgressPill />
               {phone ? <>
-                {Panel && <Panel key={panel} className="max-h-[46dvh] slide-in-from-bottom-4" />}
-                <div className="flex justify-end"><Chance small /></div>
-                <TimeCard small />
+                {Panel && <Guard key={panel}><Panel className="max-h-[42dvh] slide-in-from-bottom-4" /></Guard>}
+                <Guard><TimeCard beside={<Chance small />} /></Guard>
                 <div className="floating pointer-events-auto rounded-[24px] p-1"><Rail flat /></div>
               </> : (
                 <div className="grid grid-cols-[1fr_minmax(0,40rem)_1fr] items-end gap-4">
-                  <span />
-                  <TimeCard />
+                  <div><ScaleBar /></div>
+                  <Guard><TimeCard /></Guard>
                   <div className={cn('flex justify-end')}><Chance /></div>
                 </div>
               )}
@@ -76,7 +81,8 @@ export function App({start}: {start: Start}) {
           </div>
         </>}
       </main>
-      <Toaster position={phone ? 'top-center' : 'top-center'} offset={76} />
+      {ready && <Guard className="fixed top-24 left-1/2 -translate-x-1/2"><CommandMenu /><Dialogs /><DropZone /></Guard>}
+      <Toaster position="top-center" offset={76} />
     </TooltipProvider>
   )
 }

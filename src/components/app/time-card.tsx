@@ -1,7 +1,7 @@
 // Time is the main control. Drag through it, type an exact time or let it run.
 // The track has no last day: it gets longer when you reach its end. Everything
 // that happens to the hair on a certain day sits on the same track.
-import {useEffect, useRef, useState} from 'react'
+import {useEffect, useRef, useState, type ReactNode} from 'react'
 import {Slider} from '@base-ui/react/slider'
 import {ChevronsRight, Pause, Play} from 'lucide-react'
 import {cn} from 'cn'
@@ -15,7 +15,9 @@ import {EventEditor} from './event-editor'
 import {ExactTime} from './exact-time'
 import {Hint} from './hint'
 
-export function TimeCard({small = false}: {small?: boolean}) {
+// `beside` puts other controls next to the date and gives the track its own row.
+export function TimeCard({beside}: {beside?: ReactNode}) {
+  const small = !!beside
   const shown = Number(useSetting('ageDays') ?? 0), settings = useSettings(), applied = Number(settings.ageDays ?? 0)
   const span = useLab(s => s.span), growing = useLab(s => s.growing), last = setting.ageDays.max
   const [room, setRoom] = useState(500), box = useRef<HTMLDivElement>(null), dragging = useRef(false), stretch = useRef<ReturnType<typeof setInterval>>(undefined)
@@ -33,8 +35,45 @@ export function TimeCard({small = false}: {small?: boolean}) {
   const place = (day: number) => Math.min(100, day / span * 100) + '%'
   const events = eventsOf(settings), ticks = ticksFor(span, room), future = Math.max(shown, applied) > applied
 
+  const track = (
+    <div ref={box} className={cn('relative min-w-0 flex-1 pt-3 pb-4', small && 'mx-1.5 mt-1.5')}>
+      {events.map(event => <EventEditor key={event.id} event={event} left={place(event.day)} hidden={event.day > span} />)}
+      <Slider.Root
+        value={Math.min(shown, span)} min={0} max={span} step={1} largeStep={Math.max(1, Math.round(span / 24))} aria-label="Time"
+        onValueChange={(value, {reason}) => {
+          const day = Math.min(value as number, last)
+          lab.stopGrowing()
+          dragging.current = reason === 'drag' || reason === 'track-press'
+          if (day !== shown) lab.preview({ageDays: day})
+          atEnd(day)
+        }}
+        onValueCommitted={value => {
+          dragging.current = false; atEnd(0)
+          const day = Math.min(value as number, last)
+          void lab.apply({ageDays: day})
+          if (day > span * .985) lab.setSpan(spanFor(day))
+        }}
+      >
+        <Slider.Control className="flex h-6 w-full touch-none items-center select-none pointer-coarse:h-9">
+          <Slider.Track className="relative h-1 w-full rounded-full bg-line">
+            {/* Filled up to the day that is on the head. Lighter up to where you are going. */}
+            {future && <div className="absolute inset-y-0 left-0 rounded-full bg-accent" style={{width: place(shown)}} />}
+            <div className="absolute inset-y-0 left-0 rounded-full bg-primary" style={{width: place(Math.min(applied, shown))}} />
+            <Slider.Thumb
+              getAriaValueText={(_, value) => `Day ${value}, ${about(value)}`}
+              className="block size-4 rounded-full border border-primary bg-card shadow-xs ring-ring/30 transition-[box-shadow] outline-none after:absolute after:-inset-2 hover:ring-4 active:ring-6 has-focus-visible:ring-4 has-focus-visible:ring-ring/50 pointer-coarse:size-5"
+            />
+          </Slider.Track>
+        </Slider.Control>
+      </Slider.Root>
+      <div aria-hidden className="tabular absolute inset-x-0 bottom-0 h-3.5 text-[10px] text-muted-foreground">
+        <span className="absolute left-0">0</span>
+        {ticks.map(tick => <span key={tick.day} className="absolute -translate-x-1/2" style={{left: place(tick.day)}}>{tick.text}</span>)}
+      </div>
+    </div>
+  )
   return (
-    <section aria-label="Time" className={cn('floating pointer-events-auto w-full rounded-[28px]', small ? 'px-3 pt-2.5 pb-2' : 'px-4 pt-3 pb-2.5')}>
+    <section aria-label="Time" className={cn('floating pointer-events-auto w-full rounded-[28px]', small ? 'px-2.5 pt-2.5 pb-2' : 'px-4 pt-3 pb-2.5')}>
       <div className="flex items-center gap-3">
         <Hint text={growing ? 'Stop here' : 'Let the hair grow along the track'} keys="Space" side="top">
           <Button size="icon-lg" className="rounded-full" onClick={() => growing ? lab.stopGrowing() : void lab.grow()} aria-label={growing ? 'Stop' : 'Grow'}>
@@ -49,47 +88,14 @@ export function TimeCard({small = false}: {small?: boolean}) {
             </button>} />
           <PopoverContent side="top" align="start" sideOffset={16} className="w-80 rounded-3xl p-4"><ExactTime /></PopoverContent>
         </Popover>
-        <div ref={box} className="relative min-w-0 flex-1 pt-3 pb-4">
-          {events.map(event => <EventEditor key={event.id} event={event} left={place(event.day)} hidden={event.day > span} />)}
-          <Slider.Root
-            value={Math.min(shown, span)} min={0} max={span} step={1} largeStep={Math.max(1, Math.round(span / 24))} aria-label="Time"
-            onValueChange={(value, {reason}) => {
-              const day = Math.min(value as number, last)
-              lab.stopGrowing()
-              dragging.current = reason === 'drag' || reason === 'track-press'
-              if (day !== shown) lab.preview({ageDays: day})
-              atEnd(day)
-            }}
-            onValueCommitted={value => {
-              dragging.current = false; atEnd(0)
-              const day = Math.min(value as number, last)
-              void lab.apply({ageDays: day})
-              if (day > span * .985) lab.setSpan(spanFor(day))
-            }}
-          >
-            <Slider.Control className="flex h-6 w-full touch-none items-center select-none">
-              <Slider.Track className="relative h-2 w-full rounded-full bg-muted ring-1 ring-edge/35 ring-inset">
-                {/* Filled up to the day that is on the head. Lighter up to where you are going. */}
-                {future && <div className="absolute inset-y-0 left-0 rounded-full bg-accent" style={{width: place(shown)}} />}
-                <div className="absolute inset-y-0 left-0 rounded-full bg-primary" style={{width: place(Math.min(applied, shown))}} />
-                <Slider.Thumb
-                  getAriaValueText={(_, value) => `Day ${value}, ${about(value)}`}
-                  className="block size-5 rounded-full border-2 border-primary bg-card shadow-sm ring-ring/40 transition-shadow outline-none hover:ring-4 focus-visible:ring-4 has-[:focus-visible]:ring-4"
-                />
-              </Slider.Track>
-            </Slider.Control>
-          </Slider.Root>
-          <div aria-hidden className="tabular absolute inset-x-0 bottom-0 h-3.5 text-[10px] text-muted-foreground">
-            <span className="absolute left-0">0</span>
-            {ticks.map(tick => <span key={tick.day} className="absolute -translate-x-1/2" style={{left: place(tick.day)}}>{tick.text}</span>)}
-          </div>
-        </div>
-        {!small && span < last && (
+        {small ? <div className="ml-auto">{beside}</div> : track}
+        {!small && span < last && shown > 0 && (
           <Hint text="A longer track" side="top">
             <Button variant="ghost" size="icon-sm" className="-mr-1.5 rounded-full text-muted-foreground" onClick={() => lab.widen()} aria-label="Longer track"><ChevronsRight /></Button>
           </Hint>
         )}
       </div>
+      {small && track}
     </section>
   )
 }

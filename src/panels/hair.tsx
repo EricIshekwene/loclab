@@ -29,21 +29,21 @@ export function HairPanel({className}: {className?: string}) {
       <SettingRow name="diameter" />
       {!pair && <SettingRow name="count" />}
       <SettingRow name="growth" />
-      <Folds>
+      <Folds holds={{'How the locs differ': vary, Parting: ['pattern'], 'Roots and surface': ['coherentRoots', 'organicShaft']}}>
         <More title="How the locs differ">
           <Button variant="secondary" size="sm" className="mb-2 w-full" onClick={() => void lab.act('Drawing new lengths', 'redrawLengths')}>Draw new lengths</Button>
           {vary.map(key => <SettingRow key={key} name={key} />)}
         </More>
         <More title="Parting">
-          <div className="mb-1 flex items-center"><span className="flex-1 text-sm">Pattern</span><LockButton name="pattern" label="Pattern" /></div>
+          <div data-setting="pattern" className="mb-1 flex items-center"><span className="flex-1 text-sm">Pattern</span><LockButton name="pattern" label="Pattern" /></div>
           <ToggleGroup value={[String(pattern)]} onValueChange={([value]) => { if (value) void lab.apply({pattern: Number(value)}) }} className="w-full gap-1 rounded-full bg-muted p-1" aria-label="Parting pattern">
             {(patterns as string[]).map((name, i) => <ToggleGroupItem key={name} value={String(i)} className="h-8 flex-1 rounded-full text-muted-foreground aria-pressed:bg-accent aria-pressed:text-accent-foreground">{name}</ToggleGroupItem>)}
           </ToggleGroup>
           <p className={cn('mt-2 text-xs text-muted-foreground')}>Another pattern parts the scalp again, so values of single locs are lost.</p>
         </More>
         <More title="Roots and surface">
-          <SwitchRow name="Loose hair gathers in groups" help="Hairs near each other bend together at the root" on={roots} disabled={!rooted} set={on => void lab.apply({coherentRoots: on})} />
-          <SwitchRow name="Irregular winding" help="The surface winds unevenly, as on real locs" on={organic} set={on => void lab.apply({organicShaft: on})} />
+          <SwitchRow setting="coherentRoots" name="Loose hair gathers in groups" help="Hairs near each other bend together at the root" on={roots} disabled={!rooted} set={on => void lab.apply({coherentRoots: on})} />
+          <SwitchRow setting="organicShaft" name="Irregular winding" help="The surface winds unevenly, as on real locs" on={organic} set={on => void lab.apply({organicShaft: on})} />
         </More>
       </Folds>
       <div className="mt-3 grid gap-2 border-t border-line pt-3">

@@ -51,7 +51,7 @@ vec2 scalpUV(vec3 p){
 `
 
 /** GLSL: how far the skin has moved at a scalp point, and how it is bent there.
- * @returns {string} GLSL text with scalpField, scalpShift, scalpStrain, scalpBent and scalpTurn [none]
+ * @returns {string} GLSL text with scalpRadius, scalpField, scalpShift, scalpStrain, scalpBent and scalpTurn [none]
  * @equation shift = mix(wide(u,v), fine(u,v), inside); normal = (Pu + du shift) x (Pv + dv shift)
  * @source PLAN section 5 (field levels: xyz movement in mm, w strain)
  * @limits see limits: shift-fade-outside, shift-window-blend, shift-linear, normal-guard
@@ -79,10 +79,18 @@ vec4 scalpLevel(highp sampler2D field,vec4 bounds,vec2 uv){
  vec4 b=mix(texelFetch(field,low+ivec2(0,1),0),texelFetch(field,low+ivec2(1,1),0),part.x);
  return mix(a,b,part.y);
 }
+/** Distance of the resting skin from the middle of the head.
+ * @param {vec2} uv - scalp place, u and v [rad]
+ * @returns {float} distance [mm]; 0 when nothing moves
+ * @equation fourth number of the wide grid
+ * @source function wide in index.js
+ * @limits see limits: shift-linear; beyond the edge of the grid the value of the edge
+ */
+float scalpRadius(vec2 uv){return uScalpBounds0.z>0.?scalpLevel(uScalpField0,uScalpBounds0,uv).w:0.;}
 /** Movement and strain of the skin at a place.
  * @param {vec2} uv - scalp place, u and v [rad]
  * @returns {vec4} movement [mm] and strain [none]
- * @equation fine window over wide grid
+ * @equation fine window over wide grid; only the window knows a strain
  * @source PLAN section 5
  * @limits see limits: shift-fade-outside, shift-window-blend
  */
@@ -92,6 +100,7 @@ vec4 scalpField(vec2 uv){
   vec2 last=uScalpBounds0.xy+uScalpBounds0.zw*vec2(textureSize(uScalpField0,0)-1);
   vec2 beyond=max(vec2(0.),max(uScalpBounds0.xy-uv,uv-last));
   wide=scalpLevel(uScalpField0,uScalpBounds0,uv)*(1.-smoothstep(0.,.20,length(beyond)));
+  wide.w=0.;
  }
  if(uScalpBounds1.z>0.){
   vec2 grid=(uv-uScalpBounds1.xy)/uScalpBounds1.zw;
@@ -344,7 +353,7 @@ export function scalpShiftAt(levels,u,v,out=[0,0,0,0]){
   for(let axis=0;axis<4;axis++){
    const near=data[k+axis]*(1-p)+data[k+4+axis]*p
    const far=data[k+4*nu+axis]*(1-p)+data[k+4*nu+4+axis]*p
-   const value=near*(1-q)+far*q
+   const value=level===0&&axis===3?0:near*(1-q)+far*q // The wide grid has a distance there, not a strain.
    out[axis]=level===0?value*weight:out[axis]*(1-weight)+value*weight
   }
  }

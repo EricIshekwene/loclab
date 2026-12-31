@@ -1,0 +1,123 @@
+// How fast LocLab is on this machine: opening it, opening it again, and turning
+// the view. It can also measure the version from before the new interface, in
+// the same way: that one is a page with `LocLab.ready()`.
+//
+//   node e2e/measure.mjs new=http://localhost:5301/ old=http://localhost:5302/LocLab.html
+//
+//   out=folder      where the pictures and numbers go (default: measured)
+//   runs=3          how often each page is opened from scratch
+//   channel=chrome  use the installed Chrome
+//   window=1        show the browser window
+//   size=1440x900   size of the page
+//   scale=1         screen pixels per page pixel
+import {chromium} from '@playwright/test'
+import {mkdirSync, writeFileSync} from 'node:fs'
+import path from 'node:path'
+
+const options = Object.fromEntries(process.argv.slice(2).map(a => { const i = a.indexOf('='); return i < 0 ? [a, '1'] : [a.slice(0, i), a.slice(i + 1)] }))
+const out = path.resolve(options.out ?? 'measured'), runs = Number(options.runs ?? 3), [width, height] = (options.size ?? '1440x900').split('x').map(Number)
+mkdirSync(out, {recursive: true})
+
+// Counts the drawing calls of each picture and when it was drawn.
+function watch() {
+  const frames = window.__frames = []
+  let calls = 0
+  for (const name of ['drawElements', 'drawArrays', 'drawElementsInstanced', 'drawArraysInstanced']) {
+    const own = WebGL2RenderingContext.prototype[name]
+    WebGL2RenderingContext.prototype[name] = function (...a) { calls++; return own.apply(this, a) }
+  }
+  const tick = now => { if (calls) frames.push([now, calls]); calls = 0; if (window.__timing) requestAnimationFrame(tick) }
+  window.__time = on => { window.__timing = on; if (on) { calls = 0; frames.length = 0; requestAnimationFrame(tick) } return performance.now() }
+  // The times at which a new page is ready, in ms from the start of loading.
+  const times = window.__times = {}
+  const look = () => {
+    const {lab} = window
+    if (lab?.viewer) {
+      if (!times.shapes && lab.state.shapes === 1) times.shapes = performance.now()
+      if (!times.hairs && lab.viewer.hair.complete && lab.viewer.hair.locs.length) times.hairs = performance.now()
+      if (times.hairs && !times.settled && lab.viewer.settled) times.settled = performance.now()
+    }
+    if (!times.settled) setTimeout(look, 16)
+  }
+  look()
+}
+const middle = list => { const s = [...list].sort((a, b) => a - b), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2 }
+const round = x => Math.round(x * 10) / 10
+
+const launch = (...args) => chromium.launch({headless: !options.window, ...(options.channel ? {channel: options.channel} : {}),
+  args: [...args, '--disable-backgrounding-occluded-windows', ...(process.platform === 'linux' ? [] : ['--ignore-gpu-blocklist', '--enable-gpu'])]})
+const browser = await launch()
+const report = {machine: {platform: process.platform, arch: process.arch, browser: browser.version(), size: [width, height], scale: Number(options.scale ?? 1)}, pages: {}}
+
+async function ready(page, old) {
+  if (old) {
+    await page.waitForFunction(() => window.LocLab, null, {timeout: 300000, polling: 50})
+    return page.evaluate(async () => { await LocLab.ready(); const t = performance.now(); return {shapes: t, hairs: t, settled: t} })
+  }
+  await page.waitForFunction(() => window.__times?.settled, null, {timeout: 300000, polling: 100})
+  return page.evaluate(() => ({...window.__times}))
+}
+
+// Turn the view with the mouse for a few seconds and time every picture.
+async function turning(page, ms = 4000) {
+  const x = width * .5, y = height * .5
+  await page.mouse.move(x, y); await page.mouse.down()
+  const begin = await page.evaluate(() => window.__time(true))
+  const until = Date.now() + ms
+  for (let i = 1; Date.now() < until; i++) await page.mouse.move(x + 160 * Math.sin(i * .05), y + 40 * Math.sin(i * .031))
+  const frames = await page.evaluate(() => { window.__time(false); return window.__frames.map(f => f[0]) })
+  await page.mouse.up()
+  const steps = frames.slice(1).map((t, i) => t - frames[i]).filter(t => t > 0)
+  return {pictures: frames.length, perSecond: round(frames.length / ((frames.at(-1) - begin) / 1000)), msPerPicture: round((frames.at(-1) - frames[0]) / Math.max(1, frames.length - 1)), middleMs: round(middle(steps)), slowestMs: round(Math.max(...steps))}
+}
+
+const whole = times => Object.fromEntries(Object.entries(times).map(([k, v]) => [k, Math.round(v)]))
+async function open(browser, url, trouble) {
+  const context = await browser.newContext({viewport: {width, height}, deviceScaleFactor: Number(options.scale ?? 1)}), page = await context.newPage()
+  page.on('console', m => { if (m.type() === 'error') trouble.push(m.text().slice(0, 300)) })
+  page.on('pageerror', e => trouble.push(String(e).slice(0, 300)))
+  await page.addInitScript(watch)
+  await page.goto(url, {waitUntil: 'commit'})
+  return page
+}
+const pages = Object.entries(options).filter(([, address]) => /^https?:/.test(address)).map(([name, address]) => {
+  const old = name.startsWith('old')
+  return {name, old, url: old ? address : address + (address.includes('?') ? '&' : '?') + 'test', result: report.pages[name] = {address, first: [], again: [], trouble: []}}
+})
+for (const {name, old, url, result} of pages) {
+  for (let run = 0; run < runs; run++) {
+    const page = await open(browser, url, result.trouble)
+    result.first.push(whole(await ready(page, old)))
+    if (run === runs - 1) {
+      report.machine.graphics ??= await page.evaluate(() => { const gl = document.createElement('canvas').getContext('webgl2'), i = gl.getExtension('WEBGL_debug_renderer_info'); return i ? gl.getParameter(i.UNMASKED_RENDERER_WEBGL) : 'unknown' })
+      await page.screenshot({path: path.join(out, name + '.png'), timeout: 240000})
+      if (!old) result.drawn = await page.evaluate(() => lab.viewer.stats())
+      await page.reload({waitUntil: 'commit'})
+      result.again.push(whole(await ready(page, old)))
+    }
+    await page.context().close()
+  }
+}
+await browser.close()
+
+// Turning is measured without waiting for the screen, whose refresh rate would
+// hide how fast each picture is.
+const free = await launch('--disable-gpu-vsync', '--disable-frame-rate-limit')
+for (const {name, old, url, result} of pages) {
+  const page = await open(free, url, result.trouble)
+  await ready(page, old)
+  if (!old) {
+    await page.evaluate(() => { lab.viewer.steady = true })
+    result.turningAllHairs = await turning(page)
+    await page.evaluate(() => { lab.viewer.steady = false })
+    await page.waitForTimeout(500)
+  }
+  result.turning = await turning(page)
+  if (!old) result.whileTurning = await page.evaluate(() => { const {quality, scale} = lab.viewer.stats(); return {shareOfHairs: quality, scaleOfPicture: scale} })
+  await page.context().close()
+  const of = key => round(middle(result.first.map(r => r[key])) / 1000)
+  console.log(name, 'first look', of('shapes') + ' s, all hair', of('hairs') + ' s, finished', of('settled') + ' s, again', round(result.again[0].settled / 1000) + ' s, turning', result.turning.perSecond, 'pictures a second' + (result.turningAllHairs ? ', with every hair ' + result.turningAllHairs.perSecond : ''))
+}
+await free.close()
+writeFileSync(path.join(out, 'report.json'), JSON.stringify(report, null, 1))
+console.log(JSON.stringify(report))

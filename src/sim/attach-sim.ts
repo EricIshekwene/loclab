@@ -3,7 +3,7 @@
 import {loadEngine} from '../../lab/engine.js'
 import {Simulation} from '../../lab/simulation.js'
 import {appearanceOf, sectionKey} from '../../lab/section-key.js'
-import type {CaseState, FromSim, Pose, Row, Settings, Strands, ToSim, Workspace} from './protocol'
+import type {CaseState, FromSim, HairPath, Lost, Pose, Readings, Row, Settings, Strands, ToSim, Workspace} from './protocol'
 
 type Sim = InstanceType<typeof Simulation>
 type Port = {postMessage(message: unknown, transfer?: Transferable[]): void; onmessage: ((e: MessageEvent) => void) | null}
@@ -12,13 +12,14 @@ type Port = {postMessage(message: unknown, transfer?: Transferable[]): void; onm
 const actions = new Set(['set', 'setTogether', 'grow', 'toggleLock', 'lockAll', 'loadPreset', 'adjust', 'redrawLengths', 'randomize',
   'setScope', 'buildPlan', 'trialWarnings', 'openTrial', 'holdBaseline', 'swapBaseline', 'studyRecord', 'loadStudy', 'choose', 'deselect',
   'isolate', 'crownPair', 'play', 'pause', 'standStill', 'earth', 'releasePulls', 'settleContact', 'spread', 'hold', 'letGo', 'straighten',
-  'takeHair', 'pickHair', 'showHair', 'selectHair', 'putHairBack', 'setHairMaterial', 'setGrip', 'hairReadings', 'hairRecord', 'crossings',
-  'crossingRecord', 'nextCrossing', 'showCrossing', 'growthOf', 'undo', 'redo', 'snapshot', 'restore', 'motionRecord', 'carryStill'])
+  'pullHair', 'pluck', 'cutHair', 'putAllBack', 'takeHair', 'pickHair', 'showHair', 'selectHair', 'putHairBack', 'setHairMaterial', 'setGrip', 'hairReadings', 'hairRecord', 'crossings',
+  'crossingRecord', 'nextCrossing', 'showCrossing', 'part', 'contactSetup', 'growthOf', 'growthReport', 'growthSummary', 'matched', 'matchedFile', 'undo', 'redo',
+  'snapshot', 'restore', 'motionRecord'])
 
 export function attachSim(port: Port, breathe: () => Promise<void>) {
   const post = (message: FromSim, transfer: Transferable[] = []) => port.postMessage(message, transfer)
   const sims = new Map<Workspace, Sim>()
-  let engine: unknown, builders: MessagePort[] = [], build = 0, sent = {state: -1, pose: -1}, showing: Sim | null = null
+  let engine: unknown, builders: MessagePort[] = [], build = 0, sent = {state: -1, pose: -1, lost: null as Lost[] | null}, showing: Sim | null = null
   let looking = false, running = false, speed = 1
   let work: Promise<void> = Promise.resolve()
 
@@ -32,14 +33,21 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
     for (const h of strands) for (const p of pick(h)) { lines[k++] = p[0]; lines[k++] = p[1]; lines[k++] = p[2] }
     return {lines, starts}
   }
-  const poseOf = (sim: Sim, withLines: boolean): Pose => ({
-    kind: 'pose', workspace: sim.workspace as Workspace, build, lines: withLines ? flat(sim.strands).lines : null,
-    position: sim.position.toArray(), quaternion: sim.rotation.toArray(),
-    targetPosition: sim.targetPosition.toArray(), targetQuaternion: sim.targetRotation.toArray(),
-    probes: sim.probes.map((p: any) => ({id: p.id, owner: p.owner, line: p.line})),
-    hairs: sim.visibleHairs().map((r: any) => ({id: r.id, owner: r.owner, serial: r.serial, line: r.state.line, diameterMm: r.diameterMm})),
-    crossing: sim.crossing?.line ?? null, speed,
-  })
+  // `whole` also tells what usually only comes when it has changed.
+  function poseOf(sim: Sim, withLines: boolean, whole = false): Pose {
+    const living: any = sim.living, lost: Lost[] | null = living ? living.lost() : null, told = whole || lost !== sent.lost
+    sent.lost = lost
+    return {
+      kind: 'pose', workspace: sim.workspace as Workspace, build, lines: withLines ? flat(sim.strands).lines : null,
+      position: sim.position.toArray(), quaternion: sim.rotation.toArray(),
+      targetPosition: sim.targetPosition.toArray(), targetQuaternion: sim.targetRotation.toArray(),
+      probes: sim.probes.map((p: any) => ({id: p.id, owner: p.owner, line: p.line})),
+      hairs: sim.hairLines() as HairPath[], crossing: sim.crossing?.line ?? null, speed,
+      skin: living?.skin ?? null, lost: told ? lost : null, readings: living?.readings ?? null,
+      pieces: living?.pieces.map((p: any) => ({id: p.id, kind: p.kind, owner: p.owner, serial: p.serial, line: p.line, radiusMm: p.radiusMm, bulb: p.bulb})) ?? [],
+    }
+  }
+  const postPose = (pose: Pose) => post(pose, [...(pose.lines ? [pose.lines.buffer] : []), ...(pose.skin?.levels.flatMap(g => g ? [g.data.buffer] : []) ?? [])] as Transferable[])
 
   function show(sim: Sim, strands: any[], settings: Settings, preview: boolean) {
     build++
@@ -53,11 +61,15 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
       const items = strands.flatMap((h, i) => i % builders.length === w ? [{key: keys[i], h: plain(h)}] : [])
       if (items.length) target.postMessage({kind: 'sources', settings, items})
     })
-    const {lines, starts} = flat(strands), pose = poseOf(sim, false)
+    const {lines, starts} = flat(strands), pose = {...poseOf(sim, false, true), skin: null}
     const message: Strands = {kind: 'strands', workspace: sim.workspace as Workspace, build, preview, settings: {...settings}, pair: sim.pair.slice(), rows, lines, starts, pose}
     post(message, [lines.buffer, starts.buffer])
     sent.pose = sim.revision.pose
+    // The hairs are made for roots at rest. Where the skin has moved, they follow it from the first picture on.
+    if (!preview && sim.living?.scalp?.moved) postPose(poseOf(sim, true, true))
   }
+  // The guides that the hairs on show are made for.
+  const shown = (sim: Sim) => sim.living ? sim.drawnFrom : sim.strands
   // Hidden parts of a guide do not survive a message on their own.
   const plain = (h: any): any => {
     const {velocity: _, ...copy} = h
@@ -72,14 +84,14 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
       staticPose: sim.staticPose, playing: sim.playing, changed: sim.changed, ticks: sim.ticks, canUndo: sim.canUndo, canRedo: sim.canRedo,
       held: sim.grip?.kind ?? '', info: sim.info, peaks: sim.peaks,
       carried: sim.carried && {...sim.carried, residuals: undefined}, settling: !!sim.awaiting,
-      growth: sim.pair.map((id: string) => sim.growthOf(id)),
+      growth: sim.pair.map((id: string) => sim.growthOf(id)), traits: sim.traitsOf(),
       released: sim.released.map((r: any) => ({id: r.id, owner: r.owner, serial: r.serial, material: r.material})),
       hair: sim.currentHair()?.id ?? '', gripPercent: sim.gripPercent, material: sim.material, scope: sim.scope, baseline: !!sim.baseline,
-      plan: sim.planState(), recorded: sim.recording?.frames.length ?? 0,
+      plan: sim.planState(), recorded: sim.recording?.frames.length ?? 0, readings: (sim.living?.readings ?? null) as Readings | null,
     }
   }
   function report(sim: Sim) {
-    if (sent.pose !== sim.revision.pose) { sent.pose = sim.revision.pose; post(poseOf(sim, true)) }
+    if (sent.pose !== sim.revision.pose) { sent.pose = sim.revision.pose; postPose(poseOf(sim, true)) }
     if (sent.state !== sim.revision.state) { sent.state = sim.revision.state; post(stateOf(sim)) }
   }
 
@@ -88,7 +100,7 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
   function simOf(workspace: Workspace, change?: Settings): Sim {
     let sim = sims.get(workspace)
     if (!sim) {
-      sim = new Simulation(engine, workspace, {onStrands: (s: Sim) => { looking = false; if (s === showing) show(s, s.strands, s.settings, false) }})
+      sim = new Simulation(engine, workspace, {onStrands: (s: Sim) => { looking = false; if (s === showing) show(s, shown(s), s.settings, false) }})
       sims.set(workspace, sim)
       showing = sim
       sim.open(change)
@@ -100,9 +112,9 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
     const known = sims.has(workspace)
     if (showing && showing.workspace !== workspace) showing.pause()
     const sim = simOf(workspace, change)
-    if (known && (showing !== sim || looking)) { showing = sim; looking = false; show(sim, sim.strands, sim.settings, false) }
+    if (known && (showing !== sim || looking)) { showing = sim; looking = false; show(sim, shown(sim), sim.settings, false) }
     else if (known && change) sim.grow(change)
-    sent = {state: -1, pose: sim.revision.pose}
+    sent = {...sent, state: -1, pose: sim.revision.pose}
     return sim
   }
 
@@ -119,6 +131,7 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
     try {
       if (message.kind === 'open') {
         report(present(message.workspace, message.change)); answer()
+        void getReady()
         return
       }
       const sim = simOf(message.workspace)
@@ -127,7 +140,7 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
           const {settings, strands} = sim.look(message.change)
           looking = true
           show(sim, strands, settings as Settings, true)
-        } else if (looking) { looking = false; show(sim, sim.strands, sim.settings, false) }
+        } else if (looking) { looking = false; show(sim, shown(sim), sim.settings, false) }
         answer()
         return
       }
@@ -135,15 +148,26 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
       // A preview that is not applied leaves the case as it was.
       const before = build, wasLooking = looking
       const value = (sim as any)[message.method](...message.args)
-      if (wasLooking && before === build) { looking = false; show(sim, sim.strands, sim.settings, false) }
+      if (wasLooking && before === build) { looking = false; show(sim, shown(sim), sim.settings, false) }
       report(sim); answer(value)
       if (sim.playing) run()
       // The new date is on screen. Now let the hairs of the pair meet.
       if (sim.awaiting && !queue.length) { await breathe(); if (!queue.length && sim.settleGrowth()) report(sim) }
+      void getReady()
     } catch (error) {
       if (showing) report(showing)
       answer(undefined, error instanceof Error ? error.message : String(error))
     }
+  }
+
+  // While nothing happens the scalp works out what the next pull needs, one part at a time, so that the hand does not wait.
+  let ready = false
+  async function getReady() {
+    if (ready) return
+    ready = true
+    do await breathe()
+    while (!queue.length && showing && !showing.playing && !looking && showing.prepareNext())
+    ready = false
   }
 
   // Requests run one after another. Of several previews or pointer positions
@@ -182,6 +206,9 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
         if (recent.length > 20) recent.shift()
         speed = Math.min(1, recent.reduce((a, b) => a + b, 0) / recent.length)
         report(sim)
+        // What gives way while time runs has no request that it could answer.
+        const notices = sim.takeNotices()
+        if (notices.length) post({kind: 'notices', workspace: sim.workspace as Workspace, notices})
       }
       await work
       await breathe()

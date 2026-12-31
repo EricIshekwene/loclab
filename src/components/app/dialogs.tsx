@@ -1,0 +1,78 @@
+import type {MouseEvent, ReactNode} from 'react'
+import {stageDiameters, stageLengths, stages} from '#lab/settings.js'
+import {Button} from '@/components/ui/button'
+import {Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle} from '@/components/ui/dialog'
+import {Kbd} from '@/components/ui/kbd'
+import {keys} from '@/state/keys'
+import {lab, useLab} from '@/state/lab'
+import {Ask} from './ask'
+import {StageMark} from './marks'
+
+const close = () => lab.store.set({dialog: ''})
+// An offline file carries the licences inside.
+function licences(e: MouseEvent) {
+  const inside = document.getElementById('licences')?.textContent
+  if (inside) { e.preventDefault(); window.open(URL.createObjectURL(new Blob([inside], {type: 'text/plain;charset=utf-8'}))) }
+}
+function Box({name, title, text, wide = false, children}: {name: string; title: string; text: string; wide?: boolean; children: ReactNode}) {
+  const open = useLab(s => s.dialog === name)
+  return (
+    <Dialog open={open} onOpenChange={on => { if (!on) close() }}>
+      <DialogContent className={(wide ? 'sm:max-w-xl' : 'sm:max-w-lg') + ' max-h-[88dvh] overflow-y-auto'}>
+        <DialogHeader><DialogTitle className="text-lg">{title}</DialogTitle><DialogDescription>{text}</DialogDescription></DialogHeader>
+        {children}
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+// Full detail on demand can take more memory than a small device has.
+function Finest() {
+  const open = useLab(s => s.dialog === 'finest'), size = open ? lab.viewer.hair.fullBytes / 1e9 : 0
+  return (
+    <Ask open={open} title="Draw every point of every hair?" yes="Draw it" onYes={() => lab.setView({finest: true}, true)} onClose={close}>
+      <p>All the hair of this case takes about {size.toFixed(1)} GB of memory. Turning the view can become slow, and on a small device the page may stop.</p>
+      <p>LocLab already does this by itself for locs that you look at from close by, and for saved pictures.</p>
+    </Ask>
+  )
+}
+
+export function Dialogs() {
+  const begin = (stage: number, everything = false) => { close(); void lab.act('Making the head', 'loadPreset', stage, everything).then(() => { lab.face('threeQuarter'); lab.offerUndo('A new head. Your old case is one undo away.') }) }
+  return <>
+    <Finest />
+    <Box name="new" title="New head" text="Pick how far the locs have come. Every other setting goes back to its usual value for that stage." wide>
+      <div className="grid grid-cols-5 gap-2 max-sm:grid-cols-3">
+        {(stages as string[]).map((name, i) => (
+          <button key={name} type="button" onClick={() => begin(i)} className="grid justify-items-center gap-1 rounded-2xl bg-muted px-1 pt-4 pb-3 text-sm font-medium outline-none hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50">
+            <StageMark stage={i} style={{height: 64, width: 32}} />{name}<span className="tabular text-[11px] font-normal text-muted-foreground">{(stageLengths as number[])[i]} mm · {(stageDiameters as number[])[i]} mm</span>
+          </button>
+        ))}
+      </div>
+      <Button variant="secondary" onClick={() => begin(3, true)}>Back to the very first case</Button>
+    </Box>
+    <Box name="help" title="How LocLab works" text="The head is always in the middle. Everything you change shows on it.">
+      <ul className="grid gap-2 leading-relaxed">
+        <li><b className="font-semibold">Look around.</b> Drag to turn, scroll or pinch to zoom, drag with the right button or two fingers to shift. The view turns around the spot where you start. Double-click to go closer to a spot.</li>
+        <li><b className="font-semibold">Work on a loc.</b> Click it to see its name and size. Drag it to pull it.</li>
+        <li><b className="font-semibold">Pull a single hair.</b> Open Two locs, choose “Pull a hair” in Tools, then press on a hair and drag.</li>
+        <li><b className="font-semibold">Let it grow.</b> Drag along the time track, press play, or click the day and type a time.</li>
+        <li><b className="font-semibold">Try many heads.</b> Lock what should stay the same, then press Randomize.</li>
+      </ul>
+      <dl className="grid gap-1.5 border-t border-line pt-4">
+        {[[lab.keyName + 'K', 'Search everything'], [lab.keyName + 'Z', 'Undo'], ...keys].map(([key, what]) => (
+          <div key={what} className="flex items-center gap-3"><dt className="flex w-28 gap-1">{key.split(' ').length > 1 && key.length < 12 ? key.split(' ').map(k => <Kbd key={k}>{k}</Kbd>) : <Kbd>{key}</Kbd>}</dt><dd className="text-muted-foreground">{what}</dd></div>
+        ))}
+      </dl>
+    </Box>
+    <Box name="about" title="What the model can and can’t tell you" text="LocLab simulates locs so that a tool for retwisting and separating them can be tried on every kind of loc before it touches a person.">
+      <div className="grid gap-3 leading-relaxed text-muted-foreground">
+        <p><b className="font-semibold text-foreground">Measured.</b> Growth rates, hairs per cm² and the share of resting hairs come from published studies of scalp hair. Each of these settings names its source.</p>
+        <p><b className="font-semibold text-foreground">Estimated.</b> How quickly hair locks, loosens and marries, and how stiff and heavy a loc is. Nobody has measured these on real locs yet. They carry the word “estimate”.</p>
+        <p><b className="font-semibold text-foreground">Not shown.</b> A clean part, a pull or a test here is not proof that something is safe on a person. The model does not find knots, and it marks no crossing as solved.</p>
+        <p><b className="font-semibold text-foreground">Drawn, not simulated.</b> The small curls on the surface of a loc are a painted texture. The card “What to show” (press V) can hide them, so that you see only the hairs of the simulator. From far away, hairs are drawn with fewer points, at most 0.08 mm beside their true path.</p>
+        <p className="border-t border-line pt-3">Works without internet: <a className="underline underline-offset-2 hover:text-primary" href="https://github.com/EricIshekwene/loclab/raw/refs/heads/main/LocLab.html">full head</a> and <a className="underline underline-offset-2 hover:text-primary" href="https://github.com/EricIshekwene/loclab/raw/refs/heads/main/TwoLocs.html">two locs</a> as one file each. LocLab is built with <a className="underline underline-offset-2 hover:text-primary" href="/licences.txt" target="_blank" rel="noreferrer" onClick={licences}>the free work of others</a>.</p>
+      </div>
+    </Box>
+  </>
+}

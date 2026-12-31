@@ -7,6 +7,7 @@ import {clearance} from './clearance.js'
 import {timeDefaults,growthLedger} from './growth.js'
 import {adjacent,partition,surface} from './grid.js'
 import {Vector3 as V} from 'three'
+import {drawScalp,hasScalp} from './scalp/settings.js'
 const clamp=(x,a=0,b=1)=>Math.min(b,Math.max(a,x))
 const quant=(x,d)=>(Math.round(x/d)*d)
 export const presets=[42,72,109,151,206]
@@ -124,7 +125,8 @@ export function varied(s,locks,specs,key,onlySeed=false){
    const n=k==='length'?presets[r.stage]*(.84+.32*t):a+(b-a)*(.05+.90*t)
    r[k]=+clamp(quant(n,d),a,b).toFixed(3)
  }
- return r
+ // The scalp of another person, from draws of its own.
+ return hasScalp(s)?{...r,...drawScalp(s,locks,key)}:r
 }
 export function nextSeed(seed){return 1+Math.floor(generator(seed^0x1a367a)()*2147483645)}
 export function shuffleSeed(seed){
