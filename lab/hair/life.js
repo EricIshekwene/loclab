@@ -41,6 +41,9 @@ export class Life{
  }
  washed(day){const v=this.values;return this.#days(this.#wash,v.firstWash,v.washEvery,day,1).includes(day)}
  retwisted(day){const v=this.values;return this.#days(this.#twist,v.retwistEvery*7,v.retwistEvery*7,day,2).includes(day)}
+ /** Strokes of one day, the same list for every loc of the head. The night stroke still has to be multiplied by `nightShare` of the place. */
+ on(day){let d=this.#days1.get(day);if(!d){d=this.day(day,1);this.#days1.set(day,d)}return d}
+ #days1=new Map()
  /** Strokes of one day at one place.
   * @param {number} day @param {number} night - result of `nightShare`
   * @returns {{washed:boolean,retwisted:boolean,events:object[],strokes:{kind:string,rubs:number,kPa:number,reach:number,grip:number,wet:boolean,deep:number}[]}} rubs per place; `deep` [mm] = way from the skin along the hair over which it fades, Infinity = whole length

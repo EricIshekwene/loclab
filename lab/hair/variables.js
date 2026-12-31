@@ -71,6 +71,8 @@ export const variables=Object.freeze([
   help:'Women with thinning hair. The authors call age a very weak predictor.'}),
  row('Growth','startMm','Hair cut on day 0 to','mm',50,[0,3000,1],{kind:input,spread:{law:'even',low:5,high:150},evidence:'input',source:'free choice',
   help:'Loose hair only. A hair that is younger is shorter. Set it to the end for hair that was never cut.'}),
+ row('Growth','startUneven','Unevenness of that cut','share',.1,[0,.6,.01],{spread:{law:'even',low:.03,high:.25},evidence:assumption,source:'nobody measured it; a hand cut of coiled hair is never quite even',
+  help:'Spread of the lengths on day 0 against their middle. It decides how the ends of new locs taper.'}),
  // ------------------------------------------------------------ life
  row('Life','washEvery','Washed every','days',14,[1,365,1],{common:true,spread:{law:'logbell',sd:.45},evidence:professional,source:'07-D01, W01 to W10',
   help:'Ten advice pages for locs: 7 to 30 days. More than a third of women with 4C hair wait 14 days or longer.'}),
