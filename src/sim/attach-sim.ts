@@ -118,7 +118,7 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
   function plotOf({stand, living, settings: s}: any): Plot {
     const gone = new Map((living.lost() as Lost[]).map(l => [l.serial, l.stubMm])), lengths = Array.from(stand.lengths as Float32Array, (mm, k) => Math.min(mm, gone.get(k) ?? mm)).filter(mm => mm > 0)
     return {
-      place: regions.find(({at: [u, v]}) => Math.abs(u - s['square.u']) < .005 && Math.abs(v - s['square.v']) < .005)?.id ?? null, sideMm: s['square.side'], areaMm2: stand.areaMm2,
+      id: stand.plot.id, place: regions.find(({at: [u, v]}) => Math.abs(u - s['square.u']) < .005 && Math.abs(v - s['square.v']) < .005)?.id ?? null, sideMm: s['square.side'], areaMm2: stand.areaMm2,
       holes: stand.count, hairs: lengths.length, meanMm: lengths.reduce((a, b) => a + b, 0) / Math.max(1, lengths.length), longestMm: lengths.reduce((a, b) => Math.max(a, b), 0), heightMm: stand.plot.L,
     }
   }

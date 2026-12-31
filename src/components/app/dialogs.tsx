@@ -55,7 +55,7 @@ export function Dialogs() {
       <ul className="grid gap-2 leading-relaxed">
         <li><b className="font-semibold">Look around.</b> Drag to turn, scroll or pinch to zoom, drag with the right button or two fingers to shift. The view turns around the spot where you start. Double-click to go closer to a spot.</li>
         <li><b className="font-semibold">Work on a loc.</b> Click it to see its name and size. Drag it to pull it.</li>
-        <li><b className="font-semibold">Pull a single hair.</b> Open Two locs, choose “Pull a hair” in Tools, then press on a hair and drag.</li>
+        <li><b className="font-semibold">Pull a single hair.</b> Open Scalp and drag a hair. In Two locs, choose “Pull a hair” in Tools first.</li>
         <li><b className="font-semibold">Let it grow.</b> Drag along the time track, press play, or click the day and type a time.</li>
         <li><b className="font-semibold">Try many heads.</b> Lock what should stay the same, then press Randomize.</li>
       </ul>

@@ -57,6 +57,18 @@ export const squareSettings = [
  */
 export const squareKeys = squareSettings.map(item => item.key)
 
+/** Settings of the head and of its hair that change the hair of the square. The others belong to locs: how they are made, retwisted, washed and slept on.
+ * @returns {string[]} keys of lab/settings.js [none]
+ * @equation none, bookkeeping
+ * @source measured: lab/scalp/square.test.mjs changes every setting and compares the hair of the square
+ * @limits square-solved, square-care; the skin and the roots have settings of their own, all of which count here too
+ */
+export const squareUses = [
+  'width', 'depth',
+  ...['age', 'turnMm', 'coilRise', 'density', 'newHairMm', 'thinning', 'whiteShare', 'growthSpeed', 'growMonths', 'growSpread', 'shortShare', 'restMonths', 'restSpread', 'fallDays',
+    'gapChance', 'gapMonths', 'gapSpread', 'holeLoss', 'speedSpread', 'speedThickness', 'season', 'startDayOfYear', 'oldSlowing'].map(key => 'hair.' + key),
+]
+
 /** Places that the view offers by name.
  * @returns {object[]} entries {id, label, at}: name, words for the screen, middle of the square from side to side and from front to back [none, none, rad]
  * @equation none, bookkeeping

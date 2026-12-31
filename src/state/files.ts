@@ -17,11 +17,11 @@ const seedOf = () => lab.case?.settings.seed ?? ''
 export async function saveCase() {
   const {layer, trace, probes} = lab.state
   const record = await lab.act('Saving the case', 'snapshot', {camera: lab.viewer.rig.record(), display: layer === 'guides' ? 'guide' : layer, trace, showProbes: probes})
-  if (record) saveJson(`LocLab-${seedOf()}${lab.case?.settings.patch ? '-crop' : ''}`, record)
+  if (record) saveJson(`LocLab-${seedOf()}${lab.state.workspace === 'scalp' ? '-scalp' : lab.case?.settings.patch ? '-crop' : ''}`, record)
 }
 export async function saveMotion() {
   const record = await lab.call('motionRecord')
-  if (record) saveJson('Motion-' + record.start.settings.seed, record); else toast('Nothing has moved yet. Press Moving in the Tools card first.')
+  if (record) saveJson('Motion-' + record.start.settings.seed, record); else toast('Nothing has moved yet. Pull something, or press Moving in the Tools card.')
 }
 // A saved picture always has every point of every hair, also of those that are
 // drawn more simply on screen because they are far away.
@@ -54,10 +54,11 @@ export async function openFile(file: File) {
       return
     }
     const trial = version === 'LocLab.Field.1', data = trial ? record.input : record
-    if (!data || !/^LocLab\.[23]$/.test(String(data.version ?? ''))) throw Error('This is not a LocLab case or study. Nothing was changed.')
+    const square = version === 'LocLab.Square.1'
+    if (!data || !(square || /^LocLab\.[23]$/.test(String(data.version ?? '')))) throw Error('This is not a LocLab case or study. Nothing was changed.')
     const c = record.config
     if (trial && !(typeof c?.compare === 'boolean' && c.friction >= 0 && c.friction <= 1 && c.amplitudeMm >= 0 && c.amplitudeMm <= .24 && [4, 8, 16].includes(c.steps))) throw Error('The settings of this contact test can’t be read. Nothing was changed.')
-    await lab.open(data.independentPair ? 'pair' : 'head', undefined, true)
+    await lab.open(square ? 'scalp' : data.independentPair ? 'pair' : 'head', undefined, true)
     const view = await lab.ask('restore', data) as {camera?: any; display?: string; trace?: boolean; showProbes?: boolean}
     if (view?.camera) lab.lookLike(view.camera)
     lab.setLayer(view?.display === 'guide' ? 'guides' : view?.display === 'roots' ? 'roots' : 'hair')

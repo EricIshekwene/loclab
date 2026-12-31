@@ -134,8 +134,8 @@ export interface Grown {
   free: number
   stage: 'loose' | 'half locked' | 'locked'
 }
-// What stands on the square of scalp today. Counts and mm.
-export interface Plot { place: string | null; sideMm: number; areaMm2: number; holes: number; hairs: number; meanMm: number; longestMm: number; heightMm: number }
+// What stands on the square of scalp today. Counts and mm. Its hairs name `id` as their owner.
+export interface Plot { id: string; place: string | null; sideMm: number; areaMm2: number; holes: number; hairs: number; meanMm: number; longestMm: number; heightMm: number }
 export interface PlanCase { name: string; split: string; stage: number; count: number; current: boolean; opened: boolean }
 export interface Plan {
   scope: string; input: Settings; block?: number; round: number; locked: number; stale: boolean

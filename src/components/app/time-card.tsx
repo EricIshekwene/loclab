@@ -10,6 +10,7 @@ import {Popover, PopoverContent, PopoverTrigger} from '@/components/ui/popover'
 import {eventsOf} from '@/state/events'
 import {lab, useLab, useSetting, useSettings} from '@/state/lab'
 import {useGrown} from '@/panels/grown'
+import {useSquare} from '@/panels/square'
 import {about, lastDay, spanFor, ticksFor} from '@/state/time'
 import {EventEditor} from './event-editor'
 import {ExactTime} from './exact-time'
@@ -20,7 +21,7 @@ import {Retwists} from './retwists'
 export function TimeCard({beside}: {beside?: ReactNode}) {
   const small = !!beside
   const shown = Number(useSetting('ageDays') ?? 0), settings = useSettings(), applied = Number(settings.ageDays ?? 0)
-  const grown = useGrown(), span = useLab(s => s.span), growing = useLab(s => s.growing), last = lastDay(settings)
+  const square = useSquare(), grown = useGrown() || square, span = useLab(s => s.span), growing = useLab(s => s.growing), last = lastDay(settings)
   const [room, setRoom] = useState(500), box = useRef<HTMLDivElement>(null), dragging = useRef(false), stretch = useRef<ReturnType<typeof setInterval>>(undefined)
   useEffect(() => {
     const watch = new ResizeObserver(([entry]) => setRoom(entry.contentRect.width))
@@ -38,7 +39,8 @@ export function TimeCard({beside}: {beside?: ReactNode}) {
 
   const track = (
     <div ref={box} className={cn('relative min-w-0 flex-1 pt-3 pb-4', small && 'mx-1.5 mt-1.5')}>
-      {grown ? <Retwists span={span} room={room} place={place} /> : events.map(event => <EventEditor key={event.id} event={event} left={place(event.day)} hidden={event.day > span} />)}
+      {/* Care acts on locs, not on the single hairs of a square of scalp. */}
+      {square ? null : grown ? <Retwists span={span} room={room} place={place} /> : events.map(event => <EventEditor key={event.id} event={event} left={place(event.day)} hidden={event.day > span} />)}
       <Slider.Root
         value={Math.min(shown, span)} min={0} max={span} step={1} largeStep={Math.max(1, Math.round(span / 24))}
         onValueChange={(value, {reason}) => {
