@@ -26,6 +26,12 @@ const fixed=Object.fromEntries(Object.entries(evidence).filter(([,x])=>!x.settin
  * @limits surface-out, surface-hold, surface-crimp, surface-clock
  */
 export const choices={out:5,least:1.5,turns:7,crimp:.05,core:.89,margin:1,first:730,spread:1097}
+/** Start numbers of the random draws of this file, one per question, so that one answer never depends on another.
+ * @type {object} {root: which root lends its size; time: how long the hair grew; age: how much it had grown when it passed the place; place: where it snaps} [none]
+ * @equation none, a choice
+ * @source arbitrary numbers, used nowhere else
+ * @limits none
+ */
 const salt={root:0x3f84d5b5,time:0x27220a95,age:0x12835b01,place:0x243185be}
 
 /** Everything this module cuts, freezes, fills in or assumes.
@@ -42,13 +48,17 @@ export const limits=[
  {id:'surface-crimp',where:'reachOf',what:'Hair inside the loc gets 5 % longer where the pull draws it straight.',why:'It lies in small bends there. How strong they are was never measured.',effect:'A pulled hair comes 1 to 2 mm out of the loc before it slides, and goes back when it is let go.',evidence:'assumption'},
  {id:'surface-core',where:'coreOnRay',what:'The body of the loc hides what lies behind 89 % of its drawn radius.',why:'The surface of the body is uneven by up to 11 %.',effect:'At the very edge of a loc a hair on its far side can be taken.',evidence:'derived'},
  {id:'surface-round',where:'wayRound, gripRound',what:'For a tight hair the loc is a round post, straight and as thick as at the place where the hair goes in. The hair takes the shortest way round it and rubs on it like a rope on a post.',why:'A short way round a loc hardly notices that the loc is bent or uneven. How a hair rubs along the fuzz of a loc was never measured, so the friction of hair on hair is used.',effect:'With a quarter turn round the loc the hand can pull 27 % harder before the hair slides out.',evidence:'assumption'},
+ {id:'surface-most',where:'pullAt',what:'A pull is looked for between 0.01 micronewton and 5 N, in 50 halvings.',why:'The law of the hair gives the distance for a pull, not the pull for a distance.',effect:'None: the strongest hair snaps far below 5 N, and 50 halvings are exact to the last digit.',evidence:'derived'},
  {id:'surface-painted',where:'surfaceUnder',what:'From afar the wound hairs are only painted on the loc. They can be taken all the same.',why:'They are thinner than a pixel there.',effect:'A hair that was taken stays in the painting until one comes closer.',evidence:'derived'}
 ]
 
 /** Shortest way of a tight hair from the place where it leaves the loc to the hand. Where the body of the loc is in between, the hair lies round it.
  * @param {number[]} from - place where it leaves the loc [mm]
  * @param {number[]} to - place of the hand [mm]
- * @param {object} body - {at, axis, radius}: a point on the middle line of the loc, its direction there, radius of the part that a hair does not get through [mm, none, mm]
+ * @param {object} body - the loc there
+ * @param {number[]} body.at - a point on its middle line [mm]
+ * @param {number[]} body.axis - its direction there, unit vector [none]
+ * @param {number} body.radius - radius of the part that a hair does not get through [mm]
  * @returns {object} {long, way, turn}: length of the way [mm]; unit vector in which the hair arrives at the hand [none]; angle by which it bends round the loc, 0 for a straight way [rad]
  * @equation the loc is a cylinder of radius b. Seen along it the hair is straight when the angle between both places is at most acos(b / r1) + acos(b / r2). Else P = sqrt(r1^2 - b^2) + b a + sqrt(r2^2 - b^2), a = what the angle has more. Unrolled, the hair is a straight line: long = sqrt(P^2 + h^2), h = distance along the loc; it bends by a P / long
  * @source geometry: shortest line on a cylinder
@@ -79,7 +89,8 @@ export function wayRound(from,to,{at,axis,radius}){
 }
 /** How much harder the hand can pull than the place where the hair goes into the loc feels, because the hair lies round the loc.
  * @param {number} turn - angle by which it bends round the loc [rad]
- * @param {object} settings - scalp settings; uses wetness [as in evidence.js]
+ * @param {object} settings - scalp settings
+ * @param {number} settings.wetness - 0 dry to 1 soaked [share]
  * @returns {number} pull of the hand over pull at the loc, at least 1 [ratio]
  * @equation exp(mu turn), mu from dry to wet hair with the wetness
  * @source Euler and Eytelwein for a rope round a post; mu from evidence.js, hairFriction and hairFrictionWet
@@ -149,7 +160,28 @@ export function surfaceOf(h,s){
   end(wound,'long')
  }
  let way=null
- const path={start:(_,next)=>{if(way)end(loose,way);way=next},to:(x,y,z,t)=>add(x,y,z,min(hi-.0001,max(0,t*hi)))} // not a limit: as in lab/section.js
+ const path={
+  /** Begins the next loose hair and ends the one before it.
+   * @param {number} _ - width of the hair, not used here [mm]
+   * @param {string} next - long, loop or open, see `looseHairs` [none]
+   * @returns {undefined} nothing
+   * @equation none, bookkeeping
+   * @source `looseHairs` in lab/hair-geometry.js calls it
+   * @limits none
+   */
+  start:(_,next)=>{if(way)end(loose,way);way=next},
+  /** Goes on to the next point of the loose hair.
+   * @param {number} x - place [mm]
+   * @param {number} y - second number [mm]
+   * @param {number} z - third number [mm]
+   * @param {number} t - its place along the loc, 0 at the scalp and 1 at the tip [share]
+   * @returns {undefined} nothing
+   * @equation joint = t x last joint
+   * @source lab/section.js, the drawing does the same
+   * @limits none
+   */
+  to:(x,y,z,t)=>add(x,y,z,min(hi-.0001,max(0,t*hi))) // not a limit: as in lab/section.js
+ }
  looseHairs(shaft,path);openEnds(shaft,path)
  if(way)end(loose,way)
  // A ball round every stretch and the reach round every joint, for a quick search.
@@ -188,16 +220,19 @@ export const surfaceId=(owner,k)=>owner+'/S'+String(k+1).padStart(4,'0')
  * @limits whether there is such a stretch is not checked
  */
 export function stretchOf(id){
- const [,owner,number]=/^(.+)\/S(\d{4,})$/.exec(id)??[],stretch=Number(number)-1
+ const [,owner,number]=/^(.+)\/S(\d{4,})$/.exec(id)??[],stretch=Number(number)-1 // not a limit: a text of another form is no such name
  return owner&&stretch>=0&&surfaceId(owner,stretch)===id?{owner,stretch}:null
 }
 
 /** Which joints of a loc a pointer passes closely enough to touch a hair there.
- * @param {object} surface - result of `surfaceOf` [mm]
+ * @param {object} surface - result of `surfaceOf`
+ * @param {Float32Array} surface.around - reach of the hairs round every joint [mm]
  * @param {number[][]} to - points of the guide now [mm]
- * @param {object} ray - {origin, direction}: the pointer as a ray in head axes, direction of length 1 [mm, none]
+ * @param {object} ray - the pointer as a ray in head axes
+ * @param {number[]} ray.origin - where it starts [mm]
+ * @param {number[]} ray.direction - unit vector [none]
  * @param {number} tolerance - how far beside the ray a hair may be [mm]
- * @returns {(Uint8Array|null)} 1 for such a joint; null when there is none
+ * @returns {(Uint8Array|null)} 1 for such a joint; null when there is none [none]
  * @equation distance of the joint from the ray <= reach of the hairs round it + tolerance + `choices.margin`
  * @source geometry
  * @limits none
@@ -213,9 +248,13 @@ export function jointsOnRay({around},to,{origin:o,direction:w},tolerance){
 }
 
 /** Where a pointer meets the body of a loc.
- * @param {object} surface - result of `surfaceOf` [mm]
+ * @param {object} surface - result of `surfaceOf`
+ * @param {Float32Array} surface.core - x, y, z and radius of the body, point after point [mm]
+ * @param {Float32Array} surface.coreJoint - places of these points along the guide, counted in joints [none]
  * @param {object} move - result of `movement` in drawn.js for this loc [none]
- * @param {object} ray - {origin, direction}: the pointer as a ray in head axes, direction of length 1 [mm, none]
+ * @param {object} ray - the pointer as a ray in head axes
+ * @param {number[]} ray.origin - where it starts [mm]
+ * @param {number[]} ray.direction - unit vector [none]
  * @param {Uint8Array} joints - result of `jointsOnRay` [none]
  * @returns {number} distance along the ray; Infinity when it passes the body [mm]
  * @equation nearest entry into the balls of radius 0.89 r round the points of the centre line
@@ -238,8 +277,12 @@ export function coreOnRay({core,coreJoint},move,{origin:o,direction:w},joints){
 /** The stretch of hair on the surface of a loc that lies under a pointer.
  * @param {object} surface - result of `surfaceOf` [mm]
  * @param {object} move - result of `movement` in drawn.js for this loc [none]
- * @param {object} ray - {origin, direction}: the pointer as a ray in head axes, direction of length 1 [mm, none]
- * @param {object} reach - {tolerance, pixel}: how far beside the ray a hair may be; size of a pixel of the screen there [mm]
+ * @param {object} ray - the pointer as a ray in head axes
+ * @param {number[]} ray.origin - where it starts [mm]
+ * @param {number[]} ray.direction - unit vector [none]
+ * @param {object} reach - how near a hair has to be
+ * @param {number} reach.tolerance - how far beside the ray a hair may be [mm]
+ * @param {number} reach.pixel - size of a pixel of the screen at that distance [mm]
  * @param {Uint8Array} joints - result of `jointsOnRay` [none]
  * @param {(Set|null)} gone - numbers of stretches that are no longer where they were drawn [none]
  * @param {number} sight - how far along the ray one can see [mm]
@@ -279,8 +322,12 @@ export function surfaceUnder(surface,move,{origin:o,direction:w},{tolerance,pixe
 /** What the loc hides of a hair that shows on its surface, and how strong the hair is.
  * @param {object} surface - result of `surfaceOf` [mm]
  * @param {number} stretch - number of the free stretch [none]
- * @param {object} loc - {length, joints}: length of the loc [mm], number of the last point of its guide [none]
- * @param {object} grown - {rate, share}: growth of a hair [mm/day]; length of loc made of one mm of hair [ratio]
+ * @param {object} loc - the loc
+ * @param {number} loc.length - its length [mm]
+ * @param {number} loc.joints - number of the last point of its guide [none]
+ * @param {object} grown - how the loc has grown
+ * @param {number} grown.rate - growth of a hair [mm/day]
+ * @param {number} grown.share - length of loc made of one mm of hair [ratio]
  * @param {object} records - root records of the hairs of the loc, see `rootRecords` in follicle.js [none]
  * @param {object} settings - scalp settings [as in evidence.js]
  * @returns {object} {root: number of the root hair that lends its size and strength; ends: one entry per place where the hair goes into the loc, {point: number of the point in `surface`, buriedMm: hair in the loc beyond it [mm], rooted: true when it ends in its root}, second null for a free end; widthMm; areaMm2; bending [N mm2]; breakN: pull at which its weakest place snaps [N]; soundN: the same for the rest of it [N]}
@@ -289,7 +336,16 @@ export function surfaceUnder(surface,move,{origin:o,direction:w},{tolerance,pixe
  * @limits surface-clock
  */
 export function rootingOf(surface,stretch,{length,joints},{rate,share},records,settings){
- const {seed,from,to,joint,open,points}=surface,draw=trait=>uniform(seed,stretch,trait)+2**-33,count=records.wide.length,k=min(count-1,floor(draw(salt.root)*count)) // not a limit: a draw of 1 would be one too many
+ const {seed,from,to,joint,open,points}=surface,count=records.wide.length
+ /** Random number for one question about this stretch of hair.
+  * @param {number} trait - one of `salt` [none]
+  * @returns {number} evenly spread between 0 and 1, never 0 [none]
+  * @equation see `uniform` in lab/cycles.js, half a step up
+  * @source this file
+  * @limits none
+  */
+ const draw=trait=>uniform(seed,stretch,trait)+2**-33
+ const k=min(count-1,floor(draw(salt.root)*count)) // not a limit: a draw of 1 would be one too many
  const hairPerMm=1/max(.1,share),down=joint[from[stretch]]/joints*length*hairPerMm,up=max(0,1-joint[to[stretch]]/joints)*length*hairPerMm // not a limit: a loc cannot be made of more than ten times its length of hair; the last joint is the tip
  let out=0
  for(let i=from[stretch]+1;i<=to[stretch];i++)out+=hypot(points[3*i]-points[3*i-3],points[3*i+1]-points[3*i-2],points[3*i+2]-points[3*i-1])
@@ -302,8 +358,11 @@ export function rootingOf(surface,stretch,{length,joints},{rate,share},records,s
 }
 
 /** Pull at which a hair starts to slide out of the loc on one side.
- * @param {object} end - {buriedMm, rooted}: hair that still lies in the loc [mm], true when it ends in its root
- * @param {object} hair - {soundN}: pull at which it snaps [N]
+ * @param {object} end - the side of the hair
+ * @param {number} end.buriedMm - hair that still lies in the loc there [mm]
+ * @param {boolean} end.rooted - true when it ends in its root [none]
+ * @param {object} hair - the hair
+ * @param {number} hair.soundN - pull at which it snaps where it has no weak place [N]
  * @param {number} lock - setting locHold: length that holds as firmly as the hair is strong [mm]
  * @returns {number} pull; Infinity for a hair that still sits in its root [N]
  * @equation N = soundN exp(7 (b / lock - 1))
@@ -313,9 +372,18 @@ export function rootingOf(surface,stretch,{length,joints},{rate,share},records,s
 export const holdOf=({buriedMm,rooted},{soundN},lock)=>rooted?Infinity:soundN*exp(min(60,choices.turns*(buriedMm/lock-1))) // not a limit: 60 keeps the number finite, by then the hair has long snapped
 
 /** How far one side of a pulled hair reaches: distance from the place where it leaves the loc to the hand.
- * @param {object} side - {longMm: hair between loc and hand [mm]; rest: distance over length when nothing pulls [ratio]; buriedMm: hair in the loc [mm]}
- * @param {object} hair - {areaMm2, bending, soundN} [mm2, N mm2, N]
- * @param {object} world - {fibre: result of `fibreState` in strand.js [MPa]; lock: setting locHold [mm]; radius: setting curlRadius [mm]}
+ * @param {object} side - the side of the hair
+ * @param {number} side.longMm - hair between loc and hand [mm]
+ * @param {number} side.rest - distance over length when nothing pulls [ratio]
+ * @param {number} side.buriedMm - hair that lies in the loc there [mm]
+ * @param {object} hair - the hair
+ * @param {number} hair.areaMm2 - its cross-section [mm2]
+ * @param {number} hair.bending - its stiffness against bending [N mm2]
+ * @param {number} hair.soundN - pull at which it snaps where it has no weak place [N]
+ * @param {object} world - what holds for all hairs of the case
+ * @param {object} world.fibre - result of `fibreState` in strand.js [MPa]
+ * @param {number} world.lock - setting locHold [mm]
+ * @param {number} world.radius - setting curlRadius [mm]
  * @param {number} force - pull in it [N]
  * @returns {number} distance [mm]
  * @equation c = l x(F) (1 + stretch(F)) + 0.05 min(b, lock / 7 ln(1 + F / N0)), x = opening of the curl, N0 = soundN exp(-7)
@@ -328,14 +396,14 @@ export function reachOf({longMm,rest,buriedMm},{areaMm2,bending,soundN},{fibre,l
 }
 
 /** Pull in one side of a hair when loc and hand are a given distance apart.
- * @param {object} side - as in `reachOf`
- * @param {object} hair - as in `reachOf`
- * @param {object} world - as in `reachOf`
+ * @param {object} side - the side of the hair, as in `reachOf` [as in `reachOf`]
+ * @param {object} hair - the hair, as in `reachOf` [as in `reachOf`]
+ * @param {object} world - what holds for all hairs, as in `reachOf` [as in `reachOf`]
  * @param {number} distance - from the place where the hair leaves the loc to the hand [mm]
  * @returns {number} pull; 0 when the hair hangs loose [N]
  * @equation `reachOf`(F) = distance, solved by 50 halvings between 0.01 uN and 5 N
  * @source this file
- * @limits none; no hair holds 5 N
+ * @limits surface-most
  */
 export function pullAt(side,hair,world,distance){
  if(distance<=reachOf(side,hair,world,0))return 0
@@ -346,7 +414,8 @@ export function pullAt(side,hair,world,distance){
 }
 
 /** Where along the pulled side a hair snaps.
- * @param {object} surface - result of `surfaceOf`, or anything with its seed [none]
+ * @param {object} surface - result of `surfaceOf`, or anything with its seed
+ * @param {number} surface.seed - start number of the loc for random draws [none]
  * @param {number} stretch - number of the free stretch [none]
  * @param {number} turn - 0 for the first time it snaps, 1 for the second [none]
  * @returns {number} place between loc and hand, as a share of the length between them [ratio]

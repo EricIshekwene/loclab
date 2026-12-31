@@ -79,7 +79,7 @@ export class Site{
   * @param {number[]} options.middle - middle of the head [mm]
   * @param {object} options.reach - ends of the head map [rad]
   * @param {(object|null)} options.loc - {roots, neck, load, bar}: hairs of the loc, middle of its neck [mm], resting load {force, moment} on the neck [N, N mm], stiff first piece of the loc {from, to, radius} measured from the neck [mm]; null for bare skin
-  * @param {(object|null)} options.hair - one single hair instead of a loc, see `tieHair`; null for none
+  * @param {(object|null)} options.hair - one single hair instead of a loc, see `tieHair`; null for none [as in `tieHair`]
   * @returns {Site} the place at rest
   * @equation none, it puts the parts together
   * @source skin.js, bundle.js
@@ -101,7 +101,17 @@ export class Site{
   this.give=this.giveAt(hairTies(center,surface))
   this.bundle=createBundle({records:{...roots,u,v,position:roots.pore},anchors:{point:local,origin:neck},contour:roots.contour,generation:roots.generation??null,settings,weight:load,sheetGive:this.give})
   this.body=this.sheet.setBodies([{origin:neck,bar:bar&&{...bar,stiffness:choices.bar}}])[0];this.sheet.restBars()
-  this.sheet.setTies({uv:roots.uv,body:new Int32Array(count),local,law:(x,f,k)=>this.bundle.law(x,f,k,{push:true})})
+  /** Pull of all hairs of the loc; hairs that are pressed together push back a little.
+   * @param {Float64Array} x - distance of every hair's end from its pore [mm]
+   * @param {Float64Array} f - receives the pulls [N]
+   * @param {Float64Array} k - receives how they change with the distance [N/mm]
+   * @returns {undefined} fills f and k
+   * @equation see `law` in bundle.js
+   * @source bundle.js
+   * @limits none
+   */
+  const law=(x,f,k)=>this.bundle.law(x,f,k,{push:true})
+  this.sheet.setTies({uv:roots.uv,body:new Int32Array(count),local,law})
   this.body.spring={matrix:Float64Array.from(this.bundle.standing),at:new Float64Array(6),bias:Float64Array.from(this.bundle.support)}
   this.base=new Float64Array(6);this.sway=new Float64Array(6)
   this.setLoad(load.force,load.moment,true)
@@ -124,7 +134,16 @@ export class Site{
   this.gripHair(contour);this.goal=null
   this.body=sheet.setBodies([{origin:end}])[0]
   const one=[new Float64Array(1),new Float64Array(1),new Float64Array(1)]
-  sheet.setTies({uv:ties.uv,body:new Int32Array(n),local:ties.local,law:(x,f,k)=>{
+  /** Pull of the one hair, shared out over the places of its patch.
+   * @param {Float64Array} x - distance of every place from the hand [mm]
+   * @param {Float64Array} f - receives the share of every place [N]
+   * @param {Float64Array} k - receives how it changes with the distance [N/mm]
+   * @returns {undefined} fills f and k
+   * @equation f_i = share_i F(sum(share x)), F = law of the hair, see `gripHair`
+   * @source strand.js
+   * @limits site-one-hair
+   */
+  const pull=(x,f,k)=>{
    const {chain,alive,held}=this.hair
    let far=0
    for(let i=0;i<n;i++)far+=ties.share[i]*x[i]
@@ -132,7 +151,8 @@ export class Site{
    if(alive&&held)chain.at(one[0],one[1],one[2])
    // One hair has one pull. The stiffness of each part alone is a little too large (parts that move against each other would cost nothing), which only slows the solver.
    for(let i=0;i<n;i++){f[i]=one[1][0]*ties.share[i];k[i]=one[2][0]*ties.share[i]}
-  }})
+  }
+  sheet.setTies({uv:ties.uv,body:new Int32Array(n),local:ties.local,law:pull})
   const S=new Float64Array(36);for(let i=0;i<6;i++)S[7*i]=i<3?choices.hand:choices.handTurn
   this.body.spring={matrix:S,at:new Float64Array(6)}
  }
@@ -493,9 +513,9 @@ export class Site{
   * @source this file
   * @limits none
   */
- hairPull(){return this.sheet.tieForce.reduce((a,b)=>a+max(0,b),0)}
+ hairPull(){return this.sheet.tieForce.reduce((a,b)=>a+max(0,b),0)} // not a limit: a hair can only pull, so no share is below zero
  /** Goes back to the moment within a step at which the single hair reaches what it can bear.
-  * @param {object} start - state of the sheet before the step, see `snapshot` in skin.js
+  * @param {object} start - state of the sheet before the step, see `snapshot` in skin.js [as in `snapshot`]
   * @param {ArrayLike} from - place of the clamp before the step, from its place at rest [mm]
   * @param {ArrayLike} goal - its place after the step [mm]
   * @param {number} dt - length of the step [s]
@@ -540,10 +560,14 @@ export class Site{
   let over=0
   for(let i=0;i<count;i++)if(alive[i]&&tension[i]>strength[i])over++
   if(!over)return []
-  return bundle.fail({handN:0,gripN:Infinity,extension:sheet.tieExtension,most:choices.most,perSolve:max(1,ceil(choices.batch*over)),resolve:()=>{
-   this.sheet.solve(0)
-   return {extension:sheet.tieExtension}
-  }})
+  /** Finds the balance again after some hairs have gone.
+   * @returns {object} {extension}: distance of every hair's end from its pore then [mm]
+   * @equation balance of the skin without time passing
+   * @source `solve` in skin.js
+   * @limits none
+   */
+  const resolve=()=>{sheet.solve(0);return {extension:sheet.tieExtension}}
+  return bundle.fail({handN:0,gripN:Infinity,extension:sheet.tieExtension,most:choices.most,perSolve:max(1,ceil(choices.batch*over)),resolve})
  }
  /** Force that the loc puts on the skin through its hairs.
   * @returns {object} {force, sumN, pullN}: total force on the skin [N], sum of all single pulls [N], size of the total [N]
@@ -557,7 +581,7 @@ export class Site{
   for(let i=0;i<k;i++){
    const f=tieForce[i]
    if(!f||!tieExtension[i])continue
-   sumN+=max(0,f)
+   sumN+=max(0,f) // not a limit: only pulls are added up, a hair that is pressed together pushes a little
    for(let a=0;a<3;a++)force[a]+=f*tieGap[3*i+a]/tieExtension[i]
   }
   return {force,sumN,pullN:hypot(...force)}
@@ -571,7 +595,7 @@ export class Site{
  stir(){
   const {e}=this.sheet
   let most=0
-  for(let a=0;a<e.length;a+=3)most=max(most,e[a]**2+e[a+1]**2+e[a+2]**2)
+  for(let a=0;a<e.length;a+=3)most=max(most,e[a]**2+e[a+1]**2+e[a+2]**2) // not a limit: the largest movement is the answer
   return sqrt(most)
  }
  /** Everything the next step depends on.
@@ -587,7 +611,7 @@ export class Site{
    hair:hair&&{alive:hair.alive,held:hair.held,contour:hair.contour,tension:hair.tension,before:hair.before}}
  }
  /** Goes back to a stored state.
-  * @param {object} saved - result of `snapshot`
+  * @param {object} saved - result of `snapshot` [as in `snapshot`]
   * @returns {undefined} nothing
   * @equation none, bookkeeping
   * @source this file

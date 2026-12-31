@@ -612,7 +612,7 @@ function labelsAt(point,normal,bounds){
  */
  return layerOrder.flatMap((layer,k)=>{
   const top=k?bounds[k-1]:0,thick=bounds[k]-top // not a limit: the first layer starts at the skin
-  if(thick<.01)return []
+  if(thick<.01)return [] // not a limit: a layer that is missing here gets no name
   const depth=layer==='skull'?top+min(.5,thick/2):top+thick/2 // not a limit: the bone label sits near its surface so it stays in view
   return [{layer,title:layerLook[layer].title,words:layerLook[layer].words,thicknessMm:thick,depthMm:depth,point:point.map((x,i)=>x-normal[i]*depth)}]
  })
@@ -622,7 +622,7 @@ function labelsAt(point,normal,bounds){
  * @param {object} options - what to build [none]
  * @param {function} options.surface - (u, v, out) => point on the skin [mm]
  * @param {function} options.tissueAt - (u, v, settings) => thickness of every layer [mm]
- * @param {object} [options.settings={}] - scalp settings [see settings.js]
+ * @param {object} [options.settings={}] - scalp settings [units in settings.js]
  * @param {number[]} options.box - middle u, middle v, width, height of the section [rad]
  * @param {boolean[]} [options.open=[true,true,true,true]] - which sides are cut: front, side of larger u, back, side of smaller u [none]
  * @param {object} [options.records=null] - root records of the hairs in this section [mm, deg]
@@ -710,10 +710,14 @@ export function block({surface,tissueAt,settings={},box,open=[true,true,true,tru
  * @source geometry
  * @limits see limits: block-roots
  */
-  const room=(k,from,way)=>beside[place.get(k).side].reduce((least,{point,out})=>{
-   const w=way[0]*out[0]+way[1]*out[1]+way[2]*out[2]
-   return w>1e-6?min(least,max(0,((point[0]-from[0])*out[0]+(point[1]-from[1])*out[1]+(point[2]-from[2])*out[2]+.03)/w)):least // not a limit: a way that starts outside has no room
-  },Infinity)
+  const room=(k,from,way)=>{
+   let least=Infinity
+   for(const {point,out} of beside[place.get(k).side]){
+    const w=way[0]*out[0]+way[1]*out[1]+way[2]*out[2]
+    if(w>1e-6)least=min(least,max(0,((point[0]-from[0])*out[0]+(point[1]-from[1])*out[1]+(point[2]-from[2])*out[2]+.03)/w)) // not a limit: a way that starts outside has no room
+   }
+   return least
+  }
 /** Cuts a point of a root off at the cut faces beside its own one.
  * @param {number} k - number of the hair [index]
  * @param {number[]} p - the point [mm]
