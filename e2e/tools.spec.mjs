@@ -7,16 +7,19 @@ const pair = app => app.look(() => lab.case.pair)
 const tool = app => app.look(() => lab.state.tool)
 // Grab a loc at a share of its length and draw it so far to the side that it is
 // tight: `more` times as far from its root as it is long up to the hand, on the
-// side where the screen has more room, but never off the screen.
+// side where the screen has more room. Where a narrow screen ends before that,
+// it is grabbed nearer to its root.
 async function tight(app, id, share, more = 1.06) {
   const from = await app.on(id, share)
-  const to = await app.look(([id, [x, y], more]) => {
+  const [to, fits] = await app.look(([id, [x, y], more]) => {
     const {viewer} = lab, {live} = viewer.hair.find(id), hit = viewer.pick(x, y, 0), root = viewer.locate(live.subarray(0, 3))
     let long = 0
     for (let i = 3; i <= 3 * hit.index; i += 3) long += Math.hypot(live[i] - live[i - 3], live[i + 1] - live[i - 2], live[i + 2] - live[i - 1])
     const across = root.x + long * more * viewer.rig.density(root.depth) * (root.x < innerWidth / 2 ? 1 : -1)
-    return [Math.max(16, Math.min(innerWidth - 16, across)), root.y + 40]
+    return [[Math.max(16, Math.min(innerWidth - 16, across)), root.y + 40], across >= 16 && across <= innerWidth - 16]
   }, [id, from, more])
+  if (!fits && share > .2) return tight(app, id, share - .05, more)
+  expect(fits, 'the screen has room for a tight loc').toBe(true)
   return [from, to]
 }
 

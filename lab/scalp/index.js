@@ -23,6 +23,7 @@ import {scalpPoint,slideTaper,tissueAt} from './regions.js'
 import {pointAt,reachOf,rootsOf} from './roots.js'
 import {Neck} from './neck.js'
 import {Site,hairTies} from './site.js'
+import {rootKeys} from './strand.js'
 import {headMiddle,headReach} from './skin.js'
 
 const {abs,floor,hypot,max,min}=Math
@@ -541,7 +542,7 @@ export class Scalp{
  }
  /** Everything the law of one single hair needs.
   * @param {object} hand - {owner, serial, pore, end, contour}: loc or plot and number of the hair, its pore at rest and the held point when the hand took hold [mm], length between them [mm]
-  * @returns {object} {uv, end, contour, generation, wide, thin, holdFactor, phase, weak} [rad, mm, none, um]
+  * @returns {object} {uv, end, contour, generation} and everything in `rootKeys` [rad, mm, none, um]
   * @equation none, bookkeeping
   * @source roots.js, follicle.js
   * @limits none
@@ -549,7 +550,7 @@ export class Scalp{
  hairRoot({owner,serial,pore,end,contour}){
   const {records,generation}=this.learn(owner),uv=[0,0],root={uv,end:end.slice(),contour,generation:generation?.[serial]??0} // not a limit: without growth cycles every hair is the first of its pore
   this.built.map.placeOf(pore,uv)
-  for(const key of ['wide','thin','holdFactor','phase','weak'])root[key]=records[key][serial]
+  for(const key of rootKeys)root[key]=records[key][serial]
   return root
  }
  /** Roots of all hairs of a loc or plot, worked out when they are first asked for.

@@ -54,6 +54,14 @@ export const snapStressSpread=.18
  */
 export const testLength=50
 
+/** Numbers of a root that the hair law reads. Whoever hands a root on hands on these.
+ * @returns {string[]} names of arrays in the root records, or of numbers of one root: size of the hair [um], factor on the hold [ratio], phase, place of the first weak spot as a draw, length of the root [mm]
+ * @equation none, bookkeeping
+ * @source follicle.js
+ * @limits none
+ */
+export const rootKeys=['wide','thin','holdFactor','phase','weak','rootLength']
+
 // Below this pull the tent law is made straight, so that it has a finite slope at zero.
 const tentStart=1e-5
 /** Smallest and largest force unit of the look-up tables.
@@ -175,8 +183,8 @@ export function stressAt(stretch,fibre){
  * @param {number} travelTest - travel at a pull of 0.0196 N [mm]
  * @param {number} travelRelease - travel at the moment of letting go [mm]
  * @returns {object} {length, force}: scale of the travel and of the pull; force 0 means a straight line with `length` in mm per N [mm, N]
- * @equation F = F0 (exp(s/L) - 1) through (1.8 mm, 0.0196 N) and (3.5 mm, hold); for a weak hold F = 0.0109 s
- * @source 05-54, 35 hairs in thawed human skin (the first point); the shape and the second point are assumptions
+ * @equation F = F0 (exp(s/L) - 1) through (travelTest, 0.0196 N) and (travelRelease, hold); for a weak hold F = 0.0196 s / travelTest
+ * @source 05-55, 05-54, 35 hairs in thawed human skin (the first point); the shape and the second point are assumptions
  * @limits strand-slip-shape, strand-slip-weak
  */
 export function slipLaw(hold,travelTest,travelRelease){
@@ -199,7 +207,7 @@ export function slipLaw(hold,travelTest,travelRelease){
  * @param {number} force - pull along the hair [N]
  * @param {object} law - result of `slipLaw` [mm, N]
  * @returns {number} travel relative to the skin surface [mm]
- * @equation s = L ln(1 + F/F0), or s = F/0.0109 for a nearly loose root
+ * @equation s = L ln(1 + F/F0), or s = length x F for a nearly loose root
  * @source as `slipLaw`
  * @limits strand-slip-springy: the same curve is used on the way back
  */
@@ -211,8 +219,8 @@ export function slipTravel(force,law){
  * @param {number} force - pull along the hair [N]
  * @param {number} give - rise of the mesh node itself under one hair, measured once on the sheet [mm/N]
  * @returns {number} extra rise of the pore above the mesh [mm]
- * @equation t = 0.75 (F/0.1)^(1/1.4) - give F, held at its highest value once the mesh rises faster than the tent
- * @source 06 equation D, fitted to forearm skin (06-047, 06-049, 06-050); an assumption for the scalp
+ * @equation t = 0.75 (F/0.0543)^(1/1.4) - give F, held at its highest value once the mesh rises faster than the tent
+ * @source 06 equation D, fitted to forearm skin (06-047, 06-049, 06-050), with the force that head skin needs in the same suction test (02-P03); an assumption for the scalp
  * @limits strand-tent-hold, strand-tent-start
  */
 export function tentTravel(force,give=0){
@@ -237,15 +245,15 @@ export function poreDraw(records,index,salt,generation=0){
 }
 
 /** Numbers of every hair: size, stiffness, root hold and the force and place at which it snaps.
- * @param {object} records - root records: u, v, wide, thin, holdFactor, phase, weak [rad, um, none]
+ * @param {object} records - root records: u, v and everything in `rootKeys`; without `rootLength` a root has the usual length of its phase, without `weak` the draw comes from its place [rad, um, none, mm]
  * @param {object} settings - scalp settings, see evidence.js [as named there]
  * @param {object} options - may be left out [none]
  * @param {Float64Array} options.contour - hair length between pore and loc, 50 mm when left out [mm]
  * @param {Float64Array} options.generation - number of the hair in its pore: 0 for the first, 1 for the next [none]
  * @returns {object} typed arrays per hair: area, bending, axial, yieldN, coilN, slipLength, slipForce, hold, breakN, breakAt, weak; one value each: restRatio, curlRadius, fibre [mm2, N mm2, N, N, N, mm, N, N, N, mm, 0/1, ratio, mm, MPa]
- * @equation hold = middle value of the phase x holdFactor; snap = mean + SD z; first weak place at -ln(1 - draw)/(weak places per mm)
- * @source hold 05-12, 05-40, 05-28; snap 06-009, 06-010; share of weak hairs 06-004; twists 06-056
- * @limits strand-snap-spread, strand-snap-floor, strand-weak-rule, strand-ready, strand-hold-wet, strand-knots
+ * @equation hold = middle value of the phase x holdFactor; slide = (travel at 2 grams - tent at 2 grams, travel at release) x root length / 3.4 mm; snap = (mean + SD z) x area of the usual hair / area of a 98 x 58 um hair; first weak place at -ln(1 - draw)/(weak places per mm)
+ * @source hold 05-12, 05-40, 05-28; slide 05-55; snap 06-007, 06-009, 06-010; share of weak hairs 06-011; twists 06-056
+ * @limits strand-snap-spread, strand-snap-floor, strand-weak-rule, strand-ready, strand-hold-wet, strand-knots, strand-slip-length
  */
 export function hairLaw(records,settings,options={}){
  const count=records.wide.length,fibre=fibreState(settings)
@@ -259,9 +267,11 @@ export function hairLaw(records,settings,options={}){
  const area=array(),bending=array(),axial=array(),yieldN=array(),coilN=array(),slipLength=array(),slipForce=array()
  const hold=array(),breakN=array(),breakAt=array(),weak=new Uint8Array(count),restRatio=fixed.coilRest
  const middle=[settings.holdGrowing,settings.holdGrowing*fixed.holdShrinking,settings.holdResting]
- const usual=PI/4*settings.hairWide*settings.hairThin*1e-6
+ const usual=PI/4*settings.hairWide*settings.hairThin*1e-6,scale=settings.hairWide*settings.hairThin/(evidence.hairWide.value*evidence.hairThin.value)
+ // The travel at 2 grams was read together with the skin around the pore. The tent has its own law, so only the rest is slide.
+ const first20mN=settings.slipAt20mN-tentTravel(fixed.slipLoad)
  // Thick hairs are stronger. The published spread is the spread of the FORCE, so
- // thickness and material share it: a thicker hair takes its part of the same 13 gf.
+ // thickness and material share it: a thicker hair takes its part of the same spread.
  // In the root records width and thickness share 80 % of their variance, so the
  // area varies by 2 sqrt(0.8) times the spread of one side.
  const both=Math.hypot(2*sqrt(.8)*settings.hairSpread,snapStressSpread)
@@ -273,7 +283,9 @@ export function hairLaw(records,settings,options={}){
   yieldN[i]=fibre.yieldStress*area[i]
   coilN[i]=coilScale(bending[i],restRatio,settings.curlRadius)
   hold[i]=records.phase[i]===3?fixed.holdReady*poreDraw(records,i,0x3c6ef372,round_):middle[records.phase[i]]*records.holdFactor[i]
-  const slide=slipLaw(hold[i],settings.slipAt20mN,settings.slipAtRelease)
+  // A root gives in proportion to its own length. A resting one is short.
+  const part=(records.rootLength?.[i]??(records.phase[i]>1?fixed.clubLength:fixed.rootLength))/fixed.rootLength // not a limit: roots without a length of their own get the usual one
+  const slide=slipLaw(hold[i],first20mN*part,settings.slipAtRelease*part)
   slipLength[i]=slide.length;slipForce[i]=slide.force
   // Weak places lie at random along the hair. The first one decides: if it lies
   // between the pore and the loc the hair is weak, and that is where it snaps.
@@ -283,7 +295,7 @@ export function hairLaw(records,settings,options={}){
   const [mean,spread]=weak[i]?[settings.breakWeak,settings.breakWeakSpread]:[settings.breakNormal,settings.breakNormalSpread]
   const scatter=normalQuantile(poreDraw(records,i,0x1f83d9ab,round_))
   const grade=(log(area[i]/usual)+snapStressSpread*scatter)/both
-  breakN[i]=gramForce*fibre.snapShare*Math.max(.1*mean,mean+spread*grade)
+  breakN[i]=gramForce*fibre.snapShare*scale*Math.max(.1*mean,mean+spread*grade)
   // A sound hair snaps at one of its twists, at random.
   const twists=Math.max(1,round(length/fixed.twistSpacing)),phase=poreDraw(records,i,0x5be0cd19,round_)*twists
   breakAt[i]=weak[i]?first:(Math.floor(phase)+phase%1)*length/twists
@@ -494,15 +506,16 @@ export const limits=[
  {id:'strand-line-end',where:'stretchAt',what:'The last straight line of the stretch curve runs on beyond a stretch of 0.45.',why:'The solver needs a pull for every distance.',effect:'Has no effect as long as failure is checked, because sound hairs snap before.',evidence:'assumption'},
  {id:'strand-wetness',where:'wetnessAt, fibreState',what:'Between room-dry and soaked every law is mixed along a straight line. Air below 60 % humidity counts as dry.',why:'Only the ends and a few points were measured.',effect:'At 82 % humidity the stiffness comes out as measured, because the scale is built on it.',evidence:'derived'},
  {id:'strand-wet-snap',where:'hairLaw',what:'Soaked hairs snap at 0.79 of the dry force.',why:'Measured on tightly curled African hair. A second study of one man found 0.97.',effect:'Not in the shared plan, added here. Wet hairs also have no early breaks, so on the whole fewer of them snap.',evidence:'measured'},
- {id:'strand-weak-rule',where:'hairLaw',what:'Weak places lie at random along the hair, so a longer hair is more often weak. The share falls in a straight line to zero at about 82 % humidity.',why:'The share was measured on 50 mm pieces only. The straight line in water content is the finding of 06-011.',effect:'A 12 mm root piece is weak in 6 % of hairs, a 50 mm piece in 22 %, a 100 mm piece in 39 %.',evidence:'assumption'},
- {id:'strand-snap-spread',where:'hairLaw',what:'The published spread of the snapping force is kept as it is and shared between thickness and material.',why:'The source gives the spread of the force, not of the stress.',effect:'Thick hairs are stronger, but less than in proportion to their area.',evidence:'assumption'},
+ {id:'strand-weak-rule',where:'hairLaw',what:'Weak places lie at random along the hair, so a longer hair is more often weak. The share falls in a straight line to zero at about 82 % humidity.',why:'The study that gives the share (06-011) does not print the length of its pieces; 50 mm is the length of an older one (06-004), which found 22 %. The straight line in water content is the finding of 06-011.',effect:'A 12 mm root piece is weak in 4 % of hairs, a 50 mm piece in 17 %, a 100 mm piece in 31 %.',evidence:'assumption'},
+ {id:'strand-snap-spread',where:'hairLaw',what:'The published spread of the snapping force is kept as it is and shared between thickness and material.',why:'The source gives the spread of the force, not of the stress.',effect:'Within one head thick hairs are stronger, but less than in proportion to their area. When the usual hair of a head is made thicker, all its forces grow with the area.',evidence:'assumption'},
  {id:'strand-snap-place',where:'hairLaw',what:'A sound hair snaps at one of its twists, evenly drawn, one twist per 4 mm and at least one. Without a given length the hair counts as 50 mm long.',why:'Early breaks were seen at twists. Which twist goes first is not known.',effect:'Sets the length of the stub only, not the force.',evidence:'assumption'},
  {id:'strand-snap-floor',where:'hairLaw',what:'No hair snaps below a tenth of the mean force of its group.',why:'The bell curve would give a few negative forces.',effect:'Touches fewer than 3 hairs in 100,000.',evidence:'assumption'},
- {id:'strand-slip-shape',where:'slipLaw',what:'The slide follows an exponential curve through one measured point and an assumed travel of 3.5 mm at release.',why:'Nobody has measured a curve on people.',effect:'Sets how evenly hairs share a pull: more travel, more even sharing.',evidence:'assumption'},
- {id:'strand-slip-weak',where:'slipLaw',what:'Roots that hold less than about 0.04 N slide along a straight line.',why:'No rising curve passes through both points.',effect:'Such a root lets go before 3.5 mm of travel.',evidence:'assumption'},
+ {id:'strand-slip-shape',where:'slipLaw',what:'The slide follows an exponential curve through one measured point and an assumed travel at release, 2.5 mm for a usual growing root.',why:'Nobody has measured a curve on people.',effect:'Sets how evenly hairs share a pull: more travel, more even sharing.',evidence:'assumption'},
+ {id:'strand-slip-weak',where:'slipLaw',what:'Roots that hold less than about 0.03 N slide along a straight line.',why:'No rising curve passes through both points.',effect:'Such a root lets go on a shorter way than the others.',evidence:'assumption'},
  {id:'strand-slip-springy',where:'slipTravel',what:'On the way back the hair slides in along the same curve at once.',why:'One energy for the whole scalp needs a curve without memory.',effect:'In cut-out skin only part of the travel came back at once and the rest took minutes. The model returns too fast.',evidence:'assumption'},
- {id:'strand-slip-phase',where:'slipLaw',what:'Growing, shrinking and resting roots all travel 1.8 mm at 2 grams and 3.5 mm at release.',why:'The one test did not separate them.',effect:'In pig skin resting hairs came out over a shorter way (3.0 against 4.8 mm). A resting root may give less than shown.',evidence:'assumption'},
- {id:'strand-tent-hold',where:'tentTravel, compliance',what:'What the skin mesh already gives under one hair is taken off the tent, and the tent stops growing where the mesh would give more.',why:'The same skin must not be counted twice.',effect:'In a trial one hair lifted its mesh node by 17 to 44 mm per newton, more than the whole measured tent (0.24 mm at 0.02 N). Then almost nothing is added here, and the lift under a single hair is that of the mesh.',evidence:'derived'},
+ {id:'strand-slip-length',where:'hairLaw',what:'The travel of a root is in proportion to its length: 2.5 mm at release for a growing root of 3.4 mm, 0.9 mm for a resting one of 1.25 mm.',why:'The one test on people did not separate growing and resting hairs. In pig skin resting hairs came out over a shorter way (3.0 against 4.8 mm). A root cannot slide further than it sits deep.',effect:'Resting hairs of a loc take up the pull earlier than growing ones and let go first.',evidence:'assumption'},
+ {id:'strand-slip-rest',where:'hairLaw',what:'The travel measured at 2 grams (1.9 mm) is split: the height of the skin tent at that pull (0.36 mm) comes from the tent law, the rest is slide.',why:'In that test hair and root moved together, in thawed skin outside the body. How the travel is shared was not measured.',effect:'Living skin may let the hair slide less and lift more, or the other way round. The sum stays as measured.',evidence:'assumption'},
+ {id:'strand-tent-hold',where:'tentTravel, compliance',what:'What the skin mesh already gives under one hair is taken off the tent, and the tent stops growing where the mesh would give more.',why:'The same skin must not be counted twice.',effect:'The mesh gives about 14 mm per newton under one hair (0.29 mm at 0.02 N). So at most a tenth of a millimetre is added here, below 0.02 N, and above that the lift under a single hair is that of the mesh.',evidence:'derived'},
  {id:'strand-tent-start',where:'tentTravel',what:'The first 0.01 mN of the tent law is made straight.',why:'The power law has no finite stiffness at zero.',effect:'Changes the height by at most a thousandth of a millimetre.',evidence:'derived'},
  {id:'strand-ready',where:'hairLaw',what:'Hairs that are ready to fall hold between 0 and 5 mN, evenly drawn.',why:'No force was ever published.',effect:'A clinical pull test removes most of them, as it should.',evidence:'assumption'},
  {id:'strand-hold-wet',where:'hairLaw',what:'Water, oil, warmth, the speed and the angle of the pull do not change the hold of a root.',why:'No measurement on people was found for water, oil, warmth and angle. Speed changed the hold by less than 0.02 N in the one test (05-43).',effect:'A fast tug and a slow pull come out alike. In tests faster pulls snapped more hairs (05-65).',evidence:'assumption'},

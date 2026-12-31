@@ -6,14 +6,14 @@
 // movement is counted from it, and only changes of the load move anything.
 import {createBundle} from './bundle.js'
 import {SkinSheet,makeWindow} from './skin.js'
-import {hairLaw,makeTies} from './strand.js'
+import {hairLaw,makeTies,rootKeys} from './strand.js'
 
-const {abs,atan2,ceil,hypot,max,min,sqrt}=Math
+const {PI,abs,atan2,ceil,cos,exp,hypot,max,min,sin,sqrt}=Math
 
 /** Numbers of this file that are choices, not measurements.
- * @returns {object} {halves: how often a step may be cut in two [none]; batch: share of the overloaded hairs that fail before the balance is found again [share]; most: failures in one step [none]; hand: stiffness of a tool that holds one hair [N/mm]; handTurn: the same against turning [N mm/rad]; bar: push per area and squash of a loc that lies on the skin [N/mm3]; spread: distance over which the pull of one hair reaches the skin [mm]; test: pull with which the give of the skin under one hair is read [N]; exact: how closely the pull is brought to the moment when a hair gives [share]; tries: balances that this may take [none]; drag: time in which a neck without a pull comes to rest on its standing hairs [s]}
+ * @returns {object} {halves: how often a step may be cut in two [none]; batch: share of the overloaded hairs that fail before the balance is found again [share]; most: failures in one step [none]; hand: stiffness of a tool that holds one hair [N/mm]; handTurn: the same against turning [N mm/rad]; bar: push per area and squash of a loc that lies on the skin [N/mm3]; spread: distance from the pore within which the skin takes up most of the pull of one hair, two SD of a bell curve [mm]; test: pull with which the give of the skin under one hair is read [N]; exact: how closely the pull is brought to the moment when a hair gives [share]; tries: balances that this may take [none]; drag: time in which a neck without a pull comes to rest on its standing hairs [s]}
  * @equation none, choices
- * @source spread: 09-B04 and the tent of one hair, see `site-one-hair`; drag: see `site-drag`
+ * @source spread: about the depth of a root, see `site-one-hair`; drag: see `site-drag`
  * @limits site-steps, site-batch, site-one-hair, site-moment, site-drag
  */
 export const choices={halves:4,batch:.125,most:200,hand:50,handTurn:5000,spread:2.6,test:.02,bar:.2,exact:.002,tries:12,drag:.1}
@@ -34,7 +34,9 @@ export const limits=[
  {id:'site-rest',where:'Site.constructor',what:'The drawn pose is taken as the balance of skin, hairs and neck. The pull of the hairs at rest is held by a constant counterforce on the skin.',why:'The skin has settled under this load for days.',effect:'The dent or lift under a resting loc, about 0.02 mm, is not shown.',evidence:'assumption'},
  {id:'site-hand-hair',where:'Site.tieHair, Site.moveHair',what:'The hand holds a single hair like a stiff clamp: it never slips.',why:'Tweezers and lab clamps do not slip. The grip of two fingers on one hair was not found as a number.',effect:'With bare fingers many hairs would slip out of the hand before the root lets go.',evidence:'assumption'},
  {id:'site-bar',where:'Site.constructor',what:'A loc that is pressed on the skin gives way by 1 mm under 0.2 N per mm2.',why:'Nobody has squeezed a loc in a test.',effect:'It spreads the push of the loc. The loc sinks into itself by about 0.1 mm at 1 N.',evidence:'assumption'},
- {id:'site-one-hair',where:'hairTies, choices',what:'The pull of a single hair reaches the skin spread over about 2.6 mm to each side.',why:'The skin sheet has no bending stiffness. Under one hair it would form a sharp tip that depends on the size of the cells.',effect:'With this width a pull of 0.02 N lifts the skin by about the 0.24 mm that were measured. The shape of the small tent is not measured.',evidence:'assumption'},
+ {id:'site-one-hair',where:'hairTies, choices',what:'The pull of a single hair reaches the skin as a bell curve with an SD of 1.3 mm round the pore: 86 % of it within 2.6 mm. It is cut off at 3.3 mm.',why:'A root holds the skin from below along its whole length and is about 2.7 mm deep, so its pull arrives spread out. The skin sheet has no bending stiffness; pulled at one point it would form a sharp tip that depends on the size of the cells.',effect:'At the crown one hair lifts the skin by 0.4 mm at 0.02 N, 1.4 mm at 0.1 N and 3.5 mm at 0.5 N, the small tent of strand.js included. That is within 18 % of what forearm skin does, corrected for the softer skin of the head; at the temple and the nape it is up to 28 % more. The width was never measured on a scalp. With half of it the tip would be 46 % higher at 0.05 N and 12 % at 0.5 N, with twice of it 48 % and 27 % lower.',evidence:'assumption'},
+ {id:'site-one-rings',where:'hairTies',what:'The bell curve is handed to the skin at 19 places: the pore, 6 at 1.3 mm and 12 at 2.6 mm.',why:'The cells of the skin are 1.4 mm wide, so more places would tell it nothing new.',effect:'Against the second solver (check/axisymmetric.py), which spreads the pull without steps, the skin at the pore rises 2 to 5 % too high when the pore lies on a point of the mesh and up to 10 % too little when it lies in the middle between four. From 1 mm away on it is within 5 %. On much finer cells 19 places are too few.',evidence:'derived'},
+ {id:'site-loc-give',where:'Site.constructor',what:'The hairs of a loc take the give of the skin under one hair from the middle of their field.',why:'One balance per hair would take minutes.',effect:'It only sets the small extra tent of every hair, at most a tenth of a millimetre.',evidence:'derived'},
  {id:'site-moment',where:'Site.stopAt',what:'The moment at which a single hair snaps or comes out is searched within the step, in at most 12 balances, until its pull is within 0.2 % of what it can bear.',why:'A hand moves up to a millimetre between two balances, and the pull would shoot past the limit.',effect:'If 12 balances are not enough, the closest one counts and the event tells the pull that was really there.',evidence:'derived'},
  {id:'site-hair-give',where:'Site.giveAt',what:'How much the skin sheet rises under one hair is measured once per window, for the first hair that is pulled there, on skin at rest.',why:'It takes a balance of its own, and it changes little within a window.',effect:'For hairs up to 14 mm away the small tent can be off by the change of the skin over that distance, a few hundredths of a millimetre.',evidence:'derived'}
 ]
@@ -42,19 +44,22 @@ export const limits=[
 /** Splits the pull of one hair over a small round patch of skin.
  * @param {number[]} uv - place of the pore [rad]
  * @param {Function} surface - surface(u, v, out) [mm]
- * @param {number} spread - scale of the patch [mm]
+ * @param {number} spread - two SD of the bell curve [mm]
  * @returns {object} {uv: 2 per part [rad], local: 3 per part, place of the part measured from the pore [mm], share: 1 per part, sum 1 [share]}
- * @equation share ~ exp(-r^2 / (2 (spread/2)^2)) on three rings of 0, 6 and 12 places
+ * @equation s = spread / 2; ring k = 0, 1, 2 lies at r = k s and stands for the skin between (k - 1/2) s and (k + 1/2) s; its share ~ exp(-r^2 / (2 s^2)) x area of that ring, split over 1, 6 and 12 places
  * @source choice, see limits
- * @limits site-one-hair
+ * @limits site-one-hair, site-one-rings
  */
 export function hairTies(uv,surface,spread=choices.spread){
- const p=[0,0,0],q=[0,0,0],r=[0,0,0],e=1e-3,list=[]
+ const p=[0,0,0],q=[0,0,0],r=[0,0,0],e=1e-3,list=[],s=spread/2
  surface(uv[0],uv[1],p);surface(uv[0]+e,uv[1],q);surface(uv[0],uv[1]+e,r)
  const across=hypot(q[0]-p[0],q[1]-p[1],q[2]-p[2])/e,along=hypot(r[0]-p[0],r[1]-p[1],r[2]-p[2])/e
- for(const [ring,count] of [[0,1],[.5,6],[1,12]])for(let k=0;k<count;k++){
-  const angle=2*Math.PI*(k+.5*ring)/count
-  list.push({u:uv[0]+spread*ring*Math.cos(angle)/across,v:uv[1]+spread*ring*Math.sin(angle)/along,share:Math.exp(-2*ring*ring)*(ring?ring:.25)/count})
+ for(let k=0;k<3;k++){
+  const count=k?6*k:1,area=k?2*PI*k:PI/4
+  for(let i=0;i<count;i++){
+   const angle=2*PI*(i+.5*(k&1))/count
+   list.push({u:uv[0]+s*k*cos(angle)/across,v:uv[1]+s*k*sin(angle)/along,share:exp(-k*k/2)*area/count})
+  }
  }
  const sum=list.reduce((a,b)=>a+b.share,0),local=[]
  for(const {u,v} of list){surface(u,v,q);local.push(q[0]-p[0],q[1]-p[1],q[2]-p[2])}
@@ -92,7 +97,9 @@ export class Site{
   if(!loc)return
   const {roots,neck,load,bar=null}=loc,count=roots.contour.length,local=new Float64Array(3*count),u=new Float64Array(count),v=new Float64Array(count)
   for(let i=0;i<count;i++){u[i]=roots.uv[2*i];v[i]=roots.uv[2*i+1];for(let a=0;a<3;a++)local[3*i+a]=roots.end[3*i+a]-neck[a]}
-  this.bundle=createBundle({records:{...roots,u,v,position:roots.pore},anchors:{point:local,origin:neck},contour:roots.contour,generation:roots.generation??null,settings,weight:load})
+  // What the sheet gives under one hair is not counted again in the small tent of every hair.
+  this.give=this.giveAt(hairTies(center,surface))
+  this.bundle=createBundle({records:{...roots,u,v,position:roots.pore},anchors:{point:local,origin:neck},contour:roots.contour,generation:roots.generation??null,settings,weight:load,sheetGive:this.give})
   this.body=this.sheet.setBodies([{origin:neck,bar:bar&&{...bar,stiffness:choices.bar}}])[0];this.sheet.restBars()
   this.sheet.setTies({uv:roots.uv,body:new Int32Array(count),local,law:(x,f,k)=>this.bundle.law(x,f,k,{push:true})})
   this.body.spring={matrix:Float64Array.from(this.bundle.standing),at:new Float64Array(6),bias:Float64Array.from(this.bundle.support)}
@@ -102,15 +109,15 @@ export class Site{
   this.gauge()
  }
  /** Ties one single hair that a hand holds at its other end. A hair that was tied before is let go.
-  * @param {object} hair - {uv, end, contour, wide, thin, holdFactor, phase, weak, generation}: place of the pore [rad], place of the grip when the hand takes hold [mm], hair length between them [mm], and the numbers of its root [um, none]
+  * @param {object} hair - {uv, end, contour, generation, and everything in `rootKeys`}: place of the pore [rad], place of the grip when the hand takes hold [mm], hair length between them [mm], number of the hair in its pore [none], and the numbers of its root [um, none, mm]
   * @returns {undefined} sets hair and body
-  * @equation every part of the patch pulls with its share of the one hair law, along the hair
+  * @equation pull of the hair = its law at the mean distance sum(share x), x = distance of a part of the patch from the hand; every part of the patch gets its share of it, towards the hand
   * @source strand.js
   * @limits site-one-hair, site-hand-hair, site-hair-give
   */
  tieHair(hair){
   const {uv,end,contour}=hair,{sheet,settings}=this,ties=hairTies(uv,this.surface),n=ties.share.length,records={u:[uv[0]],v:[uv[1]]}
-  for(const key of ['wide','thin','holdFactor','phase','weak'])records[key]=Float64Array.of(hair[key])
+  for(const key of rootKeys)records[key]=Float64Array.of(hair[key])
   const law=hairLaw(records,settings,{contour:Float64Array.of(contour),generation:Float64Array.of(hair.generation??0)}) // not a limit: without growth cycles every hair is the first of its pore
   const give=this.give??=this.giveAt(ties)
   this.hair={...hair,ties,law,give,alive:true,held:true,due:false,tension:0,before:0,late:0,strength:min(law.hold[0],law.breakN[0]),chain:null}
@@ -119,16 +126,17 @@ export class Site{
   const one=[new Float64Array(1),new Float64Array(1),new Float64Array(1)]
   sheet.setTies({uv:ties.uv,body:new Int32Array(n),local:ties.local,law:(x,f,k)=>{
    const {chain,alive,held}=this.hair
-   for(let i=0;i<n;i++){
-    one[0][0]=x[i];one[1][0]=one[2][0]=0
-    if(alive&&held)chain.at(one[0],one[1],one[2])
-    f[i]=one[1][0]*ties.share[i];k[i]=one[2][0]*ties.share[i]
-   }
+   let far=0
+   for(let i=0;i<n;i++)far+=ties.share[i]*x[i]
+   one[0][0]=far;one[1][0]=one[2][0]=0
+   if(alive&&held)chain.at(one[0],one[1],one[2])
+   // One hair has one pull. The stiffness of each part alone is a little too large (parts that move against each other would cost nothing), which only slows the solver.
+   for(let i=0;i<n;i++){f[i]=one[1][0]*ties.share[i];k[i]=one[2][0]*ties.share[i]}
   }})
   const S=new Float64Array(36);for(let i=0;i<6;i++)S[7*i]=i<3?choices.hand:choices.handTurn
   this.body.spring={matrix:S,at:new Float64Array(6)}
  }
- /** How much the skin sheet itself rises under the pull of one hair. That part must not be counted a second time in the small tent of the hair.
+ /** How much the skin sheet itself rises under the pull of one hair. That part must not be counted a second time in the small tent of the hair. Nothing may be tied to the sheet yet.
   * @param {object} ties - result of `hairTies` [none]
   * @returns {number} rise per pull [mm/N]
   * @equation rise at the pore under `choices.test`, straight up, divided by it

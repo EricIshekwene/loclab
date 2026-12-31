@@ -209,24 +209,44 @@ test('momentum stays, energy never grows by itself',()=>{
 })
 
 test('no hair jumps through another one',()=>{
- for(const speed of [500,5000,50000]){
-  const s=open({hairs:[{length:10,nodes:41,from:[-5,0,0],along:[1,0,0],second:[0,1,0]},{length:10,nodes:41,from:[.03,-5,.4],along:[0,1,0],second:[1,0,0]}],rounds:200,tolerance:1e-5})
+ for(const brake of [0,1])for(const speed of [500,5000,50000]){
+  const s=open({hairs:[{length:10,nodes:41,from:[-5,0,0],along:[1,0,0],second:[0,1,0]},{length:10,nodes:41,from:[.03,-5,.4],along:[0,1,0],second:[1,0,0]}],rounds:200,tolerance:1e-5,brake})
   s.hold(0).hold(1).hold(39).hold(40);for(let i=41;i<82;i++)s.v[3*i+2]=-speed
   const turns=s.winding(0,40,41,81);let last=turns,most=0,crossed=0,z=0
   for(let k=0;k<300;k++){s.advance(1/speed/100,1/speed/100);const now=s.winding(0,40,41,81);most=max(most,abs(now-last));last=now;const m=3*(41+20);z=min(z,s.x[m+2]-s.x[62]);if(s.x[m+2]<s.x[62]-.2)crossed=1}
-  assert(most<.5&&!crossed,`at ${speed} mm/s the winding jumped by ${most}`);assert(s.state().closest>.5,`two hairs came as near as ${s.state().closest} of their width`)
+  assert(most<.5&&!crossed,`at ${speed} mm/s, brake ${brake}, the winding jumped by ${most}`);assert(s.state().closest>.5,`two hairs came as near as ${s.state().closest} of their width`)
  }
  // A rubbed patch: the winding of every pair changes smoothly from step to step.
- const p=patch({side:3,length:12}),s=p.hold(open(p.scene));p.rub(p.lower(s));const N=p.nodes,H=9,list=()=>{const o=[];for(let a=0;a<H;a++)for(let b=a+1;b<H;b++)o.push(s.winding(a*N,a*N+N-1,b*N,b*N+N-1));return o}
+ for(const brake of [0,1]){const p=patch({side:3,length:12}),s=p.hold(open({...p.scene,brake}));p.rub(p.lower(s));const N=p.nodes,H=9,list=()=>{const o=[];for(let a=0;a<H;a++)for(let b=a+1;b<H;b++)o.push(s.winding(a*N,a*N+N-1,b*N,b*N+N-1));return o}
  let before=list(),most=0;for(let k=0;k<40;k++){s.advance(.01,1e-3);const now=list();now.forEach((v,i)=>{most=max(most,abs(v-before[i]))});before=now}
- assert(most<.5,`the winding of a pair jumped by ${most}`);assert(s.state().rejected+s.state().steps>100)
+ assert(most<.5,`the winding of a pair jumped by ${most}`);assert(s.state().rejected+s.state().steps>100)}
+})
+
+test('brake: a place that jumps is held back alone, and the shape at rest is the same',async()=>{
+ // A hook hangs on a hair that is held at both ends. Its root is pulled away until it slips off and springs back.
+ const R=.5,seg=.2,pts=Array.from({length:16},(_,i)=>[0,-3+i*seg,R]);for(let i=1;i<=12;i++){const u=i*seg/R;pts.push([.24*u/(2*PI),R*sin(u),R*cos(u)])}
+ const run=brake=>{
+  const s=open({hairs:[{points:Array.from({length:33},(_,i)=>[-4+i*.25,0,0]),natural:'as given',second:[0,1,0]},{points:pts,natural:'as given',second:[1,0,0]}],tools:[{kind:'mover',velocity:[0,-20,0]}],inertia:.01,drag:2e4,tolerance:1e-4,rounds:60,newtonSteps:1,brake})
+  s.hold(0).hold(1).hold(31).hold(32).hold(33,0).hold(34,0).holdSpin(33,0);let touched=0;for(let k=0;k<15;k++){s.advance(.01,1e-3);touched=max(touched,s.contactsNow().length)}
+  s.tool(0,{velocity:[0,0,0]});s.advance(.4,1e-3);return {s,touched}
+ }
+ const a=run(0),b=run(1);let worst=0;for(let i=0;i<a.s.x.length;i++)worst=max(worst,abs(a.s.x[i]-b.s.x[i]))
+ assert(a.touched>0&&b.touched>0&&!a.s.contactsNow().length&&!b.s.contactsNow().length,'the hook hung on the hair and is free now')
+ assert(a.s.state().again<5&&b.s.state().again>10&&b.s.state().braked===0,`the brake worked (${b.s.state().again} times) and is off at rest`);assert(worst<1e-6,`at rest the shapes differ by ${worst} mm`)
+ // A dense block that is pressed: the hairs come no nearer to each other with the brake. (In a block this small it saves no time, see README.)
+ const {start}=await import('./studies/inside.mjs'),dense=brake=>{
+  const {scene,size,list}=start({period:6,rows:8,sites:8,passes:4,first:.05,seed:3}),s=open({...scene,brake});for(const h of list)s.hold(h.start).hold(h.start+h.nodes-1);s.advance(.01,1e-3)
+  for(let k=0;k<6;k++){for(let i=0;i<s.x.length;i++)if(i%3)s.x[i]*=.98;size[1]*=.98;size[2]*=.98;s.set('wrap',size);s.advance(.002,1e-3)}return s.state()
+ }
+ const slow=dense(0),quick=dense(1);show('tries with the brake',quick.steps+quick.rejected,`${slow.steps+slow.rejected} without; nearest ${quick.closest} and ${slow.closest}`)
+ assert(quick.again>10&&quick.closest>.95*slow.closest,`hairs came as near as ${quick.closest} of their width, ${slow.closest} without the brake`)
 })
 
 test('links: two hairs wound round each other are found with their turns and force',()=>{
  // Once at rest in the wound shape, once with straight hairs that are forced into it and spring open.
- for(const natural of ['as given','straight']){
+ for(const brake of [0,1])for(const natural of ['as given','straight']){
  const turns=3,n=121,R=.0352,pitch=2.5,line=side=>Array.from({length:n},(_,i)=>{const z=9*i/(n-1),u=2*PI*max(0,min(turns,(z-.75)/pitch))+side*PI;return [R*cos(u),R*sin(u),z]})
- const s=open({hairs:[{points:line(0),natural,halfWidth:r,scales:0},{points:line(1),natural,halfWidth:r,scales:0}],tools:[{kind:'mover',velocity:[0,0,4]}],inertia:.01,drag:1e4,tolerance:1e-6,rounds:300})
+ const s=open({hairs:[{points:line(0),natural,halfWidth:r,scales:0},{points:line(1),natural,halfWidth:r,scales:0}],tools:[{kind:'mover',velocity:[0,0,4]}],inertia:.01,drag:1e4,tolerance:1e-6,rounds:300,brake})
  s.hold(0).hold(1).hold(n).hold(n+1).hold(n-2,0).hold(n-1,0).hold(2*n-2,0).hold(2*n-1,0).advance(.01,2e-4)
  near(abs(s.winding(0,n-1,n,2*n-1)),turns,.06,'turns of the whole pair');const [link]=s.linksNow(3);assert(link&&link.linked&&link.a===0&&link.b===1,'one linked pair');assert(link.force>0&&link.contacts>3)
  const push=s.contactsNow().filter(c=>c.other>=0).reduce((sum,c)=>sum+hypot(c.push,c.rub),0);near(link.force,push,1e-9,'force of the link is the sum of its places')
@@ -258,10 +278,13 @@ test('borders that wrap round: a hair meets the copy of a hair from the other si
 })
 test('borders that wrap round along the third axis too: a block of an endless loc',async()=>{
  const {open}=await strandSolver(),coil=(y,z,extra)=>({points:Array.from({length:49},(_,i)=>[i*.25,y,z]),natural:'curl',second:[0,1,0],curvature:[.914,0],twist:.383,...extra}),how={inertia:.01,drag:2e4,tolerance:1e-5}
- const run=(at,wrap)=>{const s=open({hairs:at.map(([y,z],k)=>coil(y,z,k?{twist:-.383,second:[0,-1,.2]}:{})),...how,...(wrap&&{wrap})});for(let k=0;k<at.length;k++)s.hold(s.start[k]).holdSpin(s.start[k]);s.advance(.05,1e-3);return s}
+ const run=(at,wrap,aside=0)=>{const s=open({hairs:at.map(([y,z],k)=>{const h=coil(y,z,k?{twist:-.383,second:[0,-1,.2]}:{});for(const p of h.points)p[1]+=aside;return h}),...how,...(wrap&&{wrap})});for(let k=0;k<at.length;k++)s.hold(s.start[k]).holdSpin(s.start[k]);s.advance(.05,1e-3);return s}
  // The same two coils, lying: once side by side, once with the lower and upper border of a block of 8 x 10 mm between them.
  const near=run([[0,4.8],[.2,5.3]]),over=run([[0,4.8],[-7.8,-4.7]],[0,8,10]),free=run([[0,4.8],[-7.8,-4.7]]);let worst=0,moved=0
  for(let i=0;i<49;i++)for(const [c,shift] of [[0,0],[1,8],[2,10]]){worst=Math.max(worst,Math.abs(near.x[3*i+c]-over.x[3*i+c]),Math.abs(near.x[3*(49+i)+c]-over.x[3*(49+i)+c]-shift));moved=Math.max(moved,Math.abs(over.x[3*i+c]-free.x[3*i+c]))}
- assert.ok(near.contactsNow().length>0&&over.contactsNow().length===near.contactsNow().length,'they touch');assert.ok(worst<1e-6,`differ by ${worst} mm`);assert.ok(moved>.01,`without the border nothing pushes: ${moved}`)
+ assert.ok(near.contactsNow().length>0&&over.contactsNow().length===near.contactsNow().length,'they touch');
+ // Two hairs that slide past each other make a great deal of any difference. The measure is what rounding alone does: the plain scene, moved by 1e-13 mm.
+ const again=run([[0,4.8],[.2,5.3]],null,1e-13);let own=0;for(let i=0;i<294;i++)own=Math.max(own,Math.abs(again.x[i]-near.x[i]))
+ assert.ok(own<1e-4&&worst<Math.max(1e-6,5*own),`differ by ${worst} mm, rounding alone by ${own}`);assert.ok(moved>.01,`without the border nothing pushes: ${moved}`)
  assert.throws(()=>near.set('wrap',[10,8,1]),/wrap needs/);assert.throws(()=>near.set('wrap',[10,8,9,9]),/wrap needs/)
 })

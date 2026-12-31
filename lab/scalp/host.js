@@ -14,7 +14,7 @@ import {createLedger} from './ledger.js'
 import {addPiece,makePiece,part,stepPieces,validPieces} from './pieces.js'
 import {atHome} from './rods.js'
 import {scalpOf} from './settings.js'
-import {hairLaw} from './strand.js'
+import {hairLaw,rootKeys} from './strand.js'
 
 const {hypot,max,min}=Math
 const phaseNames=['growing','shrinking','resting','ready to fall']
@@ -379,7 +379,7 @@ export class Host{
   if(told.scalp===scalp&&told.hair===hair)return told.facts
   const slot=scalp.locs.get(owner)?.strand??scalp.plots.get(owner),{points,stride,steps,lengths}=scalp.drawn(slot),j=serial*(steps+1)*stride,pore=Array.from(points.subarray(j,j+3))
   const root=scalp.hairRoot({owner,serial,pore,end:pore,contour:lengths[serial]}),{records}=scalp.learn(owner),one={u:[root.uv[0]],v:[root.uv[1]]}
-  for(const key of ['wide','thin','holdFactor','phase','weak'])one[key]=[root[key]]
+  for(const key of rootKeys)one[key]=[root[key]]
   const law=hairLaw(one,scalp.settings,{contour:[root.contour],generation:[root.generation]})
   const facts={phase:phaseNames[root.phase],depthMm:records.depth[serial],turnDeg:records.turn[serial],exitDeg:records.angle[serial],wideUm:root.wide,thinUm:root.thin,holdN:law.hold[0],snapN:law.breakN[0],weak:!!law.weak[0]}
   this.told={scalp,hair,facts}

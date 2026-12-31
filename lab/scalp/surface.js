@@ -14,7 +14,7 @@ import {loose,wound} from '../strands.js'
 import {woundHairs,woundRadius,woundWidth} from '../winding.js'
 import {choices as pointer,fit,nearest} from './drawn.js'
 import {evidence} from './evidence.js'
-import {coilRatio,coilScale,hairLaw,stretchAt} from './strand.js'
+import {coilRatio,coilScale,hairLaw,rootKeys,stretchAt} from './strand.js'
 
 const {acos,exp,floor,hypot,log,max,min,sqrt}=Math
 const fixed=Object.fromEntries(Object.entries(evidence).filter(([,x])=>!x.setting).map(([key,x])=>[key,x.value]))
@@ -295,7 +295,7 @@ export function rootingOf(surface,stretch,{length,joints},{rate,share},records,s
  for(let i=from[stretch]+1;i<=to[stretch];i++)out+=hypot(points[3*i]-points[3*i-3],points[3*i+1]-points[3*i-2],points[3*i+2]-points[3*i-1])
  const grown=(choices.first+choices.spread*draw(salt.time))*rate,before=open[stretch]?0:draw(salt.age)*grown,rest=max(0,grown-before-out),rooted=rest>=down // not a limit: a hair is not shorter than what shows of it
  const ends=[{point:from[stretch],buriedMm:min(rest,down),rooted},open[stretch]?null:{point:to[stretch],buriedMm:min(before,up),rooted:false}]
- const one={};for(const key of ['u','v','wide','thin','holdFactor','phase','weak'])one[key]=[records[key][k]]
+ const one={};for(const key of ['u','v',...rootKeys])one[key]=[records[key][k]]
  // A weak place counts when it lies in the free stretch or where the pull reaches into the loc.
  const contour=out+ends.reduce((sum,end)=>sum+(end?min(end.buriedMm,settings.locHold):0),0),law=hairLaw(one,settings,{contour:[contour]}),sound=hairLaw(one,{...settings,weakShare:0},{contour:[contour]})
  return {root:k,ends,widthMm:sqrt(one.wide[0]*one.thin[0])*1e-3,areaMm2:law.area[0],bending:law.bending[0],breakN:law.breakN[0],soundN:max(law.breakN[0],sound.breakN[0])}
