@@ -90,6 +90,7 @@ export class HairLayer {
   private hold = true
   private jobsKey = ''
   onshade: (() => void) | null = null
+  onopenings: (() => void) | null = null
   private readonly anisotropy: number
 
   constructor(anisotropy: number) {
@@ -187,6 +188,7 @@ export class HairLayer {
     this.jobsKey = ''
     this.shadowChanged = true
     if (section.shade) this.onshade?.()
+    if (section.openings) this.onopenings?.()
     return true
   }
   failed(key: string, level: Level) { for (const loc of this.locs) if (loc.key === key) loc.failed.add(level); this.jobsKey = '' }
@@ -526,6 +528,11 @@ export class HairLayer {
       if (l.base?.key === l.key && l.base.level !== 'draft') done++
     }
     return {first: first / this.locs.length, done: done / this.locs.length}
+  }
+  // Where the root hairs of each loc come out of the skin, and a name for that list.
+  openings() {
+    const list = this.locs.flatMap(l => { const d = l.shown?.section.openings ? l.shown : l.base; return d?.section.openings ? [{id: l.id, key: d.key, openings: d.section.openings}] : [] })
+    return {list, key: list.map(l => l.key).join()}
   }
   shades() { return this.locs.flatMap(l => { const d = l.shown?.section.shade ? l.shown : l.base; return d?.section.shade ? [d.section.shade] : [] }) }
 

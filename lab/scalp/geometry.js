@@ -38,6 +38,10 @@ export const limits=[
   why:'Each root has about 1,000 points.',effect:'A long cut shows fewer roots than exist. The number is returned, never hidden.',evidence:'assumption'},
  {id:'root-band',where:'cutaway, rootsNear, removes',what:'Roots are drawn when their opening lies between 0.9 mm in front of the cut and 0.1 mm behind it (block: 0.9 mm behind, 0.05 mm in front) and at least 0.3 mm from both ends of the cut.',
   why:'They stand in front of the cut face like roots freed by a dissection.',effect:'Roots further away are left out.',evidence:'assumption'},
+ {id:'block-roots',where:'block',what:'Roots that open within 0.45 mm of a cut face are moved onto it, and what sticks out of or behind the face is pressed to a quarter. Glands and muscles are turned until they lie along the face. At most `maximum` roots (default 160) are drawn, nearest first, the rest are counted in `skipped`.',
+  why:'A cut lays open the roots it passes. Deeper ones would be hidden in the block.',effect:'The hair above the skin and its root in the face are up to 0.45 mm apart. A strongly bent root looks flatter than it is.',evidence:'assumption'},
+ {id:'block-floor',where:'block',what:'The block ends at the inner face of the skull.',
+  why:'The research covers the scalp and the skull.',effect:'Nothing under the bone is shown.',evidence:'derived'},
  {id:'root-profile',where:'follicleRadius, ease',what:'Widths come from separate studies: opening 0.214, root 0.28, bulb 0.31, hair from the record. The smooth shape between them is drawn by hand: collar 0.065 mm wider on each side than the opening, narrowest 0.34 mm above the lower end, the club of a resting root 1.55 times the hair.',
   why:'No complete width profile of a coiled root was found.',effect:'Shape of the outline only.',evidence:'assumption'},
  {id:'gland-shape',where:'glandLobes',what:'The oil gland is 6 balls of 0.17 to 0.39 mm, 12 % taller than wide, spread by chance over about 120 degrees at a third of the root. One gland per root.',
@@ -84,7 +88,7 @@ export const layerLook={
  horn:{title:'Horn layer',words:'dead, clear outer cells',colour:'#CDB7A2',second:'#E0D2C2',rough:.45,source:'08-X15, clear horn; shade chosen',kind:'assumption'},
  epidermis:{title:'Outer skin (epidermis)',words:'holds the pigment, darkest along its lower edge',colour:'#4A2E20',second:'#24140D',rough:.5,source:'08-C25, X15; shade follows the skin tone',kind:'derived'},
  dermis:{title:'Dermis',words:'tough collagen, holds the upper part of the roots',colour:'#CDAB9E',second:'#AF8172',rough:.42,source:'08-X12 graft #C4B1B4 to #988178, made warmer and lighter by eye',kind:'assumption'},
- fat:{title:'Fat with fibre walls',words:'soft lobes; growing bulbs sit here',colour:'#E3AC74',second:'#CB7B4A',rough:.27,source:'08-X13 order only, yellower than K10 #A18772',kind:'assumption'},
+ fat:{title:'Fat with fibre walls',words:'soft lobes; growing bulbs sit here',colour:'#EBC98C',second:'#DBA866',rough:.27,source:'08-X13 order only, yellower than K10 #A18772',kind:'assumption'},
  galea:{title:'Galea',words:'tough sheet that carries the pull',colour:'#DCC4BA',second:'#C09A8E',rough:.33,source:'08-X13 wet pink-white sheet',kind:'assumption'},
  loose:{title:'Loose layer',words:'thin wet sheets; the scalp slides here',colour:'#B98F86',second:'#6E4A45',rough:.26,source:'08-X13, X14; no colour value found',kind:'assumption'},
  muscle:{title:'Temple muscle',words:'under the sheet at the temple',colour:'#8E4A3C',second:'#6B3028',rough:.36,source:'08-X14 cadaver #8B4939, K10 #776260',kind:'assumption'},
@@ -585,6 +589,19 @@ function ruledSkin(read,corners,step,rgb,settings){
  */
 function cutLabels(read,frame,halfWidth){
  const {point,normal,bounds}=read(...frame.toUV(.86*halfWidth,0))
+ return labelsAt(point,normal,bounds)
+}
+
+/** Names, thickness and places of all layers under one point of the skin.
+ * @param {number[]} point - point on the skin [mm]
+ * @param {number[]} normal - outward unit normal [none]
+ * @param {Float64Array} bounds - depths of the nine lower layer faces [mm]
+ * @returns {object[]} {layer, title, words, thicknessMm, depthMm, point} from the skin down [mm]
+ * @equation middle of the layer
+ * @source 01-layers names
+ * @limits see limits: thin-label
+ */
+function labelsAt(point,normal,bounds){
 /** Makes the label of one layer.
  * @param {string} layer - layer key [none]
  * @param {number} k - its place in the order [index]
@@ -599,6 +616,132 @@ function cutLabels(read,frame,halfWidth){
   const depth=layer==='skull'?top+min(.5,thick/2):top+thick/2 // not a limit: the bone label sits near its surface so it stays in view
   return [{layer,title:layerLook[layer].title,words:layerLook[layer].words,thicknessMm:thick,depthMm:depth,point:point.map((x,i)=>x-normal[i]*depth)}]
  })
+}
+
+/** A free block of scalp under one or more sections: skin on top, cut faces down through the bone, roots lying in the faces.
+ * @param {object} options - what to build [none]
+ * @param {function} options.surface - (u, v, out) => point on the skin [mm]
+ * @param {function} options.tissueAt - (u, v, settings) => thickness of every layer [mm]
+ * @param {object} [options.settings={}] - scalp settings [see settings.js]
+ * @param {number[]} options.box - middle u, middle v, width, height of the section [rad]
+ * @param {boolean[]} [options.open=[true,true,true,true]] - which sides are cut: front, side of larger u, back, side of smaller u [none]
+ * @param {object} [options.records=null] - root records of the hairs in this section [mm, deg]
+ * @param {function} [options.path=null] - folliclePath [mm]
+ * @param {number} [options.step=.5] - distance between points along a cut face [mm]
+ * @param {number} [options.fine=.35] - distance between points of the skin [mm]
+ * @param {number} [options.band=.45] - roots that open closer than this to a cut face are laid into it [mm]
+ * @param {number} [options.maximum=160] - most roots drawn [count]
+ * @param {number} [options.seed=1] - seed of the draw for glands [none]
+ * @returns {object} {tissue, skin, roots, labels, skipped}: arrays for the cut faces, the skin and the roots (null without records), the layer names on the front face, and how many roots were left out [mm]
+ * @equation face through the edge of the box along the skin normal; a root is moved onto the face and its distance from it is multiplied by 0.25
+ * @source layers: 01-layers; roots: 03-follicle
+ * @limits see limits: block-roots, block-floor
+ */
+export function block({surface,tissueAt,settings={},box,open=[true,true,true,true],records=null,path=null,step=.5,fine=.35,band=.45,maximum=160,seed=1}){
+ const read=siteReader(surface,tissueAt,settings),out=collector(),rgb=layerColours(settings),half=[abs(box[2])/2,abs(box[3])/2]
+ const corners=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([x,y])=>[box[0]+x*half[0],box[1]+y*half[1]]),middle=read(box[0],box[1]).point,found=[]
+ let left=0
+ for(let side=0;side<4;side++){
+  if(!open[side])continue
+  const p=corners[side],q=corners[(side+1)%4],a=read(...p).point,b=read(...q).point,count=max(2,ceil(hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2])/step)+1),line=[]
+  let walked=side*1000+fromMiddle(read,p,side)
+  for(let i=0;i<count;i++){
+   const uv=[p[0]+(q[0]-p[0])*i/(count-1),p[1]+(q[1]-p[1])*i/(count-1)]
+   if(i){const x=read(...uv).point,y=read(...line[i-1].uv).point;walked+=hypot(x[0]-y[0],x[1]-y[1],x[2]-y[2])}
+   line.push({uv,a:walked,floor:Infinity})
+  }
+  addWall(out,read,line,[0,1,2].map(k=>(a[k]+b[k])/2-middle[k]),rgb)
+  if(!records||!path)continue
+  // Roots that open close to this side, nearest first.
+  const across=side%2 // not a limit: 0 for the front and back side, 1 for the two others
+  for(let k=0;k<records.count;k++){
+   if(records.phase?.[k]===4)continue
+   const at=[records.u[k],records.v[k]],edge=across?p[0]:p[1],other=across?1:0
+   const on=at.slice();on[across?0:1]=edge
+   if(abs(at[other]-box[other])>half[other])continue
+   const site=read(...on),pore=[records.position[3*k],records.position[3*k+1],records.position[3*k+2]],gap=hypot(site.point[0]-pore[0],site.point[1]-pore[1],site.point[2]-pore[2])
+   if(gap<band)found.push({k,gap,side,on,site})
+  }
+ }
+ const cells=12
+ for(let j=0;j<=cells;j++)for(let i=0;i<=cells;i++){
+  const s=i/cells,t=j/cells,uv=[box[0]+(2*s-1)*half[0],box[1]+(2*t-1)*half[1]],{point,normal,bounds}=read(...uv)
+  const k=out.add(point.map((x,a)=>x-normal[a]*bounds[8]),normal.map(x=>-x),uv,rgb.skull,8.5,[40*s,40*t,bounds[8]],bounds)
+  if(i&&j){out.triangle(k-cells-2,k,k-cells-1);out.triangle(k-cells-2,k-1,k)}
+ }
+ let roots=null
+ if(records&&path){
+  found.sort((a,b)=>a.gap-b.gap||a.k-b.k)
+  const once=new Set(),chosen=found.filter(x=>!once.has(x.k)&&once.add(x.k)).slice(0,maximum),place=new Map(chosen.map(x=>[x.k,x]))
+  left=once.size-chosen.length
+  // Copies of the records with each opening moved onto its cut face. Glands and muscles lean along the face.
+  const moved={...records,position:Float64Array.from(records.position),normal:Float32Array.from(records.normal)},lean=Float32Array.from(records.bend)
+  for(const {k,on,site,side} of chosen){
+   const toward=outwardOf(read,on,side,box)
+   for(let a=0;a<3;a++){moved.position[3*k+a]=site.point[a]+.03*toward[a];moved.normal[3*k+a]=site.normal[a]}
+   place.get(k).toward=toward
+   const out=lean[3*k]*toward[0]+lean[3*k+1]*toward[1]+lean[3*k+2]*toward[2],flat=[0,1,2].map(a=>lean[3*k+a]-out*toward[a]),size=hypot(...flat)
+   if(size>1e-6)for(let a=0;a<3;a++)lean[3*k+a]=flat[a]/size
+  }
+/** The path of a root, pressed towards the face it lies in.
+ * @param {object} list - root records, not used: the bend of `moved` is the real one [mm]
+ * @param {number} k - number of the hair [index]
+ * @returns {object} path as folliclePath gives it [mm]
+ * @equation distance from the face x 0.25
+ * @source assumption, a display choice
+ * @limits see limits: block-roots
+ */
+  const flat=(list,k)=>{
+   const line=path(moved,k),{toward}=place.get(k),start=[0,1,2].map(a=>moved.position[3*k+a]),points=Float64Array.from(line.points)
+   for(let i=0;i<points.length;i+=3){
+    const far=(points[i]-start[0])*toward[0]+(points[i+1]-start[1])*toward[1]+(points[i+2]-start[2])*toward[2]
+    for(let a=0;a<3;a++)points[i+a]-=.75*far*toward[a]
+   }
+   return {...line,points}
+  }
+  roots=follicleTubes({records:{...moved,bend:lean},hairs:chosen.map(x=>x.k),path:flat,maximum,seed})
+ }
+ const face=open[0]?[box[0]+.72*half[0],box[1]-half[1]]:[box[0],box[1]],{point,normal,bounds}=read(...face)
+ return {tissue:out.arrays(),skin:skinPatch({surface,box,step:fine,settings}),roots,skipped:left,labels:labelsAt(point,normal,bounds)}
+}
+
+/** Length of the way from the middle line of the head to the start of a cut face,
+ * so the pattern goes on where two blocks meet.
+ * @param {function} read - see siteReader [none]
+ * @param {number[]} start - first place of the face [rad]
+ * @param {number} side - 0 front, 1 larger u, 2 back, 3 smaller u [none]
+ * @returns {number} length, with the sign that makes it grow along the face [mm]
+ * @equation sum of straight steps of at most 0.02 rad along the line of the face
+ * @source none, geometry
+ * @limits none
+ */
+function fromMiddle(read,start,side){
+ const k=side%2,count=max(1,ceil(abs(start[k])/.02)) // not a limit: a face that starts in the middle has no way to walk
+ let sum=0,last=null
+ for(let i=0;i<=count;i++){
+  const at=start.slice();at[k]=start[k]*i/count
+  const {point}=read(...at)
+  if(last)sum+=hypot(point[0]-last[0],point[1]-last[1],point[2]-last[2])
+  last=point
+ }
+ return sum*(start[k]<0?-1:1)*(side<2?1:-1)
+}
+
+/** Direction that leads out of a block at one of its sides.
+ * @param {function} read - see siteReader [none]
+ * @param {number[]} at - place on the edge [rad]
+ * @param {number} side - 0 front, 1 larger u, 2 back, 3 smaller u [none]
+ * @param {number[]} box - middle and size of the block [rad]
+ * @returns {number[]} unit vector in the skin, away from the block [none]
+ * @equation difference of the skin on both sides of the edge, without its part along the normal
+ * @source none, geometry
+ * @limits none
+ */
+function outwardOf(read,at,side,box){
+ const h=.01,step=side===0?[0,-h]:side===1?[h,0]:side===2?[0,h]:[-h,0],a=read(at[0]+step[0],at[1]+step[1]).point,b=read(at[0]-step[0],at[1]-step[1]).point,{normal}=read(...at)
+ const d=a.map((x,k)=>x-b[k]),n=d[0]*normal[0]+d[1]*normal[1]+d[2]*normal[2],flat=d.map((x,k)=>x-n*normal[k]),size=hypot(...flat)
+ if(!(size>0))throw Error('a side of the block at '+box+' has no direction')
+ return flat.map(x=>x/size)
 }
 
 /** Hairs whose opening lies close to the cut face, nearest first.
@@ -1007,13 +1150,13 @@ export function poreMap({sets,bounds=[-1.34,-1.12,1.34,2.2],texel=.25,reach=1.1}
 }
 
 /** Whole number that tells the shader what stands in an opening.
- * @param {number} phase - growth phase of the record: 0 growing, 1 shrinking, 2 resting, 3 ready to fall [none]
- * @returns {number} 0 growing, 1 resting [none]
+ * @param {number} phase - growth phase of the record: 0 growing, 1 shrinking, 2 resting, 3 ready to fall, 4 no hair in this opening now [none]
+ * @returns {number} 0 growing, 1 resting, 2 empty [none]
  * @equation none, bookkeeping
  * @source INTERFACE.md hairState: 0 growing, 1 resting, 2 empty pore, 3 snapped, 4 cut
  * @limits shrinking hairs are drawn like growing ones
  */
-export const hairCode=phase=>phase>=2?1:0
+export const hairCode=phase=>phase===4?2:phase>=2?1:0
 
 /** Change what stands in some openings, for example after a hair was pulled out.
  * @param {object} map - result of poreMap [none]

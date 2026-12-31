@@ -15,6 +15,7 @@
 import {coreOf, looseHairs, openEnds, outline, rng, shaftOf} from './hair-geometry.js'
 import {footprint} from './follicles.js'
 import {rootedFibres} from './groom.js'
+import {openingBuffers, openingsOf} from './scalp/openings.js'
 import {woundCount, woundHairs, woundRadius, woundWidth} from './winding.js'
 import {Hairs, loose, packHairs, root, wound} from './strands.js'
 
@@ -281,8 +282,11 @@ export function buildSection(h, s, level, paths = null) {
   const shade = g && s.coherentRoots && s.arealRoots ? scalpShade(g, s) : null
   lap('shade')
   const {hairs: count = 0, lengths, freeEnds = 0} = g?.userData ?? {}
+  // Where every root hair comes out of the skin. Without real roots the drawing starts a little under it.
+  const openings = g ? openingsOf({points: g.attributes.position.array, stride: 6, steps: g.userData.N, count, normals: g.userData.follicles, widths: g.userData.diameters,
+    lengths: s.arealRoots ? lengths : null, sunk: s.arealRoots ? 0 : .16, width: s.width, depth: s.depth}) : null
   return {
-    id: h.id, level, strands, core, picture, shade,
+    id: h.id, level, strands, core, picture, shade, openings,
     stats: {time, ms: performance.now() - started, hairs: count, generated, drawn: strands.points - strands.hairs, freeEnds,
       longest: g && s.arealRoots ? lengths.reduce((a, b) => max(a, b), 0) : 0},
   }
@@ -290,8 +294,8 @@ export function buildSection(h, s, level, paths = null) {
 
 // Every buffer of a finished section, to hand it over without a copy.
 export function buffersOf(section) {
-  const {strands, core, picture, shade} = section
+  const {strands, core, picture, shade, openings} = section
   return [strands.pack.buffer, ...(strands.place ? [strands.place.buffer] : []), strands.index.buffer, strands.cuts.buffer, strands.slots.buffer, ...Object.values(core).map(a => a.buffer),
-    ...(picture ? [picture.data.buffer] : []), ...(shade ? [shade.data.buffer] : [])]
+    ...(picture ? [picture.data.buffer] : []), ...(shade ? [shade.data.buffer] : []), ...(openings ? openingBuffers(openings) : [])]
 }
 export const bytesOf = section => buffersOf(section).reduce((sum, b) => sum + b.byteLength, 0)
