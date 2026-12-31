@@ -160,7 +160,7 @@ enum{GRAVITY_X,GRAVITY_Y,GRAVITY_Z,INERTIA,DRAG,NEWTONS,NEWTON_TOL,OUTERS,OUTER_
 enum{I_TIME,I_STEP,I_STEPS,I_REJECTED,I_NEWTONS,I_OUTERS,I_LEFT,I_CONTACTS,I_PAIRS,I_COLOURS,I_GAP,I_MOVE,I_BUILDS,I_SOFTER,I_UNSETTLED,I_SOLVES,I_CLOSEST};
 enum{E_KINETIC,E_STRETCH,E_BEND,E_TWIST,E_HEIGHT,E_GUIDE,E_WORK,E_RUB,E_DRAG,E_LOAD,E_LOST};
 enum{MAT_E,MAT_G,MAT_RHO,MAT_MU,MAT_SCALES,MAT_SPARE,MATS=6};
-enum{T_KIND,T_P0,T_P1=4,T_RADIUS=7,T_MU,T_SCALES,T_VELOCITY,T_TURN=13,T_CENTRE=16,T_SWING=19,T_FREQUENCY=22,T_PHASE,T_FORCE,T_TORQUE=27,T_NEW0=30,T_NEW1=33,T_SHIFT=36,TOOLS=40};
+enum{T_KIND,T_P0,T_P1=4,T_RADIUS=7,T_MU,T_SCALES,T_VELOCITY,T_TURN=13,T_CENTRE=16,T_SWING=19,T_FREQUENCY=22,T_PHASE,T_FORCE,T_TORQUE=27,T_NEW0=30,T_NEW1=33,T_SHIFT=36,T_THROUGH=39,TOOLS=40};
 enum{PLANE=1,CYLINDER,SPHERE,CAPSULE};
 
 typedef struct{
@@ -637,12 +637,12 @@ static void neighbours(Sim*S,double reachMore){
  S->base=0;each(S,pairsOf,nn,256);
  int total=0;for(int i=0;i<nn;i++){int c=S->cnt[i];S->cnt[i]=total;total+=c;}S->cnt[nn]=total;
  int tools=0;double g;
- for(int k=0;k<S->nt;k++)if(S->tool[TOOLS*k]>0)for(int i=0;i<nn;i++)if(toolNear(S,k,i,&g)&&g<wide+S->skinNow)tools++;
+ for(int k=0;k<S->nt;k++)if(S->tool[TOOLS*k]>0)for(int i=0;i<nn;i++)if(S->hairOf[i]+1!=(int)S->tool[TOOLS*k+T_THROUGH]&&toolNear(S,k,i,&g)&&g<wide+S->skinNow)tools++;
  int all=total+tools,oldN=S->np,*oa=S->pa,*ob=S->pb,*os=S->ps;double*or=S->pr;
  int cap=all+all/4+64;S->pa=take(sizeof(int)*cap);S->pb=take(sizeof(int)*cap);S->ps=take(sizeof(int)*cap);S->pr=take(sizeof(double)*3*cap);
  S->base=1;each(S,pairsOf,nn,256);
  S->npTool=total;int at=total;
- for(int k=0;k<S->nt;k++)if(S->tool[TOOLS*k]>0)for(int i=0;i<nn;i++)if(toolNear(S,k,i,&g)&&g<wide+S->skinNow){S->pa[at]=i;S->pb[at]=-1-k;at++;}
+ for(int k=0;k<S->nt;k++)if(S->tool[TOOLS*k]>0)for(int i=0;i<nn;i++)if(S->hairOf[i]+1!=(int)S->tool[TOOLS*k+T_THROUGH]&&toolNear(S,k,i,&g)&&g<wide+S->skinNow){S->pa[at]=i;S->pb[at]=-1-k;at++;}
  S->np=all;
  int o=0;for(int k=0;k<all;k++){
   while(o<oldN){int hair=ob[o]>=0,mine=S->pb[k]>=0;int less=hair!=mine?hair>mine:hair?(oa[o]<S->pa[k]||(oa[o]==S->pa[k]&&ob[o]<S->pb[k])):(ob[o]>S->pb[k]||(ob[o]==S->pb[k]&&oa[o]<S->pa[k]));if(less)o++;else break;}
@@ -961,7 +961,8 @@ double OUT(ss_advance)(Sim*S,double seconds,double dt){
  double left=seconds;
  while(left>1e-9*seconds){
   double d=smaller(smaller(dt,S->dtSoft),left);if(left-d<1e-9*seconds)d=left;
-  if(ss_step(S,d)){left-=d;S->dtSoft=smaller(1e30,larger(S->dtSoft>=1e30?1e30:S->dtSoft*1.3,d));if(S->dtSoft>dt)S->dtSoft=dt;}
+  // The next step is as long as the way of this one allows. A last piece that was cut short says nothing about it.
+  if(ss_step(S,d)){double had=smaller(dt,S->dtSoft),w=S->info[I_MOVE],next=d*(w>.65?.85/w:1.3);left-=d;S->dtSoft=smaller(dt,d<had?larger(next,had):next);}
   else{S->dtSoft=d*S->shrink;if(S->dtSoft<dt*1e-7)break;}
  }
  return seconds-left;
@@ -1033,7 +1034,7 @@ int OUT(ss_contacts)(Sim*S,double*out,int room){
 
 // ---------------------------------------------------------------- saving
 static size_t item(unsigned char**at,void*p,size_t bytes,int mode){
- size_t full=(bytes+7)&~(size_t)7;if(mode==1)__builtin_memcpy(*at,p,bytes);else if(mode==2)__builtin_memcpy(p,*at,bytes);if(mode)*at+=full;return full;
+ size_t full=(bytes+7)&~(size_t)7;if(mode==1){__builtin_memcpy(*at,p,bytes);__builtin_memset(*at+bytes,0,full-bytes);}else if(mode==2)__builtin_memcpy(p,*at,bytes);if(mode)*at+=full;return full;
 }
 static size_t walk(Sim*S,unsigned char*at,int mode){
  size_t n=0,N=(size_t)S->nn,D=sizeof(double);

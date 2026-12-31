@@ -18,7 +18,7 @@ const settingAt={gravity:0,inertia:3,drag:4,newtonSteps:5,newtonTolerance:6,roun
 const infoAt={time:0,step:1,steps:2,rejected:3,newtonSteps:4,rounds:5,left:6,contacts:7,pairs:8,colours:9,gap:10,move:11,lists:12,softened:13,unsettled:14,closest:16}
 const energyAt={motion:0,stretch:1,bend:2,twist:3,height:4,guide:5,work:6,rub:7,drag:8,load:9}
 const kinds={mover:0,plane:1,cylinder:2,sphere:3,capsule:4}
-const toolAt={kind:0,from:1,to:4,normal:4,radius:7,friction:8,scales:9,velocity:10,turn:13,centre:16,swing:19,frequency:22,phase:23,force:24,torque:27}
+const toolAt={kind:0,from:1,to:4,normal:4,radius:7,friction:8,scales:9,velocity:10,turn:13,centre:16,swing:19,frequency:22,phase:23,force:24,torque:27,through:39}
 const toolSize=40
 
 /** What a hair is made of when nothing else is given, and how two hairs rub.
@@ -111,7 +111,7 @@ const spreadOut=(value,count,at)=>typeof value==='number'?value:value[at<count?a
 
 /** One scene: hairs, tools and time. Made by `strandSolver().open(scene)`.
  * scene.hairs: list of {points | length + nodes + from + along, second, natural: 'curl' | 'as given', curvature [k1, k2] [1/mm], twist [rad/mm] (numbers or one per node), and the fields of `usualHair`}.
- * scene.tools: list of {kind: plane | cylinder | sphere | capsule | mover, from, to, normal, radius, friction, scales, velocity, turn, centre, swing, frequency, phase}.
+ * scene.tools: list of {kind: plane | cylinder | sphere | capsule | mover, from, to, normal, radius, friction, scales, velocity, turn, centre, swing, frequency, phase, through}. `through` = number of the one hair that this tool does not touch.
  * All other fields are settings by name, see README.md.
  */
 export class Strands{
@@ -175,6 +175,7 @@ export class Strands{
    for(const [name,value] of Object.entries(change)){
     if(!(name in toolAt))throw new Error(`Unknown tool field ${name}`)
     if(name==='kind'){if(!(value in kinds))throw new Error(`Unknown kind of tool ${value}`);T[o]=kinds[value]}
+    else if(name==='through')T[o+toolAt.through]=value===null?0:value+1
     else{const list=typeof value==='number'?[value]:value;if([...list].some(v=>!Number.isFinite(v)))throw new Error(`Tool field ${name} is not a number`);T.set(list,o+toolAt[name])}
    }
    if(change.normal){const l=hypot(...change.normal);T.set(change.normal.map(v=>v/l),o+4)}

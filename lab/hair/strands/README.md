@@ -16,7 +16,7 @@ s.advance(.1,1e-3)                 // .1 s in steps of at most 1 ms: the roller 
 s.x; s.pull(0); s.contactsNow(); s.linksNow(); s.energies(); s.save()
 ```
 
-Long runs: `nativeRun(s.save(),{seconds:10,step:1e-3,threads:4})` in `native.mjs` gives back bytes for `reopen`. The program itself: `.cache/strands run in.strands out.strands --seconds 10 --step 1e-3 --threads 4 [--every .1 --frames file]`.
+Long runs: `nativeRun(s.save(),{seconds:10,step:1e-3,threads:4})` in `native.mjs` gives back bytes for `reopen`. The program itself: `.cache/strands run in.strands out.strands --seconds 10 --step 1e-3 --threads 4 [--every .1 --frames file | --log file --watch 0,81]`. `--log` writes one line per `--every`: time, number of touching places, and the force of the holder (x y z) for each node in `--watch`.
 
 | file | what it does |
 |---|---|
@@ -26,6 +26,7 @@ Long runs: `nativeRun(s.save(),{seconds:10,step:1e-3,threads:4})` in `native.mjs
 | `cli.c`, `native.mjs` | command line program and how Node calls it |
 | `build.mjs` | `node lab/hair/strands/build.mjs` builds both (needs clang 18 and wasm-ld); `--native` only the program |
 | `scenes.mjs`, `timing.mjs` | rubbed patch of coils; the timing table below |
+| `studies/hold.mjs`, `studies/hold.md` | study: does hair lock through loops or only through loose ends? Question and pass marks first, then the results |
 | `strands.test.mjs` | `node --test lab/hair/strands/strands.test.mjs`, half a minute; `SHOW=1` prints every measured number |
 
 ## Units
@@ -49,13 +50,14 @@ Implicit Euler. With q the speeds, M the mass (times `inertia`), D = `drag` · m
 
 - (M + dt D + dt² K) q = M v + dt F + dt² K q₀, with F the forces at the present guess and q₀ its speed; up to `newtonSteps` rounds, until nothing moves by more than `newtonTolerance`
 - unknowns in the order x y z turn per node: a band of 4 × 4 blocks, two to each side. One direct LDLᵀ per hair and round, cost in proportion to the nodes
+- `advance(seconds, dt)` never takes a longer step than dt. After a step it looks at the largest way of any place in units of `moveLimit`: above 0.65 the next step is shortened so that it aims at 0.85, else it may grow by 1.3. So a scene rarely runs into a refused step
 - if that matrix is not positive for a hair, the part of K from the change of direction is left out for this round (`softened` counts this). Without this rule two straight hairs forced into a tight pair of helices blew up
 
 **Slow mode for rubbing:** `inertia` small or 0 and `drag` above 0. Then a hair creeps to rest at a speed set by the drag, and long steps are allowed. Forces at rest are right; speeds of snapping hairs are not.
 
 ## Contact
 
-Pairs of near edges come from a grid that is renewed when something has moved by most of `margin`. For each pair: nearest points at a and d on the edges, direction n from B to A, gap g = distance − half width of A towards n − half width of B towards n. Tools: plane, cylinder, sphere, capsule, with speed, turning and a swing. A `mover` touches nothing and only carries held nodes.
+Pairs of near edges come from a grid that is renewed when something has moved by most of `margin`. For each pair: nearest points at a and d on the edges, direction n from B to A, gap g = distance − half width of A towards n − half width of B towards n. Tools: plane, cylinder, sphere, capsule, with speed, turning and a swing. A `mover` touches nothing and only carries held nodes; every other tool can hold nodes too. `through: h` lets hair h pass through a tool that stops all others.
 
 Friction is exact Coulomb at each place [11-R22, R24]. u = relative speed at the place (with the turn about the hair axis), r = kept impulse:
 
