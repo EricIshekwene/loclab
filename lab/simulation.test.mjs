@@ -74,7 +74,8 @@ const scenarios = {
 
 for (const [workspace, steps] of Object.entries(scenarios)) {
   test('the ' + workspace + ' workspace gives the same results as before the split', () => {
-    const sim = new Simulation(engine, workspace)
+    // The old engine had a hard head, so this comparison runs without the living scalp.
+    const sim = new Simulation(engine, workspace, {scalp: false})
     for (const [name, step] of Object.entries(steps)) {
       step(sim)
       const before = recorded[workspace][name]
@@ -91,7 +92,7 @@ for (const [workspace, steps] of Object.entries(scenarios)) {
 }
 
 const picture = sim => compact({snapshot: structuredClone(sim.snapshot())})
-const started = (workspace, change) => new Simulation(engine, workspace).open(change)
+const started = (workspace, change) => new Simulation(engine, workspace, {scalp: false}).open(change)
 
 test('undo and redo return to the exact same state, step by step', () => {
   const sim = started('pair', {ageDays: 7}), states = [], names = []

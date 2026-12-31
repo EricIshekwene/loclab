@@ -1,6 +1,11 @@
 // Reproduce the solver inputs captured from one Play interval.
 const fs=require('node:fs'),assert=require('node:assert/strict')
 const m=JSON.parse(fs.readFileSync(process.argv[2],'utf8'))
+if(m.format==='LocLab.Motion.4'){
+ // Recordings with the living scalp are played by the whole simulator.
+ const {status}=require('node:child_process').spawnSync(process.execPath,[require('node:path').join(__dirname,'replay.mjs'),process.argv[2]],{stdio:'inherit'})
+ process.exit(status??1)
+}
 require(m.format==='LocLab.Motion.3'?'../sim-engine.js':'./previous-engine.cjs')
 assert(['LocLab.Motion.1','LocLab.Motion.2','LocLab.Motion.3'].includes(m.format))
 const probes=m.start.probes, owners=m.start.pair.map(id=>m.start.strands.find(x=>x.id===id))

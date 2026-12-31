@@ -49,11 +49,15 @@ export function checkRecords(list,inv,s,check){
    if(!cache.has(key))cache.set(key,geometryFor({...h,_mat:h._mat,_start:h._start,line:h.rest},{...s,legacyHeadRecord},r.patch))
    const g=cache.get(key),a=sample(h,r.serial,g),p=production(s,h,r.serial)
    check(a.diameterMm===r.diameterMm&&r.diameterMm===r.state.diameterMm&&r.state.looseMm===0)
-   check((r.generation??0)===(p.generation??0)&&r.rate===p.rate&&r.paused===p.paused&&r.state.line.length===a.points.length)
+   // A hair that snapped or was cut is the first part of the one that grew there.
+   const cut=r.cutMm!=null
+   if(cut)check(Number.isFinite(r.cutMm)&&r.cutMm>0&&Math.abs(materialLength(r)-r.cutMm)<1e-6)
+   if(r.shift!=null)check(Array.isArray(r.shift)&&r.shift.length===3&&r.shift.every(x=>Number.isFinite(x)&&Math.abs(x)<60))
+   check((r.generation??0)===(p.generation??0)&&r.rate===p.rate&&r.paused===p.paused&&(cut?r.state.line.length<=a.points.length:r.state.line.length===a.points.length))
    check(v(a.normal).normalize().distanceTo(v(r.state.normal))<1e-6&&v(a.points[0]).distanceTo(v(r.state.line[0]))<1e-6)
    // A live pose changes the shape at release, not the material budget.
    if(s.arealRoots)
-     check(Math.abs(materialLength(r)-g.userData.lengths[r.serial])<.01)
+     check(cut?materialLength(r)<g.userData.lengths[r.serial]+.01:Math.abs(materialLength(r)-g.userData.lengths[r.serial])<.01)
  }
  for(const g of cache.values())g.dispose()
 }
