@@ -32,4 +32,18 @@ export const sources=Object.freeze({
  sleep:from('664 Danish workers, several nights at home','Skarpsno et al. 2017','https://pmc.ncbi.nlm.nih.gov/articles/PMC5677378/'),
  touch:from('39 students in an office in China, straight hair','Zhang et al. 2020','https://pmc.ncbi.nlm.nih.gov/articles/PMC7320184/'),
  retwist:from('two salons, and 14 readers who wrote how long theirs stayed neat','The Digital Loctician 2021 and salon pages','https://digitalloctician.com/how-long-should-a-retwist-last/'),
+ // for events
+ knots:from('three hairs of one European head, tied in knots','Chevalier 2017','http://nicochevalier.net/wp-content/uploads/2017/09/2017-NChevalier-Hair-on-Hair-Friction.pdf'),
+ silk:from('80 strands of hair on silk and on cotton, tested for a seller of silk; satin was not tested','Mulberry Park Silks','https://ca.mulberryparksilks.com/blogs/mulberry/silk-pillowcases-lab-tested'),
+ drying:from('a salon that dries locs, and an own calculation','Detroit House of Locs','https://detroithouseoflocs.com/blogs/how-to-dry-locs-thoroughly-prevent-dread-rot.html'),
+ rain:from('nobody measured it: calculated from 5 mm of rain an hour on the area of a head','own calculation'),
+ retwisting:from('trade articles that show how it is done','Hairaide; The Kinky Apothecary 2013','https://hairaide.com/how-to-retwist-locs/'),
+ interlocking:from('people who interlock their own locs, and the course page of a loctician','The Kinky Apothecary 2013; Dr. Kari Williams','https://thekinkyapothecary.blogspot.com/2013/07/locs-101-new-growth-interlocking-vs.html'),
+ crochet:from('a maker of locs with 13 years of experience, mostly straight European hair','DaddyDread 2026','https://daddydread.com/how-to-retwist-dreads/'),
+ separating:from('a salon and a licensed loctician','Raging Roots Studio; The Digital Loctician 2015','https://ragingrootsstudio.com/separating/'),
+ birth:from('116 women, different ones before the birth and after it','Gizlenti and Ekmekci 2014','https://doi.org/10.1111/jdv.12188'),
+ helmet:from('people who jogged with a helmet','Annals of Biomedical Engineering 2025','https://pmc.ncbi.nlm.nih.gov/articles/PMC11929699/'),
+ moving:from('ten students in daily life','Frontiers in Human Neuroscience 2019','https://pmc.ncbi.nlm.nih.gov/articles/PMC6558158/'),
+ pool:from('usual chlorine of a pool; the pull of the water is calculated','own calculation'),
+ advice:from('people who make or wear locs','advice pages and diaries'),
 })

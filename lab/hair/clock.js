@@ -70,15 +70,18 @@ export class Growth{
  * @param {Clock} [o.same] - a clock of the same holes: its present state is copied instead of being drawn again
  */
 export class Clock{
+ #given
  constructor({seed,values,count,who,area,thick,pulls=[],touched=[],growth,same}){
   this.seed=seed|0;this.values=values;this.count=count;this.rates=ratesOf(values);this.growth=growth??new Growth(values)
   this.who=who??Int32Array.from({length:count},(_,k)=>k);this.pulls=pulls
   this.factor=new Float64Array(count).fill(1);for(let k=0;k<count;k++)this.factor[k]=(area?area[k]:1)*(thick?pow(thick[k],values.speedThickness):1)
-  this.touched=new Map();for(const t of touched){if(!this.touched.has(t.who))this.touched.set(t.who,[]);this.touched.get(t.who).push(t)}for(const l of this.touched.values())l.sort((x,y)=>x.day-y.day)
+  this.touched=new Map();for(const t of touched){if(!this.touched.has(t.who))this.touched.set(t.who,[]);this.touched.get(t.who).push(t)}for(const l of this.touched.values())l.sort((x,y)=>x.day-y.day);this.#given=[...this.touched].map(([w,l])=>[w,[...l]])
   /** Number of the hair in its hole; day of birth, end of growth, ready, fall, next birth; own speed [mm per mm of the average hair]. */
   this.generation=new Int32Array(count);this.born=new Float64Array(count);this.stops=new Float64Array(count);this.ready=new Float64Array(count);this.falls=new Float64Array(count);this.next=new Float64Array(count);this.speed=new Float64Array(count)
-  this.day=0;if(same){for(const list of ['generation','born','stops','ready','falls','next','speed'])this[list].set(same[list]);this.day=same.day}else for(let k=0;k<count;k++)this.#start(k)
+  this.day=0;if(same){for(const list of ['generation','born','stops','ready','falls','next','speed'])this[list].set(same[list]);this.day=same.day;for(const [w,l] of same.touched)this.touched.set(w,[...l])}else for(let k=0;k<count;k++)this.#start(k)
  }
+ /** Forgets what events did and goes back to day 0, so that they can be done again in their order. */
+ forget(){this.touched=new Map(this.#given.map(([w,l])=>[w,[...l]]));return this.to(-1).to(0)}
  /** Season: growth that is due to end in summer ends a little sooner.
   * @equation S(t) = t + a (365.25/2 pi) sin(2 pi (t + d0 - 180)/365.25), growth ends when S has gone on by the drawn time
   * @source 01-J16: the rate of going to rest swings by a = 0.25 (0 to 0.35), highest in summer
@@ -144,6 +147,23 @@ export class Clock{
   return t
  }
  #birth(k){const g=++this.generation[k];this.born[k]=this.next[k];this.#own(k,g);this.stops[k]=this.#when(this.born[k],this.#growing(k,g,false));this.#after(k,g)}
+ /** What an event of the present day does to the hairs of these holes. Which ones it hits is drawn.
+  *  pluck       pulls `hairs` of them out, or those of `holes`; they come back as after every plucking, see `#touch`
+  *  shed        sends `share` % of the growing ones to rest at once; they fall two to three months later
+  *  childbirth  sends so many more to rest during the next four months that `share` points more of all hairs rest at their end
+  * @equation childbirth: share x 4 months / (0.95 x (rest + waiting)) / share of growing hairs; 0.95 of a rest lies within four months on average
+  * @source shed 04-FEL-080, 081; childbirth 01-I07: 18.6 % at rest before, 21.5 % four months after it (116 women)
+  * @returns {number[]} the holes whose life changed
+  */
+ happen(e){
+  const {seed,day,rates:r}=this,months=4*month,u=k=>draw(seed,P.pick,this.who[k],e.id??0,day),standing=k=>this.generation[k]>=0&&this.born[k]<=day&&day<this.falls[k],growing=k=>standing(k)&&day<this.stops[k],all=Array.from({length:this.count},(_,k)=>k);let hit
+  if(e.kind==='pluck')hit=e.holes?e.holes.filter(standing):all.filter(standing).sort((a,b)=>u(a)-u(b)||a-b).slice(0,e.hairs)
+  else{const wait=r.rest.mean+r.wait,mean=r.w*r.short+(1-r.w)*r.grow.mean,share=e.share/100*(e.kind==='childbirth'?months/(.95*wait)*(mean+wait)/mean:1);hit=all.filter(k=>growing(k)&&u(k)<share)}
+  for(const k of hit){
+   const w=this.who[k],t={who:w,day:e.kind==='childbirth'?day+months*draw(seed,P.later,w,e.id??0,day):day,kind:e.kind==='pluck'?'pluck':'shock'};if(!this.touched.has(w))this.touched.set(w,[]);const l=this.touched.get(w);l.push(t);l.sort((a,b)=>a.day-b.day);this.#touch(k)
+  }
+  return hit
+ }
  /** What hands or illness did to this hole while the present hair or gap lasts.
   * pluck: the hair comes out with its root, the next one after about 3 months (9 of 10 within 129 days).
   * shock: a growing hair goes to rest at once.

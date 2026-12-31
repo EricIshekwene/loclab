@@ -37,3 +37,10 @@ test('going back gives the same head as never having gone on',()=>{
 test('holes keep their number whatever piece of the scalp is asked for',()=>{
  const all=holesOf({count:6,unit:Int32Array.of(9,9,4,4,4,2)}),part=holesOf({count:3,unit:Int32Array.of(4,4,4)});assert.deepEqual([...all],[576,577,256,257,258,128]);assert.deepEqual([...part],[256,257,258])
 })
+
+test('what is asked for on a day happens to loose hair too: cut, plucked, shed; going back and on again gives the same',()=>{
+ const care=[{id:1,day:50,kind:'cutloose',mm:20},{id:2,day:90,kind:'pluck',hairs:30},{id:3,day:90,kind:'wash'},{id:4,day:120,kind:'shed',share:50}],l=make({care}),plain=make({cuts:[{day:50,mm:20}]})
+ const at=lengths(l,50);for(let k=0;k<count;k++)assert.ok(at[k]<=20+1e-9);lengths(plain,90);lengths(l,90);let gone=0;for(let k=0;k<count;k++)gone+=plain.length(k)>0&&l.length(k)===0?1:0;assert.equal(gone,30)
+ const late=[...lengths(l,400)],stops=[...l.clock.stops];lengths(l,95);assert.deepEqual([...lengths(l,400)],late);assert.deepEqual([...l.clock.stops],stops);assert.deepEqual([...lengths(make({care}),400)],late)
+ let resting=0,growing=0;lengths(l,121);lengths(plain,121);for(let k=0;k<count;k++){if(plain.phase(k)===phases.growing)growing++;if(plain.phase(k)===phases.growing&&l.phase(k)!==phases.growing)resting++}assert.ok(resting>.45*growing&&resting<.62*growing,`${resting} of ${growing} rest`)
+})
