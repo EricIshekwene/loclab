@@ -97,21 +97,24 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
 
   // ---- Doing what the page asks ----------------------------------------------
 
-  function simOf(workspace: Workspace, change?: Settings): Sim {
+  function simOf(workspace: Workspace, change?: Settings, like: Sim | null = null): Sim {
     let sim = sims.get(workspace)
     if (!sim) {
       sim = new Simulation(engine, workspace, {onStrands: (s: Sim) => { looking = false; if (s === showing) show(s, shown(s), s.settings, false) }})
       sims.set(workspace, sim)
       showing = sim
-      sim.open(change)
+      sim.open(change, like)
     }
     return sim
   }
-  // Bring a workspace to the front. The other one keeps its case.
-  function present(workspace: Workspace, change?: Settings) {
-    const known = sims.has(workspace)
-    if (showing && showing.workspace !== workspace) showing.pause()
-    const sim = simOf(workspace, change)
+  // Bring a workspace to the front. All of them are views of one head, so it
+  // takes over what was changed in the last one, unless `own` asks for the case
+  // that it had before.
+  function present(workspace: Workspace, change?: Settings, own = false) {
+    const known = sims.has(workspace), last = showing && showing.workspace !== workspace ? showing : null
+    last?.pause()
+    const sim = simOf(workspace, change, own ? null : last)
+    if (known && last && !own) sim.adopt(last)
     if (known && (showing !== sim || looking)) { showing = sim; looking = false; show(sim, shown(sim), sim.settings, false) }
     else if (known && change) sim.grow(change)
     sent = {...sent, state: -1, pose: sim.revision.pose}
@@ -139,7 +142,7 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
       post({kind: 'answer', ticket: message.ticket, value, error, notices: showing?.takeNotices() ?? []})
     try {
       if (message.kind === 'open') {
-        report(present(message.workspace, message.change)); answer()
+        report(present(message.workspace, message.change, message.own)); answer()
         void getReady()
         return
       }

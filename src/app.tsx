@@ -6,6 +6,7 @@ import {Focus} from 'lucide-react'
 import {cn} from 'cn'
 import {Callout} from '@/components/app/callout'
 import {Chance} from '@/components/app/chance'
+import {CollectPill} from '@/components/app/collect-pill'
 import {CommandMenu} from '@/components/app/command-menu'
 import {Dialogs} from '@/components/app/dialogs'
 import {DropZone} from '@/components/app/drop-zone'
@@ -66,6 +67,7 @@ export function App({start}: {start: Start}) {
             )}
             <footer className="mt-auto grid gap-2">
               <ProgressPill />
+              <Guard><CollectPill /></Guard>
               {phone ? <>
                 {Panel && <Guard key={panel}><Panel className="max-h-[42dvh] slide-in-from-bottom-4" /></Guard>}
                 <Guard><TimeCard beside={<Chance small />} /></Guard>

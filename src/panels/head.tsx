@@ -1,15 +1,15 @@
-// The head that the locs grow on. Every setting that the simulator lists for
-// the head or the scalp appears here by itself.
+// The head that the locs grow on, with its skin and its hair roots. Every
+// setting that the simulator lists for them appears here by itself.
 import {settings} from '#lab/settings.js'
-import {Card, closePanel, Folds, More} from '@/components/app/panel'
+import {Card, closePanel} from '@/components/app/panel'
 import {SettingRow, type Item} from '@/components/app/setting-row'
 import {Note, Readings, Title, whole} from '@/components/app/stats'
 import {Button} from '@/components/ui/button'
 import {lab, useCase, useLab, useSettings} from '@/state/lab'
 import {crownPair} from '#lab/settings.js'
+import {ScalpFolds} from './scalp'
 
-const inGroup = (group: string) => (settings as Item[]).filter(s => s.group === group).map(s => s.key)
-const head = inGroup('head'), scalp = inGroup('scalp')
+const head = (settings as Item[]).filter(s => s.group === 'head').map(s => s.key)
 
 export function HeadPanel({className}: {className?: string}) {
   const {seed, count} = useSettings(), pair = useCase(c => c.pair.join()), two = useLab(s => s.workspace === 'pair'), crop = useCase(c => !!c.settings.patch)
@@ -17,7 +17,7 @@ export function HeadPanel({className}: {className?: string}) {
     <Card title="Head" onClose={closePanel} className={className}>
       <Title>Shape</Title>
       {head.map(key => <SettingRow key={key} name={key} />)}
-      {scalp.length > 0 && <Folds><More title="Scalp">{scalp.map(key => <SettingRow key={key} name={key} />)}</More></Folds>}
+      <ScalpFolds />
       <Title>Where to look</Title>
       <div className="grid gap-1.5">
         {!two && <Button variant="secondary" size="sm" onClick={() => void lab.call('isolate', !crop)}>{crop ? 'Show all locs again' : 'Hide all locs but the two chosen ones'}</Button>}
