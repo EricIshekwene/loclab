@@ -45,6 +45,15 @@ function mixer() {
   }
 }
 
+// A name for anything else that is drawn, from a text and lists of numbers with
+// 4 or 8 bytes each.
+export function contentKey(text, ...lists) {
+  const hash = mixer()
+  hash.text(generatorVersion + text)
+  for (const {buffer, byteOffset, byteLength} of lists) hash.words(new Int32Array(buffer, byteOffset, byteLength / 4))
+  return hash.end()
+}
+
 let scratch = new Float64Array(4096)
 function numbers(hash, rows) {
   // Every coordinate by its bits, including the sign of zero.

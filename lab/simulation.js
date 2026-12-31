@@ -191,7 +191,7 @@ export class Simulation {
    */
   open(change = {}, other = null) {
     if (other) this.take(other)
-    this.settings = this.dressed(checkedSettings({...this.settings, ...change, ...(this.independent ? {patch: true} : {})}))
+    this.settings = this.dressed(this.checked({...this.settings, ...change, ...(this.independent ? {patch: true} : {})}))
     this.generate()
     return this
   }
@@ -294,6 +294,14 @@ export class Simulation {
     for (const key in hairBase) bare[key] = settings[key] ?? hairBase[key]
     return bare
   }
+  /** Settings that this view can work with. A view with settings of its own checks those here, too.
+   * @param {object} settings - all settings of a case [as in lab/settings.js]
+   * @returns {Object<string, (number|boolean)>} copy; throws a sentence for the screen when one of them is wrong
+   * @equation none, checking
+   * @source `checkedSettings` in lab/case-file.js
+   * @limits none
+   */
+  checked(settings) { return checkedSettings(settings) }
   /** Locks of a new case.
    * @returns {Set} names of locked settings [none]
    * @equation none, bookkeeping
@@ -645,7 +653,7 @@ export class Simulation {
 
   set(key, value) {
     if (value === this.settings[key]) return
-    checkedSettings({...this.settings, [key]: value})
+    this.checked({...this.settings, [key]: value})
     if (liveKeys.includes(key) && (key !== 'gravity' || this.playing || this.changed)) {
       if (key === 'gravity') this.staticPose = false
       this.settings[key] = value
@@ -674,7 +682,7 @@ export class Simulation {
 
   // Several settings at once, generated once.
   setTogether(patch) {
-    const next = checkedSettings({...this.settings, ...patch})
+    const next = this.checked({...this.settings, ...patch})
     if (sameValue(next, this.settings)) return
     const regrid = next.count !== this.settings.count || next.pattern !== this.settings.pattern
     this.halt(); this.mark()
@@ -693,7 +701,7 @@ export class Simulation {
   grow(partial, skip = false) {
     const next = {...this.settings, ...partial}
     if (sameValue(this.settings, next)) return
-    const checked = checkedSettings(next)
+    const checked = this.checked(next)
     const carry = this.canCarry(partial)
     if (!skip) this.settleGrowth()
     const before = carry ? this.awaiting ?? this.owners().map(h => frame(h, this.settings, this.hairOf(h))) : null
@@ -710,7 +718,7 @@ export class Simulation {
 
   // What the guides would look like at other settings, without changing the case.
   look(partial) {
-    const settings = checkedSettings({...this.settings, ...partial}), {patch} = settings
+    const settings = this.checked({...this.settings, ...partial}), {patch} = settings
     // Another grid has other sections, so nothing that names one carries over.
     const regrid = settings.count !== this.settings.count || settings.pattern !== this.settings.pattern
     const pair = regrid ? crownPair : this.pair, inventory = this.drawn(settings, regrid ? {} : this.edits, pair, false, eventsFor(this.care, this.settings, settings))
@@ -758,7 +766,7 @@ export class Simulation {
       this.edits = rest
       this.notice(id + ' uses the generated values again.')
     }
-    checkedSettings(this.settings)
+    this.checked(this.settings)
     this.generate()
   }
 
