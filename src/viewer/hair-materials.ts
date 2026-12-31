@@ -25,14 +25,13 @@ const locUniforms = () => ({
   uOval: {value: 1}, // Short side of a hair divided by its long side.
   uFeltAt: {value: new THREE.Vector4(2, 12, 0, 0)}, // Repeats around and along, and where the picture starts.
 })
-const shared = () => ({...lightUniforms, ...frameUniforms, ...scalpUniforms, ...locUniforms()})
+export const shared = () => ({...lightUniforms, ...frameUniforms, ...scalpUniforms, ...locUniforms()})
 // Hairs of this loc that are drawn apart from it or are no longer whole.
-const changedUniforms = () => ({uFates: {value: null as THREE.Texture | null}, uFateCount: {value: 0}})
+export const changedUniforms = () => ({uFates: {value: null as THREE.Texture | null}, uFateCount: {value: 0}})
 export const fatesAcross = 1024
 
-// Finds the point of a hair in the current pose, its direction, the side of
-// the loc that it lies on and how much of a pixel it fills.
-const strandCommon = /* glsl */`
+// What it takes to read the points of hairs and to shade them.
+export const strandBasics = /* glsl */`
 precision highp int;
 ${guideTable}
 ${scalpShader}
@@ -58,7 +57,26 @@ void lieOf(uvec2 rest, out vec3 way, out vec3 face) {
   way = t;
   face = cos(turn) * vec3(1. + s * t.x * t.x * a, s * c, -s * t.x) + sin(turn) * vec3(c, s + t.y * t.y * a, -t.y);
 }
-
+// How wide the oval of a hair looks from the eye, in widths of a round hair with
+// the same cross section.
+float breadthOf(Point o, vec3 world, vec3 eye, mat3 room) {
+  if (dot(o.face, o.face) < .1) return 1.;
+  vec3 T = normalize(room * o.t), V = normalize(eye - world), across = V - T * dot(V, T), F = room * o.face;
+  float f = dot(across, F - T * dot(F, T));
+  f = min(1., f * f / max(1e-6, dot(across, across)));
+  return sqrt(f / uOval + (1. - f) * uOval);
+}
+// What the pixels of a hair need. "even" is its colour without the shine. The
+// shine is added for every pixel, see hairShine: "gets" is how much of the key
+// light and of the light from behind arrives here.
+out vec3 vEven, vAlong, vFace, vEye;
+out vec2 vGets;
+out float vBreadth;
+`
+// Finds the point of a hair in the current pose, its direction, the side of
+// the loc that it lies on and how much of a pixel it fills.
+const strandCommon = /* glsl */`
+${strandBasics}
 // The share says how much a root hair follows its loc: 0 stays with the skin, 1
 // goes with the loc, less than 0 passes from one to the other as usual.
 Point look(vec3 p, float at, uvec2 rest, float share) {
@@ -97,21 +115,6 @@ Point look(vec3 p, float at, uvec2 rest, float share) {
   o.p = p; o.t = t; o.face = face;
   return o;
 }
-// How wide the oval of a hair looks from the eye, in widths of a round hair with
-// the same cross section.
-float breadthOf(Point o, vec3 world, vec3 eye, mat3 room) {
-  if (dot(o.face, o.face) < .1) return 1.;
-  vec3 T = normalize(room * o.t), V = normalize(eye - world), across = V - T * dot(V, T), F = room * o.face;
-  float f = dot(across, F - T * dot(F, T));
-  f = min(1., f * f / max(1e-6, dot(across, across)));
-  return sqrt(f / uOval + (1. - f) * uOval);
-}
-// What the pixels of a hair need. "even" is its colour without the shine. The
-// shine is added for every pixel, see hairShine: "gets" is how much of the key
-// light and of the light from behind arrives here.
-out vec3 vEven, vAlong, vFace, vEye;
-out vec2 vGets;
-out float vBreadth;
 // "who" is the number of the point in its loc.
 void colourIn(Point o, vec3 world, vec3 eye, mat3 room, float breadth, int who) {
   vec3 T = normalize(room * o.t), N = normalize(room * o.n), V = normalize(eye - world);
@@ -140,7 +143,7 @@ void colourIn(Point o, vec3 world, vec3 eye, mat3 room, float breadth, int who) 
 }
 `
 // The same in the pixels of a line or a ribbon.
-const hairPixel = /* glsl */`
+export const hairPixel = /* glsl */`
 #define PIXEL
 in vec3 vEven, vAlong, vFace, vEye;
 in vec2 vGets;
@@ -156,7 +159,7 @@ ${hairShine}
 // For a hair on the surface of the loc it tells of a stretch that was pulled out:
 // the first vertex in it, the one after the first vertex behind it, where the hair
 // stops before it, and with a minus sign where it goes on. See lab/scalp/gaps.js.
-const fateCheck = /* glsl */`
+export const fateCheck = /* glsl */`
 #if CHANGED
 uniform highp sampler2D uFates;
 uniform int uFateCount;
@@ -175,7 +178,7 @@ vec4 fateOf(int i) { return vec4(-1.); }
 float partOf(vec4 fate, float i) { return fate.x < 0. ? -1. : i <= fate.z ? 0. : fate.w > .5 || (fate.w < 0. && i + 1. > -fate.w) ? 1. : 2.; }
 `
 
-const outside = 'gl_Position = vec4(2., 2., 2., 1.);'
+export const outside = 'gl_Position = vec4(2., 2., 2., 1.);'
 
 // Hairs that are thinner than a pixel: lines that are as opaque as the part of
 // the pixel that they cover.
@@ -238,6 +241,27 @@ void main() {
 }`,
 })
 
+// Across a ribbon: "vRidge" runs from -1 to 1, "vWide" is its width in pixels.
+export const ribbonPixel = /* glsl */`
+in vec3 vRight;
+in float vRidge, vCover, vWide;
+float roundness() { return sqrt(max(0., 1. - vRidge * vRidge)); }
+// The narrower the hair on screen, the less of its roundness can be seen.
+float seen() { return smoothstep(.8, 2.6, vCover * 2.6); }
+// The light of a lamp is a thin line along the hair. From afar only its average is seen.
+float lineAt(vec2 bright) {
+  float s = max(bright.y, 1.2 / vWide), x = (vRidge - bright.x) / s;
+  return mix(1., 2. * exp(-.5 * x * x) / (s * 2.5066), smoothstep(2., 5., vWide));
+}
+vec3 ofRealHair() {
+  vec3 c = vEven * mix(1., .56 + .56 * roundness(), seen()), T = normalize(vAlong), V = normalize(vEye), F = normalize(vFace - T * dot(vFace, T)), right = normalize(vRight);
+  vec2 bright;
+  float key = shine(T, F, V, uKeyFrom, uLampSize.x, vBreadth, right, bright);
+  c += uKey * vGets.x * key * lineAt(bright);
+  if (uRim.x > 0.) { float rim = shine(T, F, V, uRimFrom, uLampSize.y, vBreadth, right, bright); c += uRim * vGets.y * rim * lineAt(bright); }
+  return c;
+}
+`
 // Hairs that are wider than a pixel: flat ribbons that face the viewer and are
 // shaded as round fibres. `thin` is for the same hairs seen from afar: they
 // cover only a part of each pixel, so they may not hide what lies behind them.
@@ -317,30 +341,16 @@ void main() {
 }`,
   fragmentShader: /* glsl */`
 ${hairPixel}
-in vec3 vRight;
-in float vRidge, vCover, vWide;
+${ribbonPixel}
 layout(location = 0) out vec4 colour;
-// The light of a lamp is a thin line along the hair. From afar only its average is seen.
-float lineAt(vec2 bright) {
-  float s = max(bright.y, 1.2 / vWide), x = (vRidge - bright.x) / s;
-  return mix(1., 2. * exp(-.5 * x * x) / (s * 2.5066), smoothstep(2., 5., vWide));
-}
 void main() {
   if (vCover <= 0.) discard;
-  float round_ = sqrt(max(0., 1. - vRidge * vRidge));
-  // The narrower the hair on screen, the less of its roundness can be seen.
-  float seen = smoothstep(.8, 2.6, vCover * 2.6);
   if (!uGrown) {
     float glint = exp(-7. * (vRidge + .22) * (vRidge + .22));
-    colour = vec4(vEven * mix(1., (.50 + .50 * round_) * (.80 + .55 * glint), seen), 1.) * vCover;
+    colour = vec4(vEven * mix(1., (.50 + .50 * roundness()) * (.80 + .55 * glint), seen()), 1.) * vCover;
     return;
   }
-  vec3 c = vEven * mix(1., .56 + .56 * round_, seen), T = normalize(vAlong), V = normalize(vEye), F = normalize(vFace - T * dot(vFace, T)), right = normalize(vRight);
-  vec2 bright;
-  float key = shine(T, F, V, uKeyFrom, uLampSize.x, vBreadth, right, bright);
-  c += uKey * vGets.x * key * lineAt(bright);
-  if (uRim.x > 0.) { float rim = shine(T, F, V, uRimFrom, uLampSize.y, vBreadth, right, bright); c += uRim * vGets.y * rim * lineAt(bright); }
-  colour = vec4(c, 1.) * vCover;
+  colour = vec4(ofRealHair(), 1.) * vCover;
 }`,
 })
 

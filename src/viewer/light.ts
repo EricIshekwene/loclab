@@ -58,6 +58,11 @@ export const lightUniforms = {
   uShadowSize: {value: new THREE.Vector2(400, 600)},
   // Another turn of the sample pattern for every picture that is averaged.
   uSpin: {value: 0},
+  // For shadows on the skin, in mm: the sharpest edge, the longest way from a hair to its
+  // shadow, and how far off the skin the light is measured, along its normal and towards the lamp.
+  uReach: {value: new THREE.Vector4(.7, 28, .7, .5)},
+  // Hairs stand one by one, so what lies close above a point counts more than what lies far away.
+  uSingle: {value: false},
 }
 
 // How much of the key light, and of the light from behind, reaches a point on
@@ -69,22 +74,26 @@ uniform mat4 uShadowMatrix, uRimShadowMatrix;
 uniform float uShadowTexel, uShadowOn, uSpin;
 uniform vec2 uShadowSize;
 uniform vec3 uLampSize;
+uniform vec4 uReach;
+uniform bool uSingle;
 float casterAt(sampler2D map, vec2 uv) { return dot(texture(map, uv), vec4(255. / 256., 255. / 65536., 255. / 16777216., 1. / 16777216.)); }
 vec2 spread(int i, float n, float turn) { float r = sqrt((float(i) + .5) / n), a = float(i) * 2.3999632 + turn; return r * vec2(cos(a), sin(a)); }
+// The same with more places in the middle.
+vec2 inward(int i, float n, float turn) { float r = (float(i) + .5) / n, a = float(i) * 2.3999632 + turn; return r * vec2(cos(a), sin(a)); }
 float shadowOf(sampler2D map, mat4 place, vec3 from, vec3 world, vec3 normal, float size) {
   if (uShadowOn == 0.) return 1.;
-  vec4 s = place * vec4(world + normal * .7 + from * .5, 1.);
+  vec4 s = place * vec4(world + normal * uReach.z + from * uReach.w, 1.);
   vec3 p = s.xyz / s.w;
   if (p.x <= 0. || p.x >= 1. || p.y <= 0. || p.y >= 1. || p.z >= 1.) return 1.;
   float turn = 6.2831853 * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))) + uSpin);
   // No edge is sharper than the shadow picture.
-  float gap = 0., found = 0., least = min(.7, max(28. * size, 1.5 * uShadowTexel * uShadowSize.x));
+  float gap = 0., found = 0., least = min(uReach.x, max(uReach.y * size, 1.5 * uShadowTexel * uShadowSize.x));
   for (int i = 0; i < 6; i++) {
-    float d = casterAt(map, p.xy + spread(i, 6., turn) * max(28. * size, least) / uShadowSize.x);
-    if (d < p.z) { gap += p.z - d; found++; }
+    float d = casterAt(map, p.xy + (uSingle ? inward(i, 6., turn) : spread(i, 6., turn)) * max(uReach.y * size, least) / uShadowSize.x);
+    if (d < p.z) { gap += uSingle ? 1. / (p.z - d + 1e-5) : p.z - d; found++; }
   }
   if (found == 0.) return 1.;
-  float wide = clamp(gap / found * uShadowSize.y * size, least, 37. * size + least) / uShadowSize.x, sum = 0.;
+  float wide = clamp((uSingle ? found / gap : gap / found) * uShadowSize.y * size, least, 1.32142857 * uReach.y * size + least) / uShadowSize.x, sum = 0.;
   for (int i = 0; i < 10; i++) sum += step(p.z, casterAt(map, p.xy + spread(i, 10., turn + 1.7) * wide));
   return sum / 10.;
 }
@@ -106,6 +115,7 @@ export class Lights {
     for (const [lamp, size] of [[this.key, shadowSize], [this.rim, shadowSize / 2]] as const) {
       lamp.castShadow = true
       lamp.shadow.mapSize.set(size, size)
+      lamp.shadow.camera.userData.across = size
       lamp.shadow.bias = -.0006
       lamp.shadow.normalBias = .6
       lamp.shadow.radius = 3
@@ -146,9 +156,13 @@ export class Lights {
     return true
   }
 
-  // Fit the shadow around what is shown.
-  frame(centre: THREE.Vector3, radius: number) {
+  // Fit the shadow around what is shown. `hair` is the height of hairs that stand
+  // one by one: then even the shadow of a single hair right beside its hole counts.
+  frame(centre: THREE.Vector3, radius: number, hair = 0) {
     this.turned = ''
+    lightUniforms.uSingle.value = hair > 0
+    if (hair) lightUniforms.uReach.value.set(Math.max(.03, 3 * radius * lightUniforms.uShadowTexel.value), 1.4 * hair + 1, .06, .04)
+    else lightUniforms.uReach.value.set(.7, 28, .7, .5)
     for (const lamp of [this.key, this.rim, this.fill]) { lamp.target.position.copy(centre); lamp.target.updateMatrixWorld() }
     for (const {shadow: {camera}} of [this.key, this.rim]) {
       camera.left = camera.bottom = -radius; camera.right = camera.top = radius

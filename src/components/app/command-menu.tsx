@@ -5,11 +5,12 @@ import {
 } from 'lucide-react'
 import {defaultFilter} from 'cmdk'
 import {switchKey} from '#lab/hair/settings.js'
-import {hairSettings, scalpSettings, settings, switches} from '#lab/settings.js'
+import {hairSettings, scalpSettings, settings, squareSettings, switches} from '#lab/settings.js'
 import {Command, CommandDialog, CommandGroup, CommandInput, CommandItem, CommandList, CommandShortcut} from '@/components/ui/command'
 import * as grown from '@/panels/grown'
 import {cardOf, useLiving} from '@/panels/scalp'
-import {flagsOf, layers, lights} from '@/panels/show'
+import {flagsOf, layersOf, lights} from '@/panels/show'
+import {squareCard} from '@/panels/square'
 import {pages} from '@/panels/tests'
 import {tools} from '@/panels/tools'
 import {chooseFile, saveCase, saveMotion, savePicture} from '@/state/files'
@@ -27,7 +28,9 @@ const grownGroup = 'grown', grownRows = (hairSettings as unknown as Item[]).map(
 // Retwist and separation days are set where they happen, on the time track.
 const careDays = new Set(['serviceDay', 'separationDay', 'capture'])
 
-const homeOf = (key: string, group: string): [PanelName, string?] => careDays.has(key) ? ['growth'] : group === 'scalp' ? [cardOf(key)] : group === grownGroup ? [grown.cardOf(key)] : homes[group] ?? ['hair']
+// On a square of scalp a setting has another card, or none when it only concerns locs.
+const onSquare = (key: string, group: string): PanelName | null => group === 'scalp' ? cardOf(key) : key === 'gravity' ? 'tools' : squareCard(key)
+const homeOf = (key: string, group: string): [PanelName, string?] => lab.state.workspace === 'scalp' ? [onSquare(key, group) ?? 'hair'] : careDays.has(key) ? ['growth'] : group === 'scalp' ? [cardOf(key)] : group === grownGroup ? [grown.cardOf(key)] : homes[group] ?? ['hair']
 export function goToSetting(key: string, group: string) {
   const [panel, page = ''] = homeOf(key, group)
   lab.show(panel, page)
@@ -63,14 +66,14 @@ export function CommandMenu() {
 // Only there while the menu is open.
 function Everything() {
   const growing = useLab(s => s.growing), playing = useCase(c => c.playing), undo = useCase(c => c.canUndo), redo = useCase(c => c.canRedo), baseline = useCase(c => c.baseline), sections = useCase(c => c.sections) ?? [], living = useLiving()
-  const now = useSettings(), ownHairs = now[switchKey] === true, growable = now[switchKey] !== undefined
+  const now = useSettings(), ownHairs = now[switchKey] === true, growable = now[switchKey] !== undefined, square = useLab(s => s.workspace === 'scalp')
   const together = useLab(s => s.together), state = useLab(s => s), here = viewOf(state.workspace), {tool, layer: shown} = state
   const [search, setSearch] = useState(''), typed = search.trim()
   const labelOf = (panel: PanelName) => panels.find(p => p.name === panel)?.label
   const scale = <SlidersHorizontal />
   const entries: [string, (Entry | false | undefined)[]][] = [
     ['This case', [
-      {name: 'New head…', icon: <Sprout />, words: 'start over reset preset stage starter budding teen mature rooted', run: () => lab.store.set({dialog: 'new'})},
+      !square && {name: 'New head…', icon: <Sprout />, words: 'start over reset preset stage starter budding teen mature rooted', run: () => lab.store.set({dialog: 'new'})},
       {name: 'Open a file…', icon: <FolderOpen />, words: 'load file json study', run: chooseFile},
       {name: 'Save this case', icon: <Save />, words: 'file json download export', run: () => void saveCase()},
       {name: 'Save a picture', icon: <Camera />, words: 'png image screenshot photo', run: () => void savePicture()},
@@ -88,9 +91,9 @@ function Everything() {
       {name: 'Hide all panels', icon: <EyeOff />, keys: 'M', words: 'clean only model full screen interface', run: () => lab.hide(true)},
     ]],
     ['Do', [
-      ...tools.filter(t => here.tools.includes(t.tool) && canPull(t.tool, now)).map(({tool: id, name, key, icon: Icon}) => ({name: tool === id ? name + ': stop' : name, icon: <Icon />, keys: key, words: 'tool drag hand', run: () => lab.setTool(tool === id ? 'look' : id)})),
+      ...tools.filter(t => here.tools.includes(t.tool) && canPull(t.tool, here.view, now)).map(({tool: id, name, key, icon: Icon}) => ({name: tool === id ? name + ': stop' : name, icon: <Icon />, keys: key, words: 'tool drag hand', run: () => lab.setTool(tool === id ? 'look' : id)})),
       {name: growing ? 'Stop growing' : 'Let the hair grow', icon: growing ? <Pause /> : <Play />, keys: 'Space', words: 'time growth play', run: () => growing ? lab.stopGrowing() : void lab.grow()},
-      !ownHairs && {name: 'Retwist on this day', icon: <Tornado />, words: 'care service maintenance', run: () => lab.retwistNow()},
+      !ownHairs && !square && {name: 'Retwist on this day', icon: <Tornado />, words: 'care service maintenance', run: () => lab.retwistNow()},
       {name: playing ? 'Hold the hair still' : 'Let the hair move', icon: <HandHelping />, words: 'physics gravity play motion', run: () => void lab.call(playing ? 'pause' : 'play')},
       {name: 'Head upright', icon: <RotateCcw />, keys: 'R', words: 'tilt turn straight', run: () => void lab.call('straighten')},
     ]],
@@ -99,20 +102,21 @@ function Everything() {
       {name: 'Everything in view', icon: <Focus />, keys: 'F', words: 'fit view camera zoom all', run: () => lab.fit()},
       {name: 'Zoom in', icon: <ZoomIn />, keys: '+', words: 'view camera closer larger', run: () => lab.viewer.zoom(.7)},
       {name: 'Zoom out', icon: <ZoomOut />, keys: '−', words: 'view camera away smaller', run: () => lab.viewer.zoom(1.4)},
-      ...layers.filter(l => l[0] !== shown).map(([layer, name, about]) => ({name: `Show the ${name.toLowerCase()}`, icon: <Eye />, words: 'layer display ' + about, run: () => lab.setLayer(layer)})),
+      ...layersOf(square).filter(l => l[0] !== shown).map(([layer, name, about]) => ({name: `Show the ${name.toLowerCase()}`, icon: <Eye />, words: 'layer display ' + about, run: () => lab.setLayer(layer)})),
       ...lights.filter(l => l[0] !== state.light).map(([light, name, about]) => ({name: `Light: ${name.toLowerCase()}`, icon: <Lightbulb />, words: 'lamp sun shine studio ' + about, run: () => lab.setView({light})})),
-      ...flagsOf(ownHairs).map(({flag, name, note, words, invert = false}) => ({name: `${name}: turn ${state[flag] !== invert ? 'off' : 'on'}`, icon: <Eye />, words: note + ' ' + words, run: () => lab.setView({[flag]: !state[flag]})})),
+      ...flagsOf(ownHairs, square).map(({flag, name, note, words, invert = false}) => ({name: `${name}: turn ${state[flag] !== invert ? 'off' : 'on'}`, icon: <Eye />, words: note + ' ' + words, run: () => lab.setView({[flag]: !state[flag]})})),
     ]],
     ['Cards', [
-      ...panels.map(({name, label, icon: Icon, about}) => ({name: label, icon: <Icon />, words: about, run: () => lab.show(name)})),
-      ...pages.map(({page, name, about, words}) => ({name, icon: <FlaskConical />, card: 'Tests', words: about + ' ' + words, run: () => lab.show('tests', page)})),
+      ...panels.filter(p => here.panels.includes(p.name)).map(({name, label, icon: Icon, about}) => ({name: label, icon: <Icon />, words: about, run: () => lab.show(name)})),
+      ...(here.panels.includes('tests') ? pages : []).map(({page, name, about, words}) => ({name, icon: <FlaskConical />, card: 'Tests', words: about + ' ' + words, run: () => lab.show('tests', page)})),
     ]],
     ['Settings', [
-      growable && {name: `Real hairs only: turn ${ownHairs ? 'off' : 'on'}`, icon: scale, card: 'Hair', words: 'grow engine every hair hole day by day realistic', run: () => { lab.show('hair'); void lab.apply({[switchKey]: !ownHairs}) }},
-      !ownHairs && {name: 'Stage', icon: scale, card: 'Hair', words: 'starter budding teen mature rooted age', run: () => lab.show('hair')},
-      {name: 'Parting pattern', icon: scale, card: 'Hair', words: 'grid aligned staggered uneven parting', run: () => goToSetting('pattern', 'hair')},
-      ...[...settings as Item[], ...living ? scalpSettings as Item[] : [], ...ownHairs ? grownRows : []].filter(s => s.key !== 'ageDays' && !(ownHairs && grown.without(s.key, s.group))).map(({key, label, group, help}) => ({name: label, icon: scale, card: labelOf(homeOf(key, group)[0]), words: help, run: () => goToSetting(key, group)})),
-      ...(ownHairs ? [] : switches as {key: string; label: string; help: string}[]).map(({key, label, help}) => {
+      growable && !square && {name: `Real hairs only: turn ${ownHairs ? 'off' : 'on'}`, icon: scale, card: 'Hair', words: 'grow engine every hair hole day by day realistic', run: () => { lab.show('hair'); void lab.apply({[switchKey]: !ownHairs}) }},
+      !ownHairs && !square && {name: 'Stage', icon: scale, card: 'Hair', words: 'starter budding teen mature rooted age', run: () => lab.show('hair')},
+      !square && {name: 'Parting pattern', icon: scale, card: 'Hair', words: 'grid aligned staggered uneven parting', run: () => goToSetting('pattern', 'hair')},
+      ...[...settings as Item[], ...living ? scalpSettings as Item[] : [], ...ownHairs || square ? grownRows : [], ...square ? squareSettings as Item[] : []]
+        .filter(s => s.key !== 'ageDays' && (square ? !!onSquare(s.key, s.group) : !(ownHairs && grown.without(s.key, s.group)))).map(({key, label, group, help}) => ({name: label, icon: scale, card: labelOf(homeOf(key, group)[0]), words: help, run: () => goToSetting(key, group)})),
+      ...(ownHairs || square ? [] : switches as {key: string; label: string; help: string}[]).map(({key, label, help}) => {
         const panel: PanelName = key === 'organicShaft' ? 'hair' : 'growth'
         return {name: label, icon: scale, card: labelOf(panel), words: help, run: () => { lab.show(panel); setTimeout(() => lab.store.set({spotlight: key}), 60) }}
       }),

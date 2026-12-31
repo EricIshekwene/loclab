@@ -68,10 +68,19 @@ const hairs = new Hairs()
 /** Colour of a hair as the drawing wants it: 0 to 255 for red, green, blue, before the drawing darkens them.
  * @source the range of the shades of lab/groom.js, which were matched to photos of 4C hair; a white hair is fifteen times as light
  */
-function ink(seed, who, generation, white) {
+export function ink(seed, who, generation, white) {
   if (white) return [255, 240, 218]
   const a = draw(seed, P.look, who, generation, 31), b = draw(seed, P.look, who, generation, 32), l = 2.8 + 5.4 * a * a + 4.8 * b * b * b
   return [1.04 * l, .84 * l, .73 * l]
+}
+
+/** The openings of the skin with what is known about each hole: both widths of its hair, and whether that hair grows, rests or has fallen.
+ * @param {object} openings - see lab/scalp/openings.js @param {object} records - the roots, see `holesAt` @param {Function} phaseOf - phase of the hair in a hole, as numbered in clock.js
+ */
+export function openedBy(openings, records, phaseOf) {
+  openings.wide.set(records.wide); openings.thin.set(records.thin)
+  for (let k = 0; k < openings.count; k++) openings.phase[k] = phaseOf(k)
+  return openings
 }
 
 /** How fast light dies between the hairs of a loc [1/mm].
@@ -188,7 +197,8 @@ export function drawGrown(h, s, level, {block, count, shade}) {
   return {
     id: h.id, level, strands, core, body, picture: null,
     shade: drawn ? shade({points: roots, stride: 3, steps, count, normals, widths, lengths}, s) : null,
-    openings: openingsOf({points: roots, stride: 3, steps, count, normals, widths, lengths, width: s.width, depth: s.depth}),
+    // A first look at the shape of the loc has no hairs, so it cannot tell where they stand in the skin.
+    openings: drawn ? openedBy(openingsOf({points: roots, stride: 3, steps, count, normals, widths, lengths, width: s.width, depth: s.depth}), records, k => clock.phase(k)) : null,
     stats: {time, ms: performance.now() - started, hairs: all, shown, metres: drawn ? length / 1000 : undefined, generated, drawn: strands.points - strands.hairs, freeEnds, longest, day: loc.day},
   }
 }

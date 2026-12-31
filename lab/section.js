@@ -22,6 +22,7 @@ import {drawGrown} from './hair/drawing.js'
 import {on as grown} from './hair/grown.js'
 import {loadedInside} from './hair/inside.js'
 import {valuesOf} from './hair/settings.js'
+import {drawSquare} from './square-drawing.js'
 
 const {abs, atan2, ceil, cos, exp, floor, max, min, round, sin, sqrt, PI} = Math
 
@@ -264,6 +265,8 @@ function scalpShade({points: p, stride, steps: N, count, normals: follicles, wid
  * worked out: the centre line of every hair, three numbers for each point.
  * @param {any} h @param {any} s @param {import('../src/sim/protocol').Level} level @param {Float32Array | null} paths */
 export function buildSection(h, s, level, paths = null) {
+  // A square of scalp with single hairs has one drawing for all distances.
+  if (h.plot) return drawSquare(h, s, scalpShade)
   // Locs of the growth engine are drawn from their own hairs. Their solved blocks have to be loaded before, see lab/hair/inside.js.
   if (grown(s)) { const blocks = loadedInside(valuesOf(s)); return drawGrown(h, s, level, {block: blocks[0], count: footprint(h, s).hairs, shade: scalpShade}) }
   const plan = levels[level], started = performance.now(), time = {}
@@ -304,8 +307,8 @@ export function buildSection(h, s, level, paths = null) {
 
 // Every buffer of a finished section, to hand it over without a copy.
 export function buffersOf(section) {
-  const {strands, core, picture, shade, openings, body} = section
+  const {strands, core, picture, shade, openings, body, plot} = section
   return [strands.pack.buffer, ...(strands.place ? [strands.place.buffer] : []), strands.index.buffer, strands.cuts.buffer, strands.slots.buffer, strands.parts.buffer, ...Object.values(core).map(a => a.buffer),
-    ...(body ? [body.wide.buffer, body.dark.buffer] : []), ...(picture ? [picture.data.buffer] : []), ...(shade ? [shade.data.buffer] : []), ...(openings ? openingBuffers(openings) : [])]
+    ...(body ? [body.wide.buffer, body.dark.buffer] : []), ...(plot ? [plot.pores.buffer] : []), ...(picture ? [picture.data.buffer] : []), ...(shade ? [shade.data.buffer] : []), ...(openings ? openingBuffers(openings) : [])]
 }
 export const bytesOf = section => buffersOf(section).reduce((sum, b) => sum + b.byteLength, 0)

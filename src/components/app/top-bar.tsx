@@ -5,6 +5,8 @@ import {Button} from '@/components/ui/button'
 import {Tabs, TabsList, TabsTrigger} from '@/components/ui/tabs'
 import {lab, useCase, useLab} from '@/state/lab'
 import {views, type View} from '@/state/views'
+import {sizeOf} from '@/panels/square'
+import {whole} from './stats'
 import {Hint} from './hint'
 import {Logo} from './marks'
 
@@ -12,7 +14,7 @@ export const command = lab.keyName
 
 export function MenuButton({small = false}: {small?: boolean}) {
   const locs = useCase(c => c.settings.count), length = useCase(c => c.settings.length), wide = useCase(c => c.settings.diameter)
-  const crop = useCase(c => !!c.settings.patch), today = useCase(c => c.long)
+  const crop = useCase(c => !!c.settings.patch), today = useCase(c => c.long), plot = useCase(c => c.plot)
   return (
     <div className="pointer-events-auto flex flex-col items-start gap-1.5">
       <Hint text="Open, save, search and everything else" keys={command + 'K'}>
@@ -22,7 +24,7 @@ export function MenuButton({small = false}: {small?: boolean}) {
       </Hint>
       {locs !== undefined && !small && (
         <p className="tabular pl-3 text-xs text-muted-foreground">
-          {crop ? '2 locs' : `${locs} locs`} · {today ? `about ${Math.round(today)} mm long today` : `${Number(length)} mm long · ${Number(wide)} mm thick`}
+          {plot ? `${sizeOf(plot)} · ${whole(plot.hairs)} hairs` : <>{crop ? '2 locs' : `${locs} locs`} · {today ? `about ${Math.round(today)} mm long today` : `${Number(length)} mm long · ${Number(wide)} mm thick`}</>}
         </p>
       )}
     </div>

@@ -43,6 +43,10 @@ export interface Section {
   // half width at every joint in mm, how fast light dies between the hairs in 1/mm, and
   // the short side of a hair divided by its long side.
   body?: {wide: Float32Array; dark: Float32Array; flat: number}
+  // Only for a square of scalp with single hairs, see lab/square-drawing.js. For each hair its hole,
+  // the way the skin looks there and one way across, four numbers each. And the square as a flat
+  // place: its middle, the ways along, over and up, the height of its hair and its side in mm.
+  plot?: {pores: Float32Array; p: number[]; along: number[]; over: number[]; up: number[]; tall: number; side: number}
   picture: {data: Uint8Array; width: number; height: number; end: number} | null
   shade: {left: number; top: number; width: number; height: number; data: Float32Array} | null
   openings: Openings | null

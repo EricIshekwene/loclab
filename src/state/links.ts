@@ -9,11 +9,14 @@ export interface Start { workspace: Workspace; change?: Settings; panel?: PanelN
 
 // `marked` is the view that an offline file names inside.
 export function startFrom({pathname, search, hash}: {pathname: string; search: string; hash: string}, marked = ''): Start {
-  const pair = /two-?locs/i.test(pathname) || new URLSearchParams(search).get('w') === 'pair' || (marked === 'pair' && !/^\/(head)?$/.test(pathname)), workspace: Workspace = pair ? 'pair' : 'head'
+  const asked = new URLSearchParams(search).get('w'), scalp = /^\/scalp\/?$/i.test(pathname) || asked === 'scalp'
+  const pair = !scalp && (/two-?locs/i.test(pathname) || asked === 'pair' || (marked === 'pair' && !/^\/(head)?$/.test(pathname))), workspace: Workspace = scalp ? 'scalp' : pair ? 'pair' : 'head'
   const dated = /^#growth-(\d{1,9})$/.exec(hash), day = dated ? Number(dated[1]) : -1
   if (dated && day <= setting.ageDays.max) return {workspace, change: {ageDays: day}, panel: pair ? 'growth' : undefined}
   switch (hash) {
     case '#growth': return {workspace, panel: 'growth'}
+    // The addresses below belong to earlier versions, which had no view of the scalp.
+    case scalp ? hash : '': return {workspace}
     case '#pair': return {workspace, change: {patch: true}}
     case '#pair-growth': return {workspace, change: {patch: true}, panel: 'growth'}
     case '#growth90': return {workspace, change: {patch: true, ageDays: 90}, panel: 'growth'}

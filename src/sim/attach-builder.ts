@@ -146,6 +146,8 @@ export function attachBuilder(port: Port, breathe: () => Promise<void>) {
       if (found) { send(key, ready, found, true); return }
     }
     const {h, settings} = sources.get(key)!
+    // A square of scalp is drawn quicker than it could be stored.
+    if (h.plot) { send(key, level, buildSection(h, settings, level) as Section, false); return }
     // Grown locs take the way their hairs lie from blocks that were solved before.
     if (grown(settings)) await insideFor(valuesOf(settings))
     const section = buildSection(h, settings, level) as Section
