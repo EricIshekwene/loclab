@@ -2,7 +2,6 @@
 // the page when a browser does not allow workers for local files.
 import {loadEngine} from '../../lab/engine.js'
 import {Simulation} from '../../lab/simulation.js'
-import {grownTo} from '../../lab/hair/grown.js'
 import {switchKey} from '../../lab/hair/settings.js'
 import {summaryOf} from '../../lab/hair/summary.js'
 import {appearanceOf, sectionKey} from '../../lab/section-key.js'
@@ -93,10 +92,7 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
   function grownOf(sim: Sim, id: string): Grown {
     const h: any = sim.find(id)
     let sum = counted.get(h.radii)
-    if (!sum) {
-      const about: any = summaryOf(h, sim.settings), {skin, clock} = grownTo(h, sim.settings, about.holes).loc
-      counted.set(h.radii, sum = {id, ...about, since: skin - (about.sinceRetwist === null ? 0 : clock.growth.at(about.day - about.sinceRetwist))} as Grown)
-    }
+    if (!sum) counted.set(h.radii, sum = {id, ...summaryOf(h, sim.settings)} as Grown)
     return sum
   }
   function stateOf(sim: Sim): CaseState {

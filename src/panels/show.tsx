@@ -24,9 +24,9 @@ export type Flag = 'felt' | 'shadows' | 'grid' | 'flat' | 'finest'
 export const flags: {flag: Flag; name: string; note: string; words: string; invert?: boolean}[] = [
   {flag: 'felt', invert: true, name: 'Only simulated hairs', note: 'Hides the painted curls on the surface of the locs', words: 'painted felt texture surface real'},
   {flag: 'finest', name: 'Full detail everywhere', note: 'Draws every point of every hair, also from afar. Slower.', words: 'level quality fibres density'},
-  {flag: 'shadows', name: 'Shadows', note: 'Locs cast shadows on the face and on each other', words: 'light'},
-  {flag: 'grid', name: 'Scale and floor grid', note: 'A scale in millimetres, and lines on the floor', words: 'ruler size measure'},
-  {flag: 'flat', name: 'No perspective', note: 'For comparing sizes, as in a drawing', words: 'orthographic flat lens camera'},
+  {flag: 'shadows', name: 'Shadows', note: 'Locs cast shadows on the face and on each other.', words: 'light'},
+  {flag: 'grid', name: 'Scale and floor grid', note: 'A scale in millimetres, and lines on the floor.', words: 'ruler size measure'},
+  {flag: 'flat', name: 'No perspective', note: 'For comparing sizes, as in a drawing.', words: 'orthographic flat lens camera'},
 ]
 
 // Locs of nothing but their own hairs have nothing painted on them.
