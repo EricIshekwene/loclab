@@ -84,7 +84,7 @@ export class Skins {
   private tiles: object | null = null
   private readonly worker = new ScalpWorker({name: 'scalp'})
   private settings: Record<string, number> = {}
-  private whole: Settings | null = null
+  private whole: Settings = {}
   private seed = 2026
   private day = 0
   private map: PoreMap | null = null
@@ -124,7 +124,7 @@ export class Skins {
   }
   // Tone, oil, flakes and so on, and the size of this head.
   set(settings: Settings, width: number, depth: number) {
-    this.settings = numbers(settings); this.whole = settings['hair.on'] ? settings : null; this.seed = Number(settings.seed ?? 2026); this.day = Number(settings.ageDays ?? 0)
+    this.settings = numbers(settings); this.whole = settings; this.seed = Number(settings.seed ?? 2026); this.day = Number(settings.ageDays ?? 0)
     this.unit.uGeometryToUnit.value.set(1 / width, 1 / depth)
     for (const look of [this.piece, this.tissue, this.roots, this.head]) look?.set(this.settings)
   }
@@ -155,7 +155,8 @@ export class Skins {
   }
   private readonly marked = new Set<string>()
 
-  askPieces(pieces: PieceAsk[]) { this.ask({kind: 'pieces', ticket: ++this.ticket.pieces, settings: this.settings, whole: this.whole, seed: this.seed, day: this.day, pieces}) }
+  // The holes of grown locs and of single hairs belong to the head. Those of the older locs are counted for each loc.
+  askPieces(pieces: PieceAsk[], single: boolean) { this.ask({kind: 'pieces', ticket: ++this.ticket.pieces, settings: this.settings, whole: single || this.whole['hair.on'] ? this.whole : null, seed: this.seed, day: this.day, pieces}) }
   get settled() { return !!this.tiles && this.done.pores === this.ticket.pores && this.done.pieces === this.ticket.pieces }
   dispose() { this.worker.terminate(); for (const look of [this.piece, this.tissue, this.roots, this.head]) look?.dispose() }
 }

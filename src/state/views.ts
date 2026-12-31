@@ -25,8 +25,9 @@ const panels: PanelName[] = ['hair', 'head', 'growth', 'tools', 'tests']
 export const views: ViewInfo[] = [
   {view: 'head', name: 'Full head', about: 'Every loc on the head', words: 'whole all locs', opening: 'Opening the full head', path: '/', tools: ['pull', 'turn', 'move'], first: 'look', panels},
   {view: 'pair', name: 'Two locs', about: 'Two neighbours with all their hairs', words: 'pair close strand crop', opening: 'Opening two locs', path: '/two-locs', tools: ['pull', 'hair', 'turn', 'move'], first: 'look', panels},
+  {view: 'scalp', name: 'Scalp', about: 'A square of skin with single hairs', words: 'square skin root follicle single hair strand close', opening: 'Opening the scalp', path: '/scalp', tools: ['hair'], first: 'hair', panels: ['hair', 'head', 'growth', 'tools']},
 ]
 export const viewOf = (view: View) => views.find(v => v.view === view)!
 // The hairs of a loc that grows hair by hair can't be taken out of it yet.
 export const tied = 'Single hairs of grown locs can’t be pulled yet.'
-export const canPull = (tool: Tool, settings?: Settings) => tool !== 'hair' || settings?.['hair.on'] !== true
+export const canPull = (tool: Tool, view: View, settings?: Settings) => tool !== 'hair' || view === 'scalp' || settings?.['hair.on'] !== true

@@ -1,7 +1,7 @@
 // Messages between the page, the simulation and the workers that build hair.
 import type {Section} from '@/viewer/section'
 
-export type Workspace = 'head' | 'pair'
+export type Workspace = 'head' | 'pair' | 'scalp'
 export type Settings = Record<string, number | boolean>
 export type Level = 'draft' | 'far' | 'near' | 'mid' | 'full' | 'core'
 
@@ -15,6 +15,9 @@ export interface Row {
   root: [number, number, number]
   normal: [number, number, number]
   box: [number, number, number, number]
+  // Not a loc but a square of scalp with single hairs. Its line runs straight up to
+  // the ends of the hair, `radius` reaches from its middle to a corner.
+  plot?: boolean
 }
 // Where a hair was taken: on the way from the scalp into a loc, or on the surface of a loc, wound round it or loose.
 export type HairKind = 'root' | 'wound' | 'loose'
@@ -131,6 +134,8 @@ export interface Grown {
   free: number
   stage: 'loose' | 'half locked' | 'locked'
 }
+// What stands on the square of scalp today. Counts and mm.
+export interface Plot { place: string | null; sideMm: number; areaMm2: number; holes: number; hairs: number; meanMm: number; longestMm: number; heightMm: number }
 export interface PlanCase { name: string; split: string; stage: number; count: number; current: boolean; opened: boolean }
 export interface Plan {
   scope: string; input: Settings; block?: number; round: number; locked: number; stale: boolean
@@ -155,6 +160,8 @@ export interface CaseState {
   pair: string[]
   selected: string
   neighbours: string[]
+  // Only in the view of the scalp.
+  plot: Plot | null
   sections: string[]
   staticPose: boolean
   playing: boolean

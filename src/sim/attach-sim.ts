@@ -5,9 +5,11 @@ import {Simulation} from '../../lab/simulation.js'
 import {insideAll} from '../../lab/hair/inside.js'
 import {switchKey} from '../../lab/hair/settings.js'
 import {summaryOf} from '../../lab/hair/summary.js'
+import {readyHair, regions, Square} from '../../lab/scalp/square.js'
+import {heights} from '../../lab/square-drawing.js'
 import {appearanceOf, sectionKey} from '../../lab/section-key.js'
 import {Crew, type Watch} from './growing'
-import type {Bare, Care, CaseState, FromSim, Grown, HairPath, Lost, Pose, Readings, Row, Settings, Stop, Strands, ToSim, Workspace} from './protocol'
+import type {Bare, Care, CaseState, FromSim, Grown, HairPath, Lost, Plot, Pose, Readings, Row, Settings, Stop, Strands, ToSim, Workspace} from './protocol'
 
 type Sim = InstanceType<typeof Simulation>
 type Port = {postMessage(message: unknown, transfer?: Transferable[]): void; onmessage: ((e: MessageEvent) => void) | null}
@@ -18,7 +20,7 @@ const actions = new Set(['set', 'setTogether', 'grow', 'toggleLock', 'lockAll', 
   'isolate', 'crownPair', 'play', 'pause', 'standStill', 'earth', 'releasePulls', 'settleContact', 'spread', 'hold', 'letGo', 'straighten',
   'hairAt', 'pullHair', 'pluck', 'cutHair', 'putAllBack', 'takeHair', 'pickHair', 'showHair', 'selectHair', 'putHairBack', 'setHairMaterial', 'setGrip', 'hairReadings', 'hairRecord', 'crossings',
   'crossingRecord', 'nextCrossing', 'showCrossing', 'part', 'contactSetup', 'growthOf', 'growthReport', 'growthSummary', 'hairsOf', 'setEvents', 'addEvent', 'removeEvent', 'matched', 'matchedFile', 'undo', 'redo',
-  'snapshot', 'restore', 'motionRecord'])
+  'snapshot', 'restore', 'motionRecord', 'moveTo'])
 
 // After a step in time the hairs of the pair still have to meet. What is in this
 // list doesn't look at them and goes ahead meanwhile. Everything else waits.
@@ -57,7 +59,7 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
     const bare = sim.pulled.bare as Bare[], bared = whole || bare !== sent.bare
     sent.lost = lost; sent.bare = bare
     return {
-      kind: 'pose', workspace: sim.workspace as Workspace, build, lines: withLines ? flat(sim.strands).lines : null,
+      kind: 'pose', workspace: sim.workspace as Workspace, build, lines: withLines && !(sim instanceof Square) ? flat(sim.strands).lines : null,
       position: sim.position.toArray(), quaternion: sim.rotation.toArray(),
       targetPosition: sim.targetPosition.toArray(), targetQuaternion: sim.targetRotation.toArray(),
       probes: sim.probes.map((p: any) => ({id: p.id, owner: p.owner, line: p.line})),
@@ -71,9 +73,9 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
   function show(sim: Sim, strands: any[], settings: Settings, preview: boolean) {
     build++
     const appearance = appearanceOf(settings)
-    const keys: string[] = preview ? strands.map(h => sectionKey(h, settings, appearance)) : sim.sections.map((s: any) => s.key)
+    const keys: string[] = strands.map((h, i) => h.plot ? h.key : preview ? sectionKey(h, settings, appearance) : sim.sections[i].key)
     const rows: Row[] = strands.map((h, i) => ({
-      id: h.id, key: keys[i], joints: h.line.length, length: h.L, radius: h.r, root: h.p, normal: h.n, box: h.box,
+      id: h.id, key: keys[i], joints: h.line.length, length: h.L, radius: h.r, root: h.p, normal: h.n, box: h.box, ...(h.plot && {plot: true}),
     }))
     // Each worker gets the inputs of its own sections before the page asks for them.
     builders.forEach((target, w) => {
@@ -88,7 +90,16 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
     if (!preview && sim.living?.scalp?.moved) postPose(poseOf(sim, true, true))
   }
   // The guides that the hairs on show are made for.
-  const shown = (sim: Sim) => sim.living ? sim.drawnFrom : sim.strands
+  const shown = (sim: Sim) => sim instanceof Square ? [squareAt(sim.stand, sim.settings as Settings)] : sim.living ? sim.drawnFrom : sim.strands
+  // A square of scalp in the form of a guide: straight up from its middle, with a joint for each
+  // step of the table by height, and with what lab/square-drawing.js needs to draw its hairs.
+  function squareAt(stand: any, settings: Settings) {
+    const {plot: {id, box, p, n, L, r}, key, records: {position, normal, bend, wide, thin}, count, steps, points, lengths, generation, phase, thick, who, white} = stand
+    return {
+      plot: true, id, key, box, p, n, L, r, line: Array.from({length: heights + 1}, (_, i) => p.map((x: number, k: number) => x + i / heights * L * n[k])), sideMm: settings['square.side'],
+      count, steps, points, lengths, generation, phase, thick, who, white, position, normal, bend, wide, thin,
+    }
+  }
   // Hidden parts of a guide do not survive a message on their own. Speed and twist of its pieces are not drawn.
   const plain = (h: any): any => {
     const {velocity: _, roll: _roll, ...copy} = h
@@ -103,18 +114,26 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
     if (!sum) counted.set(key, sum = {id, ...summaryOf(today, sim.settings)} as Grown)
     return sum
   }
+  // What stands on a square of scalp today.
+  function plotOf({stand, living, settings: s}: any): Plot {
+    const gone = new Map((living.lost() as Lost[]).map(l => [l.serial, l.stubMm])), lengths = Array.from(stand.lengths as Float32Array, (mm, k) => Math.min(mm, gone.get(k) ?? mm)).filter(mm => mm > 0)
+    return {
+      place: regions.find(({at: [u, v]}) => Math.abs(u - s['square.u']) < .005 && Math.abs(v - s['square.v']) < .005)?.id ?? null, sideMm: s['square.side'], areaMm2: stand.areaMm2,
+      holes: stand.count, hairs: lengths.length, meanMm: lengths.reduce((a, b) => a + b, 0) / Math.max(1, lengths.length), longestMm: lengths.reduce((a, b) => Math.max(a, b), 0), heightMm: stand.plot.L,
+    }
+  }
   function stateOf(sim: Sim): CaseState {
-    const {settings: s} = sim, own = s[switchKey] === true
+    const {settings: s} = sim, plot = sim instanceof Square ? plotOf(sim) : null, own = s[switchKey] === true && !plot
     return {
       kind: 'state', workspace: sim.workspace as Workspace, settings: {...s}, locks: [...sim.locks] as string[], edits: sim.edits, pair: sim.pair.slice(),
-      selected: sim.selected, neighbours: sim.neighbours(), sections: sim.cells.map((h: any) => h.id),
+      selected: sim.selected, neighbours: plot ? [] : sim.neighbours(), sections: sim.cells.map((h: any) => h.id), plot,
       staticPose: sim.staticPose, playing: sim.playing && !sim.resting, changed: sim.changed, ticks: sim.ticks, steps: sim.steps, canUndo: sim.canUndo, canRedo: sim.canRedo,
       held: sim.grip?.kind ?? '', info: sim.info, peaks: sim.peaks,
       carried: sim.carried && {...sim.carried, residuals: undefined}, settling: !!sim.awaiting,
-      growth: own ? [] : sim.pair.map((id: string) => sim.growthOf(id)), grown: own ? sim.pair.map((id: string) => grownOf(sim, id)) : [], events: sim.events as Care[], long: own ? sim.strands.reduce((sum: number, h: any) => sum + h.L, 0) / sim.strands.length : null, traits: sim.traitsOf(),
+      growth: own || plot ? [] : sim.pair.map((id: string) => sim.growthOf(id)), grown: own ? sim.pair.map((id: string) => grownOf(sim, id)) : [], events: sim.events as Care[], long: own ? sim.strands.reduce((sum: number, h: any) => sum + h.L, 0) / sim.strands.length : null, traits: plot ? {} : sim.traitsOf(),
       released: sim.freed as CaseState['released'],
       hair: sim.chosenHair, gripPercent: sim.gripPercent, material: sim.material, scope: sim.scope, baseline: !!sim.baseline,
-      plan: sim.planState(), recorded: sim.recording?.frames.length ?? 0, readings: sim.readings as Readings | null,
+      plan: plot ? null : sim.planState(), recorded: sim.recording?.frames.length ?? 0, readings: sim.readings as Readings | null,
     }
   }
   function report(sim: Sim) {
@@ -127,14 +146,17 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
   function simOf(workspace: Workspace, change?: Settings, like: Sim | null = null): Sim {
     let sim = sims.get(workspace)
     if (!sim) {
-      sim = new Simulation(engine, workspace, {onStrands: (s: Sim) => { looking = false; if (s === showing) show(s, shown(s), s.settings, false) }})
+      const options = {onStrands: (s: Sim) => { looking = false; if (s === showing) show(s, shown(s), s.settings, false) }}
+      sim = workspace === 'scalp' ? new Square(engine, options) as unknown as Sim : new Simulation(engine, workspace, options)
       sim.waits = builders.length > 0
       sims.set(workspace, sim)
       showing = sim
-      sim.open(change, like)
+      sim.open(change, headOf(like))
     }
     return sim
   }
+  // What another view takes over. The place of the square of scalp is not part of the head.
+  const headOf = (sim: Sim | null) => (sim as any)?.shared ?? sim
   // Bring a workspace to the front. All of them are views of one head, so it
   // takes over what was changed in the last one, unless `own` asks for the case
   // that it had before.
@@ -142,7 +164,7 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
     const known = sims.has(workspace), last = showing && showing.workspace !== workspace ? showing : null
     last?.pause()
     const sim = simOf(workspace, change, own ? null : last)
-    if (known && last && !own) sim.adopt(last)
+    if (known && last && !own) sim.adopt(headOf(last))
     if (known && (showing !== sim || looking)) { showing = sim; looking = false; if (!sim.due) show(sim, shown(sim), sim.settings, false) }
     else if (known && change) sim.grow(change)
     sent = {...sent, state: -1, pose: sim.revision.pose}
@@ -153,7 +175,7 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
     if (message.kind === 'start') {
       builders = message.ports
       crew = new Crew(builders)
-      ;[engine] = await Promise.all([loadEngine(message.scalp), insideAll()])
+      ;[engine] = await Promise.all([loadEngine(message.scalp), insideAll(), readyHair()])
       post({kind: 'ready'})
       return
     }
@@ -182,9 +204,9 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
         if (message.change) {
           // A newer look, or the end of looking, takes the place of one that still grows.
           if (!await crew.before(sim, 'look', [message.change], watch(sim, message.ticket, () => queue.some(m => m.kind === 'look')))) { answer(); return }
-          const {settings, strands} = sim.look(message.change)
+          const {settings, strands, stand} = sim.look(message.change) as {settings: Settings; strands: any[]; stand?: any}
           looking = true
-          show(sim, strands, settings as Settings, true)
+          show(sim, stand ? [squareAt(stand, settings)] : strands, settings, true)
         } else if (looking) { looking = false; show(sim, shown(sim), sim.settings, false) }
         answer()
         return

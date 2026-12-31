@@ -32,7 +32,7 @@ export function useKeys() {
       else if (key === 'p' || key === 'h') {
         const tool = key === 'p' ? 'pull' : 'hair'
         if (!viewOf(state.workspace).tools.includes(tool)) return
-        if (canPull(tool, lab.case?.settings)) lab.setTool(state.tool === tool ? 'look' : tool); else toast(tied)
+        if (canPull(tool, state.workspace, lab.case?.settings)) lab.setTool(state.tool === tool ? 'look' : tool); else toast(tied)
       } else if (key === 'v') { lab.hide(false); lab.show(state.panel === 'show' ? null : 'show') }
       else if (key === 'm') lab.hide()
       else if (key === 'f') lab.fit()

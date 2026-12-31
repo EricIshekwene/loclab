@@ -12,6 +12,7 @@ import {rootDefaults, wearBounds} from './wear.js'
 import {timeBounds} from './growth.js'
 import {hasScalp, scalpBase, scalpGroups, scalpKeys, scalpSettings, startLocks} from './scalp/settings.js'
 import {hairBase, hairKeys, hairSettings, hasHair} from './hair/settings.js'
+import {regions as places, squareKeys, squareSettings} from './scalp/square-settings.js'
 
 export const crownPair = ['L01.06', 'R01.06']
 export const stages = ['Starter', 'Budding', 'Teen', 'Mature', 'Rooted']
@@ -131,7 +132,9 @@ export const settings = [...drawn, ...growing]
 export {hasScalp, scalpBase, scalpGroups, scalpKeys, scalpSettings}
 // So has the growth engine, under names like `hair.growthSpeed`. See lab/hair/variables.js.
 export {hairBase, hairKeys, hairSettings, hasHair}
-export const setting = Object.fromEntries([...settings, ...scalpSettings, ...hairSettings].map(item => [item.key, item]))
+// And of the square in the view of the scalp, see lab/scalp/square-settings.js.
+export {places, squareKeys, squareSettings}
+export const setting = Object.fromEntries([...settings, ...scalpSettings, ...hairSettings, ...squareSettings].map(item => [item.key, item]))
 
 export const switches = [
   {key: 'naturalLocking', label: 'Natural locking', help: 'Coils that touch slowly bind into the loc, even without a retwist.', needs: ['arealRoots', 'coherentRoots']},

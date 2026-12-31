@@ -143,7 +143,7 @@ class Lab {
     const {viewer} = this
     this.client = new SimClient({
       strands: message => {
-        const fresh = viewer.setStrands(this.onstrands(message)), scene = message.workspace + (message.settings.patch ? ':pair' : '')
+        const fresh = viewer.setStrands(this.onstrands(message)), scene = message.workspace + (message.settings.patch && message.workspace !== 'scalp' ? ':pair' : '')
         if (fresh) {
           // Each scene keeps its own view.
           if (this.scene && this.scene !== scene) this.views.set(this.scene, viewer.rig.view())
@@ -204,7 +204,7 @@ class Lab {
     store.set({cases: {...cases, [state.workspace]: state}})
     if (state.workspace !== workspace) return
     if (this.offer?.steps !== state.steps) this.endOffer()
-    if (!canPull(this.state.tool, state.settings)) this.setTool('look')
+    if (!canPull(this.state.tool, state.workspace, state.settings)) this.setTool('look')
     // A changed scalp comes without new hair, so the viewer hears about it here.
     if (before && skinOf(before) !== skinOf(state.settings)) this.viewer.dress(state.settings)
     this.viewer.choose(state.selected)

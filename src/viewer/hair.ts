@@ -11,6 +11,7 @@ import {GuideTable, openness} from './guides'
 import {feltOn} from './felt'
 import {coreMaterial, coreShadowMaterial, fatesAcross, frameUniforms, guideMaterial, lineMaterial, ribbonMaterial, tuftMaterial} from './hair-materials'
 import {lightUniforms} from './light'
+import {plotMaterial, plotShadowMaterial, poresOf, setPlot} from './plot'
 import type {Section} from './section'
 
 export type Layer = 'hair' | 'roots' | 'guides'
@@ -37,6 +38,7 @@ interface Part { object: THREE.Line | THREE.Mesh; geometry: THREE.BufferGeometry
 interface Drawn {
   key: string; level: Level; rest: Float32Array; length: number; radius: number; parts: Part[]; core: THREE.Mesh; tufts: THREE.Mesh | null; section: Section
   bytes: number; seen: number; picture: THREE.Texture | null
+  pores: THREE.Texture | null // Of a square of scalp: the hole of each hair.
   fates: {of: Fates; texture: THREE.DataTexture; count: number} | null
 }
 // The hairs of a loc that are drawn apart from it, or that are no longer whole.
@@ -59,7 +61,7 @@ interface Loc {
 const plain: Partial<Record<Level, number>> = {draft: 1, far: 2, near: 3}
 const closeUp = (level: Level) => !plain[level]
 // Shown with every generated point.
-const exactly = (l: Loc) => l.detail?.level === 'full' && l.detail.key === l.key
+const exactly = (l: Loc) => l.info.plot ? l.base?.key === l.key : l.detail?.level === 'full' && l.detail.key === l.key
 
 export class HairLayer {
   readonly group = new THREE.Group()
@@ -72,6 +74,8 @@ export class HairLayer {
   private readonly coreShadow = coreShadowMaterial()
   private readonly guideLook = guideMaterial()
   private guides: THREE.Mesh | null = null
+  // A square of scalp instead of locs: every hair stands alone.
+  private plot = false
   private fates = new Map<string, Fates>()
   private released: {owner: string; serial: number}[] = []
   private lost: Lost[] = []
@@ -116,7 +120,8 @@ export class HairLayer {
   setStrands(message: Strands) {
     const {rows, lines, starts} = message
     if (!this.locs.length) this.hold = true
-    this.grown = !!message.settings['hair.on']
+    this.plot = rows.some(r => r.plot)
+    this.grown = !!message.settings['hair.on'] && !this.plot
     this.build = message.build; this.preview = message.preview
     const line = (i: number) => lines.subarray(3 * starts[i], 3 * starts[i + 1])
     const wanted = new Set(rows.map(r => r.id))
@@ -157,7 +162,10 @@ export class HairLayer {
   }
 
   private enclose(loc: Loc) {
-    const {live, info} = loc, low = [Infinity, Infinity, Infinity], high = [-Infinity, -Infinity, -Infinity]
+    const {live, info} = loc
+    // All around a square of scalp, from below the skin up to the ends of its hair.
+    if (info.plot) { loc.centre.set(...info.root).addScaledVector(point.set(...info.normal), info.length / 2); loc.reach = Math.hypot(info.radius, info.length / 2) + 5; return }
+    const low = [Infinity, Infinity, Infinity], high = [-Infinity, -Infinity, -Infinity]
     for (let i = 0; i < live.length; i++) { const k = i % 3; if (live[i] < low[k]) low[k] = live[i]; if (live[i] > high[k]) high[k] = live[i] }
     loc.centre.set((low[0] + high[0]) / 2, (low[1] + high[1]) / 2, (low[2] + high[2]) / 2)
     loc.reach = Math.hypot(high[0] - low[0], high[1] - low[1], high[2] - low[2]) / 2 + info.radius * 2 + 14
@@ -170,7 +178,7 @@ export class HairLayer {
   private drop(d: Drawn | null) {
     if (!d) return
     for (const p of d.parts) { this.group.remove(p.object); p.geometry.dispose() }
-    this.group.remove(d.core); d.core.geometry.dispose(); d.picture?.dispose(); d.fates?.texture.dispose()
+    this.group.remove(d.core); d.core.geometry.dispose(); d.picture?.dispose(); d.pores?.dispose(); d.fates?.texture.dispose()
     if (d.tufts) this.group.remove(d.tufts)
   }
 
@@ -226,7 +234,7 @@ export class HairLayer {
         g.setAttribute('pack0', new THREE.InterleavedBufferAttribute(pack, 2, 2 * first))
         g.setAttribute('pack1', new THREE.InterleavedBufferAttribute(pack, 2, 2 * (first + 1)))
         g.boundingSphere = bound
-        const object = new THREE.Mesh(g, this.look(true, false, 0))
+        const object = new THREE.Mesh(g, section.plot ? this.plotLook(false) : this.look(true, false, 0))
         parts.push({object, geometry: g, cuts, batch: b, ribbon: true, packed: false})
       }
     } else {
@@ -277,7 +285,8 @@ export class HairLayer {
     }
     // Up close the tufts between the drawn hairs get a surface of their own.
     const tufts = !section.body && (level === 'near' || level === 'mid' || level === 'full') ? new THREE.Mesh(g, this.tuftLook) : null
-    const drawn: Drawn = {key, level, rest: loc.rest, length: loc.info.length, radius: loc.info.radius, parts, core, tufts, section, bytes, seen: this.clock, picture, fates: null}
+    const {plot} = section, pores = plot ? poresOf(plot) : null
+    const drawn: Drawn = {key, level, rest: loc.rest, length: loc.info.length, radius: loc.info.radius, parts, core, tufts, section, bytes, seen: this.clock, picture, pores, fates: null}
     const row = (u: Record<string, THREE.IUniform>) => {
       u.uRow.value = loc.row; u.uJoints.value = drawn.rest.length / 3 - 1; u.uMoved.value = loc.moved; u.uRadius.value = loc.info.radius; u.uOval.value = section.body?.flat ?? 1; u.uGrown.value = !!section.body
       // Of a loc of real hairs only the outline lights up: its hairs are what one wants to see.
@@ -291,11 +300,24 @@ export class HairLayer {
       p.object.onBeforeRender = (_r, _s, _c, _g, material) => {
         const m = material as THREE.ShaderMaterial, u = m.uniforms
         row(u)
-        u.uGain.value = p.object.userData.gain as number
+        if (u.uGain) u.uGain.value = p.object.userData.gain as number
         if (p.ribbon) u.uFirst.value = p.cuts[0]
         if (p.packed) { u.uLow.value.fromArray(s.low); u.uBox.value.fromArray(s.size) }
         if (m.defines.CHANGED) { const f = this.fateTable(loc, drawn); u.uFates.value = f.texture; u.uFateCount.value = f.count }
+        if (plot) setPlot(u, plot, pores!)
         m.uniformsNeedUpdate = true
+      }
+      // Every single hair throws a shadow of its own.
+      if (plot) {
+        p.object.castShadow = true
+        p.object.onBeforeShadow = (_r, _o, _c, lamp, _g, material) => {
+          const m = material as THREE.ShaderMaterial, u = m.uniforms, {left, right} = lamp as THREE.OrthographicCamera
+          row(u); setPlot(u, plot, pores!)
+          u.uFirst.value = p.cuts[0]
+          u.uAcross.value = lamp.userData.across / (right - left)
+          if (m.defines.CHANGED) { const f = this.fateTable(loc, drawn); u.uFates.value = f.texture; u.uFateCount.value = f.count }
+          m.uniformsNeedUpdate = true
+        }
       }
       p.object.layers.set(layers.hair)
       this.group.add(p.object)
@@ -382,6 +404,14 @@ export class HairLayer {
     return m
   }
 
+  // The same for single hairs on a square of scalp, on screen and in the shadow pictures.
+  private readonly plotLooks = new Map<boolean, {look: THREE.ShaderMaterial; shadow: THREE.ShaderMaterial}>()
+  private plotLook(changed: boolean, shadow = false) {
+    let m = this.plotLooks.get(changed)
+    if (!m) this.plotLooks.set(changed, m = {look: plotMaterial(changed), shadow: plotShadowMaterial(changed)})
+    return shadow ? m.shadow : m.look
+  }
+
   // ---- Every frame -------------------------------------------------------------
 
   // How brightly each loc is lit up, from 0 to 1. The light of the chosen one goes on
@@ -444,7 +474,7 @@ export class HairLayer {
       }
       loc.order = Math.hypot(loc.centre.x - eye.x, loc.centre.y - eye.y, loc.centre.z - eye.z)
       loc.density = pixels / Math.max(1, Math.sqrt(nearest))
-      if (!loc.inView) continue
+      if (!loc.inView || loc.info.plot) continue
       if (loc.density > this.nearFrom / keep) memory += nearRoot + nearLength * loc.info.length
       if (this.grown) for (const level of finer) if (loc.density > grownFrom[level] / keep) grown[level] += grownBytes[level] * metres(loc)
     }
@@ -453,7 +483,8 @@ export class HairLayer {
     this.segments = 0
     for (const loc of order) {
       const now = loc.wish, from = (level: number, held: boolean) => loc.density > (held ? level / keep : level)
-      const wish: Level = this.only ? !this.only.ids.has(loc.id) ? 'far' : exactly(loc) ? 'full' : this.only.level
+      // A square of scalp has one drawing, with every hair and every point.
+      const wish: Level = loc.info.plot ? 'far' : this.only ? !this.only.ids.has(loc.id) ? 'far' : exactly(loc) ? 'full' : this.only.level
         : fixed ?? few ?? (this.grown ? finer.find(level => grown[level] < this.nearBudget && from(grownFrom[level], finer.indexOf(now as Finer) >= 0 && finer.indexOf(now as Finer) <= finer.indexOf(level))) ?? 'far'
           : from(fullFrom, now === 'full') ? 'full' : from(midFrom, now === 'full' || now === 'mid') ? 'mid' : fine && from(this.nearFrom, now !== 'far') ? 'near' : 'far')
       if (wish !== now) { loc.wish = wish; this.jobsKey = '' }
@@ -469,7 +500,7 @@ export class HairLayer {
       for (const d of [loc.base, loc.detail]) {
         if (!d) continue
         const on = d === loc.shown && !guidesOnly && (!this.only || (this.only.ids.has(loc.id) && (d.level === 'full' || d.level === 'core')))
-        d.core.visible = on && this.layer !== 'roots'
+        d.core.visible = on && this.layer !== 'roots' && !d.section.plot
         if (d.tufts) { d.tufts.visible = d.core.visible && loc.inView && frameUniforms.uFelted.value; d.tufts.renderOrder = 10.5 + rank }
         if (!on || !loc.inView) { for (const p of d.parts) p.object.visible = false; continue }
         const {share = 1, layers: deep = 1} = d.section.strands, inOrder = !!d.section.body
@@ -478,12 +509,13 @@ export class HairLayer {
           p.object.visible = visible && !(this.layer === 'roots' && p.batch > 0)
           if (!p.object.visible) continue
           // Hair that already fills its pixels cannot be drawn more opaquely.
-          const least = Math.min(1, .085 * loc.density / share), part = d.level === 'full' && loc.density >= solidFrom ? 1 : Math.max(quality, least * .5)
+          const least = Math.min(1, .085 * loc.density / share), part = d.section.plot || (d.level === 'full' && loc.density >= solidFrom) ? 1 : Math.max(quality, least * .5)
           const step = Math.max(1, Math.min(shares, Math.ceil(part * shares)))
           p.object.userData.gain = shares / step / share
           p.object.renderOrder = 10 + rank
           // The root hairs are the first batch. Hairs on the surface can be in any.
-          p.object.material = this.look(p.ribbon, p.packed, loc.density, !!fates && (p.batch === 0 || fates.bare.length > 0))
+          p.object.material = d.section.plot ? this.plotLook(!!fates) : this.look(p.ribbon, p.packed, loc.density, !!fates && (p.batch === 0 || fates.bare.length > 0))
+          if (d.section.plot) p.object.customDepthMaterial = this.plotLook(!!fates, true)
           const c = p.cuts
           // Hairs that are stored from the inside to the outside: the outer ones stay.
           const outer = inOrder && p.batch > 0
@@ -562,6 +594,7 @@ export class HairLayer {
       const place = order - 60 * Math.min(density, 20), stock: Level = wish === 'near' && inView ? 'near' : 'far', close = closeUp(wish)
       const has = base?.key === key ? plain[base.level]! : 0
       const add = (level: Level, rank: number) => { if (!failed.has(level)) jobs.push({id, key, level, stock, order: rank * 1e5 + place}) }
+      if (loc.info.plot) { if (!has) add('far', 0); continue }
       if (!has && detail?.key !== key && !this.follows(loc)) add('draft', inView ? 0 : 1)
       if (this.preview || this.hold) continue
       if (close && inView && !(detail?.key === key && detail.level === wish)) add(wish, 2)
