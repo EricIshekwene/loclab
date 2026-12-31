@@ -48,8 +48,8 @@ test('growth since the last retwist starts again with every one, by habit or ask
  const s=day=>({...base,ageDays:day}),none={...base,'hair.retwistEvery':0,ageDays:90},h={...one,care:[]},grown=summaryOf(h,none);assert.ok(Math.abs(grown.since-grown.grown)<1e-9);assert.equal(grown.sinceRetwist,null)
  const care=careOf(checkEvents([{day:80,kind:'retwist'}]),[one,two],()=>count).get(one.id),a=summaryOf({...one,care},s(80)),b=summaryOf({...one,care},s(90));assert.equal(a.since,0);assert.equal(a.sinceRetwist,0);assert.equal(b.sinceRetwist,10);assert.ok(b.since>1.5&&b.since<5,`${b.since} mm in ten days`)
 })
-test('the holes of all sections together make the density of the person, in groups of four',()=>{
- const full=new Simulation(engine,'head').open({...hairBase,'hair.on':true,ageDays:0}),s=full.settings;let holes=0,area=0;for(const h of full.strands){const f=footprint(h,s);assert.equal(holesIn(h,s,f.area)%4,0);assert.equal(sectionOf(h,s,f.hairs).first.count,f.hairs);holes+=f.hairs;area+=f.area}
+test('the holes of all sections together make the density of the person',()=>{
+ const full=new Simulation(engine,'head').open({...hairBase,'hair.on':true,ageDays:0}),s=full.settings;let holes=0,area=0;for(const h of full.strands){const f=footprint(h,s);assert.equal(holesIn(h,s),f.hairs);assert.equal(sectionOf(h,s,f.hairs).first.count,f.hairs);holes+=f.hairs;area+=f.area}
  const v=valuesOf(s),growing=holes/area*100;assert.ok(growing>.85*v.density&&growing<1.35*v.density,`${growing.toFixed(0)} holes per cm², ${v.density} hairs`)
 })
 test('the guide of the motion engine has width and hair at every joint, on every day',()=>{

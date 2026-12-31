@@ -8,12 +8,12 @@ import {draw,purposes as P} from './random.js'
 const {max,min,sqrt}=Math,usualScalp=defaults()
 
 /** Number of a hole that stays the same whatever piece of the scalp is asked for: hair group times 64 plus place in the group, as in lab/scalp/follicle.js.
- * @param {{unit:Int32Array,count:number}} records - result of `rootRecords`
+ * @param {{hole:Int32Array}} records - result of `holeRecords`
  */
-export function holesOf({unit,count}){const seen=new Map(),out=new Int32Array(count);for(let k=0;k<count;k++){const n=seen.get(unit[k])??0;seen.set(unit[k],n+1);out[k]=unit[k]*64+n}return out}
+export const holesOf=records=>records.hole
 
 /** What makes the hair of every hole grow faster or slower than the average hair of this head. Every number belongs to the hole, not to the piece of scalp that is asked for, so a hair grows alike in a loc and in the square.
- * @param {{u:ArrayLike<number>,v:ArrayLike<number>,wide:ArrayLike<number>,thin:ArrayLike<number>,count:number}} records - result of `rootRecords` @param {{hairWide?:number,hairThin?:number,hairSpread?:number}} given - settings of the scalp they were made with; the usual ones where nothing is given @param {object} values - values of the person @param {number} seed - number of the head
+ * @param {{u:ArrayLike<number>,v:ArrayLike<number>,wide:ArrayLike<number>,thin:ArrayLike<number>,count:number}} records - result of `holeRecords` @param {{hairWide?:number,hairThin?:number,hairSpread?:number}} given - settings of the scalp they were made with; the usual ones where nothing is given @param {object} values - values of the person @param {number} seed - number of the head
  * @returns {{area:Float64Array,thick:Float64Array}} speed by place and colour, and thickness, both against the mean of the head
  * @equation thick = sqrt(width x thickness) / (sqrt(W T) exp(0.8 spread^2 / 2)): four fifths of the spread are common to width and thickness of a hair; area = speed of the place, x 1.1 for a white hair
  * @source 01-J03, J04 (places), 01-A33 (white hair grows 10 % faster), lab/scalp/follicle.js (how width and thickness are drawn)

@@ -36,7 +36,7 @@ test('growing goes on from where the head was, and starts again for an earlier d
 test('a whole loc comes back with every hair and goes on growing here as if it had never been away',async()=>{
  const {settings,items}=some(130,6,{seed:77}),{h,count}=items[2],s=at(130,{seed:77}),later=at(200,{seed:77});await growTogether({items,settings,hands,whole:[h.id]})
  const lists=({loc,shape})=>({day:loc.day,counts:loc.counts(),body:loc.body(),fallen:loc.fallen,hairs:Array.from({length:count},(_,k)=>[loc.lengthOf(k),loc.clock.generation[k],loc.clock.born[k],loc.clock.falls[k]]),past:loc.past,length:shape.length}),away=lists(grownTo(h,s,count)),on=lists(grownTo(h,later,count));assert.equal(away.day,130)
- const other=at(130,{seed:78});grownTo(items[0].h,other,items[0].count)// another head in between does not matter
+ const other=at(130,{seed:78});grownTo(items[0].h,other,footprint(items[0].h,other).hairs)// another head in between does not matter
  const alone=lists(grownTo({...h},{...s,ageDays:1},count));assert.equal(alone.day,1);assert.deepEqual(lists(grownTo(h,s,count)),away);assert.deepEqual(lists(grownTo(h,later,count)),on)
 })
 test('a case that waits for its locs is the same afterwards as one that grows them itself; the day of a stop becomes its day',async()=>{

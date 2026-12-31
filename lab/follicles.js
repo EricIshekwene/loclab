@@ -58,7 +58,9 @@ export function footprint(h,s){
      prev=row
    }
  }
- const clumps=grown(s)?holesIn(h,s,area)/4:s.arealRoots?Math.max(1,Math.round(area*(s.fibreDensity??150)/400)):Math.max(36,Math.round(1.96*area/4))
+ // Locs of their own hairs have the holes that lie in their section, whatever number that is.
+ if(grown(s)){const hairs=holesIn(h,s);return {width,height,area,clumps:Math.ceil(hairs/4),hairs}}
+ const clumps=s.arealRoots?Math.max(1,Math.round(area*(s.fibreDensity??150)/400)):Math.max(36,Math.round(1.96*area/4))
  return {width,height,area,clumps,hairs:4*clumps}
 }
 export function sectionLedger(h,s){

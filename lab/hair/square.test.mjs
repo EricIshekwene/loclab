@@ -3,19 +3,18 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {readFileSync} from 'node:fs'
 import {surface} from '../grid.js'
-import {rootRecords} from '../scalp/follicle.js'
 import {scalpOf} from '../scalp/settings.js'
 import {hairBase} from '../settings.js'
 import {packCrowd,readCrowd,nearestCrowd} from './crowd.js'
 import {crowdList} from './crowds/list.js'
-import {livesOf,sectionOf} from './grown.js'
+import {holesAt,holesIn,livesOf,sectionOf} from './grown.js'
 import {Loose,holesOf,speedsOf} from './loose.js'
 import {valuesOf} from './settings.js'
 import {hairsOf,readySquare} from './square.js'
 
 const settings={...hairBase,'hair.on':true},seed=2026,place=(u,v)=>surface(u,v).toArray(),far=(a,b)=>Math.hypot(...a.map((x,i)=>x-b[i]))
 /** Holes of a square with this side [mm] at u, v. */
-const holes=(side,[u,v]=[.05,.3])=>{const w=.2*side/far(place(u-.1,v),place(u+.1,v)),h=.2*side/far(place(u,v-.1),place(u,v+.1)),count=4*Math.round(side*side/100*190/4);return {count,records:rootRecords({slot:{box:[u,v,w,h]},count,settings,seed,day:0})}}
+const boxOf=(side,[u,v]=[.05,.3])=>[u,v,.2*side/far(place(u-.1,v),place(u+.1,v)),.2*side/far(place(u,v-.1),place(u,v+.1))],holes=(side,at)=>{const records=holesAt(boxOf(side,at),{...settings,seed});return {count:records.count,records}}
 const square=(o={},side=10)=>{const {count,records}=holes(side,o.at);return {count,records,...hairsOf({count,records,settings:{...settings,'square.hairMm':o.mm??50,...o.settings},seed,...o})}}
 const at=(q,k,i)=>[0,1,2].map(c=>q.points[3*(k*(q.steps+1)+i)+c]),long=(q,k)=>{let l=0;for(let i=1;i<=q.steps;i++)l+=far(at(q,k,i),at(q,k,i-1));return l},quantile=(list,p)=>[...list].sort((a,b)=>a-b)[Math.min(list.length-1,Math.floor(p*list.length))]
 await readySquare(settings)
@@ -55,13 +54,13 @@ test('a hair that breaks leaves a stub, and the stub grows on',()=>{
 })
 test('a hole lives the same life in the square as in a loc, also when the head has white hair',()=>{
  for(const more of [{},{'hair.whiteShare':.4}]){
-  const s={...settings,...more,seed,ageDays:300},h={id:'L01.06',box:[.05,.3,.2,.2],p:place(.05,.3),n:[0,0,1]},count=600,{records}=sectionOf(h,s,count),life=livesOf(h,s,count),q=hairsOf({count,records,settings:{...s,'square.hairMm':200},seed,day:300});let compared=0
+  const s={...settings,...more,seed,ageDays:300},h={id:'L01.06',box:[.05,.3,.2,.2],p:place(.05,.3),n:[0,0,1]},count=holesIn(h,s),{records}=sectionOf(h,s,count),life=livesOf(h,s,count),q=hairsOf({count,records,settings:{...s,'square.hairMm':200},seed,day:300});let compared=0
   for(let k=0;k<count;k++){const l=life(k);assert.equal(q.phase[k],l.stage);if(l.generation>0&&l.phase!=='empty'){compared++;assert.equal(q.generation[k],l.generation);assert.ok(Math.abs(q.lengths[k]-l.activeMm)<1e-3)}}
   assert.ok(compared>50,`${compared} hairs of a second generation`)
  }
 })
 test('the same head gives the same hair, another place or another head other hair',()=>{
- const a=square(),b=square();assert.deepEqual(a.points,b.points);assert.notDeepEqual(square({seed:5}).points,a.points);assert.ok(Math.abs(square({},20).count/a.count/4-1)<.02)
+ const a=square(),b=square();assert.deepEqual(a.points,b.points);assert.notDeepEqual(square({seed:5}).points,a.points);assert.ok(Math.abs(square({},20).count/a.count/4-1)<.08)
 })
 test('a solved patch survives its file, and the nearest one is taken',()=>{
  for(const c of crowdList){

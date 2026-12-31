@@ -50,8 +50,8 @@ test('a hair that a hand pulls out leaves an empty hole and comes back by its cl
  while(sim.settings.ageDays>200)sim.undo();assert.equal(sim.living.lost().length,2,'undo brings the diary of the hand back');assert.equal(sim.events.length,0)
 })
 test('both views show one head: care and pulled hairs go along, and going back changes nothing',()=>{
- const pair=open(120);pair.addEvent({kind:'cut',day:100,fromTipMm:8});const whole=pair.hairsOf(),sum=pair.growthOf(),[k,m]=whole.filter(x=>x.state==='growing'&&x.held).map(x=>x.hole);pair.pluck(k);pair.cutHair({serial:m,arcMm:2});pair.pause()
- // A quick pull takes the root out or breaks the hair: the scalp says which.
+ const pair=open(120);pair.addEvent({kind:'cut',day:100,fromTipMm:8});const whole=pair.hairsOf(),sum=pair.growthOf(),able=whole.filter(x=>x.state==='growing'&&x.held).map(x=>x.hole),k=able.find(x=>pair.pluck(x).type),m=able.find(x=>x>k);pair.cutHair({serial:m,arcMm:2});pair.pause()
+ // A quick pull takes the root out or breaks the hair: the scalp says which. A few hairs hold on.
  const [first]=pair.living.lost(),left=first.state==='out'?0:first.stubMm,mm=sim=>sim.hairsOf(pair.active).filter(x=>[k,m].includes(x.hole)&&!['fallen','broken off'].includes(x.state)).reduce((s,x)=>s+x.lengthMm,0)
  assert.ok(Math.abs(mm(pair)-left-2)<1e-6,'the list of hairs knows at once what a hand did');assert.equal(pair.growthOf().standing,sum.standing-(left?0:1));assert.equal(pair.growthReport().totals.standing,pair.growthReport().locs.reduce((s,l)=>s+l.standing,0))
  const head=new Simulation(engine,'head').open({},pair);assert.deepEqual(head.events,pair.care);assert.ok(Math.abs(mm(head)-left-2)<1e-6);assert.equal(pair.adopt(head),false);assert.equal(pair.living.lost().length,2)

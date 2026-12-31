@@ -6,7 +6,7 @@
 // with a finished drawing. 2: the openings of the hairs in the skin. 3: how the
 // flat side of every hair is turned, and new laws of growth. 4: every stretch of
 // a grown hair is drawn as long as it is.
-export const generatorVersion = 5
+export const generatorVersion = 6
 
 // Settings that never reach the hair geometry of a section.
 const unrelated = ['patch', 'cross', 'slack', 'gravity', 'stiffness', 'density', 'damping']
