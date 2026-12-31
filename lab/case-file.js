@@ -9,7 +9,7 @@ import {sameLinks} from './felting.js'
 import {checkRecords, geometryFor} from './individual.js'
 import {validateProbes} from './probes.js'
 import {hairBase, hasHair, switchKey, wrongHair} from './hair/settings.js'
-import {hasScalp, scalpKeys, wrongIn} from './scalp/settings.js'
+import {completed, hasScalp, scalpKeys, wrongIn} from './scalp/settings.js'
 import {base, bounds, lockable, olderFileDefaults, specs} from './settings.js'
 
 const {abs, max, round, PI} = Math
@@ -48,9 +48,9 @@ export function checkedSettings(record) {
   }
   // Cases from before the living scalp have none of its settings. Newer ones have all of them.
   if (hasScalp(record)) {
-    const wrong = wrongIn(record)
+    const whole = completed(record), wrong = wrongIn(whole)
     check(!wrong, wrong)
-    for (const key of scalpKeys) out[key] = record[key]
+    for (const key of scalpKeys) out[key] = whole[key]
   }
   // The same goes for cases from before the growth engine.
   if (hasHair(record)) {
@@ -134,7 +134,8 @@ export function checkedPose(o, independent, guides) {
   check(abs(new Quaternion(...vector(o.head.quaternion, 4, 1.001)).length() - 1) < 1e-5)
   vector(o.shift, 3, 61)
   check(Number.isSafeInteger(o.ticks) && o.ticks >= 0 && o.ticks < 1e12)
-  check(o.staticPose == null || typeof o.staticPose === 'boolean' && (!o.staticPose || settings.gravity === 9.81 && o.ticks === 0))
+  // Time also runs while a single hair is pulled on a living scalp. The locs stand still meanwhile.
+  check(o.staticPose == null || typeof o.staticPose === 'boolean' && (!o.staticPose || settings.gravity === 9.81 && (o.ticks === 0 || !!o.scalp)))
   const gravity = legacy ? settings.gravity : o.generatedAt
   check(Number.isFinite(gravity) && gravity >= 0 && gravity <= 19.62)
   check(['unlocked', 'seeds', 'growth'].includes(o.scope ?? 'unlocked'))
@@ -204,7 +205,7 @@ export function checkedAttachments(o, {legacy, settings, pair, inventory, feeds}
   }
   check(!o.selected || pair.includes(o.selected))
   checkRecords(o.released ?? [], inventory, settings, check)
-  check(o.hairIdNow == null || o.hairIdNow === '' || (o.released || []).some(f => f.id === o.hairIdNow))
+  check(o.hairIdNow == null || o.hairIdNow === '' || [...(o.released || []), ...(o.pulled || [])].some(f => f?.id === o.hairIdNow))
   check(o.gripPercent == null || Number.isInteger(o.gripPercent) && o.gripPercent >= 1 && o.gripPercent <= 100)
   check(o.showProbes == null || typeof o.showProbes === 'boolean')
   const stored = o.feedStats

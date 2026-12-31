@@ -10,12 +10,12 @@
 const {abs,floor,hypot,max,min,sqrt}=Math
 
 /** Numbers of this file that are choices, not measurements.
- * @returns {object} {root: joints of the guide over which a root hair passes from the skin to the loc [none]; near: joints up to which a hair is kept from sinking into the skin [none]; over: height that it keeps at least, or its own height at rest if that is less [mm]; group: pieces of a hair that are looked at together while picking [none]; away: distance from the middle of a loc within which its root hairs start [mm]; tent: shortest way over which the skin rises to its full height [mm]; half: half the width of a hair [mm]; depth: how much more a millimetre beside the pointer counts than a millimetre further back, for hairs that the pointer misses [ratio]; missed: what is added for those, more than any distance on the screen [none]; sight: part of a ray that is searched for the skin, before and behind the middle of the head [mm]; pace: distance of the places on it [mm]}
+ * @returns {object} {root: joints of the guide over which a root hair passes from the skin to the loc [none]; near: joints up to which a hair is kept from sinking into the skin [none]; over: height that it keeps at least, or its own height at rest if that is less [mm]; group: pieces of a hair that are looked at together while picking [none]; away: distance from the middle of a loc within which its root hairs start [mm]; tent: shortest way over which the skin rises to its full height [mm]; half: half the width of a hair [mm]; beside: score of a hair for every millimetre that the pointer misses it by [1/mm]; missed: what is added for those, more than any distance on the screen [none]; sight: part of a ray that is searched for the skin, before and behind the middle of the head [mm]; pace: distance of the places on it [mm]}
  * @equation none, choices
  * @source root: src/viewer/hair-materials.ts, the hairs were drawn like that before the skin could move
  * @limits drawn-root, drawn-over, drawn-hidden
  */
-export const choices={root:1.75,near:6,over:.05,group:4,away:10,tent:3,half:.04,depth:16,missed:1e7,sight:160,pace:2}
+export const choices={root:1.75,near:6,over:.05,group:4,away:10,tent:3,half:.04,beside:1000,missed:1e7,sight:160,pace:2}
 
 /** Everything this module cuts, freezes, fills in or assumes.
  * @returns {object[]} entries {id, where, what, why, effect, evidence} [none]
@@ -64,7 +64,7 @@ function turnBetween(a,b){
  * @source geometry
  * @limits none
  */
-function turnAfter([a,b,c,d],[e,f,g,h]){
+export function turnAfter([a,b,c,d],[e,f,g,h]){
  return [a*h+d*e+b*g-c*f,b*h+d*f+c*e-a*g,c*h+d*g+a*f-b*e,d*h-a*e-b*f-c*g]
 }
 /** Turns a vector.
@@ -78,7 +78,7 @@ function turnAfter([a,b,c,d],[e,f,g,h]){
  * @source `turned` in src/viewer/fibre.glsl.ts
  * @limits none
  */
-function turned(q,x,y,z,out){
+export function turned(q,x,y,z,out){
  const a=q[1]*z-q[2]*y+q[3]*x,b=q[2]*x-q[0]*z+q[3]*y,c=q[0]*y-q[1]*x+q[3]*z
  out[0]=x+2*(q[1]*c-q[2]*b);out[1]=y+2*(q[2]*a-q[0]*c);out[2]=z+2*(q[0]*b-q[1]*a)
  return out
@@ -142,7 +142,7 @@ export function along(line,at,out=[0,0,0]){
  * @param {number[][]} options.from - points of the guide that the hairs were made for [mm]
  * @param {number[][]} options.to - its points now [mm]
  * @param {(object|null)} options.scalp - scalp with `skinAt` and `built.map`, or null for a head that does not give way [none]
- * @returns {object} {still: true when nothing has moved [none], place(x, y, z, at, out): where the point (x, y, z) of a hair that belongs to place `at` of the guide is now [mm], near(x, y, z, at, out): the same without the skin, much faster [mm], slack: how far the two can lie apart [mm], stretch: how much longer than before a piece of a hair can be drawn, at most [ratio]}
+ * @returns {object} {still: true when nothing has moved [none], place(x, y, z, at, out): where the point (x, y, z) of a hair that belongs to place `at` of the guide is now [mm], near(x, y, z, at, out): the same without the skin, much faster [mm], turnAt(at): how the loc has turned there [quaternion], slack: how far the two can lie apart [mm], stretch: how much longer than before a piece of a hair can be drawn, at most [ratio]}
  * @equation slack = 2 S + `choices.over`, stretch = 1 + 1.5 (G + S + 2 sin(a / 2) `choices.away`) / w + S / `choices.tent`, S = largest movement of the skin, G and a = largest shift and turn of the first four joints, w = length of the guide over which k rises; p' = (1 - k) (p + D(p)) + k (g' + away'), away = p - g, away' = away + k (R away - away); g and g' = point `at` of the guide before and now, R = its turn, k = smoothstep(0, 1.75, at), D = movement of the skin; then p' is lifted to at least min(height at rest, 0.05 mm) over the skin
  * @source `look` in src/viewer/hair-materials.ts for the loc, index.js for the skin
  * @limits drawn-root, drawn-over
@@ -225,6 +225,18 @@ export function movement({from,to,scalp=null}){
   const a=min(nu-1,max(0,(uv[0]-u0)/du)),b=min(nv-1,max(0,(uv[1]-v0)/dv)),i=min(nu-2,floor(a)),j=min(nv-2,floor(b)),r=a-i,t=b-j,k=4*(j*nu+i)+3,q=k+4*nu // not a limit: beyond the grid its edge counts
   return hypot(x,y-8,z-53)-((1-r)*(1-t)*data[k]+r*(1-t)*data[k+4]+(1-r)*t*data[q]+r*t*data[q+4])
  }
+ /** How the loc has turned at one place since the hairs were made.
+  * @param {number} at - place on the guide, counted in joints [none]
+  * @returns {number[]} quaternion x, y, z, w [none]
+  * @equation mix of the turns of the two nearest joints, made unit
+  * @source as `movement`
+  * @limits a twist of the loc about itself is not in it
+  */
+ function turnAt(at){
+  if(!bent)return [0,0,0,1]
+  const i=min(from.length-1,floor(at)),t=at-i,m=turns[i],o=turns[min(i+1,from.length-1)],mix=m.map((x,c)=>x+t*(o[c]-x)),size=hypot(...mix) // not a limit: the last joint has no next one
+  return mix.map(x=>x/size)
+ }
  // How fast the mix of the two movements changes along a hair says how much it can be drawn out.
  let shift=0,turn=0,long=0
  for(let j=0;j<min(4,from.length);j++){
@@ -233,7 +245,7 @@ export function movement({from,to,scalp=null}){
  }
  long=hypot(from[1][0]-from[0][0],from[1][1]-from[0][1],from[1][2]-from[0][2])
  const most=skin?scalp.most:0
- return {still:!bent&&!skin,place,near,slack:skin?2*most+choices.over:0,stretch:1+1.5*(shift+most+turn*choices.away)/(choices.root*long)+most/choices.tent}
+ return {still:!bent&&!skin,place,near,turnAt,slack:skin?2*most+choices.over:0,stretch:1+1.5*(shift+most+turn*choices.away)/(choices.root*long)+most/choices.tent}
 }
 
 /** Points of one drawn hair as they are now.
@@ -299,11 +311,11 @@ export function skinOnRay(scalp,{origin,direction}){
  * @param {object} hit - result of `nearest` [mm]
  * @param {number} pixel - size of a pixel of the screen at that distance [mm]
  * @returns {number} distance along the pointer for a hair that the pointer covers; a much larger number for one that it misses [none]
- * @equation covered when the distance beside the pointer is at most half a hair or one pixel, whichever is more: then the front-most hair wins, as on the screen; else 1e7 + 16 x distance beside the pointer + distance along it
- * @source geometry; 16 from `closestHair` in lab/individual.js
+ * @equation covered when the distance beside the pointer is at most half a hair or one pixel, whichever is more: then the front-most hair wins, as on the screen; else 1e7 + 1000 x distance beside the pointer, so the nearest one wins
+ * @source geometry; among hairs that the pointer misses the eye expects the nearest one, whatever its depth
  * @limits none
  */
-export const fit=({far,along:deep},pixel=0)=>far<=max(choices.half,pixel)?deep:choices.missed+choices.depth*far+deep
+export const fit=({far,along:deep},pixel=0)=>far<=max(choices.half,pixel)?deep:choices.missed+choices.beside*far
 
 /** The drawn hair of a loc under a pointer.
  * @param {object} g - hair of the loc, made by `rootedFibres` in lab/groom.js [none]

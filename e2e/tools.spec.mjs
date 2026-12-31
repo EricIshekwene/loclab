@@ -94,7 +94,8 @@ test('tools: pull a hair', async ({app}) => {
     await page.mouse.move(spot.x - 3, spot.y); await page.mouse.move(spot.x, spot.y)
     await expect.poll(() => app.look(() => lab.viewer.renderer.domElement.style.cursor)).toBe('grab')
   }
-  const label = page.getByRole('group', {name: /^Hair [\d,]+$/})
+  // A hair from the scalp, or one of the short ones on the surface of the loc.
+  const label = page.getByRole('group', {name: /^(Hair|Wound hair|Loose hair) [\d,]+$/})
   await app.drag([spot.x, spot.y], [spot.x + 34, spot.y - 26], {steps: 16, wait: 30}, async () => {
     await expect(label).toBeVisible()
     await expect(label).toContainText(/ N · /)

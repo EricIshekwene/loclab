@@ -8,7 +8,7 @@ import {Simulation} from './simulation.js'
 
 /** Lets the frames of a recording run again from its start.
  * @param {object} film - recording of the simulator, format LocLab.Motion.4 [none]
- * @returns {object} {ticks, guidesMm, speedMmS, hairsMm, probesMm, scalp}: steps; largest differences from the recorded end in places [mm] and speeds [mm/s]; true when skin, roots and lost hairs are the same, number for number [none]
+ * @returns {object} {ticks, guidesMm, speedMmS, hairsMm, surfaceMm, probesMm, scalp}: steps; largest differences from the recorded end in places and lengths [mm] and speeds [mm/s], surfaceMm for the hairs that were pulled out of the surface of a loc; true when skin, roots and lost hairs are the same, number for number [none]
  * @equation none: every step depends only on the state before it and on its frame
  * @source lab/simulation.js
  * @limits the same version of the simulator must play it
@@ -33,7 +33,14 @@ export function replay(film) {
    */
   const apart = (a, b) => {
     most = 0
-    /** Walks through both. */
+    /** Walks through both.
+     * @param {*} x - part of a [any]
+     * @param {*} y - the same part of b [any]
+     * @returns {undefined} raises most
+     * @equation none, bookkeeping
+     * @source this file
+     * @limits none
+     */
     const walk = (x, y) => {
       if (typeof x === 'number') most = Math.max(most, Math.abs(x - y))
       else if (x && typeof x === 'object') { assert.equal(Object.keys(x).length, Object.keys(y).length); for (const k in x) walk(x[k], y[k]) }
@@ -44,11 +51,11 @@ export function replay(film) {
   }
   const pick = (r, key) => r.strands.map(h => h[key]), hairs = r => (r.released ?? []).map(({id, owner, serial, shift, state}) => ({id, owner, serial, shift: shift ?? null, line: state.line, velocity: state.velocity}))
   return {ticks: film.frames.length, guidesMm: apart(pick(now, 'line'), pick(end, 'line')), speedMmS: apart(pick(now, 'velocity'), pick(end, 'velocity')), hairsMm: apart(hairs(now), hairs(end)),
-    probesMm: apart(now.probes.map(p => p.line), end.probes.map(p => p.line)), scalp: JSON.stringify(now.scalp) === JSON.stringify(end.scalp)}
+    surfaceMm: apart(now.pulled ?? [], end.pulled ?? []), probesMm: apart(now.probes.map(p => p.line), end.probes.map(p => p.line)), scalp: JSON.stringify(now.scalp) === JSON.stringify(end.scalp)}
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const result = replay(JSON.parse(readFileSync(process.argv[2], 'utf8')))
   console.log(JSON.stringify(result, null, 2))
-  assert(result.guidesMm < .001 && result.speedMmS < .001 && result.hairsMm < .001 && result.probesMm < .001 && result.scalp)
+  assert(result.guidesMm < .001 && result.speedMmS < .001 && result.hairsMm < .001 && result.surfaceMm < .001 && result.probesMm < .001 && result.scalp)
 }

@@ -3,8 +3,9 @@
 // finished drawings along when the guides move.
 import * as THREE from 'three'
 import {pieces} from '../../lab/section.js'
+import {gapsOf} from '../../lab/scalp/gaps.js'
 import {shares} from '../../lab/strands.js'
-import type {Level, Lost, Row, Strands} from '@/sim/protocol'
+import type {Bare, HairPath, Level, Lost, Row, Strands} from '@/sim/protocol'
 import type {Wanted} from '@/sim/client'
 import {GuideTable, openness} from './guides'
 import {feltOn} from './felt'
@@ -33,9 +34,10 @@ interface Drawn {
   bytes: number; seen: number; picture: THREE.Texture | null
   fates: {of: Fates; texture: THREE.DataTexture; count: number} | null
 }
-// The hairs of a loc that are drawn apart from it, or that are no longer whole:
-// how much of them still stands on the skin, and whether the rest is in the loc.
-type Fates = Map<number, {stump: number; kept: boolean}>
+// The hairs of a loc that are drawn apart from it, or that are no longer whole.
+// Of the root hairs: how much of them still stands on the skin, and whether the
+// rest is in the loc. Of the hairs on its surface: the stretches that are out.
+interface Fates { roots: Map<number, {stump: number; kept: boolean}>; bare: Bare[] }
 interface Loc {
   id: string; row: number; info: Row; key: string
   live: Float32Array; rest: Float32Array; open: Float32Array | null
@@ -68,6 +70,7 @@ export class HairLayer {
   private fates = new Map<string, Fates>()
   private released: {owner: string; serial: number}[] = []
   private lost: Lost[] = []
+  private bare: Bare[] = []
   private fatesKey = ''
   private layer: Layer = 'hair'
   private chosen = ''
@@ -306,27 +309,31 @@ export class HairLayer {
   }
 
   // Released hairs are drawn on their own, so their place in the loc is empty.
-  setReleased(released: {owner: string; serial: number}[]) { this.released = released; this.sort() }
+  setReleased(hairs: HairPath[]) { this.released = hairs.filter(h => h.kind === 'root'); this.sort() }
+  // The same for hairs on the surface of a loc. Null means: the same as before.
+  setBare(bare: Bare[] | null) { if (bare) { this.bare = bare; this.sort() } }
   // Hairs that were pulled out, snapped or cut. Null means: the same as before.
   setLost(lost: Lost[] | null) { if (lost) { this.lost = lost; this.sort() } }
   private sort() {
-    const key = this.released.map(r => r.owner + r.serial).join() + '/' + this.lost.map(l => [l.owner, l.serial, l.stubMm, l.kept].join(':')).join()
+    const key = this.released.map(r => r.owner + r.serial).join() + '/' + this.lost.map(l => [l.owner, l.serial, l.stubMm, l.kept].join(':')).join() + '/' + this.bare.map(b => [b.owner, b.kind, b.number, b.from].join(':')).join()
     if (key === this.fatesKey) return
     this.fatesKey = key
     this.fates = new Map()
-    const put = (owner: string, serial: number, stump: number, kept: boolean) => {
-      const list = this.fates.get(owner)
-      if (list) list.set(serial, {stump, kept}); else this.fates.set(owner, new Map([[serial, {stump, kept}]]))
+    const of = (owner: string) => {
+      let all = this.fates.get(owner)
+      if (!all) this.fates.set(owner, all = {roots: new Map(), bare: []})
+      return all
     }
-    for (const l of this.lost) put(l.owner, l.serial, l.stubMm, l.kept)
-    for (const r of this.released) put(r.owner, r.serial, 0, false)
+    for (const l of this.lost) of(l.owner).roots.set(l.serial, {stump: l.stubMm, kept: l.kept})
+    for (const r of this.released) of(r.owner).roots.set(r.serial, {stump: 0, kept: false})
+    for (const b of this.bare) of(b.owner).bare.push(b)
   }
   // The same as a table for the graphics card, in the numbering of one drawing.
   private fateTable(loc: Loc, d: Drawn) {
     const of = this.fates.get(loc.id)!
     if (d.fates?.of === of) return d.fates
-    const {slots} = d.section.strands, rows: number[][] = []
-    for (const [serial, {stump, kept}] of of) {
+    const {slots} = d.section.strands, rows: number[][] = gapsOf(d.section.strands, of.bare)
+    for (const [serial, {stump, kept}] of of.roots) {
       const from = slots[2 * serial], count = slots[2 * serial + 1]
       if (!count) continue
       rows.push([from, from + count, stump > 0 ? from + this.reachOf(d, from, count, stump) : from - 1, kept ? 1 : 0])
@@ -432,6 +439,7 @@ export class HairLayer {
     const guidesOnly = this.layer === 'guides'
     if (this.guides) this.guides.visible = guidesOnly
     order.forEach((loc, rank) => {
+      const fates = this.fates.get(loc.id)
       for (const d of [loc.base, loc.detail]) {
         if (!d) continue
         const on = d === loc.shown && !guidesOnly && (!this.only || (this.only.ids.has(loc.id) && (d.level === 'full' || d.level === 'core')))
@@ -447,7 +455,8 @@ export class HairLayer {
           const step = Math.max(1, Math.min(shares, Math.ceil(part * shares)))
           p.object.userData.gain = shares / step
           p.object.renderOrder = 10 + rank
-          p.object.material = this.look(p.ribbon, p.packed, loc.density, p.batch === 0 && this.fates.has(loc.id))
+          // The root hairs are the first batch. Hairs on the surface can be in any.
+          p.object.material = this.look(p.ribbon, p.packed, loc.density, !!fates && (p.batch === 0 || fates.bare.length > 0))
           const c = p.cuts
           if (p.ribbon) (p.geometry as THREE.InstancedBufferGeometry).instanceCount = Math.max(0, c[2 * step] - c[0] - 1)
           else p.geometry.setDrawRange(c[1], c[2 * step + 1] - c[1])

@@ -1,5 +1,7 @@
 // One released scalp fibre. Geometry is in head-local mm; velocity is in
 // world mm/s. Neither the pin nor other hairs receive a reaction force.
+// A hair that starts on the scalp cannot go below the plane through its pore.
+// One that starts on a loc has no such plane: its state says `wall: false`.
 import {Vector3 as V, Quaternion} from 'three'
 
 const pivot = new V(0,8,53)
@@ -79,7 +81,7 @@ export const filamentFlexure=Object.freeze({illustrative:1.4e8,switchHair:1.23e9
 const validFlexure=k=>Number.isFinite(k) && k>=1e7 && k<=1e10
 
 const validDiameter=d=>Number.isFinite(d) && d>=.01 && d<=.3
-export function makeFilament(points,normal,looseMm=0,effectiveFlexure=filamentFlexure.illustrative,diameterMm=.074) {
+export function makeFilament(points,normal,looseMm=0,effectiveFlexure=filamentFlexure.illustrative,diameterMm=.074,wall=true) {
   if (!Array.isArray(points) || points.length<2 || points.length>maxPoints ||
       !finite(normal) || Math.hypot(...normal)<1e-9 ||
       !validDiameter(diameterMm) || !validFlexure(effectiveFlexure) || !Number.isFinite(looseMm) || looseMm<0 || looseMm>100)
@@ -93,13 +95,13 @@ export function makeFilament(points,normal,looseMm=0,effectiveFlexure=filamentFl
   }
   // If a curved patch passes below this local approximation, preserve
   // the material budget when bringing those samples out of the plane.
-  if (p.some(x=>x.dot(n)<p[0].dot(n)-1e-10))
+  if (wall && p.some(x=>x.dot(n)<p[0].dot(n)-1e-10))
     project(p,{normal:n.toArray(),rest:points,lengths:p.slice(1).map((x,i)=>x.distanceTo(p[i]))},[])
   const shape=looseMm ? addCurl(p,n,looseMm) : p
   const rest=shape.map(x=>x.toArray())
   const state={line:rest.map(x=>x.slice()),rest,
     lengths:shape.slice(1).map((x,i)=>x.distanceTo(shape[i])),
-    normal:n.toArray(),looseMm,effectiveFlexure,diameterMm,velocity:rest.map(()=>[0,0,0]),frame:null}
+    normal:n.toArray(),looseMm,effectiveFlexure,diameterMm,velocity:rest.map(()=>[0,0,0]),frame:null,...(wall?{}:{wall:false})}
   if (!validateFilament(state)) throw new RangeError('Invalid hair geometry')
   return state
 }
@@ -128,7 +130,7 @@ export function validateFilament(f) {
       const h=f.lengths[i-1]
       if (!Number.isFinite(h) || h<1e-7) return false
       for (const x of [f.rest,f.line]) {
-        if (vec(x[i]).dot(n)<vec(x[0]).dot(n)-1e-7 ||
+        if (f.wall!==false && vec(x[i]).dot(n)<vec(x[0]).dot(n)-1e-7 ||
             Math.abs(vec(x[i]).distanceTo(vec(x[i-1]))-h)>1e-7) return false
       }
     }
@@ -178,13 +180,13 @@ function cap(d,n,limit) {
 }
 
 function project(p,state,objects) {
-  const n=vec(state.normal), floor=n.dot(p[0]), d=new V(), w=new V()
+  const n=vec(state.normal), floor=n.dot(p[0]), d=new V(), w=new V(), wall=state.wall!==false
   for (let i=1;i<p.length;i++) {
     const a=p[i-1], h=state.lengths[i-1], bound=Math.min(0,(floor-a.dot(n))/h)
     d.subVectors(p[i],a)
     if (d.lengthSq()<1e-20) d.subVectors(vec(state.rest[i]),vec(state.rest[i-1]))
     d.normalize()
-    cap(d,n,bound)
+    if (wall) cap(d,n,bound)
     const contacts=[]
     for (const o of objects) {
       const gap=surfaceGap(a,o,w)
@@ -201,7 +203,7 @@ function project(p,state,objects) {
           cap(d,outward,limit)
           changed=true
         }
-        cap(d,n,bound)
+        if (wall) cap(d,n,bound)
         if (!changed) break
       }
     }
@@ -219,7 +221,8 @@ function validGrab(f,index,target) {
 // nearby guide contacts, even when the requested point becomes unreachable.
 function grip(p,f,index,target) {
   const n=vec(f.normal), root=p[0], delta=target.clone().sub(root)
-  delta.addScaledVector(n,Math.max(0,-n.dot(delta)))
+  const wall=f.wall!==false
+  if (wall) delta.addScaledVector(n,Math.max(0,-n.dot(delta)))
   const reach=sum(f.lengths.slice(0,index)), offset=p[index].clone(), d=new V()
   if (delta.length()>=reach-1e-9) {
     delta.normalize()
@@ -250,7 +253,7 @@ function grip(p,f,index,target) {
         d.subVectors(p[j],p[j-1])
         if (d.lengthSq()<1e-20) d.subVectors(vec(f.rest[j]),vec(f.rest[j-1]))
         d.normalize()
-        cap(d,n,Math.min(0,(n.dot(root)-n.dot(p[j-1]))/f.lengths[j-1]))
+        if (wall) cap(d,n,Math.min(0,(n.dot(root)-n.dot(p[j-1]))/f.lengths[j-1]))
         p[j].copy(p[j-1]).addScaledVector(d,f.lengths[j-1])
       }
       if (p[index].distanceToSquared(goal)<1e-12) break
@@ -348,7 +351,7 @@ function predict(f,head,q,gravity,dt,held,objects) {
   const wall=vec(f.normal), floor=wall.dot(p[0])
   for (let i=0;i<count;i++) {
     const x=p[i+1], h=lengths[i]
-    for (let j=-1;j<objects.length;j++) {
+    for (let j=f.wall===false?0:-1;j<objects.length;j++) {
       const gap=j<0 ? x.dot(wall)-floor : surfaceGap(x,objects[j],d)
       const layer=j<0 ? Math.min(.08,vec(f.rest[i+1]).dot(wall)-floor) : .08
       const depth=layer-gap

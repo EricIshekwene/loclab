@@ -45,23 +45,24 @@ export function drawGrown(h,s,level,{block,count,shade}){
  const plan=levels[level],started=performance.now(),joints=h.radii.length-1,time={},v=grownTo(h,s,count),{shape:S,loc,records,axes}=v,values=loc.values,seed=s.seed,c=loc.clock
  const joint=z=>min(joints-.0001,max(0,z/h.L*joints)),batchOf=plan.split?z=>1+min(pieces-1,floor(z/h.L*pieces)):()=>0
  time.grow=performance.now()-started
- hairs.clear();let generated=0,all=0,longest=0,freeEnds=0
+ hairs.clear();let generated=0,all=0,longest=0,freeEnds=0,held=0
  const steps=first.steps,roots=new Float32Array(3*(steps+1)*count),lengths=new Float32Array(count),widths=new Float32Array(count);for(let k=0;k<count;k++){for(let i=0;i<=steps;i++)for(let q=0;q<3;q++)roots[3*((steps+1)*k+i)+q]=records.position[3*k+q];widths[k]=sqrt(records.wide[k]*records.thin[k])/1000}
  if(!plan.shape&&!plan.bare){
   const mark=performance.now(),low=S.height+near
   hairsAlong(h,s,count,{block,every:plan.every},x=>{
    const k=x.hole,{points,places,count:n,mm,cut}=x,step=mm/(n-1),who=loc.who[k],white=draw(seed,P.look,who)<values.whiteShare,[r,g,b]=ink(seed,who,x.generation,white),thick=widths[k],kind=x.standing?root:wound,deep=x.height<plan.shell
-   all++;generated+=n-1;longest=max(longest,mm)
+   // Hairs that stand in the skin have the number of their hole, the others are counted in the order in which they come.
+   const name=x.standing?k:held++;all++;generated+=n-1;longest=max(longest,mm)
    if(x.standing){lengths[k]=mm;for(let i=0;i<=steps;i++){const at=min(n-1.001,i*first.mm/steps/step),a=floor(at),f=at-a;for(let q=0;q<3;q++)roots[3*((steps+1)*k+i)+q]=points[3*a+q]+f*(points[3*a+3+q]-points[3*a+q])}}
    if(x.height>.3)freeEnds++
    // A hair from the inside of the loc is only seen where it runs over the scalp into it.
    let from=0,to=n;if(deep){if(x.standing){to=0;while(to<n&&places[to]<low)to++}else{from=n;for(let i=0;i<n;i++)if(places[i]<low){from=min(from,i);to=i+1}if(from===n)return}}
    if(to-from<2)return
    const share=x.standing&&c.stops[k]>c.born[k]?min(1,max(0,(loc.day-c.born[k])/(c.stops[k]-c.born[k]))):.5
-   hairs.reserve(to-from+2*pieces+2);let batch=x.standing?0:batchOf(places[from]);hairs.begin(kind,batch,x.standing?k:-1)
+   hairs.reserve(to-from+2*pieces+2);let batch=x.standing?0:batchOf(places[from]);hairs.begin(kind,batch,name)
    for(let i=from;i<to;i++){
     const j=3*i,at=joint(places[i]),m=cut+(n-1-i)*step,w=thick*(m>values.newHairMm&&!values.thinning?1:thickness(values,m,share)),light=.86+.28*draw(seed,P.look,who,floor(m/3),33),R=min(255,round(r*light)),G=min(255,round(g*light)),B=min(255,round(b*light))
-    if(!x.standing&&plan.split){const here=batchOf(places[i]);if(here!==batch){hairs.add(points[j],points[j+1],points[j+2],at,w,R,G,B);hairs.end();batch=here;hairs.begin(kind,batch)}}
+    if(!x.standing&&plan.split){const here=batchOf(places[i]);if(here!==batch){hairs.add(points[j],points[j+1],points[j+2],at,w,R,G,B);hairs.end();batch=here;hairs.begin(kind,batch,name)}}
     hairs.add(points[j],points[j+1],points[j+2],at,w,R,G,B)
    }
    hairs.end()

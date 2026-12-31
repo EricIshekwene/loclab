@@ -89,8 +89,9 @@ const models: [string, string][] = [['illustrative', 'A flexible hair'], ['switc
 function OneHair() {
   const selected = useCase(c => c.selected) ?? '', hair = useCase(c => c.hair) ?? '', released = useCase(c => c.released) ?? [], grip = useCase(c => c.gripPercent) ?? 100, material = useCase(c => c.material) ?? 'illustrative'
   const day = useCase(c => c.settings.ageDays), playing = useCase(c => c.playing), build = useCase(c => c.settings)
-  const current = released.find(r => r.id === hair && r.owner === selected), [number, setNumber] = useState(1), [read, setRead] = useState<Record<string, any> | null>(null)
-  const mine = released.filter(r => r.owner === selected)
+  // The numbers here are those of the hairs that come from the scalp.
+  const current = released.find(r => r.id === hair && r.owner === selected && r.kind === 'root'), [number, setNumber] = useState(1), [read, setRead] = useState<Record<string, any> | null>(null)
+  const mine = released.filter(r => r.owner === selected && r.kind === 'root')
   useEffect(() => { if (current) setNumber(current.serial + 1) }, [current?.id])
   useEffect(() => { let live = true; void lab.call('hairReadings', number - 1).then(r => { if (live) setRead(r ?? null) }); return () => { live = false } }, [number, selected, hair, day, grip, material, released, build])
   const total = read?.total ?? 1, step = (by: number) => setNumber(n => (n - 1 + by + total) % total + 1)

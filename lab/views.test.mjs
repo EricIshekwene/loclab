@@ -65,14 +65,21 @@ test('a loc follows the hand at every step, and goes back when all pulls are und
   assert.ok(farthest(shapes(sim), rest) < 1e-6)
 })
 
-test('while one hair is pulled in a still case, the locs keep still', () => {
-  const sim = new Simulation(engine, 'pair').open(), rest = structuredClone(shapes(sim)), [h] = sim.owners(), {line} = sim.showHair(200)
+test('while one hair from the scalp is pulled in a still case, the locs only go along with the skin', () => {
+  // Hair 412 lies open: no short hair of the loc's surface is in front of it, which would take the loc along.
+  const sim = new Simulation(engine, 'pair').open(), rest = structuredClone(shapes(sim)), [h] = sim.owners(), {line} = sim.showHair(411)
   // Aim at the hair from outside, right at its middle.
   const at = line[Math.floor(line.length / 2)], out = [at[0] + 60 * h.n[0], at[1] + 60 * h.n[1], at[2] + 60 * h.n[2]], ray = {origin: out, direction: h.n.map(v => -v)}
   const held = sim.pullHair(ray, .4, .05)
-  assert.ok(held?.id, 'a hair is in the hand')
+  assert.equal(held?.kind, 'root', 'a hair from the scalp is in the hand')
   for (let i = 1; i <= 40; i++) { sim.drag(held.at.map((v, k) => v + h.n[k] * i * .25)); sim.integrate() }
   assert.ok(sim.resting); assert.ok(sim.living.readings.pullN > 0)
-  assert.ok(farthest(shapes(sim), rest) < 1e-6)
+  // They neither hang nor swing: no part of a loc moves further than its root, and the roots move less than the skin right at the pulled hair.
+  const moved = farthest(shapes(sim), rest), roots = Math.max(...sim.owners().map(o => Math.hypot(...o.line[0].map((v, k) => v - rest[o.id][0][k]))))
+  assert.ok(moved < roots + 1e-6, `${moved} mm, the roots ${roots} mm`); assert.ok(moved < sim.living.readings.liftMm)
   sim.letGo()
+  while (sim.playing) sim.integrate()
+  assert.ok(farthest(shapes(sim), rest) < .02)
+  sim.releasePulls()
+  assert.ok(farthest(shapes(sim), rest) < 1e-6)
 })
