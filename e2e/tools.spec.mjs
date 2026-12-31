@@ -7,19 +7,22 @@ const pair = app => app.look(() => lab.case.pair)
 const tool = app => app.look(() => lab.state.tool)
 // Grab a loc at a share of its length and draw it so far to the side that it is
 // tight: `more` times as far from its root as it is long up to the hand, on the
-// side where the screen has more room.
+// side where the screen has more room, but never off the screen.
 async function tight(app, id, share, more = 1.06) {
   const from = await app.on(id, share)
   const to = await app.look(([id, [x, y], more]) => {
     const {viewer} = lab, {live} = viewer.hair.find(id), hit = viewer.pick(x, y, 0), root = viewer.locate(live.subarray(0, 3))
     let long = 0
     for (let i = 3; i <= 3 * hit.index; i += 3) long += Math.hypot(live[i] - live[i - 3], live[i + 1] - live[i - 2], live[i + 2] - live[i - 1])
-    return [root.x + long * more * viewer.rig.density(root.depth) * (root.x < innerWidth / 2 ? 1 : -1), root.y + 40]
+    const across = root.x + long * more * viewer.rig.density(root.depth) * (root.x < innerWidth / 2 ? 1 : -1)
+    return [Math.max(16, Math.min(innerWidth - 16, across)), root.y + 40]
   }, [id, from, more])
   return [from, to]
 }
 
 test('tools: pull a loc', async ({app}) => {
+  // After a hard pull the skin takes up to 40 s to sink back.
+  test.setTimeout(150_000)
   const {page} = app, [id, other] = await pair(app), start = await line(app, id), label = page.getByRole('group', {name: 'Loc ' + id})
   await app.openCard('Tools')
   await app.button('Pull a loc').click()
@@ -27,21 +30,25 @@ test('tools: pull a loc', async ({app}) => {
   await app.button('Close tools').click()
   await expect(page.getByRole('status').filter({hasText: 'Pull a loc'})).toBeVisible()
   // It follows the hand, and its label tells the force.
-  const [from, to] = await tight(app, id, .55)
-  const seen = await app.drag(from, to, async () => {
+  const [from, to] = await tight(app, id, .55), away = async () => apart(await line(app, id), start)
+  const pull = () => app.drag(from, to, async () => {
     await expect(label).toContainText(/^(?!0\.0+ N)[\d.]+ N · [\d.]+ k?g/)
     await expect(label).toContainText(/skin up \d/)
-    await expect.poll(async () => apart(await line(app, id), start)).toBeGreaterThan(8)
-    return line(app, id)
+    await expect.poll(away).toBeGreaterThan(8)
+    // The place that was grabbed is under the hand.
+    await expect.poll(() => app.look(([x, y]) => lab.viewer.pick(x, y)?.id, to)).toBe(id)
   })
-  // The place that was grabbed is under the hand.
-  const near = await app.look(([x, y]) => { const hit = lab.viewer.pick(x, y); return hit?.id }, to)
-  expect(near).toBe(id)
+  await pull()
+  // Nothing holds it any more, so it swings home by itself. Then time stands still.
   await expect(label).toContainText(/highest pull \d/)
-  expect(apart(await line(app, id), seen)).toBeLessThan(40)
+  const ticks = () => app.look(() => lab.case.ticks)
+  await expect.poll(async () => { const before = await ticks(); await page.waitForTimeout(500); return await ticks() - before }, {timeout: 60_000}).toBe(0)
+  expect(await away()).toBeLessThan(1)
+  // Or it is put back at once, in the middle of its swing.
+  await pull()
   await app.openCard('Tools')
   await app.press('Undo all pulls')
-  await expect.poll(async () => apart(await line(app, id), start)).toBeLessThan(1)
+  expect(await away()).toBeLessThan(1)
   await app.button('Pull a loc').click()
   expect(await tool(app)).toBe('look')
 
