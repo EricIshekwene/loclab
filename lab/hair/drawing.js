@@ -29,6 +29,7 @@ import {thickness} from './fibre.js'
 import {grownTo, hairsAlong} from './grown.js'
 import {cos, rise, sin} from './mathx.js'
 import {draw, purposes as P} from './random.js'
+import {outline} from './shape.js'
 import {bent} from './way.js'
 
 const {PI, ceil, floor, hypot, max, min, round, sqrt} = Math
@@ -184,19 +185,6 @@ function bodyOf(h, S, joints, width) {
   return {wide, dark}
 }
 
-/** Outer shape of the loc at a place and a direction, against its half width there: round, or the strands of a rope that lie round each other.
- * @equation strand j at angle d from the direction: out + thick sqrt(1 - (d out / wide)^2), wide = thick x flat / up; the outermost one counts
- */
-function outline(S, i, f, a) {
-  const o = max(0, min(1, S.ord[i] + f * (S.ord[min(S.n - 1, i + 1)] - S.ord[i]))), w = S.styleAt(i)
-  if (o < .02 || !w.strands || w.cross) return 1
-  const turn = S.phase[i] + f * (S.phase[i + 1] - S.phase[i]), part = 2 * PI / w.strands
-  let d = (a - turn) % part
-  if (d < 0) d += part
-  if (d > part / 2) d = part - d
-  const half = PI * w.out / w.strands, wide = max(half * 1.05, w.thick * 1.6), q = min(1, d * w.out / wide)
-  return (1 - o) + o * (w.out + w.thick * sqrt(1 - q * q))
-}
 /** The closed body under the hairs. In a draft it is as wide as the loc. Under drawn hairs it only fills what no eye reaches, and the
  * fourth number of its colour says how much narrower it is, so that the shadow of the loc keeps its full width.
  */
