@@ -836,7 +836,7 @@ export class Viewer {
     await this.whenSettled()
     const detailed = full && this.hair.lighter().length ? await this.inFull(progress, stopped) : null
     if (stopped() || (full && !detailed && this.hair.lighter().length)) return null
-    const w = Math.round(this.size.width * this.ratio * scale), h = Math.round(this.size.height * this.ratio * scale)
+    const w = Math.round(this.canvas.width * scale), h = Math.round(this.canvas.height * scale)
     const target = new THREE.WebGLRenderTarget(w, h, {type: THREE.UnsignedByteType, depthBuffer: false})
     this.finish.show.uniforms.uClear.value = clear
     this.finish.present(this.renderer, detailed?.texture ?? (this.gathered ? this.sumTarget.texture : this.frameTarget.texture), target, w / h)
