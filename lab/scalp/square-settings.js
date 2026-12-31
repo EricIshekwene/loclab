@@ -9,7 +9,7 @@
  * @limits none
  */
 export const squareSettings = [
-  {key: 'square.hairMm', group: 'square', panel: 'hair', label: 'Hair cut on day 0 to', help: 'Length out of the skin when time starts. From then on the hair grows.', unit: 'mm', value: 20, min: 2, max: 300, step: 1, evidence: 'input'},
+  {key: 'square.hairMm', group: 'square', panel: 'hair', label: 'Hair cut on day 0 to', help: 'Length out of the skin when time starts. From then on the hair grows.', unit: 'mm', value: 6, min: 2, max: 300, step: 1, evidence: 'input'},
   {key: 'square.side', group: 'square', panel: 'place', label: 'Size of the square', help: 'Length of one side, measured along the skin.', unit: 'mm', value: 20, min: 10, max: 40, step: 1, evidence: 'input'},
   {key: 'square.u', group: 'square', panel: 'place', label: 'From side to side', help: 'Angle from the middle of the head. Minus is the side of the locs whose names start with L.', unit: 'rad', value: 0, min: -1.2, max: 1.2, step: .01, evidence: 'input'},
   {key: 'square.v', group: 'square', panel: 'place', label: 'From front to back', help: 'Angle from the top of the head. Minus is towards the forehead.', unit: 'rad', value: .35, min: -1, max: 2.1, step: .01, evidence: 'input'},

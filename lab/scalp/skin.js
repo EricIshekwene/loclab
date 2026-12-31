@@ -1143,7 +1143,11 @@ export class SkinSheet{
   return push
  }
  /** Takes up the turning load of a body that stands on a spring. A moment that kept its direction while the body turns would have no energy: the balance could be missed from every side. So the load pushes on the turn vector instead, and in the pose in which it was given it is the asked moment.
-  * @param {object} body - one of bodies [none]
+  * @param {object} body - one of bodies
+  * @param {number[]} body.moment - turning load that was asked for [N mm]
+  * @param {number[]} body.turn - turn of the body as a quaternion, real part first [none]
+  * @param {Float64Array} body.borne - receives the load on the turn vector [N mm]
+  * @param {boolean} body.steady - true for a load that belongs to the resting pose [none]
   * @returns {undefined} fills body.borne
   * @equation borne = moment for a load of the resting pose (`steady`); otherwise J^-T moment = m - a t x m + b t x (t x m), a = (1 - cos|t|)/|t|^2, b = (|t| - sin|t|)/|t|^3, t = turn as axis times angle
   * @source derivative of the turn vector (geometry of rotations, established)
@@ -1157,7 +1161,8 @@ export class SkinSheet{
   borne[0]+=-a*u+b*(y*n-z*v);borne[1]+=-a*v+b*(z*u-x*n);borne[2]+=-a*n+b*(x*v-y*u)
  }
  /** Turning load of a body in its pose now.
-  * @param {object} body - one of bodies, with a spring, right after `springPush` [none]
+  * @param {object} body - one of bodies, with a spring, right after `springPush`
+  * @param {Float64Array} body.borne - its load on the turn vector, see `bear` [N mm]
   * @returns {Float64Array} moment about the middle of the neck, the same list every time [N mm]
   * @equation J^T borne, J as in `springPush`
   * @source see `bear`
@@ -1866,7 +1871,14 @@ export class SkinSheet{
   * @limits skin-neck-first
   */
  easeNeck(goal){
-  const {core,extra:m,step,residual,bodies,neck}=this,b=this.e.length,look=()=>this.neckLeft()
+  const {core,extra:m,step,residual,bodies,neck}=this,b=this.e.length
+  /** Force that is left over on the neck, for the line search.
+   * @returns {number} see `neckLeft` [N]
+   * @equation see `neckLeft`
+   * @source this file
+   * @limits none
+   */
+  const look=()=>this.neckLeft()
   let left=this.neckLeft(),careful=false
   for(let round=0;left>goal&&round<this.newtonLimit;round++){
    core.fill(0);bodies[0].bend.fill(0)
@@ -1906,6 +1918,7 @@ export class SkinSheet{
  }
  /** Goes along the step as far as the energy falls.
   * @param {number} before - sum of the left-over forces at the start [N]
+  * @param {Function} [look] - gives the left-over force in the pose now; that of the whole system when left out, see `evaluate` [N]
   * @returns {number} left-over force after the step, or null when even the shortest step fails [N]
   * @equation slope(far) = -residual . step; accept when the energy still falls there, or when less force is left over and slope <= 0.9 |slope(0)|; else shorten by the secant between the last falling and the last rising place
   * @source line search on the slope of the energy (established); the slope is used because the hair law gives forces, not energies

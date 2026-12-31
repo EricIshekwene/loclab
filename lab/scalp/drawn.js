@@ -31,9 +31,9 @@ export const limits=[
 ]
 
 /** Smooth step between two values.
- * @param {number} a - start [any]
- * @param {number} b - end [same]
- * @param {number} x - value [same]
+ * @param {number} a - start [unit of its own]
+ * @param {number} b - end [unit of a]
+ * @param {number} x - value [unit of a]
  * @returns {number} 0 before a, 1 beyond b [none]
  * @equation t^2 (3 - 2 t), t = (x - a) / (b - a) kept between 0 and 1
  * @source smoothstep of GLSL
@@ -51,6 +51,7 @@ const smooth=(a,b,x)=>{const t=min(1,max(0,(x-a)/(b-a)));return t*t*(3-2*t)} // 
  */
 function turnBetween(a,b){
  let w=1+a[0]*b[0]+a[1]*b[1]+a[2]*b[2],x,y,z
+ // not a limit: opposite directions have no shortest turn, any axis across them does
  if(w<1e-8){w=0;if(abs(a[0])>abs(a[2])){x=-a[1];y=a[0];z=0}else{x=0;y=-a[2];z=a[1]}}
  else{x=a[1]*b[2]-a[2]*b[1];y=a[2]*b[0]-a[0]*b[2];z=a[0]*b[1]-a[1]*b[0]}
  const size=hypot(x,y,z,w)
@@ -73,7 +74,7 @@ export function turnAfter([a,b,c,d],[e,f,g,h]){
  * @param {number} y - second number [mm]
  * @param {number} z - third number [mm]
  * @param {number[]} out - receives the turned vector [mm]
- * @returns {number[]} out
+ * @returns {number[]} out [mm]
  * @equation p + 2 q x (q x p + w p)
  * @source `turned` in src/viewer/fibre.glsl.ts
  * @limits none
@@ -123,7 +124,7 @@ export function turnsOf(from,to){
  * @param {number[][]} line - points of the guide [mm]
  * @param {number} at - place, counted in joints [none]
  * @param {number[]} out - receives the point [mm]
- * @returns {number[]} out
+ * @returns {number[]} out [mm]
  * @equation Catmull-Rom curve
  * @source `along` in src/viewer/fibre.glsl.ts, number for number
  * @limits none
@@ -158,7 +159,7 @@ export function movement({from,to,scalp=null}){
   * @param {number} at - place on the guide that it belongs to, counted in joints [none]
   * @param {number[]} out - receives the place [mm]
   * @param {number} share - how much the point follows the loc: 0 skin, 1 loc; less than 0 for the usual change from one to the other [none]
-  * @returns {number[]} out
+  * @returns {number[]} out [mm]
   * @equation as `movement` with D = 0
   * @source as `movement`
   * @limits as `movement`
@@ -185,7 +186,7 @@ export function movement({from,to,scalp=null}){
   * @param {number} at - place on the guide that it belongs to, counted in joints [none]
   * @param {number[]} out - receives the place now [mm]
   * @param {number} share - as in `near`; 0 for what still stands of a hair that was cut, 1 for a hair that is out of its pore but still in the loc [none]
-  * @returns {number[]} out
+  * @returns {number[]} out [mm]
   * @equation as `movement`
   * @source as `movement`
   * @limits as `movement`
@@ -291,7 +292,9 @@ export function nearest(o,w,a,b,out={far:0,along:0,t:0}){
 
 /** Where a ray enters the skin.
  * @param {object} scalp - scalp with `lift` and `built.map` [none]
- * @param {object} ray - {origin, direction}: a ray in head axes, direction of length 1 [mm, none]
+ * @param {object} ray - a ray in head axes
+ * @param {number[]} ray.origin - where it starts [mm]
+ * @param {number[]} ray.direction - unit vector [none]
  * @returns {number} distance from its origin to the place where it is 0.4 mm deep in the skin; Infinity when it passes the head [mm]
  * @equation first place on the ray with height over the moved skin < -0.4 mm, looked for every 2 mm within 160 mm before and behind the place nearest to the middle of the head
  * @source geometry
@@ -308,20 +311,26 @@ export function skinOnRay(scalp,{origin,direction}){
 }
 
 /** How well a place on a hair fits a pointer. The smaller, the better.
- * @param {object} hit - result of `nearest` [mm]
+ * @param {object} hit - result of `nearest`
+ * @param {number} hit.far - how far the hair lies beside the pointer [mm]
+ * @param {number} hit.along - how far away it is along the pointer [mm]
  * @param {number} pixel - size of a pixel of the screen at that distance [mm]
  * @returns {number} distance along the pointer for a hair that the pointer covers; a much larger number for one that it misses [none]
  * @equation covered when the distance beside the pointer is at most half a hair or one pixel, whichever is more: then the front-most hair wins, as on the screen; else 1e7 + 1000 x distance beside the pointer, so the nearest one wins
  * @source geometry; among hairs that the pointer misses the eye expects the nearest one, whatever its depth
  * @limits none
  */
-export const fit=({far,along:deep},pixel=0)=>far<=max(choices.half,pixel)?deep:choices.missed+choices.beside*far
+export const fit=({far,along:deep},pixel=0)=>far<=max(choices.half,pixel)?deep:choices.missed+choices.beside*far // not a limit: the wider of hair and pixel is what the pointer covers
 
 /** The drawn hair of a loc under a pointer.
  * @param {object} g - hair of the loc, made by `rootedFibres` in lab/groom.js [none]
  * @param {object} move - result of `movement` [none]
- * @param {object} ray - {origin, direction}: the pointer as a ray in head axes, direction of length 1 [mm, none]
- * @param {object} reach - {tolerance, pixel}: how far beside the ray a hair may be; size of a pixel of the screen there [mm]
+ * @param {object} ray - the pointer as a ray in head axes
+ * @param {number[]} ray.origin - where it starts [mm]
+ * @param {number[]} ray.direction - unit vector [none]
+ * @param {object} reach - how near a hair has to be
+ * @param {number} reach.tolerance - how far beside the ray a hair may be [mm]
+ * @param {number} reach.pixel - size of a pixel of the screen at that distance [mm]
  * @param {(Function|null)} pieces - pieces(serial) -> how many pieces of a hair from the skin on can be taken, 0 for none; null when all of them can; a hair with less than all is a stump and stays with the skin [none]
  * @param {number} sight - how far along the ray one can see [mm]
  * @returns {(object|null)} {serial, index, t, at, score}: number of the hair; piece of it and place on that piece; the point there [mm]; the smaller the score, the better [none]; null when no hair is near

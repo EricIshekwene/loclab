@@ -29,6 +29,7 @@ export const limits=[
  {id:'piece-touch',where:'stepPieces, choices.turns, choices.dip',what:'Lengths and the head take turns, up to twelve times per substep, until no point is deeper in the skin than 0.02 mm.',why:'Both can only be met at the same time after many turns.',effect:'A hair that lies on the head can dip into the skin by a few hundredths of a millimetre.',evidence:'derived'},
  {id:'piece-leave',where:'stepPieces, choices.leave',what:'A point that starts inside the head, such as the root of a hair that has just come out, leaves it at 0.5 mm per substep and gains no speed from that.',why:'It has slid out of its pore, which no longer exists for a loose piece.',effect:'For two pictures the root of a fallen hair can still lie in the skin.',evidence:'assumption'},
  {id:'piece-alone',where:'stepPieces',what:'Pieces touch the head, but not the locs, the shoulders or each other.',why:'Speed. Nothing later depends on where a piece lands.',effect:'A falling piece passes through other locs.',evidence:'assumption'},
+ {id:'piece-fit',where:'fit',what:'The turn of a piece is found in up to four rounds per substep, starting from the turn of the substep before.',why:'Between two substeps a piece turns by a few degrees at most.',effect:'A piece that is spun faster than that lags behind by a fraction of a degree.',evidence:'derived'},
  {id:'piece-gone',where:'stepPieces, addPiece',what:'A piece is forgotten 420 mm below the middle of the head, 30 s after it came off, or when 64 newer ones need the room.',why:'It is out of the picture.',effect:'Hair on the floor is not kept. The diary still knows every lost hair.',evidence:'assumption'}
 ]
 
@@ -37,7 +38,7 @@ export const limits=[
  * @param {object} head - {position, quaternion} of the head [mm, none]
  * @param {Float64Array} R - turn of the head, nine numbers by rows [none]
  * @param {number[]} out - receives the point [mm]
- * @returns {number[]} out
+ * @returns {number[]} out [mm]
  * @equation R (p - c) + c + position, c = (0, 8, 53)
  * @source `advance` in lab/probes.js
  * @limits none
@@ -52,7 +53,7 @@ function toRoom(p,head,R,out){
  * @param {object} head - {position, quaternion} of the head [mm, none]
  * @param {Float64Array} R - turn of the head, nine numbers by rows [none]
  * @param {number[]} out - receives the point [mm]
- * @returns {number[]} out
+ * @returns {number[]} out [mm]
  * @equation inverse of `toRoom`
  * @source geometry
  * @limits none
@@ -123,7 +124,7 @@ export function addPiece(pieces,piece){
 function straighten(p,lengths,fixed,passes){
  const last=lengths.length
  for(let round=0;round<passes;round++)for(let n=0;n<last;n++){
-  const i=round&1?last-1-n:n,a=p[i],b=p[i+1],x=b[0]-a[0],y=b[1]-a[1],z=b[2]-a[2],d=hypot(x,y,z)||1e-9,f=(d-lengths[i])/d,wa=i===fixed?0:i+1===fixed?1:.5,wb=i+1===fixed?0:i===fixed?1:.5
+  const i=round&1?last-1-n:n,a=p[i],b=p[i+1],x=b[0]-a[0],y=b[1]-a[1],z=b[2]-a[2],d=hypot(x,y,z)||1e-9,f=(d-lengths[i])/d,wa=i===fixed?0:i+1===fixed?1:.5,wb=i+1===fixed?0:i===fixed?1:.5 // not a limit: guards 0/0
   a[0]+=wa*f*x;a[1]+=wa*f*y;a[2]+=wa*f*z;b[0]-=wb*f*x;b[1]-=wb*f*y;b[2]-=wb*f*z
  }
  walk(p,lengths,fixed)
@@ -141,7 +142,7 @@ function straighten(p,lengths,fixed,passes){
 function walk(p,lengths,fixed){
  const last=lengths.length,start=max(0,fixed) // not a limit: without a hand the chain is walked from its first point
  for(const way of [1,-1])for(let i=start+way;i>=0&&i<=last;i+=way){
-  const a=p[i-way],b=p[i],x=b[0]-a[0],y=b[1]-a[1],z=b[2]-a[2],d=hypot(x,y,z)||1e-9,f=lengths[way>0?i-1:i]/d
+  const a=p[i-way],b=p[i],x=b[0]-a[0],y=b[1]-a[1],z=b[2]-a[2],d=hypot(x,y,z)||1e-9,f=lengths[way>0?i-1:i]/d // not a limit: guards 0/0
   b[0]=a[0]+f*x;b[1]=a[1]+f*y;b[2]=a[2]+f*z
  }
 }
@@ -152,7 +153,7 @@ function walk(p,lengths,fixed){
  * @returns {object} {middle, M}: middle of the points [mm], matrix of the turn by columns [none]
  * @equation w = sum(M_k x A_k) / (|sum(M_k . A_k)| + small), turn <- exp(w) turn, A = sum p shape^T
  * @source Müller, Bender, Chentanez and Macklin 2016, a robust method to extract the rotational part of deformations
- * @limits four rounds per call; the turn of the call before is the start
+ * @limits piece-fit
  */
 function fit(piece,p){
  const {shape}=piece,middle=[0,0,0],A=new Float64Array(9)
@@ -197,9 +198,9 @@ export function stepPieces(pieces,before,head,gravity,dt,hand=null,touch=null){
   * @param {number} held - number of the point that a hand holds, -1 for none [none]
   * @param {number} most - longest way of a point [mm]
   * @returns {number} how deep the deepest point was [mm]
-  * @equation see `touch`
+  * @equation see `touch`; a point goes at most `most` along its way out
   * @source this file
-  * @limits none
+  * @limits piece-leave
   */
  const out=(p,radius,held,most)=>{
   let deep=0
@@ -274,12 +275,35 @@ export function part(line,arc){
  * @limits places up to 5 m from the head are accepted
  */
 export function validPieces(pieces){
- const place=p=>Array.isArray(p)&&p.length===3&&p.every(x=>Number.isFinite(x)&&abs(x)<5000),fast=v=>Array.isArray(v)&&v.length===3&&v.every(x=>Number.isFinite(x)&&abs(x)<1e5)
- return Array.isArray(pieces)&&pieces.length<=choices.most&&pieces.every(t=>t&&typeof t.id==='string'&&(t.kind==='hair'||t.kind==='loc')&&typeof t.owner==='string'&&
+ /** Is this a place that a piece can have?
+  * @param {*} p - what the file says [mm]
+  * @returns {boolean} true for three numbers, none further than 5 m from the middle [none]
+  * @equation none, bookkeeping
+  * @source this file
+  * @limits see `validPieces`
+  */
+ const place=p=>Array.isArray(p)&&p.length===3&&p.every(x=>Number.isFinite(x)&&abs(x)<5000)
+ /** Is this a speed that a piece can have?
+  * @param {*} v - what the file says [mm/s]
+  * @returns {boolean} true for three numbers, none above 100 m/s [none]
+  * @equation none, bookkeeping
+  * @source this file
+  * @limits see `validPieces`
+  */
+ const fast=v=>Array.isArray(v)&&v.length===3&&v.every(x=>Number.isFinite(x)&&abs(x)<1e5)
+ /** Is this a whole piece, as `makePiece` makes them?
+  * @param {*} t - what the file says [none]
+  * @returns {boolean} true when every part of it is there and fits the others [none]
+  * @equation lengths as measured on the line, within 5 % and 0.06 mm
+  * @source `makePiece`
+  * @limits see `validPieces`
+  */
+ const whole=t=>t&&typeof t.id==='string'&&(t.kind==='hair'||t.kind==='loc')&&typeof t.owner==='string'&&
   (t.serial===null||Number.isSafeInteger(t.serial)&&t.serial>=0)&&t.radius>0&&t.radius<20&&typeof t.bulb==='boolean'&&t.from>=0&&t.age>=0&&Array.isArray(t.line)&&t.line.length>1&&t.line.length<=8192&&t.line.every(place)&&
   Array.isArray(t.shape)&&t.shape.length===t.line.length&&t.shape.every(place)&&Array.isArray(t.velocity)&&t.velocity.length===t.line.length&&t.velocity.every(fast)&&
   Array.isArray(t.turn)&&t.turn.length===4&&abs(sqrt(t.turn.reduce((sum,x)=>sum+x*x,0))-1)<1e-6&&
-  Array.isArray(t.lengths)&&t.lengths.length===t.line.length-1&&t.lengths.every((x,i)=>x>0&&abs(hypot(...t.line[i+1].map((v,k)=>v-t.line[i][k]))-x)<.05*x+3*choices.dip))
+  Array.isArray(t.lengths)&&t.lengths.length===t.line.length-1&&t.lengths.every((x,i)=>x>0&&abs(hypot(...t.line[i+1].map((v,k)=>v-t.line[i][k]))-x)<.05*x+3*choices.dip)
+ return Array.isArray(pieces)&&pieces.length<=choices.most&&pieces.every(whole)
 }
 
 /** Number of points that a piece of a loc needs so that it bends like the loc did.
@@ -290,4 +314,4 @@ export function validPieces(pieces){
  * @source this file
  * @limits none
  */
-export const pointsFor=(length,step)=>max(3,ceil(length/step-1e-9)+1)
+export const pointsFor=(length,step)=>max(3,ceil(length/step-1e-9)+1) // not a limit: a chain of fewer than three points can't bend

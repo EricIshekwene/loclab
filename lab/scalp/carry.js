@@ -152,6 +152,13 @@ export function locLoad({line,radii,neck,gravity,density,speeding=null,map=null,
   * @limits none
   */
  const pull=(p,j,mass)=>{
+  /** Speeding up of the joint along one axis.
+   * @param {number} k - axis: 0 x, 1 y, 2 z [none]
+   * @returns {number} acceleration, 0 when none was given [m/s2]
+   * @equation mm/s2 / 1000
+   * @source the caller, see `speeding`
+   * @limits none
+   */
   const a=k=>speeding?speeding[3*j+k]*1e-3:0 // not a limit: no speeding was given
   put(p,mass*(gravity[0]-a(0)),mass*(gravity[1]-a(1)),mass*(gravity[2]-a(2)))
  }
@@ -255,7 +262,10 @@ export function pullWay(from,hand,map,radius,friction){
 }
 
 /** Mean of the squared widths of the hairs in a loc.
- * @param {object} settings - scalp settings: hairWide, hairThin, hairSpread [um, um, share]
+ * @param {object} settings - scalp settings
+ * @param {number} settings.hairWide - middle of the long widths of the hairs [um]
+ * @param {number} settings.hairThin - middle of the short widths [um]
+ * @param {number} settings.hairSpread - spread of both, as standard deviation of the logarithm [share]
  * @returns {number} mean of w^2 + t^2 [mm2]
  * @equation (w^2 + t^2) exp(2 s^2), the mean of the spread that `rootRecords` in follicle.js draws from
  * @source mean of a log-normal spread (statistics)
