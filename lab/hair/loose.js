@@ -1,6 +1,7 @@
 // Loose hair: every hole of a piece of scalp with its clock, the length its hair has today, and what was cut or pulled.
 import {Clock,phases} from './clock.js'
 import {thickness} from './fibre.js'
+import {pow} from './mathx.js'
 import {draw,purposes as P} from './random.js'
 const {max,min}=Math
 
@@ -18,20 +19,22 @@ export function holesOf({unit,count}){const seen=new Map(),out=new Int32Array(co
  * @param {{day:number,mm:number}[]} [o.cuts] - days on which all hair was cut to a length; day 0 with `values.startMm` comes by itself
  */
 export class Loose{
- #cut;#cuts
+ #cut;#cuts;#left
  constructor({seed,values,count,who,wide,thin,area,touched=[],pulls=[],cuts=[]}){
   this.values=values;this.count=count;this.who=who;let thick
   if(wide){thick=new Float64Array(count);let sum=0;for(let k=0;k<count;k++)sum+=thick[k]=(wide[k]*(thin?thin[k]:wide[k]))**.5;for(let k=0;k<count;k++)thick[k]*=count/sum}
   // White hairs grow 10 % faster (01-A33). Which holes are white comes from one draw per hole, so a hole turns white once and stays so.
   this.white=Uint8Array.from({length:count},(_,k)=>draw(seed,P.look,who[k])<values.whiteShare?1:0);const speed=Float64Array.from({length:count},(_,k)=>(area?area[k]:1)*(this.white[k]?1.1:1))
-  this.clock=new Clock({seed,values,count,who,area:speed,thick,touched,pulls});this.#cuts=[{day:0,mm:values.startMm},...cuts].sort((a,b)=>a.day-b.day)
+  this.clock=new Clock({seed,values,count,who,area:speed,thick,touched,pulls});this.#cuts=[{day:0,mm:values.startMm,broken:true},...cuts].sort((a,b)=>a.day-b.day)
+  /** Share of the first cut that is left of the hair of each hole, because its end broke off. The same draw as in loc.js. */
+  this.#left=Float64Array.from({length:count},(_,k)=>pow(draw(seed,P.cut,who[k]),values.startUneven))
   /** Hair that was cut off the present hair of each hole [mm]. */
   this.#cut=new Float64Array(count);this.day=-1;this.to(0)
  }
  /** Goes to a day. Cuts are made on their day, before the hairs grow on. */
  to(day){
   if(day<this.day){this.#cut.fill(0);this.day=-1;this.clock.to(0)}
-  for(const c of this.#cuts)if(c.day>this.day&&c.day<=day){this.#move(c.day);for(let k=0;k<this.count;k++)this.#cut[k]=max(this.#cut[k],this.clock.made(k)-c.mm)}
+  for(const c of this.#cuts)if(c.day>this.day&&c.day<=day){this.#move(c.day);for(let k=0;k<this.count;k++)this.#cut[k]=max(this.#cut[k],this.clock.made(k)-c.mm*(c.broken?this.#left[k]:1))}
   this.#move(day);this.day=day;return this
  }
  #move(day){const before=this.clock.generation.slice();this.clock.to(day);for(let k=0;k<this.count;k++)if(this.clock.generation[k]!==before[k])this.#cut[k]=0}

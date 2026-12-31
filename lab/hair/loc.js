@@ -12,7 +12,7 @@ import {Clock} from './clock.js'
 import {module} from './days.js'
 import {laws as usualLaws,stagesOf} from './laws.js'
 import {Life,gate,nightShare} from './life.js'
-import {exp,rise} from './mathx.js'
+import {exp,pow,rise} from './mathx.js'
 import {bell,draw,purposes as P} from './random.js'
 const {PI,ceil,floor,max,min,sqrt}=Math
 
@@ -36,8 +36,12 @@ const pieces=['hairs','hair','volume','tips','roots','tipTurns','rootTurns','hol
 const fallen=['k','gen','tip','root','speed','born','old','chance','loose','age']
 const at=Object.freeze(Object.fromEntries(settings.map((name,i)=>[name,i]))),settingRoom=48,strokeSize=5,daySize=2+4*strokeSize
 
+/** The fast program, one for all locs of a page or a worker: a browser keeps gigabytes of addresses free for each and allows about a hundred.
+ * A loc has lists of its own and lends them to the program while it works, see `#with`. */
+let program=null
+
 export class Loc{
- #x;#s;#h;#f;#g;#d;#room=0;#goneRoom=0;#new=[]
+ #own=null;#s;#f;#g;#d;#room=0;#goneRoom=0;#new=[]
  /**
   * @param {object} o
   * @param {number} o.seed - number of the head @param {number} [o.id] - number of the section @param {object} o.values - values of the person
@@ -50,24 +54,31 @@ export class Loc{
   this.seed=seed;this.id=id;this.values=values;this.count=count;this.laws={...usualLaws,...laws};this.life=life??new Life({seed,values});this.start=starts[values.start]??starts[0]
   this.who=who??Int32Array.from({length:count},(_,k)=>k);const w=k=>(wide?wide[k]:98)/1000,t=k=>(thin?thin[k]:58)/1000,section=Float64Array.from({length:count},(_,k)=>PI/4*w(k)*t(k));let mean=0;for(const a of section)mean+=a/count
   this.clock=new Clock({seed,values,count,who:this.who,area,thick:Float64Array.from(section,a=>sqrt(a/mean)),touched,growth,same:same?.clock})
-  // Length of the hair of every hole on day 0: cut to `startMm`, never quite evenly, and less where a young hair stands.
-  const first=same?same.first:Float64Array.from({length:count},(_,k)=>this.clock.phase(k)===4?0:min(values.startMm*exp(values.startUneven*bell(seed,P.cut,this.who[k])),this.clock.made(k)))
+  // Length of the hair of every hole on day 0: nothing is longer than `startMm`, many hairs are broken off below that, and a young hair is shorter still.
+  const first=same?same.first:Float64Array.from({length:count},(_,k)=>this.clock.phase(k)===4?0:min(values.startMm*pow(draw(seed,P.cut,this.who[k]),values.startUneven),this.clock.made(k)))
   let low=0,high=0;for(let k=0;k<count;k++){const r=run?run[k]:0;low=min(low,r-first[k]);high=max(high,r)}
   const from=floor(low/piece)-1,L=this.laws,keep=retwists[values.retwistBy]??retwists[0],now={day:0,size:ceil(high/piece)+1-from,from,farthest:high,night:nightShare(normal,values),own:exp(L.luckLoc*bell(seed,P.loc,id)),wide:2*sqrt(mean/PI),rest:1/values.coilRise,newHair:values.newHairMm,twisted:this.start.contour<2?1:0,half:stagesOf.halfLocked,keepOrder:keep.order,keepContour:keep.contour,...L}
-  this.#x=new WebAssembly.Instance(module,{}).exports;this.#fit(now.size,64)
+  this.#fit(now.size,64)
   for(const name of settings)this.#s[at[name]]=now[name]??0
   this.run.set(run??new Float64Array(count));this.area.set(section);this.first.set(first);this.#lucky(0);for(let k=0;k<count;k++)this.#hole(k)
   for(let i=0;i<now.size;i++){const begun=from+i<0,o=begun?this.start.order:0;this.order[i]=o;this.packing[i]=L.packLoose+(L.packCoil-L.packLoose)*o;this.contour[i]=begun?this.start.contour:now.rest}
-  for(let k=0;k<count;k++)if(first[k]>0)this.#x.first(k,this.clock.made(k)>first[k]+1e-9?1:0)
+  this.#with(x=>{for(let k=0;k<count;k++)if(first[k]>0)x.first(k,this.clock.made(k)>first[k]+1e-9?1:0)})
  }
- /** Shares the memory again when more pieces or more fallen hairs need room. */
+ /** Makes the lists longer when more pieces or more fallen hairs need room. */
  #fit(room,goneRoom){
-  const old=this.#room?{s:this.#s.slice(),h:this.#h.slice(),p:pieces.map(name=>this[name].slice()),f:this.#f.slice(),room:this.#room,gone:this.#goneRoom}:null,x=this.#x,n=this.count
-  this.#room=max(this.#room,room);this.#goneRoom=max(this.#goneRoom,goneRoom);const need=x.place(n,this.#room,this.#goneRoom,chunk),more=need-x.memory.buffer.byteLength;if(more>0)x.memory.grow(ceil(more/65536))
-  const list=(which,length)=>new Float64Array(x.memory.buffer,x.where(which),length)
-  this.#s=list(0,settingRoom);this.#h=list(1,holes.length*n);const p=list(2,pieces.length*this.#room);this.#f=list(3,fallen.length*this.#goneRoom);this.#g=list(4,chunk+2);this.#d=list(5,chunk*daySize)
-  holes.forEach((name,i)=>{this[name]=this.#h.subarray(i*n,(i+1)*n)});pieces.forEach((name,i)=>{this[name]=p.subarray(i*this.#room,(i+1)*this.#room)})
-  if(old){this.#s.set(old.s);this.#h.set(old.h);old.p.forEach((l,i)=>{this[pieces[i]].fill(0);this[pieces[i]].set(l)});this.#f.fill(0);fallen.forEach((_,i)=>this.#f.set(old.f.subarray(i*old.gone,(i+1)*old.gone),i*this.#goneRoom));this.#lucky(old.room)}
+  const old=this.#own,was=this.#room,gone=this.#goneRoom,own=[old?.[0]??new Float64Array(settingRoom),old?.[1]??new Float64Array(holes.length*this.count),new Float64Array(pieces.length*room),new Float64Array(fallen.length*goneRoom)]
+  if(old){pieces.forEach((_,i)=>own[2].set(old[2].subarray(i*was,(i+1)*was),i*room));fallen.forEach((_,i)=>own[3].set(old[3].subarray(i*gone,(i+1)*gone),i*goneRoom))}
+  this.#own=own;this.#room=room;this.#goneRoom=goneRoom;this.#name(own);if(old)this.#lucky(was)
+ }
+ /** Gives every part of the lists its name. */
+ #name([settings,ofHoles,ofPieces,ofFallen]){
+  const n=this.count,m=this.#room;this.#s=settings;this.#f=ofFallen;holes.forEach((name,i)=>{this[name]=ofHoles.subarray(i*n,(i+1)*n)});pieces.forEach((name,i)=>{this[name]=ofPieces.subarray(i*m,(i+1)*m)})
+ }
+ /** Does something with the lists in the memory of the fast program, and brings them back. */
+ #with(work){
+  const x=program??=new WebAssembly.Instance(module,{}).exports,own=this.#own,more=x.place(this.count,this.#room,this.#goneRoom,chunk)-x.memory.buffer.byteLength;if(more>0)x.memory.grow(ceil(more/65536))
+  const list=(which,length)=>new Float64Array(x.memory.buffer,x.where(which),length),lent=own.map((l,i)=>{const there=list(i,l.length);there.set(l);return there});this.#g=list(4,chunk+2);this.#d=list(5,chunk*daySize);this.#name(lent)
+  try{return work(x)}finally{own.forEach((l,i)=>l.set(lent[i]));this.#name(own);this.#g=this.#d=null}
  }
  /** Chance of every place along the loc, from piece `i` on. */
  #lucky(i){
@@ -91,18 +102,21 @@ export class Loc{
   const c=this.clock,g=c.growth
   while(this.day<day){
    const from=this.day,end=min(day,from+chunk),need=ceil((g.at(end)+this.#s[at.farthest])/piece)+2-this.#s[at.from];if(need>this.#room)this.#fit(2*need,this.#goneRoom)
-   this.#days(from,end)
-   for(let done=0,r;(r=this.#x.go(end,done));){
-    done=0
-    if(r===1){c.to(this.day+1,k=>{this.#x.last(k);this.#new.push(k)});for(const k of this.#new)this.#hole(k);this.#new.length=0;done=1}
-    else if(r===2){this.#fit(this.#room,2*this.#goneRoom);this.#days(from,end)}
-    else throw new Error('The loc has outgrown its pieces')
-   }
+   const full=this.#with(x=>{
+    this.#days(from,end)
+    for(let done=0,r;(r=x.go(end,done));){
+     if(r===2)return true
+     if(r!==1)throw new Error('The loc has outgrown its pieces')
+     c.to(this.day+1,k=>{x.last(k);this.#new.push(k)});for(const k of this.#new)this.#hole(k);this.#new.length=0;done=1
+    }
+    return false
+   })
+   if(full)this.#fit(this.#room,2*this.#goneRoom)
   }
   c.to(this.day);return this
  }
  /** The new growth is combed together, stretched and turned into the loc, today. */
- retwist(){this.#x.retwist()}
+ retwist(){this.#with(x=>x.retwist())}
  get day(){return this.#s[at.day]}
  get size(){return this.#s[at.size]}
  /** Hairs that came out, and their length together [mm]. */
