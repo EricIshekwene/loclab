@@ -1,0 +1,187 @@
+// The simulator used to live inside the page. These steps were recorded in the
+// last build from before the split. The module must give the same results.
+import assert from 'node:assert/strict'
+import {readFileSync} from 'node:fs'
+import {createRequire} from 'node:module'
+import test from 'node:test'
+import {gunzipSync} from 'node:zlib'
+import {compact, gap} from './fixtures/compact.mjs'
+import {Simulation} from './simulation.js'
+
+createRequire(import.meta.url)('../sim-engine.js')
+const engine = globalThis.LabEngine
+const recorded = JSON.parse(gunzipSync(readFileSync(new URL('./fixtures/before-split.json.gz', import.meta.url))))
+const run = (sim, steps) => { for (let i = 0; i < steps; i++) sim.integrate() }
+
+const scenarios = {
+  pair: {
+    open: sim => sim.open(),
+    diameter: sim => sim.set('diameter', 10),
+    length: sim => sim.set('length', 120),
+    stage: sim => sim.set('stage', 1),
+    together: sim => sim.setTogether({diameter: 7.5, length: 180, growth: 11}),
+    day7: sim => sim.grow({ageDays: 7}),
+    day21: sim => sim.grow({ageDays: 21}),
+    retwist: sim => sim.grow({serviceDay: 21}),
+    separate: sim => sim.grow({separationDay: 21}),
+    day90: sim => sim.grow({ageDays: 90}),
+    lengths: sim => sim.redrawLengths(),
+    adjust: sim => { sim.choose('L01.06'); sim.adjust('L01.06', {diameter: 9, rate: .4}) },
+    pull: sim => { sim.hold({kind: 'loc', id: 'R01.06', index: 14}); sim.drag([24, -6, 90]); sim.drag([30, -14, 96]); sim.letGo() },
+    settle: sim => sim.settleContact(),
+    spread: sim => sim.spread(),
+    cross: sim => sim.showCrossing(true),
+    hair: sim => sim.takeHair(10),
+    live: sim => {
+      sim.play()
+      sim.targetRotation.set(0, Math.sin(.2), 0, Math.cos(.2))
+      run(sim, 60)
+      sim.grip = {kind: 'hair', id: sim.released[0].id, index: 20, target: [20, -10, 170]}
+      run(sim, 20)
+      sim.pause()
+    },
+    still: sim => sim.standStill(),
+    random: sim => sim.randomize(),
+    preset: sim => sim.loadPreset(1),
+    plan: sim => sim.buildPlan('unlocked'),
+    trial3: sim => sim.openTrial(2),
+    live2: sim => { sim.play(); run(sim, 40); sim.pause() },
+  },
+  head: {
+    open: sim => sim.open(),
+    // The old page drew guides only from here on, so no hairs were carried over.
+    guides: () => {},
+    day90: sim => { sim.grow({ageDays: 90}); sim.awaiting = null },
+    count: sim => sim.set('count', 60),
+    pattern: sim => sim.set('pattern', 2),
+    day400: sim => { sim.grow({ageDays: 400}); sim.awaiting = null },
+    choose: sim => sim.choose(sim.inventory[20].id),
+    pull: sim => {
+      const id = sim.pair[0], p = sim.find(id).line[10]
+      sim.hold({kind: 'loc', id, index: 10}); sim.drag([p[0] * 1.2, p[1] * 1.2, p[2] + 12]); sim.letGo()
+    },
+    live: sim => {
+      sim.play()
+      sim.targetRotation.set(0, Math.sin(.15), 0, Math.cos(.15))
+      run(sim, 24)
+      sim.pause()
+    },
+    random: sim => sim.randomize(),
+    preset: sim => sim.loadPreset(4),
+    weightless: sim => sim.set('gravity', 0),
+  },
+}
+
+for (const [workspace, steps] of Object.entries(scenarios)) {
+  test('the ' + workspace + ' workspace gives the same results as before the split', () => {
+    const sim = new Simulation(engine, workspace)
+    for (const [name, step] of Object.entries(steps)) {
+      step(sim)
+      const before = recorded[workspace][name]
+      const now = compact({
+        snapshot: structuredClone(sim.snapshot({display: before.display, trace: before.trace, showProbes: before.showProbes})),
+        study: sim.studyRecord(), crossings: before.crossings && sim.crossings(),
+      }, workspace === 'head' ? 9 : 1)
+      const worst = gap(before, now)
+      // Browsers and Node round the last digit of a sine differently. Both
+      // sides are stored to 1e-6, carried hair paths to 1e-3.
+      assert.ok(worst.size <= (/feed.*sample/.test(worst.path) ? 1.1e-3 : 2.1e-6), name + ' differs by ' + worst.size + ' at ' + worst.path)
+    }
+  })
+}
+
+const picture = sim => compact({snapshot: structuredClone(sim.snapshot())})
+const started = (workspace, change) => new Simulation(engine, workspace).open(change)
+
+test('undo and redo return to the exact same state, step by step', () => {
+  const sim = started('pair', {ageDays: 7}), states = [], names = []
+  const steps = [
+    () => sim.set('diameter', 10), () => sim.grow({ageDays: 30}), () => sim.set('stiffness', .8),
+    () => sim.takeHair(3), () => { sim.hold({kind: 'loc', id: 'L01.06', index: 12}); sim.drag([-24, 20, 150]); sim.letGo() }, () => sim.settleContact(), () => sim.randomize(), () => sim.loadPreset(0), () => sim.showCrossing(true),
+  ]
+  states.push(picture(sim)); names.push('')
+  for (const step of steps) { step(); states.push(picture(sim)) }
+  // Stiffness acts at once and makes no step of its own, so it is undone together with the next one.
+  const kept = states.filter((_, i) => i !== 3)
+  assert.equal(sim.past.length, kept.length - 1)
+  for (let i = kept.length - 2; i >= 0; i--) {
+    sim.undo()
+    const expected = i === 2 ? states[3] : kept[i]
+    assert.deepEqual(gap(expected, picture(sim)), {size: 0, path: ''}, 'undo ' + i)
+  }
+  assert.equal(sim.canUndo, false)
+  sim.undo()
+  for (let i = 1; i < kept.length; i++) {
+    sim.redo()
+    const expected = i === 2 ? states[3] : kept[i]
+    assert.deepEqual(gap(expected, picture(sim)), {size: 0, path: ''}, 'redo ' + i)
+  }
+  assert.equal(sim.canRedo, false)
+})
+
+test('looking at another day changes nothing in the case', () => {
+  for (const workspace of ['pair', 'head']) {
+    const sim = started(workspace, {ageDays: 30})
+    sim.hold({kind: 'loc', id: 'L01.06', index: 12}); sim.drag([-20, 30, 160]); sim.letGo()
+    const before = picture(sim)
+    const past = sim.look({ageDays: 90}), now = sim.look({ageDays: 30})
+    assert.equal(past.settings.ageDays, 90)
+    assert.equal(past.strands.length, sim.strands.length)
+    assert.ok(past.strands[0].L > sim.strands[0].L)
+    assert.deepEqual(now.strands.map(h => h.line), sim.strands.map(h => h.rest))
+    assert.ok(past.strands.every(h => h._start && h._mat && h.line.length))
+    assert.deepEqual(gap(before, picture(sim)), {size: 0, path: ''})
+    // The previewed day is exactly what growing to it generates.
+    const other = started(workspace, {ageDays: 90})
+    assert.deepEqual(past.strands.map(h => h.line), other.strands.map(h => h.line))
+  }
+})
+
+test('a saved case opens again with the same pose, hairs and settings', () => {
+  const sim = started('pair', {ageDays: 14})
+  sim.grow({ageDays: 21})
+  sim.takeHair(5)
+  sim.showCrossing(true)
+  sim.hold({kind: 'loc', id: 'R01.06', index: 14}); sim.drag([30, -14, 96]); sim.letGo()
+  const view = {camera: {center: [1, 2, 3], height: 90, yaw: .3, pitch: .2, grid: true, look: 'front'}, display: 'roots', trace: true}
+  const file = JSON.parse(JSON.stringify(sim.snapshot(view)))
+  const other = started('pair')
+  const seen = other.restore(file)
+  assert.equal(seen.display, 'roots'); assert.equal(seen.trace, true); assert.equal(seen.camera.height, 90)
+  assert.deepEqual(gap(compact({snapshot: file}), compact({snapshot: JSON.parse(JSON.stringify(other.snapshot(view)))})), {size: 0, path: ''})
+  // A file from the other workspace, or one that was tampered with, changes nothing.
+  const kept = picture(other)
+  assert.throws(() => started('head').restore(file))
+  const broken = structuredClone(file); broken.strands[0].line[4][0] += 40
+  assert.throws(() => other.restore(broken))
+  const range = structuredClone(file); range.settings.diameter = 40
+  assert.throws(() => other.restore(range))
+  assert.deepEqual(gap(kept, picture(other)), {size: 0, path: ''})
+})
+
+test('growth is carried hair by hair only when nothing but time moves', () => {
+  const sim = started('pair', {ageDays: 7})
+  assert.equal(sim.canCarry({ageDays: 8}), true)
+  assert.equal(sim.canCarry({ageDays: 6}), false)
+  assert.equal(sim.canCarry({rate: .4}), false)
+  sim.grow({ageDays: 21})
+  assert.equal(sim.settleGrowth(), true)
+  assert.equal(sim.settleGrowth(), false)
+  assert.equal(sim.carried.day, 21)
+  assert.ok(sim.strands.every(h => h.feed.from === 7 && h.feed.day === 21))
+  sim.play(); sim.integrate(); sim.pause()
+  assert.equal(sim.canCarry({ageDays: 30}), false)
+})
+
+test('sections keep their name until something changes them', () => {
+  const sim = started('head'), first = structuredClone(sim.sections)
+  sim.set('stiffness', .9)
+  sim.set('slack', 9)
+  assert.deepEqual(sim.sections, first)
+  sim.adjust('L01.06', {diameter: 9})
+  const changed = sim.sections.filter((s, i) => s.key !== first[i].key).map(s => s.id)
+  // Neighbours that touch the thicker loc move with it. Most of the head stays as it was.
+  assert.ok(changed.includes('L01.06') && changed.length < sim.sections.length / 2, changed.length + ' sections changed')
+  sim.undo()
+  assert.deepEqual(sim.sections, first)
+})

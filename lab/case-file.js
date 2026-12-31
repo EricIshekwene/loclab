@@ -1,0 +1,197 @@
+// Reading saved cases and trial plans. Everything in a file is checked before
+// it replaces what is on screen. A file that does not match the generated
+// model is refused as a whole.
+import {Quaternion, Vector3} from 'three'
+import {adjacent, partition} from './grid.js'
+import {extra, fields, plan} from './design.js'
+import {checkedViews, drawPlan} from './draw-study.js'
+import {sameLinks} from './felting.js'
+import {checkRecords, geometryFor} from './individual.js'
+import {validateProbes} from './probes.js'
+import {base, bounds, lockable, olderFileDefaults, specs} from './settings.js'
+
+const {abs, max, round, PI} = Math
+export const widestView = 260000, panLimit = 200000
+
+export function check(ok, message = 'This file does not match the model.') {
+  if (!ok) throw Error(message)
+}
+
+export function sameValue(x, y) {
+  if (x === y) return true
+  if (!x || !y || typeof x !== 'object' || typeof y !== 'object') return false
+  const keys = Object.keys(x)
+  return keys.length === Object.keys(y).length && keys.every(k => Object.hasOwn(y, k) && sameValue(x[k], y[k]))
+}
+
+function vector(a, n = 3, limit = 3000) {
+  check(Array.isArray(a) && a.length === n && a.every(x => Number.isFinite(x) && abs(x) <= limit))
+  return a
+}
+const vec = a => new Vector3(...a)
+
+// Every setting present, of the right type, in range and on its step.
+export function checkedSettings(record) {
+  const source = {...olderFileDefaults, ...record}, out = {}
+  for (const [key, standard] of Object.entries(base)) {
+    const value = source[key]
+    check(typeof value === typeof standard)
+    if (typeof standard === 'number') {
+      const [low, high, step] = bounds(key), n = (value - low) / step
+      check(value >= low && value <= high && abs(n - round(n)) < 1e-6)
+    }
+    out[key] = value
+  }
+  return out
+}
+
+export function checkedCase(record, legacy = false) {
+  const settings = checkedSettings(legacy ? {...extra, texture: 0, ...record.settings} : record.settings)
+  const grid = partition(settings), edits = legacy ? {} : record.edits
+  check(edits && typeof edits === 'object' && !Array.isArray(edits))
+  for (const [id, values] of Object.entries(edits)) {
+    check(grid.some(h => h.id === id) && values && typeof values === 'object' && !Array.isArray(values))
+    for (const [key, n] of Object.entries(values))
+      check(Object.hasOwn(fields, key) && Number.isFinite(n) && n >= fields[key][0] && n <= fields[key][1])
+  }
+  const {locks, pair} = record
+  check(Array.isArray(locks) && new Set(locks).size === locks.length && locks.every(k => lockable.includes(k)))
+  check(Array.isArray(pair) && pair.length === 2 && adjacent(...pair.map(id => grid.find(h => h.id === id))))
+  return {settings, edits, locks, pair}
+}
+
+// A trial plan. Returns the plan rebuilt from its inputs, never the file's own cases.
+export function checkedStudy(o, workspace) {
+  const growth = o.version === 'LocLab.Study.2'
+  check((growth ? o.scope === 'growth' : o.version === 'LocLab.Study.1' && ['seeds', 'unlocked'].includes(o.scope)) &&
+    Array.isArray(o.cases) && o.cases.length === 12)
+  const input = checkedSettings(o.input), tagged = Object.hasOwn(o, 'workspace')
+  if (tagged) check(o.workspace === 'head' || o.workspace === 'pair')
+  if (o.workspace === 'pair') check(input.patch)
+  // Older files can hold a cropped view without saying what supported it.
+  const legacySupport = !tagged && input.patch || o.legacySupport === true
+  const legacyHistory = !growth && !Object.hasOwn(o, 'opened') || o.legacyHistory === true
+  const origin = tagged ? o.workspace : input.patch ? workspace : 'head'
+  if (origin !== workspace) return {workspace: origin}
+  const source = checkedCase({settings: input, locks: o.source.locks, edits: o.source.edits, pair: o.source.pair})
+  if (growth) check(input.arealRoots && Number.isSafeInteger(o.block))
+  const expected = growth
+    ? drawPlan(input, new Set(source.locks), source.pair, source.edits, o.block)
+    : plan(input, new Set(source.locks), specs, o.scope === 'seeds', source.pair, source.edits, Object.hasOwn(o, 'round') ? o.round : 0)
+  const opened = checkedViews(expected, !growth && !Object.hasOwn(o, 'opened') ? [] : o.opened)
+  const cases = o.cases.map((c, i) => {
+    const t = checkedCase(c)
+    check(sameValue({...t, split: c.split}, expected.cases[i]))
+    return {...t, split: c.split}
+  })
+  return {
+    workspace, opened,
+    study: {...expected, cases, ...(legacySupport ? {legacySupport: true} : {}), ...(legacyHistory ? {legacyHistory: true} : {})},
+  }
+}
+
+const looks = ['front', 'top', 'back', 'angle', 'left', 'right', 'bottom']
+function checkedCamera(c) {
+  vector(c.center, 3, panLimit)
+  check(Number.isFinite(c.height) && c.height >= 10 && c.height <= widestView && Number.isFinite(c.pitch) &&
+    abs(c.pitch) < PI / 2 && Number.isFinite(c.yaw) && abs(c.yaw) < 1e6)
+  for (const key of ['grid', 'shadows', 'autoFit', 'cameraOnly']) check(c[key] == null || typeof c[key] === 'boolean')
+  if (c.position != null) vector(c.position, 3, 4e6)
+  if (c.lens != null) check(Number.isFinite(c.lens) && c.lens >= 5 && c.lens <= 90)
+  return {...c, look: looks.includes(c.look) ? c.look : ''}
+}
+
+// Which workspace a file belongs to, before anything is generated.
+export function fileWorkspace(o) {
+  const model = o?.version === 'LocLab.Field.1' ? o.input : o
+  if (model?.strands) return model.independentPair === true ? 'pair' : 'head'
+  return null
+}
+
+// A complete case with its pose. `guides(settings, edits, pair, older)` makes
+// the reference guides that the file is compared with.
+export function checkedPose(o, independent, guides) {
+  const legacy = o.version === 'LocLab.2'
+  check(legacy || o.version === 'LocLab.3', 'This is not a LocLab case.')
+  const {settings, edits, locks, pair} = checkedCase(o, legacy), camera = checkedCamera(o.camera)
+  vector(o.head.position, 3, 241)
+  check(abs(new Quaternion(...vector(o.head.quaternion, 4, 1.001)).length() - 1) < 1e-5)
+  vector(o.shift, 3, 61)
+  check(Number.isSafeInteger(o.ticks) && o.ticks >= 0 && o.ticks < 1e12)
+  check(o.staticPose == null || typeof o.staticPose === 'boolean' && (!o.staticPose || settings.gravity === 9.81 && o.ticks === 0))
+  const gravity = legacy ? settings.gravity : o.generatedAt
+  check(Number.isFinite(gravity) && gravity >= 0 && gravity <= 19.62)
+  check(['unlocked', 'seeds', 'growth'].includes(o.scope ?? 'unlocked'))
+  check((o.independentPair === true) === independent && (!independent || settings.patch))
+
+  let inventory = guides({...settings, gravity}, edits, pair, false)
+  check(Array.isArray(o.strands) && Array.isArray(o.background) &&
+    o.strands.length === (settings.patch ? 2 : settings.count) && o.background.length === inventory.length - o.strands.length)
+  const saved = new Map([...o.strands, ...o.background].map(h => [h.id, h]))
+  const same = (a, b) => Number.isFinite(a) && abs(a - b) < 1e-6
+  const equal = (a, b) => Array.isArray(a) && a.length === b.length && a.every((x, k) => same(x, b[k]))
+  // Older scenes can contain a sharp bend that is no longer generated. Accept
+  // the older geometry only if the complete set of guides matches it.
+  const older = settings.arealRoots && !legacy && inventory.some(h => {
+    const rest = saved.get(h.id)?.rest
+    return Array.isArray(rest) && h.rest.some((p, i) => !equal(p, rest[i]))
+  })
+  if (older) inventory = guides({...settings, gravity}, edits, pair, true)
+
+  const lines = new Map(), velocities = new Map(), feeds = new Map()
+  for (const h of inventory) {
+    const a = saved.get(h.id)
+    check(a && a.seed === h.seed && a.line.length === h.line.length && same(a.L, h.L) && same(a.r, h.r))
+    for (const key of ['p', 'n', 'box', 'radii']) check(equal(a[key], h[key]))
+    for (const p of a.line) vector(p, 3, max(3000, h.L + 700))
+    check(equal(a.line[0], h.p) && (!settings.patch || pair.includes(h.id) === o.strands.includes(a)))
+    for (let i = 1; i < a.line.length; i++) {
+      const length = vec(a.line[i]).distanceTo(vec(a.line[i - 1]))
+      check(length > .0001 && length < max(20, 2 * h.L / (h.line.length - 1)))
+    }
+    if (!legacy) {
+      check(!h.history && !a.history || sameValue(h.history, a.history))
+      check(sameLinks(h.links ?? [], a.links ?? []))
+      check(equal(a.offset, h.offset) && Object.keys(h.traits).every(k => same(a.traits[k], h.traits[k])))
+      check(a.rest.length === h.rest.length && a.rest.every((p, i) => equal(p, h.rest[i])))
+      if (a.velocity != null) velocities.set(h.id, vector(a.velocity, 3 * a.line.length, 2251))
+    }
+    if (a.feed) {
+      check(settings.cycling && settings.arealRoots && a.feed.version === 1 && a.feed.day === settings.ageDays &&
+        Number.isInteger(a.feed.from) && a.feed.from >= 0 && a.feed.from < a.feed.day &&
+        typeof a.feed.xyz === 'string' && a.feed.xyz.length <= 240000000)
+      const feed = {version: 1, from: a.feed.from, day: a.feed.day, xyz: a.feed.xyz}
+      const trial = Object.create(h, {feed: {value: feed, enumerable: true}, line: {value: h.line, enumerable: true}})
+      geometryFor(trial, settings, settings.patch).dispose()
+      feeds.set(h.id, feed)
+    }
+    lines.set(h.id, a.line)
+  }
+  return {legacy, older, settings, edits, locks, pair, camera, gravity, inventory, lines, velocities, feeds}
+}
+
+// The parts of a case that hang on the posed guides. Call after the lines are in place.
+export function checkedAttachments(o, {legacy, settings, pair, inventory, feeds}) {
+  const find = id => inventory.find(h => h.id === id), archive = new Map()
+  if (!legacy) {
+    check(validateProbes(o.probes, pair.map(find)) && Array.isArray(o.archive) && o.archive.length <= 512)
+    for (const [key, item] of o.archive) {
+      const owners = key.split(',').map(find)
+      check(owners.length === 2 && adjacent(...owners) && !archive.has(key) && key !== pair.join())
+      vector(item.shift, 3, 61)
+      check(validateProbes(item.probes, owners))
+      archive.set(key, item)
+    }
+    for (const key of ['overlap', 'strain', 'skin']) check(Number.isFinite(o.peaks[key]) && o.peaks[key] >= 0 && o.peaks[key] < 1e4)
+  }
+  check(!o.selected || pair.includes(o.selected))
+  checkRecords(o.released ?? [], inventory, settings, check)
+  check(o.hairIdNow == null || o.hairIdNow === '' || (o.released || []).some(f => f.id === o.hairIdNow))
+  check(o.gripPercent == null || Number.isInteger(o.gripPercent) && o.gripPercent >= 1 && o.gripPercent <= 100)
+  check(o.showProbes == null || typeof o.showProbes === 'boolean')
+  const stored = o.feedStats
+  if (stored) check(stored.day === settings.ageDays && Array.isArray(stored.owners) && stored.owners.length === 2 &&
+    stored.owners.every(id => feeds.get(id)?.from === stored.from) &&
+    [stored.carried, stored.renewed, stored.remaining?.pairs].every(x => Number.isSafeInteger(x) && x >= 0))
+  return {archive}
+}
