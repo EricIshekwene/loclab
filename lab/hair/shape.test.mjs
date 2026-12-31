@@ -12,7 +12,7 @@ import {surfaceOfGrown} from './surface.js'
 
 const engine=await loadEngine(),days=[0,30,150,430],made=new Map()
 /** The first loc of the view with two locs on a day, as the app makes it. */
-const locOn=day=>{if(!made.has(day))made.set(day,(async()=>{const sim=new Simulation(engine,'pair').open({...hairBase,'hair.on':true,ageDays:day}),s=sim.settings,h=sim.strands[0],[block]=await insideFor(valuesOf(s));return {s,h,block,count:footprint(h,s).hairs}})());return made.get(day)}
+const locOn=day=>{if(!made.has(day))made.set(day,(async()=>{const sim=new Simulation(engine,'pair').open({...hairBase,'hair.on':true,ageDays:day}),s=sim.settings,h=sim.strands[0],block=await insideFor(valuesOf(s));return {s,h,block,count:footprint(h,s).hairs}})());return made.get(day)}
 
 test('every hair of the books is drawn once, from its own hole, and as long as it is',async()=>{
  for(const day of days){
@@ -28,6 +28,15 @@ test('every hair of the books is drawn once, from its own hole, and as long as i
   const c=loc.counts(),short=c.standing+c.held-standing-fallen;assert.ok(short>=0&&short<=.05*(c.standing+c.held)+2,`day ${day}: ${short} hairs are missing, only stubble below half a millimetre may be`)
   assert.ok(drawn/true1>.97&&drawn/true1<1.01,`day ${day}: drawn hair is ${(100*drawn/true1).toFixed(1)} % of the real length`);roots.sort((a,b)=>a-b);const at=p=>roots[Math.floor(p*(roots.length-1))];assert.ok(at(.05)>.9&&at(.5)>.95&&at(.95)<1.08,`day ${day}: the first 10 mm of the hairs are drawn ${[.05,.5,.95].map(p=>(100*at(p)).toFixed(0)).join(', ')} % as long as they are`);assert.ok(far<=.02*seen.size,`day ${day}: ${far} hairs with a step half as long again as the hair`)
  }
+})
+/** How sharply lines bend at their points [per mm], in order. */
+const bendsOf=lines=>{const out=[];for(const {points:p,from,to} of lines)for(let i=from;i<to;i++){const d=[0,1,2].map(c=>p[3*i+c]-p[3*i-3+c]),e=[0,1,2].map(c=>p[3*i+3+c]-p[3*i+c]),l=Math.hypot(...d),m=Math.hypot(...e);if(l>0&&m>0)out.push(Math.acos(Math.max(-1,Math.min(1,(d[0]*e[0]+d[1]*e[1]+d[2]*e[2])/l/m)))*2/(l+m))}return out.sort((a,b)=>a-b)}
+// Laid into the loc the wrong way round, the solved hairs were squeezed in one place and stretched in the next: every tenth point had a bend over 3.5 per mm, every hundredth one over 18.
+test('inside a loc hairs bend as in the solved block, without corners',async()=>{
+ const {s,h,block,count}=await locOn(430),lines=[];hairsAlong(h,s,count,{block,every:.25},x=>{let from=1;while(from<x.count-1&&x.places[from]<8)from++;lines.push({points:x.points.slice(0,3*x.count),from,to:x.count-1})})
+ const b=block.at(-1),{about:a,ways}=b,w=ways.at(-1),solved=bendsOf(Array.from({length:a.rows},(_,r)=>{const points=new Float32Array(3*a.places);for(let i=0;i<a.places;i++)for(let c=0;c<3;c++)points[3*i+c]=w[3*(r*a.places+i)+c]+(c?0:i*a.step/a.along);return {points,from:1,to:a.places-1}}))
+ const drawn=bendsOf(lines),at=(list,f)=>list[Math.floor(f*(list.length-1))],show=list=>[.5,.9,.99].map(f=>at(list,f).toFixed(2)).join(', ');assert.ok(drawn.length>1e5)
+ assert.ok(at(drawn,.5)>.8*at(solved,.5)&&at(drawn,.5)<1.1*at(solved,.5)&&at(drawn,.9)<1.25*at(solved,.9)&&at(drawn,.99)<1.8*at(solved,.99),`bends per mm (half, 90 %, 99 % are below): drawn ${show(drawn)}, solved ${show(solved)}`)
 })
 test('the same head gives the same hairs again',async()=>{
  const {s,h,block,count}=await locOn(150),once=()=>{let sum=0;hairsAlong(h,s,count,{block,every:.5},x=>{for(let i=0;i<3*x.count;i++)sum=(sum*31+Math.round(x.points[i]*1e6))%4294967291});return sum};assert.equal(once(),once())
