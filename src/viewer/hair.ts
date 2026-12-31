@@ -20,6 +20,9 @@ const midFrom = 6.5, fullFrom = 12
 // From here on the thinnest hair is at least a pixel wide.
 const solidFrom = 18
 const detailBudget = 420e6, fewBytes = 64e6
+// Memory of one loc at level `near`: for its hairs at the root, and for every
+// millimetre of its length.
+const nearRoot = .55e6, nearLength = 7.4e3
 // Memory for one point of a hair, and for one ring of a core, in full detail.
 const fullPoint = 24, fullRing = 1208
 
@@ -43,6 +46,10 @@ interface Loc {
   failed: Set<string>
 }
 
+// Drawings of a loc for the whole view, from plain to fine. A close-up has a
+// place of its own, so that there is something to go back to.
+const plain: Partial<Record<Level, number>> = {draft: 1, far: 2, near: 3}
+const closeUp = (level: Level) => !plain[level]
 // Shown with every generated point.
 const exactly = (l: Loc) => l.detail?.level === 'full' && l.detail.key === l.key
 
@@ -72,6 +79,10 @@ export class HairLayer {
   // A graphics card that can take it. Few locs are then always drawn with every
   // generated point, from any distance.
   strong = false
+  // From how many pixels per millimetre the wound hairs of a loc are drawn one
+  // by one instead of as a picture, and how much memory that may take.
+  nearFrom = 3.2
+  nearBudget = 90e6
   // Set when what casts a shadow has changed.
   shadowChanged = true
   // Single hairs wait until the shapes of all locs have been on screen once,
@@ -167,8 +178,8 @@ export class HairLayer {
   add(key: string, level: Level, section: Section) {
     const loc = this.locs.find(l => l.key === key && l.id === section.id) ?? this.locs.find(l => l.key === key)
     if (!loc) return false
-    const detail = level !== 'draft' && level !== 'far', old = detail ? loc.detail : loc.base
-    if (!detail && old?.key === key && old.level === 'far' && level === 'draft') return false
+    const detail = closeUp(level), old = detail ? loc.detail : loc.base
+    if (!detail && old?.key === key && plain[old.level]! > plain[level]!) return false
     const drawn = this.make(loc, key, level, section)
     if (detail) loc.detail = drawn; else loc.base = drawn
     this.pick(loc)
@@ -249,7 +260,7 @@ export class HairLayer {
       bytes += data.byteLength * 1.34
     }
     // Up close the tufts between the drawn hairs get a surface of their own.
-    const tufts = level === 'mid' || level === 'full' ? new THREE.Mesh(g, this.tuftLook) : null
+    const tufts = level === 'near' || level === 'mid' || level === 'full' ? new THREE.Mesh(g, this.tuftLook) : null
     const drawn: Drawn = {key, level, rest: loc.rest, parts, core, tufts, section, bytes, seen: this.clock, picture, fates: null}
     const row = (u: Record<string, THREE.IUniform>) => {
       u.uRow.value = loc.row; u.uJoints.value = drawn.rest.length / 3 - 1; u.uMoved.value = loc.moved; u.uRadius.value = loc.info.radius
@@ -363,7 +374,7 @@ export class HairLayer {
 
   private pick(loc: Loc) {
     const {base, detail} = loc
-    const close = loc.wish !== 'far' && detail && detail.key === loc.key
+    const close = closeUp(loc.wish) && detail && detail.key === loc.key
     // A finished drawing of the current hairs is always better than an older one.
     const next = close ? detail : base?.key === loc.key ? base : detail?.key === loc.key ? detail : base ?? detail
     if (next === loc.shown) return
@@ -383,6 +394,7 @@ export class HairLayer {
     frustum.setFromProjectionMatrix(view)
     inverse.copy(frame).invert(); eye.applyMatrix4(inverse)
     const order = this.locs.slice(), few = this.strong && this.fullBytes < fewBytes ? 'full' : null
+    let memory = 0
     for (const loc of order) {
       loc.inView = frustum.intersectsSphere(sphere.set(loc.centre, loc.reach))
       // Closest point of the loc, for its size on screen.
@@ -393,8 +405,14 @@ export class HairLayer {
       }
       loc.order = Math.hypot(loc.centre.x - eye.x, loc.centre.y - eye.y, loc.centre.z - eye.z)
       loc.density = pixels / Math.max(1, Math.sqrt(nearest))
-      const now = loc.wish, keep = 1.12
-      const wish: Level = this.only ? !this.only.ids.has(loc.id) ? 'far' : exactly(loc) ? 'full' : this.only.level : fixed ?? few ?? (loc.density > (now === 'full' ? fullFrom / keep : fullFrom) ? 'full' : loc.density > (now === 'far' ? midFrom : midFrom / keep) ? 'mid' : 'far')
+      if (loc.inView && loc.density > this.nearFrom / keep) memory += nearRoot + nearLength * loc.info.length
+    }
+    // The wound hairs one by one, for all locs in view or for none.
+    const fine = memory < this.nearBudget
+    for (const loc of order) {
+      const now = loc.wish, from = (level: number, held: boolean) => loc.density > (held ? level / keep : level)
+      const wish: Level = this.only ? !this.only.ids.has(loc.id) ? 'far' : exactly(loc) ? 'full' : this.only.level
+        : fixed ?? few ?? (from(fullFrom, now === 'full') ? 'full' : from(midFrom, now === 'full' || now === 'mid') ? 'mid' : fine && from(this.nearFrom, now !== 'far') ? 'near' : 'far')
       if (wish !== now) { loc.wish = wish; this.jobsKey = '' }
       this.pick(loc)
       if (loc.inView && loc.shown) loc.shown.seen = this.clock
@@ -480,13 +498,13 @@ export class HairLayer {
   wanted(): Wanted[] | null {
     const jobs: Wanted[] = []
     for (const {id, key, base, detail, wish, inView, density, order, failed} of this.locs) {
-      const near = order - 60 * Math.min(density, 20), have = (d: Drawn | null, level: Level) => d?.key === key && d.level === level
-      const add = (level: Level, rank: number) => { if (!failed.has(level)) jobs.push({id, key, level, order: rank * 1e5 + near}) }
-      const something = have(base, 'draft') || have(base, 'far') || detail?.key === key
-      if (!something) add('draft', inView ? 0 : 1)
+      const place = order - 60 * Math.min(density, 20), stock: Level = wish === 'near' && inView ? 'near' : 'far', close = closeUp(wish)
+      const has = base?.key === key ? plain[base.level]! : 0
+      const add = (level: Level, rank: number) => { if (!failed.has(level)) jobs.push({id, key, level, stock, order: rank * 1e5 + place}) }
+      if (!has && detail?.key !== key) add('draft', inView ? 0 : 1)
       if (this.preview || this.hold) continue
-      if (wish !== 'far' && inView && !have(detail, wish)) add(wish, 2)
-      if (!have(base, 'far')) add('far', inView ? (wish === 'far' ? 3 : 5) : 4)
+      if (close && inView && !(detail?.key === key && detail.level === wish)) add(wish, 2)
+      if (has < plain[stock]!) add(stock, inView ? (close ? 5 : has === plain.far ? 3.5 : 3) : 4)
     }
     const name = this.build + ':' + jobs.map(j => j.key + j.level).join()
     if (name === this.jobsKey) return null
@@ -498,14 +516,14 @@ export class HairLayer {
   // Everything that is in view is there at the level that fits.
   get complete() {
     return this.locs.length > 0 && this.locs.every(l => l.failed.size > 0 || (this.preview ? l.shown?.key === l.key
-      : l.base?.key === l.key && l.base.level === 'far' && (!l.inView || l.wish === 'far' || (l.detail?.key === l.key && l.detail.level === l.wish))))
+      : l.base?.key === l.key && plain[l.base.level]! >= (l.inView && l.wish === 'near' ? 3 : 2) && (!l.inView || !closeUp(l.wish) || (l.detail?.key === l.key && l.detail.level === l.wish))))
   }
   get progress() {
     if (!this.locs.length) return {first: 0, done: 0}
     let first = 0, done = 0
     for (const l of this.locs) {
       if (l.shown?.key === l.key) first++
-      if (l.base?.key === l.key && l.base.level === 'far') done++
+      if (l.base?.key === l.key && l.base.level !== 'draft') done++
     }
     return {first: first / this.locs.length, done: done / this.locs.length}
   }
@@ -548,6 +566,8 @@ export class HairLayer {
   }
 }
 
+// A level is kept until the view is this much further away than where it began.
+const keep = 1.12
 const eye = new THREE.Vector3(), point = new THREE.Vector3(), view = new THREE.Matrix4(), inverse = new THREE.Matrix4()
 const frustum = new THREE.Frustum(), sphere = new THREE.Sphere()
 const ribbonCorners = new THREE.BufferAttribute(new Float32Array([-1, 0, 1, 0, -1, 1, 1, 1]), 2)

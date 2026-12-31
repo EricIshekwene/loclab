@@ -40,6 +40,8 @@ export interface Events {
 }
 
 const software = /swiftshader|llvmpipe|softpipe|software|basic render/i
+// Graphics cards that draw ten million lines for one picture with ease.
+const quick = /Apple M\d|GeForce|RTX|Radeon/i
 
 export class Viewer {
   readonly renderer: THREE.WebGLRenderer
@@ -104,7 +106,8 @@ export class Viewer {
     this.canvas = canvas; this.events = events
     this.renderer = new THREE.WebGLRenderer({canvas, antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'high-performance', preserveDrawingBuffer: false})
     const gl = this.gl = this.renderer.getContext() as WebGL2RenderingContext, info = gl.getExtension('WEBGL_debug_renderer_info')
-    this.slow = software.test(info ? String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) : '')
+    const card = info ? String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) : '', small = matchMedia('(pointer: coarse)').matches
+    this.slow = software.test(card)
     this.renderer.setPixelRatio(1)
     this.renderer.shadowMap.enabled = true
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap
@@ -123,6 +126,8 @@ export class Viewer {
     const anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy())
     this.hair = new HairLayer(this.slow ? 1 : anisotropy)
     this.hair.strong = !this.slow
+    if (quick.test(card) && !small) this.hair.nearFrom = 1.6
+    if (!this.slow) this.hair.nearBudget = small ? 150e6 : 400e6
     this.hair.onshade = () => this.reshade()
     this.shade.onchange = () => { if (this.filling) this.arrived(); else this.invalidate() }
     loadFelt(this.slow ? 2 : anisotropy, () => { frameUniforms.uFelted.value = this.painted; if (this.hair.locs.length) this.invalidate() })
@@ -620,6 +625,7 @@ export class Viewer {
   private render(moving: boolean, filling: boolean) {
     const {renderer, rig, model} = this, gathering = !moving && !filling
     // Points inside one pixel, evenly spread, so edges become smooth.
+    frameUniforms.uFeltFine.value = gathering ? .3 : 1
     if (gathering) {
       this.frames = this.slow ? 6 : 24
       this.shift(this.gathered)

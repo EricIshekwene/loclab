@@ -221,8 +221,9 @@ float scalpHeight(vec3 p,out vec3 up){
  * @limits see limits: root-over-skin; beyond 6 joints from the pore the skin is not looked at
  */
 vec3 rootPlace(vec3 p,vec3 rest,float at,float share){
- if(uScalpBounds0.z<=0.||at>6.)return p;
- if(share<1.)p=mix(rest+scalpShift(scalpUV(scalpPlain(rest))),p,share);
+ bool still=uScalpBounds0.z<=0.;
+ if(share<1.)p=mix(still?rest:rest+scalpShift(scalpUV(scalpPlain(rest))),p,share);
+ if(still||at>6.)return p;
  vec3 up,d=scalpShift(scalpUV(scalpPlain(p)));
  for(int look=0;look<3;look++)d=scalpShift(scalpUV(scalpPlain(p-d)));
  float low=min(scalpHeight(rest,up),.05),high=scalpHeight(p-d,up);

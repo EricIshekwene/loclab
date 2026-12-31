@@ -108,11 +108,13 @@ export class Patch {
     }
     if (w < 0) index.reverse()
     at.push(...at)
+    const point = (k: number) => new THREE.Vector3().fromArray(place, 3 * k), middle = point((n * n - 1) / 2)
     for (const [k, t] of cuts) {
-      const j = place.length / 3
+      const j = place.length / 3, along = point(t).sub(point(k)), down = point(k + n * n).sub(point(k)), out = point(k).sub(middle)
       for (const l of [k, t, k + n * n, t + n * n]) place.push(...place.slice(3 * l, 3 * l + 3))
       at.push(0, 0, .04, 0, 0, .11, .04, .11)
-      index.push(j, j + 1, j + 2, j + 1, j + 3, j + 2)
+      // Every cut side faces outwards. One that faces inwards would lie in its own shadow.
+      index.push(...along.cross(down).dot(out) > 0 ? [j, j + 1, j + 2, j + 1, j + 3, j + 2] : [j, j + 2, j + 1, j + 1, j + 2, j + 3])
     }
     const g = new THREE.BufferGeometry()
     g.setAttribute('position', new THREE.Float32BufferAttribute(place, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(at, 2)); g.setIndex(index)
