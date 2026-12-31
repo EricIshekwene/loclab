@@ -1,0 +1,2011 @@
+// The scalp skin as one elastic sheet that lies on springs over the skull.
+// Skin, fat and galea move together, so one sheet stands for all three. It
+// stretches and wrinkles (law L1), shears through its thickness (L2), and is
+// held up, down and sideways by the tissue below (L3 to L5). Hairs, the small
+// rigid necks of locs, a hand, a finger tip and the sliding scalp (cap.js) all
+// act on it. Everything is one energy, so what pulls on one side holds on the
+// other. A time law makes the skin ease and settle (L7).
+//
+// Units: mm, N, s, rad. The numbers describe movement and force. They say
+// nothing about what is good or bad for a person.
+const {abs,acos,asin,atan2,cos,exp,expm1,max,min,round,sin,sqrt,PI}=Math
+
+/** Every simplification, every cap and every number held back in this file.
+ * @returns {object[]} entries {id, where, what, why, effect, evidence} [none]
+ * @equation none, bookkeeping
+ * @source written with the code
+ * @limits a reviewer should find nothing missing here
+ */
+export const limits=[
+ {id:'skin-one-sheet',where:'skinLaws, SkinSheet',what:'Skin, fat and galea are one sheet on springs.',
+  why:'They move together, and one sheet is fast enough to solve 60 times a second.',effect:'No layer slides on its own except the whole sheet on the galea and the scalp on the skull. Movement deep in the fat is not shown.',evidence:'assumption'},
+ {id:'skin-lift-law',where:'skinLaws',what:'How much stiffer skin gets when it is lifted high (liftLock) was never measured. The same number is used for sideways.',
+  why:'Published lifts end at about 2 mm.',effect:'Tents under more than about 1 N are a guess within the range of liftLock (1 to 12).',evidence:'assumption'},
+ {id:'skin-press-data',where:'skinLaws, press, floorForces, floorStiffness',what:'The pressing law is fitted to dents up to 0.4 of the thickness and has no dents below 0.1 of it on the stiff spring.',
+  why:'The study pressed until it became unpleasant, not further.',effect:'Deeper dents run on along the same curve.',evidence:'derived'},
+ {id:'skin-tip-factor',where:'tipFactor, floorForces, floorStiffness, energy, forces',what:'The springs under a tip are scaled by its width. Without a tip the factor is 1. A width that is not given is twice the radius.',
+  why:'A bed of springs grows too fast with the width of the tip.',effect:'Fitted for 3 to 16 mm and used outside that range too. The scale acts on the whole window while a tip is there.',evidence:'derived'},
+ {id:'skin-no-bending',where:'skinLaws, stretchForces, energy',what:'The sheet has no stiffness against bending. Squeezed skin folds without force, and slack skin has none at all.',
+  why:'Known rule for thin sheets (tension field).',effect:'Folds are not drawn one by one, only their mean surface.',evidence:'derived'},
+ {id:'skin-mesh',where:'makeWindow, gradedLines, shift',what:'Skin points are 1.4 mm apart in the middle 28 mm and up to about 9 mm at the edge. Between them the skin is straight.',
+  why:'1521 points are enough for the tent of a loc.',effect:'Against the other solver: under 2 % in the middle, up to 13 % too much at 15 to 20 mm from the middle, where the lift is under a tenth. A 5 mm spot needs cells of 0.25 mm.',evidence:'derived'},
+ {id:'skin-rim',where:'makeWindow, linearize',what:'The outer edge of the window does not move against the galea.',
+  why:'Skin that is 55 mm away hardly feels the loc.',effect:'Pulls close to the edge of a window are held too firmly. The window should be centred on the load.',evidence:'derived'},
+ {id:'skin-map-edge',where:'hold, turnedChart, point, makeWindow, setTies',what:'Skin past the edge of the head map goes on at the height of the edge. Places are kept 1e-9 inside the map. Hair roots outside the map are moved to its edge.',
+  why:'The head map has no face, ears or neck, and its last line has no neighbour.',effect:'Forehead, ears and neck are smooth stand-ins. makeWindow counts these points in `beyond`, setTies counts moved roots in tiesMoved.',evidence:'assumption'},
+ {id:'skin-springs',where:'floorForces, SkinSheet',what:'The tissue below acts on the skin points, in the directions of the resting skin.',
+  why:'Simple, and exact for small tilts.',effect:'At steep tents the springs do not turn along.',evidence:'derived'},
+ {id:'skin-frame',where:'SkinSheet, evaluate, forces',what:'When the scalp glides, the skin moves along but is not turned with it.',
+  why:'The turn is under 0.12 rad.',effect:'Forces stay in balance. Moments are off by up to 2 % of load x head radius (printed in skin.test.mjs).',evidence:'derived'},
+ {id:'skin-rest-force',where:'SkinSheet',what:'The tension of resting skin is balanced by a constant force of the tissue below, and it does not ease.',
+  why:'Without it the resting head would shrink.',effect:'The pull of skin tension on the skull is not shown.',evidence:'assumption'},
+ {id:'skin-easing',where:'relaxation, solve, beginStep',what:'All layers and all stretches ease in the same way, by two times (4 s and 270 s).',
+  why:'Only the whole skin was measured.',effect:'With the default numbers the force after 300 s and 1800 s is 0.54 and 0.33 of the force after 10 s; measured 0.56 and 0.35. Nothing was measured between 10 s and 300 s.',evidence:'assumption'},
+ {id:'skin-no-mass',where:'solve',what:'Skin has no weight and no inertia. A step of zero or endless time leaves those of the cap out as well.',
+  why:'The skin of a window weighs about 70 g and settles in milliseconds.',effect:'No ripples run through the skin.',evidence:'derived'},
+ {id:'skin-balance',where:'allowed, solve',what:'Balance counts as found when the sizes of all left-over forces add up to under 1e-4 of the load plus 1e-6 N.',
+  why:'No solver reaches zero.',effect:'The missing force is always smaller than this sum. Both numbers are in the report.',evidence:'derived'},
+ {id:'skin-rounds',where:'solve, linearSolve, lineSearch, settleTip, constructor',what:'At most 100 Newton steps, 600 inner steps each, 40 trial lengths of 0.1 to 0.9 of the open piece, 12 rounds of loosened grip and 30 updates of friction.',
+  why:'A loop needs an end.',effect:'If one is reached, converged is false, reason says which, and time does not move on. A finger that jumps by more than about 0.3 mm in one step can reach it: use smaller steps.',evidence:'derived'},
+ {id:'skin-solver-help',where:'find, prepare, linearize, bodyStiffness, tieStiffnessInto, tipStiffness, advance, lowestValue, lineSearch, linearSolve, foresee, factor, lump',what:'Helpers of the solver: a raised diagonal, a spring that holds a neck on slack hairs, left-out negative and one-sided parts of the stiffness, tiny numbers instead of zero, angles and a first guess kept in range.',
+  why:'They keep every step downhill.',effect:'They change the number of steps, never the balance that is reached.',evidence:'derived'},
+ {id:'skin-go-back',where:'solve, goBack',what:'When a solve fails and ends with more force left over than at its start, the last shape in balance comes back.',
+  why:'Some loads have no balance, for example a neck that is pushed off its hairs.',effect:'The report still says that it failed, with the force that was left over.',evidence:'derived'},
+ {id:'skin-overflow',where:'stretchForces, evaluate, lineSearch',what:'A trial step that would overflow the exponential law is cut to a quarter.',
+  why:'The law grows without end.',effect:'The law itself is never cut.',evidence:'derived'},
+ {id:'skin-friction-fit',where:'solve, regrip, gripGap',what:'Friction is worked out with a push that may differ from the final push by up to 1 % of it.',
+  why:'Friction depends on the push and has no energy of its own.',effect:'The side force of a sliding finger is right within 1 %. gripGap in the report says how close it is.',evidence:'derived'},
+ {id:'skin-friction-two',where:'settleTip, drag, tipForces, endStep',what:'A skin point that starts to slide keeps sliding until the end of the step.',
+  why:'Start friction and moving friction are two numbers.',effect:'Sticking again is seen one step late.',evidence:'derived'},
+ {id:'skin-pad',where:'tipForces, drag',what:'The skin sinks into a tip by the squash of its pad, and grips by a sideways spring of 2/3 of the pad.',
+  why:'The caller gives one stiffness per area.',effect:'Even a hard tip lets the skin in by a few hundredths of a millimetre. tipSquashMm in the report says how much.',evidence:'derived'},
+ {id:'skin-tip-cover',where:'coverSkin',what:'Which skin points lie under the tip is decided once per step, with a soft border of a third of a cell.',
+  why:'Points would flip in and out otherwise.',effect:'Dent forces are within about 6 % for tips of 10 mm and more, up to 8 % at 2 mm depth. A 3 mm tip needs cells of 0.35 mm; on 1.4 mm cells it can be 25 % off.',evidence:'derived'},
+ {id:'skin-tip-shape',where:'tipForces, coverSkin',what:'A tip is a round rod that stands on the skin. One tip at a time. No radius of the edge given means a sharp edge.',
+  why:'Enough for a finger, a comb tooth and a retwist tool.',effect:'A tool that lies flat on the skin is wrong.',evidence:'assumption'},
+ {id:'skin-leash',where:'bodyForces, bodyStiffness',what:'Above maxN the hand slips along the loc at constant pull. Without maxN it never slips.',
+  why:'The grip limit is one number.',effect:'The caller has to move the grip by leashSlipMm.',evidence:'assumption'},
+ {id:'skin-neck-free',where:'tieForces, SkinSheet',what:'Hairs only pull. A neck that is pushed towards the skin is not stopped by it.',
+  why:'The contract has no contact between neck and skin.',effect:'The caller must not load a neck into the skin. A neck with all hairs slack floats.',evidence:'assumption'},
+ {id:'skin-tie-root',where:'setTies, tieForces',what:'Hair roots sit on the smooth head, the skin is made of flat triangles. A hair of no length pulls like a plain spring.',
+  why:'Roots keep their published place.',effect:'Moments of a hair are off by up to 0.01 mm times its force.',evidence:'derived'},
+ {id:'skin-tie-outside',where:'setTies, linkTies, tieForces, locate, loadAt',what:'A hair outside the window is tied to the rigid scalp there.',
+  why:'There is no skin to move.',effect:'Counted in tiesOutside. loadAt returns false there and adds nothing.',evidence:'derived'},
+ {id:'skin-squeeze-guard',where:'floorForces, energy',what:'Squares that rounding makes negative are set to zero.',
+  why:'A square root needs it.',effect:'None above 1e-15.',evidence:'derived'}
+]
+
+/** Middle of the head. The scalp slides around it and windows are drawn around it.
+ * @returns {Array} [x, y, z] [mm]
+ * @equation none, bookkeeping
+ * @source PLAN.md, axes; the same point is used by surface() in lab/grid.js
+ * @limits fits this head only
+ */
+export const headMiddle=[0,8,53]
+
+/** Reach of the head map that surface(u, v) can answer.
+ * @returns {object} {u:[low, high], v:[low, high]} [rad]
+ * @equation none, bookkeeping
+ * @source lab/grid.js, 135 x 167 points at 0.02 rad
+ * @limits the outermost hair sections end 1.6 mm (side) to 4.6 mm (front) before this edge
+ */
+export const headReach={u:[-1.34,1.34],v:[-1.12,2.2]}
+
+/** Fixed numbers inside the skin laws that are not settings.
+ * bed: spring per area under a tip for a pressing stiffness of `mean`. soft: share of the thickness that dents easily.
+ * widthFactor, widthPower, widthUnit: a bed of springs grows with the width squared, measured force with width^1.2, so the bed is scaled by the tip.
+ * dermis: thickness of the crown's dermis that belongs to the setting skinShear. padShear: sideways over normal stiffness of a soft pad.
+ * @returns {object} {bed [N/mm2], mean [N], soft [share], power [none], widthFactor [none], widthPower [none], widthUnit [mm], dermis [mm], padShear [ratio]}
+ * @equation kt = widthFactor (D / widthUnit)^widthPower; padShear = 2 (1 - nu) / (2 - nu) with nu = 0.5
+ * @source 09-D02, 09-D03, 09-D04, 09-D14 (derived, soft and power are assumptions); 01-L051 for the dermis; padShear: Mindlin 1949, equal bodies in contact, derived for a pad that keeps its volume
+ * @limits bed was fitted with this sheet to the pressing law of file 09 for tips of 3 to 16 mm and dents up to 2 mm
+ */
+export const skinNumbers={bed:2.5,mean:65,soft:.1,power:1.5,widthFactor:2.25,widthPower:-.55,widthUnit:3,dermis:1.53,padShear:2/3}
+
+/** Keeps a map coordinate just inside the map, because the last grid line has no neighbour to interpolate with.
+ * @param {number} x - coordinate [rad]
+ * @param {number} low - lower end of the map [rad]
+ * @param {number} high - upper end of the map [rad]
+ * @returns {number} coordinate inside the map [rad]
+ * @equation min(max(x, low + 1e-9), high - 1e-9)
+ * @source none, bookkeeping for surface() in lab/grid.js
+ * @limits points outside are moved to the edge; callers must report them
+ */
+export const hold=(x,low,high)=>min(max(x,low+1e-9),high-1e-9)
+
+/** The laws of the skin at one place, from the settings and the tissue there.
+ * @param {object} settings - scalp settings, keys of evidence.js [unit of each key]
+ * @param {object} tissue - {whole, dermis, fat} thickness, {press} pressing stiffness K of the region [mm, N]
+ * @returns {object} A, S [N/mm], B, c3 [none], l0 [ratio], kn, ks [N/mm3], kc [N/mm2], h [mm] and the functions stretch, lift, press, side
+ * @equation S = skinShear dermis / 1.53; kn = E / h; ks = G_fat / h_fat; kc = 2.5 K / 65
+ * @source PLAN.md L1 to L5; 02-C08, 02-F20, 10-S26, 02-S01, 02-P01, 02-S23, 09-D04
+ * @limits one sheet for skin, fat and galea; small-strain numbers come from foreheads, not from haired scalp
+ */
+export function skinLaws(settings,tissue){
+ const A=settings.skinTension,B=settings.skinLock,l0=settings.skinStretch,c3=settings.liftLock,h=tissue.whole
+ const S=settings.skinShear*tissue.dermis/skinNumbers.dermis
+ const kn=settings.skinSoftness*1e-3/h,ks=settings.fatShear*1e-3/tissue.fat
+ const kc=skinNumbers.bed*settings.pressStiffness*tissue.press/skinNumbers.mean
+ return {A,B,l0,c3,h,S,kn,ks,kc,
+  /** Energy and tension of the sheet at two principal stretches, with the wrinkling rule.
+   * @param {number} l1 - larger stretch from the slack state [ratio]
+   * @param {number} l2 - smaller stretch from the slack state [ratio]
+   * @returns {object} {energy, t1, t2}, tension per length at rest [N/mm]
+   * @equation W = A/(2B) (exp(B (I-3)) - 1), I = l1^2 + l2^2 + 1/(l1 l2)^2; wrinkled if l2 < l1^(-1/2): I = l1^2 + 2/l1; slack if l1 <= 1
+   * @source 02-C08 (derived fit); wrinkling: Pipkin 1986, relaxed energy of a membrane
+   * @limits fitted up to a stretch of 1.32; no resistance to bending or to compression in the plane
+   */
+  stretch(l1,l2){
+   if(l1<=1)return {energy:0,t1:0,t2:0}
+   const wrinkled=l2*l2*l1<1,I=wrinkled?l1*l1+2/l1:l1*l1+l2*l2+1/(l1*l2)**2
+   const g=A/2*exp(B*(I-3)),energy=A/(2*B)*(exp(B*(I-3))-1)
+   if(wrinkled)return {energy,t1:l0*g*(2*l1-2/(l1*l1)),t2:0}
+   return {energy,t1:l0*g*(2*l1-2/(l1**3*l2**2)),t2:l0*g*(2*l2-2/(l2**3*l1**2))}
+  },
+  /** Pull per area needed to lift the skin off its rest height.
+   * @param {number} w - lift [mm]
+   * @returns {number} pull per area [N/mm2]
+   * @equation p = kn w (1 + c3 (w/h)^2)
+   * @source 02-S01, 02-P01 for kn; c3 is an assumption, nobody measured a high lift
+   * @limits w >= 0
+   */
+  lift:w=>kn*w*(1+c3*(w/h)**2),
+  /** Push per area that answers a dent.
+   * @param {number} depth - dent [mm]
+   * @param {number} width - width of the pressing tip [mm]
+   * @returns {number} push per area [N/mm2]
+   * @equation p = kn d + kt kc max(0, d/h - 0.10)^1.5
+   * @source 09-D01 to 09-D04, 09-D14, derived fit to forces and dents at the onset of discomfort
+   * @limits depth >= 0; no data beyond d/h = 0.4
+   */
+  press:(depth,width)=>kn*depth+tipFactor(width)*kc*max(0,depth/h-skinNumbers.soft)**skinNumbers.power,
+  /** Drag per area that answers a sideways shift of the skin over the galea.
+   * @param {number} t - shift [mm]
+   * @returns {number} drag per area [N/mm2]
+   * @equation q = ks t (1 + c3 (t/h)^2)
+   * @source 02-S23, 02-S24 for ks; c3 as for lifting (assumption)
+   * @limits t >= 0
+   */
+  side:t=>ks*t*(1+c3*(t/h)**2)}
+}
+
+/** How much stiffer or softer the bed of springs must be under a tip of a given width.
+ * @param {number} width - width of the tip [mm]
+ * @returns {number} factor on the pressing springs [none]
+ * @equation kt = 2.25 (D/3)^-0.55
+ * @source 09-D14, derived: measured force grows with D^1.2, a bed of springs with about D^1.75 on this sheet
+ * @limits fitted for 3 to 16 mm; it is 1 at 13.1 mm and never cut off outside that range
+ */
+export const tipFactor=width=>skinNumbers.widthFactor*(width/skinNumbers.widthUnit)**skinNumbers.widthPower
+
+/** Shares and times of the skin's easing.
+ * @param {object} settings - relaxFastShare, relaxFastTime, relaxSlowShare, relaxSlowTime [share, s]
+ * @returns {object} {lasting, shares:[2], times:[2]} [share, s]
+ * @equation g(t) = lasting + sum(share_j exp(-t / time_j)), lasting = 1 - sum(share_j)
+ * @source 02-V01, 02-V07, derived fit by two time constants
+ * @limits nothing was measured on scalp between 10 s and 300 s
+ */
+export function relaxation(settings){
+ const shares=[settings.relaxFastShare,settings.relaxSlowShare],times=[settings.relaxFastTime,settings.relaxSlowTime]
+ return {lasting:1-shares[0]-shares[1],shares,times}
+}
+
+/** Share of the first force that is left after skin was held still for a time.
+ * @param {object} settings - scalp settings [unit of each key]
+ * @param {number} time - time since the skin was moved [s]
+ * @returns {number} share of the force at once [share]
+ * @equation g(t) = lasting + sum(share_j exp(-t / time_j))
+ * @source 02-V01, 02-V07, derived
+ * @limits one shape for all layers and all strains (assumption)
+ */
+export function relaxedShare(settings,time){
+ const {lasting,shares,times}=relaxation(settings)
+ return lasting+shares[0]*exp(-time/times[0])+shares[1]*exp(-time/times[1])
+}
+
+/** Grid lines that are even near the middle and grow outwards.
+ * @param {number} half - distance of the last line from the middle [mm]
+ * @param {number} fine - half width of the even part [mm]
+ * @param {number} cell - spacing in the even part [mm]
+ * @param {number} growth - largest ratio of neighbouring spacings outside [ratio]
+ * @returns {Array} positions of all lines, middle = 0 [mm]
+ * @equation outside: step_k = s cell growth^k, s in (1/growth, 1] so that the last line lies at `half`
+ * @source none, numerical choice; checked by halving the mesh in skin.test.mjs
+ * @limits the even part is rounded to whole cells
+ */
+function gradedLines(half,fine,cell,growth){
+ const inner=round(fine/cell),side=[],steps=[]
+ for(let i=1;i<=inner;i++)side.push(i*cell)
+ let step=cell,sum=0
+ while(inner*cell+sum<half){step*=growth;sum+=step;steps.push(step)}
+ let x=inner*cell
+ for(const s of steps){x+=s*(half-inner*cell)/sum;side.push(x)}
+ return [...side.slice().reverse().map(x=>-x),0,...side]
+}
+
+/** A chart that turns the head map so that its middle is the loaded place. The map itself shrinks to a point at both sides of the head.
+ * Past the edge of the map the skin goes on at the height of the nearest edge, so a loc at the hairline is not pinned there.
+ * @param {Function} surface - surface(u, v, out), point of the scalp [rad, mm]
+ * @param {Array} center - [u, v] of the window [rad]
+ * @param {Array} middle - middle of the head [mm]
+ * @param {object} reach - {u, v} limits of the map [rad]
+ * @returns {object} {unit [mm per rad], point(p, q, out, map) -> inside, find(u, v, out)}
+ * @equation direction = c cos p cos q + a sin p + b cos p sin q; u = asin(x), v = atan2(y, z)
+ * @source none, geometry; at center [0, 0] it is the map of lab/grid.js
+ * @limits beyond the map: height of the edge, blended to the mean edge height towards the pole at the side; not the real cheek, ear or neck
+ */
+function turnedChart(surface,center,middle,reach){
+ const [low,high]=reach.u,[first,last]=reach.v,gap=2*PI-(last-first),[u0,v0]=center,p3=new Float64Array(3)
+ const c=[sin(u0),sin(v0)*cos(u0),cos(v0)*cos(u0)],a=[cos(u0),-sin(v0)*sin(u0),-cos(v0)*sin(u0)],b=[0,cos(v0),-sin(v0)]
+ /** Distance of the scalp from the middle of the head.
+  * @param {number} u - side coordinate [rad]
+  * @param {number} v - front to back coordinate [rad]
+  * @returns {number} distance [mm]
+  * @equation |P(u, v) - middle|
+  * @source lab/grid.js
+  * @limits see limits: skin-map-edge
+  */
+ const height=(u,v)=>{
+  surface(hold(u,low,high),hold(v,first,last),p3)
+  return sqrt((p3[0]-middle[0])**2+(p3[1]-middle[1])**2+(p3[2]-middle[2])**2)
+ }
+ const mean=[low,high].map(u=>{let sum=0;for(let i=0;i<48;i++)sum+=height(u,first+(last-first)*(i+.5)/48);return sum/48})
+ return {unit:height(u0,v0),
+  /** Point of the scalp at a place of the turned chart.
+   * @param {number} p - side coordinate from the window's middle [rad]
+   * @param {number} q - other coordinate from the window's middle [rad]
+   * @param {Array} out - receives [x, y, z] [mm]
+   * @param {Array} map - receives the place on the head map, kept on the map [rad]
+   * @returns {boolean} true on the map, false past its edge [none]
+   * @equation see turnedChart
+   * @source none, geometry
+   * @limits see limits: skin-map-edge
+   */
+  point(p,q,out,map){
+   const x=c[0]*cos(p)*cos(q)+a[0]*sin(p)+b[0]*cos(p)*sin(q)
+   const y=c[1]*cos(p)*cos(q)+a[1]*sin(p)+b[1]*cos(p)*sin(q)
+   const z=c[2]*cos(p)*cos(q)+a[2]*sin(p)+b[2]*cos(p)*sin(q)
+   const u=asin(min(1,max(-1,x))),v=atan2(y,z),inside=u>=low&&u<=high&&v>=first&&v<=last
+   const share=v>=first&&v<=last?-1:(((v-last)%(2*PI)+2*PI)%(2*PI))/gap,near=share<0?v:share<.5?last:first
+   let r=share<0?height(u,v):(1-share)*height(u,last)+share*height(u,first)
+   if(u<low||u>high){const s=cos(u)/cos(u<low?low:high);r=s*r+(1-s)*mean[u<low?0:1]}
+   out[0]=middle[0]+r*x;out[1]=middle[1]+r*y;out[2]=middle[2]+r*z
+   map[0]=hold(u,low,high);map[1]=hold(near,first,last)
+   return inside
+  },
+  /** Place in the turned chart of a place on the head map.
+   * @param {number} u - side coordinate [rad]
+   * @param {number} v - front to back coordinate [rad]
+   * @param {Array} out - receives the place in the window's chart [rad]
+   * @returns {undefined} fills out
+   * @equation inverse of point
+   * @source none, geometry
+   * @limits rounding is kept out of asin
+   */
+  find(u,v,out){
+   const x=sin(u),y=sin(v)*cos(u),z=cos(v)*cos(u)
+   out[0]=asin(min(1,max(-1,a[0]*x+a[1]*y+a[2]*z)))
+   out[1]=atan2(b[0]*x+b[1]*y+b[2]*z,c[0]*x+c[1]*y+c[2]*z)
+  }}
+}
+
+/** A chart for a surface that is not a head, such as a flat test sheet: the window lies straight on (u, v).
+ * @param {Function} surface - surface(u, v, out) [mm]
+ * @param {Array} center - [u, v] of the window [unit of the surface]
+ * @returns {object} {unit, point(p, q, out, map) -> true, find(u, v, out)} [mm per unit]
+ * @equation u = u0 + p, v = v0 + q
+ * @source none, geometry for tests
+ * @limits the surface must answer everywhere in the window and have the same scale in u and v at its middle
+ */
+function plainChart(surface,center){
+ const a=new Float64Array(3),b=new Float64Array(3),[u0,v0]=center,d=1e-3
+ surface(u0-d,v0,a);surface(u0+d,v0,b)
+ return {unit:sqrt((b[0]-a[0])**2+(b[1]-a[1])**2+(b[2]-a[2])**2)/(2*d),
+  /** Point of the surface at a place of the window.
+   * @param {number} p - first coordinate from the middle [unit of the surface]
+   * @param {number} q - second coordinate from the middle [unit of the surface]
+   * @param {Array} out - receives [x, y, z] [mm]
+   * @param {Array} map - receives the place on the surface [unit of the surface]
+   * @returns {boolean} always true [none]
+   * @equation u = u0 + p, v = v0 + q
+   * @source none, geometry
+   * @limits none
+   */
+  point(p,q,out,map){map[0]=u0+p;map[1]=v0+q;surface(map[0],map[1],out);return true},
+  /** Place in the window of a place on the surface.
+   * @param {number} u - first coordinate [unit of the surface]
+   * @param {number} v - second coordinate [unit of the surface]
+   * @param {Array} out - receives the place in the window [unit of the surface]
+   * @returns {undefined} fills out
+   * @equation p = u - u0, q = v - v0
+   * @source none, geometry
+   * @limits none
+   */
+  find(u,v,out){out[0]=u-u0;out[1]=v-v0}}
+}
+
+/** Cuts a window out of the scalp and lays a graded grid of skin points over it.
+ * @param {object} options - what to cut out and how fine [see below]
+ * @param {Function} options.surface - surface(u, v, out), point of the scalp [rad, mm]
+ * @param {Function} options.tissueAt - tissueAt(u, v, settings), gives {whole, dermis, fat, press} [mm, N]
+ * @param {Function} options.slideTaper - slideTaper(u, v), share of the glide [share]
+ * @param {Array} options.center - middle of the window [rad]
+ * @param {number} options.half - distance of the edge from the middle [mm]
+ * @param {number} options.fine - half width of the evenly spaced part [mm]
+ * @param {number} options.cell - spacing there [mm]
+ * @param {number} options.growth - largest ratio of neighbouring spacings outside [ratio]
+ * @param {object} options.settings - scalp settings, handed on to tissueAt [unit of each key]
+ * @param {object} options.reach - {u, v} ends of the head map [rad]
+ * @param {Array} options.middle - middle of the head, or null for a flat test sheet [mm]
+ * @returns {object} {nu, nv, count, us, vs (grid lines in the window's own chart), nodeU, nodeV, rest 3n, normal 3n, area n, triangles, fixed n, outside n, beyond, whole, dermis, fat, press, taper n, find(u, v, out)} [rad, mm, mm2, N]
+ * @equation area of a node = a quarter of each cell around it
+ * @source none, numerical choice; thickness and region from regions.js, shape from lab/grid.js
+ * @limits points past the edge of the head map are continued at edge height and counted in `beyond`; the outer rim (fixed) does not move against the galea
+ */
+export function makeWindow({surface,tissueAt,slideTaper,center,half=55,fine=14,cell=1.4,growth=1.25,settings,reach=headReach,middle=headMiddle}){
+ const chart=middle?turnedChart(surface,center,middle,reach):plainChart(surface,center)
+ const lines=gradedLines(half,fine,cell,growth).map(x=>x/chart.unit),nu=lines.length,nv=nu,count=nu*nv
+ const us=Float64Array.from(lines),vs=Float64Array.from(lines),rest=new Float64Array(3*count),normal=new Float64Array(3*count),area=new Float64Array(count)
+ const nodeU=new Float64Array(count),nodeV=new Float64Array(count),fixed=new Uint8Array(count),outside=new Uint8Array(count)
+ const whole=new Float64Array(count),dermis=new Float64Array(count),fat=new Float64Array(count),press=new Float64Array(count),taper=new Float64Array(count)
+ const point=[0,0,0],map=[0,0]
+ let beyond=0
+ for(let j=0;j<nv;j++)for(let i=0;i<nu;i++){
+  const n=j*nu+i
+  if(!chart.point(us[i],vs[j],point,map)){outside[n]=1;beyond++}
+  rest.set(point,3*n);nodeU[n]=map[0];nodeV[n]=map[1]
+  const tissue=tissueAt(map[0],map[1],settings)
+  whole[n]=tissue.whole;dermis[n]=tissue.dermis;fat[n]=tissue.fat;press[n]=tissue.press;taper[n]=slideTaper(map[0],map[1])
+  if(i===0||j===0||i===nu-1||j===nv-1)fixed[n]=1
+ }
+ const triangles=new Uint32Array(6*(nu-1)*(nv-1)),corner=[0,0,0]
+ /** Adds twice the area vector of a triangle to the normals of its corners.
+  * @param {number} a - first corner [none]
+  * @param {number} b - second corner [none]
+  * @param {number} c - third corner [none]
+  * @returns {number} area of the triangle [mm2]
+  * @equation |(b - a) x (c - a)| / 2
+  * @source none, geometry
+  * @limits none
+  */
+ const facet=(a,b,c)=>{
+  const ux=rest[3*b]-rest[3*a],uy=rest[3*b+1]-rest[3*a+1],uz=rest[3*b+2]-rest[3*a+2],vx=rest[3*c]-rest[3*a],vy=rest[3*c+1]-rest[3*a+1],vz=rest[3*c+2]-rest[3*a+2]
+  corner[0]=uy*vz-uz*vy;corner[1]=uz*vx-ux*vz;corner[2]=ux*vy-uy*vx
+  for(const n of [a,b,c])for(let k=0;k<3;k++)normal[3*n+k]+=corner[k]
+  return sqrt(corner[0]**2+corner[1]**2+corner[2]**2)/2
+ }
+ for(let j=0,t=0;j<nv-1;j++)for(let i=0;i<nu-1;i++){
+  const a=j*nu+i,b=a+1,c=a+nu,d=c+1
+  const cellArea=(facet(a,b,d)+facet(a,d,c)+facet(a,b,c)+facet(b,d,c))/2
+  for(const n of [a,b,c,d])area[n]+=cellArea/4
+  triangles.set((i+j)%2?[a,b,c,b,d,c]:[a,b,d,a,d,c],t);t+=6
+ }
+ for(let n=0;n<count;n++){
+  const s=1/sqrt(normal[3*n]**2+normal[3*n+1]**2+normal[3*n+2]**2)
+  for(let k=0;k<3;k++)normal[3*n+k]*=s
+ }
+ return {nu,nv,count,us,vs,nodeU,nodeV,rest,normal,area,triangles,fixed,outside,beyond,whole,dermis,fat,press,taper,center,half,fine,cell,surface,reach:middle?reach:null,find:chart.find}
+}
+
+/** Stiffness of the grid as 3 x 3 blocks, each node with its eight neighbours, and an incomplete factor of it.
+ * One node keeps its own block and the blocks to its four later neighbours: right, upper left, up, upper right.
+ */
+class GridMatrix{
+ /** Reserves all storage once.
+  * @param {number} nu - nodes along u [none]
+  * @param {number} nv - nodes along v [none]
+  * @returns {GridMatrix} empty matrix [N/mm]
+  * @equation none, bookkeeping
+  * @source none
+  * @limits the outer rim of the grid is never an unknown
+  */
+ constructor(nu,nv){
+  this.nu=nu;this.nv=nv;this.count=nu*nv
+  this.K=new Float64Array(45*this.count)
+  this.U=new Float64Array(45*this.count)
+  this.V=new Float64Array(36*this.count)
+  this.P=new Float64Array(9*this.count)
+ }
+ /** Product of the matrix with a vector.
+  * @param {Float64Array} x - movement, 3 per node [mm]
+  * @param {Float64Array} y - result, 3 per node [N]
+  * @returns {undefined} fills y
+  * @equation y = K x, using K(b, a) = K(a, b)^T
+  * @source none, linear algebra
+  * @limits none
+  */
+ multiply(x,y){
+  const {nu,nv,K}=this,w=3*nu
+  for(let i=0,n=3*this.count;i<n;i++)y[i]=0
+  for(let j=1;j<nv-1;j++){
+   let e0=0,e1=0,e2=0
+   for(let i=1,n=j*nu+1;i<nu-1;i++,n++){
+    const a=3*n,k=45*n,x0=x[a],x1=x[a+1],x2=x[a+2],b=a+3,c=a+w-3,d=a+w,e=d+3
+    const b0=x[b],b1=x[b+1],b2=x[b+2],c0=x[c],c1=x[c+1],c2=x[c+2],d0=x[d],d1=x[d+1],d2=x[d+2],f0=x[e],f1=x[e+1],f2=x[e+2]
+    y[a]+=e0+K[k]*x0+K[k+1]*x1+K[k+2]*x2+K[k+9]*b0+K[k+10]*b1+K[k+11]*b2+K[k+18]*c0+K[k+19]*c1+K[k+20]*c2+K[k+27]*d0+K[k+28]*d1+K[k+29]*d2+K[k+36]*f0+K[k+37]*f1+K[k+38]*f2
+    y[a+1]+=e1+K[k+3]*x0+K[k+4]*x1+K[k+5]*x2+K[k+12]*b0+K[k+13]*b1+K[k+14]*b2+K[k+21]*c0+K[k+22]*c1+K[k+23]*c2+K[k+30]*d0+K[k+31]*d1+K[k+32]*d2+K[k+39]*f0+K[k+40]*f1+K[k+41]*f2
+    y[a+2]+=e2+K[k+6]*x0+K[k+7]*x1+K[k+8]*x2+K[k+15]*b0+K[k+16]*b1+K[k+17]*b2+K[k+24]*c0+K[k+25]*c1+K[k+26]*c2+K[k+33]*d0+K[k+34]*d1+K[k+35]*d2+K[k+42]*f0+K[k+43]*f1+K[k+44]*f2
+    e0=K[k+9]*x0+K[k+12]*x1+K[k+15]*x2;e1=K[k+10]*x0+K[k+13]*x1+K[k+16]*x2;e2=K[k+11]*x0+K[k+14]*x1+K[k+17]*x2
+    y[c]+=K[k+18]*x0+K[k+21]*x1+K[k+24]*x2;y[c+1]+=K[k+19]*x0+K[k+22]*x1+K[k+25]*x2;y[c+2]+=K[k+20]*x0+K[k+23]*x1+K[k+26]*x2
+    y[d]+=K[k+27]*x0+K[k+30]*x1+K[k+33]*x2;y[d+1]+=K[k+28]*x0+K[k+31]*x1+K[k+34]*x2;y[d+2]+=K[k+29]*x0+K[k+32]*x1+K[k+35]*x2
+    y[e]+=K[k+36]*x0+K[k+39]*x1+K[k+42]*x2;y[e+1]+=K[k+37]*x0+K[k+40]*x1+K[k+43]*x2;y[e+2]+=K[k+38]*x0+K[k+41]*x1+K[k+44]*x2
+   }
+  }
+ }
+ /** Incomplete block factor. Fill between nodes two apart is not stored; its sum is put on the diagonal so that smooth movement is still right.
+  * @param {number} keep - share of the lost fill that goes to the diagonal [share]
+  * @param {number} raise - share added to the diagonal when the plain factor fails [share]
+  * @returns {boolean} false when a pivot block is not positive
+  * @equation M = (U + P)^T P^-1 (U + P), D_b -= B_ab^T P_a B_ac
+  * @source block form of the modified incomplete Cholesky factor, Gustafsson 1978 (established numerical method)
+  * @limits only steers the solver, never changes the answer
+  */
+ factor(keep,raise){
+  const {nu,nv,U,V,P}=this
+  U.set(this.K)
+  if(raise)for(let k=0;k<U.length;k+=45){U[k]*=1+raise;U[k+4]*=1+raise;U[k+8]*=1+raise}
+  for(let j=1;j<nv-1;j++)for(let i=1,n=j*nu+1;i<nu-1;i++,n++){
+   const k=45*n,p=9*n,v=36*n
+   const a=U[k],b=(U[k+1]+U[k+3])/2,c=(U[k+2]+U[k+6])/2,d=U[k+4],e=(U[k+5]+U[k+7])/2,f=U[k+8]
+   const m0=d*f-e*e,m1=c*e-b*f,m2=b*e-c*d,det=a*m0+b*m1+c*m2
+   if(!(a>0&&a*d-b*b>0&&det>0))return false
+   const s=1/det
+   const p0=m0*s,p1=m1*s,p2=m2*s,p4=(a*f-c*c)*s,p5=(b*c-a*e)*s,p8=(a*d-b*b)*s
+   P[p]=p0;P[p+1]=P[p+3]=p1;P[p+2]=P[p+6]=p2;P[p+4]=p4;P[p+5]=P[p+7]=p5;P[p+8]=p8
+   for(let t=0;t<4;t++){
+    const q=k+9+9*t,r=v+9*t
+    for(let h=0;h<3;h++){
+     const x=U[q+h],y=U[q+3+h],z=U[q+6+h]
+     V[r+h]=p0*x+p1*y+p2*z;V[r+3+h]=p1*x+p4*y+p5*z;V[r+6+h]=p2*x+p5*y+p8*z
+    }
+   }
+   const east=45*(n+1),left=45*(n+nu-1),up=45*(n+nu),right=45*(n+nu+1)
+   this.take(k+9,v,east,1);this.take(k+18,v+9,left,1);this.take(k+27,v+18,up,1);this.take(k+36,v+27,right,1)
+   this.take(k+9,v+18,east+18,1);this.take(k+9,v+27,east+27,1);this.take(k+18,v+18,left+9,1);this.take(k+27,v+27,up+9,1)
+   if(keep){
+    this.lump(k+9,v+9,east,left,keep);this.lump(k+18,v+27,left,right,keep)
+   }
+  }
+  return true
+ }
+ /** Subtracts one product of blocks from the factor.
+  * @param {number} b - place of the left block in U [none]
+  * @param {number} v - place of the right block in V [none]
+  * @param {number} t - place of the target block in U [none]
+  * @param {number} s - scale [none]
+  * @returns {undefined} changes U
+  * @equation U_t -= s B^T V
+  * @source none, linear algebra
+  * @limits none
+  */
+ take(b,v,t,s){
+  const {U,V}=this
+  for(let r=0;r<3;r++){
+   const x=s*U[b+r],y=s*U[b+3+r],z=s*U[b+6+r]
+   U[t+3*r]-=x*V[v]+y*V[v+3]+z*V[v+6];U[t+3*r+1]-=x*V[v+1]+y*V[v+4]+z*V[v+7];U[t+3*r+2]-=x*V[v+2]+y*V[v+5]+z*V[v+8]
+  }
+ }
+ /** Puts the sum of a fill block that is not stored on two diagonals.
+  * @param {number} b - place of the left block in U [none]
+  * @param {number} v - place of the right block in V [none]
+  * @param {number} one - place of the first diagonal block [none]
+  * @param {number} two - place of the second diagonal block [none]
+  * @param {number} s - share that is kept [share]
+  * @returns {undefined} changes U
+  * @equation D -= s (F + F^T) / 2, F = B^T V
+  * @source Gustafsson 1978, block form with the symmetric part (own choice)
+  * @limits only steers the solver
+  */
+ lump(b,v,one,two,s){
+  const {U,V}=this
+  for(let r=0;r<3;r++)for(let c=0;c<3;c++){
+   const f=s*(U[b+r]*V[v+c]+U[b+3+r]*V[v+3+c]+U[b+6+r]*V[v+6+c])/2
+   U[one+3*r+c]-=f;U[one+3*c+r]-=f;U[two+3*r+c]-=f;U[two+3*c+r]-=f
+  }
+ }
+ /** Solves with the incomplete factor.
+  * @param {Float64Array} r - right side, 3 per node [N]
+  * @param {Float64Array} z - result, 3 per node [mm]
+  * @returns {undefined} fills z
+  * @equation z = M^-1 r, one sweep forward and one backward
+  * @source none, linear algebra
+  * @limits none
+  */
+ apply(r,z){
+  const {nu,nv,V,P}=this,w=3*nu
+  for(let i=0,n=3*this.count;i<n;i++)z[i]=r[i]
+  for(let j=1;j<nv-1;j++)for(let i=1,n=j*nu+1;i<nu-1;i++,n++){
+   const a=3*n,v=36*n,p=9*n,x=z[a],y=z[a+1],q=z[a+2],b=a+3,c=a+w-3,d=a+w,e=d+3
+   z[b]-=V[v]*x+V[v+3]*y+V[v+6]*q;z[b+1]-=V[v+1]*x+V[v+4]*y+V[v+7]*q;z[b+2]-=V[v+2]*x+V[v+5]*y+V[v+8]*q
+   z[c]-=V[v+9]*x+V[v+12]*y+V[v+15]*q;z[c+1]-=V[v+10]*x+V[v+13]*y+V[v+16]*q;z[c+2]-=V[v+11]*x+V[v+14]*y+V[v+17]*q
+   z[d]-=V[v+18]*x+V[v+21]*y+V[v+24]*q;z[d+1]-=V[v+19]*x+V[v+22]*y+V[v+25]*q;z[d+2]-=V[v+20]*x+V[v+23]*y+V[v+26]*q
+   z[e]-=V[v+27]*x+V[v+30]*y+V[v+33]*q;z[e+1]-=V[v+28]*x+V[v+31]*y+V[v+34]*q;z[e+2]-=V[v+29]*x+V[v+32]*y+V[v+35]*q
+   z[a]=P[p]*x+P[p+1]*y+P[p+2]*q;z[a+1]=P[p+3]*x+P[p+4]*y+P[p+5]*q;z[a+2]=P[p+6]*x+P[p+7]*y+P[p+8]*q
+  }
+  for(let j=nv-2;j>0;j--)for(let i=nu-2,n=j*nu+nu-2;i>0;i--,n--){
+   const a=3*n,v=36*n,b=a+3,c=a+w-3,d=a+w,e=d+3
+   const b0=z[b],b1=z[b+1],b2=z[b+2],c0=z[c],c1=z[c+1],c2=z[c+2],d0=z[d],d1=z[d+1],d2=z[d+2],e0=z[e],e1=z[e+1],e2=z[e+2]
+   z[a]-=V[v]*b0+V[v+1]*b1+V[v+2]*b2+V[v+9]*c0+V[v+10]*c1+V[v+11]*c2+V[v+18]*d0+V[v+19]*d1+V[v+20]*d2+V[v+27]*e0+V[v+28]*e1+V[v+29]*e2
+   z[a+1]-=V[v+3]*b0+V[v+4]*b1+V[v+5]*b2+V[v+12]*c0+V[v+13]*c1+V[v+14]*c2+V[v+21]*d0+V[v+22]*d1+V[v+23]*d2+V[v+30]*e0+V[v+31]*e1+V[v+32]*e2
+   z[a+2]-=V[v+6]*b0+V[v+7]*b1+V[v+8]*b2+V[v+15]*c0+V[v+16]*c1+V[v+17]*c2+V[v+24]*d0+V[v+25]*d1+V[v+26]*d2+V[v+33]*e0+V[v+34]*e1+V[v+35]*e2
+  }
+ }
+}
+
+/** The skin of one window as an elastic sheet, with everything that pulls or pushes on it.
+ * Movement is measured against the galea: d = e + slide of the scalp. The stiffness of the slide lives in the cap, so it is not counted twice.
+ */
+export class SkinSheet{
+ /** Prepares every constant and all storage, so that solving needs no new memory.
+  * @param {object} mesh - window from makeWindow [mm]
+  * @param {object} settings - scalp settings [unit of each key]
+  * @param {object} options - choices of the solver [see below]
+  * @param {number} options.tolerance - left-over force over applied force that counts as balance [share]
+  * @param {number} options.least - left-over force that always counts as balance [N]
+  * @returns {SkinSheet} skin at rest
+  * @equation none, bookkeeping
+  * @source PLAN.md L1 to L5, L7
+  * @limits settings are read once; make a new sheet when they change
+  */
+ constructor(mesh,settings,{tolerance=1e-4,least=1e-6}={}){
+  const {nu,nv,count:n,area}=mesh
+  this.mesh=mesh;this.settings=settings;this.tolerance=tolerance;this.least=least;this.arm=10
+  this.e=new Float64Array(3*n);this.d=new Float64Array(3*n);this.start=new Float64Array(3*n);this.kept=new Float64Array(3*n)
+  this.elastic=new Float64Array(3*n);this.idle=new Float64Array(3*n);this.outer=new Float64Array(3*n)
+  this.loads=new Float64Array(3*n)
+  this.past=new Float64Array(3*n);this.memory=[new Float64Array(3*n),new Float64Array(3*n)];this.before=new Float64Array(3*n);this.elasticOld=new Float64Array(3*n)
+  this.time=relaxation(settings);this.ease=[1,1];this.gain=[0,0];this.kappa=1
+  this.matrix=new GridMatrix(nu,nv);this.shearPart=new Float64Array(45*n)
+  this.slide=new Float64Array(9*n)
+  this.bed=new Float64Array(6*n)
+  for(let i=0;i<n;i++){
+   const law=skinLaws(settings,{whole:mesh.whole[i],dermis:mesh.dermis[i],fat:mesh.fat[i],press:mesh.press[i]}),a=area[i]
+   this.bed.set([a*law.kn,law.c3/law.h**2,a*law.ks,a*law.kc,skinNumbers.soft,1/law.h],6*i)
+  }
+  this.A=settings.skinTension;this.B=settings.skinLock;this.L=settings.skinStretch**2
+  this.buildElements()
+  this.rim=[]
+  for(let i=0;i<n;i++)if(mesh.fixed[i])this.rim.push(i)
+  this.nodeStretch=new Float64Array(n);this.nodeShare=new Float64Array(n)
+  this.contact=new Float64Array(24*n);this.lean=new Float64Array(3*n);this.cover=new Float64Array(n);this.grip=new Float64Array(3*n);this.sliding=new Uint8Array(n);this.atLimit=new Uint8Array(n);this.hold=new Float64Array(n)
+  this.touching=new Int32Array(n);this.touchCount=0
+  this.touched=new Int32Array(n);this.touchIndex=new Int32Array(n).fill(-1);this.touchedCount=0;this.tieTouched=0
+  this.tip=null;this.tipBefore=new Float64Array(3);this.tipKnown=false;this.tipAxis=new Float64Array(3)
+  this.scalpCap=null;this.farPull=new Float64Array(3)
+  this.twistAxis=new Float64Array(3);this.kernel={Q:new Float64Array(18),T:new Float64Array(9)}
+  this.damp=0;this.gripFit=.01;this.gripLimit=30;this.lumping=.95;this.newtonLimit=100;this.cgLimit=600;this.roundLimit=12
+  this.spot=new Float64Array(2);this.corner=new Float64Array(4);this.strainKnown=false
+  this.report={converged:true,newton:0,cg:0,residualN:0,limitN:0,balanceN:0,tipForce:new Float64Array(3),leashN:0,slipping:false,tipSlipShare:0,tipSquashMm:0,gripGap:0,leashSlipMm:0,tiesOutside:0,tiesMoved:0,reason:''}
+  this.setBodies([]);this.setTies({uv:[],body:[],local:[],law:null})
+  this.stretchForces();this.idle.set(this.elastic)
+ }
+ /** Lists the triangles of the sheet with their shape, and assembles the constant shear part of the stiffness.
+  * @returns {undefined} fills element, place, shape, shearPart
+  * @equation shear energy = S/2 |grad(n d)|^2 per area, n = normal of the resting triangle, so a shift of the whole skin costs nothing
+  * @source PLAN.md L2; constant-strain triangle (established finite element)
+  * @limits flat triangles; error of the loc tent under halving is printed by skin.test.mjs
+  */
+ buildElements(){
+  const {nu,nv,rest,dermis}=this.mesh,count=2*(nu-1)*(nv-1)
+  this.elementCount=count;this.element=new Int32Array(3*count);this.place=new Int32Array(3*count);this.shape=new Float64Array(14*count);this.state=new Float64Array(8*count)
+  /** Place of a neighbour's block inside a node's row of the matrix.
+   * @param {number} gap - node number of the neighbour minus that of the node [none]
+   * @returns {number} offset [none]
+   * @equation right 9, upper left 18, up 27, upper right 36
+   * @source none, bookkeeping
+   * @limits none
+   */
+  const slot=gap=>gap===1?9:gap===nu-1?18:gap===nu?27:36
+  let t=0
+  /** Stores one triangle and adds its share of the shear stiffness.
+   * @param {number} a - first corner [none]
+   * @param {number} b - second corner [none]
+   * @param {number} c - third corner [none]
+   * @returns {undefined} fills the lists of the triangle
+   * @equation see buildElements
+   * @source PLAN.md L2
+   * @limits none
+   */
+  const add=(a,b,c)=>{
+   const u=[0,1,2].map(k=>rest[3*b+k]-rest[3*a+k]),v=[0,1,2].map(k=>rest[3*c+k]-rest[3*a+k])
+   const m=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]],size=sqrt(m[0]**2+m[1]**2+m[2]**2),l=sqrt(u[0]**2+u[1]**2+u[2]**2)
+   const p=(u[0]*v[0]+u[1]*v[1]+u[2]*v[2])/l,h=size/l,area=size/2
+   const shear=area*this.settings.skinShear*(dermis[a]+dermis[b]+dermis[c])/3/skinNumbers.dermis,normal=m.map(x=>x/size)
+   const g=[1/l,-p/(l*h),1/h]
+   this.element.set([3*a,3*b,3*c],3*t);this.place.set([45*a+slot(b-a),45*b+slot(c-b),45*a+slot(c-a)],3*t)
+   this.shape.set([...g,...u,...v,...normal,area,shear],14*t)
+   const G=[[-g[0],-g[1]-g[2]],[g[0],g[1]],[0,g[2]]],K=this.shearPart
+   /** Adds the shear stiffness between two corners.
+    * @param {number} at - place of the block [none]
+    * @param {number} i - first corner [none]
+    * @param {number} j - second corner [none]
+    * @returns {undefined} changes shearPart
+    * @equation K += S area (G_i . G_j) n n^T
+    * @source PLAN.md L2
+    * @limits none
+    */
+   const block=(at,i,j)=>{const s=shear*(G[i][0]*G[j][0]+G[i][1]*G[j][1]);for(let r=0;r<3;r++)for(let q=0;q<3;q++)K[at+3*r+q]+=s*normal[r]*normal[q]}
+   block(45*a,0,0);block(45*b,1,1);block(45*c,2,2);block(this.place[3*t],0,1);block(this.place[3*t+1],1,2);block(this.place[3*t+2],0,2)
+   t++
+  }
+  for(let j=0;j<nv-1;j++)for(let i=0;i<nu-1;i++){
+   const a=j*nu+i,b=a+1,c=a+nu,d=c+1
+   if((i+j)%2){add(a,b,c);add(b,c,d)}
+   else{add(a,b,d);add(a,c,d)}
+  }
+ }
+ /** Forces of the stretched and sheared skin at the present shape.
+  * @returns {boolean} false when a trial step stretched the skin so far that the numbers overflow
+  * @equation dW/dF per triangle: taut G = L 1 - q C^-1, q = 1/(L^2 det C); wrinkled G = L (1 - s^(-3/2)) N N^T, s = L c1; slack 0; L = l0^2, C = F^T F
+  * @source PLAN.md L1 and L2; Pipkin 1986 for wrinkling
+  * @limits no resistance to bending or to compression; the solver shortens a step that overflows, the law itself is never cut off
+  */
+ stretchForces(){
+  const {element,shape,state,e,elastic,A,B,L,elementCount}=this
+  elastic.fill(0)
+  for(let t=0,k=0,m=0,q3=0;t<elementCount;t++,k+=14,m+=8,q3+=3){
+   const a=element[q3],b=element[q3+1],c=element[q3+2]
+   const ux=e[b]-e[a],uy=e[b+1]-e[a+1],uz=e[b+2]-e[a+2],vx=e[c]-e[a],vy=e[c+1]-e[a+1],vz=e[c+2]-e[a+2]
+   const g1=shape[k],g2=shape[k+1],g3=shape[k+2],px=shape[k+3]+ux,py=shape[k+4]+uy,pz=shape[k+5]+uz
+   const f0=px*g1,f1=py*g1,f2=pz*g1
+   const h0=px*g2+(shape[k+6]+vx)*g3,h1=py*g2+(shape[k+7]+vy)*g3,h2=pz*g2+(shape[k+8]+vz)*g3
+   const c11=f0*f0+f1*f1+f2*f2,c12=f0*h0+f1*h1+f2*h2,c22=h0*h0+h1*h1+h2*h2,J=c11*c22-c12*c12,area=shape[k+12]
+   const q=1/(L*L*J),qJ=q/J
+   let G11=L-qJ*c22,G22=L-qJ*c11,G12=qJ*c12,I=L*(c11+c22)+q,kind=0
+   if(!(G11+G22>=0&&G11*G22-G12*G12>=0)){
+    const half=(c11+c22)/2,dif=(c11-c22)/2,rad=sqrt(dif*dif+c12*c12),s=L*(half+rad)
+    if(s<=1)kind=2
+    else{
+     const root=1/sqrt(s),g=L*(1-root/s)
+     kind=1;I=s+2*root;G11=g*(1+dif/rad)/2;G22=g*(1-dif/rad)/2;G12=g*c12/rad/2
+    }
+   }
+   state[m]=f0;state[m+1]=f1;state[m+2]=f2;state[m+3]=h0;state[m+4]=h1;state[m+5]=h2;state[m+7]=kind
+   const nx=shape[k+9],ny=shape[k+10],nz=shape[k+11],wa=nx*ux+ny*uy+nz*uz,wb=nx*vx+ny*vy+nz*vz,sx=wa*g1,sy=wa*g2+wb*g3,S=shape[k+13]
+   let sb=S*(sx*g1+sy*g2),sc=S*sy*g3
+   let bx=sb*nx,by=sb*ny,bz=sb*nz,cx=sc*nx,cy=sc*ny,cz=sc*nz
+   if(kind<2){
+    const psi=A/2*exp(B*(I-3))*area
+    if(!(psi<1e250))return false
+    state[m+6]=psi
+    const w1=2*psi*(G11*g1+G12*g2),w2=2*psi*(G12*g1+G22*g2),z1=2*psi*G12*g3,z2=2*psi*G22*g3
+    bx+=w1*f0+w2*h0;by+=w1*f1+w2*h1;bz+=w1*f2+w2*h2
+    cx+=z1*f0+z2*h0;cy+=z1*f1+z2*h1;cz+=z1*f2+z2*h2
+   }else state[m+6]=0
+   elastic[b]+=bx;elastic[b+1]+=by;elastic[b+2]+=bz;elastic[c]+=cx;elastic[c+1]+=cy;elastic[c+2]+=cz
+   elastic[a]-=bx+cx;elastic[a+1]-=by+cy;elastic[a+2]-=bz+cz
+  }
+  return true
+ }
+ /** Adds the forces of the tissue below the skin, and takes off the tension that was already in balance at rest.
+  * @returns {undefined} changes elastic
+  * @equation lift kn w (1 + c3 (w/h)^2), dent kn w - kt kc (|w|/h - 0.1)^1.5, sideways ks t (1 + c3 (t/h)^2), times node area; minus the nodal force at rest
+  * @source PLAN.md L3, L4, L5 and the balance at rest in L1
+  * @limits springs at the nodes; directions stay those of the resting skin
+  */
+ floorForces(){
+  const {e,elastic,idle,bed}=this,{normal,count}=this.mesh,kt=this.tip?tipFactor(this.tip.width??2*this.tip.radius):1
+  for(let n=0,a=0,k=0;n<count;n++,a+=3,k+=6){
+   const x=e[a],y=e[a+1],z=e[a+2],nx=normal[a],ny=normal[a+1],nz=normal[a+2],w=x*nx+y*ny+z*nz,ww=w*w,tt=x*x+y*y+z*z-ww,c=bed[k+1]
+   const s=bed[k+2]*(1+c*tt)
+   let p=bed[k]*w
+   if(w>0)p*=1+c*ww
+   else{const over=-w*bed[k+5]-bed[k+4];if(over>0)p-=kt*bed[k+3]*over*sqrt(over)}
+   const f=p-s*w
+   elastic[a]+=s*x+f*nx-idle[a];elastic[a+1]+=s*y+f*ny-idle[a+1];elastic[a+2]+=s*z+f*nz-idle[a+2]
+  }
+ }
+ /** Stiffness of the stretched skin at the shape of the last call of stretchForces.
+  * @returns {undefined} adds to the matrix, times the present easing factor
+  * @equation exact second derivative of W. It never turns negative, because W grows with C and is convex in C, and C is convex in the shape
+  * @source derived here from L1; checked against finite differences in skin.test.mjs
+  * @limits jumps where a triangle changes between taut, wrinkled and slack; Newton steps handle that
+  */
+ stretchStiffness(){
+  const {element,place,shape,state,B,L,elementCount,kappa}=this,K=this.matrix.K,X=this.block11,Y=this.block12,Z=this.block22
+  for(let t=0,k=0,m=0,q3=0;t<elementCount;t++,k+=14,m+=8,q3+=3){
+   const kind=state[m+7]
+   if(kind===2)continue
+   const psi=state[m+6]*kappa,g1=shape[k],g2=shape[k+1],g3=shape[k+2]
+   const f0=state[m],f1=state[m+1],f2=state[m+2],h0=state[m+3],h1=state[m+4],h2=state[m+5]
+   const c11=f0*f0+f1*f1+f2*f2,c12=f0*h0+f1*h1+f2*h2,c22=h0*h0+h1*h1+h2*h2
+   if(kind===0){
+    const iJ=1/(c11*c22-c12*c12),q=iJ/(L*L)
+    // contravariant vectors, their values at the two free corners, and p = L F g - q h
+    const u0=(f0*c22-h0*c12)*iJ,u1=(f1*c22-h1*c12)*iJ,u2=(f2*c22-h2*c12)*iJ,v0=(h0*c11-f0*c12)*iJ,v1=(h1*c11-f1*c12)*iJ,v2=(h2*c11-f2*c12)*iJ
+    const b0=u0*g1+v0*g2,b1=u1*g1+v1*g2,b2=u2*g1+v2*g2,d0=v0*g3,d1=v1*g3,d2=v2*g3
+    const p0=L*(f0*g1+h0*g2)-q*b0,p1=L*(f1*g1+h1*g2)-q*b1,p2=L*(f2*g1+h2*g2)-q*b2,r0=L*h0*g3-q*d0,r1=L*h1*g3-q*d1,r2=L*h2*g3-q*d2
+    const n0=f1*h2-f2*h1,n1=f2*h0-f0*h2,n2=f0*h1-f1*h0
+    const four=4*B*psi,six=6*q*psi,qf=4*q*psi,qt=2*q*psi,iso=2*L*psi,nn=-2*q*iJ*psi
+    const i11=iso*(g1*g1+g2*g2),i12=iso*g2*g3,i22=iso*g3*g3,n11=nn*(b0*b0+b1*b1+b2*b2),n12=nn*(b0*d0+b1*d1+b2*d2),n22=nn*(d0*d0+d1*d1+d2*d2)
+    X[0]=i11+n11*n0*n0+four*p0*p0+six*b0*b0;X[4]=i11+n11*n1*n1+four*p1*p1+six*b1*b1;X[8]=i11+n11*n2*n2+four*p2*p2+six*b2*b2
+    X[1]=X[3]=n11*n0*n1+four*p0*p1+six*b0*b1;X[2]=X[6]=n11*n0*n2+four*p0*p2+six*b0*b2;X[5]=X[7]=n11*n1*n2+four*p1*p2+six*b1*b2
+    Z[0]=i22+n22*n0*n0+four*r0*r0+six*d0*d0;Z[4]=i22+n22*n1*n1+four*r1*r1+six*d1*d1;Z[8]=i22+n22*n2*n2+four*r2*r2+six*d2*d2
+    Z[1]=Z[3]=n22*n0*n1+four*r0*r1+six*d0*d1;Z[2]=Z[6]=n22*n0*n2+four*r0*r2+six*d0*d2;Z[5]=Z[7]=n22*n1*n2+four*r1*r2+six*d1*d2
+    Y[0]=i12+n12*n0*n0+four*p0*r0+six*b0*d0;Y[4]=i12+n12*n1*n1+four*p1*r1+six*b1*d1;Y[8]=i12+n12*n2*n2+four*p2*r2+six*b2*d2
+    const a01=n12*n0*n1,a02=n12*n0*n2,a12=n12*n1*n2
+    Y[1]=a01+four*p0*r1+qf*b0*d1+qt*d0*b1;Y[3]=a01+four*p1*r0+qf*b1*d0+qt*d1*b0
+    Y[2]=a02+four*p0*r2+qf*b0*d2+qt*d0*b2;Y[6]=a02+four*p2*r0+qf*b2*d0+qt*d2*b0
+    Y[5]=a12+four*p1*r2+qf*b1*d2+qt*d1*b2;Y[7]=a12+four*p2*r1+qf*b2*d1+qt*d2*b1
+   }else{
+    const half=(c11+c22)/2,dif=(c11-c22)/2,rad=sqrt(dif*dif+c12*c12),s=L*(half+rad),root=1/sqrt(s),g=L*(1-root/s)
+    // principal direction N in the plane of the triangle and M across it
+    let n1=sqrt((1+dif/rad)/2),n2=sqrt((1-dif/rad)/2)
+    if(c12<0)n2=-n2
+    const a0=f0*n1+h0*n2,a1=f1*n1+h1*n2,a2=f2*n1+h2*n2,b0=h0*n1-f0*n2,b1=h1*n1-f1*n2,b2=h2*n1-f2*n2
+    const bn=g1*n1+g2*n2,bm=g2*n1-g1*n2,cn=g3*n2,cm=g3*n1
+    const one=psi*(4*B*g*g+6*L*L*root/(s*s)),two=psi*g/rad,iso=2*psi*g
+    const p0=bn*b0+bm*a0,p1=bn*b1+bm*a1,p2=bn*b2+bm*a2,r0=cn*b0+cm*a0,r1=cn*b1+cm*a1,r2=cn*b2+cm*a2
+    const k11=one*bn*bn,k12=one*bn*cn,k22=one*cn*cn
+    X[0]=k11*a0*a0+two*p0*p0+iso*bn*bn;X[4]=k11*a1*a1+two*p1*p1+iso*bn*bn;X[8]=k11*a2*a2+two*p2*p2+iso*bn*bn
+    X[1]=X[3]=k11*a0*a1+two*p0*p1;X[2]=X[6]=k11*a0*a2+two*p0*p2;X[5]=X[7]=k11*a1*a2+two*p1*p2
+    Z[0]=k22*a0*a0+two*r0*r0+iso*cn*cn;Z[4]=k22*a1*a1+two*r1*r1+iso*cn*cn;Z[8]=k22*a2*a2+two*r2*r2+iso*cn*cn
+    Z[1]=Z[3]=k22*a0*a1+two*r0*r1;Z[2]=Z[6]=k22*a0*a2+two*r0*r2;Z[5]=Z[7]=k22*a1*a2+two*r1*r2
+    Y[0]=k12*a0*a0+two*p0*r0+iso*bn*cn;Y[4]=k12*a1*a1+two*p1*r1+iso*bn*cn;Y[8]=k12*a2*a2+two*p2*r2+iso*bn*cn
+    Y[1]=k12*a0*a1+two*p0*r1;Y[3]=k12*a1*a0+two*p1*r0;Y[2]=k12*a0*a2+two*p0*r2;Y[6]=k12*a2*a0+two*p2*r0;Y[5]=k12*a1*a2+two*p1*r2;Y[7]=k12*a2*a1+two*p2*r1
+   }
+   const a=15*element[q3],b=15*element[q3+1],c=15*element[q3+2],ab=place[q3],bc=place[q3+1],ac=place[q3+2]
+   for(let r=0;r<3;r++)for(let s=0;s<3;s++){
+    const i=3*r+s,j=3*s+r,x=X[i],y=Y[i],yt=Y[j],z=Z[i]
+    K[b+i]+=x;K[c+i]+=z;K[bc+i]+=y;K[ab+i]-=x+yt;K[ac+i]-=y+z;K[a+i]+=x+y+yt+z
+   }
+  }
+ }
+ /** Stiffness of the tissue below the skin.
+  * @returns {undefined} adds to the matrix, times the present easing factor
+  * @equation s 1 + (p' - s) n n^T + 2 ks c3/h^2 t t^T, s = ks (1 + c3 (t/h)^2)
+  * @source second derivative of L3, L4, L5
+  * @limits the pressing law starts with an endless curvature at a dent of 0.1 h, which costs a few extra steps there
+  */
+ floorStiffness(){
+  const {e,bed,kappa}=this,{normal,count}=this.mesh,K=this.matrix.K,kt=this.tip?tipFactor(this.tip.width??2*this.tip.radius):1
+  for(let n=0,a=0,k=0,m=0;n<count;n++,a+=3,k+=6,m+=45){
+   const x=e[a],y=e[a+1],z=e[a+2],nx=normal[a],ny=normal[a+1],nz=normal[a+2],w=x*nx+y*ny+z*nz,ww=w*w,tt=x*x+y*y+z*z-ww,c=bed[k+1]
+   const tx=x-w*nx,ty=y-w*ny,tz=z-w*nz,s=kappa*bed[k+2]*(1+c*tt),two=2*kappa*bed[k+2]*c
+   let p=bed[k]
+   if(w>0)p*=1+3*c*ww
+   else{const over=-w*bed[k+5]-bed[k+4];if(over>0)p+=1.5*kt*bed[k+3]*sqrt(over)*bed[k+5]}
+   const f=kappa*p-s
+   K[m]+=s+f*nx*nx+two*tx*tx;K[m+4]+=s+f*ny*ny+two*ty*ty;K[m+8]+=s+f*nz*nz+two*tz*tz
+   const xy=f*nx*ny+two*tx*ty,xz=f*nx*nz+two*tx*tz,yz=f*ny*nz+two*ty*tz
+   K[m+1]+=xy;K[m+3]+=xy;K[m+2]+=xz;K[m+6]+=xz;K[m+5]+=yz;K[m+7]+=yz
+  }
+ }
+ /** Sets the rigid necks of the locs that are simulated here. All start at rest.
+  * @param {Array} list - middle of each neck, [{origin: [x, y, z]}] [mm]
+  * @returns {Array} bodies: {origin, shift, turn (w, x, y, z), force, moment, leash, twist} [mm, none, N, N mm]
+  * @equation point of a body = origin + shift + turn(local)
+  * @source PLAN.md section 5
+  * @limits removes all ties, because they name bodies by number
+  */
+ setBodies(list){
+  this.bodies=list.map(neckAt)
+  this.setTies({uv:[],body:[],local:[],law:null})
+  this.reserve()
+  return this.bodies
+ }
+ /** Reserves the storage of the coupled system for the present number of bodies and the cap.
+  * @returns {undefined} makes the arrays of the border, the core and the solver
+  * @equation unknowns = 3 per node + 6 per body + 3 for the cap
+  * @source none, bookkeeping
+  * @limits none
+  */
+ reserve(){
+  const n=this.mesh.count,m=6*this.bodies.length+(this.scalpCap?3:0),size=3*n+m
+  this.extra=m;this.border=new Float64Array(3*n*m);this.answer=new Float64Array(3*n*m);this.core=new Float64Array(m*m);this.schur=new Float64Array(m*m)
+  this.residual=new Float64Array(size);this.step=new Float64Array(size);this.r=new Float64Array(size);this.z=new Float64Array(size);this.p=new Float64Array(size);this.Kp=new Float64Array(size)
+  this.first=new Float64Array(size);this.lastChange=new Float64Array(size);this.input=new Float64Array(13*this.bodies.length+3);this.inputChange=new Float64Array(13*this.bodies.length+3)
+  this.small=new Float64Array(m);this.column=new Float64Array(3*n)
+  this.answers=Array.from({length:m},(_,j)=>this.answer.subarray(3*n*j,3*n*(j+1)))
+  this.block11=new Float64Array(9);this.block12=new Float64Array(9);this.block22=new Float64Array(9)
+ }
+ /** Ties hairs between the skin and the necks.
+  * @param {object} ties - k hairs [see below]
+  * @param {Array} ties.uv - 2k numbers, places of the roots on the scalp [rad]
+  * @param {Array} ties.body - k numbers of the necks [none]
+  * @param {Array} ties.local - 3k numbers, points measured from the origin of the neck [mm]
+  * @param {Function} ties.law - law(extension, force, stiffness), fills force and stiffness of all hairs [mm to N and N/mm]
+  * @returns {number} ties whose place lies outside the window; their skin end moves with the scalp only [none]
+  * @equation extension = distance between the skin point and the body point
+  * @source PLAN.md section 5; the law is bundle.law
+  * @limits a hair root sits on the smooth scalp, up to 0.01 mm above the flat triangles in the fine part, so moments are off by that distance times the force
+  */
+ setTies({uv,body,local,law}){
+  const count=body.length,{nu,surface,find,reach}=this.mesh,p=[0,0,0]
+  this.tieCount=count;this.law=law
+  this.tieCell=new Int32Array(count);this.tieWeight=new Float64Array(4*count);this.tieRest=new Float64Array(3*count);this.tieBody=Int32Array.from(body);this.tieUV=Float64Array.from(uv);this.tieInside=new Uint8Array(count);this.tieLocal=Float64Array.from(local)
+  this.tieArm=new Float64Array(3*count);this.tieGap=new Float64Array(3*count);this.tieSlide=new Float64Array(9*count)
+  this.tieExtension=new Float64Array(count);this.tieForce=new Float64Array(count);this.tieStiffness=new Float64Array(count)
+  for(let i=0;i<this.touchedCount;i++)this.touchIndex[this.touched[i]]=-1
+  this.touchedCount=0
+  let outside=0,moved=0
+  for(let k=0;k<count;k++){
+   const u=reach?hold(uv[2*k],...reach.u):uv[2*k],v=reach?hold(uv[2*k+1],...reach.v):uv[2*k+1]
+   if(abs(u-uv[2*k])+abs(v-uv[2*k+1])>1e-8)moved++
+   this.tieUV[2*k]=u;this.tieUV[2*k+1]=v;find(u,v,this.spot);surface(u,v,p);this.tieRest.set(p,3*k)
+   const cell=this.locate(this.spot[0],this.spot[1],this.tieWeight,4*k)
+   if(cell<0){outside++;this.tieWeight.fill(0,4*k,4*k+4);this.tieCell[k]=nu+1}
+   else{this.tieCell[k]=cell;this.tieInside[k]=1;for(const i of [cell,cell+1,cell+nu,cell+nu+1])this.touch(i)}
+  }
+  this.tieTouched=this.touchedCount
+  this.report.tiesOutside=outside;this.report.tiesMoved=moved
+  this.linkTies()
+  return outside
+ }
+ /** Remembers that a node is held by something else than skin.
+  * @param {number} n - node [none]
+  * @returns {number} its row in the border [none]
+  * @equation none, bookkeeping
+  * @source none
+  * @limits none
+  */
+ touch(n){
+  let row=this.touchIndex[n]
+  if(row<0){row=this.touchedCount++;this.touchIndex[n]=row;this.touched[row]=n}
+  return row
+ }
+ /** Finds the cell and the four corner weights of a place in the window.
+  * @param {number} p - first coordinate in the window's chart [rad]
+  * @param {number} q - second coordinate in the window's chart [rad]
+  * @param {Float64Array} weight - receives four weights: lower left, lower right, upper left, upper right [share]
+  * @param {number} at - where to write them [none]
+  * @returns {number} lower left node, or -1 outside the window [none]
+  * @equation bilinear weights in the chart
+  * @source none, geometry
+  * @limits see limits: skin-tie-outside
+  */
+ locate(p,q,weight,at){
+  const {us,vs,nu,nv}=this.mesh
+  if(!(p>=us[0]&&p<=us[nu-1]&&q>=vs[0]&&q<=vs[nv-1]))return -1
+  let i=0,j=0,high=nu-1
+  while(high-i>1){const half=(i+high)>>1;if(us[half]<=p)i=half;else high=half}
+  high=nv-1
+  while(high-j>1){const half=(j+high)>>1;if(vs[half]<=q)j=half;else high=half}
+  const x=(p-us[i])/(us[i+1]-us[i]),y=(q-vs[j])/(vs[j+1]-vs[j])
+  weight[at]=(1-x)*(1-y);weight[at+1]=x*(1-y);weight[at+2]=(1-x)*y;weight[at+3]=x*y
+  return j*nu+i
+ }
+ /** Slides the whole sheet with a cap, or holds it on the skull with null.
+  * @param {object} cap - Cap of cap.js or null [none]
+  * @returns {undefined}
+  * @equation slide of a node = S omega
+  * @source PLAN.md L6
+  * @limits none
+  */
+ set cap(cap){
+  this.scalpCap=cap
+  const {rest,normal,taper,count}=this.mesh
+  if(cap)for(let n=0;n<count;n++)cap.matrix(rest,3*n,normal,3*n,taper[n],this.slide,9*n)
+  else this.slide.fill(0)
+  this.linkTies();this.reserve()
+ }
+ /** The sliding scalp under this window.
+  * @returns {object} Cap or null [none]
+  * @equation none, bookkeeping
+  * @source PLAN.md section 5
+  * @limits none
+  */
+ get cap(){return this.scalpCap}
+ /** Gives every tie the slide of its skin point.
+  * @returns {undefined} fills tieSlide
+  * @equation S_tie = sum(weight S_node)
+  * @source none, same interpolation as shift()
+  * @limits a tie outside the window follows the cap at its own place
+  */
+ linkTies(){
+  const {tieSlide,tieWeight,tieCell,tieUV,tieInside,slide,tieCount,scalpCap}=this,nu=this.mesh.nu
+  tieSlide.fill(0)
+  for(let k=0;k<tieCount;k++){
+   if(!tieInside[k]){if(scalpCap)scalpCap.matrixAt(tieUV[2*k],tieUV[2*k+1],tieSlide,9*k);continue}
+   for(let c=0;c<4;c++){
+    const w=tieWeight[4*k+c],n=9*(tieCell[k]+(c&1)+(c>>1)*nu)
+    for(let i=0;i<9;i++)tieSlide[9*k+i]+=w*slide[n+i]
+   }
+  }
+ }
+ /** Moves every skin point and body to the present unknowns.
+  * @returns {undefined} fills d and the body matrices
+  * @equation d = e + S omega; matrix from the unit quaternion
+  * @source none, geometry
+  * @limits none
+  */
+ pose(){
+  const {d,e,slide,scalpCap,bodies}=this
+  if(scalpCap){
+   const x=scalpCap.turn[0],y=scalpCap.turn[1],z=scalpCap.turn[2]
+   for(let a=0,s=0;a<d.length;a+=3,s+=9){
+    d[a]=e[a]+slide[s]*x+slide[s+1]*y+slide[s+2]*z
+    d[a+1]=e[a+1]+slide[s+3]*x+slide[s+4]*y+slide[s+5]*z
+    d[a+2]=e[a+2]+slide[s+6]*x+slide[s+7]*y+slide[s+8]*z
+   }
+  }else d.set(e)
+  for(let b=0;b<bodies.length;b++){
+   const q=bodies[b].turn,M=bodies[b].matrix,w=q[0],x=q[1],y=q[2],z=q[3]
+   M[0]=1-2*(y*y+z*z);M[1]=2*(x*y-w*z);M[2]=2*(x*z+w*y);M[3]=2*(x*y+w*z);M[4]=1-2*(x*x+z*z);M[5]=2*(y*z-w*x);M[6]=2*(x*z-w*y);M[7]=2*(y*z+w*x);M[8]=1-2*(x*x+y*y)
+  }
+ }
+ /** Forces of the hairs on skin and necks.
+  * @returns {undefined} adds to outer and to the residual of the bodies
+  * @equation force = F(extension) along the line from the skin point to the body point; equal and opposite at both ends
+  * @source PLAN.md L8 to L10 through the law
+  * @limits a tie of no length has no direction and is treated as a plain spring
+  */
+ tieForces(){
+  const {tieCount,tieCell,tieWeight,tieRest,tieBody,tieLocal,tieArm,tieGap,tieExtension,tieForce,tieStiffness,tieInside,tieSlide,d,outer,bodies,residual,arm,scalpCap,farPull}=this,row=3*this.mesh.nu,base=d.length,capAt=base+6*bodies.length
+  farPull.fill(0)
+  if(!tieCount)return
+  for(let k=0,k3=0;k<tieCount;k++,k3+=3){
+   const c=3*tieCell[k],u=c+row,w0=tieWeight[4*k],w1=tieWeight[4*k+1],w2=tieWeight[4*k+2],w3=tieWeight[4*k+3],body=bodies[tieBody[k]],M=body.matrix,o=body.origin,s=body.shift
+   const lx=tieLocal[k3],ly=tieLocal[k3+1],lz=tieLocal[k3+2],rx=M[0]*lx+M[1]*ly+M[2]*lz,ry=M[3]*lx+M[4]*ly+M[5]*lz,rz=M[6]*lx+M[7]*ly+M[8]*lz
+   let x=o[0]+s[0]+rx-tieRest[k3]-w0*d[c]-w1*d[c+3]-w2*d[u]-w3*d[u+3]
+   let y=o[1]+s[1]+ry-tieRest[k3+1]-w0*d[c+1]-w1*d[c+4]-w2*d[u+1]-w3*d[u+4]
+   let z=o[2]+s[2]+rz-tieRest[k3+2]-w0*d[c+2]-w1*d[c+5]-w2*d[u+2]-w3*d[u+5]
+   if(scalpCap&&!tieInside[k]){
+    const t=scalpCap.turn,i=9*k
+    x-=tieSlide[i]*t[0]+tieSlide[i+1]*t[1]+tieSlide[i+2]*t[2];y-=tieSlide[i+3]*t[0]+tieSlide[i+4]*t[1]+tieSlide[i+5]*t[2];z-=tieSlide[i+6]*t[0]+tieSlide[i+7]*t[1]+tieSlide[i+8]*t[2]
+   }
+   tieArm[k3]=rx;tieArm[k3+1]=ry;tieArm[k3+2]=rz;tieGap[k3]=x;tieGap[k3+1]=y;tieGap[k3+2]=z;tieExtension[k]=sqrt(x*x+y*y+z*z)
+  }
+  this.law(tieExtension,tieForce,tieStiffness)
+  for(let k=0,k3=0;k<tieCount;k++,k3+=3){
+   const length=tieExtension[k],ratio=length>1e-9?tieForce[k]/length:tieStiffness[k]
+   if(ratio===0)continue
+   const x=ratio*tieGap[k3],y=ratio*tieGap[k3+1],z=ratio*tieGap[k3+2],c=3*tieCell[k],u=c+row,w0=tieWeight[4*k],w1=tieWeight[4*k+1],w2=tieWeight[4*k+2],w3=tieWeight[4*k+3]
+   outer[c]+=w0*x;outer[c+1]+=w0*y;outer[c+2]+=w0*z;outer[c+3]+=w1*x;outer[c+4]+=w1*y;outer[c+5]+=w1*z
+   outer[u]+=w2*x;outer[u+1]+=w2*y;outer[u+2]+=w2*z;outer[u+3]+=w3*x;outer[u+4]+=w3*y;outer[u+5]+=w3*z
+   const b=base+6*tieBody[k],rx=tieArm[k3],ry=tieArm[k3+1],rz=tieArm[k3+2]
+   residual[b]-=x;residual[b+1]-=y;residual[b+2]-=z
+   residual[b+3]-=(ry*z-rz*y)/arm;residual[b+4]-=(rz*x-rx*z)/arm;residual[b+5]-=(rx*y-ry*x)/arm
+   if(tieInside[k])continue
+   farPull[0]+=x;farPull[1]+=y;farPull[2]+=z
+   if(scalpCap)for(let j=0,i=9*k;j<3;j++)residual[capAt+j]+=(tieSlide[i+j]*x+tieSlide[i+3+j]*y+tieSlide[i+6+j]*z)/scalpCap.arm
+  }
+ }
+ /** Forces on the necks that do not come from hairs: dead loads, the leash to the hand and the twist.
+  * @returns {undefined} adds to the residual of the bodies, sets leashN and leashSlipMm of the report
+  * @equation leash tension = min(maxN, k max(0, distance - length)); twist moment = k (angle - turn about the axis)
+  * @source PLAN.md L13, 07-H20 for the grip; the twist is the turn about the axis in the split of a rotation into swing and twist (geometry)
+  * @limits above maxN the hand slides along the loc at constant pull; the caller moves the grip by leashSlipMm
+  */
+ bodyForces(){
+  const {bodies,residual,arm,report}=this
+  report.leashN=0;report.leashSlipMm=0
+  for(let i=0,b=this.d.length;i<bodies.length;i++,b+=6){
+   const body=bodies[i],M=body.matrix
+   for(let k=0;k<3;k++){residual[b+k]+=body.force[k];residual[b+3+k]+=body.moment[k]/arm}
+   const leash=body.leash,pull=body.pull
+   pull[0]=pull[1]=pull[2]=0
+   if(leash){
+    const l=leash.local,rx=M[0]*l[0]+M[1]*l[1]+M[2]*l[2],ry=M[3]*l[0]+M[4]*l[1]+M[5]*l[2],rz=M[6]*l[0]+M[7]*l[1]+M[8]*l[2]
+    const x=leash.point[0]-body.origin[0]-body.shift[0]-rx,y=leash.point[1]-body.origin[1]-body.shift[1]-ry,z=leash.point[2]-body.origin[2]-body.shift[2]-rz
+    const long=sqrt(x*x+y*y+z*z),free=leash.stiffness*max(0,long-leash.length),most=leash.maxN??Infinity,tension=min(most,free)
+    if(tension>0){
+     const f=tension/long
+     body.leashNow=long
+     pull[0]=f*x;pull[1]=f*y;pull[2]=f*z
+     residual[b]+=pull[0];residual[b+1]+=pull[1];residual[b+2]+=pull[2]
+     residual[b+3]+=(ry*pull[2]-rz*pull[1])/arm;residual[b+4]+=(rz*pull[0]-rx*pull[2])/arm;residual[b+5]+=(rx*pull[1]-ry*pull[0])/arm
+     report.leashN=max(report.leashN,tension)
+     if(free>most)report.leashSlipMm=max(report.leashSlipMm,(free-most)/leash.stiffness)
+    }
+   }
+   if(body.twist){
+    const push=this.twistMoment(body)
+    for(let k=0;k<3;k++)residual[b+3+k]+=push*this.twistAxis[k]/arm
+   }
+  }
+ }
+ /** Turn of a body about its twist axis, and the moment that drives it.
+  * @param {object} body - one of bodies, with a twist [none]
+  * @returns {number} moment about the axis [N mm]; twistAxis holds the direction in which a small turn changes the angle
+  * @equation angle = 2 atan2(q . a, q0); m = (q0^2 a + q0 (q x a) + (q . a) q) / (q0^2 + (q . a)^2)
+  * @source none, geometry of rotations
+  * @limits undefined when the body is tipped over by half a turn
+  */
+ twistMoment(body){
+  const {axis,angle,stiffness}=body.twist,q=body.turn,out=this.twistAxis
+  const size=sqrt(axis[0]**2+axis[1]**2+axis[2]**2),a=axis[0]/size,b=axis[1]/size,c=axis[2]/size,w=q[0],x=q[1],y=q[2],z=q[3],p=x*a+y*b+z*c,s=1/(w*w+p*p)
+  out[0]=s*(w*w*a+w*(y*c-z*b)+p*x);out[1]=s*(w*w*b+w*(z*a-x*c)+p*y);out[2]=s*(w*w*c+w*(x*b-y*a)+p*z)
+  return stiffness*(angle-2*atan2(p,w))
+ }
+ /** Works out, once per step, which nodes lie under the tip, and which way the tool points.
+  * A node counts once it is under the tip. The change is spread over a third of a cell, so that the force does not jump while a tip moves.
+  * @returns {undefined} fills cover (share of the pad that acts on the node's area) and tipAxis
+  * @equation cover = min(1, max(0, 0.8 + 3 (R - rho) / sqrt(A)))
+  * @source none, numerical choice: smallest mean error against the glued discs of the reference solver over ten places on the grid
+  * @limits see limits: skin-tip-cover, skin-tip-shape. Uses the place predicted at the start of the step (skin that gripped moves with the tip)
+  */
+ coverSkin(){
+  const {tip,cover,d,tipAxis,tipBefore,report}=this,{rest,normal,area,count}=this.mesh
+  if(!tip){cover.fill(0);return}
+  // the tip as the predicted skin sees it: moved back by the part of its path that the skin rides along
+  const ride=this.tipKnown?1-report.tipSlipShare:0
+  const px=tip.point[0]-ride*(tip.point[0]-tipBefore[0]),py=tip.point[1]-ride*(tip.point[1]-tipBefore[1]),pz=tip.point[2]-ride*(tip.point[2]-tipBefore[2])
+  let near=0,best=Infinity
+  for(let n=0,a=0;n<count;n++,a+=3){
+   const far=(rest[a]+d[a]-px)**2+(rest[a+1]+d[a+1]-py)**2+(rest[a+2]+d[a+2]-pz)**2
+   if(far<best){best=far;near=a}
+  }
+  const size=1/sqrt(tip.axis[0]**2+tip.axis[1]**2+tip.axis[2]**2),side=tip.axis[0]*normal[near]+tip.axis[1]*normal[near+1]+tip.axis[2]*normal[near+2]<0?-size:size
+  const ax=tipAxis[0]=side*tip.axis[0],ay=tipAxis[1]=side*tip.axis[1],az=tipAxis[2]=side*tip.axis[2]
+  for(let n=0,a=0;n<count;n++,a+=3){
+   const x=rest[a]+d[a]-px,y=rest[a+1]+d[a+1]-py,z=rest[a+2]+d[a+2]-pz,h=x*ax+y*ay+z*az,rho=sqrt(max(0,x*x+y*y+z*z-h*h))
+   cover[n]=min(1,max(0,.8+3*(tip.radius-rho)/sqrt(area[n])))
+  }
+ }
+ /** Push and friction between a tip and the skin.
+  * @returns {undefined} adds to outer, fills contact and the tip numbers of the report
+  * @equation push = k A depth along the tip's own normal; friction = -ks s, at most mu hold; s = shift of the skin along the tip since it touched, ks = 2/3 k A
+  * @source unilateral contact and Coulomb friction (established); friction numbers 09-D32, 09-D33 (assumption); pad stiffness is given by the caller
+  * @limits depth is the squash of the pad: a harder tip sinks in less, never zero. A node grips at the start value until it slips, then at the moving value until it rests again
+  */
+ tipForces(){
+  const {tip,cover,d,outer,contact,grip,before,atLimit,touching,tipBefore,tipAxis,hold,report}=this,{rest,area,count,fixed}=this.mesh,force=report.tipForce
+  force[0]=force[1]=force[2]=0;this.touchCount=0;report.tipSquashMm=0;report.tipSlipShare=0
+  if(!tip)return
+  const px=tip.point[0],py=tip.point[1],pz=tip.point[2],mx=this.tipKnown?px-tipBefore[0]:0,my=this.tipKnown?py-tipBefore[1]:0,mz=this.tipKnown?pz-tipBefore[2]:0
+  const ax=tipAxis[0],ay=tipAxis[1],az=tipAxis[2],R=tip.radius,bend=tip.round===true?R:min(tip.round||0,R),flat=R-bend
+  let push=0,slip=0,squash=0
+  for(let n=0,a=0;n<count;n++,a+=3){
+   if(!cover[n]||fixed[n])continue
+   const x=rest[a]+d[a]-px,y=rest[a+1]+d[a+1]-py,z=rest[a+2]+d[a+2]-pz,h=x*ax+y*ay+z*az
+   if(h<=0&&!hold[n])continue
+   const lx=x-h*ax,ly=y-h*ay,lz=z-h*az,rho=sqrt(lx*lx+ly*ly+lz*lz),t=rho-flat
+   let depth=h,nx=ax,ny=ay,nz=az,around=0,along=0,ex=0,ey=0,ez=0
+   if(h>0&&bend>0&&t>0){
+    // rounded edge below its centre line, straight side of the tool above it
+    const rise=max(0,bend-h),long=sqrt(t*t+rise*rise),u=rise/long,v=t/long/rho
+    depth=bend-long;nx=u*ax-v*lx;ny=u*ay-v*ly;nz=u*az-v*lz
+    around=v;along=rise>0?1/long:0;ex=t/long*ax+u/rho*lx;ey=t/long*ay+u/rho*ly;ez=t/long*az+u/rho*lz
+   }
+   // A node that just left the tip keeps its friction until the next regrip, else the force would jump inside a step.
+   if(depth<=0&&!hold[n])continue
+   const whole=tip.stiffness*area[n]*cover[n],kA=depth>0?whole:0,ks=skinNumbers.padShear*whole,N=kA*depth,c=24*this.touchCount
+   touching[this.touchCount++]=n
+   contact[c]=nx;contact[c+1]=ny;contact[c+2]=nz;contact[c+3]=kA;contact[c+10]=ks;contact[c+11]=N
+   contact[c+12]=grip[a]+d[a]-before[a]-mx;contact[c+13]=grip[a+1]+d[a+1]-before[a+1]-my;contact[c+14]=grip[a+2]+d[a+2]-before[a+2]-mz
+   contact[c+15]=N*along;contact[c+16]=ex;contact[c+17]=ey;contact[c+18]=ez;contact[c+19]=N*around
+   this.drag(c,n)
+   const rate=contact[c+7],fx=-N*nx-rate*contact[c+4],fy=-N*ny-rate*contact[c+5],fz=-N*nz-rate*contact[c+6]
+   outer[a]+=fx;outer[a+1]+=fy;outer[a+2]+=fz
+   force[0]-=fx;force[1]-=fy;force[2]-=fz
+   push+=N;if(atLimit[n])slip+=N
+   squash=max(squash,depth)
+  }
+  report.tipSquashMm=squash;report.tipSlipShare=push>0?slip/push:0
+ }
+ /** Friction of one node: a spring along the tip until the grip is used up.
+  * @param {number} c - place of the node's contact record [none]
+  * @param {number} n - node [none]
+  * @returns {undefined} fills shift along the tip, rate and slip numbers of the record
+  * @equation friction = -min(ks, mu push / |s|) s, s = shift since touching without its part along the direction of the push
+  * @source Coulomb friction with an elastic start (established)
+  * @limits push and its direction are those of the last regrip
+  */
+ drag(c,n){
+  const {contact,lean,sliding,atLimit,hold,tip}=this,a=3*n,p=lean[a],q=lean[a+1],r=lean[a+2],x=contact[c+12],y=contact[c+13],z=contact[c+14],ks=contact[c+10]
+  const off=x*p+y*q+z*r,sx=x-off*p,sy=y-off*q,sz=z-off*r,long=sqrt(sx*sx+sy*sy+sz*sz),most=(sliding[n]?tip.friction:tip.frictionStart)*hold[n],over=ks*long>most,rate=over?most/long:ks
+  contact[c+4]=sx;contact[c+5]=sy;contact[c+6]=sz;contact[c+7]=rate;contact[c+8]=over?1/(long*long):0;contact[c+9]=rate/ks
+  atLimit[n]=over&&hold[n]>0?1:0
+ }
+ /** Gives friction the push of the present shape. During a step the push behind friction is held, so that the step has a true energy to lower.
+  * @param {number} mix - share of the way from the held push to the push of now [share]
+  * @returns {number} change of the sum of left-over forces [N]
+  * @equation friction = -min(ks, mu push / |s|) s
+  * @source fixed-point treatment of Coulomb friction (established)
+  * @limits see limits: skin-friction-fit
+  */
+ regrip(mix=1){
+  const {tip,contact,touching,touchCount,hold,lean,outer,residual,atLimit,slide,scalpCap,report}=this,force=report.tipForce
+  if(!tip)return 0
+  for(let i=0;i<touchCount;i++)contact[24*i+20]=hold[touching[i]]
+  hold.fill(0)
+  let change=0,push=0,slip=0,cx=0,cy=0,cz=0
+  for(let i=0,c=0;i<touchCount;i++,c+=24){
+   const n=touching[i],a=3*n,rate=contact[c+7],x=rate*contact[c+4],y=rate*contact[c+5],z=rate*contact[c+6]
+   hold[n]=mix*contact[c+11]+(1-mix)*contact[c+20];lean[a]=contact[c];lean[a+1]=contact[c+1];lean[a+2]=contact[c+2]
+   this.drag(c,n)
+   push+=contact[c+11];if(atLimit[n])slip+=contact[c+11]
+   const now=contact[c+7],fx=x-now*contact[c+4],fy=y-now*contact[c+5],fz=z-now*contact[c+6],was=sqrt(residual[a]**2+residual[a+1]**2+residual[a+2]**2)
+   outer[a]+=fx;outer[a+1]+=fy;outer[a+2]+=fz;residual[a]+=fx;residual[a+1]+=fy;residual[a+2]+=fz
+   force[0]-=fx;force[1]-=fy;force[2]-=fz
+   change+=sqrt(residual[a]**2+residual[a+1]**2+residual[a+2]**2)-was
+   if(scalpCap){const s=9*n;cx+=slide[s]*fx+slide[s+3]*fy+slide[s+6]*fz;cy+=slide[s+1]*fx+slide[s+4]*fy+slide[s+7]*fz;cz+=slide[s+2]*fx+slide[s+5]*fy+slide[s+8]*fz}
+  }
+  report.tipSlipShare=push>0?slip/push:0
+  if(scalpCap){
+   const b=3*this.mesh.count+6*this.bodies.length,arm=scalpCap.arm,was=sqrt(residual[b]**2+residual[b+1]**2+residual[b+2]**2)
+   residual[b]+=cx/arm;residual[b+1]+=cy/arm;residual[b+2]+=cz/arm
+   change+=sqrt(residual[b]**2+residual[b+1]**2+residual[b+2]**2)-was
+  }
+  return change
+ }
+ /** How far the push that friction was worked out with is from the push of now.
+  * @returns {number} sum of the differences over the whole push [share]
+  * @equation sum |held push - push| / sum push
+  * @source none, measure for the fixed-point treatment of friction
+  * @limits zero when nothing touches
+  */
+ gripGap(){
+  const {contact,touching,touchCount,hold}=this
+  let gap=0,push=0
+  for(let i=0,c=11;i<touchCount;i++,c+=24){gap+=abs(hold[touching[i]]-contact[c]);push+=contact[c]}
+  return push>0?gap/push:0
+ }
+ /** Works out all forces at the present shape and what is left over at every unknown.
+  * @returns {number} sum of the sizes of all left-over forces; endless when a trial step overflowed [N]
+  * @equation residual = outer - (kappa f_elastic + past); bodies: loads - hairs; cap: sum(S^T outer) - cap torque
+  * @source PLAN.md, quasi-linear update of L7
+  * @limits moments count as force at an arm of 10 mm (bodies) or the head radius (cap)
+  */
+ evaluate(){
+  const {residual,outer,elastic,past,kappa,slide,scalpCap}=this,{fixed,count}=this.mesh,base=3*count
+  if(!this.stretchForces())return Infinity
+  this.floorForces();this.pose()
+  outer.set(this.loads);residual.fill(0,base)
+  this.tieForces();this.bodyForces();this.tipForces()
+  let sum=0
+  for(let n=0,a=0;n<count;n++,a+=3){
+   if(fixed[n]){residual[a]=residual[a+1]=residual[a+2]=0;continue}
+   const x=residual[a]=outer[a]-kappa*elastic[a]-past[a],y=residual[a+1]=outer[a+1]-kappa*elastic[a+1]-past[a+1],z=residual[a+2]=outer[a+2]-kappa*elastic[a+2]-past[a+2]
+   sum+=sqrt(x*x+y*y+z*z)
+  }
+  for(let b=base;b<base+6*this.bodies.length;b+=3)sum+=sqrt(residual[b]**2+residual[b+1]**2+residual[b+2]**2)
+  if(scalpCap){
+   let x=0,y=0,z=0
+   for(let a=0,s=0;a<base;a+=3,s+=9){
+    const p=outer[a],q=outer[a+1],r=outer[a+2]
+    if(p===0&&q===0&&r===0)continue
+    x+=slide[s]*p+slide[s+3]*q+slide[s+6]*r;y+=slide[s+1]*p+slide[s+4]*q+slide[s+7]*r;z+=slide[s+2]*p+slide[s+5]*q+slide[s+8]*r
+   }
+   scalpCap.evaluate()
+   const b=base+6*this.bodies.length,t=scalpCap.torque,arm=scalpCap.arm
+   residual[b]+=(x-t[0])/arm;residual[b+1]+=(y-t[1])/arm;residual[b+2]+=(z-t[2])/arm
+   sum+=sqrt(residual[b]**2+residual[b+1]**2+residual[b+2]**2)
+  }
+  return sum
+ }
+ /** Puts together the stiffness of the whole system at the present shape.
+  * @param {boolean} careful - true leaves out the part of the bodies' stiffness that can be negative [none]
+  * @returns {undefined} fills matrix, border and core
+  * @equation second derivative of the energy; friction and dead moments enter without their unsymmetric part
+  * @source none, derived from the laws above
+  * @limits left-out parts change the number of steps, never the balance that is reached
+  */
+ linearize(careful){
+  const {matrix,shearPart,kappa,border,core,extra:m,touched,touchIndex,rim,scalpCap,bodies}=this,nu=this.mesh.nu,K=matrix.K
+  for(let i=0;i<K.length;i++)K[i]=kappa*shearPart[i]
+  this.stretchStiffness();this.floorStiffness()
+  if(m){
+   for(let i=this.tieTouched;i<this.touchedCount;i++)touchIndex[touched[i]]=-1
+   this.touchedCount=this.tieTouched
+   if(scalpCap)for(let c=0;c<this.touchCount;c++)this.touch(this.touching[c])
+   border.fill(0,0,3*this.touchedCount*m);core.fill(0)
+   for(const body of bodies)body.bend.fill(0)
+  }
+  this.tieStiffnessInto();this.tipStiffness(careful)
+  if(m)this.bodyStiffness(careful)
+  if(scalpCap){
+   const b=6*bodies.length,s=1/scalpCap.arm**2
+   for(let r=0;r<3;r++)for(let c=0;c<3;c++)core[(b+r)*m+b+c]+=s*scalpCap.stiffness[3*r+c]
+  }
+  // The rim is held by the galea: no coupling, unit diagonal.
+  for(let i=0;i<rim.length;i++){
+   const n=rim[i],k=45*n
+   for(let j=0;j<45;j++)K[k+j]=0
+   K[k]=K[k+4]=K[k+8]=1
+   for(let t=0;t<4;t++){
+    const from=n-(t===0?1:t===1?nu-1:t===2?nu:nu+1)
+    if(from>=0)for(let j=0;j<9;j++)K[45*from+9+9*t+j]=0
+   }
+   const row=touchIndex[n]
+   if(m&&row>=0)for(let j=0;j<3*m;j++)border[3*row*m+j]=0
+  }
+ }
+ /** Stiffness of the hairs.
+  * @returns {undefined} adds to matrix, border, core and the bodies' bend
+  * @equation M = F' u u^T + F/l (1 - u u^T); skin w_a w_b M; border -w_a M [1, -r x]; core [1, -r x]^T M [1, -r x]
+  * @source derived from L8 to L10; r x = cross product with the arm
+  * @limits a hair with falling force would make M negative; the law must rise
+  */
+ tieStiffnessInto(){
+  const {tieCount,tieCell,tieWeight,tieBody,tieArm,tieGap,tieSlide,tieExtension,tieForce,tieStiffness,touchIndex,border,core,extra:m,bodies,arm,scalpCap,kernel}=this,K=this.matrix.K,nu=this.mesh.nu
+  const capAt=6*bodies.length,s=scalpCap?1/scalpCap.arm:0,Q=kernel.Q,T=kernel.T
+  for(let k=0,k3=0;k<tieCount;k++,k3+=3){
+   const length=tieExtension[k],slope=tieStiffness[k],ratio=length>1e-9?tieForce[k]/length:slope
+   if(ratio===0&&slope===0)continue
+   const x=tieGap[k3],y=tieGap[k3+1],z=tieGap[k3+2],along=length>1e-9?(slope-ratio)/(length*length):0
+   const m0=ratio+along*x*x,m1=along*x*y,m2=along*x*z,m4=ratio+along*y*y,m5=along*y*z,m8=ratio+along*z*z
+   const n0=tieCell[k],n1=n0+1,n2=n0+nu,n3=n2+1,w0=tieWeight[4*k],w1=tieWeight[4*k+1],w2=tieWeight[4*k+2],w3=tieWeight[4*k+3]
+   if(w0||w1||w2||w3){
+    addBlock(K,45*n0,w0*w0,m0,m1,m2,m4,m5,m8);addBlock(K,45*n1,w1*w1,m0,m1,m2,m4,m5,m8);addBlock(K,45*n2,w2*w2,m0,m1,m2,m4,m5,m8);addBlock(K,45*n3,w3*w3,m0,m1,m2,m4,m5,m8)
+    addBlock(K,45*n0+9,w0*w1,m0,m1,m2,m4,m5,m8);addBlock(K,45*n0+27,w0*w2,m0,m1,m2,m4,m5,m8);addBlock(K,45*n0+36,w0*w3,m0,m1,m2,m4,m5,m8)
+    addBlock(K,45*n1+18,w1*w2,m0,m1,m2,m4,m5,m8);addBlock(K,45*n1+27,w1*w3,m0,m1,m2,m4,m5,m8);addBlock(K,45*n2+9,w2*w3,m0,m1,m2,m4,m5,m8)
+   }
+   const rx=tieArm[k3]/arm,ry=tieArm[k3+1]/arm,rz=tieArm[k3+2]/arm,b=6*tieBody[k]
+   Q[0]=m0;Q[1]=m1;Q[2]=m2;Q[6]=m1;Q[7]=m4;Q[8]=m5;Q[12]=m2;Q[13]=m5;Q[14]=m8
+   Q[3]=ry*m2-rz*m1;Q[4]=rz*m0-rx*m2;Q[5]=rx*m1-ry*m0
+   Q[9]=ry*m5-rz*m4;Q[10]=rz*m1-rx*m5;Q[11]=rx*m4-ry*m1
+   Q[15]=ry*m8-rz*m5;Q[16]=rz*m2-rx*m8;Q[17]=rx*m5-ry*m2
+   for(let c=0;c<6;c++){
+    const q0=Q[c],q1=Q[6+c],q2=Q[12+c]
+    core[b*m+b+c]+=q0;core[(b+1)*m+b+c]+=q1;core[(b+2)*m+b+c]+=q2
+    core[(b+3)*m+b+c]+=ry*q2-rz*q1;core[(b+4)*m+b+c]+=rz*q0-rx*q2;core[(b+5)*m+b+c]+=rx*q1-ry*q0
+   }
+   for(let c=0;c<4;c++){
+    const w=tieWeight[4*k+c]
+    if(w===0)continue
+    const at=3*touchIndex[n0+(c&1)+(c>>1)*nu]*m
+    for(let r=0;r<3;r++)for(let j=0;j<6;j++)border[at+r*m+b+j]-=w*Q[6*r+j]
+   }
+   if(s){
+    const S=9*k
+    for(let j=0;j<3;j++){
+     const u=s*tieSlide[S+j],v=s*tieSlide[S+3+j],q=s*tieSlide[S+6+j]
+     T[j]=m0*u+m1*v+m2*q;T[3+j]=m1*u+m4*v+m5*q;T[6+j]=m2*u+m5*v+m8*q
+     for(let r=0;r<6;r++){const c=Q[r]*u+Q[6+r]*v+Q[12+r]*q;core[(b+r)*m+capAt+j]-=c;core[(capAt+j)*m+b+r]-=c}
+    }
+    for(let i=0;i<3;i++)for(let j=0;j<3;j++)core[(capAt+i)*m+capAt+j]+=s*(tieSlide[S+i]*T[j]+tieSlide[S+3+i]*T[3+j]+tieSlide[S+6+i]*T[6+j])
+    for(let c=0;c<4;c++){
+     const w=tieWeight[4*k+c]
+     if(w===0)continue
+     const at=3*touchIndex[n0+(c&1)+(c>>1)*nu]*m
+     for(let r=0;r<3;r++)for(let j=0;j<3;j++)border[at+r*m+capAt+j]+=w*T[3*r+j]
+    }
+   }
+   // Turning a body also turns the direction in which its hairs pull.
+   const bend=bodies[tieBody[k]].bend,fx=ratio*x,fy=ratio*y,fz=ratio*z,dot=fx*rx+fy*ry+fz*rz
+   bend[0]+=fx*rx-dot;bend[4]+=fy*ry-dot;bend[8]+=fz*rz-dot
+   bend[1]+=(fx*ry+fy*rx)/2;bend[2]+=(fx*rz+fz*rx)/2;bend[5]+=(fy*rz+fz*ry)/2
+  }
+ }
+ /** Stiffness of leash and twist, and the part that comes from turning loaded arms.
+  * @param {boolean} careful - true lifts that part until it is not negative [none]
+  * @returns {undefined} adds to core
+  * @equation leash as for a hair with F' = k or 0; twist k m m^T; bend = sym(f r^T) - (f . r) 1
+  * @source derived from the energy of leash, twist and hairs
+  * @limits second derivative of the twist angle left out; it changes steps, not the balance
+  */
+ bodyStiffness(careful){
+  const {bodies,core,extra:m,arm}=this,M=this.kernel.T
+  for(let i=0;i<bodies.length;i++){
+   const body=bodies[i],b=6*i,bend=body.bend,leash=body.leash,pull=body.pull
+   const size=sqrt(pull[0]**2+pull[1]**2+pull[2]**2)
+   if(leash&&size>0){
+    const l=leash.local,R=body.matrix,rx=(R[0]*l[0]+R[1]*l[1]+R[2]*l[2])/arm,ry=(R[3]*l[0]+R[4]*l[1]+R[5]*l[2])/arm,rz=(R[6]*l[0]+R[7]*l[1]+R[8]*l[2])/arm
+    const x=pull[0]/size,y=pull[1]/size,z=pull[2]/size,held=size<(leash.maxN??Infinity)?leash.stiffness:0
+    const across=size/body.leashNow,along=held-across
+    M[0]=across+along*x*x;M[1]=M[3]=along*x*y;M[2]=M[6]=along*x*z;M[4]=across+along*y*y;M[5]=M[7]=along*y*z;M[8]=across+along*z*z
+    for(let c=0;c<6;c++){
+     const p=c===0?1:c===4?rz:c===5?-ry:0,q=c===1?1:c===3?-rz:c===5?rx:0,s=c===2?1:c===3?ry:c===4?-rx:0
+     const u=M[0]*p+M[1]*q+M[2]*s,v=M[3]*p+M[4]*q+M[5]*s,w=M[6]*p+M[7]*q+M[8]*s
+     core[b*m+b+c]+=u;core[(b+1)*m+b+c]+=v;core[(b+2)*m+b+c]+=w
+     core[(b+3)*m+b+c]+=ry*w-rz*v;core[(b+4)*m+b+c]+=rz*u-rx*w;core[(b+5)*m+b+c]+=rx*v-ry*u
+    }
+    const fx=pull[0],fy=pull[1],fz=pull[2],dot=fx*rx+fy*ry+fz*rz
+    bend[0]-=fx*rx-dot;bend[4]-=fy*ry-dot;bend[8]-=fz*rz-dot
+    bend[1]-=(fx*ry+fy*rx)/2;bend[2]-=(fx*rz+fz*rx)/2;bend[5]-=(fy*rz+fz*ry)/2
+   }
+   if(body.twist){
+    this.twistMoment(body)
+    const a=this.twistAxis,k=body.twist.stiffness/(arm*arm)
+    for(let r=0;r<3;r++)for(let c=0;c<3;c++)core[(b+3+r)*m+b+3+c]+=k*a[r]*a[c]
+   }
+   bend[3]=bend[1];bend[6]=bend[2];bend[7]=bend[5]
+   if(careful){const low=lowestValue(bend);if(low<0)for(let k=0;k<9;k+=4)bend[k]-=low}
+   for(let r=0;r<3;r++)for(let c=0;c<3;c++)core[(b+3+r)*m+b+3+c]+=bend[3*r+c]/arm
+   for(let k=0;k<6;k++)core[(b+k)*(m+1)]+=this.damp
+  }
+ }
+ /** Stiffness of the tip contact.
+  * @param {boolean} careful - true leaves out the part that can be negative: skin rolls off a rounded edge [none]
+  * @returns {undefined} adds to matrix, border and core
+  * @equation k A n n^T - N (e e^T / r + g g^T / rho) + rate (1 - m m^T - s s^T / |s|^2 when slipping); e, g along the rounded edge and around the tip, m = direction of the push at the last regrip
+  * @source derived from tipForces: second derivative of k A depth^2 / 2, and of the friction spring
+  * @limits leaves out how friction grows with the push, because that part is not symmetric; it costs steps only
+  */
+ tipStiffness(careful){
+  const {contact,touching,touchCount,touchIndex,border,core,extra:m,scalpCap,slide,bodies,tipAxis,lean}=this,K=this.matrix.K,M=this.kernel.T,[ax,ay,az]=tipAxis
+  for(let i=0,c=0;i<touchCount;i++,c+=24){
+   const n=touching[i],a=3*n,x=contact[c],y=contact[c+1],z=contact[c+2],kA=contact[c+3],sx=contact[c+4],sy=contact[c+5],sz=contact[c+6],rate=contact[c+7],slip=rate*contact[c+8],p=lean[a],q=lean[a+1],r=lean[a+2]
+   M[0]=kA*x*x+rate*(1-p*p)-slip*sx*sx;M[4]=kA*y*y+rate*(1-q*q)-slip*sy*sy;M[8]=kA*z*z+rate*(1-r*r)-slip*sz*sz
+   M[1]=kA*x*y-rate*p*q-slip*sx*sy;M[2]=kA*x*z-rate*p*r-slip*sx*sz;M[5]=kA*y*z-rate*q*r-slip*sy*sz
+   const bow=contact[c+19]
+   if(bow>0&&!careful){
+    const bend=contact[c+15],ex=contact[c+16],ey=contact[c+17],ez=contact[c+18]
+    const gx=ay*z-az*y,gy=az*x-ax*z,gz=ax*y-ay*x
+    const long=gx*gx+gy*gy+gz*gz,w=long>0?bow/long:0
+    M[0]-=bend*ex*ex+w*gx*gx;M[4]-=bend*ey*ey+w*gy*gy;M[8]-=bend*ez*ez+w*gz*gz
+    M[1]-=bend*ex*ey+w*gx*gy;M[2]-=bend*ex*ez+w*gx*gz;M[5]-=bend*ey*ez+w*gy*gz
+   }
+   M[3]=M[1];M[6]=M[2];M[7]=M[5]
+   for(let k=0;k<9;k++)K[45*n+k]+=M[k]
+   if(!scalpCap)continue
+   const b=6*bodies.length,s=1/scalpCap.arm,at=3*touchIndex[n]*m,S=9*n
+   for(let r=0;r<3;r++)for(let j=0;j<3;j++)border[at+r*m+b+j]+=s*(M[3*r]*slide[S+j]+M[3*r+1]*slide[S+3+j]+M[3*r+2]*slide[S+6+j])
+   for(let r=0;r<3;r++)for(let j=0;j<3;j++){
+    let sum=0
+    for(let u=0;u<3;u++)for(let v=0;v<3;v++)sum+=slide[S+3*u+r]*M[3*u+v]*slide[S+3*v+j]
+    core[(b+r)*m+b+j]+=s*s*sum
+   }
+  }
+ }
+ /** Prepares the helper that keeps the solver fast: the incomplete factor of the skin, with necks and cap taken out by a border.
+  * @returns {boolean} false when the skin's stiffness is not positive, not even with a raised diagonal; else matrix.U, answers and schur are filled
+  * @equation [skin border; border^T core] = L D L^T with the skin replaced by its incomplete factor; schur = core - border^T M^-1 border
+  * @source block elimination (established)
+  * @limits when a pivot is not positive it tries without lumping, then with a raised diagonal, then the core alone; this costs steps, not accuracy
+  */
+ prepare(){
+  const {matrix,border,answers,core,schur,extra:m,touched,touchedCount,column}=this
+  if(!matrix.factor(this.lumping,0)&&!matrix.factor(0,0)){
+   let raise=.001
+   while(!matrix.factor(0,raise)){raise*=10;if(raise>10)return false}
+  }
+  if(!m)return true
+  schur.set(core)
+  for(let j=0;j<m;j++){
+   const W=answers[j]
+   column.fill(0)
+   for(let t=0;t<touchedCount;t++){const a=3*touched[t];column[a]=border[3*t*m+j];column[a+1]=border[(3*t+1)*m+j];column[a+2]=border[(3*t+2)*m+j]}
+   matrix.apply(column,W)
+   for(let t=0;t<touchedCount;t++){
+    const a=3*touched[t],x=W[a],y=W[a+1],z=W[a+2],b=3*t*m
+    for(let i=0;i<m;i++)schur[i*m+j]-=border[b+i]*x+border[b+m+i]*y+border[b+2*m+i]*z
+   }
+  }
+  this.bordered=cholesky(schur,m)
+  if(this.bordered)return true
+  schur.set(core)
+  if(cholesky(schur,m))return true
+  schur.fill(0)
+  for(let i=0;i<m;i++)schur[i*m+i]=sqrt(max(abs(core[i*m+i]),1e-12))
+  return true
+ }
+ /** Product of the whole coupled stiffness with a vector.
+  * @param {Float64Array} x - movement of nodes, bodies and cap [mm]
+  * @param {Float64Array} y - result [N]
+  * @returns {undefined} fills y
+  * @equation y = [K B; B^T C] x
+  * @source none, linear algebra
+  * @limits none
+  */
+ multiply(x,y){
+  const {matrix,border,core,extra:m,touched,touchedCount,column}=this,base=column.length
+  matrix.multiply(x,y)
+  if(!m)return
+  for(let i=0;i<m;i++){let s=0;for(let j=0;j<m;j++)s+=core[i*m+j]*x[base+j];y[base+i]=s}
+  for(let t=0,b=0;t<touchedCount;t++,b+=3*m){
+   const a=3*touched[t],p=x[a],q=x[a+1],r=x[a+2]
+   let u=0,v=0,w=0
+   for(let j=0;j<m;j++){
+    const e=border[b+j],f=border[b+m+j],g=border[b+2*m+j],s=x[base+j]
+    u+=e*s;v+=f*s;w+=g*s;y[base+j]+=e*p+f*q+g*r
+   }
+   y[a]+=u;y[a+1]+=v;y[a+2]+=w
+  }
+ }
+ /** Applies the helper of prepare to a vector.
+  * @param {Float64Array} r - left-over force [N]
+  * @param {Float64Array} z - result [mm]
+  * @returns {undefined} fills z
+  * @equation z_b = schur^-1 (r_b - border^T M^-1 r_s), z_s = M^-1 (r_s - border z_b)
+  * @source block elimination (established)
+  * @limits none
+  */
+ precondition(r,z){
+  const {matrix,border,answers,schur,extra:m,touched,touchedCount,small,column}=this,base=column.length
+  matrix.apply(r,z)
+  if(!m)return
+  for(let j=0;j<m;j++)small[j]=r[base+j]
+  if(this.bordered)for(let t=0,b=0;t<touchedCount;t++,b+=3*m){
+   const a=3*touched[t],p=z[a],q=z[a+1],s=z[a+2]
+   for(let j=0;j<m;j++)small[j]-=border[b+j]*p+border[b+m+j]*q+border[b+2*m+j]*s
+  }
+  choleskySolve(schur,small,m)
+  for(let j=0;j<m;j++){
+   const s=z[base+j]=small[j],W=answers[j]
+   if(this.bordered)for(let a=0;a<base;a++)z[a]-=s*W[a]
+  }
+ }
+ /** Solves the linear step with conjugate gradients.
+  * @param {number} share - left-over to stop at, over the left-over at the start [share]
+  * @returns {number} iterations; negative when the stiffness turned out not to be positive [none]
+  * @equation K step = residual
+  * @source Hestenes and Stiefel 1952 with a preconditioner (established)
+  * @limits stops at cgLimit iterations; the Newton loop then goes on with the best step so far and the final left-over is always reported
+  */
+ linearSolve(share){
+  const {residual,step,r,z,p,Kp,cgLimit}=this,n=r.length
+  for(let i=0;i<n;i++){r[i]=residual[i];step[i]=0}
+  this.precondition(r,z)
+  let rz=0
+  for(let i=0;i<n;i++){p[i]=z[i];rz+=r[i]*z[i]}
+  const stop=share*share*rz
+  if(!(rz>0))return 0
+  for(let k=1;;k++){
+   this.multiply(p,Kp)
+   let curve=0
+   for(let i=0;i<n;i++)curve+=p[i]*Kp[i]
+   if(!(curve>0)){
+    if(k===1)for(let i=0;i<n;i++)step[i]=p[i]
+    return -k
+   }
+   const alpha=rz/curve
+   for(let i=0;i<n;i++){step[i]+=alpha*p[i];r[i]-=alpha*Kp[i]}
+   this.precondition(r,z)
+   let next=0
+   for(let i=0;i<n;i++)next+=r[i]*z[i]
+   if(next<=stop||k>=cgLimit)return k
+   const beta=next/rz
+   rz=next
+   for(let i=0;i<n;i++)p[i]=z[i]+beta*p[i]
+  }
+ }
+ /** Remembers the present shape as the start of a step.
+  * @returns {undefined} fills start and the starts of bodies and cap
+  * @equation none, bookkeeping
+  * @source none
+  * @limits none
+  */
+ mark(){
+  this.start.set(this.e)
+  for(const body of this.bodies){body.shiftStart.set(body.shift);body.turnStart.set(body.turn)}
+  if(this.scalpCap)this.scalpCap.mark()
+ }
+ /** Moves all unknowns along a direction from the marked start.
+  * @param {Float64Array} way - direction of nodes, bodies and cap [mm]
+  * @param {number} far - how far along it [none]
+  * @returns {undefined} changes e, bodies and cap
+  * @equation e = start + far way; turn = exp(far way / arm) turnStart
+  * @source none, geometry of rotations
+  * @limits a turn under 2e-9 rad is taken as straight
+  */
+ advance(way,far){
+  const {e,start,bodies,arm,scalpCap}=this,base=e.length
+  for(let i=0;i<base;i++)e[i]=start[i]+far*way[i]
+  for(let i=0,b=base;i<bodies.length;i++,b+=6){
+   const body=bodies[i],q=body.turnStart,s=body.shift,f=far/arm/2,x=f*way[b+3],y=f*way[b+4],z=f*way[b+5],half=sqrt(x*x+y*y+z*z)
+   for(let k=0;k<3;k++)s[k]=body.shiftStart[k]+far*way[b+k]
+   const w=cos(half),g=half>1e-9?sin(half)/half:1,X=g*x,Y=g*y,Z=g*z
+   body.turn[0]=w*q[0]-X*q[1]-Y*q[2]-Z*q[3]
+   body.turn[1]=w*q[1]+X*q[0]+Y*q[3]-Z*q[2]
+   body.turn[2]=w*q[2]-X*q[3]+Y*q[0]+Z*q[1]
+   body.turn[3]=w*q[3]+X*q[2]-Y*q[1]+Z*q[0]
+   const size=1/sqrt(body.turn[0]**2+body.turn[1]**2+body.turn[2]**2+body.turn[3]**2)
+   for(let k=0;k<4;k++)body.turn[k]*=size
+  }
+  if(scalpCap)scalpCap.advance(way,base+6*bodies.length,far/scalpCap.arm)
+ }
+ /** Finds the balance of everything that acts on the skin after a time step.
+  * If it does not find it, `converged` is false, `reason` says why and time does not move on: call again to continue from where it stopped, or from the last balance when the end was worse than the start.
+  * @param {number} dt - time since the last solve; 0 = at once, Infinity = fully eased [s]
+  * @returns {object} report, the same object every time: {converged, reason, newton, cg, residualN: sum of the left-over forces, limitN: its limit, balanceN: size of the missing total force, tipForce: force of the skin on the tip, tipSlipShare: share of the push that slides, tipSquashMm, gripGap, leashN: largest pull of a hand, leashSlipMm, slipping, tiesOutside, tiesMoved} [none, N, mm]
+  * @equation kappa f_elastic(new) + past = loads; kappa = g_inf + sum(m_j), m_j = g_j (tau_j/dt)(1 - c_j), c_j = exp(-dt/tau_j), past = sum(c_j h_j - m_j f_elastic(old))
+  * @source PLAN.md L7 (quasi-linear, one shape for all layers, assumption)
+  * @limits skin has no mass; dt = 0 and Infinity leave out the mass and damping of the cap as well
+  */
+ solve(dt=0){
+  if(!(dt>=0))throw new Error('solve needs a time step of zero or more seconds')
+  const {report}=this
+  report.newton=0;report.cg=0;report.converged=false;report.reason=''
+  this.beginStep(dt);this.strainKnown=false
+  this.damp=0
+  const began=this.foresee()
+  let left=began,limit=this.allowed(),rounds=0,before=left,share=.1,careful=false,jump=0,fits=true,mix=1,regrips=0,gapBefore=Infinity
+  while(true){
+   // Friction follows the push once skin and push have settled for the friction of before, until it fits the push within gripFit.
+   if(this.tip&&!fits&&left<=max(limit,.1*jump)){
+    const gap=this.gripGap()
+    if(gap>this.gripFit){
+     if(regrips++===this.gripLimit){report.reason='friction and push do not settle together';break}
+     if(gap>(1-.3*mix)*gapBefore)mix=max(.25,mix/2)
+     gapBefore=gap
+     const change=this.regrip(mix)
+     left+=change;jump=abs(change);before=max(left,before)
+     continue
+    }
+    fits=true
+   }
+   if(left<=limit){
+    if(!this.settleTip()){report.converged=true;break}
+    if(rounds++===this.roundLimit){report.reason='the grip of the tip kept changing';break}
+    left=this.evaluate();limit=this.allowed();before=left
+    continue
+   }
+   if(report.newton>=this.newtonLimit){report.reason='too many Newton steps';break}
+   this.linearize(careful);report.newton++
+   if(!this.prepare()){if(careful){report.reason='the stiffness is not positive';break}careful=true;continue}
+   share=min(.1,max(.1*limit/left,.5*min(1,left/before)**1.5));before=left
+   const count=this.linearSolve(share)
+   report.cg+=abs(count)
+   if(count<0&&!careful){careful=true;continue}
+   careful=false
+   const next=this.lineSearch(left)
+   if(next===null){report.reason='no shorter step lowers the energy';break}
+   left=next;fits=false;limit=this.allowed()
+  }
+  report.residualN=left;report.limitN=limit;report.balanceN=this.imbalance()
+  report.gripGap=this.tip?this.gripGap():0
+  report.slipping=report.tipSlipShare>.999||report.leashSlipMm>0
+  if(report.converged)this.endStep()
+  else if(!(left<began))this.goBack()
+  return report
+ }
+ /** Returns to the last shape that was in balance. Used when a solve failed and ended worse than it began, for example when a load has no balance at all.
+  * @returns {undefined} changes skin, necks and cap
+  * @equation none, bookkeeping
+  * @source none
+  * @limits see limits: skin-go-back
+  */
+ goBack(){
+  const {e,kept,bodies,scalpCap}=this
+  e.set(kept)
+  for(let i=0;i<bodies.length;i++){bodies[i].shift.set(bodies[i].shiftKept);bodies[i].turn.set(bodies[i].turnKept)}
+  if(scalpCap)scalpCap.turn.set(scalpCap.old)
+  this.evaluate()
+ }
+ /** Remembers the present shape as one that is in balance.
+  * @returns {undefined} fills the copies that goBack uses
+  * @equation none, bookkeeping
+  * @source none
+  * @limits none
+  */
+ keep(){
+  const {e,kept,bodies}=this
+  kept.set(e)
+  for(let i=0;i<bodies.length;i++){bodies[i].shiftKept.set(bodies[i].shift);bodies[i].turnKept.set(bodies[i].turn)}
+ }
+ /** Starts a solve near its answer: when hand, twist, tip and loads go on as in the last step, the skin probably does too.
+  * @returns {number} left-over force at the better of the two starts [N]
+  * @equation start + far (last change), far = (input change . last input change) / |last input change|^2
+  * @source established (extrapolation in the direction of loading)
+  * @limits far is kept between -1 and 1.5; only the first guess depends on it, never the balance. It is dropped when it leaves more force over than no guess
+  */
+ foresee(){
+  const {bodies,tip,input,inputChange,first,lastChange,arm}=this
+  let dot=0,size=0,at=0
+  /** Compares one number of the input with the last step.
+   * @param {number} x - number of the input [N or mm]
+   * @returns {undefined} adds to dot and size
+   * @equation dot += change x last change, size += last change^2
+   * @source none, bookkeeping
+   * @limits none
+   */
+  const add=x=>{const change=x-input[at];dot+=change*inputChange[at];size+=inputChange[at]**2;inputChange[at]=change;input[at++]=x}
+  for(let i=0;i<bodies.length;i++){
+   const {force,moment,leash,twist}=bodies[i]
+   for(let k=0;k<3;k++)add(force[k])
+   for(let k=0;k<3;k++)add(moment[k]/arm)
+   for(let k=0;k<3;k++)add(leash?leash.point[k]:0)
+   add(twist?twist.angle*arm:0)
+  }
+  for(let k=0;k<3;k++)add(tip?tip.point[k]:0)
+  this.store(first)
+  const plain=this.evaluate()+this.regrip(),far=size>0?min(1.5,max(-1,dot/size)):0
+  if(far===0)return plain
+  this.mark();this.advance(lastChange,far)
+  const guess=this.evaluate()+this.regrip()
+  if(guess<plain)return guess
+  this.advance(lastChange,0)
+  return this.evaluate()+this.regrip()
+ }
+ /** Writes all unknowns into one list.
+  * @param {Float64Array} list - receives skin, shift and turn of the necks, turn of the cap [mm]
+  * @returns {undefined} fills list
+  * @equation turn as 2 (x, y, z of the quaternion) arm
+  * @source none, bookkeeping
+  * @limits good for small differences only, and used only for the first guess of foresee
+  */
+ store(list){
+  const {e,bodies,arm,scalpCap}=this,base=e.length
+  list.set(e)
+  for(let i=0,b=base;i<bodies.length;i++,b+=6)for(let k=0;k<3;k++){list[b+k]=bodies[i].shift[k];list[b+3+k]=2*arm*bodies[i].turn[1+k]}
+  if(scalpCap)for(let k=0;k<3;k++)list[base+6*bodies.length+k]=scalpCap.arm*scalpCap.turn[k]
+ }
+ /** Goes along the step as far as the energy falls.
+  * @param {number} before - sum of the left-over forces at the start [N]
+  * @returns {number} left-over force after the step, or null when even the shortest step fails [N]
+  * @equation slope(far) = -residual . step; accept when the energy still falls there, or when less force is left over and slope <= 0.9 |slope(0)|; else shorten by the secant between the last falling and the last rising place
+  * @source line search on the slope of the energy (established); the slope is used because the hair law gives forces, not energies
+  * @limits at most 40 shortenings, each to between a tenth and 0.7 of the step
+  */
+ lineSearch(before){
+  const {residual,step,bodies}=this,n=step.length,base=this.e.length
+  let slope=0,push=0,move=0
+  for(let i=0;i<n;i++)slope+=residual[i]*step[i]
+  for(let i=base;i<base+6*bodies.length;i++){push+=residual[i]**2;move+=step[i]**2}
+  this.mark()
+  let low=0,down=slope,high=0,up=0,far=1
+  for(let tries=0;tries<40;tries++){
+   this.advance(step,far)
+   const left=this.evaluate()
+   let now=Infinity
+   if(left<Infinity){now=0;for(let i=0;i<n;i++)now-=residual[i]*step[i]}
+   if((now<=0||now<=.9*slope&&left<before)&&(far===1||now>=-.5*slope)){
+    // A neck on slack hairs is almost free: hold it by a spring that allows a step of about this length.
+    this.damp=far<.5?max(this.damp,sqrt(push/move)/far):this.damp/8
+    return left
+   }
+   if(now>0){high=far;up=now}else{low=far;down=-now}
+   far=low+(high-low)*(up<Infinity?min(.9,max(.1,down/(down+up))):.25)
+  }
+  return null
+ }
+ /** Largest left-over force that counts as balance.
+  * @returns {number} limit for the sum of the sizes of all left-over forces [N]
+  * @equation tolerance (sum of all outside forces + size of the eased part) + least
+  * @source none, numerical choice: the sum of sizes is never smaller than the missing part of the balance
+  * @limits see limits: skin-balance
+  */
+ allowed(){
+  const {loads,past,bodies,report,arm}=this
+  let sum=report.leashN+sqrt(report.tipForce[0]**2+report.tipForce[1]**2+report.tipForce[2]**2)
+  for(let a=0;a<loads.length;a+=3)sum+=sqrt(loads[a]**2+loads[a+1]**2+loads[a+2]**2)+sqrt(past[a]**2+past[a+1]**2+past[a+2]**2)
+  for(let i=0;i<bodies.length;i++){const {force:f,moment:m}=bodies[i];sum+=sqrt(f[0]**2+f[1]**2+f[2]**2)+sqrt(m[0]**2+m[1]**2+m[2]**2)/arm}
+  return this.tolerance*sum+this.least
+ }
+ /** Sets the time law, the cap and the tip for a new step.
+  * @param {number} dt - time step [s]
+  * @returns {undefined} fills kappa and past
+  * @equation see solve
+  * @source PLAN.md L7
+  * @limits none
+  */
+ beginStep(dt){
+  const {time,memory,ease,gain,past}=this,[one,two]=memory
+  this.kappa=time.lasting
+  for(let j=0;j<2;j++){
+   const x=dt/time.times[j]
+   ease[j]=x===Infinity?0:exp(-x);gain[j]=time.shares[j]*(x===0?1:x===Infinity?0:-expm1(-x)/x);this.kappa+=gain[j]
+  }
+  const old=this.elasticOld,[c0,c1]=ease,m=gain[0]+gain[1]
+  for(let i=0;i<past.length;i++)past[i]=c0*one[i]+c1*two[i]-m*old[i]
+  if(this.scalpCap)this.scalpCap.begin(dt)
+  this.pose()
+  if(!this.tip){this.tipKnown=false;this.grip.fill(0);this.sliding.fill(0);this.hold.fill(0)}
+  this.coverSkin()
+ }
+ /** After a balance was found: lets nodes that reached their start friction slide.
+  * @returns {boolean} true when something changed and the balance must be found again
+  * @equation start friction holds until it is reached, then moving friction
+  * @source Coulomb friction with two values (established)
+  * @limits a node that starts to slide stays sliding until the end of the step
+  */
+ settleTip(){
+  if(!this.tip)return false
+  let changed=false
+  for(let i=0;i<this.touchCount;i++){const n=this.touching[i];if(this.atLimit[n]&&!this.sliding[n]){this.sliding[n]=1;changed=true}}
+  return changed
+ }
+ /** Stores what the next step needs to know: eased forces, grip of the tip, motion of the cap.
+  * @returns {undefined}
+  * @equation h_j = c_j h_j + m_j (f_elastic(new) - f_elastic(old))
+  * @source PLAN.md L7
+  * @limits none
+  */
+ endStep(){
+  const {memory,ease,gain,elastic,elasticOld,grip,sliding,hold,contact,touching,touchCount,tip}=this,[one,two]=memory,[c0,c1]=ease,[m0,m1]=gain
+  for(let i=0;i<one.length;i++){const f=elastic[i]-elasticOld[i];one[i]=c0*one[i]+m0*f;two[i]=c1*two[i]+m1*f;elasticOld[i]=elastic[i]}
+  if(tip){
+   const {atLimit}=this
+   grip.fill(0)
+   for(let i=0,c=0;i<touchCount;i++,c+=24){
+    const n=touching[i],s=contact[c+9]
+    grip[3*n]=s*contact[c+4];grip[3*n+1]=s*contact[c+5];grip[3*n+2]=s*contact[c+6]
+    if(!atLimit[n])sliding[n]=0
+    atLimit[n]=2
+   }
+   for(let n=0;n<sliding.length;n++){if(atLimit[n]!==2){sliding[n]=0;hold[n]=0}atLimit[n]=0}
+   this.tipBefore[0]=tip.point[0];this.tipBefore[1]=tip.point[1];this.tipBefore[2]=tip.point[2];this.tipKnown=true
+  }
+  if(this.scalpCap)this.scalpCap.finish()
+  // a step that failed must not move the place from which friction counts
+  this.before.set(this.d);this.keep()
+  const {lastChange,first}=this
+  this.store(lastChange)
+  for(let i=0;i<first.length;i++)lastChange[i]-=first[i]
+ }
+ /** Size of the sum of all forces on skin and necks: outside loads against what skull and rim hold.
+  * @returns {number} missing part of the balance [N]
+  * @equation | loads + body forces + leash + tip + rim - sum(kappa f_elastic + past) over all nodes |
+  * @source Newton's third law
+  * @limits membrane, shear and hair forces cancel in pairs and drop out, so only the springs and the rim remain on the right
+  */
+ imbalance(){
+  const {loads,elastic,past,kappa,bodies,report,farPull,outer,rim}=this
+  let x=-report.tipForce[0],y=-report.tipForce[1],z=-report.tipForce[2]
+  for(let a=0;a<loads.length;a+=3){x+=loads[a]-kappa*elastic[a]-past[a];y+=loads[a+1]-kappa*elastic[a+1]-past[a+1];z+=loads[a+2]-kappa*elastic[a+2]-past[a+2]}
+  for(let i=0;i<bodies.length;i++){const {force,pull}=bodies[i];x+=force[0]+pull[0];y+=force[1]+pull[1];z+=force[2]+pull[2]}
+  x-=farPull[0];y-=farPull[1];z-=farPull[2]
+  // what the galea has to add at the rim to keep it in place
+  for(let i=0;i<rim.length;i++){const a=3*rim[i];x+=kappa*elastic[a]+past[a]-outer[a];y+=kappa*elastic[a+1]+past[a+1]-outer[a+1];z+=kappa*elastic[a+2]+past[a+2]-outer[a+2]}
+  return sqrt(x*x+y*y+z*z)
+ }
+ /** Movement of the skin at a place on the scalp.
+  * @param {number} u - side coordinate of the head map [rad]
+  * @param {number} v - front to back coordinate of the head map [rad]
+  * @param {Array} out - receives [x, y, z] [mm]
+  * @returns {boolean} true inside the window; outside, only the slide of the cap is given
+  * @equation bilinear between the four nodes around the place
+  * @source none, geometry
+  * @limits between nodes the skin is taken as straight: in the coarse part, 15 mm and more from the middle, small lifts read up to 13 % too high
+  */
+ shift(u,v,out){
+  const {mesh,d,spot,corner,scalpCap}=this
+  mesh.find(u,v,spot)
+  const cell=this.locate(spot[0],spot[1],corner,0)
+  if(cell<0){
+   if(scalpCap)scalpCap.slide(u,v,out)
+   else out[0]=out[1]=out[2]=0
+   return false
+  }
+  const a=3*cell,b=a+3*mesh.nu
+  for(let k=0;k<3;k++)out[k]=corner[0]*d[a+k]+corner[1]*d[a+3+k]+corner[2]*d[b+k]+corner[3]*d[b+3+k]
+  return true
+ }
+ /** Movement of a point that is fixed to a neck.
+  * @param {number} i - number of the body [none]
+  * @param {Array} point - point measured from the body's origin, at rest [mm]
+  * @param {Array} out - receives [x, y, z] [mm]
+  * @returns {Array} out
+  * @equation shift + turn(point) - point
+  * @source none, geometry of a rigid body
+  * @limits none
+  */
+ bodyShift(i,point,out){
+  const {shift,matrix:M}=this.bodies[i],[x,y,z]=point
+  out[0]=shift[0]+M[0]*x+M[1]*y+M[2]*z-x;out[1]=shift[1]+M[3]*x+M[4]*y+M[5]*z-y;out[2]=shift[2]+M[6]*x+M[7]*y+M[8]*z-z
+  return out
+ }
+ /** Largest stretch of the skin at a node since rest, for shading.
+  * @param {number} node - node of the window [none]
+  * @returns {number} largest stretch minus 1; negative where the skin is squeezed both ways [ratio]
+  * @equation sqrt(largest principal value of F^T F) - 1, mean of the triangles around the node by area
+  * @source none, geometry
+  * @limits the stretch at rest (setting skinStretch) is not included
+  */
+ strain(node){
+  if(!this.strainKnown){
+   const {element,shape,state,nodeStretch,nodeShare,elementCount}=this
+   nodeStretch.fill(0);nodeShare.fill(0)
+   for(let t=0,m=0;t<elementCount;t++,m+=8){
+    const f0=state[m],f1=state[m+1],f2=state[m+2],h0=state[m+3],h1=state[m+4],h2=state[m+5],a=shape[14*t+12]
+    const p=f0*f0+f1*f1+f2*f2,q=h0*h0+h1*h1+h2*h2,r=f0*h0+f1*h1+f2*h2,long=sqrt((p+q)/2+sqrt((p-q)**2/4+r*r))-1
+    for(let k=0;k<3;k++){const n=element[3*t+k]/3;nodeStretch[n]+=a*long;nodeShare[n]+=a}
+   }
+   for(let n=0;n<nodeStretch.length;n++)nodeStretch[n]/=nodeShare[n]
+   this.strainKnown=true
+  }
+  return this.nodeStretch[node]
+ }
+ /** Adds a dead load at a place on the skin, for example the weight of a loc that is not simulated here.
+  * @param {number} u - side coordinate [rad]
+  * @param {number} v - front to back coordinate [rad]
+  * @param {Array} force - [x, y, z] [N]
+  * @returns {boolean} false when the place lies outside the window and nothing was added
+  * @equation shares of the four nodes around the place, as in shift()
+  * @source none, consistent with shift()
+  * @limits adds to `loads`; clear it with loads.fill(0)
+  */
+ loadAt(u,v,force){
+  const {mesh,loads,spot,corner}=this
+  mesh.find(u,v,spot)
+  const cell=this.locate(spot[0],spot[1],corner,0)
+  if(cell<0)return false
+  const a=3*cell,b=a+3*mesh.nu
+  for(let k=0;k<3;k++){loads[a+k]+=corner[0]*force[k];loads[a+3+k]+=corner[1]*force[k];loads[b+k]+=corner[2]*force[k];loads[b+3+k]+=corner[3]*force[k]}
+  return true
+ }
+ /** Energy that is stored at the present shape, part by part, as if nothing had eased yet.
+  * @returns {object} {stretch, shear, floor, ties, leash, twist, tip, cap, total} [N mm]
+  * @equation integrals of the laws L1 to L6; hairs by 64-point quadrature of the law from the rest extension
+  * @source the same laws as the forces, written out a second time
+  * @limits for checks, not for speed; slipping friction and a slipping hand are losses and are not counted
+  */
+ energy(){
+  const {element,shape,e,L,elementCount,idle,bodies,scalpCap}=this,{rest,normal,area,count}=this.mesh,law=this.lawAt(0)
+  const out={stretch:0,shear:0,floor:0,ties:0,leash:0,twist:0,tip:0,cap:0}
+  for(let t=0;t<elementCount;t++){
+   const [a,b,c]=[0,1,2].map(k=>element[3*t+k]/3),s=14*t,g=shape.subarray(s,s+3),n=shape.subarray(s+9,s+12)
+   const x=[0,1,2].map(k=>rest[3*b+k]+e[3*b+k]-rest[3*a+k]-e[3*a+k]),y=[0,1,2].map(k=>rest[3*c+k]+e[3*c+k]-rest[3*a+k]-e[3*a+k]),f=x.map(v=>v*g[0]),h=x.map((v,k)=>v*g[1]+y[k]*g[2])
+   const p=f[0]**2+f[1]**2+f[2]**2,q=h[0]**2+h[1]**2+h[2]**2,r=f[0]*h[0]+f[1]*h[1]+f[2]*h[2],m=(p+q)/2,w=sqrt((p-q)**2/4+r*r)
+   out.stretch+=shape[s+12]*(law.stretch(sqrt(L*(m+w)),sqrt(L*max(0,m-w))).energy-law.stretch(sqrt(L),sqrt(L)).energy)
+   const u=[0,1,2].reduce((x,k)=>x+n[k]*(e[3*b+k]-e[3*a+k]),0),v=[0,1,2].reduce((x,k)=>x+n[k]*(e[3*c+k]-e[3*a+k]),0)
+   out.shear+=shape[s+13]/2*((u*g[0])**2+(u*g[1]+v*g[2])**2)
+  }
+  const kt=this.tip?tipFactor(this.tip.width??2*this.tip.radius):1
+  for(let n=0;n<count;n++){
+   const law=this.lawAt(n),x=e[3*n],y=e[3*n+1],z=e[3*n+2],w=x*normal[3*n]+y*normal[3*n+1]+z*normal[3*n+2],tt=max(0,x*x+y*y+z*z-w*w),over=max(0,-w/law.h-skinNumbers.soft)
+   out.floor+=area[n]*(law.kn*(w*w/2+(w>0?law.c3*w**4/(4*law.h**2):0))+kt*law.kc*law.h*over**2.5/2.5+law.ks*(tt/2+law.c3*tt*tt/(4*law.h**2)))
+   out.stretch-=idle[3*n]*x+idle[3*n+1]*y+idle[3*n+2]*z
+  }
+  if(this.tieCount){
+   const {tieCount:k,tieRest,tieLocal,tieBody,tieExtension}=this,first=new Float64Array(k),x=new Float64Array(k),f=new Float64Array(k),stiff=new Float64Array(k),node=[-.861136311594,-.339981043585,.339981043585,.861136311594],weight=[.347854845137,.652145154863,.652145154863,.347854845137]
+   for(let i=0;i<k;i++){const o=bodies[tieBody[i]].origin;first[i]=Math.hypot(o[0]+tieLocal[3*i]-tieRest[3*i],o[1]+tieLocal[3*i+1]-tieRest[3*i+1],o[2]+tieLocal[3*i+2]-tieRest[3*i+2])}
+   for(let part=0;part<16;part++)for(let q=0;q<4;q++){
+    const share=(part+(node[q]+1)/2)/16
+    for(let i=0;i<k;i++)x[i]=first[i]+share*(tieExtension[i]-first[i])
+    this.law(x,f,stiff)
+    for(let i=0;i<k;i++)out.ties+=weight[q]/32*f[i]*(tieExtension[i]-first[i])
+   }
+  }
+  for(const body of bodies){
+   if(body.leash){const T=sqrt(body.pull[0]**2+body.pull[1]**2+body.pull[2]**2);out.leash+=T*T/(2*body.leash.stiffness)}
+   if(body.twist){const m=this.twistMoment(body);out.twist+=m*m/(2*body.twist.stiffness)}
+  }
+  for(let i=0;i<this.touchCount;i++){const c=24*i,kA=this.contact[c+3],depth=kA>0?this.contact[c+11]/kA:0,s=(this.contact[c+4]**2+this.contact[c+5]**2+this.contact[c+6]**2)*this.contact[c+9]**2;out.tip+=kA*depth**2/2+this.contact[c+10]*s/2}
+  if(scalpCap)out.cap=scalpCap.energy()
+  out.total=Object.values(out).reduce((x,y)=>x+y,0)
+  return out
+ }
+ /** The skin laws at a node.
+  * @param {number} n - node [none]
+  * @returns {object} result of skinLaws for the tissue there
+  * @equation none, bookkeeping
+  * @source see skinLaws
+  * @limits none
+  */
+ lawAt(n){
+  const {whole,dermis,fat,press}=this.mesh
+  return skinLaws(this.settings,{whole:whole[n],dermis:dermis[n],fat:fat[n],press:press[n]})
+ }
+ /** Tallies forces and moments on skin and necks a second way: springs from the laws of skinLaws, rim from the triangles.
+  * @returns {object} {outside, floor, rim, resting, shearCouple: {force:[3], moment:[3]}, missingN, missingNmm} [N, N mm]
+  * @equation outside + floor + rim + resting = 0; moments about the middle node, plus the couple S grad(w) x n that the shear layer hands to the skull
+  * @source Newton's third law
+  * @limits only for skin that has not eased (first solve with dt = 0). With a cap the skin's own frame is not turned with the slide, so moments are off by the slide angle (up to 0.1) times the moment inside the skin
+  */
+ forces(){
+  const {e,d,loads,bodies,elastic,outer,idle,shape,state,element,elementCount,contact,touching,touchCount}=this,{rest,normal,area,fixed,count,nu,nv}=this.mesh,mid=3*((nv>>1)*nu+(nu>>1)),O=[rest[mid],rest[mid+1],rest[mid+2]]
+  const out=Object.fromEntries(['outside','floor','rim','resting','shearCouple'].map(name=>[name,{force:[0,0,0],moment:[0,0,0]}]))
+  /** Adds a force that acts at a point to one part of the tally.
+   * @param {object} part - {force, moment} [N, N mm]
+   * @param {Array} p - point [mm]
+   * @param {Array} f - force [N]
+   * @returns {undefined} changes part
+   * @equation force += f, moment += (p - O) x f
+   * @source none, mechanics
+   * @limits none
+   */
+  const put=(part,p,f)=>{const [x,y,z]=[p[0]-O[0],p[1]-O[1],p[2]-O[2]],m=part.moment;for(let k=0;k<3;k++)part.force[k]+=f[k];m[0]+=y*f[2]-z*f[1];m[1]+=z*f[0]-x*f[2];m[2]+=x*f[1]-y*f[0]}
+  const kt=this.tip?this.tip.width??2*this.tip.radius:skinNumbers.widthUnit*skinNumbers.widthFactor**(-1/skinNumbers.widthPower)
+  for(let n=0;n<count;n++){
+   const a=3*n,x=[e[a],e[a+1],e[a+2]],m=[normal[a],normal[a+1],normal[a+2]],p=[rest[a]+d[a],rest[a+1]+d[a+1],rest[a+2]+d[a+2]],law=this.lawAt(n)
+   const w=x[0]*m[0]+x[1]*m[1]+x[2]*m[2],t=x.map((v,k)=>v-w*m[k]),long=Math.hypot(...t),q=long>0?law.side(long)/long:0,r=w>0?law.lift(w):-law.press(-w,kt)
+   put(out.floor,p,m.map((v,k)=>-area[n]*(r*v+q*t[k])))
+   put(out.resting,p,[idle[a],idle[a+1],idle[a+2]])
+   put(out.outside,p,[loads[a],loads[a+1],loads[a+2]])
+   if(fixed[n])put(out.rim,p,[0,1,2].map(k=>elastic[a+k]-outer[a+k]))
+  }
+  for(let t=0;t<elementCount;t++){
+   const s=14*t,m=8*t,[b,c]=[element[3*t+1],element[3*t+2]],a=element[3*t],n=shape.subarray(s+9,s+12),u=[0,1,2].reduce((x,k)=>x+n[k]*(e[b+k]-e[a+k]),0),v=[0,1,2].reduce((x,k)=>x+n[k]*(e[c+k]-e[a+k]),0),gx=u*shape[s],gy=u*shape[s+1]+v*shape[s+2],S=shape[s+13]
+   const y=[0,1,2].map(k=>S*(gx*state[m+k]+gy*state[m+3+k])),M=out.shearCouple.moment
+   M[0]-=y[1]*n[2]-y[2]*n[1];M[1]-=y[2]*n[0]-y[0]*n[2];M[2]-=y[0]*n[1]-y[1]*n[0]
+  }
+  for(let i=0;i<touchCount;i++){const a=3*touching[i],c=24*i,rate=contact[c+7],N=contact[c+11];put(out.outside,[rest[a]+d[a],rest[a+1]+d[a+1],rest[a+2]+d[a+2]],[0,1,2].map(k=>-N*contact[c+k]-rate*contact[c+4+k]))}
+  for(const body of bodies){
+   const p=body.origin.map((x,k)=>x+body.shift[k]),R=body.matrix,m=out.outside.moment
+   put(out.outside,p,body.force);for(let k=0;k<3;k++)m[k]+=body.moment[k]
+   if(body.leash){const l=body.leash.local;put(out.outside,[0,1,2].map(k=>p[k]+R[3*k]*l[0]+R[3*k+1]*l[1]+R[3*k+2]*l[2]),Array.from(body.pull))}
+   if(body.twist){const push=this.twistMoment(body);for(let k=0;k<3;k++)m[k]+=push*this.twistAxis[k]}
+  }
+  const parts=Object.values(out),[missingN,missingNmm]=['force','moment'].map(key=>Math.hypot(...[0,1,2].map(k=>parts.reduce((x,part)=>x+part[key][k],0))))
+  out.missingN=missingN;out.missingNmm=missingNmm
+  return out
+ }
+ /** Everything the next solve depends on, except what the caller sets (loads, leash, twist, tip, forces).
+  * @returns {object} plain object of numbers and typed arrays
+  * @equation none, bookkeeping
+  * @source none
+  * @limits belongs to one window and one group of settings; ties are not stored
+  */
+ snapshot(){
+  const {e,memory,elasticOld,grip,sliding,hold,tipBefore,tipKnown,report,bodies,scalpCap,lastChange,input,inputChange}=this
+  return {e:e.slice(),memory:memory.map(x=>x.slice()),elasticOld:elasticOld.slice(),grip:grip.slice(),sliding:sliding.slice(),hold:hold.slice(),tipBefore:Array.from(tipBefore),tipKnown,tipSlipShare:report.tipSlipShare,lastChange:lastChange.slice(),input:input.slice(),inputChange:inputChange.slice(),
+   bodies:bodies.map(({shift,turn})=>({shift:Array.from(shift),turn:Array.from(turn)})),cap:scalpCap?scalpCap.snapshot():null}
+ }
+ /** Goes back to a stored state.
+  * @param {object} saved - result of snapshot, also after a round trip through JSON [mm, N]
+  * @returns {undefined}
+  * @equation none, bookkeeping
+  * @source none
+  * @limits throws when the window or the number of bodies does not fit
+  */
+ restore(saved){
+  /** Reads a stored list. JSON turns typed arrays into objects with numbered keys.
+   * @param {object} x - list or such an object [mm, N]
+   * @returns {Array} list [mm, N]
+   * @equation none, bookkeeping
+   * @source none
+   * @limits none
+   */
+  const list=x=>Array.isArray(x)||ArrayBuffer.isView(x)?x:Object.values(x)
+  if(list(saved.e).length!==this.e.length||saved.bodies.length!==this.bodies.length||!!saved.cap!==!!this.scalpCap)throw new Error('this snapshot belongs to another window')
+  for(const key of ['e','elasticOld','grip','sliding','hold','tipBefore','lastChange','input','inputChange'])this[key].set(list(saved[key]))
+  this.memory.forEach((x,i)=>x.set(list(saved.memory[i])))
+  this.tipKnown=saved.tipKnown;this.report.tipSlipShare=saved.tipSlipShare
+  saved.bodies.forEach(({shift,turn},i)=>{this.bodies[i].shift.set(shift);this.bodies[i].turn.set(turn)})
+  if(this.scalpCap)this.scalpCap.restore(saved.cap)
+  this.stretchForces();this.floorForces();this.pose();this.before.set(this.d);this.keep();this.strainKnown=false
+ }
+}
+
+/** A neck at rest.
+ * @param {object} place - where it is [mm]
+ * @param {Array} place.origin - middle of the neck, [x, y, z] [mm]
+ * @returns {object} {origin, shift, turn, force, moment, leash, twist} and work space of the solver [mm, none, N, N mm]
+ * @equation none, bookkeeping
+ * @source PLAN.md section 5
+ * @limits none
+ */
+function neckAt({origin}){
+ return {origin:Array.from(origin),shift:new Float64Array(3),turn:Float64Array.of(1,0,0,0),force:[0,0,0],moment:[0,0,0],leash:null,twist:null,
+  matrix:Float64Array.of(1,0,0,0,1,0,0,0,1),shiftStart:new Float64Array(3),turnStart:Float64Array.of(1,0,0,0),shiftKept:new Float64Array(3),turnKept:Float64Array.of(1,0,0,0),pull:new Float64Array(3),bend:new Float64Array(9),leashNow:1}
+}
+
+/** Adds a scaled symmetric 3 x 3 block.
+ * @param {Float64Array} K - matrix storage [N/mm]
+ * @param {number} at - place of the block [none]
+ * @param {number} w - scale [none]
+ * @param {number} a - entry 11 [N/mm]
+ * @param {number} b - entry 12 [N/mm]
+ * @param {number} c - entry 13 [N/mm]
+ * @param {number} d - entry 22 [N/mm]
+ * @param {number} e - entry 23 [N/mm]
+ * @param {number} f - entry 33 [N/mm]
+ * @returns {undefined} changes K
+ * @equation K += w M
+ * @source none, linear algebra
+ * @limits none
+ */
+function addBlock(K,at,w,a,b,c,d,e,f){
+ K[at]+=w*a;K[at+1]+=w*b;K[at+2]+=w*c;K[at+3]+=w*b;K[at+4]+=w*d;K[at+5]+=w*e;K[at+6]+=w*c;K[at+7]+=w*e;K[at+8]+=w*f
+}
+
+/** Smallest principal value of a symmetric 3 x 3 matrix.
+ * @param {Float64Array} M - nine entries by rows [N]
+ * @returns {number} smallest principal value [N]
+ * @equation trigonometric solution of the characteristic equation
+ * @source established (Smith 1961)
+ * @limits rounding is kept out of acos
+ */
+function lowestValue(M){
+ const mean=(M[0]+M[4]+M[8])/3,a=M[0]-mean,b=M[4]-mean,c=M[8]-mean,off=M[1]**2+M[2]**2+M[5]**2,p=sqrt((a*a+b*b+c*c+2*off)/6)
+ if(p<1e-300)return mean
+ const det=(a*(b*c-M[5]**2)-M[1]*(M[1]*c-M[5]*M[2])+M[2]*(M[1]*M[5]-b*M[2]))/(2*p**3)
+ return mean+2*p*cos(acos(min(1,max(-1,det)))/3+2*PI/3)
+}
+
+/** Factor of a small dense positive matrix, in place.
+ * @param {Float64Array} A - m x m entries by rows; receives the lower factor [N/mm]
+ * @param {number} m - size [none]
+ * @returns {boolean} false when the matrix is not positive
+ * @equation A = L L^T
+ * @source Cholesky (established)
+ * @limits none
+ */
+function cholesky(A,m){
+ for(let j=0;j<m;j++){
+  let d=A[j*m+j]
+  for(let k=0;k<j;k++)d-=A[j*m+k]**2
+  if(!(d>1e-14*abs(A[j*m+j])&&d>0))return false
+  d=sqrt(d);A[j*m+j]=d
+  for(let i=j+1;i<m;i++){let s=A[i*m+j];for(let k=0;k<j;k++)s-=A[i*m+k]*A[j*m+k];A[i*m+j]=s/d}
+ }
+ return true
+}
+
+/** Solves with the factor of cholesky, in place.
+ * @param {Float64Array} L - lower factor by rows [N/mm]
+ * @param {Float64Array} x - right side; receives the answer [N, mm]
+ * @param {number} m - size [none]
+ * @returns {undefined} changes x
+ * @equation L L^T x = b
+ * @source established
+ * @limits none
+ */
+function choleskySolve(L,x,m){
+ for(let i=0;i<m;i++){let s=x[i];for(let k=0;k<i;k++)s-=L[i*m+k]*x[k];x[i]=s/L[i*m+i]}
+ for(let i=m-1;i>=0;i--){let s=x[i];for(let k=i+1;k<m;k++)s-=L[k*m+i]*x[k];x[i]=s/L[i*m+i]}
+}
