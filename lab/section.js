@@ -147,20 +147,22 @@ function woundPicture(shaft, {rows: height, across}) {
   return {data, width: across, height: rows, end: (rows - 1) * step / n}
 }
 
-// A tube with fewer rings and sides. Its outline follows the wound hairs when
-// their picture is painted on it, and stays under them when they are drawn.
+// A tube with fewer rings and sides. It is as wide as the wound hairs when their
+// picture is painted on it, and stays under them when they are drawn.
 // In a draft it also fills the space where the root hairs gather.
 function lightCore(shaft, {sides, rings: spacing, strands, shape}) {
   const {h, n, frames, tone, joint} = shaft, radius = shape ? gathering(shaft) : f => frames[f].r, step = max(1, round(spacing * n / h.L)), rings = ceil(n / step) + 1, total = rings * (sides + 1)
   const place = new Float32Array(4 * total), normal = new Int8Array(4 * total), at = new Float32Array(2 * total), colour = new Uint8Array(4 * total)
-  const index = new (total > 65535 ? Uint32Array : Uint16Array)(6 * sides * (rings - 1)), lift = strands ? -.03 : .03
+  const index = new (total > 65535 ? Uint32Array : Uint16Array)(6 * sides * (rings - 1)), [lift, hair] = strands ? [-.03, 0] : [.06, .23]
+  // A circle with few corners looks narrower than it is.
+  const full = strands ? 1 : PI / sides / sin(PI / sides)
   let v = 0, e = 0
   for (let k = 0; k < rings; k++) {
     const f = min(n, k * step), {center, u, v: w, x: dist, material: x} = frames[f], r = radius(f), up = min(n, f + step), down = max(0, f - step)
     const slope = (radius(up) - radius(down)) / max(1e-3, frames[up].x - frames[down].x)
     const level = min(255, round(tone * min(1, .55 + dist / 42) * 160))
     for (let i = 0; i <= sides; i++, v++) {
-      const a = i / sides * 2 * PI, c = cos(a), d = sin(a), q = r * (outline(shaft, x, a) + lift)
+      const a = i / sides * 2 * PI, c = cos(a), d = sin(a), q = (r * (outline(shaft, x, a) + lift) + hair * min(1, r / .77)) * full
       place[4 * v] = center.x + q * (c * u.x + d * w.x); place[4 * v + 1] = center.y + q * (c * u.y + d * w.y)
       place[4 * v + 2] = center.z + q * (c * u.z + d * w.z); place[4 * v + 3] = joint(f)
       const t = frames[f].w, nx = c * u.x + d * w.x - slope * t.x, ny = c * u.y + d * w.y - slope * t.y, nz = c * u.z + d * w.z - slope * t.z

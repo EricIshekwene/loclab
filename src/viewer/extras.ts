@@ -2,6 +2,7 @@
 // optional X01 crossing, a hair that was looked up, and markers.
 import * as THREE from 'three'
 import type {Pose, Row} from '@/sim/protocol'
+import {layers} from './hair'
 
 // A line with a width in millimetres that never gets thinner than some pixels.
 class Strip {
@@ -32,6 +33,7 @@ void main() {
 }`,
     }))
     this.mesh.frustumCulled = false
+    this.mesh.layers.set(layers.marks)
     this.mesh.renderOrder = over ? 400 : under ? 299 : 300
   }
   set(lines: number[][][]) {
@@ -144,6 +146,7 @@ export class Extras {
     if (!at) { if (ball) ball.mesh.visible = false; return }
     if (!ball) {
       const mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), new THREE.MeshBasicMaterial({transparent: true, depthTest: false, depthWrite: false}))
+      mesh.layers.set(layers.marks)
       ball = {mesh, size, least}
       this.balls.set(name, ball); this.group.add(mesh)
     }

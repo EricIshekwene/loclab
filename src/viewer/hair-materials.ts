@@ -121,17 +121,24 @@ void main() { colour = vColour; }`,
 })
 
 // Hairs that are wider than a pixel: flat ribbons that face the viewer and are
-// shaded as round fibres.
-export const ribbonMaterial = (hidden = 0) => new THREE.ShaderMaterial({
+// shaded as round fibres. `thin` is for the same hairs seen from afar: they
+// cover only a part of each pixel, so they may not hide what lies behind them.
+// `packed` reads points in the short form of the lighter levels.
+export const ribbonMaterial = (hidden = 0, thin = false, packed = false) => new THREE.ShaderMaterial({
   glslVersion: THREE.GLSL3,
-  defines: {HIDDEN: hidden},
-  uniforms: {...shared(), uGain: {value: 1}, uFirst: {value: 0}, uHidden: {value: [] as THREE.Vector2[]}},
-  transparent: true, depthWrite: true, side: THREE.DoubleSide,
+  defines: {HIDDEN: hidden, PACKED: packed ? 1 : 0},
+  uniforms: {...shared(), uLow: {value: new THREE.Vector3()}, uBox: {value: new THREE.Vector3()}, uGain: {value: 1}, uFirst: {value: 0}, uHidden: {value: [] as THREE.Vector2[]}},
+  transparent: true, depthWrite: !thin, side: THREE.DoubleSide,
   blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
   vertexShader: /* glsl */`
 in vec2 corner;
+#if PACKED
+in uvec4 pack0, pack1;
+uniform vec3 uLow, uBox;
+#else
 in vec4 place0, place1;
 in uvec2 pack0, pack1;
+#endif
 uniform vec2 uSize;
 uniform int uFirst;
 out vec3 vColour, vAcross, vWorld;
@@ -139,12 +146,20 @@ out float vRidge, vCover;
 flat out vec3 vShine;
 ${strandCommon}
 ${hiddenCheck}
+#if PACKED
+Point here(uvec4 k) { vec4 a = vec4(unpackSnorm2x16(k.x), unpackSnorm2x16(k.y)) * .5 + .5; return look(uLow + uBox * a.xyz, a.w * uJoints, k.zw); }
+#define FROM here(pack0)
+#define TO here(pack1)
+#else
+#define FROM look(place0.xyz, place0.w, pack0)
+#define TO look(place1.xyz, place1.w, pack1)
+#endif
 void main() {
   vColour = vAcross = vWorld = vShine = vec3(0.); vRidge = vCover = 0.;
   bool end = corner.y > .5;
-  Point a = look(place0.xyz, place0.w, pack0);
+  Point a = FROM;
   if (a.last || (uRootsOnly && a.kind != 0) || gone(uFirst + gl_InstanceID)) { ${outside} return; }
-  Point b = look(place1.xyz, place1.w, pack1), o = a;
+  Point b = TO, o = a;
   if (end) o = b;
   vec4 world = modelMatrix * vec4(o.p, 1.), view = viewMatrix * world;
   vec3 dir = mat3(viewMatrix) * mat3(modelMatrix) * o.t, aim = isOrthographic ? vec3(0., 0., 1.) : normalize(-view.xyz);
@@ -154,7 +169,8 @@ void main() {
   if (turned < .05) { right = cross(mat3(viewMatrix) * mat3(modelMatrix) * (b.p - a.p) + vec3(1e-4, 0., 0.), aim); turned = max(length(right), 1e-5); }
   right /= turned;
   float pixels = uPixels / max(1e-3, isOrthographic ? 1. : -view.z), wide = o.width * pixels;
-  vCover = min(1., wide);
+  // The ribbon is never narrower than a pixel. Then it is as opaque as its share.
+  vCover = min(1., wide / max(wide, 1.15) * uGain);
   view.xyz += right * corner.x * .5 * max(o.width, 1.15 / pixels) ;
   gl_Position = projectionMatrix * view;
   vRidge = corner.x;

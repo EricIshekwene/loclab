@@ -6,7 +6,7 @@ import type {Wanted} from '@/sim/client'
 import {CameraRig, directions, lens, type Direction, type Insets, type View} from './camera'
 import {Extras} from './extras'
 import {feltReady, loadFelt} from './felt'
-import {HairLayer, type Layer} from './hair'
+import {HairLayer, layers, type Layer} from './hair'
 import {frameUniforms} from './hair-materials'
 import {loadHead, Patch, shelterHead} from './head'
 import {Lights, lightUniforms} from './light'
@@ -69,6 +69,7 @@ export class Viewer {
   private head: THREE.Mesh | null = null
   private frameTarget: THREE.WebGLRenderTarget
   private sumTarget: THREE.WebGLRenderTarget
+  private readonly makeTarget: (samples: number, depth: boolean, type: THREE.TextureDataType) => THREE.WebGLRenderTarget
   private readonly canvas: HTMLCanvasElement
   private readonly events: Events
   private strands: Strands | null = null
@@ -110,7 +111,7 @@ export class Viewer {
     this.renderer.info.autoReset = false
     this.renderer.autoClear = false
     const float = gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float')
-    const target = (samples: number, depth: boolean, type: THREE.TextureDataType) => new THREE.WebGLRenderTarget(4, 4, {
+    const target = this.makeTarget = (samples: number, depth: boolean, type: THREE.TextureDataType) => new THREE.WebGLRenderTarget(4, 4, {
       samples, type: float ? type : THREE.UnsignedByteType, depthBuffer: depth, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false,
     })
     // Software renderers leave bright edges between their tiles when they
@@ -126,6 +127,7 @@ export class Viewer {
     this.model.add(this.shape, this.hair.group, this.extras.group)
     this.shape.add(this.patch.group)
     this.scene.add(this.model, this.lights.group, this.floor.group)
+    this.rig.camera.layers.enableAll()
     this.rig.reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches
     this.watch = new ResizeObserver(() => this.resize())
     this.watch.observe(canvas.parentElement ?? canvas)
@@ -179,7 +181,7 @@ export class Viewer {
   }
   add(key: string, level: Level, section: Section) {
     const before = this.hair.progress.first
-    if (!this.hair.add(key, level, section)) return
+    if (!this.hair.add(key, level, section) || this.taking) return
     // The first complete head and the finished one are shown at once.
     if (this.hair.complete || (before < 1 && this.hair.progress.first === 1)) this.invalidate()
     else this.arrived()
@@ -504,7 +506,10 @@ export class Viewer {
   }
 
   // Something changed: draw again.
-  invalidate() { this.gathered = 0; this.next() }
+  invalidate() { this.gathered = 0; this.disturbed = true; this.next() }
+  // While a picture is taken for a file, the one on screen rests.
+  private taking = false
+  private disturbed = false
   private next() {
     clearTimeout(this.restTimer); this.restTimer = 0
     if (!this.raf && !this.disposed) this.raf = requestAnimationFrame(this.draw)
@@ -548,7 +553,7 @@ export class Viewer {
 
   private readonly draw = (now: number) => {
     this.raf = 0
-    if (this.disposed) return
+    if (this.disposed || this.taking) return
     const passed = now - this.last, dt = Math.min(.1, Math.max(.001, passed / 1000)), continuous = this.wasMoving && passed < 5000
     this.last = now
     const flying = this.rig.tick(now, dt)
@@ -567,9 +572,11 @@ export class Viewer {
     if (this.settled) for (const go of this.settledWaiters.splice(0)) go()
   }
 
+  // For measuring: every hair in every picture, also while things move.
+  steady = false
   // While things move, draw as many hairs as the graphics card can handle.
   private adapt(moving: boolean, continuous: boolean, ms: number) {
-    if (!moving) {
+    if (!moving || this.steady) {
       this.quality = 1
       if (this.scale !== 1) this.fitTargets(1)
       return
@@ -592,16 +599,21 @@ export class Viewer {
   private start = {quality: 1, scale: 1}
   private wasMoving = false
 
+  // Step `i` of a smooth picture: the view moves by a part of a pixel, and the
+  // soft shadows are tested at other places.
+  private shift(i: number) {
+    const x = halton(i + 1, 2) - .5, y = halton(i + 1, 3) - .5
+    this.rig.jitter = i || this.slow ? {x: x / this.ratio, y: y / this.ratio} : {x: 0, y: 0}
+    this.rig.apply()
+    lightUniforms.uSpin.value = i * .618034 % 1
+  }
   private render(moving: boolean, filling: boolean) {
     const {renderer, rig, model} = this, gathering = !moving && !filling
     // Points inside one pixel, evenly spread, so edges become smooth.
     if (gathering) {
       this.frames = this.slow ? 6 : 24
-      const i = this.gathered, x = halton(i + 1, 2) - .5, y = halton(i + 1, 3) - .5
-      rig.jitter = i || this.slow ? {x: x / this.ratio, y: y / this.ratio} : {x: 0, y: 0}
-    } else rig.jitter = {x: 0, y: 0}
-    rig.apply()
-    lightUniforms.uSpin.value = gathering ? this.gathered * .618034 % 1 : 0
+      this.shift(this.gathered)
+    } else { rig.jitter = {x: 0, y: 0}; rig.apply(); lightUniforms.uSpin.value = 0 }
     // Too slow for every step of a motion, so the last shade stays until it ends.
     if (!moving && !this.sheltered && this.head && !this.settings.patch && this.hair.locs.length) {
       shelterHead(this.head, this.hair.locs.map(l => l.live), this.hair.locs.map(l => l.info.radius))
@@ -640,13 +652,74 @@ export class Viewer {
     }
   }
 
-  // The picture on screen as a file.
-  async photo(options: {scale?: number; clear?: boolean} = {}): Promise<Blob> {
-    const {scale = 1, clear = false} = options, w = Math.round(this.size.width * this.ratio * scale), h = Math.round(this.size.height * this.ratio * scale)
+  // Draws what is in view with every hair and every generated point, whatever
+  // its size on screen. The locs are made and drawn a few at a time, from the
+  // back to the front, so that very long hair fits into memory too. Returns null
+  // when `stopped` says so, or when something changed meanwhile.
+  private async inFull(progress: (share: number) => void, stopped: () => boolean) {
+    const {renderer, rig, hair} = this, {camera} = rig, {width: w, height: h} = this.sumTarget, all = hair.lighter(), total = all.length
+    const frames = Math.max(6, Math.min(this.slow ? 6 : 16, Math.floor(4e8 / (12 * w * h)))), pause = (ms = 0) => new Promise(r => setTimeout(r, ms))
+    const make = (depth: boolean) => { const t = this.makeTarget(0, depth, THREE.HalfFloatType); t.setSize(w, h); return t }
+    const targets = Array.from({length: frames}, () => make(true)), sum = make(false), height = this.size.height * this.ratio
+    const draw = (layer: number) => {
+      hair.update(camera, height, this.model.matrixWorld, 1, null)
+      camera.layers.set(layer)
+      targets.forEach((target, i) => { this.shift(i); renderer.setRenderTarget(target); renderer.render(this.scene, camera) })
+      camera.layers.enableAll()
+    }
+    this.taking = true; this.disturbed = false
+    const over = () => stopped() || this.disturbed || this.disposed
+    let finished = false
+    try {
+      renderer.setClearColor(0, 0)
+      for (const target of targets) { renderer.setRenderTarget(target); renderer.clear() }
+      const ready = hair.locs.filter(l => l.inView && l.shown?.level === 'full').map(l => l.id)
+      hair.only = new Set()
+      draw(layers.solid)
+      // In groups of 250 MB. Those that are here already are the closest.
+      const groups: string[][] = []
+      for (let k = 0; k < total;) {
+        const some: string[] = []
+        for (let room = 25e7; k < total && (!some.length || room > all[k].bytes); k++) { room -= all[k].bytes; some.push(all[k].id) }
+        groups.push(some)
+      }
+      let done = 0
+      for (const some of [...groups, ready]) {
+        if (!some.length) continue
+        hair.only = new Set(some)
+        hair.update(camera, height, this.model.matrixWorld, 1, null)
+        const jobs = hair.wanted()
+        if (jobs) this.events.want(jobs)
+        while (hair.waiting && !over()) { progress((done + some.length - hair.waiting) / total); await pause(40) }
+        if (over()) return null
+        draw(layers.hair)
+        if (some !== ready) { hair.letGo(); done += some.length }
+        await pause()
+      }
+      draw(layers.marks)
+      targets.forEach((target, i) => this.finish.gather(renderer, target.texture, sum, 1 / (i + 1)))
+      finished = true
+      return sum
+    } finally {
+      for (const target of targets) target.dispose()
+      if (!finished) sum.dispose()
+      hair.only = null; this.taking = false
+      this.invalidate()
+    }
+  }
+  // The view as a file, with every generated point of every hair. With `full`
+  // false it is the picture on screen.
+  async photo(options: {scale?: number; clear?: boolean; full?: boolean; progress?(share: number): void; stopped?(): boolean} = {}): Promise<Blob | null> {
+    const {scale = 1, clear = false, full = true, progress = () => {}, stopped = () => false} = options
+    await this.whenSettled()
+    const detailed = full && this.hair.lighter().length ? await this.inFull(progress, stopped) : null
+    if (stopped() || (full && !detailed && this.hair.lighter().length)) return null
+    const w = Math.round(this.size.width * this.ratio * scale), h = Math.round(this.size.height * this.ratio * scale)
     const target = new THREE.WebGLRenderTarget(w, h, {type: THREE.UnsignedByteType, depthBuffer: false})
     this.finish.show.uniforms.uClear.value = clear
-    this.finish.present(this.renderer, this.gathered ? this.sumTarget.texture : this.frameTarget.texture, target, w / h)
+    this.finish.present(this.renderer, detailed?.texture ?? (this.gathered ? this.sumTarget.texture : this.frameTarget.texture), target, w / h)
     this.finish.show.uniforms.uClear.value = false
+    detailed?.dispose()
     const data = new Uint8Array(4 * w * h)
     this.renderer.readRenderTargetPixels(target, 0, 0, w, h, data)
     target.dispose()

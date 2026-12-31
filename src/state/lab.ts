@@ -16,7 +16,8 @@ import {viewOf} from './views'
 // `loc` belongs to the chosen loc and `show` to the 3D view. The others are in
 // the rail.
 export type PanelName = 'hair' | 'head' | 'growth' | 'tools' | 'tests' | 'loc' | 'show'
-export interface Task { text: string; since: number }
+// `share` says how much is done. `stop` is there when it can be stopped.
+export interface Task { text: string; since: number; share?: number; stop?(): void }
 
 export interface AppState {
   workspace: Workspace
@@ -163,10 +164,11 @@ class Lab {
   // ---- Asking the simulator ---------------------------------------------------------
 
   // Run something and show what is being done if it takes a while.
-  async run<T>(text: string, job: () => Promise<T>): Promise<T | undefined> {
-    const task = {text, since: performance.now()}
+  async run<T>(text: string, job: (tell: (news: Partial<Task>) => void) => Promise<T>): Promise<T | undefined> {
+    let task: Task = {text, since: performance.now()}
     this.tasks.push(task); store.set({task: this.tasks[0]})
-    try { return await job() }
+    const tell = (news: Partial<Task>) => { const next = {...task, ...news}; this.tasks[this.tasks.indexOf(task)] = next; task = next; store.set({task: this.tasks[0]}) }
+    try { return await job(tell) }
     catch (error) { toast.warning(error instanceof Error ? error.message : String(error)); return undefined }
     finally { this.tasks.splice(this.tasks.indexOf(task), 1); store.set({task: this.tasks[0] ?? null}) }
   }
@@ -279,6 +281,11 @@ class Lab {
     if (typeof ageDays === 'number') await this.apply({ageDays})
   }
   stopGrowing() { if (this.state.growing) store.set({growing: false}) }
+  // When nothing is growing or waiting to be applied anymore.
+  async still() {
+    this.stopGrowing()
+    while (this.state.growing || this.applying || this.queue.length) await new Promise(r => setTimeout(r, 30))
+  }
   private shapesShown() {
     return new Promise<void>(resolve => { this.shownWaiters.push(resolve); setTimeout(resolve, 2500) })
   }
