@@ -10,7 +10,7 @@ typedef double number;
 extern unsigned char __heap_base;
 
 // Same order as `settings`, `holes`, `pieces`, `gones` in loc.js.
-enum {DAY,SIZE,FROM,FALLEN,LOST,LOSTMM,FARTHEST,G0,NIGHT,OWN,WIDE,REST,NEWHAIR,TWISTED,WIND,WINDSHARE,LOOPS,LOSS,TAIL,STIR,SQUASH,PACK,PACKLOOSE,PACKCOIL,PACKLOCKED,PACKHOLD,STIFFEN,SHRINK,DRAWIN,ENDFREE,HALF,KEEPORDER,KEEPCONTOUR,SETTINGS=48};
+enum {DAY,SIZE,FROM,FALLEN,LOST,LOSTMM,FARTHEST,G0,NIGHT,OWN,WIDE,REST,NEWHAIR,TWISTED,WIND,WINDSHARE,LOOPS,LOSS,TAIL,STIR,SQUASH,PACK,PACKLOOSE,PACKCOIL,PACKLOCKED,PACKHOLD,STIFFEN,SHRINK,DRAWIN,ENDFREE,HALF,KEEPORDER,KEEPCONTOUR,KEEPSTEADY,UNTWIST,REACH,BEGUN,SETTINGS=48};
 enum {RUN,AREA,FIRST,BORN,STOPS,FALLS,NEXT,SPEED,GEN,OUT,CHANCE,FULL,BORNAT,STOPAT,GONEMM,HOLES};
 enum {HAIRS,HAIR,VOLUME,TIPS,ROOTS,TIPTURNS,ROOTTURNS,HOLDS,ORD,PACKING,CONT,LUCK,FORCE,HELD,GAIN,MESS,SLIPS,DEEP,KEEP,PASS,FIT,UP,DOWN,PIECES};
 enum {WHO,GENERATION,TIP,ROOT,HAIRSPEED,BIRTH,OLD,LUCKY,LOOSE,AGE,GONES};
@@ -69,10 +69,15 @@ void export(first)(int k,int cut){const number l=hole(FIRST)[k],r=hole(RUN)[k];l
 /** Last day of the hair of hole k before its hole gets the next one. */
 void export(last)(int k){const int d=(int)(S[DAY]-S[G0]);if(!(hole(OUT)[k]>0)&&hole(GEN)[k]>=0)falls(k);grow(k,G[d],G[d+1]);hole(FULL)[k]=0;}
 
-/** The new growth is combed together, stretched and turned into the loc. What is locked already keeps its shape. */
+/** Loose hair is combed together, stretched and turned into the loc: all new growth and, below it, the first `REACH` mm of the loc. What is locked
+ *  already keeps its shape, and a coil or twist that is still in order is not stretched. */
 void export(retwist)(void){
- number *order=part(ORD),*contour=part(CONT),*packing=part(PACKING),*holds=part(HOLDS);
- each(i,(int)S[SIZE])if((S[FROM]+i)*piece>=0){const number h=holds[i]*S[HALF],open=1/(1+h*h);order[i]+=(S[KEEPORDER]-order[i])*open;contour[i]+=(S[KEEPCONTOUR]-contour[i])*open;if(packing[i]<S[PACKCOIL])packing[i]+=(S[PACKCOIL]-packing[i])*open;}
+ const number *hairs=part(HAIRS),*hair=part(HAIR),*holds=part(HOLDS);number *order=part(ORD),*contour=part(CONT),*packing=part(PACKING),below=0;
+ for(int i=(int)S[SIZE]-1;i>=0;i--){
+  if(!(hairs[i]>0))continue;
+  const number h=holds[i]*S[HALF],open=1/(1+h*h),o=order[i];if(open*(1-o)<.5&&(below+=hair[i]/hairs[i]/contour[i])>S[REACH])break;
+  const number more=most(0,S[KEEPORDER]-o)*open;order[i]=o+more;contour[i]+=(S[KEEPCONTOUR]-contour[i])*more/S[KEEPORDER];if(packing[i]<S[PACKCOIL])packing[i]+=(S[PACKCOIL]-packing[i])*open;
+ }
 }
 /** Fallen hairs without a hold drop out after two weeks. A hair has none with the chance exp(-holds along it). */
 static void drop(void){
@@ -91,6 +96,19 @@ static void drop(void){
 }
 /** Lets the compiler work on two pieces at a time: the arrays never overlap. */
 #define pieces2(i,n) _Pragma("clang loop vectorize(assume_safety)") for(int i=0;i<(n);i++)
+/** Steps 6 to 8 for the pieces `from` to `to`: how orderly, how dense and how long they are after the strokes of a day.
+ *  steady = share of the shortening that the way the hair was laid keeps away (two strands that lie round each other hold each other, one twisted strand does not);
+ *  untwist = share of what a twist added to the order that is lost when its hair, which was pulled straight for it, has gone all the way back to `own`, the hair per mm
+ *  of loc that it had in its own coil (free coil, or the coil that the start gave it).
+ *  Hair that leaves a twist springs apart at once, as far as no holds keep it; the slow way to the final packing comes on top. */
+static void settle(int from,int to,number shrink,number steady,number untwist,number own){
+ const number *hair=part(HAIR),*force=part(FORCE),*holds=part(HOLDS),*mess=part(MESS);number *order=part(ORD),*packing=part(PACKING),*contour=part(CONT);
+ const number stir=S[STIR],pack=S[PACK],loosely=S[PACKLOOSE],coiled=S[PACKCOIL],locked=S[PACKLOCKED],hold2=S[PACKHOLD]*S[PACKHOLD],stiffen=S[STIFFEN],rest=S[REST],draw=S[DRAWIN],way=own>S[KEEPCONTOUR]+.01?untwist/(own-S[KEEPCONTOUR]):0;
+ _Pragma("clang loop vectorize(assume_safety)") for(int i=from;i<to;i++){
+  const number f=force[i],h=holds[i],close=h*h/(h*h+hold2),stiff=h/stiffen,p=packing[i],c=contour[i],back=(rest-c)*shrink/(1+stiff*stiff)*(1-steady*order[i]),lost=most(0,1-way*most(0,least(c+back,own)-c)),o=order[i]*power(-stir*f*(mess[i]+.02))*lost,puff=loosely+(coiled-loosely)*o,open=(coiled-loosely)*(order[i]-o)*(1-close),p0=p-open>loosely?p-open:p<loosely?p:loosely,c1=c+back;const int is=hair[i]>0;
+  order[i]=is?o:order[i];packing[i]=is?p0+(puff+(locked-puff)*close-p0)*(1-power(-pack*f)):p;contour[i]=is?c1+(rest-c1)*(1-power(-draw*f))*h/(h+stiffen):c;
+ }
+}
 /** What the strokes of a day do. */
 static void tangle(const number *day){
  const int n=(int)S[SIZE];number *hairs=part(HAIRS),*hair=part(HAIR),*tips=part(TIPS),*roots=part(ROOTS),*tipTurns=part(TIPTURNS),*rootTurns=part(ROOTTURNS),*holds=part(HOLDS),*order=part(ORD),*packing=part(PACKING),*contour=part(CONT),*luck=part(LUCK);
@@ -142,13 +160,10 @@ static void tangle(const number *day){
   const number a=loss*force[i]*tail,t=tipTurns[i],r=rootTurns[i],t1=t>1e-6?t:1,r1=r>1e-6?r:1;
   tipTurns[i]=t>1e-6?t*power(-a*(1-power(-t1/tail))/t1):t;rootTurns[i]=r>1e-6?r*power(-a*(1-power(-r1/tail))/r1):r;
  }
- // 6. Order goes, faster beside places where it is gone already. 7. Packing follows the holds. 8. So does the length.
- const number stir=S[STIR],pack=S[PACK],loosely=S[PACKLOOSE],coiled=S[PACKCOIL],locked=S[PACKLOCKED],hold2=S[PACKHOLD]*S[PACKHOLD],stiffen=S[STIFFEN],rest=S[REST],shrink=day[WASHED]>0?S[SHRINK]:0,steady=.8*S[TWISTED],draw=S[DRAWIN];
- pieces2(i,n){
-  const number f=force[i],h=holds[i],o=order[i]*power(-stir*f*(mess[i]+.02)),close=h*h/(h*h+hold2),puff=loosely+(coiled-loosely)*o,stiff=h/stiffen,p=packing[i];number c=contour[i];const int is=hair[i]>0;
-  order[i]=is?o:order[i];packing[i]=is?p+(puff+(locked-puff)*close-p)*(1-power(-pack*f)):p;
-  c+=(rest-c)*shrink/(1+stiff*stiff)*(1-steady*o);c+=(rest-c)*(1-power(-draw*f))*h/(h+stiffen);contour[i]=is?c:contour[i];
- }
+ // 6. Order goes, faster beside places where it is gone already, and with every wash that lets twisted hair go back into its own coil.
+ // 7. Packing follows the holds. 8. So does the length. Hair of day 0 lies as the start laid it, new hair as the retwist did.
+ const number shrink=day[WASHED]>0?S[SHRINK]:0;int young=-(int)S[FROM];young=young<0?0:young>n?n:young;
+ settle(0,young,shrink,.8*S[TWISTED],S[UNTWIST],S[TWISTED]>0?S[REST]:S[BEGUN]);settle(young,n,shrink,S[KEEPSTEADY],S[UNTWIST],S[REST]);
  if(day[RETWISTED]>0)retwist();
  drop();
 }
