@@ -4,6 +4,7 @@ import colorUrl from '../../lab/head/color.webp?url'
 import normalUrl from '../../lab/head/normal.webp?url'
 import faceUrl from '@/generated/face.bin?url'
 import headUrl from '@/generated/head.bin?url'
+import sightUrl from '@/generated/sight.bin?url'
 import {shelter} from './guides'
 import type {Skins} from './skin'
 
@@ -26,7 +27,7 @@ async function picture(url: string, color: boolean, anisotropy: number) {
 const plain = [.191, .0612, .0382]
 
 export async function loadHead(skins: Skins, anisotropy: number) {
-  const [shape, face, color, normal] = await Promise.all([load(headUrl), load(faceUrl), picture(colorUrl, true, anisotropy), picture(normalUrl, false, anisotropy)])
+  const [shape, sight, face, color, normal] = await Promise.all([load(headUrl), load(sightUrl), load(faceUrl), picture(colorUrl, true, anisotropy), picture(normalUrl, false, anisotropy)])
   const [points, corners] = new Uint32Array(shape, 0, 2)
   let at = 8
   const floats = (n: number) => { const a = new Float32Array(shape, at, n); at += 4 * n; return a }
@@ -36,6 +37,10 @@ export async function loadHead(skins: Skins, anisotropy: number) {
   g.setAttribute('uv', new THREE.BufferAttribute(floats(2 * points), 2))
   g.setIndex(new THREE.BufferAttribute(new Uint16Array(shape, at, corners), 1))
   g.setAttribute('open', new THREE.BufferAttribute(new Uint8Array(points).fill(255), 1, true))
+  // What each point sees past the head itself, see lab/scalp/sight.js.
+  if (sight.byteLength !== 12 * points) throw Error('The head could not be loaded completely.')
+  const seen = new THREE.InterleavedBuffer(new Int8Array(sight), 12)
+  for (const [i, name] of ['sightA', 'sightB', 'sightC'].entries()) g.setAttribute(name, new THREE.InterleavedBufferAttribute(seen, 4, 4 * i, true))
   g.computeBoundingBox(); g.computeBoundingSphere()
   const skin = skins.forHead(color, normal, plain), head = new THREE.Mesh(g, skin.material)
   head.name = 'Head'; head.castShadow = head.receiveShadow = true; head.customDepthMaterial = skin.depthMaterial
