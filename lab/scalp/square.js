@@ -69,7 +69,7 @@ export const limits = [
   {id: 'square-kept', where: 'Square.standFor', what: 'The last six squares are remembered. Without a list of its own a square has no lost hairs.', why: 'Undo and previews have to answer at once.', effect: 'An older one is made again, with the same numbers.', evidence: 'derived'},
   {id: 'square-usual', where: 'Square.dressed, Square.checked', what: 'A case without the four settings of the square gets their usual values.', why: 'Cases of the other views do not have them.', effect: 'A head from another view shows its crown first.', evidence: 'derived'},
   {id: 'square-file', where: 'Square.restore, checkOut', what: 'A file may leave out what was not used: loose hairs, lost hairs, the thickness of the hand. Names, sizes, lengths and numbers of every hair that was out are checked.', why: 'Small files stay readable.', effect: 'A file that says something impossible is turned down as a whole.', evidence: 'derived'},
-  {id: 'square-most', where: 'Square.takeHair, checkOut', what: 'One hair is out at a time. When the next one is taken, the hair before goes back among the others. A file may hold up to 32.', why: 'It stands in its own place by then, and a hair that lies among its neighbours needs no solver.', effect: 'The shape that a hand gave a hair is gone when the next one is taken. What happened to it, a cut or a snap, stays.', evidence: 'derived'},
+  {id: 'square-most', where: 'Square.others, checkOut', what: 'One hair is out at a time. When the next one is taken, the hair before goes back among the others. A file may hold up to 32.', why: 'It stands in its own place by then, and a hair that lies among its neighbours needs no solver.', effect: 'A hair that still swings when the next one is taken is in its place at once. It swings for less than a second after a hand has let go. What happened to it, a cut or a snap, stays.', evidence: 'derived'},
 ]
 
 const {abs, floor, hypot, max, min, round, sqrt} = Math
@@ -874,12 +874,19 @@ export class Square extends Simulation {
       if (this.living.fate(id)?.state === 'out') throw Error('This hair has come out. Its hole is empty.')
       f = this.loosen(stand.plot, serial)
       this.mark()
-      this.released = [f]
+      this.released = [...this.others(), f]
     }
     this.hair = f.id
     this.touch('state', 'pose')
     return {id: f.id, serial, line: f.state.line}
   }
+  /** Hairs that stay out of the drawing when another one is taken: none. The one before goes back among the others.
+   * @returns {object[]} always an empty list [none]
+   * @equation none
+   * @source it stands in its own place by then, see `letGo` in lab/simulation.js
+   * @limits square-most
+   */
+  others() { return [] }
   /** Takes the hair nearest to a pointer out of the drawing.
    * @param {object} ray - {origin, direction}: pointer in head axes [mm, none]
    * @param {number} tolerance - how far beside the pointer it may be [mm]

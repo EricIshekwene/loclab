@@ -279,6 +279,11 @@ test('the next hair that is taken sends the one before back, and a cut stays a c
   assert.deepEqual(out(), [c]); assert(square.standing(b) > 0 && square.standing(b) < whole); assert.equal(square.living.lost().length, 1)
   // The same hair once more changes nothing.
   square.takeHair(c); assert.deepEqual(out(), [c])
+  // A hand that closes on the next hair does the same, and one step back brings the hair before.
+  square.undo(); square.undo(); assert.deepEqual(out(), [a])
+  pull(square, c, 3); assert.deepEqual(out(), [c]); square.letGo(); assert.deepEqual(out(), [c])
+  pull(square, a, 3); assert.deepEqual(out(), [a]); square.letGo()
+  square.undo(); assert.deepEqual(out(), [c])
 })
 
 test('a file with a wrong hair is turned down, and the case stays as it was', () => {
