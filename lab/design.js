@@ -8,7 +8,8 @@ import {timeDefaults,growthLedger} from './growth.js'
 import {adjacent,partition,surface} from './grid.js'
 import {Vector3 as V} from 'three'
 import {drawScalp,hasScalp} from './scalp/settings.js'
-import {guideFor,on as grown} from './hair/grown.js'
+import {careOf,until} from './hair/care.js'
+import {dayOf,guideFor,on as grown} from './hair/grown.js'
 import {drawHair,hasHair} from './hair/settings.js'
 const clamp=(x,a=0,b=1)=>Math.min(b,Math.max(a,x))
 const quant=(x,d)=>(Math.round(x/d)*d)
@@ -24,7 +25,9 @@ function generator(k){
    return ((n^n>>>14)>>>0)/4294967296
  }
 }
-export function describe(s,local={},cells=partition(s)){
+// `events` = what is done to the head on certain days (lab/hair/events.js). Only locs of the growth engine know it.
+export function describe(s,local={},cells=partition(s),events=[]){
+ const care=grown(s)&&events.length?careOf(until(events,dayOf(s)),partition(s),h=>footprint(h,s).hairs):null
  const global=generator(s.seed^0x6afe4a2)
  const phase=global()*6.2832, drift=global()*6.2832
  return cells.map(cell=>{
@@ -58,6 +61,7 @@ export function describe(s,local={},cells=partition(s)){
    // The growth engine makes the length and the width of a loc itself (lab/hair/grown.js).
    if(grown(s)){
      const slot={id:cell.id,seed:cell.seed,p:[p[0]*s.width,(p[1]-8)*s.depth+8,p[2]],n:normal,box:cell.box,traits,offset,local:edit}
+     if(care?.has(cell.id))slot.care=care.get(cell.id)
      return {...slot,body:guideFor(slot,s,footprint(slot,s).hairs)}
    }
    let history=growthLedger(s,cell,traits.growth,edit)
@@ -76,24 +80,25 @@ export function describe(s,local={},cells=partition(s)){
    return {_mat:record.active,id:cell.id,growthLength,history:tracked?history:undefined,seed:cell.seed,p:[p[0]*s.width,(p[1]-8)*s.depth+8,p[2]],n:normal,box:cell.box,traits,offset,local:edit}
  })
 }
-export function makeInventory(E,s,edits,legacyRest=false){
- return buildInventory(E,s,edits,legacyRest)
+export function makeInventory(E,s,edits,legacyRest=false,events=[]){
+ return buildInventory(E,s,edits,legacyRest,undefined,events)
 }
 // The section grid supplies addresses and seeded traits. Only these two
 // sections enter either the current or the day-zero mechanical solve.
-export function makePairInventory(E,s,edits,ids=['L01.06','R01.06'],legacyRest=false){
+export function makePairInventory(E,s,edits,ids=['L01.06','R01.06'],legacyRest=false,events=[]){
  if(!Array.isArray(ids)||ids.length!==2)throw Error('Select two neighbouring sections.')
  const grid=partition(s),cells=ids.map(id=>grid.find(h=>h.id===id))
  if(!cells[0]||!cells[1]||!adjacent(...cells))throw Error('Select two neighbouring sections on the current grid.')
- return buildInventory(E,{...s,patch:true},edits,legacyRest,cells)
+ return buildInventory(E,{...s,patch:true},edits,legacyRest,cells,events)
 }
-function buildInventory(E,s,edits,legacyRest,cells){
+function buildInventory(E,s,edits,legacyRest,cells,events=[]){
  const options=cells?{...s,patchBoxes:cells.map(c=>c.box.slice())}:{...s,patch:false}
- const slots=describe(s,edits,cells)
+ const slots=describe(s,edits,cells,events)
  const inv=E.generate(slots,options)
  for(const h of inv){
-   const mat=slots.find(t=>t.id===h.id)?._mat
+   const {_mat:mat,care}=slots.find(t=>t.id===h.id)??{}
    if(mat)Object.defineProperty(h,'_mat',{value:mat})
+   if(care)h.care=care
  }
  if(!grown(s))bridges(inv,s)
  distribute(inv)
@@ -118,6 +123,13 @@ function buildInventory(E,s,edits,legacyRest,cells){
    inv.forEach((h,i)=>Object.defineProperty(h,'_start',{value:start[i]}))
  }
  return inv
+}
+// What was done on certain days still counts on another head, but a loc is only
+// known within its parting and a single hair only on its own head.
+export function eventsFor(events,s,next){
+ if(!grown(next))return []
+ const regrid=s.count!==next.count||s.pattern!==next.pattern,grid=regrid?null:partition(next),holes=(id,s)=>footprint(grid.find(h=>h.id===id),s).hairs
+ return events.filter(({where,holes:named})=>!where?.locs||!regrid&&(!named||s.seed===next.seed&&grown(s)&&holes(where.locs[0],s)===holes(where.locs[0],next)))
 }
 // The same seed never switches between the evaluation pool and development.
 export const splitFor=seed=>seed%5===4?'evaluation':'development'
@@ -162,11 +174,12 @@ export function unusedRound(source,viewed){
  }
  throw Error('No unused seed round')
 }
-export function plan(s,locks,specs,onlySeed,ids,edits,round=0){
+export function plan(s,locks,specs,onlySeed,ids,edits,round=0,events=[]){
+ const care=other=>events.length?{events:structuredClone(other?eventsFor(events,s,other):events)}:{}
  const cases=seedRows(s.seed,round).map(({key,split})=>{
    const r=varied(s,locks,specs,key,onlySeed)
    const same=r.count===s.count&&r.pattern===s.pattern
-   return {split,settings:r,locks:[...locks],edits:same?structuredClone(edits):{},pair:same?ids.slice():['L01.06','R01.06']}
+   return {split,settings:r,locks:[...locks],edits:same?structuredClone(edits):{},pair:same?ids.slice():['L01.06','R01.06'],...care(r)}
  })
- return {version:'LocLab.Study.1',...(round?{round}:{}),input:{...s},source:{locks:[...locks],pair:ids.slice(),edits:structuredClone(edits)},scope:onlySeed?'seeds':'unlocked',cases}
+ return {version:'LocLab.Study.1',...(round?{round}:{}),input:{...s},source:{locks:[...locks],pair:ids.slice(),edits:structuredClone(edits),...care()},scope:onlySeed?'seeds':'unlocked',cases}
 }

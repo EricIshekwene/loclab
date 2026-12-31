@@ -21,14 +21,14 @@ export const grips={cotton:1.7,satin:1.1,hand:1.6,touch:1.3}
 export const gate=grip=>rise(grip,.8,2.2)
 
 /** How much of the night one place carries: on the side it lies on, at the back, at the front, at the top.
- * @param {number[]} normal - direction out of the skin there, x to the wearer's left, y to the back, z up @param {{sideShare:number}} v
- * @param {number} [lying] - a night that was mostly spent on the left side (0), the right side (1), the back (2) or the front (3)
+ * @param {number[]} normal - direction out of the skin there, x to the side of the R locs, y to the back, z up @param {{sideShare:number}} v
+ * @param {number} [lying] - a night that was mostly spent on the left side (0, that of the L locs), the right side (1), the back (2) or the front (3)
  * @equation share of a side x smooth step of the direction from 0.2 to 0.8; at least 0.02 everywhere, because the head turns 20 times a night
  * @source shares 07-S01 to S03: side 54 %, back 37 %, front 7 %; "mostly" = 80 % of the night, the rest as usual: assumption
  */
 export function nightShare([x,y],v,lying){
  const side=v.sideShare,share=[side/2,side/2,max(0,.93-side),.07].map((s,i)=>lying>=0&&lying<4?.2*s+(i===lying?.8:0):s)
- return max(.02,share[0]*rise(x,.2,.8)+share[1]*rise(-x,.2,.8)+share[2]*rise(y,.2,.8)+share[3]*rise(-y,.2,.8))
+ return max(.02,share[0]*rise(-x,.2,.8)+share[1]*rise(x,.2,.8)+share[2]*rise(y,.2,.8)+share[3]*rise(-y,.2,.8))
 }
 
 /** Strokes of one wash at one place: the fingers rub the scalp, then the lather is squeezed through the length.

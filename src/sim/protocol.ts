@@ -136,6 +136,16 @@ export interface Plan {
   scope: string; input: Settings; block?: number; round: number; locked: number; stale: boolean
   legacySupport: boolean; legacyHistory: boolean; cases: PlanCase[]
 }
+// Something that is done to a grown head on a certain day: its kind and options
+// stand in lab/hair/events.js, `id` names it for `removeEvent`.
+export interface Care {
+  id: number
+  day: number
+  order: number
+  kind: string
+  where?: {locs?: string[]; region?: string}
+  [option: string]: unknown
+}
 export interface CaseState {
   kind: 'state'
   workspace: Workspace
@@ -161,6 +171,8 @@ export interface CaseState {
   growth: Growth[]
   // The same two locs when they are made of their own hairs, else nothing.
   grown: Grown[]
+  // What is done to a grown head on certain days, in the order it is done.
+  events: Care[]
   // How long they are on average today, all locs on show. In mm.
   long: number | null
   // Starting values of the active loc.

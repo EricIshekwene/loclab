@@ -18,10 +18,10 @@ export function firstUnused(key,used=new Set()){
  }
  throw Error('No unused study block')
 }
-export function drawPlan(settings,locks,pair,edits,block=firstUnused(settings.productionKey)){
+export function drawPlan(settings,locks,pair,edits,block=firstUnused(settings.productionKey),events=[]){
  validBlock(block)
  if(!available(block,settings.productionKey))throw Error('A trial repeats the source draw')
- const input=structuredClone(settings),source=structuredClone({locks:[...locks],pair,edits})
+ const input=structuredClone(settings),source=structuredClone({locks:[...locks],pair,edits,...(events.length?{events}:{})})
  const cases=offsets.map(n=>({
   ...structuredClone(source),settings:{...structuredClone(input),productionKey:30*block+n},
   split:n%5?'development':'evaluation'

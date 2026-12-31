@@ -4,6 +4,7 @@ import {loadEngine} from '../engine.js'
 import {Simulation} from '../simulation.js'
 import {hairBase} from '../settings.js'
 import {grownTo} from './grown.js'
+import {headOf,recordOf} from './record.js'
 import {summaryOf} from './summary.js'
 
 const engine=await loadEngine(),caseOn=(day,more={})=>{const sim=new Simulation(engine,'pair').open({...hairBase,'hair.on':true,ageDays:day,...more});return {h:sim.strands[0],s:sim.settings}}
@@ -20,3 +21,21 @@ test('days since the last wash and retwist count from the day after it',()=>{
  for(const [day,days,times] of [[first,null,0],[first+1,0,1],[first+9,8,1]]){const c=caseOn(day),a=summaryOf(c.h,c.s);assert.equal(a.sinceRetwist,days);assert.equal(a.retwists,times)}
 })
 test('a head that was never washed or retwisted so far says so',()=>{const {h,s}=caseOn(20,{'hair.retwistEvery':0,'hair.firstWash':28}),a=summaryOf(h,s);assert.equal(a.retwists,0);assert.equal(a.sinceRetwist,null);assert.equal(a.washes,0);assert.equal(a.sinceWash,null)})
+test('the list of hairs is the loc: every hair once, with its days, its length and its end',()=>{
+ for(const day of [0,45,400]){
+  const {h,s}=caseOn(day),sum=summaryOf(h,s),{loc}=grownTo(h,s,sum.holes),rows=recordOf(h,s),of=(...states)=>rows.filter(r=>states.includes(r.state)),mm=rows.reduce((a,r)=>a+r.lengthMm,0);let books=0;for(let i=0;i<loc.size;i++)books+=loc.hair[i]
+  assert.equal(of('growing').length,sum.growing);assert.equal(of('growing','shrinking','resting','ready to fall').length,sum.standing);assert.equal(of('fallen','broken off').length,sum.held);assert.ok(Math.abs(mm-books)<1e-6*books,`day ${day}: ${mm} mm in the list, ${books} in the loc`)
+  const names=new Set(rows.map(r=>`${r.id} ${r.generation} ${r.state}`));assert.equal(names.size,rows.length)
+  for(const r of rows){
+   assert.ok(r.hole>=0&&r.hole<sum.holes&&r.lengthMm>0);assert.ok(r.born<=day);if(r.stopped!==null)assert.ok(r.stopped>=r.born&&(r.state!=='growing'));if(r.state==='growing')assert.equal(r.stopped,null)
+   if(r.state==='fallen')assert.ok(r.fell>r.born&&r.fell<=day&&r.holdMm===null);else assert.equal(r.fell,null);if(r.held&&r.state!=='fallen')assert.ok(r.holdMm>=0&&r.holdMm<=r.lengthMm)
+   // Born after the start and never cut: its end is the thin one it was born with.
+   if(r.born>0)assert.equal(r.cut,false)
+  }
+  assert.ok(day||of('growing').some(r=>r.cut)&&of('growing').some(r=>!r.cut),'on day 0 long hairs were cut, young ones not')
+ }
+})
+test('the numbers of a head are the sums over its locs',()=>{
+ const sim=new Simulation(engine,'head').open({...hairBase,'hair.on':true,ageDays:70}),{locs,totals:t}=headOf(sim.inventory,sim.settings);assert.equal(locs.length,134);assert.equal(t.locs,134)
+ for(const key of ['holes','standing','growing','resting','empty','held','lost'])assert.equal(t[key],locs.reduce((a,l)=>a+l[key],0),key);assert.ok(t.length.least<=t.length.middle&&t.length.middle<=t.length.most&&t.width.least>0);assert.equal(t.stages.loose+t.stages['half locked']+t.stages.locked,134);assert.ok(t.holes>80000&&t.holes<140000,`${t.holes} holes`)
+})

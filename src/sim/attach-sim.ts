@@ -2,10 +2,11 @@
 // the page when a browser does not allow workers for local files.
 import {loadEngine} from '../../lab/engine.js'
 import {Simulation} from '../../lab/simulation.js'
+import {insideAll} from '../../lab/hair/inside.js'
 import {switchKey} from '../../lab/hair/settings.js'
 import {summaryOf} from '../../lab/hair/summary.js'
 import {appearanceOf, sectionKey} from '../../lab/section-key.js'
-import type {Bare, CaseState, FromSim, Grown, HairPath, Lost, Pose, Readings, Row, Settings, Strands, ToSim, Workspace} from './protocol'
+import type {Bare, Care, CaseState, FromSim, Grown, HairPath, Lost, Pose, Readings, Row, Settings, Strands, ToSim, Workspace} from './protocol'
 
 type Sim = InstanceType<typeof Simulation>
 type Port = {postMessage(message: unknown, transfer?: Transferable[]): void; onmessage: ((e: MessageEvent) => void) | null}
@@ -15,13 +16,13 @@ const actions = new Set(['set', 'setTogether', 'grow', 'toggleLock', 'lockAll', 
   'setScope', 'buildPlan', 'trialWarnings', 'openTrial', 'holdBaseline', 'swapBaseline', 'studyRecord', 'loadStudy', 'choose', 'deselect',
   'isolate', 'crownPair', 'play', 'pause', 'standStill', 'earth', 'releasePulls', 'settleContact', 'spread', 'hold', 'letGo', 'straighten',
   'hairAt', 'pullHair', 'pluck', 'cutHair', 'putAllBack', 'takeHair', 'pickHair', 'showHair', 'selectHair', 'putHairBack', 'setHairMaterial', 'setGrip', 'hairReadings', 'hairRecord', 'crossings',
-  'crossingRecord', 'nextCrossing', 'showCrossing', 'part', 'contactSetup', 'growthOf', 'growthReport', 'growthSummary', 'matched', 'matchedFile', 'undo', 'redo',
+  'crossingRecord', 'nextCrossing', 'showCrossing', 'part', 'contactSetup', 'growthOf', 'growthReport', 'growthSummary', 'hairsOf', 'setEvents', 'addEvent', 'removeEvent', 'matched', 'matchedFile', 'undo', 'redo',
   'snapshot', 'restore', 'motionRecord'])
 
 // After a step in time the hairs of the pair still have to meet. What is in this
 // list doesn't look at them and goes ahead meanwhile. Everything else waits.
 const ahead = new Set(['set', 'setTogether', 'grow', 'toggleLock', 'lockAll', 'loadPreset', 'adjust', 'redrawLengths', 'randomize', 'setScope', 'buildPlan',
-  'trialWarnings', 'openTrial', 'loadStudy', 'deselect', 'pause', 'letGo', 'setHairMaterial', 'setGrip', 'growthOf', 'growthReport', 'growthSummary', 'matched', 'matchedFile',
+  'trialWarnings', 'openTrial', 'loadStudy', 'deselect', 'pause', 'letGo', 'setHairMaterial', 'setGrip', 'growthOf', 'growthReport', 'growthSummary', 'hairsOf', 'setEvents', 'addEvent', 'removeEvent', 'matched', 'matchedFile',
   'undo', 'redo', 'restore', 'motionRecord'])
 // What a hand wants to take. It lets go of that when the case changes.
 const grips = new Set(['hold', 'hairAt', 'pullHair', 'takeHair', 'pickHair'])
@@ -87,12 +88,12 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
     return {...copy, _mat: h._mat, _start: h._start && {...h._start, _mat: h._start._mat, _start: undefined}}
   }
 
-  // A loc that was grown is counted once for every day.
+  // A loc that was grown is counted once for every day, and again when a hand has taken hairs out of it.
   const counted = new WeakMap<object, Grown>()
   function grownOf(sim: Sim, id: string): Grown {
-    const h: any = sim.find(id)
-    let sum = counted.get(h.radii)
-    if (!sum) counted.set(h.radii, sum = {id, ...summaryOf(h, sim.settings)} as Grown)
+    const h: any = sim.find(id), today: any = sim.handled([h])[0], key = today === h ? h.radii : today
+    let sum = counted.get(key)
+    if (!sum) counted.set(key, sum = {id, ...summaryOf(today, sim.settings)} as Grown)
     return sum
   }
   function stateOf(sim: Sim): CaseState {
@@ -103,7 +104,7 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
       staticPose: sim.staticPose, playing: sim.playing && !sim.resting, changed: sim.changed, ticks: sim.ticks, steps: sim.steps, canUndo: sim.canUndo, canRedo: sim.canRedo,
       held: sim.grip?.kind ?? '', info: sim.info, peaks: sim.peaks,
       carried: sim.carried && {...sim.carried, residuals: undefined}, settling: !!sim.awaiting,
-      growth: own ? [] : sim.pair.map((id: string) => sim.growthOf(id)), grown: own ? sim.pair.map((id: string) => grownOf(sim, id)) : [], long: own ? sim.strands.reduce((sum: number, h: any) => sum + h.L, 0) / sim.strands.length : null, traits: sim.traitsOf(),
+      growth: own ? [] : sim.pair.map((id: string) => sim.growthOf(id)), grown: own ? sim.pair.map((id: string) => grownOf(sim, id)) : [], events: sim.events as Care[], long: own ? sim.strands.reduce((sum: number, h: any) => sum + h.L, 0) / sim.strands.length : null, traits: sim.traitsOf(),
       released: sim.freed as CaseState['released'],
       hair: sim.chosenHair, gripPercent: sim.gripPercent, material: sim.material, scope: sim.scope, baseline: !!sim.baseline,
       plan: sim.planState(), recorded: sim.recording?.frames.length ?? 0, readings: sim.readings as Readings | null,
@@ -143,7 +144,7 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
   async function handle(message: ToSim) {
     if (message.kind === 'start') {
       builders = message.ports
-      engine = await loadEngine(message.scalp)
+      ;[engine] = await Promise.all([loadEngine(message.scalp), insideAll()])
       post({kind: 'ready'})
       return
     }
