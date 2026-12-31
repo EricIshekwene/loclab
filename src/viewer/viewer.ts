@@ -84,6 +84,7 @@ export class Viewer {
   private drawing = 0
   private news = false
   private restUntil = 0
+  private shadowed = false
   private restTimer = 0
   private readonly gl: WebGL2RenderingContext
   private readonly settledWaiters: (() => void)[] = []
@@ -112,7 +113,7 @@ export class Viewer {
     const anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy())
     this.hair = new HairLayer(this.slow ? 1 : anisotropy)
     this.hair.onshade = () => this.reshade()
-    this.shade.onchange = () => this.invalidate()
+    this.shade.onchange = () => { if (this.filling) this.arrived(); else this.invalidate() }
     loadFelt(this.slow ? 2 : anisotropy, () => { if (this.hair.locs.length) this.invalidate() })
     this.model.add(this.shape, this.hair.group, this.extras.group)
     this.shape.add(this.patch.group)
@@ -470,7 +471,10 @@ export class Viewer {
     if (this.raf || this.restTimer || this.drawing || this.hair.progress.done > .9) return
     // The first shapes all come within a moment, so wait for the last one.
     const least = this.hair.progress.first < 1 ? 600 : 0
-    this.restTimer = window.setTimeout(() => { this.restTimer = 0; this.next() }, Math.max(least, this.restUntil - performance.now()))
+    this.restTimer = window.setTimeout(() => {
+      this.restTimer = 0
+      if (this.hair.progress.done <= .9) this.next()
+    }, Math.max(least, this.restUntil - performance.now()))
   }
   // Notes when the graphics card has finished a picture, and goes on.
   private follow(from: number) {
@@ -555,7 +559,11 @@ export class Viewer {
     this.floor.update(rig.pitch, rig.density(), !this.settings.patch)
     // The studio turns with the viewer, so the light is good from all sides.
     if (this.lampYaw !== rig.yaw) { this.lights.follow(rig.yaw); this.lampYaw = rig.yaw; this.hair.shadowChanged = true }
-    if (this.hair.shadowChanged) { renderer.shadowMap.needsUpdate = true; this.hair.shadowChanged = false }
+    // The first shapes already cast the shadows of the finished locs.
+    if (this.hair.shadowChanged && !(filling && this.hair.progress.first === 1 && this.shadowed)) {
+      renderer.shadowMap.needsUpdate = true; this.hair.shadowChanged = false
+      this.shadowed = this.hair.progress.first === 1
+    }
     this.extras.update(rig.camera, height)
     this.lights.share(renderer)
     renderer.setRenderTarget(this.frameTarget)
