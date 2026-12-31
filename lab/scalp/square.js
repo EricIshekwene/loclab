@@ -69,7 +69,7 @@ export const limits = [
   {id: 'square-kept', where: 'Square.standFor', what: 'The last six squares are remembered. Without a list of its own a square has no lost hairs.', why: 'Undo and previews have to answer at once.', effect: 'An older one is made again, with the same numbers.', evidence: 'derived'},
   {id: 'square-usual', where: 'Square.dressed, Square.checked', what: 'A case without the four settings of the square gets their usual values.', why: 'Cases of the other views do not have them.', effect: 'A head from another view shows its crown first.', evidence: 'derived'},
   {id: 'square-file', where: 'Square.restore, checkOut', what: 'A file may leave out what was not used: loose hairs, lost hairs, the thickness of the hand. Names, sizes, lengths and numbers of every hair that was out are checked.', why: 'Small files stay readable.', effect: 'A file that says something impossible is turned down as a whole.', evidence: 'derived'},
-  {id: 'square-most', where: 'Square.takeHair', what: 'At most 32 hairs can be out at once.', why: 'Each one is solved in every step.', effect: 'Put one back to take another.', evidence: 'derived'},
+  {id: 'square-most', where: 'Square.takeHair, checkOut', what: 'One hair is out at a time. When the next one is taken, the hair before goes back among the others. A file may hold up to 32.', why: 'It stands in its own place by then, and a hair that lies among its neighbours needs no solver.', effect: 'The shape that a hand gave a hair is gone when the next one is taken. What happened to it, a cut or a snap, stays.', evidence: 'derived'},
 ]
 
 const {abs, floor, hypot, max, min, round, sqrt} = Math
@@ -100,7 +100,7 @@ export const caseFormat = 'LocLab.Square.1'
 export const motionFormat = 'LocLab.Square.Motion.1'
 
 /** Numbers of this file that are choices, not measurements.
- * @returns {object} {fine: distance of the points along a hair [mm]; most: hairs that can be out at once [none]; kept: squares that are remembered, for undo and previews [none]; edge: how far the hair reaches on the head, side: from the middle to the side, nape: to the back [rad]}
+ * @returns {object} {fine: distance of the points along a hair [mm]; most: hairs that a file can have out at once [none]; kept: squares that are remembered, for undo and previews [none]; edge: how far the hair reaches on the head, side: from the middle to the side, nape: to the back [rad]}
  * @equation none, choices
  * @source edge: the outermost sections of the loc grid
  * @limits square-edge
@@ -856,7 +856,7 @@ export class Square extends Simulation {
     const {h, kind, serial, index, f} = found
     return {id: hairId(h, serial), kind, owner: h.id, serial, free: !!f, line: f ? this.living.lineOf(f) : this.lineOf(serial, this.standing(serial)), index}
   }
-  /** Takes one hair out of the drawing, so that it can be looked at and pulled on its own.
+  /** Takes one hair out of the drawing, so that it can be looked at and pulled on its own. The one that was out before goes back among the others.
    * @param {number} serial - number of the hair, from 0 [none]
    * @returns {object} {id, serial, line}: name, number, points [none, mm]
    * @equation none, it puts the parts together
@@ -872,10 +872,9 @@ export class Square extends Simulation {
     if (!f) {
       if (!(stand.lengths[serial] > 0)) throw Error('This hole is empty at the moment. Move time forward for new growth.')
       if (this.living.fate(id)?.state === 'out') throw Error('This hair has come out. Its hole is empty.')
-      if (this.released.length >= choices.most) throw Error('Put back one of the ' + choices.most + ' released hairs first.')
       f = this.loosen(stand.plot, serial)
       this.mark()
-      this.released = [...this.released, f]
+      this.released = [f]
     }
     this.hair = f.id
     this.touch('state', 'pose')

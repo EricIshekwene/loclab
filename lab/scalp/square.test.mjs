@@ -264,6 +264,23 @@ test('undo, a saved file and a replay give the same numbers to the last digit', 
   assert.equal(square.released.length, 1)
 })
 
+test('the next hair that is taken sends the one before back, and a cut stays a cut', () => {
+  const square = fresh({'square.hairMm': 20}), a = free(square), b = free(square, .7, a + 1), c = free(square, .7, b + 1), whole = square.standing(a), out = () => square.released.map(r => r.serial)
+  pull(square, a, 20); square.letGo()
+  assert.deepEqual(out(), [a])
+  // The next click takes one step to undo, and that brings the first hair back into the hand.
+  square.takeHair(b)
+  assert.deepEqual(out(), [b]); assert.equal(square.hair, hairId({id: squareId}, b)); assert.equal(square.standing(a), whole)
+  square.undo(); assert.deepEqual(out(), [a])
+  square.redo(); assert.deepEqual(out(), [b])
+  // A cut hair leaves its stub, also when the next one is taken.
+  square.living.scalp.ledger.record({type: 'cut', hair: hairId({id: squareId}, b), arcMm: 8, forceN: .05}, square.settings.ageDays)
+  square.takeHair(c)
+  assert.deepEqual(out(), [c]); assert(square.standing(b) > 0 && square.standing(b) < whole); assert.equal(square.living.lost().length, 1)
+  // The same hair once more changes nothing.
+  square.takeHair(c); assert.deepEqual(out(), [c])
+})
+
 test('a file with a wrong hair is turned down, and the case stays as it was', () => {
   const square = fresh({'square.hairMm': 20}), k = free(square)
   pull(square, k, 10)
