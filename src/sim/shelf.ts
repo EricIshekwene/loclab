@@ -1,5 +1,8 @@
 // Finished locs in the browser's own storage, so a case that was seen before
 // opens faster. The least recently used ones make room for new ones.
+//
+// Reading is quick, but writing a whole head takes longer than building it.
+// So nothing is written before all hair is on screen, and then piece by piece.
 import {generatorVersion} from '../../lab/section-key.js'
 import type {Section} from '@/viewer/section'
 import type {Level} from './protocol'
@@ -7,13 +10,22 @@ import type {Level} from './protocol'
 const name = 'loclab-hair', limit = 420e6
 
 export interface Shelf {
-  find(key: string, levels: Level[]): Promise<{level: Level; section: Section} | null>
-  keep(key: string, level: Level, section: Section, bytes: number): void
+  has(key: string, level: Level): boolean
+  find(key: string, level: Level): Promise<Section | null>
+  // Resolves when it is stored.
+  keep(key: string, level: Level, section: Section, bytes: number): Promise<void>
+  // Note what was used and throw out the oldest beyond the limit.
+  tidy(): Promise<void>
 }
+interface Use { time: number; bytes: number }
 
 const done = <T>(request: IDBRequest<T>) => new Promise<T>((resolve, reject) => {
   request.onsuccess = () => resolve(request.result)
   request.onerror = () => reject(request.error)
+})
+const finished = (change: IDBTransaction) => new Promise<void>((resolve, reject) => {
+  change.oncomplete = () => resolve()
+  change.onabort = change.onerror = () => reject(change.error)
 })
 
 export async function openShelf(): Promise<Shelf | null> {
@@ -23,47 +35,42 @@ export async function openShelf(): Promise<Shelf | null> {
     const db = open.result
     for (const store of Array.from(db.objectStoreNames)) db.deleteObjectStore(store)
     db.createObjectStore('sections')
-    db.createObjectStore('uses').createIndex('time', 'time')
+    db.createObjectStore('uses')
   }
   const db = await done(open)
   db.onversionchange = () => db.close()
-  let writing: Promise<unknown> = Promise.resolve(), kept = 0
-
-  async function tidy() {
-    const look = db.transaction('uses').objectStore('uses')
-    const [names, uses] = await Promise.all([done(look.getAllKeys()), done(look.getAll())])
-    const list = uses.map((use, i) => ({name: names[i], ...use})).sort((a, b) => a.time - b.time)
-    let total = list.reduce((sum, use) => sum + use.bytes, 0)
-    if (total <= limit) return
-    const change = db.transaction(['sections', 'uses'], 'readwrite')
-    for (const use of list) {
-      if (total <= limit * .8) break
-      change.objectStore('sections').delete(use.name); change.objectStore('uses').delete(use.name)
-      total -= use.bytes
-    }
-  }
+  const known = new Set((await done(db.transaction('uses').objectStore('uses').getAllKeys())) as string[])
+  const used = new Set<string>()
 
   return {
-    async find(key, levels) {
-      for (const level of levels) {
-        const id = key + '/' + level
-        const section = await done(db.transaction('sections').objectStore('sections').get(id)).catch(() => null)
-        if (!section) continue
-        writing = writing.then(async () => {
-          const uses = db.transaction('uses', 'readwrite').objectStore('uses'), use = await done(uses.get(id))
-          if (use) uses.put({...use, time: Date.now()}, id)
-        }).catch(() => {})
-        return {level, section}
-      }
-      return null
+    has: (key, level) => known.has(key + '/' + level),
+    async find(key, level) {
+      const id = key + '/' + level
+      const section = await done(db.transaction('sections').objectStore('sections').get(id)).catch(() => null)
+      if (section) used.add(id); else known.delete(id)
+      return section ?? null
     },
-    keep(key, level, section, bytes) {
-      // The copy is made now, before the buffers move to the page.
+    async keep(key, level, section, bytes) {
       const id = key + '/' + level, change = db.transaction(['sections', 'uses'], 'readwrite', {durability: 'relaxed'})
       change.objectStore('sections').put(section, id)
       change.objectStore('uses').put({time: Date.now(), bytes}, id)
-      change.onabort = () => {}
-      if (++kept % 40 === 0) writing = writing.then(tidy).catch(() => {})
+      await finished(change)
+      known.add(id)
+    },
+    async tidy() {
+      const change = db.transaction(['sections', 'uses'], 'readwrite', {durability: 'relaxed'}), uses = change.objectStore('uses')
+      const [names, all] = await Promise.all([done(uses.getAllKeys()), done(uses.getAll())]) as [string[], Use[]]
+      const list = all.map((use, i) => ({...use, id: names[i]}))
+      for (const use of list) if (used.has(use.id)) { use.time = Date.now(); uses.put({time: use.time, bytes: use.bytes}, use.id) }
+      used.clear()
+      list.sort((a, b) => a.time - b.time)
+      let total = list.reduce((sum, use) => sum + use.bytes, 0)
+      if (total > limit) for (const use of list) {
+        if (total <= limit * .8) break
+        change.objectStore('sections').delete(use.id); uses.delete(use.id); known.delete(use.id)
+        total -= use.bytes
+      }
+      await finished(change)
     },
   }
 }

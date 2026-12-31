@@ -109,7 +109,7 @@ export type FromSim =
 
 export type ToBuilder =
   | {kind: 'port'; port: MessagePort}
-  | {kind: 'build'; jobs: {id: string; key: string; level: Level; order: number}[]}
+  | {kind: 'build'; jobs: {id: string; key: string; level: Level; order: number}[]; received: number}
 export type FromBuilder =
   | {kind: 'section'; key: string; level: Level; section: Section; stored: boolean}
   | {kind: 'failed'; key: string; level: Level; error: string}

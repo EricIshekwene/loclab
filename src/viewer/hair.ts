@@ -20,7 +20,7 @@ const detailBudget = 420e6
 interface Part { object: THREE.Line | THREE.Mesh; geometry: THREE.BufferGeometry; cuts: Uint32Array; batch: number; ribbon: boolean }
 interface Drawn {
   key: string; level: Level; rest: Float32Array; parts: Part[]; core: THREE.Mesh; tufts: THREE.Mesh | null; section: Section
-  bytes: number; seen: number; share: number; picture: THREE.Texture | null
+  bytes: number; seen: number; picture: THREE.Texture | null
 }
 interface Loc {
   id: string; row: number; info: Row; key: string
@@ -52,6 +52,9 @@ export class HairLayer {
   build = 0
   // Set when what casts a shadow has changed.
   shadowChanged = true
+  // Single hairs wait until the shapes of all locs have been on screen once,
+  // so that the first picture gets the whole processor.
+  private hold = true
   private jobsKey = ''
   onshade: (() => void) | null = null
   private readonly anisotropy: number
@@ -66,6 +69,7 @@ export class HairLayer {
 
   setStrands(message: Strands) {
     const {rows, lines, starts} = message
+    if (!this.locs.length) this.hold = true
     this.build = message.build; this.preview = message.preview
     const line = (i: number) => lines.subarray(3 * starts[i], 3 * starts[i + 1])
     const wanted = new Set(rows.map(r => r.id))
@@ -211,7 +215,7 @@ export class HairLayer {
     }
     // Up close the tufts between the drawn hairs get a surface of their own.
     const tufts = level === 'mid' || level === 'full' ? new THREE.Mesh(g, this.tuftLook) : null
-    const drawn: Drawn = {key, level, rest: loc.rest, parts, core, tufts, section, bytes, seen: this.clock, share: section.share, picture}
+    const drawn: Drawn = {key, level, rest: loc.rest, parts, core, tufts, section, bytes, seen: this.clock, picture}
     const row = (u: Record<string, THREE.IUniform>) => {
       u.uRow.value = loc.row; u.uJoints.value = drawn.rest.length / 3 - 1; u.uMoved.value = loc.moved; u.uRadius.value = loc.info.radius
       if (u.uTint) u.uTint.value = loc.id === this.chosen ? 1 : 0
@@ -224,7 +228,7 @@ export class HairLayer {
       p.object.onBeforeRender = (_r, _s, _c, _g, material) => {
         const m = material as THREE.ShaderMaterial, u = m.uniforms
         row(u)
-        u.uGain.value = (p.object.userData.gain as number) / drawn.share
+        u.uGain.value = p.object.userData.gain as number
         if (p.ribbon) u.uFirst.value = p.cuts[0]
         else { u.uLow.value.fromArray(s.low); u.uBox.value.fromArray(s.size) }
         if (m.defines.HIDDEN) this.hide(u.uHidden.value, loc, drawn)
@@ -375,7 +379,7 @@ export class HairLayer {
       const add = (level: Level, rank: number) => { if (!failed.has(level)) jobs.push({id, key, level, order: rank * 1e5 + near}) }
       const something = have(base, 'draft') || have(base, 'far') || detail?.key === key
       if (!something) add('draft', inView ? 0 : 1)
-      if (this.preview) continue
+      if (this.preview || this.hold) continue
       if (wish !== 'far' && inView && !have(detail, wish)) add(wish, 2)
       if (!have(base, 'far')) add('far', inView ? (wish === 'far' ? 3 : 5) : 4)
     }
@@ -384,6 +388,8 @@ export class HairLayer {
     this.jobsKey = name
     return jobs
   }
+  // The picture that was just finished had a shape for every loc.
+  release() { if (!this.hold) return false; this.hold = false; this.jobsKey = ''; return true }
   // Everything that is in view is there at the level that fits.
   get complete() {
     return this.locs.length > 0 && this.locs.every(l => l.failed.size > 0 || (this.preview ? l.shown?.key === l.key

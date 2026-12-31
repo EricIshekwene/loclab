@@ -33,51 +33,68 @@ export function scratch(n){
 }
 // Arc of a chain with fixed endpoints is convex as offset amplitude varies.
 // Start below the requested length and bracket its upper crossing. The answer
-// is the middle of the interval that 25 halvings end in. Newton steps find
-// that interval in a few passes, and both its ends are checked.
+// is the middle of the interval that 25 halvings would end in. Newton steps
+// find that interval in a few passes. When the crossing lies close to an end
+// of it, or the steps did not settle, both ends are checked.
 const halvings=25,cells=2**halvings
+let slope=0
+function span(a,b,n,f){
+ let sum=0
+ for(let i=0;i<n;i+=3){
+  const x=a[i]+b[i]*f,y=a[i+1]+b[i+1]*f,z=a[i+2]+b[i+2]*f
+  sum+=Math.sqrt(x*x+y*y+z*z)
+ }
+ return sum
+}
+// The same sum, with its change per unit of `f` in `slope`.
+function sloped(a,b,n,f){
+ let sum=0,rise=0
+ for(let i=0;i<n;i+=3){
+  const u=b[i],v=b[i+1],w=b[i+2],x=a[i]+u*f,y=a[i+1]+v*f,z=a[i+2]+w*f,length=Math.sqrt(x*x+y*y+z*z)
+  sum+=length
+  if(length>0)rise+=(x*u+y*v+z*w)/length
+ }
+ slope=rise
+ return sum
+}
 function fit(base,detail,target,Q){
  const a=Q.coarse,b=Q.fine
- let j=0
- for(let i=1;i<base.length;i++){
-  const p=base[i],q=base[i-1],u=detail[i],v=detail[i-1]
-  a[j]=p.x-q.x;b[j++]=u.x-v.x
-  a[j]=p.y-q.y;b[j++]=u.y-v.y
-  a[j]=p.z-q.z;b[j++]=u.z-v.z
+ let n=0,p=base[0],u=detail[0],px=p.x,py=p.y,pz=p.z,ux=u.x,uy=u.y,uz=u.z
+ for(let i=1;i<base.length;i++,n+=3){
+  p=base[i];u=detail[i]
+  const x=p.x,y=p.y,z=p.z,r=u.x,s=u.y,t=u.z
+  a[n]=x-px;a[n+1]=y-py;a[n+2]=z-pz
+  b[n]=r-ux;b[n+1]=s-uy;b[n+2]=t-uz
+  px=x;py=y;pz=z;ux=r;uy=s;uz=t
  }
- let slope=0
- function arc(f){
-  let sum=0
-  slope=0
-  for(let i=0;i<j;i+=3){
-   const x=a[i]+b[i]*f,y=a[i+1]+b[i+1]*f,z=a[i+2]+b[i+2]*f,length=Math.sqrt(x*x+y*y+z*z)
-   sum+=length
-   if(length)slope+=(x*b[i]+y*b[i+1]+z*b[i+2])/length
-  }
-  return sum
- }
- let hi=1,at=arc(hi)
- while(at<target&&hi<128)at=arc(hi*=2)
- if(at>=target&&arc(0)<target){
+ let hi=1,most=span(a,b,n,hi)
+ while(most<target&&hi<128)most=span(a,b,n,hi*=2)
+ const least=most>=target?span(a,b,n,0):Infinity
+ if(least<target){
+  // A chain whose steps all bend alike is as long as the third side of a
+  // right-angled triangle. That is a good first guess for the others.
   const cell=hi/cells
-  let f=hi
-  arc(hi)
-  for(let k=0;k<12&&slope>0;k++){
+  let f=hi*Math.sqrt((target*target-least*least)/(most*most-least*least)),sure=false
+  for(let k=0;k<12;k++){
+   const at=sloped(a,b,n,f)
+   if(!(slope>0))break
    const move=(at-target)/slope
-   f-=move;at=arc(f)
-   if(Math.abs(move)<cell*.25)break
+   f=min(hi,max(0,f-move))
+   if(Math.abs(move)<cell*.25){sure=slope*cell>1e-9*target;break}
   }
   let k=min(cells-1,max(0,Math.floor(f/cell)))
+  const inside=f/cell-k
+  if(sure&&inside>.01&&inside<.99)return ((k+1)*cell+k*cell)*.5
   for(let tries=0;tries<4;tries++){
-   if(k&&!(arc(k*cell)<target))k--
-   else if(k<cells-1&&arc((k+1)*cell)<target)k++
+   if(k&&!(span(a,b,n,k*cell)<target))k--
+   else if(k<cells-1&&span(a,b,n,(k+1)*cell)<target)k++
    else return ((k+1)*cell+k*cell)*.5
   }
  }
  let lo=0
  for(let k=0;k<halvings;k++){
   const m=(lo+hi)*.5
-  if(arc(m)<target)lo=m;else hi=m
+  if(span(a,b,n,m)<target)lo=m;else hi=m
  }
  return (hi+lo)*.5
 }

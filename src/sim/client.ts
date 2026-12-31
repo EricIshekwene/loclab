@@ -23,22 +23,27 @@ export class SimClient {
   private readonly waiting = new Map<number, {resolve(value: any): void; reject(error: Error): void}>()
   private readonly listener: Listener
   private readonly homes = new Map<string, number>()
+  // Answers so far from each worker. A worker then knows which of its finished
+  // hairs were still on their way when a new list was made.
+  private readonly received: number[] = []
   private ticket = 0
   private began!: () => void
 
-  constructor(listener: Listener) {
+  constructor(listener: Listener, workers = 0) {
     this.listener = listener
     this.ready = new Promise(resolve => { this.began = resolve })
-    const spare = (navigator.hardwareConcurrency || 4) - 1
-    const count = Math.max(2, Math.min(8, spare))
+    // The simulator rests while hair is made, so every core can help.
+    const count = workers || Math.max(2, Math.min(8, navigator.hardwareConcurrency || 4))
     this.sim = new SimWorker({name: 'simulation'})
     this.sim.onmessage = e => this.receive(e.data)
     this.sim.onerror = e => this.broken(e.message || 'The simulator stopped.')
     const ports: MessagePort[] = []
+    for (let i = 0; i < count; i++) this.received.push(0)
     this.builders = Array.from({length: count}, (_, i) => {
       const worker = new BuilderWorker({name: 'hair ' + (i + 1)}), {port1, port2} = new MessageChannel()
       worker.onmessage = (e: MessageEvent<FromBuilder>) => {
         const m = e.data
+        this.received[i]++
         if (m.kind === 'section') this.listener.section(m.key, m.level, m.section, m.stored)
         else this.listener.failed(m.key, m.level, m.error)
       }
@@ -97,7 +102,7 @@ export class SimClient {
   build(jobs: Wanted[]) {
     const lists: Wanted[][] = this.builders.map(() => [])
     for (const job of jobs) lists[this.homes.get(job.key) ?? 0].push(job)
-    this.builders.forEach((worker, i) => worker.postMessage({kind: 'build', jobs: lists[i]}))
+    this.builders.forEach((worker, i) => worker.postMessage({kind: 'build', jobs: lists[i], received: this.received[i]}))
   }
   stop() { this.sim.terminate(); for (const worker of this.builders) worker.terminate() }
 }

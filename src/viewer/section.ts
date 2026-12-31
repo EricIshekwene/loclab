@@ -18,7 +18,6 @@ export interface PackedHairs {
 export interface Section {
   id: string
   level: Level
-  share: number
   strands: PackedHairs
   core: {place: Float32Array; normal: Int8Array; at: Float32Array; colour: Uint8Array; index: Uint16Array | Uint32Array}
   picture: {data: Uint8Array; width: number; height: number; end: number} | null

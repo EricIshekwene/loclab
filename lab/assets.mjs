@@ -37,3 +37,15 @@ const floats = i => { const b = Buffer.from(data.raw[i], 'base64'); return new F
 
 // Brows, lashes and fine facial hair.
 write('face.bin', Buffer.from(fuzz.raw, 'base64'))
+
+// One loc of the opening case. The hair workers practise on it while the
+// simulator starts, so that the browser has its fast version of the code ready
+// when the first real locs arrive.
+{
+  const {loadEngine} = await import('./engine.js'), {Simulation} = await import('./simulation.js')
+  const scalp = readFileSync(new URL('scalp.bin', out))
+  const sim = new Simulation(await loadEngine(scalp.buffer.slice(scalp.byteOffset, scalp.byteOffset + scalp.length)), 'head', {})
+  sim.open()
+  const {velocity, ...h} = sim.strands[60]
+  write('sample.json', Buffer.from(JSON.stringify({h, settings: sim.settings})))
+}
