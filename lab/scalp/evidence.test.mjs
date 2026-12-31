@@ -18,7 +18,7 @@ const contract={scalpThickness:1,skinTension:.0166,skinLock:13.9,skinStretch:1.0
  slideFree:6,slideResistance:.15,slideLock:1,scalpMass:.28,slideDamping:.6,relaxFastShare:.48,relaxFastTime:4,relaxSlowShare:.47,relaxSlowTime:270,
  exitBlend:.5,exitScatter:6,directionScatter:25,bulbDepth:2.65,bulbDepthSpread:.36,follicleTurn:1,bulbHook:1,unitDensity:78,restingShare:18,readyShare:.8,
  holdGrowing:.41,holdResting:.26,holdPersonSpread:.1,holdHairSpread:.2,slipAt20mN:1.8,slipAtRelease:3.5,breakNormal:65,breakNormalSpread:13,breakWeak:36,
- breakWeakSpread:8,weakShare:.22,hairModulus:2.7,hairWide:98,hairThin:58,hairSpread:.15,curlRadius:.93,wetness:0,gripLimit:14.8,locPull:4,locFriction:.3,padWidth:16,
+ breakWeakSpread:8,weakShare:.22,hairModulus:2.7,hairWide:98,hairThin:58,hairSpread:.15,curlRadius:.93,wetness:0,gripLimit:14.8,locPull:4,locBend:2,locFriction:.3,padWidth:16,
  skinFrictionStart:.5,skinFriction:.4,bladeEdge:.5,skinTone:30,skinToneSpread:2.5,oil:60,flakes:.2,poreVisibility:.7}
 assert.deepEqual(base,contract)
 
