@@ -10,6 +10,7 @@ import {HairLayer, layers, type Layer} from './hair'
 import {frameUniforms} from './hair-materials'
 import {loadHead, Patch, shelterHead} from './head'
 import {Lights, lightUniforms} from './light'
+import {setHeadSize, setSkin} from './scalp'
 import {ScalpShade} from './scalp-shade'
 import type {Section} from './section'
 import {Finish, Floor} from './stage'
@@ -169,7 +170,7 @@ export class Viewer {
     this.arrange()
     this.place(message.pose)
     this.extras.set(message.pose, message.rows)
-    this.hair.setReleased(message.pose.hairs)
+    this.showScalp(message.pose)
     if (first || other) this.frameLights()
     this.invalidate()
     return first || other
@@ -178,8 +179,14 @@ export class Viewer {
     if (pose.lines && this.strands && pose.build === this.strands.build) { this.hair.setPose(pose.lines); this.sheltered = false }
     this.place(pose)
     this.extras.set(pose, this.strands?.rows ?? [])
-    this.hair.setReleased(pose.hairs)
+    this.showScalp(pose)
     this.touch()
+  }
+  // The skin, and the hairs that are no longer where they grew.
+  private showScalp(pose: Pose) {
+    setSkin(pose.skin)
+    this.hair.setReleased(pose.hairs)
+    this.hair.setLost(pose.lost)
   }
   private place(pose: Pose) {
     this.model.position.fromArray(pose.position); this.model.quaternion.fromArray(pose.quaternion)
@@ -200,6 +207,7 @@ export class Viewer {
     if (this.head) this.head.visible = !crop
     this.patch.group.visible = crop
     this.shape.scale.set(wide, deep, 1); this.shape.position.y = 8 * (1 - deep)
+    setHeadSize(wide, deep)
     if (crop && this.strands) this.patch.show(this.strands.rows.map(r => r.box), this.settings)
     this.shape.updateMatrixWorld(true)
   }

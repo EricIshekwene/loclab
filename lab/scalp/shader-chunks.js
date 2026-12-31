@@ -17,6 +17,8 @@ export const limits=[
   why:'Two grids of different spacing never agree to the last digit.',effect:'A small blend band at the window edge. Nothing when both grids agree there.',evidence:'assumption'},
  {id:'shift-linear',where:'scalpField, scalpShiftAt, scalpBent',what:'Movement is straight-line interpolation between grid points. The skin angle uses a difference across two cells.',
   why:'It matches the solver mesh and needs no float filtering, which many phones lack.',effect:'A tent top narrower than one cell (1.4 mm) is flattened.',evidence:'derived'},
+ {id:'root-over-skin',where:'rootPlace',what:'A root hair that the moving loc would push into the skin is lifted to 0.05 mm over it, or to its own height at rest if that is less. Heights are taken along the line from the middle of the head. The skin under a hair is looked for four times.',
+  why:'Hair does not go through skin, and a million points cannot be solved one by one.',effect:'Such hairs lie flat on the skin. On the steepest parts of the head 0.05 mm is 0.04 mm.',evidence:'derived'},
  {id:'normal-guard',where:'scalpBent, scalpBentAt',what:'The bent normal is only computed where the skin faces outward from the head centre by more than 0.15 (cosine).',
   why:'Inside the ears and nostrils the (u, v) map folds over.',effect:'Those folds keep their rest normal.',evidence:'assumption'}
 ]
@@ -175,6 +177,57 @@ vec3 scalpTurn(vec3 v,vec3 n0,vec3 n1){
  if(c<-.999)return -v;
  vec3 s=n0+n1;
  return v-s*(dot(s,v)/(1.+c))+n1*(2.*dot(n0,v));
+}
+`
+
+/** GLSL: where a point of a root hair is on skin that has moved.
+ * @returns {string} GLSL text with scalpPlain, scalpHeight and rootPlace [none]
+ * @equation p' = (1 - k) (p + D(p)) + k q, then not below the skin; k = share of the loc
+ * @source the same law as `movement` in drawn.js, a test compares both
+ * @limits see limits: root-over-skin
+ */
+export const rootMovement=/* glsl */`
+uniform vec2 uUnitToMm; // width and depth factors of the head
+/** Takes the width and depth factors of the head out of a place.
+ * @param {vec3} p - place in head axes [mm]
+ * @returns {vec3} the same place on the unscaled head [mm]
+ * @equation x / width, 8 + (y - 8) / depth
+ * @source viewer.ts, the head is scaled about (0, 8)
+ * @limits none
+ */
+vec3 scalpPlain(vec3 p){return vec3(p.x/uUnitToMm.x,8.+(p.y-8.)/uUnitToMm.y,p.z);}
+/** Height of a point over the resting skin, along the line from the middle of the head.
+ * @param {vec3} p - place in head axes [mm]
+ * @param {vec3} up - receives the direction of that line [none]
+ * @returns {float} height, negative inside the head [mm]
+ * @equation |p - c| - R(u, v)
+ * @source geometry
+ * @limits see limits: root-over-skin
+ */
+float scalpHeight(vec3 p,out vec3 up){
+ vec3 q=p-SCALP_CENTRE;
+ float far=length(q);
+ up=q/far;
+ return far-scalpRadius(scalpUV(scalpPlain(p)));
+}
+/** Place of a point of a root hair now.
+ * @param {vec3} p - where the loc alone would carry it [mm]
+ * @param {vec3} rest - where it was when the hair was made [mm]
+ * @param {float} at - place on the guide, counted in joints [none]
+ * @param {float} share - how much it follows the loc, 0 skin to 1 loc [none]
+ * @returns {vec3} place [mm]
+ * @equation (1 - share) (rest + D(rest)) + share p, lifted to at least min(height at rest, 0.05 mm) over the moved skin
+ * @source movement in drawn.js
+ * @limits see limits: root-over-skin; beyond 6 joints from the pore the skin is not looked at
+ */
+vec3 rootPlace(vec3 p,vec3 rest,float at,float share){
+ bool still=uScalpBounds0.z<=0.;
+ if(share<1.)p=mix(still?rest:rest+scalpShift(scalpUV(scalpPlain(rest))),p,share);
+ if(still||at>6.)return p;
+ vec3 up,d=scalpShift(scalpUV(scalpPlain(p)));
+ for(int look=0;look<3;look++)d=scalpShift(scalpUV(scalpPlain(p-d)));
+ float low=min(scalpHeight(rest,up),.05),high=scalpHeight(p-d,up);
+ return high<low?p+(low-high)*up:p;
 }
 `
 
