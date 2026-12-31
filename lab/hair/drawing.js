@@ -36,12 +36,14 @@ const {PI, ceil, floor, hypot, max, min, round, sqrt} = Math
 
 // `every` = distance of the points along a hair [mm], `slack` = how far the
 // drawn line may be from the hair [mm], `share` = part of the hairs, `seen` =
-// how deep they are drawn, counted in times that light falls to 37 %.
+// how deep they are drawn, counted in times that light falls to 37 %. What
+// lies deeper gives less than exp(-2 x seen) of the light of a hair on top,
+// because the light has to go in and out again.
 export const levels = {
   draft: {shape: true, sides: 28, rings: .8},
-  far: {every: .6, slack: .09, share: .25, seen: 2.4, sides: 14, rings: .8},
-  near: {every: .5, slack: .05, share: .5, seen: 2.8, sides: 21, rings: .6},
-  mid: {every: .4, slack: .02, share: 1, seen: 3.6, split: true, sides: 21, rings: .5},
+  far: {every: .6, slack: .09, share: .5, seen: 1.6, sides: 14, rings: .8},
+  near: {every: .5, slack: .05, share: 1, seen: 2, sides: 21, rings: .6},
+  mid: {every: .4, slack: .02, share: 1, seen: 3, split: true, sides: 21, rings: .5},
   full: {every: .25, slack: 0, share: 1, seen: Infinity, split: true, exact: true, sides: 28, rings: .4},
   core: {bare: true, sides: 28, rings: .4},
 }
@@ -100,10 +102,18 @@ export function drawGrown(h, s, level, {block, count, shade}) {
   const drawn = !plan.shape && !plan.bare, share = drawn ? (plan.share < 1 ? plan.share * min(1, max(.12, usualLength / h.L)) : 1) : 0
   if (drawn) {
     const mark = performance.now(), low = S.height + foot, A = new Float64Array(12)
-    hairsAlong(h, s, count, {block, every: plan.every}, x => {
-      const {hole: k, points, places, count: n, mm, cut, standing, generation} = x, step = mm / (n - 1)
-      // A hair that stands in the skin has the number of its hole, the others are counted in the order in which they come.
-      const name = standing ? k : held++
+    let outs = new Float32Array(1024), deeps = new Float32Array(1024)
+    // The hole decides whether its hairs are drawn from afar. Hairs that grew from it one after another lie behind one another in the
+    // loc, so a share of the holes is the same share of the hairs at every height. Between two sixteenths a draw decides.
+    const chosen = k => share >= 1 || turns[(S.site[k][0] & 3) * 4 + (S.site[k][1] & 3)] + draw(seed, P.look, loc.who[k], 34) < share * 16
+    // A hair that stands in the skin has the number of its hole. One that came out has its number in the list of these hairs, at every level.
+    const numbers = new Map()
+    for (const f of loc.fallen) if (f.root - f.tip > .5) {
+      numbers.set(f.gen * count + f.k, held++)
+      if (!chosen(f.k)) { all++; length += (f.root - f.tip) * (f.old ? 1 : f.speed) }
+    }
+    hairsAlong(h, s, count, {block, every: plan.every, want: chosen, stubs: first.mm}, x => {
+      const {hole: k, points, places, count: n, mm, cut, step, standing, generation} = x, name = standing ? k : numbers.get(generation * count + k)
       all++; generated += n - 1; length += mm; longest = max(longest, mm)
       if (standing) {
         lengths[k] = mm
@@ -113,9 +123,7 @@ export function drawGrown(h, s, level, {block, count, shade}) {
         }
       }
       if (x.height > .3) freeEnds++
-      const site = S.site[k], turn = (turns[(site[0] & 3) * 4 + (site[1] & 3)] + (standing ? 0 : 5 + 7 * generation)) & 15
-      // Between two sixteenths a draw decides.
-      if (share < 1 && turn + draw(seed, P.look, loc.who[k], generation, 34) >= share * 16) return
+      if (!x.whole) return
       const who = loc.who[k], [r, g, b] = ink(seed, who, generation, draw(seed, P.look, who) < values.whiteShare), thick = widths[k]
       const grown = standing && clock.stops[k] > clock.born[k] ? min(1, max(0, (loc.day - clock.born[k]) / (clock.stops[k] - clock.born[k]))) : .5
       const add = i => {
@@ -133,26 +141,40 @@ export function drawGrown(h, s, level, {block, count, shade}) {
         }
         if (at >= n - 1) return
       }
-      // How far out it runs on average, and how near it ever comes to the surface.
-      let sum = 0, top = 0, least = Infinity
-      for (let i = at; i < n; i += 3) {
+      // How far out every point lies: 1 at the surface. And how deep it is for the light.
+      if (outs.length < n) { outs = new Float32Array(2 * n); deeps = new Float32Array(2 * n) }
+      for (let i = at; i < n; i += 2) {
         const z = places[i], j = 3 * i; way.at(z, A)
         const u = points[j] - A[0], v = points[j + 1] - A[1], w = points[j + 2] - A[2], along = u * A[9] + v * A[10] + w * A[11], out = sqrt(max(0, u * u + v * v + w * w - along * along))
         const q = joint(z), a = floor(q), wide = body.wide[a] + (q - a) * (body.wide[a + 1] - body.wide[a])
-        sum += out / max(.2, wide); top++; least = min(least, (wide - out) * body.dark[a])
+        outs[i] = out / max(.2, wide); deeps[i] = (wide - out) * body.dark[a]
+        if (i > at) { outs[i - 1] = .5 * (outs[i - 2] + outs[i]); deeps[i - 1] = .5 * (deeps[i - 2] + deeps[i]) }
       }
-      if (least > plan.seen) return
-      if (!standing || at <= 1) shown++
-      hairs.reserve(n - at + 2 * pieces + 2)
-      const rank = min(255, round(sum / top * 170)), kind = standing ? root : wound, layer = 1 + (deep > 1 ? rank < 85 ? 0 : rank < 119 ? 1 : rank < 144 ? 2 : 3 : 0)
-      let piece = pieceOf(places[at])
-      hairs.begin(kind, piece * deep + layer, name, rank)
-      for (let i = at; i < n; i++) {
-        const here = pieceOf(places[i])
-        if (here !== piece) { add(i); hairs.end(); piece = here; hairs.begin(kind, piece * deep + layer, name, rank) }
-        add(i)
+      if ((n - 1 - at) & 1) { outs[n - 1] = outs[n - 2]; deeps[n - 1] = deeps[n - 2] }
+      // Every stretch that can be seen is drawn as a piece of its own, a little longer than it is seen.
+      const kind = standing ? root : wound
+      let some = false
+      for (let from = at; from < n - 1;) {
+        while (from < n && deeps[from] > plan.seen) from++
+        if (from >= n) break
+        let to = from, last = from
+        while (++to < n && to - last < 5) if (deeps[to] <= plan.seen) last = to
+        const begin = max(at, from - 1), end = min(n - 1, last + 1)
+        let sum = 0
+        for (let i = begin; i <= end; i++) sum += outs[i]
+        const rank = min(255, round(sum / (end - begin + 1) * 170)), layer = 1 + (deep > 1 ? rank < 85 ? 0 : rank < 119 ? 1 : rank < 144 ? 2 : 3 : 0)
+        hairs.reserve(end - begin + 2 * pieces + 2)
+        let piece = pieceOf(places[begin])
+        hairs.begin(kind, piece * deep + layer, name, rank)
+        for (let i = begin; i <= end; i++) {
+          const here = pieceOf(places[i])
+          if (here !== piece) { add(i); hairs.end(); piece = here; hairs.begin(kind, piece * deep + layer, name, rank) }
+          add(i)
+        }
+        hairs.end(); some = true
+        from = last + 1
       }
-      hairs.end()
+      if (some && (!standing || at <= 1)) shown++
     })
     time.hairs = performance.now() - mark
   }

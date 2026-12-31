@@ -22,7 +22,7 @@ export const layers = {solid: 0, hair: 1, marks: 2, core: 3}
 const midFrom = 6.5, fullFrom = 12
 const grownFrom = {near: 1.7, mid: 4.2, full: 12}
 // Memory that a metre of their hair takes at each level.
-const grownBytes = {near: 18e3, mid: 50e3, full: 120e3}
+const grownBytes = {near: 25e3, mid: 41e3, full: 120e3}
 // From here on the thinnest hair is at least a pixel wide.
 const solidFrom = 18
 const detailBudget = 420e6, fewBytes = 64e6
