@@ -215,7 +215,15 @@ export function standOf(settings, gone = [], events = []) {
   }
   const plot = plotOf({box, p, up, tall: tops.sort((a, b) => a - b)[floor(.95 * (count - 1))], sideMm})
   const key = contentKey(squareId + JSON.stringify([box, steps, count, width, depth]), points, lengths, generation, thick, records.wide, records.thin)
-  const drawn = {points, stride: 3, steps, lengths, loose: new Uint8Array(count), generation, phaseOf, holes: more => holesAt(box, settings, more)}
+  /** The roots of the holes themselves, for the scalp.
+   * @param {object} more - {day, phaseOf}: day [day], phase of the root in a hole [none]
+   * @returns {object} root records, see `holeRecords` in follicle.js [mm, rad, um, none]
+   * @equation none, bookkeeping
+   * @source `holesAt` in lab/hair/grown.js
+   * @limits none
+   */
+  const holes = more => holesAt(box, settings, more)
+  const drawn = {points, stride: 3, steps, lengths, loose: new Uint8Array(count), generation, phaseOf, holes}
   return {plot, key, count, areaMm2, records, who, white, steps, points, lengths, generation, phase, thick, balls, at, drawn, values}
 }
 

@@ -24,6 +24,12 @@ const {abs,atan2,ceil,cos,exp,floor,max,min,round,sin,sqrt,PI}=Math
 const fixed=constantsOf()
 // Unknowns of a free joint in the band: place x, y, z, twist, tension. A row reaches 13 numbers back.
 const wide=5,reach=13,row=reach+1
+/** Middle of the head, about which it turns.
+ * @type {number[]} x, y, z in head axes [mm]
+ * @equation none, a choice of the head model
+ * @source `headMiddle` in skin.js
+ * @limits none
+ */
 const middle=[0,8,53]
 
 /** Numbers of this file that are choices, not measurements.
@@ -69,8 +75,15 @@ export const limits=[
 // What `strain` writes: bend about both directions and twist; how they change with the piece before the joint
 // (3 x 3), with the piece behind it (3 x 3), with the twist of the piece before and of the piece behind (3 + 3).
 const S=new Float64Array(27)
-// Work space: slopes sorted by unknown, place of every unknown behind the first one of its joint, direction of a piece before and after a move.
-const J=new Float64Array(33),place=[-5,-4,-3,0,1,2,3,5,6,7,8],before=[0,0,0],after=[0,0,0]
+// Work space: slopes sorted by unknown, direction of a piece before and after a move.
+const J=new Float64Array(33),before=[0,0,0],after=[0,0,0]
+/** Where the eleven unknowns that bend and twist one joint stand behind the first unknown of that joint: places of three joints, twists of the two pieces between them.
+ * @type {number[]} steps in the list of unknowns [none]
+ * @equation wide (j + k) + c, k = -1, 0, 1 for the joints, c = 0, 1, 2 for the place and 3 for the twist
+ * @source the order of unknowns in `Rod.gather`
+ * @limits none
+ */
+const place=[-5,-4,-3,0,1,2,3,5,6,7,8]
 // Slopes of bend, bend and twist by the six numbers of a free neck; ways of a place on it when it shifts by 1 or turns by 1, 3 per number.
 const N=new Float64Array(18),P=new Float64Array(18)
 // Stiffness of a spring: xx, xy, yy, xz, yz, zz. Force on a place.
@@ -223,6 +236,7 @@ export class Rod{
  /** Makes the rod of a loc in its resting pose. `fit` gives it weight and stiffness.
   * @param {object} strand - guide: id, L, line, rest, r, radii [mm]
   * @param {number} stemMm - length that belongs to the neck of the scalp [mm]
+  * @returns {Rod} the loc at rest, still without weight and stiffness
   * @equation the stem ends at the joint nearest to `stemMm`, but behind the first piece
   * @source this file
   * @limits rod-stem
@@ -482,7 +496,7 @@ export class Rod{
   * @limits none
   */
  spring(j,s,K,f){
-  const {band:A,side:b,stem,x,middle:m,neck}=this,at=wide*(j-stem-1),low=j-1>stem?1-s:0
+  const {band:A,side:b,stem,x,middle:m,neck}=this,at=wide*(j-stem-1),low=j-1>stem?1-s:0 // not a limit: the inner joint of the first free piece belongs to the stem and has no unknowns
   if(j<=stem){
    const a=3*j,way=[0,1,2].map(c=>x[a-3+c]+s*(x[a+c]-x[a-3+c])-m[c])
    this.bear(...way,f,K);return
@@ -612,7 +626,10 @@ export const firmness=stiffness=>(.32+2.25*stiffness*stiffness)/(.32+2.25*.52*.5
 
 /** How hard a dented surface pushes back.
  * @param {number} dent - how deep two surfaces are in each other [mm]
- * @param {object} law - `skin` or `locs` in `choices` [N/mm, mm, mm]
+ * @param {object} law - `skin` or `locs` in `choices`
+ * @param {number} law.stiff - stiffness k of the pressed surface [N/mm]
+ * @param {number} law.soft - dent w up to which it starts gently [mm]
+ * @param {number} law.deep - dent D at which it has become twice as firm [mm]
  * @param {number[]} out - receives push and its slope [N, N/mm]
  * @returns {undefined} fills out
  * @equation push = k (d^2 / 2w up to d = w, then d - w/2) (1 + (d/D)^2)
@@ -690,10 +707,19 @@ function matrixOf(q){
 // ---------------------------------------------------------------- all locs together
 
 const near=[0,0,0,0,0],force=[0,0],spot=[0,0,0],lifted=[0,0,0]
+/** Movement of a root that has not moved.
+ * @type {object} {origin, shift, matrix}, see `rootOf` in index.js [mm, none]
+ * @equation no shift, no turn
+ * @source this file
+ * @limits none
+ */
 const still={origin:[0,0,0],shift:[0,0,0],matrix:[1,0,0,0,1,0,0,0,1]}
 
 /** Copy of the movement of a root. The scalp goes on writing into its own.
- * @param {object} at - {origin, shift, matrix}, see `rootOf` in index.js [mm, none]
+ * @param {object} at - movement of the root, see `rootOf` in index.js
+ * @param {number[]} at.origin - point about which it turns [mm]
+ * @param {number[]} at.shift - movement of that point [mm]
+ * @param {number[]} at.matrix - turn, nine numbers by rows [none]
  * @returns {object} the same numbers in lists of their own [mm, none]
  * @equation none, bookkeeping
  * @source this file
@@ -701,11 +727,14 @@ const still={origin:[0,0,0],shift:[0,0,0],matrix:[1,0,0,0,1,0,0,0,1]}
  */
 const seatOf=({origin,shift,matrix})=>({origin:Array.from(origin),shift:Array.from(shift),matrix:Array.from(matrix)})
 /** Moves a point along with a root.
- * @param {object} at - movement of the root, {origin, shift, matrix} [mm, none]
+ * @param {object} at - movement of the root
+ * @param {number[]} at.origin - point about which it turns [mm]
+ * @param {number[]} at.shift - movement of that point [mm]
+ * @param {number[]} at.matrix - turn, nine numbers by rows [none]
  * @param {ArrayLike<number>} x - points, 3 per point [mm]
  * @param {number} a - 3 x number of the point [none]
  * @param {number[]} out - receives the place [mm]
- * @returns {number[]} out
+ * @returns {number[]} out [mm]
  * @equation origin + shift + matrix (x - origin)
  * @source `rootOf` in index.js
  * @limits none
@@ -716,9 +745,12 @@ function carried({origin:o,shift:d,matrix:M},x,a,out){
  return out
 }
 /** Takes a point back to where it was before its root moved.
- * @param {object} at - movement of the root [mm, none]
+ * @param {object} at - movement of the root
+ * @param {number[]} at.origin - point about which it turns [mm]
+ * @param {number[]} at.shift - movement of that point [mm]
+ * @param {number[]} at.matrix - turn, nine numbers by rows [none]
  * @param {number[]} p - the point, changed in place [mm]
- * @returns {number[]} p
+ * @returns {number[]} p [mm]
  * @equation origin + matrix^T (p - origin - shift)
  * @source `carried`
  * @limits none
@@ -729,8 +761,10 @@ function takenBack({origin:o,shift:d,matrix:M},p){
  return p
 }
 /** How far a root has turned between two moments.
- * @param {object} at - its movement now [mm, none]
- * @param {object} from - its movement then; from rest when left out [mm, none]
+ * @param {object} at - its movement now
+ * @param {number[]} at.matrix - turn now, nine numbers by rows [none]
+ * @param {object} from - its movement then; from rest when left out
+ * @param {number[]} from.matrix - turn then [none]
  * @returns {number} angle, exact for small ones [rad]
  * @equation largest number beside the diagonal of (matrix now) (matrix then)^T
  * @source geometry
@@ -738,11 +772,13 @@ function takenBack({origin:o,shift:d,matrix:M},p){
  */
 function turnOf({matrix:B},{matrix:A}=still){
  let most=0
- for(let r=0;r<3;r++)for(let c=0;c<3;c++)if(r!==c)most=max(most,abs(B[3*r]*A[3*c]+B[3*r+1]*A[3*c+1]+B[3*r+2]*A[3*c+2]))
+ for(let r=0;r<3;r++)for(let c=0;c<3;c++)if(r!==c)most=max(most,abs(B[3*r]*A[3*c]+B[3*r+1]*A[3*c+1]+B[3*r+2]*A[3*c+2])) // not a limit: the largest one is the answer
  return most
 }
 /** Does a loc lie exactly where its root puts it?
- * @param {object} strand - guide: line, rest [mm]
+ * @param {object} strand - guide of the loc
+ * @param {number[][]} strand.line - its points now [mm]
+ * @param {number[][]} strand.rest - its points at rest [mm]
  * @param {(object|null)} at - movement of its root, null when it has not moved [mm, none]
  * @returns {boolean} true when no point is off by more than 0.000001 mm [none]
  * @equation largest |line - carried(rest)| over all points and axes
@@ -750,7 +786,7 @@ function turnOf({matrix:B},{matrix:A}=still){
  * @limits none
  */
 export function atHome({line,rest},at){
- const seat=at??still,p=[0,0,0]
+ const seat=at??still,p=[0,0,0] // not a limit: null stands for a root that has not moved
  return line.every((x,j)=>{carried(seat,rest[j],0,p);return x.every((v,c)=>abs(v-p[c])<1e-6)})
 }
 
@@ -766,6 +802,7 @@ export class Rods{
   * @param {object} options.ground - skin contact, result of `ground` in sim-engine.js [none]
   * @param {object[]} options.links - ties between locs that grow into each other, result of `links` in sim-engine.js [none]
   * @param {Function} options.stemOf - length of a loc that belongs to its neck, stemOf(guide) [mm]
+  * @returns {Rods} all locs at rest
   * @equation see `Rod`
   * @source this file
   * @limits rod-rest, rod-stem, rod-stiffness
@@ -798,6 +835,13 @@ export class Rods{
   */
  fit(){
   const {base,settings,scalp}=this,square=hairSquare(scalp),firm=firmness(base.stiffness),more=firmness(settings.stiffness)/firm,heavy=settings.density/base.density
+  /** Stiffness of a loc against bending in the resting pose.
+   * @param {number} radius - its radius [mm]
+   * @returns {number} stiffness [N mm2]
+   * @equation firmness x `locStiffness`
+   * @source `locStiffness` in carry.js
+   * @limits rod-stiffness
+   */
   const bending=radius=>firm*locStiffness({radius,square,density:base.density/1000},scalp)
   this.water=1+(fixed.wetWeight-1)*scalp.wetness
   for(const rod of this.rods){
@@ -826,7 +870,7 @@ export class Rods{
   * @param {Float64Array} x - one of its poses, 3 per joint [mm]
   * @param {number} p - 2 j for joint j, 2 j - 1 for the middle of the piece before it [none]
   * @param {number[]} out - receives the place [mm]
-  * @returns {number[]} out
+  * @returns {number[]} out [mm]
   * @equation none, bookkeeping
   * @source this file
   * @limits none
@@ -918,7 +962,7 @@ export class Rods{
     const a=3*j,x=rod.x,dx=x[a]-x[a-3],dy=x[a+1]-x[a-2],dz=x[a+2]-x[a-1],d=sqrt(dx*dx+dy*dy+dz*dz)
     const px=across[a],py=across[a+1],pz=across[a+2],qx=own[a],qy=own[a+1],qz=own[a+2]
     angles[j]=atan2(((py*qz-pz*qy)*dx+(pz*qx-px*qz)*dy+(px*qy-py*qx)*dz)/d,px*qx+py*qy+pz*qz)
-    most=max(most,abs(angles[j]))
+    most=max(most,abs(angles[j])) // not a limit: asks whether there is any twist
    }
    if(most>1e-9){h.roll=angles;this.roll(rod,angles)}
    if(!rod.awake)this.lie(rod)
@@ -931,7 +975,7 @@ export class Rods{
   * @source this file
   * @limits none
   */
- pace(rod){let most=0;for(let i=0;i<rod.v.length;i+=3)most=max(most,rod.v[i]**2+rod.v[i+1]**2+rod.v[i+2]**2);rod.speed=sqrt(most)}
+ pace(rod){let most=0;for(let i=0;i<rod.v.length;i+=3)most=max(most,rod.v[i]**2+rod.v[i+1]**2+rod.v[i+2]**2);rod.speed=sqrt(most)} // not a limit: the fastest joint is the answer
  /** Gives the pieces of a rod directions that are carried from its root without twist.
   * @param {Rod} rod - the loc in its pose x [none]
   * @param {object} at - movement of its root, {origin, shift, matrix} [mm, none]
@@ -1153,8 +1197,15 @@ export class Rods{
   */
  piece(t,share,head,fade){
   const {rods,settings}=this,N=head.to.matrix,g=settings.gravity*1000,down=this.upright?[0,0,-g]:[-N[6]*g,-N[7]*g,-N[8]*g]
-  // The first joint of a loc can have no width at all.
-  const air=(speed,radius)=>exp(-t*(choices.sway*settings.damping+(radius>0?choices.air*choices.airDensity*speed/(PI*radius*settings.density*this.water*1e-12):0)))
+  /** What air and the slide of the hairs on each other leave of a speed in this piece of time.
+   * @param {number} speed - speed of the joint [mm/s]
+   * @param {number} radius - radius of the loc there; the first joint of a loc can have none [mm]
+   * @returns {number} share of the speed that is left [ratio]
+   * @equation exp(-t (sway damping + c rho_air v / (pi r rho))), drag of a cylinder across its way over its mass
+   * @source `sway`, `air` and `airDensity` in `choices`
+   * @limits rod-damping
+   */
+  const air=(speed,radius)=>exp(-t*(choices.sway*settings.damping+(radius>0?choices.air*choices.airDensity*speed/(PI*radius*settings.density*this.water*1e-12):0))) // not a limit: a joint without width has no air around it
   for(const rod of rods){
    if(!rod.awake)continue
    const {stemFrom,stemTo,stemNow,edgeFrom,edgeTo,edgeNow}=rod
@@ -1347,7 +1398,10 @@ export class Rods{
  }
  /** Where the hand holds its loc: the place it wants, but not further from the root than the loc is long, and not under the skin.
   * @param {Rod} rod - the loc [none]
-  * @param {object} grab - {index, target, ropes} [none, mm]
+  * @param {object} grab - what the hand does
+  * @param {number} grab.index - joint in the hand, also between two joints [none]
+  * @param {number[]} grab.target - place of the hand [mm]
+  * @param {(object[]|null)} grab.ropes - tight hairs between hand and loc, or null for a hand on the loc itself, see `step` [mm]
   * @returns {number[]} the place [mm]
   * @equation root + (target - root) min(1, reach / distance)
   * @source `substep` in sim-engine.js
@@ -1365,7 +1419,9 @@ export class Rods{
  }
  /** Closes the hand on a loc.
   * @param {Rod} rod - the loc, its equations are written [none]
-  * @param {object} grab - as in `step` [none, none, mm]
+  * @param {object} grab - what the hand does
+  * @param {number} grab.index - joint in the hand, also between two joints [none]
+  * @param {(object[]|null)} grab.ropes - tight hairs between hand and loc, or null for a hand on the loc itself, see `step` [mm]
   * @param {number[]} goal - result of `reachFor` [mm]
   * @returns {undefined} adds springs to its equations
   * @equation spring between the held place and the goal, never stronger than `choices.hand.most`; a rope pulls only when it is tight
@@ -1489,7 +1545,11 @@ export class Rods{
   */
  park(){for(const rod of this.rods)if(rod.awake){this.stop(rod);this.write(rod)}}
  /** Writes the pose of a rod into its guide.
-  * @param {Rod} rod - the loc [none]
+  * @param {Rod} rod - the loc
+  * @param {object} rod.strand - its guide
+  * @param {number[][]} rod.strand.line - points of the guide [mm]
+  * @param {Float64Array} rod.x - pose of the rod, 3 per joint [mm]
+  * @param {number} rod.n - number of its last joint [none]
   * @returns {undefined} moves the points of the guide
   * @equation none, bookkeeping
   * @source this file
