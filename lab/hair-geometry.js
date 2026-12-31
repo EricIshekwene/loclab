@@ -94,13 +94,15 @@ export function outline({s, phase, alt, swirl}, x, a) {
 }
 
 // Hairs that lie loosely on the shaft or stand away from it. `path` takes a
-// shade for each new hair, then its points with their place along the loc.
+// shade for each new hair, and whether it runs along the whole loc ('long'), goes
+// back into the loc ('loop') or ends in the open ('open'), then its points with
+// their place along the loc.
 export function looseHairs(shaft, path) {
   const {h, s, n, frames, tail, rootGain, alt} = shaft
   let R = rng(h.seed ^ 0x32ab6)
   for (let j = 0; j < 28; j++) {
     const theta = R() * PI * 2, wave = .3 + R() * .54, shade = .004 + R() ** 3 * .065
-    path.start(shade)
+    path.start(shade, 'long')
     for (let f = 0; f <= n; f++) {
       const {center, u, v, r, x, material} = frames[f]
       const a = theta + material * wave + .28 * sin(theta + material * .65) + .07 * sin(theta + material * 2.34) + .16 * sin(alt + material * 1.25)
@@ -114,7 +116,7 @@ export function looseHairs(shaft, path) {
     const tip = j < loops * (.045 + s.tip * .19), theta = R() * 2 * PI, span = 3 + R() * 11
     const begin = tip ? h.L - span * (.99 - s.tip * .47 * tail) : rootGain + R() * (h.L - rootGain - span)
     const shade = .004 + R() ** 4 * .087, rate = R() * 2 - 1, height = (.28 + R() ** 2 * 4.1) * s.frizz, free = R() < .42, curls = 11 + R() * 18
-    path.start(shade)
+    path.start(shade, free ? 'open' : 'loop')
     for (let l = 0, N = (s.arealRoots || s.patch) ? 67 : 29; l <= N; l++) {
       const t = l / N, dist = begin + t * span
       const pos = dist * n / h.L, lo = min(n - 1, floor(pos)), {center: p, u, v, w, r} = frames[lo], {center: q, r: next} = frames[lo + 1]
@@ -139,7 +141,7 @@ export function openEnds(shaft, path) {
     for (let l = 0; l < 7; l++) {
       const spread = family() * .31, tail = a + family() * .18, bright = .006 + .031 * family() ** 3
       const p = family(), len = rise * (.58 + .79 * family()), off = family() * 1.15
-      path.start(bright)
+      path.start(bright, 'open')
       for (let i = 0; i <= 38; i++) {
         const t = i / 38, m = 1 - t, d = h.L - m * start, f = d / h.L * n, k = min(n - 1, floor(f)), e = f - k
         const {center: q, r} = frames[k], {center: o, u, v, w, r: next} = frames[k + 1]

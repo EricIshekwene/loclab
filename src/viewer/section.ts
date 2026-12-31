@@ -8,7 +8,10 @@ export interface PackedHairs {
   index: Uint16Array | Uint32Array
   cuts: Uint32Array
   batches: number
+  // First point and number of points of each root hair.
   slots: Uint32Array
+  // The same for the pieces of the wound and loose hairs: 4 x number + kind, first point, number of points.
+  parts: Uint32Array
   points: number
   hairs: number
   joints: number

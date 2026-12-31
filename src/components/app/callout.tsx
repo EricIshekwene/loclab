@@ -17,6 +17,9 @@ function alongLoc(id: string) {
   return [0, 1, 2].map(i => loc.live[3 * k + i] * (1 - t) + loc.live[3 * m + i] * t)
 }
 
+// Hairs from the scalp, hairs wound round a loc and loose hairs on it have numbers of their own.
+const kinds = {root: 'Hair', wound: 'Wound hair', loose: 'Loose hair'}
+
 export function Callout() {
   const chosen = useCase(c => c.selected) ?? '', open = useLab(s => s.panel === 'loc'), growth = useCase(c => c.growth.find(g => g.id === c.selected)), settings = useCase(c => c.settings)
   // With the hair tool it is about the hair in the hand, not about its loc.
@@ -53,7 +56,7 @@ export function Callout() {
     return lab.onFrame(place)
   }, [id, byHair])
   if (!id) return null
-  const name = byHair ? `Hair ${hair!.serial + 1}` : `Loc ${id}`
+  const name = byHair ? `${kinds[hair!.kind]} ${hair!.serial + 1}` : `Loc ${id}`
   return (
     <div className="pointer-events-none absolute inset-0 overflow-hidden">
       <svg className="absolute inset-0 size-full" aria-hidden><polyline ref={line} fill="none" stroke="var(--primary)" strokeWidth="1.25" /></svg>

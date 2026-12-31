@@ -95,6 +95,9 @@ vec3 colourOf(Point o, vec3 world, vec3 eye, mat3 room) {
 // Each entry tells of one hair: its first vertex, the vertex after its last, where
 // its stump ends (with a fraction, less than the first for none), and whether the
 // rest is still in the loc. They are sorted.
+// For a hair on the surface of the loc it tells of a stretch that was pulled out:
+// the first vertex in it, the one after the first vertex behind it, where the hair
+// stops before it, and with a minus sign where it goes on. See lab/scalp/gaps.js.
 const fateCheck = /* glsl */`
 #if CHANGED
 uniform highp sampler2D uFates;
@@ -109,8 +112,9 @@ vec4 fateOf(int i) {
 #else
 vec4 fateOf(int i) { return vec4(-1.); }
 #endif
-// 0 is a stump, 1 what is still in the loc, 2 is gone, less than 0 is a whole hair.
-float partOf(vec4 fate, float i) { return fate.x < 0. ? -1. : i <= fate.z ? 0. : fate.w > .5 ? 1. : 2.; }
+// For the piece from vertex i to the next: 0 is a stump, 1 what is still in the
+// loc, 2 is gone, less than 0 is a whole hair.
+float partOf(vec4 fate, float i) { return fate.x < 0. ? -1. : i <= fate.z ? 0. : fate.w > .5 || (fate.w < 0. && i + 1. > -fate.w) ? 1. : 2.; }
 `
 
 const outside = 'gl_Position = vec4(2., 2., 2., 1.);'
@@ -128,11 +132,20 @@ in uvec4 pack;
 uniform vec3 uLow, uBox;
 out vec4 vColour;
 out float vPart;
+#if CHANGED
+flat out vec4 vGap;
+out float vAt;
+#endif
 ${strandCommon}
 ${fateCheck}
 void main() {
   vec4 a = vec4(unpackSnorm2x16(pack.x), unpackSnorm2x16(pack.y)) * .5 + .5;
-  float part = partOf(fateOf(gl_VertexID), float(gl_VertexID));
+  vec4 fate = fateOf(gl_VertexID);
+  bool gap = fate.x >= 0. && fate.w < 0.;
+  float part = gap ? -1. : partOf(fate, float(gl_VertexID));
+#if CHANGED
+  vGap = gap ? fate : vec4(-1.); vAt = float(gl_VertexID);
+#endif
   Point o = look(uLow + uBox * a.xyz, a.w * uJoints, pack.zw, part);
   vPart = part;
   if (uRootsOnly && o.kind != 0) { vColour = vec4(0.); ${outside} return; }
@@ -144,11 +157,16 @@ void main() {
   fragmentShader: /* glsl */`
 in vec4 vColour;
 in float vPart;
+#if CHANGED
+flat in vec4 vGap;
+in float vAt;
+#endif
 layout(location = 0) out vec4 colour;
 void main() {
 #if CHANGED
-  // Between a stump and the rest of its hair is a gap.
-  if (vPart > 1.001 || abs(vPart - round(vPart)) > .001) discard;
+  // Between a stump and the rest of its hair is a gap. What was pulled out of the
+  // surface of the loc is gone too. The end of each piece of line knows about it.
+  if (vPart > 1.001 || abs(vPart - round(vPart)) > .001 || (vGap.x >= 0. && vAt > vGap.z && vAt < -vGap.w)) discard;
 #endif
   colour = vColour;
 }`,
@@ -195,7 +213,7 @@ void main() {
   bool end = corner.y > .5;
   Made a = FROM;
   int first = uFirst + gl_InstanceID;
-  vec4 fate = fateOf(first);
+  vec4 fate = fateOf(first + 1);
   float part = partOf(fate, float(first));
   uint what = a.rest.y >> 24;
   bool root = (what & 127u) == 0u;
@@ -211,6 +229,8 @@ void main() {
   }
   // A stump ends where the hair was cut, also between two points.
   if (end && part == 0. && fate.z < float(first + 1)) o.p = mix(now(a, part).p, o.p, fate.z - float(first));
+  // Behind a gap it goes on in the same way.
+  if (!end && fate.w < 0. && part == 1. && float(first) < -fate.w) o.p = mix(o.p, now(b, part).p, -fate.w - float(first));
   vec4 world = modelMatrix * vec4(o.p, 1.), view = viewMatrix * world;
   vec3 dir = mat3(viewMatrix) * mat3(modelMatrix) * o.t, aim = isOrthographic ? vec3(0., 0., 1.) : normalize(-view.xyz);
   vec3 right = cross(dir, aim);

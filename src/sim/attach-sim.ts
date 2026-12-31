@@ -3,7 +3,7 @@
 import {loadEngine} from '../../lab/engine.js'
 import {Simulation} from '../../lab/simulation.js'
 import {appearanceOf, sectionKey} from '../../lab/section-key.js'
-import type {CaseState, FromSim, HairPath, Lost, Pose, Readings, Row, Settings, Strands, ToSim, Workspace} from './protocol'
+import type {Bare, CaseState, FromSim, HairPath, Lost, Pose, Readings, Row, Settings, Strands, ToSim, Workspace} from './protocol'
 
 type Sim = InstanceType<typeof Simulation>
 type Port = {postMessage(message: unknown, transfer?: Transferable[]): void; onmessage: ((e: MessageEvent) => void) | null}
@@ -19,7 +19,7 @@ const actions = new Set(['set', 'setTogether', 'grow', 'toggleLock', 'lockAll', 
 export function attachSim(port: Port, breathe: () => Promise<void>) {
   const post = (message: FromSim, transfer: Transferable[] = []) => port.postMessage(message, transfer)
   const sims = new Map<Workspace, Sim>()
-  let engine: unknown, builders: MessagePort[] = [], build = 0, sent = {state: -1, pose: -1, lost: null as Lost[] | null}, showing: Sim | null = null
+  let engine: unknown, builders: MessagePort[] = [], build = 0, sent = {state: -1, pose: -1, lost: null as Lost[] | null, bare: null as Bare[] | null}, showing: Sim | null = null
   let looking = false, running = false, speed = 1
   let work: Promise<void> = Promise.resolve()
 
@@ -36,15 +36,16 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
   // `whole` also tells what usually only comes when it has changed.
   function poseOf(sim: Sim, withLines: boolean, whole = false): Pose {
     const living: any = sim.living, lost: Lost[] | null = living ? living.lost() : null, told = whole || lost !== sent.lost
-    sent.lost = lost
+    const bare = sim.pulled.bare as Bare[], bared = whole || bare !== sent.bare
+    sent.lost = lost; sent.bare = bare
     return {
       kind: 'pose', workspace: sim.workspace as Workspace, build, lines: withLines ? flat(sim.strands).lines : null,
       position: sim.position.toArray(), quaternion: sim.rotation.toArray(),
       targetPosition: sim.targetPosition.toArray(), targetQuaternion: sim.targetRotation.toArray(),
       probes: sim.probes.map((p: any) => ({id: p.id, owner: p.owner, line: p.line})),
       hairs: sim.hairLines() as HairPath[], crossing: sim.crossing?.line ?? null, speed,
-      skin: living?.skin ?? null, lost: told ? lost : null, readings: living?.readings ?? null,
-      pieces: living?.pieces.map((p: any) => ({id: p.id, kind: p.kind, owner: p.owner, serial: p.serial, line: p.line, radiusMm: p.radiusMm, bulb: p.bulb})) ?? [],
+      skin: living?.skin ?? null, lost: told ? lost : null, bare: bared ? bare : null, readings: sim.readings as Readings | null,
+      pieces: living?.pieces.map((p: any) => ({id: p.id, kind: p.kind, owner: p.owner, serial: p.serial, line: p.line, radiusMm: p.radius, bulb: p.bulb})) ?? [],
     }
   }
   const postPose = (pose: Pose) => post(pose, [...(pose.lines ? [pose.lines.buffer] : []), ...(pose.skin?.levels.flatMap(g => g ? [g.data.buffer] : []) ?? [])] as Transferable[])
@@ -85,9 +86,9 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
       held: sim.grip?.kind ?? '', info: sim.info, peaks: sim.peaks,
       carried: sim.carried && {...sim.carried, residuals: undefined}, settling: !!sim.awaiting,
       growth: sim.pair.map((id: string) => sim.growthOf(id)), traits: sim.traitsOf(),
-      released: sim.released.map((r: any) => ({id: r.id, owner: r.owner, serial: r.serial, material: r.material})),
-      hair: sim.currentHair()?.id ?? '', gripPercent: sim.gripPercent, material: sim.material, scope: sim.scope, baseline: !!sim.baseline,
-      plan: sim.planState(), recorded: sim.recording?.frames.length ?? 0, readings: (sim.living?.readings ?? null) as Readings | null,
+      released: sim.freed as CaseState['released'],
+      hair: sim.chosenHair, gripPercent: sim.gripPercent, material: sim.material, scope: sim.scope, baseline: !!sim.baseline,
+      plan: sim.planState(), recorded: sim.recording?.frames.length ?? 0, readings: sim.readings as Readings | null,
     }
   }
   function report(sim: Sim) {
