@@ -156,7 +156,7 @@ static int inverse(const M4*a,M4*r,double low){
 }
 
 // ---------------------------------------------------------------- the state
-enum{GRAVITY_X,GRAVITY_Y,GRAVITY_Z,INERTIA,DRAG,NEWTONS,NEWTON_TOL,OUTERS,OUTER_TOL,SWEEPS,MOVE_LIMIT,SKIN,PUSH,KINETIC,LIGHT,ADHESION,SELF_SKIP,RELAX,CONTACTS,SPIN_RUB,NUMBERS=32};
+enum{GRAVITY_X,GRAVITY_Y,GRAVITY_Z,INERTIA,DRAG,NEWTONS,NEWTON_TOL,OUTERS,OUTER_TOL,SWEEPS,MOVE_LIMIT,SKIN,PUSH,KINETIC,LIGHT,ADHESION,SELF_SKIP,RELAX,CONTACTS,SPIN_RUB,WRAP_X,WRAP_Y,NUMBERS=32};
 enum{I_TIME,I_STEP,I_STEPS,I_REJECTED,I_NEWTONS,I_OUTERS,I_LEFT,I_CONTACTS,I_PAIRS,I_COLOURS,I_GAP,I_MOVE,I_BUILDS,I_SOFTER,I_UNSETTLED,I_SOLVES,I_CLOSEST};
 enum{E_KINETIC,E_STRETCH,E_BEND,E_TWIST,E_HEIGHT,E_GUIDE,E_WORK,E_RUB,E_DRAG,E_LOAD,E_LOST};
 enum{MAT_E,MAT_G,MAT_RHO,MAT_MU,MAT_SCALES,MAT_SPARE,MATS=6};
@@ -192,6 +192,7 @@ struct Sim{
  int *cellOf,*cellHead,*cellList,*cell3,cells;int*cnt;
  double P[NUMBERS],info[NUMBERS],energy[NUMBERS];
  double dt,dtSoft,skinNow,geo,shrink;int newton,relaxOnly,useW,base,built,adapt;
+ int across[2];double per[2]; // cells across the patch and cells per mm where its borders wrap round
  double*links;int nl,capL;
  void*pool;
 };
@@ -591,19 +592,28 @@ static void nearest(v4 p,v4 d1,v4 q,v4 d2,int endless,double*u,double*v){
 INLINE double halfWidth(Sim*S,int e,v4 n){
  double a=S->ha[e]*dot(n,get3(S->m1+3*e)),b=S->hb[e]*dot(n,get3(S->m2+3*e)),c=dot(n,get3(S->t+3*e));return root(a*a+b*b+S->ha[e]*S->hb[e]*c*c);
 }
+/* Borders that wrap round: how far hair b has to be moved so that its copy nearest to edge a is met.
+   No near pair is ever half a patch apart, so the answer is always clear. */
+INLINE v4 copyOf(Sim*S,int a,int b){
+ v4 s={0};
+ for(int c=0;c<2;c++){double w=S->P[WRAP_X+c];if(w>0)s[c]=w*__builtin_floor((.5*(S->x[3*a+c]+S->x[3*a+3+c]-S->x[3*b+c]-S->x[3*b+3+c]))/w+.5);}
+ return s;
+}
+INLINE int wraps(Sim*S){return S->P[WRAP_X]>0||S->P[WRAP_Y]>0;}
 INLINE unsigned bucket(int x,int y,int z,int cells){return ((unsigned)x*73856093u^(unsigned)y*19349663u^(unsigned)z*83492791u)&(unsigned)(cells-1);}
 static void pairsOf(Sim*S,int from,int to,int wk){
  (void)wk;int fill=S->base;
  for(int i=from;i<to;i++){
-  int n=0,*out=fill?S->pb+S->cnt[i]:0;
+  int n=0,*out=fill?S->pb+S->cnt[i]:0,round=wraps(S);
   if(i+1<S->nn&&S->hairOf[i+1]==S->hairOf[i]){
    v4 p=get3(S->x+3*i),d1=get3(S->x+3*i+3)-p;double wi=larger(S->ha[i],S->hb[i]);
    for(int m=0;m<27;m++){
-    int cx=S->cell3[3*i]+m%3-1,cy=S->cell3[3*i+1]+m/3%3-1,cz=S->cell3[3*i+2]+m/9-1;unsigned b=bucket(cx,cy,cz,S->cells);
+    int cx=S->cell3[3*i]+m%3-1,cy=S->cell3[3*i+1]+m/3%3-1,cz=S->cell3[3*i+2]+m/9-1;
+    if(S->P[WRAP_X]>0)cx=(cx+S->across[0])%S->across[0];if(S->P[WRAP_Y]>0)cy=(cy+S->across[1])%S->across[1];unsigned b=bucket(cx,cy,cz,S->cells);
     for(int k=S->cellHead[b];k<S->cellHead[b+1];k++){
      int j=S->cellList[k];if(j<=i||S->cell3[3*j]!=cx||S->cell3[3*j+1]!=cy||S->cell3[3*j+2]!=cz)continue;
      if(S->hairOf[j]==S->hairOf[i]&&(S->P[SELF_SKIP]<0||j-i<=(int)S->P[SELF_SKIP]))continue;
-     v4 q=get3(S->x+3*j),d2=get3(S->x+3*j+3)-q;double u,v;nearest(p,d1,q,d2,0,&u,&v);
+     v4 q=get3(S->x+3*j),d2=get3(S->x+3*j+3)-q;if(round)q+=copyOf(S,i,j);double u,v;nearest(p,d1,q,d2,0,&u,&v);
      v4 d=p+d1*u-q-d2*v;double lim=wi+larger(S->ha[j],S->hb[j])+S->skinNow;if(dot(d,d)>=lim*lim)continue;
      if(fill){int at=n;while(at>0&&out[at-1]>j){out[at]=out[at-1];at--;}out[at]=j;S->pa[S->cnt[i]+n]=i;}
      n++;
@@ -625,9 +635,11 @@ static void neighbours(Sim*S,double reachMore){
  int nn=S->nn;double most=0,wide=0;
  for(int i=0;i+1<nn;i++)if(S->hairOf[i]==S->hairOf[i+1]){most=larger(most,S->len[i]);wide=larger(wide,larger(S->ha[i],S->hb[i]));}
  S->skinNow=larger(S->P[SKIN],reachMore);double cell=most+2*wide+S->skinNow,inv=1/cell;
+ for(int c=0;c<2;c++){double w=S->P[WRAP_X+c];S->per[c]=inv;if(w>0){S->across[c]=(int)__builtin_floor(w*inv);if(S->across[c]<3)S->across[c]=3;S->per[c]=S->across[c]/w;}}
  for(int k=0;k<=S->cells;k++)S->cellHead[k]=0;
  for(int i=0;i<nn;i++){S->cellOf[i]=-1;if(i+1<nn&&S->hairOf[i]==S->hairOf[i+1]){
-  for(int c=0;c<3;c++)S->cell3[3*i+c]=(int)__builtin_floor(.5*(S->x[3*i+c]+S->x[3*i+3+c])*inv);
+  for(int c=0;c<3;c++)S->cell3[3*i+c]=(int)__builtin_floor(.5*(S->x[3*i+c]+S->x[3*i+3+c])*(c<2?S->per[c]:inv));
+  for(int c=0;c<2;c++)if(S->P[WRAP_X+c]>0){int m=S->cell3[3*i+c]%S->across[c];S->cell3[3*i+c]=m<0?m+S->across[c]:m;}
   S->cellOf[i]=(int)bucket(S->cell3[3*i],S->cell3[3*i+1],S->cell3[3*i+2],S->cells);S->cellHead[S->cellOf[i]+1]++;}}
  for(int k=0;k<S->cells;k++)S->cellHead[k+1]+=S->cellHead[k];
  for(int i=nn-1;i>=0;i--)if(S->cellOf[i]>=0)S->cellList[--S->cellHead[S->cellOf[i]+1]]=i;
@@ -671,7 +683,7 @@ static void meet(Sim*S,int from,int to,int wk){
   Contact*C=S->con+k;int a=S->pa[k],b=S->pb[k],ea=S->start[S->hairOf[a]+1];v4 n,vt={0},tb={0};double gap,wide,rb=0,sa,sb=0;
   if(it==0){C->on=0;C->r=(v4){0};C->a=a;C->b=b;}
   if(b>=0){
-   v4 p=get3(S->x+3*a),d1=get3(S->x+3*a+3)-p,q=get3(S->x+3*b),d2=get3(S->x+3*b+3)-q;nearest(p,d1,q,d2,0,&sa,&sb);
+   v4 p=get3(S->x+3*a),d1=get3(S->x+3*a+3)-p,q=get3(S->x+3*b),d2=get3(S->x+3*b+3)-q;if(wraps(S))q+=copyOf(S,a,b);nearest(p,d1,q,d2,0,&sa,&sb);
    v4 d=p+d1*sa-q-d2*sb;double dist=size(d);if(it==0){C->start=dist;C->wide=larger(S->ha[a],S->hb[a])+larger(S->ha[b],S->hb[b]);C->thin=smaller(S->ha[a],S->hb[a])+smaller(S->ha[b],S->hb[b]);C->clear=1e30;}
    if((sa>=1&&a+2<ea)||(sb>=1&&b+2<S->start[S->hairOf[b]+1])){C->on=0;continue;} // the next edge has this place at its start
    if(dist>1e-12)n=d*(1/dist);else{n=cross(d1,d2);double l=size(n);n=l>0?n*(1/l):axis(2);}
@@ -997,9 +1009,10 @@ static double turnsOf(v4 a0,v4 a1,v4 b0,v4 b1){
  double side=dot(cross(b1-b0,a1-a0),r13);return side==0?0:side>0?sum/(4*PI):-sum/(4*PI);
 }
 /* How often two stretches of hair wind round each other: nodes i0..i1 against nodes j0..j1 (turns, signed). */
-double OUT(ss_winding)(Sim*S,int i0,int i1,int j0,int j1){
- double sum=0;for(int i=i0;i<i1;i++)for(int j=j0;j<j1;j++)sum+=turnsOf(get3(S->x+3*i),get3(S->x+3*i+3),get3(S->x+3*j),get3(S->x+3*j+3));return sum;
+static double windingOf(Sim*S,int i0,int i1,int j0,int j1,v4 far){
+ double sum=0;for(int i=i0;i<i1;i++)for(int j=j0;j<j1;j++)sum+=turnsOf(get3(S->x+3*i),get3(S->x+3*i+3),get3(S->x+3*j)+far,get3(S->x+3*j+3)+far);return sum;
 }
+double OUT(ss_winding)(Sim*S,int i0,int i1,int j0,int j1,double x,double y){v4 far={x,y,0,0};return windingOf(S,i0,i1,j0,j1,far);}
 static double alongHair(Sim*S,int e,double s){double l=0;for(int i=S->start[S->hairOf[e]];i<e;i++)l+=S->rest[i];return l+s*S->rest[e];}
 static int nodeAt(Sim*S,int h,double place,int up){int i=S->start[h],e=S->start[h+1]-1;double l=0;while(i<e&&l+S->rest[i]*(up?1e-9:1-1e-9)<place){l+=S->rest[i];i++;}return i;}
 /* Lists every place where two hairs touch, with the winding of the stretch around it.
@@ -1014,15 +1027,16 @@ int OUT(ss_links)(Sim*S,double reach){
  if(n>S->capL){drop(S->links);S->capL=n+n/4+16;S->links=take(sizeof(double)*10*S->capL);}
  int m=0;
  for(int i=0;i<n;){
-  int k=o[i],ha=S->hairOf[S->pa[k]],hb=S->hairOf[S->pb[k]];double a=alongHair(S,S->pa[k],S->con[k].sa),b=alongHair(S,S->pb[k],S->con[k].sb),a0=a,a1=a,b0=b,b1=b,f=0,g=1e30;int c=0;
+  int k=o[i],ha=S->hairOf[S->pa[k]],hb=S->hairOf[S->pb[k]];double a=alongHair(S,S->pa[k],S->con[k].sa),b=alongHair(S,S->pb[k],S->con[k].sb),a0=a,a1=a,b0=b,b1=b,f=0,g=1e30;int c=0;v4 far=copyOf(S,S->pa[k],S->pb[k]);
   for(;;){
    f+=size(get3(S->pr+3*k));g=smaller(g,S->con[k].clear);c++;i++;if(i>=n)break;
    k=o[i];if(S->hairOf[S->pa[k]]!=ha||S->hairOf[S->pb[k]]!=hb)break;
+   v4 now=copyOf(S,S->pa[k],S->pb[k])-far;if(dot(now,now)>0)break; // another copy of the same hair
    a=alongHair(S,S->pa[k],S->con[k].sa);b=alongHair(S,S->pb[k],S->con[k].sb);if(a>a1+reach||b>b1+reach||b<b0-reach)break;
    a1=larger(a1,a);b0=smaller(b0,b);b1=larger(b1,b);
   }
   int i0=nodeAt(S,ha,a0-reach,0),i1=nodeAt(S,ha,a1+reach,1),j0=nodeAt(S,hb,b0-reach,0),j1=nodeAt(S,hb,b1+reach,1);if(ha==hb&&j0<i1){int c0=(i1+j0)/2;i1=c0;j0=c0+1;}
-  double*L=S->links+10*m++;L[0]=ha;L[1]=hb;L[2]=a0;L[3]=a1;L[4]=b0;L[5]=b1;L[6]=ss_winding(S,i0,i1,j0,j1);L[7]=c;L[8]=f;L[9]=g;
+  double*L=S->links+10*m++;L[0]=ha;L[1]=hb;L[2]=a0;L[3]=a1;L[4]=b0;L[5]=b1;L[6]=windingOf(S,i0,i1,j0,j1,far);L[7]=c;L[8]=f;L[9]=g;
  }
  drop(o);S->nl=m;return m;
 }

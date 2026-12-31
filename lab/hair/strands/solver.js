@@ -14,7 +14,7 @@ const {PI,hypot}=Math
 const arrays=['start','x','v','spin','second','twistNow','edgeLength','halfWidth','halfThickness','natural','material','holdBy','holdSpinBy','load','guide','tools','settings','info','energy','reaction','tension','links','hairOf','aim']
 const stride={x:3,v:3,second:3,natural:3,load:3,aim:3,reaction:4,material:6}
 const whole=new Set(['start','holdBy','holdSpinBy','hairOf'])
-const settingAt={gravity:0,inertia:3,drag:4,newtonSteps:5,newtonTolerance:6,rounds:7,tolerance:8,sweeps:9,moveLimit:10,margin:11,pushOut:12,sliding:13,lightLoad:14,adhesion:15,selfSkip:16,overRelax:17,contacts:18,spinRub:19}
+const settingAt={gravity:0,inertia:3,drag:4,newtonSteps:5,newtonTolerance:6,rounds:7,tolerance:8,sweeps:9,moveLimit:10,margin:11,pushOut:12,sliding:13,lightLoad:14,adhesion:15,selfSkip:16,overRelax:17,contacts:18,spinRub:19,wrap:20}
 const infoAt={time:0,step:1,steps:2,rejected:3,newtonSteps:4,rounds:5,left:6,contacts:7,pairs:8,colours:9,gap:10,move:11,lists:12,softened:13,unsettled:14,closest:16}
 const energyAt={motion:0,stretch:1,bend:2,twist:3,height:4,guide:5,work:6,rub:7,drag:8,load:9}
 const kinds={mover:0,plane:1,cylinder:2,sphere:3,capsule:4}
@@ -165,7 +165,8 @@ export class Strands{
  /** Changes a setting by name (README.md, "Settings"). */
  set(name,value){
   if(!(name in settingAt))throw new Error(`Unknown setting ${name}`)
-  const list=name==='gravity'?value:[+value];if([...list].some(v=>!Number.isFinite(v)))throw new Error(`Setting ${name} is not a number`)
+  const list=name==='gravity'||name==='wrap'?value:[+value];if([...list].some(v=>!Number.isFinite(v)))throw new Error(`Setting ${name} is not a number`)
+  if(name==='wrap'){let longest=0;for(const l of this.edgeLength)longest=Math.max(longest,l);if(list.length!==2||list.some(w=>w<0||w>0&&w<6*longest))throw new Error('wrap needs two widths in mm, each 0 (open) or at least six times the longest edge')}
   this.settings.set(list,settingAt[name]);return this
  }
  /** Reads tool k, or changes the fields that are given. */
@@ -202,8 +203,8 @@ export class Strands{
  state(){const I=this.info,o={};for(const k in infoAt)o[k]=I[infoAt[k]];return o}
  /** Force of the holder on a held node [N], and its turning moment about the edge [N mm]. */
  pull(node){return {force:Array.from(this.reaction.subarray(4*node,4*node+3)),moment:this.reaction[4*node+3]}}
- /** Turns by which nodes i0..i1 wind round nodes j0..j1 (Gauss integral, 11-R55). */
- winding(i0,i1,j0,j1){return this.#e.ss_winding(this.#h,i0,i1,j0,j1)}
+ /** Turns by which nodes i0..i1 wind round nodes j0..j1 (Gauss integral, 11-R55); `far` moves the second stretch by [x, y] first, for patches whose borders wrap round. */
+ winding(i0,i1,j0,j1,[x,y]=[0,0]){return this.#e.ss_winding(this.#h,i0,i1,j0,j1,x,y)}
  /** Places where two hairs touch, joined to stretches: {a, b, fromA, toA, fromB, toB, turns, contacts, force, gap, linked}. `linked` = more than half a turn (11-R55). */
  linksNow(reach=1){
   const n=this.#e.ss_links(this.#h,reach),at=n?this.#e.ss_array(this.#h,arrays.indexOf('links')):0,L=new Float64Array(this.#e.memory.buffer,at,10*n),list=[]
