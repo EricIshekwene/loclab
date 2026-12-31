@@ -1,4 +1,4 @@
-import type {ReactNode} from 'react'
+import type {MouseEvent, ReactNode} from 'react'
 import {stageDiameters, stageLengths, stages} from '#lab/settings.js'
 import {Button} from '@/components/ui/button'
 import {Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle} from '@/components/ui/dialog'
@@ -8,6 +8,11 @@ import {lab, useLab} from '@/state/lab'
 import {StageMark} from './marks'
 
 const close = () => lab.store.set({dialog: ''})
+// An offline file carries the licences inside.
+function licences(e: MouseEvent) {
+  const inside = document.getElementById('licences')?.textContent
+  if (inside) { e.preventDefault(); window.open(URL.createObjectURL(new Blob([inside], {type: 'text/plain;charset=utf-8'}))) }
+}
 function Box({name, title, text, wide = false, children}: {name: string; title: string; text: string; wide?: boolean; children: ReactNode}) {
   const open = useLab(s => s.dialog === name)
   return (
@@ -53,7 +58,7 @@ export function Dialogs() {
         <p><b className="font-semibold text-foreground">Estimated.</b> How quickly hair locks, loosens and marries, and how stiff and heavy a loc is. Nobody has measured these on real locs yet. They carry the word “estimate”.</p>
         <p><b className="font-semibold text-foreground">Not shown.</b> A clean part, a pull or a test here is not proof that something is safe on a person. The model does not find knots, and it marks no crossing as solved.</p>
         <p><b className="font-semibold text-foreground">Drawn, not simulated.</b> The small curls on the surface of a loc are a painted texture. The card “What to show” (press V) can hide them, so that you see only the hairs of the simulator. From far away, hairs are drawn with fewer points, at most 0.08 mm beside their true path.</p>
-        <p className="border-t border-line pt-3">Works without internet: <a className="underline underline-offset-2 hover:text-primary" href="https://github.com/EricIshekwene/loclab/raw/refs/heads/main/LocLab.html">full head</a> and <a className="underline underline-offset-2 hover:text-primary" href="https://github.com/EricIshekwene/loclab/raw/refs/heads/main/TwoLocs.html">two locs</a> as one file each.</p>
+        <p className="border-t border-line pt-3">Works without internet: <a className="underline underline-offset-2 hover:text-primary" href="https://github.com/EricIshekwene/loclab/raw/refs/heads/main/LocLab.html">full head</a> and <a className="underline underline-offset-2 hover:text-primary" href="https://github.com/EricIshekwene/loclab/raw/refs/heads/main/TwoLocs.html">two locs</a> as one file each. LocLab is built with <a className="underline underline-offset-2 hover:text-primary" href="/licences.txt" target="_blank" rel="noreferrer" onClick={licences}>the free work of others</a>.</p>
       </div>
     </Box>
   </>

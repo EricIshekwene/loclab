@@ -21,7 +21,7 @@ export async function saveCase() {
 }
 export async function saveMotion() {
   const record = await lab.call('motionRecord')
-  if (record) saveJson('Motion-' + record.start.settings.seed, record); else toast('Nothing has moved yet. Press Moving in the Motion card first.')
+  if (record) saveJson('Motion-' + record.start.settings.seed, record); else toast('Nothing has moved yet. Press Moving in the Tools card first.')
 }
 export async function savePicture() {
   const blob = await lab.run('Taking the picture', async () => { await lab.viewer.whenSettled(); return lab.viewer.photo() })

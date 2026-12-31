@@ -1,9 +1,9 @@
-import data from './data.js'
+import {shell,slots as standard} from './head-data.js'
 import {surfaceGuard} from './skin-correction.js'
 import {Vector3 as V} from 'three'
 const {sin,cos,floor,round,min,max,abs}=Math
 export function surface(x,a,refine=false){
- let X=(x+1.34)*50,Y=(a+1.12)*50,i=floor(X),j=floor(Y),r=X-i,t=Y-j,k=j*135+i,d=data.shell
+ let X=(x+1.34)*50,Y=(a+1.12)*50,i=floor(X),j=floor(Y),r=X-i,t=Y-j,k=j*135+i,d=shell
  let z=(1-t)*((1-r)*d[k]+r*d[k+1])+t*((1-r)*d[k+135]+r*d[k+136])
  if(refine)z+=surfaceGuard(x,a)
  return new V(z*sin(x),8+z*sin(a)*cos(x),53+z*cos(a)*cos(x))
@@ -19,7 +19,7 @@ export function adjacent(a,b){
  return a.id!==b.id&&((abs(U)<1e-6&&V>.02)||(abs(V)<1e-6&&U>.02))
 }
 export function partition(settings){
- if(settings.count===134&&settings.pattern===0)return data.slots
+ if(settings.count===134&&settings.pattern===0)return standard
  const {count,pattern}=settings,slots=[],cols=round(6*Math.sqrt(count/134))
  const digits=n=>String(n).padStart(2,'0')
  for(let sign of [-1,1]){

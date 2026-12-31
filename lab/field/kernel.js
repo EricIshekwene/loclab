@@ -1,6 +1,6 @@
 import {surface,partition} from '../grid.js'
 import {skinQuery} from './mesh.js'
-import data from '../data.js'
+import {shell} from '../head-data.js'
 import {surfaceGuard} from '../skin-correction.js'
 const {asin,atan2,sqrt,max,min,floor}=Math
 export const properties=['contacts','betweenSections','nonlocalSelf','maxOverlapMm','maxBetweenMm','sumBetweenSlipMm','overlaps','over10um','sumOverlapMm','betweenOverlaps','immobileWitnessOverlaps','recorded','maxPoreDriftMm','maxSupportedDriftMm','meanFreeTipShiftMm','meanShiftMm','maxShiftMm','maxEdgeStrain','skinOverPoint1um','maxSkinIntrusionMm','maxHairStrain','freeTips','fixedEndpointOverlaps','maxFixedEndpointOverlapMm','porePairOverlaps','zeroRestLengthHairs']
@@ -31,7 +31,7 @@ function scalp(planes,x,s,support){
    if(!support.mesh(x[i],x[i+1],x[i+2],planes,k)){planes[k+3]=10;missing++}
    continue
   }
-  let A=(u+1.34)*50,B=(a+1.12)*50,l=floor(A),j=floor(B),t=A-l,b=B-j,z=j*135+l,h=data.shell
+  let A=(u+1.34)*50,B=(a+1.12)*50,l=floor(A),j=floor(B),t=A-l,b=B-j,z=j*135+l,h=shell
   const gap=L-((1-b)*((1-t)*h[z]+t*h[z+1])+b*((1-t)*h[z+135]+t*h[z+136]))-(refine?surfaceGuard(u,a):0)
   if(gap>2){planes[k+3]=10;continue}
   const n=coord(u+.0004,a).sub(coord(u-.0004,a)).cross(coord(u,a+.0004).sub(coord(u,a-.0004))).normalize()
