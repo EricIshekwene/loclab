@@ -27,6 +27,8 @@ const actions = new Set(['set', 'setTogether', 'grow', 'toggleLock', 'lockAll', 
 const ahead = new Set(['set', 'setTogether', 'grow', 'toggleLock', 'lockAll', 'loadPreset', 'adjust', 'redrawLengths', 'randomize', 'setScope', 'buildPlan',
   'trialWarnings', 'openTrial', 'loadStudy', 'deselect', 'pause', 'letGo', 'setHairMaterial', 'setGrip', 'growthOf', 'growthReport', 'growthSummary', 'hairsOf', 'setEvents', 'addEvent', 'removeEvent', 'matched', 'matchedFile',
   'undo', 'redo', 'restore', 'motionRecord'])
+// What makes the hair anew. It does not wait until the locs of an older change have grown.
+const remakes = new Set(['set', 'setTogether', 'grow', 'adjust', 'redrawLengths', 'randomize', 'loadPreset', 'setEvents', 'addEvent', 'removeEvent', 'undo', 'redo', 'swapBaseline', 'restore'])
 // What a hand wants to take. It lets go of that when the case changes.
 const grips = new Set(['hold', 'hairAt', 'pullHair', 'takeHair', 'pickHair'])
 
@@ -36,10 +38,13 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
   let engine: unknown, builders: MessagePort[] = [], build = 0, sent = {state: -1, pose: -1, lost: null as Lost[] | null, bare: null as Bare[] | null}, showing: Sim | null = null
   let looking = false, running = false, speed = 1
   // Locs grow side by side in the workers that draw the hairs.
-  let crew = new Crew([]), stopping = false
+  let crew = new Crew([]), stopping = false, skipping = false
   const watch = (sim: Sim, ticket: number, stale = () => false): Watch => {
-    stopping = false
-    return {stopped: () => stopping || stale(), onRound: round => post({kind: 'progress', workspace: sim.workspace as Workspace, ticket, ...round})}
+    stopping = skipping = false
+    return {
+      stopped: () => stopping || stale(), skipped: () => skipping || queue.some(m => m.kind === 'open' || m.kind === 'call' && remakes.has(m.method)),
+      onRound: round => post({kind: 'progress', workspace: sim.workspace as Workspace, ticket, ...round}),
+    }
   }
   let work: Promise<void> = Promise.resolve()
 
@@ -115,11 +120,13 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
     return sum
   }
   // What stands on a square of scalp today.
-  function plotOf({stand, living, settings: s}: any): Plot {
+  function plotOf({stand, living, settings: s, gone: earlier, census}: any): Plot {
     const gone = new Map((living.lost() as Lost[]).map(l => [l.serial, l.stubMm])), lengths = Array.from(stand.lengths as Float32Array, (mm, k) => Math.min(mm, gone.get(k) ?? mm)).filter(mm => mm > 0)
     return {
       id: stand.plot.id, place: regions.find(({at: [u, v]}) => Math.abs(u - s['square.u']) < .005 && Math.abs(v - s['square.v']) < .005)?.id ?? null, sideMm: s['square.side'], areaMm2: stand.areaMm2,
       holes: stand.count, hairs: lengths.length, meanMm: lengths.reduce((a, b) => a + b, 0) / Math.max(1, lengths.length), longestMm: lengths.reduce((a, b) => Math.max(a, b), 0), heightMm: stand.plot.L,
+      // Hairs that hands took on days before this one. Their holes stay empty until the next hair comes.
+      earlier: earlier[census]?.length ?? 0,
     }
   }
   function stateOf(sim: Sim): CaseState {
@@ -138,7 +145,13 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
   }
   function report(sim: Sim) {
     if (sent.pose !== sim.revision.pose) { sent.pose = sim.revision.pose; postPose(poseOf(sim, true)) }
-    if (sent.state !== sim.revision.state) { sent.state = sim.revision.state; post(stateOf(sim)) }
+    if (sent.state !== sim.revision.state) { sent.state = sim.revision.state; const state = stateOf(sim); told.set(sim, state); post(state) }
+  }
+  // The same while the locs of a case are still missing: its values count already, everything else is as it was.
+  const told = new Map<Sim, CaseState>()
+  function reportValues(sim: Sim) {
+    const {settings, locks, edits, steps, canUndo, canRedo} = sim, last = told.get(sim)
+    if (last) post({...last, settings: {...settings}, locks: [...locks] as string[], edits, steps, canUndo, canRedo})
   }
 
   // ---- Doing what the page asks ----------------------------------------------
@@ -156,7 +169,8 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
     return sim
   }
   // What another view takes over. The place of the square of scalp is not part of the head.
-  const headOf = (sim: Sim | null) => (sim as any)?.shared ?? sim
+  // A head that is still parted anew has the two locs of a new parting.
+  const headOf = (sim: Sim | null) => (sim as any)?.shared ?? (sim?.due?.resetSections ? {settings: sim.settings, locks: sim.locks, edits: sim.edits, care: sim.care, pair: sim.homePair} : sim)
   // Bring a workspace to the front. All of them are views of one head, so it
   // takes over what was changed in the last one, unless `own` asks for the case
   // that it had before.
@@ -194,8 +208,8 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
     try {
       if (message.kind === 'open') {
         const sim = present(message.workspace, message.change, message.own)
-        await crew.after(sim, watch(sim, message.ticket))
-        report(sim); answer()
+        if (await crew.after(sim, watch(sim, message.ticket))) report(sim)
+        answer()
         void getReady()
         return
       }
@@ -218,7 +232,8 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
       if (!await crew.before(sim, message.method, message.args, watch(sim, message.ticket))) { sim.notice('Stopped. The case is as it was.'); answer(null); return }
       // A newer date takes the place of one whose hairs are still meeting.
       const value = (sim as any)[message.method](...message.args, ...(message.method === 'grow' ? [true] : []))
-      await crew.after(sim, watch(sim, message.ticket))
+      // Something newer waits. It shows what this one has changed as well.
+      if (!await crew.after(sim, watch(sim, message.ticket))) { reportValues(sim); answer(value); return }
       if (wasLooking && before === build) { looking = false; show(sim, shown(sim), sim.settings, false) }
       report(sim); answer(value)
       if (sim.playing) run()
@@ -240,6 +255,8 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
   }
   // The same while nothing else is asked for. The new date is on screen before.
   async function goOn() {
+    // When the newer request came to nothing, what it had stopped is finished now.
+    if (showing?.due && !looking && !queue.length) { const sim = showing; if (await crew.after(sim, watch(sim, 0))) report(sim) }
     while (showing?.awaiting && !looking && !queue.length) {
       await breathe()
       if (!queue.length && showing.settleGrowth(24)) { report(showing); void getReady() }
@@ -260,7 +277,7 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
   // in a row only the newest counts.
   const queue: ToSim[] = []
   port.onmessage = ({data}: MessageEvent<ToSim | Stop>) => {
-    if (data.kind === 'stop') { stopping = true; return }
+    if (data.kind === 'stop') { if (data.skip) skipping = true; else stopping = true; return }
     const last = queue.at(-1)
     if (last && last.kind === data.kind && data.kind === 'drag') queue[queue.length - 1] = data
     else if (last?.kind === 'look' && data.kind === 'look') {

@@ -1,0 +1,308 @@
+// The Scalp view: a square of skin with single hairs. Here only single hairs can be pulled.
+import {createRequire} from 'node:module'
+import {faults} from './faults.mjs'
+import {expect, setting, test} from './app.mjs'
+
+const {limits} = createRequire(import.meta.url)('../lab/scalp/square.js'), {regions, squareUses} = createRequire(import.meta.url)('../lab/scalp/square-settings.js')
+test.use({workspace: 'scalp'})
+
+const plot = app => app.look(() => lab.case.plot), out = app => app.look(() => lab.case.released.map(r => r.id))
+const line = (app, text) => app.phone ? Promise.resolve() : expect(app.page.getByText(text)).toBeVisible()
+// A place where a hair lies under the pointer, as near as possible to the middle of the square.
+async function hair(app, not = []) {
+  await app.landed()
+  // A finger takes the nearest hair within a wider circle than the mouse.
+  const spot = await app.look(async ([not, touch]) => {
+    const {viewer} = lab, canvas = viewer.renderer.domElement, {info} = viewer.hair.locs[0], middle = viewer.locate(info.normal.map((n, i) => info.root[i] + 2 * n))
+    for (let ring = 0; ring < 40; ring++) for (let i = 0; i < Math.max(1, 6 * ring); i++) {
+      const turn = 2 * Math.PI * i / Math.max(1, 6 * ring), x = Math.round(middle.x + 4 * ring * Math.cos(turn)), y = Math.round(middle.y + 4 * ring * Math.sin(turn))
+      if (document.elementFromPoint(x, y) !== canvas) continue
+      const aim = viewer.aimAt(x, y, touch, viewer.pick(x, y)?.distance), found = await lab.ask('hairAt', aim.ray, aim.tolerance, aim.pixel)
+      if (found && !found.free && !not.includes(found.serial)) return {x, y, id: found.id, serial: found.serial}
+    }
+    return null
+  }, [not, app.phone])
+  expect(spot, 'a hair that can be reached').not.toBeNull()
+  return spot
+}
+// A place where the pointer takes just this hair, wherever it stands now.
+async function over(app, serial) {
+  const spot = await app.look(async ([serial, touch]) => {
+    const {viewer} = lab, canvas = viewer.renderer.domElement, {line} = await lab.ask('showHair', serial)
+    for (const place of line.slice(1).reverse()) {
+      const at = viewer.locate(place), x = Math.round(at.x), y = Math.round(at.y)
+      if (!at.inside || document.elementFromPoint(x, y) !== canvas) continue
+      const aim = viewer.aimAt(x, y, touch, viewer.pick(x, y)?.distance), found = await lab.ask('hairAt', aim.ray, aim.tolerance, aim.pixel)
+      if (found?.serial === serial) return {x, y, id: found.id, serial}
+    }
+    return null
+  }, [serial, app.phone])
+  expect(spot, `a place over hair ${serial + 1}`).not.toBeNull()
+  return spot
+}
+const label = (app, serial) => app.page.getByRole('group', {name: `Hair ${serial + 1}`, exact: true})
+// Time stands again: nothing moves by itself.
+const rest = app => expect.poll(async () => { const a = await app.look(() => lab.case.ticks); await app.page.waitForTimeout(250); return await app.look(() => lab.case.ticks) - a }, {timeout: 20_000}).toBe(0)
+
+test('scalp: first look', async ({app}) => {
+  const {page} = app, {hairs, holes, sideMm, areaMm2} = await plot(app)
+  await expect(page.getByRole('tab', {name: 'Scalp'})).toHaveAttribute('aria-selected', 'true')
+  await app.opening()
+  await line(app, `${sideMm} × ${sideMm} mm of the crown · ${hairs} hairs`)
+  // As many hairs as a scalp has on this area, one in most of the holes.
+  expect(hairs).toBeGreaterThan(1.2 * areaMm2); expect(hairs).toBeLessThan(holes)
+  // Nothing here is about locs, and nothing has to be chosen before a hair can be pulled.
+  expect(await page.getByRole('navigation', {name: 'Settings'}).getByRole('button').allInnerTexts()).toEqual(['Hair', 'Head', 'Growth', 'Tools'])
+  expect(await app.look(() => lab.state.tool)).toBe('hair')
+  await expect(page.getByRole('button', {name: /^Retwist on day/})).toHaveCount(0)
+})
+
+test('scalp: pull a hair', async ({app}) => {
+  const {page} = app
+  let spot = await hair(app)
+  if (!app.phone) {
+    await page.mouse.move(spot.x - 3, spot.y); await page.mouse.move(spot.x, spot.y)
+    await expect.poll(() => app.look(() => lab.viewer.renderer.domElement.style.cursor)).toBe('grab')
+  }
+  let peak = 0
+  for (const again of [false, true]) {
+    await app.drag([spot.x, spot.y], [spot.x + 8, spot.y - 60], {steps: 6, wait: 60}, async () => {
+      await expect(label(app, spot.serial)).toContainText(/ N · .*Hair \d+ · skin up \d+\.\d mm/)
+      const {kind, pullN, coilMm} = await app.look(() => lab.case.readings)
+      expect(kind).toBe('hair'); expect(pullN).toBeGreaterThan(0); expect(coilMm).toBeGreaterThanOrEqual(0); peak = Math.max(peak, pullN)
+    })
+    // Nobody has to stop the time. The hair goes home, and it can be pulled again.
+    await rest(app)
+    expect(await out(app)).toEqual([spot.id]); expect(await app.look(() => lab.case.playing)).toBe(false)
+    if (!again) { await expect(label(app, spot.serial)).toContainText(/Single hair · (highest pull|drag it)/); spot = await over(app, spot.serial) }
+  }
+  expect(peak).toBeGreaterThan(0)
+  await label(app, spot.serial).getByRole('button', {name: 'Put the hair back'}).click()
+  await expect.poll(() => out(app)).toEqual([])
+  // With the next hair the one before goes back among the others by itself.
+  const first = await hair(app)
+  await app.tap([first.x, first.y]); await expect.poll(async () => (await out(app)).length).toBe(1)
+  const [one] = await out(app), next = await hair(app, [spot.serial, first.serial])
+  await app.tap([next.x, next.y])
+  await expect.poll(async () => { const list = await out(app); return list.length === 1 && list[0] !== one }).toBe(true)
+  await app.openCard('Tools'); await app.press('Undo all pulls')
+  await expect.poll(() => out(app)).toEqual([])
+})
+
+test('scalp: pull it out', async ({app}) => {
+  const {hairs, holes} = await plot(app), spot = await hair(app)
+  // Three times as far as the hair is long: something has to give.
+  const far = await app.look(() => 3 * lab.case.settings['square.hairMm'] * lab.viewer.rig.density())
+  // The message comes when it happens, while the hand still moves.
+  await Promise.all([
+    expect(app.told(/came out by its root at|snapped .* mm above the skin at/)).toBeVisible({timeout: 60_000}),
+    app.drag([spot.x, spot.y], [spot.x, Math.max(24, spot.y - far)], [app.phone ? spot.x + 60 : spot.x + far, 60], {steps: 8, wait: 60}),
+  ])
+  const lost = await app.look(() => lab.case.readings.lost)
+  expect(lost.release + lost.break).toBe(1)
+  // A hair that came out by its root leaves its hole empty. One that snapped leaves a stub.
+  expect(await plot(app)).toMatchObject({hairs: hairs - lost.release, holes})
+  await app.openCard('Tools')
+  await expect(app.card.getByText(lost.release ? 'Hairs lost: 1 came out' : 'Hairs lost: 1 snapped')).toBeVisible()
+  if (lost.release) {
+    // Its hole is still empty after a month. The next hair of this hole comes later.
+    await app.given({ageDays: 30})
+    expect((await app.ask('hairReadings', spot.serial)).phase).toBe('empty')
+    await expect(app.card.getByText('Hairs lost: 1 on earlier days')).toBeVisible()
+  }
+  await app.press('Put back')
+  await expect.poll(() => app.look(() => { const {plot, readings: {lost}} = lab.case; return plot.earlier + lost.release + lost.break })).toBe(0)
+  expect((await app.ask('hairReadings', spot.serial)).phase).not.toBe('empty')
+  await expect(app.card.getByText(/^Hairs lost:/)).toHaveCount(0)
+})
+
+test('scalp: only single hairs', async ({app}) => {
+  const {page} = app
+  await page.keyboard.press('p')
+  expect(await app.look(() => lab.state.tool)).toBe('hair')
+  await app.openCard('Tools')
+  await expect(app.card.getByRole('group', {name: 'Pull'}).getByRole('button')).toHaveText(['Pull a hair'])
+  for (const name of ['Turn or move the head', 'Two locs against each other']) await expect(app.button(name)).toHaveCount(0)
+  // Without the tool a drag turns the view, also over the hair.
+  await app.button('Pull a hair').click(); expect(await app.look(() => lab.state.tool)).toBe('look')
+  await expect(app.card.getByText('A drag turns the view now.')).toBeVisible()
+  await page.keyboard.press('Escape')
+  const {x, y} = await hair(app), before = await app.camera()
+  await app.drag([x, y], [x + 60, y]); await app.landed()
+  expect(Math.abs((await app.camera()).yaw - before.yaw)).toBeGreaterThan(.1); expect(await out(app)).toEqual([])
+  await page.keyboard.press('h')
+  expect(await app.look(() => lab.state.tool)).toBe('hair')
+})
+
+test('scalp: one hair by its number', async ({app}) => {
+  await app.openCard('Tools'); await app.unfold('One single hair')
+  const {hairs, holes} = await plot(app), field = app.card.getByRole('textbox', {name: `Hair number, 1 to ${holes}`}), named = serial => 'SQ/H' + String(serial + 1).padStart(4, '0')
+  // The numbers belong to the holes. Some of them are empty.
+  const phases = await app.look(async holes => Promise.all(Array.from({length: holes}, (_, k) => lab.ask('hairReadings', k).then(r => r.phase))), holes)
+  expect(phases.filter(phase => phase !== 'empty')).toHaveLength(hairs)
+  const serial = phases.findIndex((phase, k) => k > 200 && phase !== 'empty' && phases[k + 1] !== 'empty'), bare = phases.indexOf('empty', 100)
+  await field.fill(String(bare + 1)); await field.press('Enter')
+  await expect(app.card.getByText('No hair stands in this hole today.')).toBeVisible(); await expect(app.button('Take it out and pull it')).toBeDisabled()
+  await field.fill(String(serial + 1)); await field.press('Enter')
+  await expect(app.card.getByText(named(serial))).toBeVisible()
+  await app.press('Next hair'); await expect(field).toHaveValue(String(serial + 2))
+  await app.press('Take it out and pull it')
+  await expect.poll(() => out(app)).toEqual([named(serial + 1)])
+  await app.press('Pull it'); expect(await app.look(() => lab.state.tool)).toBe('hair')
+  const {name, json} = await app.file(() => app.button('Save this hair').click())
+  expect(name).toBe(`LocLab-${named(serial + 1).replace('/', '-')}.json`); expect(JSON.stringify(json)).toContain(named(serial + 1))
+  await app.press('Put it back'); await expect.poll(() => out(app)).toEqual([])
+})
+
+for (const [name, folds] of [['Hair', ['Thickness and color']], ['Head', ['Exact place']], ['Growth', ['How long hairs grow and rest', 'What changes their speed']]]) {
+  test(`scalp: ${name.toLowerCase()} settings`, async ({app}) => {
+    test.slow()
+    await app.openCard(name)
+    for (const fold of folds) await app.unfold(fold)
+    const keys = await app.keysIn(app.card)
+    expect([...new Set(keys)], 'each setting has one place').toEqual(keys)
+    // Everything on the card changes these hairs.
+    expect(keys.filter(key => !squareUses.includes(key) && !key.startsWith('square.') && !key.startsWith('scalp.'))).toEqual([])
+    for (const key of keys) await app.use(key)
+    await app.still()
+  })
+}
+
+test('scalp: every setting has a place', async ({app}) => {
+  const seen = []
+  for (const [name, folds] of [['Hair', ['Thickness and color']], ['Head', ['Exact place']], ['Growth', ['How long hairs grow and rest', 'What changes their speed']]]) {
+    await app.openCard(name)
+    for (const fold of folds) await app.unfold(fold)
+    seen.push(...await app.keysIn(app.card))
+  }
+  expect([...seen].sort()).toEqual([...squareUses, 'square.hairMm', 'square.side', 'square.u', 'square.v'].sort())
+})
+
+test('scalp: places', async ({app}) => {
+  await app.openCard('Head')
+  for (const {id, label: name} of regions) {
+    await app.card.getByRole('button', {name, exact: true}).click(); await app.still()
+    const now = await plot(app)
+    expect(now.place).toBe(id); expect(now.hairs).toBeGreaterThan(400)
+    await line(app, `20 × 20 mm of the ${name.toLowerCase()} · ${now.hairs} hairs`)
+    // The new place is looked at from outside, with its hair in view.
+    const {inside, fills} = await app.framed()
+    expect(inside).toBe(1); expect(fills).toBeGreaterThan(.6)
+  }
+  await app.type('square.side', 30)
+  expect((await plot(app)).areaMm2).toBeGreaterThan(700)
+  await app.unfold('Exact place'); await app.type('square.u', .2)
+  expect((await plot(app)).place ?? '').toBe('')
+  await line(app, /^30 × 30 mm of the scalp · /)
+})
+
+test('scalp: growth', async ({app}) => {
+  const {page} = app, start = await plot(app)
+  await app.openCard('Growth')
+  await page.getByRole('button', {name: /^Day 0\b/}).click()
+  const field = page.getByRole('dialog', {name: 'Go to an exact time'}).getByRole('textbox').first()
+  await field.fill('90'); await field.press('Enter'); await app.still()
+  if (await app.look(() => lab.state.dialog)) await page.keyboard.press('Escape')
+  const later = await plot(app)
+  expect(await app.value('ageDays')).toBe(90)
+  // About 23 mm in three months, as measured on African hair (256 µm a day).
+  expect(later.meanMm - start.meanMm).toBeGreaterThan(12); expect(later.meanMm - start.meanMm).toBeLessThan(40)
+  await expect(app.card.getByText(`longest ${later.longestMm.toFixed(0)}`)).toBeVisible()
+  // Growing on by itself, until it is stopped.
+  await page.getByRole('button', {name: 'Grow', exact: true}).click()
+  await expect.poll(() => app.look(() => Number(lab.state.draft.ageDays ?? lab.case.settings.ageDays))).toBeGreaterThan(95)
+  await page.getByRole('region', {name: 'Time'}).getByRole('button', {name: 'Stop'}).click(); await app.still()
+  expect(await app.value('ageDays')).toBeLessThan(365); expect((await plot(app)).meanMm).toBeGreaterThan(later.meanMm)
+})
+
+test('scalp: one head in every view', async ({app}) => {
+  const {page} = app
+  await app.openCard('Head'); await app.type('hair.age', 61); await app.type('width', 1.05)
+  await app.openCard('Hair'); await app.type('hair.turnMm', 8)
+  const {seed} = await app.values()
+  await page.getByRole('tab', {name: 'Two locs'}).click(); await expect.poll(() => app.look(() => lab.case.workspace ?? lab.state.workspace)).toBe('pair'); await app.still()
+  expect(await app.values()).toMatchObject({seed, 'hair.age': 61, width: 1.05, 'hair.turnMm': 8})
+  await page.getByRole('tab', {name: 'Scalp'}).click(); await expect.poll(() => app.look(() => lab.state.workspace)).toBe('scalp'); await app.still()
+  expect(await app.values()).toMatchObject({seed, 'hair.age': 61, width: 1.05, 'hair.turnMm': 8, 'square.side': 20})
+})
+
+test('scalp: undo, lock and randomize', async ({app}) => {
+  const {page} = app, before = await app.values()
+  await app.openCard('Hair'); await app.type('square.hairMm', 14); await app.type('hair.turnMm', 9)
+  await page.keyboard.press('Control+z'); await app.still(); expect(await app.value('hair.turnMm')).toBe(before['hair.turnMm'])
+  await page.keyboard.press('Control+z'); await app.still(); expect(await app.value('square.hairMm')).toBe(before['square.hairMm'])
+  await app.row('hair.turnMm').getByRole('button', {name: /^Lock/}).click()
+  await page.getByRole('button', {name: 'Randomize'}).click(); await app.still()
+  const now = await app.values()
+  expect(now.seed).not.toBe(before.seed); expect(now['hair.turnMm']).toBe(before['hair.turnMm']); expect(now['hair.age']).not.toBe(before['hair.age'])
+  // Another head, but the square itself stays as it is.
+  for (const key of ['square.hairMm', 'square.side', 'square.u', 'square.v']) expect(now[key], key).toBe(before[key])
+  await page.keyboard.press('Control+z'); await app.still(); expect(await app.values()).toEqual(before)
+})
+
+test('scalp: files', async ({app}) => {
+  const {page} = app, spot = await hair(app)
+  await app.given({ageDays: 20, 'hair.turnMm': 7})
+  const from = await hair(app)
+  await app.drag([from.x, from.y], [from.x + 10, from.y - 50], {steps: 10, wait: 30}); await rest(app)
+  const kept = await app.look(() => ({settings: lab.case.settings, plot: lab.case.plot, out: lab.case.released.map(r => r.id)}))
+  expect(spot.id).toBeTruthy(); expect(kept.out).toEqual([from.id])
+  const {name, json} = await app.file(() => app.menu('Save this case'))
+  expect(name).toBe(`LocLab-${kept.settings.seed}-scalp.json`); expect(json.version).toBe('LocLab.Square.1')
+  // What was pulled is kept, for a replay.
+  await app.openCard('Tools'); await app.unfold('Recording')
+  const motion = await app.file(() => app.button('Save the last motion').click())
+  expect(motion.json.format).toBe('LocLab.Square.Motion.1'); expect(motion.json.frames.length).toBeGreaterThan(5)
+  const picture = await app.file(() => app.menu('Save a picture'))
+  expect(picture.name).toBe(`LocLab-${kept.settings.seed}.png`); expect(picture.body.subarray(1, 4).toString()).toBe('PNG')
+  // Opened again from another view, it comes back as it was.
+  await page.getByRole('tab', {name: 'Two locs'}).click(); await expect.poll(() => app.look(() => lab.state.workspace)).toBe('pair'); await app.still()
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), app.menu(/^Open a file/, 'Open a file')])
+  await chooser.setFiles({name, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(json))})
+  await expect(app.told(`${name} is open.`)).toBeVisible({timeout: 60_000}); await app.still()
+  expect(await app.look(() => lab.state.workspace)).toBe('scalp')
+  expect(await app.look(() => ({settings: lab.case.settings, plot: lab.case.plot, out: lab.case.released.map(r => r.id)}))).toEqual(kept)
+})
+
+test('scalp: menu', async ({app}) => {
+  const {page} = app, field = page.getByPlaceholder('What do you want to do?')
+  await page.getByRole('button', {name: /^LocLab/}).click()
+  // Settings and actions of locs have no effect here, so they are not offered.
+  for (const [typed, none] of [['Retwist', /Retwist/], ['parting', /Parting|Part pattern/], ['many heads', /Try many heads/]]) {
+    await field.fill(typed); await expect(page.getByRole('option', {name: none})).toHaveCount(0)
+  }
+  await field.fill(setting['square.hairMm'].label); await page.getByRole('option', {name: setting['square.hairMm'].label}).first().click()
+  await expect(app.card).toHaveAttribute('aria-label', 'Hair'); await expect(app.row('square.hairMm')).toBeVisible()
+})
+
+test('scalp: what is left out', async ({app}) => {
+  await app.openCard('Hair')
+  const part = await app.unfold('What is left out here')
+  await expect(part.getByRole('listitem')).toHaveCount(limits.length)
+  for (const {what} of limits) await expect(part.getByText(what)).toBeVisible()
+})
+
+test('scalp: layers and light', async ({app}) => {
+  const {page} = app
+  await page.keyboard.press('v'); await expect(app.card).toHaveAttribute('aria-label', 'What to show')
+  await expect(app.card.getByRole('group', {name: 'Layer'}).getByRole('button')).toHaveText(['Hair', 'Roots'])
+  for (const name of ['Window', 'Sun', 'Flash', 'Studio']) { await app.card.getByRole('button', {name, exact: true}).click(); await app.finished(); expect(await app.look(() => lab.state.light)).toBe(name.toLowerCase()) }
+  await app.card.getByRole('switch', {name: 'Shadows'}).click(); await app.finished(); expect(await app.look(() => lab.state.shadows)).toBe(true)
+  await app.card.getByRole('button', {name: 'Roots', exact: true}).click(); await app.finished()
+  await app.card.getByRole('button', {name: 'Hair', exact: true}).click(); await app.finished()
+})
+
+test('scalp: access', async ({app}) => {
+  await faults(app, 'nothing open')
+  for (const name of ['Hair', 'Head', 'Growth', 'Tools']) {
+    await app.openCard(name)
+    const folds = app.card.locator('button[aria-expanded="false"][aria-controls]')
+    for (let i = 0; i < 12 && await folds.count(); i++) { await folds.first().click(); await app.page.waitForTimeout(120) }
+    await faults(app, name)
+  }
+  // Without the card the square moves to the middle.
+  await app.page.keyboard.press('Escape'); await expect(app.card).toHaveCount(0)
+  const {x, y, serial} = await hair(app)
+  await app.tap([x, y]); await expect(label(app, serial)).toBeVisible()
+  await faults(app, 'a hair that is out')
+})

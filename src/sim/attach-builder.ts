@@ -24,7 +24,7 @@ export function attachBuilder(port: Port, breathe: () => Promise<void>) {
   const post = (message: Exclude<FromBuilder, {kind: 'answer'}>, transfer: Transferable[] = []) => { sent.push(message.key + message.level); port.postMessage(message, transfer) }
   const sources = new Map<string, {h: any; settings: Settings}>()
   let jobs: Job[] = [], busy = false, wake: (() => void) | null = null
-  let shelf: Shelf | null = null
+  let shelf: Shelf | null = null, grower: ReturnType<typeof help> | null = null
   // Storage that does not answer must not hold the hair up.
   const opening = Promise.race([openShelf().then(s => { shelf = s }, () => {}), new Promise(resolve => setTimeout(resolve, 400))])
   // Finished locs of the current case that are not stored yet.
@@ -68,7 +68,7 @@ export function attachBuilder(port: Port, breathe: () => Promise<void>) {
   }
 
   port.onmessage = ({data}: MessageEvent<ToBuilder>) => {
-    if (data.kind === 'port') { const grows = help(data.port); data.port.onmessage = e => { if (!grows(e.data)) receive(e) }; return }
+    if (data.kind === 'port') { grower = help(data.port); data.port.onmessage = e => { if (grower!.takes(e.data)) wake?.(); else receive(e) }; return }
     if (data.kind === 'pose') { poses.set(data.key + '#' + data.pose, data.x); return }
     if (data.kind === 'forget-poses') { poses.clear(); known.clear(); return }
     if (data.kind === 'exact') { respond(data.ticket, () => { const {x, r, free} = exact(data.key); known.delete(data.key); return [{x, r, free}, [x.buffer, r.buffer, free.buffer]] }); return }
@@ -102,10 +102,11 @@ export function attachBuilder(port: Port, breathe: () => Promise<void>) {
     clearTimeout(rest)
     await opening
     while (jobs.length) {
-      let i = jobs.findIndex(j => sources.has(j.key.split('#')[0]))
+      // While locs grow only the quick first look is drawn, so that a growing head does not wait for hairs that it is about to replace.
+      const pause = grower?.rest ?? 0, i = jobs.findIndex(j => (!pause || j.level === 'draft') && sources.has(j.key.split('#')[0]))
       if (i < 0) {
         // The guides are on their way.
-        await new Promise<void>(resolve => { wake = resolve })
+        await new Promise<void>(resolve => { wake = resolve; if (pause) setTimeout(resolve, pause) })
         wake = null
         continue
       }

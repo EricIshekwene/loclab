@@ -200,7 +200,8 @@ test('tools: readings', async ({app}) => {
   await app.openCard('Tools')
   const pull = await app.unfold('What the pull does'), all = await app.unfold('Readings')
   await expect(all.locator('dt')).toHaveCount(7)
-  await expect(all.getByRole('button', {name: 'Save the last motion'})).toBeDisabled()
+  // It can be saved as soon as anything has moved, also before this test.
+  await expect(all.getByRole('button', {name: 'Save the last motion'})).toBeEnabled({enabled: await app.look(() => lab.case.recorded > 0)})
   await expect(pull).toContainText('they do not tell what is safe')
   await app.page.keyboard.press('p')
   const [from, to] = await tight(app, id, .5)

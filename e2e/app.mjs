@@ -45,7 +45,7 @@ export class Studio {
   // The usual case in the usual view, with nothing open.
   async fresh(workspace) {
     this.trouble.length = 0
-    if (!this.page) await this.open(workspace === 'pair' ? '/two-locs' : '/')
+    if (!this.page) await this.open({pair: '/two-locs', scalp: '/scalp'}[workspace] ?? '/')
     await this.page.mouse.move(2, 2)
     // Close what a test left open.
     await this.page.keyboard.press('Escape'); await this.page.keyboard.press('Escape')
@@ -53,8 +53,11 @@ export class Studio {
       const {lab} = window
       lab.stopGrowing(); lab.store.set({menu: false, dialog: ''}); lab.collect(false); lab.show(null)
       await lab.open(workspace)
-      lab.setTool('look'); lab.setLayer('hair'); lab.leave()
-      lab.hide(false); lab.setView({light: 'studio', felt: true, shadows: true, grid: false, flat: false, finest: false, probes: false, trace: false})
+      lab.setLayer('hair'); lab.leave()
+      // In the Scalp view the hand pulls hairs from the start.
+      lab.setTool(workspace === 'scalp' ? 'hair' : 'look')
+      // Without a graphics card the shadows of single hairs cost most of the time of a picture.
+      lab.hide(false); lab.setView({light: 'studio', felt: true, shadows: workspace !== 'scalp', grid: false, flat: false, finest: false, probes: false, trace: false})
       await lab.ask('lockAll', false); await lab.ask('releasePulls')
       await lab.ask('loadPreset', 3, true)
       lab.setSpan(365)
@@ -76,6 +79,8 @@ export class Studio {
 
   // What the simulator has. `read` runs in the page.
   look(read, argument) { return this.page.evaluate(read, argument) }
+  // Asks the simulator of the view on screen.
+  ask(method, ...args) { return this.look(([method, args]) => lab.ask(method, ...args), [method, args]) }
   value(key) { return this.page.evaluate(key => lab.case.settings[key], key) }
   values() { return this.page.evaluate(() => ({...lab.case.settings})) }
 
