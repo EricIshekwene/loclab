@@ -1,4 +1,4 @@
-// exp, log, sin, cos and pow from + - x / and the square root only.
+// exp, log, sin, cos, pow and the angle of a direction from + - x / and the square root only.
 //
 // Why: Node and Chrome give different last digits for Math.exp, log, sin, cos and pow (measured: 3 to 10 % of all
 // calls). Growth adds up millions of such numbers, and a hair that lands on the other side of a limit changes the
@@ -62,6 +62,16 @@ const quarter=(x,wantCos)=>{
 export const sin=x=>quarter(x,false)
 /** Cosine, see `sin`. */
 export const cos=x=>quarter(x,true)
+
+/** Angle of the direction (x, y), from the x axis to the y axis, -pi to pi; 0 for (0, 0).
+ * @equation t = smaller side over larger side; atan t = 4 atan u with u = t / (1 + sqrt(1 + t^2)) taken twice, then the series up to u^17
+ * @limits error below 1e-12
+ */
+export function angle(x,y){
+ const a=x<0?-x:x,b=y<0?-y:y,big=a>b?a:b;if(!(big>0))return 0
+ let t=(a>b?b:a)/big;t/=1+Math.sqrt(1+t*t);t/=1+Math.sqrt(1+t*t);const z=t*t;let s=0;for(let k=17;k>0;k-=2)s=s*z+(k&2?-1:1)/k
+ s*=4*t;if(b>a)s=1.5707963267948966-s;if(x<0)s=3.141592653589793-s;return y<0?-s:s
+}
 
 /** Smooth step that rises from 0 to 1 as x goes from a to b.
  * @equation t = (x - a)/(b - a) between 0 and 1; 3 t^2 - 2 t^3

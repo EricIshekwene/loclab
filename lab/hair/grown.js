@@ -70,9 +70,9 @@ export function grownTo(h,s,count){
  if(S.loc.day<day){S.loc.to(day);S.shape=null}
  S.shape??=shapeOf(S.loc,{at:S.at});return S
 }
-/** Length of the loc and its half width at every joint, for the motion engine. */
+/** Length of the loc, mean half width, and at every joint of the motion engine half width, hair in the cut, packing and holds, see `guideOf` in shape.js. */
 export function guideFor(h,s,count){
- const {shape}=grownTo(h,s,count),long=max(2,shape.length),wide=shape.wide.reduce((a,w)=>max(a,w),0)/2,n=max(3,min(mostJoints,ceil(long/jointMm(wide)))),{radii}=guideOf(shape,n);return {length:long,radii,half:mean(radii)}
+ const {shape}=grownTo(h,s,count),long=max(2,shape.length),wide=shape.wide.reduce((a,w)=>max(a,w),0)/2,n=max(3,min(mostJoints,ceil(long/jointMm(wide)))),g=guideOf(shape,n);return {...g,length:long,half:mean(g.radii)}
 }
 const mean=l=>{let s=0,n=0;for(let i=1;i<l.length-1;i++){s+=l[i];n++}return n?s/n:l[0]}
 
