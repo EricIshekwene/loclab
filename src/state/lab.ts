@@ -208,6 +208,8 @@ class Lab {
     this.viewer.extras.refresh()
     this.viewer.invalidate()
     if (day > span * .985 || span > spanFor(day) * 2.1) store.set({span: spanFor(day)})
+    // Longer or shorter locs stay in view, unless somebody has moved the camera.
+    if (cases[state.workspace] && cases[state.workspace]!.steps !== state.steps && !this.state.away && !this.viewer.rig.busy && !this.viewer.holds()) this.refit()
     if (!state.selected && this.state.panel === 'loc') this.show(null)
   }
 

@@ -22,6 +22,8 @@ function openSides(box: number[], all: number[][]) {
 export class Pieces {
   readonly group = new THREE.Group()
   labels: Label[][] = []
+  // From the skin to the lower side of the bone in mm, once it is known.
+  get thickness() { return Math.max(0, ...this.labels.map(list => list.reduce((sum, l) => sum + l.thicknessMm, 0))) }
   private made = ''
   private readonly looks: Skins
 
