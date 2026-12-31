@@ -53,6 +53,7 @@ export const limits = [
   {id: 'case-slip-joints', where: 'Simulation.afterHand', what: 'A loc that slides through the hand is held at the nearest joint of its guide, which are 3 to 5 mm apart.', why: 'The loc engine holds joints.', effect: 'A slipping loc moves in small jerks. The pull itself is worked out with the exact place.', evidence: 'derived'},
   {id: 'case-hair-alone', where: 'Simulation.pullHair', what: 'A hair in the hand is on its own. It touches the skin and the other locs, but not the hairs of its own loc, and the loc does not hold it back.', why: 'How strongly a loc holds one of its hairs was never measured.', effect: 'In a real loc the pull at the root is smaller than the pull of the hand.', evidence: 'assumption'},
   {id: 'case-run-down', where: 'Simulation.letGo', what: 'When a pull has started the clock of a paused case, it runs on for half a second to five seconds after the hand has opened, until the skin is quiet and loose hair has fallen.', why: 'Skin and hair need time to come back.', effect: 'Skin that needs longer stands still a few hundredths of a millimetre before its end.', evidence: 'derived'},
+  {id: 'case-resting', where: 'Simulation.stir', what: 'A pull on a single hair lets time run for the skin, the single hairs and loose pieces. The locs of a case that stood still keep their place meanwhile.', why: 'A case that stands still shows the locs as they were grown, not as they hang. They would fall as soon as somebody touches a hair.', effect: 'The locs do not answer to the hair or to the skin that moves under them until the case is set in motion.', evidence: 'derived'},
   {id: 'case-paused-steps', where: 'Simulation.drag', what: 'In a paused case a jump of the hand is walked in up to 8 steps of about 10 mm.', why: 'Each step needs a balance.', effect: 'A jump over more than 80 mm is made in longer steps. What gives first is still found at its own force.', evidence: 'derived'},
   {id: 'case-turn-speed', where: 'Simulation.hands', what: 'A hand turns a loc by at most 6 radians per second.', why: 'A pointer can jump. A wrist cannot.', effect: 'After a jump the turn arrives a little later.', evidence: 'assumption'},
 ]
@@ -68,6 +69,15 @@ const force = n => {
   const grams = 101.97 * n
   return n.toFixed(2) + ' N (' + (grams < 1000 ? round(grams) + ' g' : (grams / 1000).toFixed(2) + ' kg') + ')'
 }
+
+/** A hair as the interface calls it.
+ * @param {string} id - name of a hair, as in R01.06/H0213 [none]
+ * @returns {string} for example Hair 213 of R01.06; any other name stays as it is
+ * @equation none, wording
+ * @source `hairId` in lab/follicles.js
+ * @limits none
+ */
+const called = id => id.replace(/^(.+)\/H0*(\d+)$/, 'Hair $2 of $1')
 
 export class Simulation {
   /** A case of its own.
@@ -109,6 +119,7 @@ export class Simulation {
     this.targetPosition = new Vector3(); this.targetRotation = new Quaternion()
     this.staticPose = true
     this.playing = false
+    this.resting = false
     this.changed = false
     this.generatedAt = 9.81
     this.ticks = 0
@@ -790,7 +801,8 @@ export class Simulation {
   // ---- Motion ---------------------------------------------------------------
 
   play() {
-    if (this.playing) return
+    if (this.playing && !this.resting) return
+    if (this.resting) this.halt()
     this.settleGrowth()
     this.staticPose = false
     this.recording = {format: this.living ? 'LocLab.Motion.4' : 'LocLab.Motion.3', start: structuredClone(this.snapshot()), dt: step, frames: []}
@@ -804,6 +816,19 @@ export class Simulation {
     this.playing = true
     this.changed = true
   }
+  /** Lets time run for the skin, single hairs and loose pieces alone. In a case that stood still the locs keep their place, so that a pull on one hair does not make them fall.
+   * @returns {undefined} starts the clock if it stands
+   * @equation none, `advance` leaves the locs out
+   * @source this file
+   * @limits case-resting
+   */
+  stir() {
+    if (this.playing) return
+    const {staticPose} = this
+    this.play()
+    this.staticPose = staticPose
+    this.resting = true
+  }
   pause() {
     if (!this.playing) return
     this.halt()
@@ -815,7 +840,7 @@ export class Simulation {
       this.finishRecording()
       this.touch('state')
     }
-    this.playing = false
+    this.playing = this.resting = false
     this.grip = null
     this.solver = null
     this.stopping = null
@@ -852,7 +877,7 @@ export class Simulation {
   /** What goes into the next step: where the head goes, what a hand holds and the settings that act at once.
    * The head follows its target at a bounded speed, so a jump of the pointer never becomes an instant rotation.
    * @param {number} dt - length of the step [s]
-   * @returns {Array} [position, quaternion, loc, gravity, stiffness, damping, density, probe, hair], and with a living scalp hand, piece and the hair that a hand has just taken out: head at the end of the step [mm, none]; {id, index, target} of what is held, or null [none, none, mm]; settings; hand as in `step` of lab/scalp/index.js
+   * @returns {Array} [position, quaternion, loc, gravity, stiffness, damping, density, probe, hair], and with a living scalp hand, piece, the hair that a hand has just taken out and true when the locs keep still: head at the end of the step [mm, none]; {id, index, target} of what is held, or null [none, none, mm]; settings; hand as in `step` of lab/scalp/index.js
    * @equation the head moves by 13.5 % of the way that is left, at most 3.2 mm, and turns by 12 % of the angle, at most 0.022 rad
    * @source this file, unchanged since the first version
    * @limits none
@@ -864,6 +889,7 @@ export class Simulation {
     if (turn < 1e-5) q.copy(tq); else q.rotateTowards(tq, min(.022, turn * .12))
     const {loc, probe, hair, hand, piece} = this.hands(dt), frame = [p.toArray(), q.toArray(), loc, s.gravity, s.stiffness, s.damping, s.density, probe, hair]
     if (this.living) { frame.push(hand, piece, this.taken ?? null); this.taken = null }
+    if (this.resting) frame.push(true)
     return frame
   }
   /** Lets one step pass, from nothing but the state of the case and its inputs. The same frames from the same start give the same end.
@@ -873,14 +899,14 @@ export class Simulation {
    * @source this file
    * @limits scalp-every
    */
-  advance([p, q, loc, gravity, stiffness, damping, density, probe, hair, hand = null, piece = null, taken = null]) {
+  advance([p, q, loc, gravity, stiffness, damping, density, probe, hair, hand = null, piece = null, taken = null, resting = false]) {
     const {living, strands} = this, before = this.head()
     Object.assign(this.settings, {gravity, stiffness, damping, density})
     if (taken && !this.released.some(r => r.id === taken.id)) this.released.push(structuredClone(taken))
     const lost = living ? living.step({strands, head: before, gravity, hand}, this.released) : []
     this.position.fromArray(p); this.rotation.fromArray(q)
     const head = this.head()
-    this.solver.step(step, p, q, loc)
+    if (!resting) this.solver.step(step, p, q, loc)
     moveProbes(this.probes, this.owners(), head, gravity, probe)
     living?.carry(this.released)
     advanceReleased(this.released, strands, head, gravity, hair)
@@ -946,6 +972,7 @@ export class Simulation {
    */
   hold({kind, id, index, point, forceN = handed.press, width}) {
     const {living} = this
+    if (this.resting && kind !== 'hair' && kind !== 'piece') this.pause()
     if (kind === 'loc' || kind === 'twist' && living) {
       const h = this.strands.find(t => t.id === id)
       if (!h || !h.line[index]) return null
@@ -1053,7 +1080,7 @@ export class Simulation {
     }
     if (!lost.length) return
     for (const {type, hair, forceN, arcMm, piece} of lost) if (grip?.kind === 'hair' && hair === grip.id) {
-      this.notice(type === 'release' ? hair + ' came out by its root at ' + force(forceN) + '.' : hair + ' snapped ' + arcMm.toFixed(1) + ' mm above the skin at ' + force(forceN) + '.')
+      this.notice(type === 'release' ? called(hair) + ' came out by its root at ' + force(forceN) + '.' : called(hair) + ' snapped ' + arcMm.toFixed(1) + ' mm above the skin at ' + force(forceN) + '.')
       if (!piece) { this.grip = null; continue }
       // The part beyond a break stays in the hand, or the whole hair with its root.
       let index = 0, best = Infinity
@@ -1316,11 +1343,30 @@ export class Simulation {
     }
     return best
   }
+  /** The hair that `pullHair` would take, without touching it. The screen lights it up before the hand closes.
+   * @param {object} ray - {origin, direction}: pointer in head axes [mm, none]
+   * @param {number} tolerance - how far beside the pointer a hair may be [mm]
+   * @param {number} pixel - size of a pixel of the screen at that distance [mm]
+   * @returns {(object|null)} {id, owner, serial, free, line, index}: the hair, whether it is out of its loc already, its points as they are drawn, the number of the one nearest to the pointer [none, mm]; null when the pointer touches no hair
+   * @equation none, the search of `pullHair`
+   * @source `findHair`
+   * @limits as `findHair`
+   */
+  hairAt(ray, tolerance, pixel = 0) {
+    const {living} = this, found = living && this.independent && this.findHair(ray, {tolerance, pixel})
+    if (!found) return null
+    const {h, serial, index, f} = found, id = hairId(h, serial)
+    if (f) return {id, owner: h.id, serial, free: true, line: living.lineOf(f), index}
+    const shown = this.drawnFrom.find(b => b.id === h.id), g = this.shapeOf(shown), line = hairNow(g, serial, movement({from: shown.line, to: h.line, scalp: living.scalp})), fate = living.fate(id)
+    // Of a hair that snapped or was cut only its lower part is there.
+    const last = fate ? Math.floor((line.length - 1) * min(1, fate.stubMm / (g.userData.lengths?.[serial] || Infinity))) : line.length - 1
+    return {id, owner: h.id, serial, free: false, line: line.slice(0, last + 1), index: min(last, index)}
+  }
   /** Takes the hair under the pointer, at the point that the pointer touches. Nothing has to be chosen before.
    * @param {object} ray - {origin, direction}: pointer in head axes [mm, none]
    * @param {number} tolerance - how far beside the pointer a hair may be [mm]
    * @param {number} pixel - size of a pixel of the screen at that distance; a hair within it counts as covered by the pointer [mm]
-   * @returns {(object|null)} {id, kind, owner, serial, arcMm, at}: the hair, length from its pore to the hand, place of the hand [none, mm]; null when the pointer touches no hair
+   * @returns {(object|null)} {id, kind, owner, serial, index, arcMm, at}: the hair, number of the held point, length from its pore to the hand, place of the hand [none, mm]; null when the pointer touches no hair
    * @equation none, it puts the parts together
    * @source this file
    * @limits case-hair-alone, case-one-hand; works on the two locs of the view with two locs
@@ -1349,16 +1395,17 @@ export class Simulation {
       if (this.playing) { this.taken = structuredClone(f) }
       this.released = [...this.released, f]
     }
-    if (!this.playing) this.play()
+    this.stir()
     f = this.currentHair()
     index = max(1, min(f.state.line.length - 1, index))
     this.gripHair(f, index)
+    this.gripPercent = max(1, min(100, round(100 * this.grip.hand.contour / materialLength(f))))
     this.grip.starts = starts
     this.grip.first = true
     this.stopping = null
     living.begin()
     this.touch('state', 'pose')
-    return {id: f.id, kind: 'root', owner: h.id, serial, arcMm: this.grip.hand.contour, at: this.grip.start.slice()}
+    return {id: f.id, kind: 'root', owner: h.id, serial, index, arcMm: this.grip.hand.contour, at: this.grip.start.slice()}
   }
   /** Pulls one hair of the chosen loc straight along its own direction until something gives, without a pointer.
    * @param {number} serial - number of the hair [none]
@@ -1376,10 +1423,10 @@ export class Simulation {
     const {event, curve} = living.scalp.pluck({strands: this.strands, head: this.head(), gravity: this.settings.gravity}, hand)
     this.afterHand(living.take(this.released))
     this.changed = true
-    if (event) this.notice(event.type === 'release' ? event.hair + ' came out by its root at ' + force(event.forceN) + '.' : event.hair + ' snapped ' + event.arcMm.toFixed(1) + ' mm above the skin at ' + force(event.forceN) + '.')
+    if (event) this.notice(event.type === 'release' ? called(event.hair) + ' came out by its root at ' + force(event.forceN) + '.' : called(event.hair) + ' snapped ' + event.arcMm.toFixed(1) + ' mm above the skin at ' + force(event.forceN) + '.')
     living.carry(this.released); this.resetHairFrames()
     this.measure()
-    this.play()
+    this.stir()
     this.stopping = {first: this.ticks + round(.5 / step), last: this.ticks + round(5 / step)}
     this.touch('state', 'pose')
     return {type: event?.type ?? null, forceN: event?.forceN ?? living.peakN, arcMm: event?.arcMm ?? 0, curve}
@@ -1402,7 +1449,7 @@ export class Simulation {
     const {forceN} = living.scalp.cut({kind: 'hair', loc: f.owner, serial, arcMm})
     this.afterHand(living.take(this.released))
     this.changed = true
-    if (!this.playing) { this.play(); this.stopping = {first: this.ticks + round(.5 / step), last: this.ticks + round(5 / step)} }
+    if (!this.playing) { this.stir(); this.stopping = {first: this.ticks + round(.5 / step), last: this.ticks + round(5 / step)} }
     this.touch('state', 'pose')
     return {forceN, arcMm}
   }

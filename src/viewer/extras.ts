@@ -1,5 +1,6 @@
-// Things that are shown on top of the case: released hairs, test hairs, the
-// optional X01 crossing, a hair that was looked up, and markers.
+// Things that are shown on top of the case: released hairs, hairs that came
+// off, test hairs, the optional X01 crossing, a hair that is pointed at, and
+// markers.
 import * as THREE from 'three'
 import type {Pose, Row} from '@/sim/protocol'
 import {layers} from './hair'
@@ -64,21 +65,6 @@ void main() {
   color(colour: number) { this.uniforms.uColour.value.set(colour) }
 }
 
-// The place on a line that a ray passes closest to: how far off it is and how
-// far along, as a share of the line's length.
-export function closestOn(line: number[][], {origin, direction}: {origin: number[]; direction: number[]}) {
-  ray.set(p.fromArray(origin), q.fromArray(direction).normalize())
-  let off = Infinity, at = 0, length = 0
-  for (let i = 1; i < line.length; i++) {
-    p.fromArray(line[i - 1]); q.fromArray(line[i])
-    const step = p.distanceTo(q), d = Math.sqrt(ray.distanceSqToSegment(p, q, undefined, spot))
-    if (d < off) { off = d; at = length + p.distanceTo(spot) }
-    length += step
-  }
-  return {off, share: length ? at / length : 0}
-}
-const ray = new THREE.Ray(), p = new THREE.Vector3(), q = new THREE.Vector3(), spot = new THREE.Vector3()
-
 const accent = 0xe0662f, dark = 0x241410
 
 export class Extras {
@@ -97,6 +83,7 @@ export class Extras {
   trace = false
   chosenHair = ''
   private pose: Pose | null = null
+  private bulbs = 0
 
   constructor() {
     for (const s of this.strips) { s.mesh.visible = false; this.group.add(s.mesh) }
@@ -105,8 +92,11 @@ export class Extras {
 
   set(pose: Pose, _rows: Row[]) {
     this.pose = pose
-    // Hairs that came off lie in the hand or fall. They look like the released ones.
-    this.released.set([...pose.hairs.filter(h => h.id !== this.chosenHair), ...pose.pieces].map(h => h.line))
+    this.released.set([...pose.hairs.filter(h => h.id !== this.chosenHair).map(h => h.line), ...pose.pieces.filter(p => p.kind === 'hair').map(p => p.line)])
+    // A hair that came out by its root has the pale bulb at its lower end.
+    const bulbs = pose.pieces.filter(p => p.bulb)
+    for (let i = 0; i < Math.max(this.bulbs, bulbs.length); i++) this.ball('bulb ' + i, bulbs[i]?.line[0] ?? null, 0xf1e6d8, .14, 1.6, 305)
+    this.bulbs = bulbs.length
     const held = pose.hairs.filter(h => h.id === this.chosenHair).map(h => h.line)
     this.halo.set(held); this.current.set(held)
     this.probes.forEach((s, i) => s.set(this.showProbes && pose.probes[i] ? [pose.probes[i].line] : []))
@@ -114,15 +104,13 @@ export class Extras {
     this.traced.set(pose.crossing && this.trace ? [pose.crossing] : [])
   }
   refresh() { if (this.pose) this.set(this.pose, []) }
-  // A free hair near a ray, and how far along it the ray passes.
-  closest(from: {origin: number[]; direction: number[]}, tolerance: number) {
-    const near = (this.pose?.hairs ?? []).map(h => ({id: h.id, ...closestOn(h.line, from)})).filter(h => h.off <= tolerance).sort((a, b) => a.off - b.off)[0]
-    return near ? {id: near.id, share: near.share} : null
-  }
-  // Where a free hair is, at a share of its length.
-  along(id: string, share: number) {
+  // What the last pull does to the scalp, as fresh as the picture.
+  get readings() { return this.pose?.readings ?? null }
+  // Where a free hair is: at one of its points, or at a share of its length.
+  along(id: string, share: number, index = -1) {
     const line = this.pose?.hairs.find(h => h.id === id)?.line
     if (!line) return null
+    if (index >= 0) return line[Math.min(index, line.length - 1)]
     const steps = line.map((a, i) => i ? Math.hypot(a[0] - line[i - 1][0], a[1] - line[i - 1][1], a[2] - line[i - 1][2]) : 0)
     let left = share * steps.reduce((a, b) => a + b, 0)
     for (let i = 1; i < line.length; i++) {

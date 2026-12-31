@@ -30,6 +30,11 @@ export function Title({children, action}: {children: ReactNode; action?: ReactNo
   return <div className="mt-4 mb-1.5 flex min-h-7 items-center gap-2 [.scroller>&]:first:mt-0"><h3 className="flex-1 text-sm font-medium">{children}</h3>{action}</div>
 }
 export const mm = (value: number | null | undefined, digits = 1) => value == null || !Number.isFinite(value) ? '–' : `${value.toFixed(digits)} mm`
+// Newtons mean little to most people. The weight that pulls as hard stands beside them.
+export function force(newtons: number) {
+  const grams = 101.97 * newtons
+  return `${newtons.toFixed(newtons < .0995 ? 3 : 2)} N · ${grams < 10 ? grams.toFixed(1) : grams < 1000 ? Math.round(grams) : (grams / 1000).toFixed(2)} ${grams < 1000 ? 'g' : 'kg'}`
+}
 export const um = (value: number) => `${(value * 1000).toFixed(1)} µm`
 export const whole = (value: number) => Math.round(value).toLocaleString('en')
 export const signed = (value: number | null, digits: number) => value == null ? '–' : Math.abs(value) < .5 * 10 ** -digits ? '0' : (value < 0 ? '−' : '+') + Math.abs(value).toFixed(digits)

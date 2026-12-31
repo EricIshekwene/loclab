@@ -7,8 +7,7 @@ import {SimClient} from '@/sim/client'
 import type {CaseState, Settings, Strands, Workspace} from '@/sim/protocol'
 import type {Direction, Insets} from '@/viewer/camera'
 import type {Layer} from '@/viewer/hair'
-import {Viewer, type Grip, type Hit, type Ray, type Tool} from '@/viewer/viewer'
-import {closestOn} from '@/viewer/extras'
+import {Viewer, type Aim, type Hit, type Tool} from '@/viewer/viewer'
 import {makeStore, useStore} from './store'
 import {spanFor, widerSpan} from './time'
 import {viewOf} from './views'
@@ -72,6 +71,13 @@ export const useCase = <R,>(pick: (state: CaseState) => R): R | undefined => use
 export const useSetting = (key: string) => useStore(store, s => s.draft[key] ?? caseOf(s)?.settings[key])
 export const useSettings = () => useStore(store, s => caseOf(s)?.settings ?? empty)
 
+interface FoundHair { id: string; owner: string; serial: number; free: boolean; line: number[][]; index: number }
+// How far along a line one of its points is, in percent of its length.
+function shareOf(line: number[][], index: number) {
+  const steps = line.map((p, i) => i ? Math.hypot(p[0] - line[i - 1][0], p[1] - line[i - 1][1], p[2] - line[i - 1][2]) : 0), sum = (list: number[]) => list.reduce((a, b) => a + b, 0)
+  return Math.min(100, Math.max(1, Math.round(100 * sum(steps.slice(0, index + 1)) / (sum(steps) || 1))))
+}
+
 const growthKeys = new Set(['ageDays', 'rate', 'serviceDay', 'capture', 'separationDay', 'cohesion', 'wearDays', 'mixMm', 'idlePct', 'hairSpreadPct',
   'fibreDensity', 'projection', 'rateSpread', 'productionKey', 'naturalLocking', 'joinRoots', 'cycling', 'fieldGrowth', 'coherentRoots', 'organicShaft'])
 // These act on motion only. They need no new hair.
@@ -108,11 +114,16 @@ class Lab {
     store.set({workspace})
     const viewer = this.viewer = new Viewer(canvas, {
       want: jobs => this.client.build(jobs),
-      tap: (hit, _event, ray, tolerance) => this.tap(hit, ray, tolerance),
-      hold: grip => grip.kind === 'hair' ? this.holdHair(grip) : this.call('hold', grip),
+      tap: (hit, _event, aim) => this.tap(hit, aim),
+      hold: grip => {
+        if (grip.aim) return this.holdHair(grip.aim)
+        // The label of a loc goes where the hand is.
+        if (grip.kind === 'loc') store.set({held: grip.index})
+        return this.call('hold', grip)
+      },
       drag: target => this.client.drag(this.state.workspace, target),
       drop: () => { void this.call('letGo') },
-      hover() {},
+      hover: (_hit, aim) => { if (this.state.tool === 'hair') void this.point(aim) },
       view: () => this.look(),
       frame: () => {
         const {first, done} = viewer.hair.progress
@@ -134,7 +145,12 @@ class Lab {
         }
         viewer.choose(this.case?.selected ?? '')
       },
-      pose: pose => { viewer.setPose(pose); if (pose.speed !== this.state.speed) store.set({speed: pose.speed}) },
+      pose: pose => {
+        viewer.setPose(pose)
+        if (pose.speed !== this.state.speed) store.set({speed: pose.speed})
+        // The hair that is pointed at moves on while time runs.
+        if (this.aim && pose.lines && performance.now() - this.pointed > 180) void this.point(this.aim)
+      },
       state: state => this.receive(state),
       section: (key, level, section) => {
         viewer.add(key, level, section)
@@ -326,7 +342,7 @@ class Lab {
   }
   setInsets(insets: Insets, now = false) { this.viewer?.setInsets(insets, now); if (this.viewer && !this.state.away) this.refit() }
   private refit() { this.viewer.reframe(); this.remember() }
-  setTool(tool: Tool) { this.viewer.setTool(tool); store.set({tool}) }
+  setTool(tool: Tool) { this.viewer.setTool(tool); if (tool !== 'hair') void this.point(null); store.set({tool}) }
   setLayer(layer: Layer) { this.viewer.setLayer(layer); store.set({layer}) }
   setView(change: Partial<Pick<AppState, 'felt' | 'shadows' | 'grid' | 'flat' | 'finest' | 'probes' | 'trace'>>, sure = false) {
     const {viewer} = this
@@ -343,11 +359,8 @@ class Lab {
     store.set(change)
   }
 
-  private tap(hit: Hit | null, ray: Ray, tolerance: number) {
-    if (this.state.tool === 'hair') {
-      void this.findHair(ray, tolerance, hit?.kind === 'loc' ? hit.id : '').then(found => { if (!found) toast('No hair there. Zoom in a little and press right on a hair.') })
-      return
-    }
+  private tap(hit: Hit | null, aim: Aim) {
+    if (this.state.tool === 'hair') { void this.pickHair(aim); return }
     if (hit?.kind === 'loc') this.choose(hit.id, hit.at)
     else if (this.case?.selected) this.leave()
   }
@@ -360,20 +373,47 @@ class Lab {
 
   // ---- Single hairs and pairs -----------------------------------------------------------------------
 
-  // The hair under the pointer, freed from its loc. `share` is how far along
-  // it the pointer was, from its root to its tip.
-  private async findHair(ray: Ray, tolerance: number, loc = '') {
-    const {extras} = this.viewer, near = extras.closest(ray, tolerance)
-    if (near) { await this.call('selectHair', near.id); return near }
-    if (loc && loc !== (this.case?.selected || this.case?.pair[0])) await this.call('choose', loc)
-    const found = await this.call('pickHair', ray, tolerance) as {id: string; line: number[][]} | null | undefined
-    return found ? {id: found.id, share: closestOn(found.line, ray).share} : null
+  // The hair that the hand would take lights up while the pointer moves. The
+  // simulator answers one question at a time, always the newest.
+  private aim: Aim | null = null
+  private pointed = 0
+  private pointing = false
+  private lit = ''
+  private async point(aim: Aim | null) {
+    this.aim = aim
+    if (this.pointing) return
+    this.pointing = true
+    for (let asked: Aim | null | undefined; asked !== this.aim;) {
+      asked = this.aim
+      const found = asked && await this.ask('hairAt', asked.ray, asked.tolerance, asked.pixel).catch(() => null) as FoundHair | null
+      this.pointed = performance.now()
+      if (found || this.lit) this.viewer.point(this.aim && found ? found.line : null)
+      this.lit = this.aim && found ? found.id : ''
+    }
+    this.pointing = false
   }
-  private async holdHair({ray, tolerance = 0, id}: Grip) {
-    const found = ray && await this.findHair(ray, tolerance, id)
-    if (!found) return null
-    await this.call('setGrip', Math.min(100, Math.max(1, Math.round(found.share * 100))))
-    return this.call('hold', {kind: 'hair'})
+  // Where the hand has a hair: the number of one of its points.
+  grip = {id: '', index: -1}
+  // A click takes one hair out of its loc, so that it can be looked at and
+  // pulled. Nothing has to be chosen before.
+  private async pickHair(aim: Aim) {
+    const found = await this.call('hairAt', aim.ray, aim.tolerance, aim.pixel) as FoundHair | null | undefined
+    if (!found) { if (found === null) toast('No hair there. Zoom in a little and press right on a hair.'); return }
+    if (found.free) await this.call('selectHair', found.id)
+    else {
+      if (found.owner !== this.case?.selected) await this.call('choose', found.owner)
+      if (!await this.act('Taking the hair out', 'takeHair', found.serial)) return
+    }
+    this.grip = {id: found.id, index: Math.max(1, found.index)}
+    await this.call('setGrip', shareOf(found.line, this.grip.index))
+  }
+  // A drag takes the hair under the pointer right where it is touched.
+  private async holdHair(aim: Aim) {
+    void this.point(null)
+    const held = await this.call('pullHair', aim.ray, aim.tolerance, aim.pixel) as {id: string; index: number; at: number[]} | null | undefined
+    if (!held) return null
+    this.grip = {id: held.id, index: held.index}
+    return held.at
   }
   // Point out where one hair of the chosen loc runs, without moving it.
   async showHair(serial: number) {
