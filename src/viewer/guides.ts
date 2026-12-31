@@ -13,17 +13,18 @@ export class GuideTable {
     if (rows <= this.rows && joints <= this.span) return false
     this.rows = Math.max(this.rows, rows)
     this.span = Math.max(this.span, Math.ceil(joints / 32) * 32)
-    this.data = new Float32Array(this.rows * this.span * 3 * 4)
+    this.data = new Float32Array(this.rows * this.span * 4 * 4)
     this.texture.value.dispose()
-    this.texture.value = new THREE.DataTexture(this.data, 3 * this.span, this.rows, THREE.RGBAFormat, THREE.FloatType)
+    this.texture.value = new THREE.DataTexture(this.data, 4 * this.span, this.rows, THREE.RGBAFormat, THREE.FloatType)
     this.texture.value.needsUpdate = true
     return true
   }
 
   // `rest` is the pose that the drawn hairs were generated in, `live` the pose
-  // to show. Returns whether the two differ.
-  write(row: number, rest: Float32Array, live: Float32Array | null, open: Float32Array | null) {
-    const {data, span} = this, n = rest.length / 3, base = row * span * 12, mid = base + 4 * span, end = base + 8 * span
+  // to show. `body` says how wide a loc of real hairs is at each joint and how
+  // fast light dies between them. Returns whether the two poses differ.
+  write(row: number, rest: Float32Array, live: Float32Array | null, open: Float32Array | null, body: {wide: Float32Array; dark: Float32Array} | null = null) {
+    const {data, span} = this, n = rest.length / 3, base = row * span * 16, mid = base + 4 * span, end = base + 8 * span, last = base + 12 * span
     let moved = false
     const now = live && live.length === rest.length ? live : rest
     for (let i = 0; i < n; i++) {
@@ -33,6 +34,7 @@ export class GuideTable {
         if (Math.abs(a - b) > 1e-5) moved = true
       }
       data[base + 4 * i + 3] = open ? open[Math.min(i, open.length - 1)] : 1
+      data[last + 4 * i] = body?.wide[Math.min(i, body.wide.length - 1)] ?? 0; data[last + 4 * i + 1] = body?.dark[Math.min(i, body.dark.length - 1)] ?? 0
     }
     if (moved) this.twist(rest, now, n, end)
     this.texture.value.needsUpdate = true

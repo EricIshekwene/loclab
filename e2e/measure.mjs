@@ -103,9 +103,11 @@ async function open(browser, url, trouble) {
   await page.goto(url, {waitUntil: 'commit'})
   return page
 }
+// The page shows its insides to a test. What stands behind # stays at the end.
+function asTest(address) { const url = new URL(address); url.searchParams.set('test', ''); return url.href }
 const pages = Object.entries(options).filter(([, address]) => /^https?:/.test(address)).map(([name, address]) => {
   const old = name.startsWith('old')
-  return {name, old, url: old ? address : address + (address.includes('?') ? '&' : '?') + 'test', result: report.pages[name] = {address, first: [], again: [], trouble: []}}
+  return {name, old, url: old ? address : asTest(address), result: report.pages[name] = {address, first: [], again: [], trouble: []}}
 })
 for (const {name, old, url, result} of pages) {
   for (let run = 0; run < runs; run++) {

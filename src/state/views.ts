@@ -1,6 +1,6 @@
 // The three views of a head: all of it, two of its locs, or a square of its
 // scalp. This table says what each of them is for and what it offers.
-import type {Workspace} from '@/sim/protocol'
+import type {Settings, Workspace} from '@/sim/protocol'
 import type {Tool} from '@/viewer/viewer'
 import type {PanelName} from './lab'
 
@@ -27,3 +27,6 @@ export const views: ViewInfo[] = [
   {view: 'pair', name: 'Two locs', about: 'Two neighbours with all their hairs', words: 'pair close strand crop', opening: 'Opening two locs', path: '/two-locs', tools: ['pull', 'hair', 'turn', 'move'], first: 'look', panels},
 ]
 export const viewOf = (view: View) => views.find(v => v.view === view)!
+// The hairs of a loc that grows hair by hair can't be taken out of it yet.
+export const tied = 'Single hairs of grown locs can’t be pulled yet.'
+export const canPull = (tool: Tool, settings?: Settings) => tool !== 'hair' || settings?.['hair.on'] !== true

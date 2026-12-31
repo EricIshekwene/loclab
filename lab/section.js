@@ -304,8 +304,8 @@ export function buildSection(h, s, level, paths = null) {
 
 // Every buffer of a finished section, to hand it over without a copy.
 export function buffersOf(section) {
-  const {strands, core, picture, shade, openings} = section
+  const {strands, core, picture, shade, openings, body} = section
   return [strands.pack.buffer, ...(strands.place ? [strands.place.buffer] : []), strands.index.buffer, strands.cuts.buffer, strands.slots.buffer, strands.parts.buffer, ...Object.values(core).map(a => a.buffer),
-    ...(picture ? [picture.data.buffer] : []), ...(shade ? [shade.data.buffer] : []), ...(openings ? openingBuffers(openings) : [])]
+    ...(body ? [body.wide.buffer, body.dark.buffer] : []), ...(picture ? [picture.data.buffer] : []), ...(shade ? [shade.data.buffer] : []), ...(openings ? openingBuffers(openings) : [])]
 }
 export const bytesOf = section => buffersOf(section).reduce((sum, b) => sum + b.byteLength, 0)

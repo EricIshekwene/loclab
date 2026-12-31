@@ -2,7 +2,7 @@
 import {useEffect, useState} from 'react'
 import {Button} from '@/components/ui/button'
 import {Spinner} from '@/components/ui/spinner'
-import {lab, useLab} from '@/state/lab'
+import {lab, useCase, useLab} from '@/state/lab'
 
 // True once something has lasted long enough to be worth a word.
 function useLasting(on: boolean, after: number) {
@@ -18,7 +18,8 @@ function useLasting(on: boolean, after: number) {
 export function ProgressPill() {
   const task = useLab(s => s.task), shapes = useLab(s => s.shapes), hairs = useLab(s => s.hairs), growing = useLab(s => s.growing), layer = useLab(s => s.layer)
   const working = useLasting(!!task, 450), filling = useLasting(!task && !growing && layer !== 'guides' && hairs < 1, 700)
-  const text = growing ? 'Growing. The single hairs follow when it stops.' : working ? task!.text : filling ? shapes < 1 ? 'Shaping the locs' : 'Adding the single hairs' : ''
+  const meeting = useLasting(!!useCase(c => c.settling) && !task && !growing && hairs === 1, 700)
+  const text = growing ? 'Growing. The single hairs follow when it stops.' : working ? task!.text : filling ? shapes < 1 ? 'Shaping the locs' : 'Adding the single hairs' : meeting ? 'Working out where the hairs of the two locs touch' : ''
   return (
     <div role="status" aria-live="polite" className="flex h-9 items-end justify-center">
       {text && (

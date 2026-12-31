@@ -1,8 +1,9 @@
 // Keys for everything that is done often. They rest while you type.
 import {useEffect} from 'react'
+import {toast} from 'sonner'
 import type {Direction} from '@/viewer/camera'
 import {lab} from './lab'
-import {viewOf} from './views'
+import {canPull, tied, viewOf} from './views'
 
 const sides: Record<string, Direction> = {'1': 'front', '2': 'crown', '3': 'back', '4': 'left', '5': 'right', '0': 'threeQuarter'}
 export const keys: [string, string][] = [
@@ -30,7 +31,8 @@ export function useKeys() {
       else if (sides[key]) lab.face(sides[key])
       else if (key === 'p' || key === 'h') {
         const tool = key === 'p' ? 'pull' : 'hair'
-        if (viewOf(state.workspace).tools.includes(tool)) lab.setTool(state.tool === tool ? 'look' : tool)
+        if (!viewOf(state.workspace).tools.includes(tool)) return
+        if (canPull(tool, lab.case?.settings)) lab.setTool(state.tool === tool ? 'look' : tool); else toast(tied)
       } else if (key === 'v') lab.show(state.panel === 'show' ? null : 'show')
       else if (key === 'f') lab.fit()
       else if (key === 'r') void lab.act('Standing the head upright', 'straighten')

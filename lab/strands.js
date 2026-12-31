@@ -28,6 +28,7 @@ export class Hairs {
     this.kind = new Uint8Array(4096)
     this.batch = new Uint8Array(4096)
     this.name = new Int32Array(4096)
+    this.rank = new Uint8Array(4096)
     this.clear()
   }
   clear() { this.points = 0; this.count = 0; this.from[0] = 0; return this }
@@ -39,14 +40,15 @@ export class Hairs {
     this.tone = grown(this.tone, 3 * this.room)
   }
   // `name` is the number of the hair in its kind. The pieces of a hair that is
-  // drawn in several batches share it.
-  begin(kind, batch = 0, name = -1) {
+  // drawn in several batches share it. Hairs with a higher `rank` are drawn
+  // later than others of their batch, so they lie on top.
+  begin(kind, batch = 0, name = -1, rank = 0) {
     if (this.count + 2 > this.from.length) {
       const size = 2 * this.from.length
       this.from = grown(this.from, size); this.kind = grown(this.kind, size)
-      this.batch = grown(this.batch, size); this.name = grown(this.name, size)
+      this.batch = grown(this.batch, size); this.name = grown(this.name, size); this.rank = grown(this.rank, size)
     }
-    this.kind[this.count] = kind; this.batch[this.count] = batch; this.name[this.count] = name
+    this.kind[this.count] = kind; this.batch[this.count] = batch; this.name[this.count] = name; this.rank[this.count] = rank
   }
   add(x, y, z, joint, width, r, g, b) {
     const i = this.points++, p = 4 * i, c = 3 * i
@@ -95,10 +97,11 @@ const scatter = i => { i = Math.imul(i ^ i >>> 16, 0x7feb352d); i = Math.imul(i 
 //                the section
 //   exact true:  `place` with 16 bytes a point, as generated, and `pack` with 8
 // `slots` tells where each root hair is: its first point and how many it has.
-// `parts` does the same for the wound and loose hairs, three numbers for each
-// piece: 4 x number of the hair + kind, first point, how many.
+// `parts` does the same for the wound and loose hairs, and for what a root hair
+// has in later batches, three numbers for each piece: 4 x number of the hair +
+// kind, first point, how many.
 export function packHairs(hairs, joints, {slack = 0, longest = 24, exact = false, batches = 1} = {}) {
-  const {count, from, point, width, tone, kind, batch, name} = hairs
+  const {count, from, point, width, tone, kind, batch, name, rank} = hairs
   if (kept.length < hairs.points + 1) kept = new Uint32Array(2 * hairs.points)
   const starts = new Uint32Array(count + 1)
   let total = 0
@@ -109,7 +112,7 @@ export function packHairs(hairs, joints, {slack = 0, longest = 24, exact = false
   }
   starts[count] = total
   const order = Array.from({length: count}, (_, i) => i)
-  const keys = Float64Array.from(order, i => batch[i] * 4294967296 + scatter(i + 1))
+  const keys = Float64Array.from(order, i => (batch[i] * 256 + rank[i]) * 4294967296 + scatter(i + 1))
   order.sort((a, b) => keys[a] - keys[b])
 
   // The box around the kept points, for coordinates in 16 bits.
@@ -129,13 +132,14 @@ export function packHairs(hairs, joints, {slack = 0, longest = 24, exact = false
   const wide = total + count > 65535, stop = wide ? 0xffffffff : 0xffff
   const index = new (wide ? Uint32Array : Uint16Array)(total + count)
   let names = 0, others = 0
-  for (let h = 0; h < count; h++) if (kind[h] === root) names = max(names, name[h] + 1); else if (name[h] >= 0) others++
+  const rooted = h => kind[h] === root && batch[h] === 0
+  for (let h = 0; h < count; h++) if (rooted(h)) names = max(names, name[h] + 1); else if (name[h] >= 0) others++
   const slots = new Uint32Array(2 * names), parts = new Uint32Array(3 * others), ends = new Uint32Array(count + 1)
   let v = 0, e = 0, q = 0
   for (let o = 0; o < count; o++) {
     const h = order[o], a = starts[h], z = starts[h + 1], first = from[h], last = from[h + 1] - 1
     if (name[h] >= 0) {
-      if (kind[h] === root) { slots[2 * name[h]] = v; slots[2 * name[h] + 1] = z - a }
+      if (rooted(h)) { slots[2 * name[h]] = v; slots[2 * name[h] + 1] = z - a }
       else { parts[q++] = 4 * name[h] + kind[h]; parts[q++] = v; parts[q++] = z - a }
     }
     for (let k = a; k < z; k++) {

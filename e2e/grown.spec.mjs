@@ -1,0 +1,147 @@
+// Locs that are made of nothing but their own hairs, grown from day 0.
+import {createRequire} from 'node:module'
+import {expect, test} from './app.mjs'
+
+const {hairSettings, switches} = createRequire(import.meta.url)('../lab/settings.js'), {Life} = createRequire(import.meta.url)('../lab/hair/life.js'), {valuesOf} = createRequire(import.meta.url)('../lab/hair/settings.js')
+const on = {'hair.on': true}
+// The locs on screen: how long they are, and whether they are drawn from their hairs.
+const locs = app => app.look(() => lab.viewer.hair.locs.map(({info, base}) => ({id: info.id, length: info.length, own: !!base?.section.body, hairs: base?.section.stats.hairs, shown: base?.section.stats.shown})))
+const grown = app => app.look(() => lab.case.grown)
+const retwists = async (app, until) => { const settings = await app.values(); return new Life({seed: settings.seed, values: valuesOf(settings)}).before(until).retwists }
+
+test('grown: switch', async ({app}) => {
+  await app.given({ageDays: 90})
+  const before = await locs(app)
+  expect(before.every(l => !l.own)).toBe(true)
+  await app.openCard('Hair'); await app.toggle('hair.on', true)
+  const now = await locs(app), [loc] = await grown(app)
+  expect(now.every(l => l.own)).toBe(true)
+  expect(now[0].length).toBeCloseTo(loc.length, 3)
+  // Every hair that stands in the scalp or is held is one of the loc's hairs.
+  expect(now[0].hairs).toBeGreaterThan(loc.standing * .95)
+  expect(now[0].hairs).toBeLessThan(loc.standing + loc.held + 5)
+  // Settings of the older locs are gone from the card, those of the hair are there.
+  await expect(app.row('diameter')).toHaveCount(0); await expect(app.row('hair.turnMm')).toBeVisible()
+  if (!app.phone) await expect(app.page.getByText(`2 locs · about ${Math.round(now.reduce((sum, l) => sum + l.length, 0) / now.length)} mm long today`)).toBeVisible()
+  // The older case comes back as it was, by the switch and by undo.
+  await app.toggle('hair.on', false)
+  expect(await locs(app)).toEqual(before)
+  await app.look(() => lab.undo()); await app.still()
+  expect((await locs(app))[0]).toMatchObject({own: true, length: now[0].length})
+})
+
+for (const [name, folds] of [['Hair', ['Shape of the coils', 'Thickness and color', 'How the locs lie']], ['Head', []], ['Growth', ['How long hairs grow and rest', 'What changes their speed', 'Washing, sleep and touch']]])
+  test(`grown: ${name.toLowerCase()} settings`, async ({app}) => {
+    test.slow()
+    // On day 0 nothing has to grow again after each change.
+    await app.given({...on, ageDays: 0})
+    await app.openCard(name)
+    for (const fold of folds) await app.unfold(fold)
+    const own = key => key.startsWith('hair.') || ['variation', 'bend', 'part'].includes(key), keys = (await app.keysIn(app.card)).filter(own)
+    // Each setting with a slider has one place.
+    expect([...new Set(keys)]).toEqual(keys)
+    for (const key of keys) await app.use(key)
+    await app.still()
+    test.info().annotations.push({type: 'settings', description: keys.join(' ')})
+  })
+
+test('grown: every setting has a place', async ({app}) => {
+  await app.given({...on, ageDays: 0})
+  const seen = []
+  for (const [name, folds] of [['Hair', ['Shape of the coils', 'Thickness and color']], ['Head', []], ['Growth', ['How long hairs grow and rest', 'What changes their speed', 'Washing, sleep and touch']]]) {
+    await app.openCard(name)
+    for (const fold of folds) await app.unfold(fold)
+    seen.push(...await app.card.locator('[data-setting^="hair."]').evaluateAll(rows => rows.map(row => row.dataset.setting)))
+  }
+  expect([...new Set(seen)].filter(key => key !== 'hair.on').sort()).toEqual(hairSettings.map(s => s.key).sort())
+  // Only the switch and the rhythm of the retwists are asked for in more than one place.
+  expect(seen.filter((key, i) => seen.indexOf(key) !== i)).toEqual([])
+})
+
+test('grown: choices', async ({app}) => {
+  await app.given(on)
+  await app.openCard('Hair')
+  // More than three ways to start are a list, up to three are buttons.
+  const start = hairSettings.find(s => s.key === 'hair.start')
+  await app.row('hair.start').getByRole('combobox').click()
+  await app.page.getByRole('option', {name: start.options[1].label ?? start.options[1]}).click(); await app.still()
+  expect(await app.value('hair.start')).toBe(1)
+  await app.openCard('Growth')
+  await app.row('hair.retwistBy').getByRole('button', {name: 'Interlock'}).click(); await app.still()
+  expect(await app.value('hair.retwistBy')).toBe(2)
+  await app.row('hair.nightCover').getByRole('button', {name: 'Cotton'}).click(); await app.still()
+  expect(await app.value('hair.nightCover')).toBe(0)
+  await app.openCard('Head')
+  await app.row('hair.sex').getByRole('button', {name: 'Man', exact: true}).click(); await app.still()
+  expect(await app.value('hair.sex')).toBe(1)
+  // A rate from a study.
+  await app.openCard('Growth'); await app.choose('Rate from a study', 'Adults, 2001 study'); await app.still()
+  expect(await app.value('hair.growthSpeed')).toBe(256)
+})
+
+test('grown: what a loc says about itself', async ({app}) => {
+  await app.given({...on, ageDays: 123})
+  await app.openCard('Growth')
+  const [loc] = await grown(app), tile = name => app.card.locator('div').filter({has: app.page.getByText(name, {exact: true})}).last()
+  await expect(tile('New growth')).toContainText(loc.since.toFixed(1))
+  await expect(tile('Length')).toContainText(loc.length.toFixed(0))
+  await expect(tile('Locked')).toContainText(Math.round(100 * loc.locked) + '%')
+  const counts = await app.unfold('What has grown')
+  await expect(counts.locator('dl')).toContainText(`Hairs in the scalp${loc.standing.toLocaleString('en')}`)
+  expect(loc.loose + loc.half + loc.locked).toBeCloseTo(1, 6)
+  // Without a retwist today, the new growth is what grew since the last one.
+  const last = (await retwists(app, 123)).at(-1)
+  expect(loc.sinceRetwist).toBe(123 - 1 - last)
+  // The label on the loc and its card tell the same.
+  await app.look(id => { lab.choose(id); lab.show('loc') }, loc.id)
+  await expect(app.card).toContainText(`${loc.held.toLocaleString('en')}`)
+  await expect(app.page.getByRole('group', {name: `Loc ${loc.id}`})).toContainText(`${Math.round(loc.length)} mm · ${loc.fresh.toFixed(1)} mm loose`)
+  await app.unfold('Values of this loc only')
+  await expect(app.card.getByRole('textbox')).toHaveCount(2)
+  await expect(app.button('One single hair')).toHaveCount(0)
+})
+
+test('grown: retwists on the time track', async ({app}) => {
+  await app.given({...on, ageDays: 60})
+  const marks = app.page.getByRole('region', {name: 'Time'}).getByRole('button', {name: /^Retwist on day/}), days = await retwists(app, 366)
+  if (app.phone) return expect(await marks.count()).toBeLessThanOrEqual(days.length)
+  await expect(marks).toHaveCount(days.length)
+  await expect(marks.first()).toHaveAccessibleName(`Retwist on day ${days[0]}`)
+  await marks.first().click()
+  const about = app.page.getByRole('dialog', {name: `Retwist on day ${days[0]}`}), field = about.locator('[data-setting="hair.retwistEvery"]').getByRole('textbox')
+  await field.fill('8'); await field.press('Enter'); await app.still()
+  expect(await app.value('hair.retwistEvery')).toBe(8)
+  const later = await retwists(app, 366)
+  expect(later.length).toBeLessThan(days.length)
+  await app.page.keyboard.press('Escape')
+  await expect(marks).toHaveCount(later.length)
+  // Never retwisted.
+  await app.openCard('Growth'); await app.type('hair.retwistEvery', 0)
+  await expect(marks).toHaveCount(0)
+})
+
+test('grown: single hairs stay in their loc', async ({app}) => {
+  await app.openCard('Tools'); await app.card.getByRole('button', {name: 'Pull a hair'}).click()
+  expect(await app.look(() => lab.state.tool)).toBe('hair')
+  await app.given(on)
+  expect(await app.look(() => lab.state.tool)).toBe('look')
+  await expect(app.card.getByRole('button', {name: 'Pull a hair'})).toBeDisabled()
+  await expect(app.card).toContainText('Single hairs of grown locs can’t be pulled yet.')
+  await app.look(() => lab.show(null))
+  if (!app.phone) { await app.page.keyboard.press('h'); await expect(app.told('Single hairs of grown locs')).toBeVisible() }
+  expect(await app.look(() => lab.state.tool)).toBe('look')
+})
+
+test('grown: found by its name', async ({app}) => {
+  await app.menu(/^Real hairs only: turn on/, 'real hairs'); await app.still()
+  expect(await app.value('hair.on')).toBe(true)
+  for (const [key, card] of [['hair.coilRise', 'Hair'], ['hair.age', 'Head'], ['hair.washEvery', 'Growth']]) {
+    await app.menu(hairSettings.find(s => s.key === key).label)
+    await expect(app.card).toHaveAttribute('aria-label', card); await expect(app.row(key)).toBeInViewport()
+  }
+  // What changes nothing in a grown loc is not offered.
+  await app.page.getByRole('button', {name: /^LocLab/}).click()
+  const field = app.page.getByPlaceholder('What do you want to do?')
+  for (const gone of ['Flyaways', switches[0].label]) { await field.fill(gone); await expect(app.page.getByRole('option', {name: gone, exact: true})).toHaveCount(0) }
+  await app.page.keyboard.press('Escape'); await app.page.keyboard.press('Escape')
+})

@@ -39,7 +39,7 @@ uniform float uPixels, uRadius, uTint, uGain;
 uniform bool uRootsOnly;
 uniform vec3 uGlow;
 
-struct Point { vec3 p; vec3 t; vec3 n; float width; vec3 colour; int kind; bool last; float at; float lift; };
+struct Point { vec3 p; vec3 t; vec3 n; float width; vec3 colour; int kind; bool last; float at; float lift; vec3 out_; vec3 axis; };
 
 ivec4 split(uint w) { int i = int(w); return ivec4(i << 24, i << 16, i << 8, i) >> 24; }
 
@@ -73,6 +73,7 @@ Point look(vec3 p, float at, uvec2 rest, float share) {
   vec3 side = away - axis * dot(away, axis);
   float reach = length(side);
   o.lift = reach / uRadius;
+  o.out_ = side; o.axis = axis;
   side /= max(reach, 1e-4);
   // On the scalp the hair faces away from the head, on the loc away from its middle.
   o.n = normalize(mix(axis + .25 * side, side, smoothstep(.2, 1.6, at)));
@@ -80,14 +81,20 @@ Point look(vec3 p, float at, uvec2 rest, float share) {
   return o;
 }
 vec3 colourOf(Point o, vec3 world, vec3 eye, mat3 room) {
-  vec3 T = normalize(room * o.t), N = normalize(room * o.n), V = normalize(eye - world);
+  vec3 T = normalize(room * o.t), N = normalize(room * o.n), V = normalize(eye - world), c;
+  float edge = pow(1. - abs(dot(N, V)), 2.);
+  vec2 body = bodyAt(o.at);
+  // A loc that is made of nothing but its own hairs.
+  if (body.x > 0.) {
+    c = amongHairs(world, T, N, V, room * o.out_, normalize(room * o.axis), body, o.colour * vec3(.40, .44, .485), openness(o.at));
+    return mix(c, uGlow * (.25 + .9 * edge), uTint * (.10 + .55 * edge));
+  }
   // Hair deep inside gets less light than hair on top.
   float open = openness(o.at) * mix(.42, 1., smoothstep(.45, 1.15, o.lift));
   open *= .55 + .45 * smoothstep(.0, 1.2, o.at);
   // Darker and less brown than the generator's shades, as in photos of 4C hair.
   vec3 albedo = o.colour * vec3(.40, .44, .485) * (o.kind == 0 ? 1.3 : 1.);
-  vec3 c = fibre(T, N, V, albedo, open, lit(world, N));
-  float edge = pow(1. - abs(dot(N, V)), 2.);
+  c = fibre(T, N, V, albedo, open, lit(world, N));
   return mix(c, uGlow * (.25 + .9 * edge), uTint * (.10 + .55 * edge));
 }
 `
@@ -270,7 +277,7 @@ ${guideTable}
 uniform float uRadius;
 out vec3 vWorld, vNormal, vAxis;
 out vec2 vAt;
-out float vTone, vOpen, vJoint, vShade;
+out float vTone, vFill, vOpen, vJoint, vShade;
 `
 const corePlace = /* glsl */`
   float j = clamp(place.w, 0., uJoints - .0001);
@@ -290,14 +297,14 @@ void main() {
   ${lift}
   mat3 room = mat3(modelMatrix);
   vec4 world = modelMatrix * vec4(p, 1.);
-  vWorld = world.xyz; vNormal = room * n; vAxis = room * axis; vAt = at; vTone = tone.r; vOpen = openness(j); vJoint = j;
+  vWorld = world.xyz; vNormal = room * n; vAxis = room * axis; vAt = at; vTone = tone.r; vFill = tone.a; vOpen = openness(j); vJoint = j;
   vShade = lit(vWorld, normalize(vNormal));
   gl_Position = projectionMatrix * viewMatrix * world;
 }`
 const coreCommon = /* glsl */`
 in vec3 vWorld, vNormal, vAxis;
 in vec2 vAt;
-in float vTone, vOpen, vJoint, vShade;
+in float vTone, vFill, vOpen, vJoint, vShade;
 uniform sampler2D uFelt;
 uniform bool uFelted;
 uniform float uFeltFine;
@@ -342,15 +349,19 @@ vec3 glow(vec3 c, vec3 N, vec3 V) {
 // their shade and direction, lit in the same way as the hairs themselves.
 export const coreMaterial = () => new THREE.ShaderMaterial({
   glslVersion: THREE.GLSL3,
-  uniforms: {...shared(), uPicture: {value: null as THREE.Texture | null}, uPictured: {value: false}, uPictureEnd: {value: 1}},
+  uniforms: {...shared(), uPicture: {value: null as THREE.Texture | null}, uPictured: {value: false}, uPictureEnd: {value: 1}, uInside: {value: false}},
   vertexShader: coreMain(''),
   fragmentShader: /* glsl */`
 ${coreCommon}
 uniform sampler2D uPicture;
 uniform bool uPictured;
 uniform float uPictureEnd;
+uniform bool uInside; // The dark inside of a loc of real hairs: hardly any light gets here.
 void main() {
   vec3 N = normalize(vNormal), V = normalize(cameraPosition - vWorld), A = normalize(vAxis - N * dot(vAxis, N)), B = cross(N, A), c;
+  // Where one sees through the hairs, there is no closed inside.
+  if (uInside && vFill < .1) discard;
+  if (uInside) { colour = vec4(glow(vec3(.0011, .00098, .0009) * vOpen, N, V), 1.); return; }
   vec4 f = vec4(0.);
   if (uFelted) { f = feltHere(); c = feltLight(f, N, V, A, B); }
   else c = fibre(normalize(A + .5 * B), N, V, vec3(.0125, .0108, .0098) * (vTone * 255. / 160.), vOpen * .55, vShade);
@@ -381,9 +392,12 @@ export const tuftMaterial = () => new THREE.ShaderMaterial({
 ${coreCommon}
 void main() {
   vec4 f = feltHere();
-  float cover = .95 * smoothstep(.26, .52, f.a);
+  vec3 N = normalize(vNormal), V = normalize(cameraPosition - vWorld);
+  // Seen from the side this surface would stand beside the loc as a thin veil.
+  // There the hairs themselves make the outline.
+  float cover = .95 * smoothstep(.26, .52, f.a) * smoothstep(.12, .42, dot(N, V));
   if (cover < .01) discard;
-  vec3 N = normalize(vNormal), V = normalize(cameraPosition - vWorld), A = normalize(vAxis - N * dot(vAxis, N)), B = cross(N, A);
+  vec3 A = normalize(vAxis - N * dot(vAxis, N)), B = cross(N, A);
   colour = vec4(glow(feltLight(f, N, V, A, B), N, V), 1.) * cover;
 }`,
 })
@@ -394,10 +408,13 @@ export const coreShadowMaterial = () => new THREE.ShaderMaterial({
   side: THREE.DoubleSide,
   vertexShader: /* glsl */`
 precision highp int;
-in vec4 place;
+in vec4 place, tone;
 ${guideTable}
 void main() {
   ${corePlace}
+  // Under real hairs the core is narrower than the loc. The shadow is not.
+  vec3 middle = along(uMoved ? 1 : 0, j);
+  p = middle + (p - middle) / max(.1, tone.a);
   gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(p, 1.);
 }`,
   fragmentShader: /* glsl */`

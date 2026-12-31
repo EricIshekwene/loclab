@@ -11,6 +11,7 @@ import {Slider} from '@/components/ui/slider'
 import {saveJson} from '@/state/files'
 import {lab, useCase, useLab, useSettings} from '@/state/lab'
 import {viewOf} from '@/state/views'
+import {countsOf, sinceRetwist} from './grown'
 
 const own: [key: string, name: string, unit: string, digits: number][] = [
   ['length', 'Length at the start', 'mm', 1], ['diameter', 'Thickness', 'mm', 2], ['growth', 'Loose at the start', 'mm', 1], ['rate', 'Growth rate', 'mm/day', 3],
@@ -18,19 +19,25 @@ const own: [key: string, name: string, unit: string, digits: number][] = [
 ]
 
 export function LocPanel({className}: {className?: string}) {
-  const id = useCase(c => c.selected) ?? '', growth = useCase(c => c.growth.find(g => g.id === c.selected)), settings = useSettings(), day = Number(settings.ageDays ?? 0)
+  const id = useCase(c => c.selected) ?? '', growth = useCase(c => c.growth.find(g => g.id === c.selected)), grown = useCase(c => c.grown.find(g => g.id === c.selected)), settings = useSettings(), day = Number(settings.ageDays ?? 0)
   const pair = useCase(c => c.pair) ?? [], neighbours = useCase(c => c.neighbours) ?? [], other = pair.find(p => p !== id) ?? '', two = useLab(s => s.workspace === 'pair')
   const single = viewOf(useLab(s => s.workspace)).tools.includes('hair')
   const values = useCase(c => c.edits[c.selected]), now = useCase(c => c.traits), crop = !!settings.patch
-  if (!id || !growth) return null
+  if (!id || !(growth || grown)) return null
   return (
     <Card title={'Loc ' + id} onClose={closePanel} className={className}>
-      <div className="grid grid-cols-2 gap-1.5">
+      {grown && <div className="grid grid-cols-2 gap-1.5">
+        <Stat label="Length" value={grown.length.toFixed(0)} unit="mm" note={`${grown.width.toFixed(1)} mm wide`} />
+        <Stat label="New growth" value={grown.since.toFixed(1)} unit="mm" note={sinceRetwist(grown)} />
+        <Stat label="Hairs in the scalp" value={whole(grown.standing)} note={`${whole(grown.growing)} growing`} />
+        <Stat label="Fell out, still inside" value={whole(grown.held)} note={`${whole(grown.lost)} lost`} />
+      </div>}
+      {growth && <div className="grid grid-cols-2 gap-1.5">
         <Stat label="Length" value={growth.length.toFixed(0)} unit="mm" note={day > 0 ? `${growth.startLength.toFixed(0)} at start` : undefined} />
         <Stat label="Loose at root" value={growth.loose.toFixed(1)} unit="mm" note={day > 0 ? `${growth.startLoose.toFixed(1)} at start` : undefined} />
         <Stat label="Thickness" value={now ? now.diameter.toFixed(1) : '–'} unit="mm" />
         <Stat label="Root hairs" value={whole(Number(growth.hairs))} note={`${whole(Number(growth.growing))} growing`} />
-      </div>
+      </div>}
 
       <div className="mt-3 flex items-center gap-2">
         <span className="flex-1 text-sm">Neighbour</span>
@@ -47,24 +54,27 @@ export function LocPanel({className}: {className?: string}) {
       {!two && <Button variant="secondary" size="sm" className="mt-1.5 w-full" onClick={() => void lab.call('isolate', !crop)}>{crop ? 'Show all locs again' : `Hide all locs but ${id} and ${other}`}</Button>}
 
       <Folds>
+        {grown && <More title="All its numbers"><Readings label={'Numbers of loc ' + id} rows={countsOf(grown)} /></More>}
         <More title="Values of this loc only">
-          <Own id={id} values={values} now={now} />
+          <Own id={id} values={values} now={now} only={grown ? places : undefined} />
         </More>
-        {single && <More title="One single hair"><OneHair /></More>}
+        {single && !grown && <More title="One single hair"><OneHair /></More>}
       </Folds>
     </Card>
   )
 }
 
 const none: Record<string, number> = {}
-function Own({id, values = none, now}: {id: string; values?: Record<string, number>; now?: Record<string, number>}) {
+// A loc that grows hair by hair can only be given another place. All else follows from its hairs.
+const places = ['u', 'v']
+function Own({id, values = none, now, only}: {id: string; values?: Record<string, number>; now?: Record<string, number>; only?: string[]}) {
   const [typed, setTyped] = useState<Record<string, number | null>>({})
   useEffect(() => setTyped({}), [id, values])
   const next = {...values, ...typed}, changed = Object.keys(typed).some(k => typed[k] !== (values[k] ?? null))
   const apply = () => void lab.act('Changing loc ' + id, 'adjust', id, Object.fromEntries(Object.entries(next).filter(([, v]) => v !== null && v !== undefined)))
   return (
     <form className="grid gap-1" onSubmit={e => { e.preventDefault(); apply() }}>
-      {own.map(([key, name, unit, digits]) => {
+      {own.filter(([key]) => !only || only.includes(key)).map(([key, name, unit, digits]) => {
         const [low, high] = (fields as Record<string, number[]>)[key]
         return (
           <label key={key} className="flex items-center gap-2 text-sm">

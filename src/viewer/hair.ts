@@ -16,8 +16,13 @@ import type {Section} from './section'
 export type Layer = 'hair' | 'roots' | 'guides'
 // Hairs, and things shown on top of them, can be drawn apart from the rest.
 export const layers = {solid: 0, hair: 1, marks: 2, core: 3}
-// Pixels per millimetre from which the next level of detail is worth it.
+// Pixels per millimetre from which the next level of detail is worth it. Locs
+// of real hairs need it sooner: each of their lines stands for several hairs,
+// and may not become wider than a pixel.
 const midFrom = 6.5, fullFrom = 12
+const grownFrom = {near: 1.7, mid: 4.2, full: 12}
+// Memory that a metre of their hair takes at each level.
+const grownBytes = {near: 25e3, mid: 41e3, full: 120e3}
 // From here on the thinnest hair is at least a pixel wide.
 const solidFrom = 18
 const detailBudget = 420e6, fewBytes = 64e6
@@ -83,6 +88,8 @@ export class HairLayer {
   // A graphics card that can take it. Few locs are then always drawn with every
   // generated point, from any distance.
   strong = false
+  // The locs are made of nothing but their own hairs.
+  private grown = false
   // From how many pixels per millimetre the wound hairs of a loc are drawn one
   // by one instead of as a picture, and how much memory that may take.
   nearFrom = 3.2
@@ -109,6 +116,7 @@ export class HairLayer {
   setStrands(message: Strands) {
     const {rows, lines, starts} = message
     if (!this.locs.length) this.hold = true
+    this.grown = !!message.settings['hair.on']
     this.build = message.build; this.preview = message.preview
     const line = (i: number) => lines.subarray(3 * starts[i], 3 * starts[i + 1])
     const wanted = new Set(rows.map(r => r.id))
@@ -171,7 +179,7 @@ export class HairLayer {
     for (const loc of this.locs) {
       if (!loc.stale) continue
       loc.stale = false
-      loc.moved = this.table.write(loc.row, loc.shown?.rest ?? loc.rest, loc.live, loc.open)
+      loc.moved = this.table.write(loc.row, loc.shown?.rest ?? loc.rest, loc.live, loc.open, loc.shown?.section.body)
       // The guide layer always needs the live line, also while an older drawing is up.
       if (loc.shown && loc.shown.rest.length !== loc.live.length) loc.moved = false
     }
@@ -224,8 +232,8 @@ export class HairLayer {
     } else {
       // The hairs near the scalp are the first batch. They are thinner than a
       // pixel here, so lines are enough. The wound hairs of the later batches
-      // are thicker.
-      const lines = level === 'mid' ? 1 : s.batches, end = s.cuts[lines * wide - 2], stop = s.cuts[lines * wide - 1]
+      // are thicker, but not those of a loc that is made of nothing but real hairs.
+      const lines = level === 'mid' && !section.body ? 1 : s.batches, end = s.cuts[lines * wide - 2], stop = s.cuts[lines * wide - 1]
       const pack = free(new THREE.BufferAttribute(s.pack.subarray(0, 4 * end), 4)) as THREE.BufferAttribute, index = free(new THREE.BufferAttribute(s.index.subarray(0, stop), 1)) as THREE.BufferAttribute
       const rest = lines < s.batches ? free(new THREE.InstancedInterleavedBuffer(s.pack.subarray(4 * end), 4)) as THREE.InstancedInterleavedBuffer : null
       for (let b = lines; b < s.batches && rest; b++) {
@@ -268,7 +276,7 @@ export class HairLayer {
       bytes += data.byteLength * 1.34
     }
     // Up close the tufts between the drawn hairs get a surface of their own.
-    const tufts = level === 'near' || level === 'mid' || level === 'full' ? new THREE.Mesh(g, this.tuftLook) : null
+    const tufts = !section.body && (level === 'near' || level === 'mid' || level === 'full') ? new THREE.Mesh(g, this.tuftLook) : null
     const drawn: Drawn = {key, level, rest: loc.rest, length: loc.info.length, radius: loc.info.radius, parts, core, tufts, section, bytes, seen: this.clock, picture, fates: null}
     const row = (u: Record<string, THREE.IUniform>) => {
       u.uRow.value = loc.row; u.uJoints.value = drawn.rest.length / 3 - 1; u.uMoved.value = loc.moved; u.uRadius.value = loc.info.radius
@@ -295,7 +303,7 @@ export class HairLayer {
     core.onBeforeRender = () => {
       const u = this.coreLook.uniforms
       row(u)
-      u.uPicture.value = picture; u.uPictured.value = !!picture; u.uPictureEnd.value = section.picture?.end ?? 1
+      u.uPicture.value = picture; u.uPictured.value = !!picture; u.uPictureEnd.value = section.picture?.end ?? 1; u.uInside.value = !!section.body && level !== 'draft'
       this.coreLook.uniformsNeedUpdate = true
     }
     core.onBeforeShadow = () => { row(this.coreShadow.uniforms); this.coreShadow.uniformsNeedUpdate = true }
@@ -411,6 +419,7 @@ export class HairLayer {
     inverse.copy(frame).invert(); eye.applyMatrix4(inverse)
     const order = this.locs.slice(), few = this.strong && this.fullBytes < fewBytes ? 'full' : null
     let memory = 0
+    const grown = {near: 0, mid: 0, full: 0}
     for (const loc of order) {
       loc.inView = frustum.intersectsSphere(sphere.set(loc.centre, loc.reach))
       // Closest point of the loc, for its size on screen.
@@ -421,7 +430,9 @@ export class HairLayer {
       }
       loc.order = Math.hypot(loc.centre.x - eye.x, loc.centre.y - eye.y, loc.centre.z - eye.z)
       loc.density = pixels / Math.max(1, Math.sqrt(nearest))
-      if (loc.inView && loc.density > this.nearFrom / keep) memory += nearRoot + nearLength * loc.info.length
+      if (!loc.inView) continue
+      if (loc.density > this.nearFrom / keep) memory += nearRoot + nearLength * loc.info.length
+      if (this.grown) for (const level of finer) if (loc.density > grownFrom[level] / keep) grown[level] += grownBytes[level] * metres(loc)
     }
     // The wound hairs one by one, for all locs in view or for none.
     const fine = memory < this.nearBudget
@@ -429,7 +440,8 @@ export class HairLayer {
     for (const loc of order) {
       const now = loc.wish, from = (level: number, held: boolean) => loc.density > (held ? level / keep : level)
       const wish: Level = this.only ? !this.only.ids.has(loc.id) ? 'far' : exactly(loc) ? 'full' : this.only.level
-        : fixed ?? few ?? (from(fullFrom, now === 'full') ? 'full' : from(midFrom, now === 'full' || now === 'mid') ? 'mid' : fine && from(this.nearFrom, now !== 'far') ? 'near' : 'far')
+        : fixed ?? few ?? (this.grown ? finer.find(level => grown[level] < this.nearBudget && from(grownFrom[level], finer.indexOf(now as Finer) >= 0 && finer.indexOf(now as Finer) <= finer.indexOf(level))) ?? 'far'
+          : from(fullFrom, now === 'full') ? 'full' : from(midFrom, now === 'full' || now === 'mid') ? 'mid' : fine && from(this.nearFrom, now !== 'far') ? 'near' : 'far')
       if (wish !== now) { loc.wish = wish; this.jobsKey = '' }
       this.pick(loc)
       if (loc.inView && loc.shown) { loc.shown.seen = this.clock; this.segments += loc.shown.section.stats.drawn }
@@ -446,19 +458,28 @@ export class HairLayer {
         d.core.visible = on && this.layer !== 'roots'
         if (d.tufts) { d.tufts.visible = d.core.visible && loc.inView && frameUniforms.uFelted.value; d.tufts.renderOrder = 10.5 + rank }
         if (!on || !loc.inView) { for (const p of d.parts) p.object.visible = false; continue }
+        const {share = 1, layers: deep = 1} = d.section.strands, inOrder = !!d.section.body
         for (const p of d.parts) {
-          const visible = p.batch === 0 || this.pieceInView(loc, p.batch - 1)
+          const visible = p.batch === 0 || this.pieceInView(loc, Math.floor((p.batch - 1) / deep))
           p.object.visible = visible && !(this.layer === 'roots' && p.batch > 0)
           if (!p.object.visible) continue
           // Hair that already fills its pixels cannot be drawn more opaquely.
-          const least = Math.min(1, .085 * loc.density), part = d.level === 'full' && loc.density >= solidFrom ? 1 : Math.max(quality, least * .5)
+          const least = Math.min(1, .085 * loc.density / share), part = d.level === 'full' && loc.density >= solidFrom ? 1 : Math.max(quality, least * .5)
           const step = Math.max(1, Math.min(shares, Math.ceil(part * shares)))
-          p.object.userData.gain = shares / step
+          p.object.userData.gain = shares / step / share
           p.object.renderOrder = 10 + rank
           // The root hairs are the first batch. Hairs on the surface can be in any.
           p.object.material = this.look(p.ribbon, p.packed, loc.density, !!fates && (p.batch === 0 || fates.bare.length > 0))
           const c = p.cuts
-          if (p.ribbon) (p.geometry as THREE.InstancedBufferGeometry).instanceCount = Math.max(0, c[2 * step] - c[0] - 1)
+          // Hairs that are stored from the inside to the outside: the outer ones stay.
+          const outer = inOrder && p.batch > 0
+          if (p.ribbon && outer && deep > 1) {
+            const kept = Math.max(1, Math.round(step / shares * deep))
+            p.object.visible = (p.batch - 1) % deep >= deep - kept
+            p.object.userData.gain = deep / kept / share;
+            (p.geometry as THREE.InstancedBufferGeometry).instanceCount = Math.max(0, c[2 * shares] - c[0] - 1)
+          } else if (p.ribbon) (p.geometry as THREE.InstancedBufferGeometry).instanceCount = Math.max(0, c[2 * step] - c[0] - 1)
+          else if (outer) p.geometry.setDrawRange(c[2 * (shares - step) + 1], c[2 * shares + 1] - c[2 * (shares - step) + 1])
           else p.geometry.setDrawRange(c[1], c[2 * step + 1] - c[1])
         }
       }
@@ -480,12 +501,12 @@ export class HairLayer {
   lighter() {
     if (this.layer === 'guides') return []
     return this.locs.filter(l => l.inView && !exactly(l)).sort((a, b) => b.order - a.order)
-      .map(l => ({id: l.id, bytes: fullPoint * (l.base?.section.stats.generated ?? 0), core: fullRing * Math.min(4096, l.info.length / .22)}))
+      .map(l => ({id: l.id, bytes: this.grown ? grownBytes.full * metres(l) : fullPoint * (l.base?.section.stats.generated ?? 0), core: fullRing * Math.min(4096, l.info.length / .22)}))
   }
   exact() { return this.locs.filter(l => l.inView && exactly(l)).map(l => l.id) }
   // The memory that all locs would take with every generated point. As long as
   // the hairs of a loc have not been made, its length has to do.
-  get fullBytes() { return this.locs.reduce((sum, l) => sum + (fullPoint * (l.base?.section.stats.generated ?? 0) || fullLength * l.info.length), 0) }
+  get fullBytes() { return this.locs.reduce((sum, l) => sum + (this.grown ? grownBytes.full * metres(l) : fullPoint * (l.base?.section.stats.generated ?? 0) || fullLength * l.info.length), 0) }
   // Those of `only` that are still being made.
   get waiting() {
     const {only} = this
@@ -599,6 +620,11 @@ export class HairLayer {
 
 // A level is kept until the view is this much further away than where it began.
 const keep = 1.12
+// The levels above the lightest one, for locs of real hairs.
+const finer = ['full', 'mid', 'near'] as const
+type Finer = typeof finer[number]
+// All hairs of a grown loc in a row [m]. Until they are there: about one metre for each millimetre of the loc.
+const metres = (loc: Loc) => loc.base?.section.stats.metres ?? loc.info.length
 const eye = new THREE.Vector3(), point = new THREE.Vector3(), view = new THREE.Matrix4(), inverse = new THREE.Matrix4()
 const frustum = new THREE.Frustum(), sphere = new THREE.Sphere()
 const ribbonCorners = new THREE.BufferAttribute(new Float32Array([-1, 0, 1, 0, -1, 1, 1, 1]), 2)

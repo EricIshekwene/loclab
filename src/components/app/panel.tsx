@@ -1,23 +1,38 @@
 // The card next to the rail. On a phone it is a sheet above the time card.
-import {useEffect, useRef, useState, type ReactNode} from 'react'
+import {useEffect, useLayoutEffect, useRef, useState, type ReactNode} from 'react'
 import {ChevronDown, ChevronLeft, X} from 'lucide-react'
 import {cn} from 'cn'
 import {Accordion as AccordionPrimitive} from '@base-ui/react/accordion'
 import {Button} from '@/components/ui/button'
 import {lab, useLab} from '@/state/lab'
 
+// Whoever works with the keyboard is back where a card was opened when it closes.
+let opener: HTMLElement | null = null
+function useWayBack() {
+  const box = useRef<HTMLElement>(null)
+  useLayoutEffect(() => {
+    const card = box.current!, now = document.activeElement
+    if (now instanceof HTMLElement && now !== document.body && !now.closest('#panel')) opener = now
+    return () => {
+      if (!card.contains(document.activeElement)) return
+      queueMicrotask(() => (document.getElementById('panel') ?? (opener?.isConnected ? opener : document.querySelector('canvas')))?.focus({preventScroll: true}))
+    }
+  }, [])
+  return box
+}
+
 export function Card({title, note, back, onClose, action, children, className, label}: {
   title: string; note?: ReactNode; back?: () => void; onClose(): void; action?: ReactNode; children: ReactNode; className?: string; label?: string
 }) {
   // The lower edge fades while there is more below.
-  const end = useRef<HTMLDivElement>(null), [more, setMore] = useState(false)
+  const box = useWayBack(), end = useRef<HTMLDivElement>(null), [more, setMore] = useState(false)
   useEffect(() => {
     const watch = new IntersectionObserver(([entry]) => setMore(!entry.isIntersecting), {root: end.current!.parentElement, rootMargin: '0px 0px 12px 0px'})
     watch.observe(end.current!)
     return () => watch.disconnect()
   }, [])
   return (
-    <section id="panel" aria-label={label ?? title} className={cn('floating pointer-events-auto flex min-h-0 animate-in flex-col overflow-hidden rounded-[28px] duration-150 fade-in-0', className)}>
+    <section ref={box} id="panel" tabIndex={-1} aria-label={label ?? title} className={cn('floating pointer-events-auto flex outline-none min-h-0 animate-in flex-col overflow-hidden rounded-[28px] duration-150 fade-in-0', className)}>
       <header className="flex shrink-0 items-center gap-1 pt-3 pr-3 pb-1 pl-5">
         {back && <Button variant="ghost" size="icon-sm" className="-ml-2.5 rounded-full" onClick={back} aria-label="Back"><ChevronLeft /></Button>}
         <h2 className="flex-1 truncate text-base font-semibold tracking-tight">{title}</h2>

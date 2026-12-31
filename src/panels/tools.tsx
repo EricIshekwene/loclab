@@ -7,9 +7,9 @@ import {SettingRow} from '@/components/app/setting-row'
 import {force, mm, Note, Readings, Title, whole, type Reading} from '@/components/app/stats'
 import {Button} from '@/components/ui/button'
 import {ToggleGroup, ToggleGroupItem} from '@/components/ui/toggle-group'
-import {lab, useCase, useLab} from '@/state/lab'
+import {lab, useCase, useLab, useSettings} from '@/state/lab'
 import {saveJson} from '@/state/files'
-import {viewOf} from '@/state/views'
+import {canPull, tied, viewOf} from '@/state/views'
 import type {Tool} from '@/viewer/viewer'
 import {handScalp, keysOf, locScalp, ScalpGroups, useLiving} from './scalp'
 
@@ -26,12 +26,12 @@ export const tools: ToolItem[] = [
 const byHand = new Set<Tool>(['turn', 'move'])
 
 function Tiles({of, label}: {of: ToolItem[]; label: string}) {
-  const tool = useLab(s => s.tool)
+  const tool = useLab(s => s.tool), settings = useSettings()
   return (
     <div className={cn('grid gap-1.5', of.length > 1 && 'grid-cols-2')} role="group" aria-label={label}>
       {of.map(({tool: id, name, icon: Icon}) => (
-        <button key={id} type="button" aria-pressed={tool === id} onClick={() => lab.setTool(tool === id ? 'look' : id)} className={cn('flex flex-col justify-center gap-1.5 rounded-2xl bg-muted px-3 text-left text-[13px] font-medium outline-none transition-colors',
-          'hover:text-primary focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-pressed:bg-accent aria-pressed:text-accent-foreground aria-pressed:ring-1 aria-pressed:ring-primary/50', of.length > 1 ? 'h-16' : 'h-12 flex-row items-center justify-start gap-2.5')}>
+        <button key={id} type="button" aria-pressed={tool === id} disabled={!canPull(id, settings)} onClick={() => lab.setTool(tool === id ? 'look' : id)} className={cn('flex flex-col justify-center gap-1.5 rounded-2xl bg-muted px-3 text-left text-[13px] font-medium outline-none transition-colors',
+          'hover:text-primary disabled:pointer-events-none disabled:opacity-50 focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-pressed:bg-accent aria-pressed:text-accent-foreground aria-pressed:ring-1 aria-pressed:ring-primary/50', of.length > 1 ? 'h-16' : 'h-12 flex-row items-center justify-start gap-2.5')}>
           <Icon className="size-4.5 text-primary" strokeWidth={1.8} aria-hidden />{name}
         </button>
       ))}
@@ -40,6 +40,7 @@ function Tiles({of, label}: {of: ToolItem[]; label: string}) {
 }
 
 export function ToolsPanel({className}: {className?: string}) {
+  const settings = useSettings()
   const tool = useLab(s => s.tool), playing = useCase(c => c.playing), changed = useCase(c => c.changed || !c.staticPose), speed = useLab(s => s.speed)
   const all = viewOf(useLab(s => s.workspace)).tools.map(t => tools.find(i => i.tool === t)!), pulls = all.filter(t => !byHand.has(t.tool)), head = all.filter(t => byHand.has(t.tool))
   const info = useCase(c => c.info), peaks = useCase(c => c.peaks) ?? {}, ticks = useCase(c => c.ticks) ?? 0, recorded = useCase(c => c.recorded) ?? 0, seed = useCase(c => c.settings.seed)
@@ -47,7 +48,7 @@ export function ToolsPanel({className}: {className?: string}) {
   return (
     <Card title="Tools" onClose={closePanel} className={className}>
       <Tiles of={pulls} label="Pull" />
-      <Note className="mt-1.5">{pulls.find(t => t.tool === tool)?.help ?? 'You can also click a loc and drag it, without a tool.'}</Note>
+      <Note className="mt-1.5">{pulls.find(t => t.tool === tool)?.help ?? 'You can also click a loc and drag it, without a tool.'}{pulls.some(t => !canPull(t.tool, settings)) && ' ' + tied}</Note>
       <div className="mt-2 grid grid-cols-2 gap-1.5">
         <Button variant="secondary" size="sm" disabled={!changed} onClick={() => void lab.act('Letting go of all pulls', 'releasePulls')}>Undo all pulls</Button>
         <Button variant="secondary" size="sm" disabled={!changed} onClick={() => void lab.act('Settling the hair', 'standStill')}>Back to rest</Button>

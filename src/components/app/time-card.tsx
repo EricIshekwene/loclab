@@ -5,21 +5,22 @@ import {useEffect, useRef, useState, type ReactNode} from 'react'
 import {Slider} from '@base-ui/react/slider'
 import {ChevronsRight, Pause, Play} from 'lucide-react'
 import {cn} from 'cn'
-import {setting} from '#lab/settings.js'
 import {Button} from '@/components/ui/button'
 import {Popover, PopoverContent, PopoverTrigger} from '@/components/ui/popover'
 import {eventsOf} from '@/state/events'
 import {lab, useLab, useSetting, useSettings} from '@/state/lab'
-import {about, spanFor, ticksFor} from '@/state/time'
+import {useGrown} from '@/panels/grown'
+import {about, lastDay, spanFor, ticksFor} from '@/state/time'
 import {EventEditor} from './event-editor'
 import {ExactTime} from './exact-time'
 import {Hint} from './hint'
+import {Retwists} from './retwists'
 
 // `beside` puts other controls next to the date and gives the track its own row.
 export function TimeCard({beside}: {beside?: ReactNode}) {
   const small = !!beside
   const shown = Number(useSetting('ageDays') ?? 0), settings = useSettings(), applied = Number(settings.ageDays ?? 0)
-  const span = useLab(s => s.span), growing = useLab(s => s.growing), last = setting.ageDays.max
+  const grown = useGrown(), span = useLab(s => s.span), growing = useLab(s => s.growing), last = lastDay(settings)
   const [room, setRoom] = useState(500), box = useRef<HTMLDivElement>(null), dragging = useRef(false), stretch = useRef<ReturnType<typeof setInterval>>(undefined)
   useEffect(() => {
     const watch = new ResizeObserver(([entry]) => setRoom(entry.contentRect.width))
@@ -37,7 +38,7 @@ export function TimeCard({beside}: {beside?: ReactNode}) {
 
   const track = (
     <div ref={box} className={cn('relative min-w-0 flex-1 pt-3 pb-4', small && 'mx-1.5 mt-1.5')}>
-      {events.map(event => <EventEditor key={event.id} event={event} left={place(event.day)} hidden={event.day > span} />)}
+      {grown ? <Retwists span={span} room={room} place={place} /> : events.map(event => <EventEditor key={event.id} event={event} left={place(event.day)} hidden={event.day > span} />)}
       <Slider.Root
         value={Math.min(shown, span)} min={0} max={span} step={1} largeStep={Math.max(1, Math.round(span / 24))}
         onValueChange={(value, {reason}) => {
@@ -89,9 +90,10 @@ export function TimeCard({beside}: {beside?: ReactNode}) {
           <PopoverContent side="top" align="start" sideOffset={16} className="w-80 rounded-3xl p-4"><ExactTime /></PopoverContent>
         </Popover>
         {small ? <div className="ml-auto">{beside}</div> : track}
-        {!small && span < last && shown > 0 && (
+        {/* Its place stays free at the start, so the track never moves under the hand. */}
+        {!small && (
           <Hint text="A longer track" side="top">
-            <Button variant="ghost" size="icon-sm" className="-mr-1.5 rounded-full text-muted-foreground" onClick={() => lab.widen()} aria-label="Longer track"><ChevronsRight /></Button>
+            <Button variant="ghost" size="icon-sm" className={cn('-mr-1.5 rounded-full text-muted-foreground', !(span < last && shown > 0) && 'invisible')} onClick={() => lab.widen()} aria-label="Longer track"><ChevronsRight /></Button>
           </Hint>
         )}
       </div>
