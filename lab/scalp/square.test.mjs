@@ -5,6 +5,7 @@ import {loadEngine} from '../engine.js'
 import {hairId} from '../follicles.js'
 import {Simulation} from '../simulation.js'
 import {boxOf, caseFormat, limits, motionFormat, readyHair, regions, Square, squareId, squareKeys, squareSettings, standOf} from './square.js'
+import {rootKeys} from './strand.js'
 
 const engine = await loadEngine()
 await readyHair()
@@ -116,17 +117,20 @@ test('the same hair in the same skin takes the same force as in the view of two 
   pair.choose(h.id); pair.takeHair(serial)
   const f = structuredClone(pair.currentHair()), root = pair.living.scalp.learn(h.id).records
   const square = new Square(engine).open({'square.u': +h.box[0].toFixed(2), 'square.v': +h.box[1].toFixed(2)}, pair), k = 300, id = hairId({id: squareId}, k), own = square.living.scalp.learn(squareId).records
-  for (const key of ['wide', 'thin', 'holdFactor', 'phase', 'weak']) own[key][k] = root[key][serial]
+  for (const key of rootKeys) own[key][k] = root[key][serial]
   square.released = [{...structuredClone(f), id, owner: squareId, serial: k}]; square.hair = id
   const run = sim => {
     const up = square.stand.plot.n, out = []
     sim.stir()
     const at = sim.hold({kind: 'hair'})
-    for (let i = 1; i <= 150; i++) { sim.drag(at.map((x, c) => x + .1 * i * up[c])); sim.integrate(); if (i % 15 === 0) out.push([sim.readings.pullN, sim.readings.liftMm, sim.living.lost().length]) }
+    // Until it comes out or snaps. After that only the skin moves on.
+    for (let i = 1; i <= 300 && !sim.living.lost().length; i++) { sim.drag(at.map((x, c) => x + .1 * i * up[c])); sim.integrate(); if (i % 5 === 0) out.push([sim.readings.pullN, sim.readings.liftMm, sim.living.lost().length]) }
+    out.push([sim.readings.peakN, 0, sim.living.lost()[0]?.state])
     return out
   }
   const there = run(pair), here = run(square)
-  assert(there.at(-1)[0] > .02, 'the pull is too small to compare')
+  assert(there.at(-1)[0] > .1 && there.at(-1)[2], 'the pull is too small to compare')
+  assert.equal(here.length, there.length, 'it gives in the same step')
   for (const [i, [n, mm, lost]] of there.entries()) {
     assert(abs(here[i][0] - n) <= .01 * n + 1e-6, `${here[i][0]} N, with two locs ${n} N`)
     assert(abs(here[i][1] - mm) <= .02 * mm + 1e-4, `${here[i][1]} mm, with two locs ${mm} mm`)
