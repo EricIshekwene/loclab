@@ -21,9 +21,10 @@ import {filamentFlexure, makeFilament, resetFilament, validateFilament} from '..
 import {advanceReleased, movedHead} from '../filament-motion.js'
 import {footprint, hairId} from '../follicles.js'
 import {gripAt, materialLength} from '../individual.js'
+import {regionAt} from '../hair/areas.js'
 import {crowdFor} from '../hair/crowd.js'
 import {crowdList} from '../hair/crowds/list.js'
-import {holesOf, Loose} from '../hair/loose.js'
+import {holesOf, isWhite, Loose, speedsOf} from '../hair/loose.js'
 import {hairKeys, switchKey, valuesOf} from '../hair/settings.js'
 import {hairsOf} from '../hair/square.js'
 import {across, cross, unit} from '../hair/vectors.js'
@@ -40,10 +41,27 @@ const step = 1 / 90
 // Names of the phases as lab/cycles.js has them, in the order of lab/hair/clock.js.
 const phaseWords = ['anagen', 'catagen', 'telogen', 'telogen', 'empty']
 
-/** Name of the square among the places of the scalp. Its hairs are called SQ/H0001 and so on. */
+/** Name of the square among the places of the scalp. Its hairs are called SQ/H0001 and so on.
+ * @returns {string} the name [none]
+ * @equation none, bookkeeping
+ * @source this file
+ * @limits none
+ */
 export const squareId = 'SQ'
-/** Formats of a saved square and of a recorded pull in it. */
-export const caseFormat = 'LocLab.Square.1', motionFormat = 'LocLab.Square.Motion.1'
+/** Format of a saved square.
+ * @returns {string} name of the format [none]
+ * @equation none, bookkeeping
+ * @source this file
+ * @limits none
+ */
+export const caseFormat = 'LocLab.Square.1'
+/** Format of a recorded pull in the square.
+ * @returns {string} name of the format [none]
+ * @equation none, bookkeeping
+ * @source this file
+ * @limits none
+ */
+export const motionFormat = 'LocLab.Square.Motion.1'
 
 /** Numbers of this file that are choices, not measurements.
  * @returns {object} {fine: distance of the points along a hair [mm]; most: hairs that can be out at once [none]; kept: squares that are remembered, for undo and previews [none]; edge: how far the hair reaches on the head, side: from the middle to the side, nape: to the back [rad]}
@@ -76,8 +94,14 @@ export const limits = [
   {id: 'square-edge', where: 'boxOf', what: 'The square stops at the edge of the hair.', why: 'There are no roots beyond it.', effect: 'A place near the hairline is moved until the whole square fits.', evidence: 'derived'},
   {id: 'square-place', where: 'Square.diary', what: 'A hair that was pulled out is missing only in the square in which it was pulled.', why: 'A hair is known by its number in the square.', effect: 'A square that overlaps an earlier one shows all its hairs. The earlier one still has its empty holes when the square goes back there.', evidence: 'derived'},
   {id: 'square-cut', where: 'standOf', what: 'All hair was cut to one length on day 0. From then on every hole keeps its own time.', why: 'The length is something to set.', effect: 'The ends are even on day 0.', evidence: 'assumption'},
-  {id: 'square-care', where: 'standOf', what: 'What is done to the head on certain days, such as washing or a sudden shedding, does not change the hair of the square yet.', why: 'Only the locs take part in it so far.', effect: 'After such a day the square looks as if nothing had happened.', evidence: 'derived'},
+  {id: 'square-care', where: 'eventsHere', what: 'Of what is done to the head on certain days, three things reach the hair of the square: cutting loose hair, a sudden shedding and the birth of a child. Washing, sleep and rain do not.', why: 'The solved patch is a picture at rest.', effect: 'After a wash or a night the hair of the square lies as before.', evidence: 'derived'},
   {id: 'square-curve', where: 'Square.findHair', what: 'The pointer looks at straight pieces of half a millimetre. The picture draws a smooth curve through the same points.', why: 'Speed.', effect: 'Up to 0.03 mm, less than half a hair.', evidence: 'derived'},
+  {id: 'square-cover', where: 'Square.findHair', what: 'As soon as the pointer covers a hair, only a hair in front of it can still win.', why: 'The hand takes what the eye sees under the pointer.', effect: 'A hair a little beside the pointer is taken only when none lies under it.', evidence: 'derived'},
+  {id: 'square-stub', where: 'Square.standing', what: 'On the day on which a hair snaps or is cut, its stub is drawn to its last whole piece of about half a millimetre.', why: 'The drawing of the day stays, only pieces of it are hidden.', effect: 'The stub looks up to half a millimetre too short until the next day.', evidence: 'derived'},
+  {id: 'square-over', where: 'Square.replant', what: 'A hair that is out goes back to its place among the others when days pass. One that has become too short to hold stays there.', why: 'Its new length has no shape in the hand.', effect: 'The shape that a hand gave it is gone.', evidence: 'derived'},
+  {id: 'square-kept', where: 'Square.standFor', what: 'The last six squares are remembered. Without a list of its own a square has no lost hairs.', why: 'Undo and previews have to answer at once.', effect: 'An older one is made again, with the same numbers.', evidence: 'derived'},
+  {id: 'square-usual', where: 'Square.dressed, Square.checked', what: 'A case without the four settings of the square gets their usual values.', why: 'Cases of the other views do not have them.', effect: 'A head from another view shows its crown first.', evidence: 'derived'},
+  {id: 'square-file', where: 'Square.restore, checkOut', what: 'A file may leave out what was not used: loose hairs, lost hairs, the thickness of the hand. Names, sizes, lengths and numbers of every hair that was out are checked.', why: 'Small files stay readable.', effect: 'A file that says something impossible is turned down as a whole.', evidence: 'derived'},
   {id: 'square-most', where: 'Square.takeHair', what: 'At most 32 hairs can be out at once.', why: 'Each one is solved in every step.', effect: 'Put one back to take another.', evidence: 'derived'},
 ]
 
@@ -93,7 +117,12 @@ export const squareSettings = [
   {key: 'square.u', group: 'square', panel: 'place', label: 'From side to side', help: 'Angle from the middle of the head. Minus is the side of the locs whose names start with L.', unit: 'rad', value: 0, min: -1.2, max: 1.2, step: .01, evidence: 'input'},
   {key: 'square.v', group: 'square', panel: 'place', label: 'From front to back', help: 'Angle from the top of the head. Minus is towards the forehead.', unit: 'rad', value: .35, min: -1, max: 2.1, step: .01, evidence: 'input'},
 ]
-/** Names of these settings. */
+/** Names of these settings.
+ * @returns {string[]} the four keys [none]
+ * @equation none, bookkeeping
+ * @source this file
+ * @limits none
+ */
 export const squareKeys = squareSettings.map(item => item.key)
 
 /** Places that the view offers by name.
@@ -117,7 +146,9 @@ export const regions = [
 /** A place on the skin of this head.
  * @param {number} u - from the middle to the side [rad]
  * @param {number} v - from the front over the top to the back [rad]
- * @param {object} size - {width, depth}: factors on the width and the length of the head [ratio]
+ * @param {object} size - settings of the case [see below]
+ * @param {number} size.width - factor on the width of the head [ratio]
+ * @param {number} size.depth - factor on its length [ratio]
  * @returns {number[]} x, y, z [mm]
  * @equation x width, 8 + (y - 8) depth, z of `scalpPoint`
  * @source regions.js; the factors as in lab/grid.js
@@ -137,6 +168,14 @@ function onHead(u, v, {width, depth}) {
  */
 export function boxOf(settings) {
   const {'square.side': side, 'square.u': wantedU, 'square.v': wantedV} = settings, e = 1e-3
+  /** How many millimetres of skin lie between two places, for one radian of the head map.
+   * @param {number[]} p - place [mm]
+   * @param {number[]} q - place 2 e away from it on the map [mm]
+   * @returns {number} distance [mm/rad]
+   * @equation |p - q| / (2 e)
+   * @source geometry
+   * @limits none
+   */
   const long = (p, q) => hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]) / (2 * e)
   let u = wantedU, v = wantedV, w = 0, h = 0
   // Size and place depend on each other. The place moves by less than 0.001 mm after the third round.
@@ -170,22 +209,45 @@ const censusOf = settings => {
   return JSON.stringify([seed, width, depth, units, footprint({id: squareId, box}, {...settings, arealRoots: true, [switchKey]: true}).hairs, box])
 }
 
+/** What is done on certain days to hair that belongs to no loc.
+ * @param {object[]} events - list of the case, see lab/hair/events.js [none]
+ * @param {object} settings - all settings of the case [as in lab/settings.js]
+ * @returns {object[]} those that reach this square
+ * @equation none, bookkeeping
+ * @source `Loose` in lab/hair/loose.js
+ * @limits square-care
+ */
+const eventsHere = (events, settings) => {
+  const own = events.filter(e => ['cutloose', 'shed', 'childbirth'].includes(e.kind) && !e.where?.locs)
+  if (!own.length) return own
+  const [u, v] = boxOf(settings), here = regionAt(u, v)
+  return own.filter(e => !e.where || e.where.region === here)
+}
+
 /** Everything that stands on the square on one day.
  * @param {object} settings - all settings of the case, with those of `squareSettings` [as in lab/settings.js]
  * @param {object[]} gone - what hands did to its hairs: {serial, day, stubMm}: number of the hole [none], day, length that was left or null when the hair came out with its root [mm]
+ * @param {object[]} events - what is done to this hair on certain days, see `eventsHere` [none]
  * @returns {object} {plot, key, count, areaMm2, records, who, white, steps, points, lengths, generation, phase, thick, balls, at}: the square as a place of the scalp, see `plotOf`; name of the drawing; number of holes, area [mm2]; roots, see `rootRecords`; number of every hole on the head, 1 for a white hair; hairs, see `hairsOf` [mm]; a ball around every hair: middle and radius [mm]; at(day) -> {generation, phase, length, speed} of all holes [none, mm]
  * @equation holes = area x density of the person x density of the area against the mean head, plus the holes that are empty at the moment
  * @source `footprint` in lab/follicles.js, `holesIn` in lab/hair/grown.js, follicle.js, lab/hair/loose.js, lab/hair/square.js
  * @limits square-cut, square-solved, square-repeat, square-lower, square-flat
  */
-export function standOf(settings, gone = []) {
+export function standOf(settings, gone = [], events = []) {
   const {seed, width, depth, ageDays: day, 'square.side': sideMm, 'square.hairMm': longest} = settings, box = boxOf(settings), slot = {id: squareId, box}, values = valuesOf(settings)
   const {hairs: count, area: areaMm2} = footprint(slot, {...settings, arealRoots: true, [switchKey]: true}), asked = {slot, count, settings: scalpOf(settings), width, depth, seed, day}
   // The roots need the phase of their hair, and the clocks need the width of the roots. The widths do not depend on the phase.
   const bare = rootRecords(asked), who = holesOf(bare)
-  const lost = gone.filter(g => g.stubMm === null).map(g => ({serial: g.serial, day: g.day})), care = gone.filter(g => g.stubMm !== null).map(g => ({kind: 'snap', day: g.day, holes: [g.serial], leftMm: [g.stubMm]}))
-  const clock = new Loose({seed, values: {...values, startMm: 1e9}, count, who, wide: bare.wide, thin: bare.thin, cuts: [{day: 0, mm: longest}], touched: lost.map(l => ({who: who[l.serial], day: l.day, kind: 'pluck'})), care})
+  const care = [...events, ...gone.map(({serial, day: when, stubMm}) => ({kind: stubMm === null ? 'pluck' : 'snap', day: when, holes: [serial], ...(stubMm === null ? {} : {leftMm: [stubMm]})}))]
+  const clock = new Loose({seed, values: {...values, startMm: 1e9}, count, who, ...speedsOf(bare, asked.settings, values, seed), cuts: [{day: 0, mm: longest}], care})
   const days = new Map()
+  /** All holes on another day.
+   * @param {number} date - day [day]
+   * @returns {object} {generation, phase, length, speed}, one number for each hole [none, none, mm, ratio]
+   * @equation none, bookkeeping
+   * @source lab/hair/loose.js
+   * @limits none
+   */
   const at = date => {
     let known = days.get(date)
     if (!known) {
@@ -198,9 +260,16 @@ export function standOf(settings, gone = []) {
     return known
   }
   const {phase} = at(day)
-  // An empty hole has the short root of a resting one.
-  const phaseOf = k => phase[k] === 4 ? 2 : phase[k], records = rootRecords({...asked, phaseOf})
-  const {steps, points, lengths, generation, thick} = hairsOf({box, sideMm, count, records, settings, seed, day, cutDay: 0, lost, care, fine: choices.fine}), white = Uint8Array.from(clock.white)
+  /** Phase of the root in a hole. An empty hole has the short root of a resting one.
+   * @param {number} k - number of the hole [none]
+   * @returns {number} number of the phase as in follicle.js [none]
+   * @equation none, bookkeeping
+   * @source lab/hair/clock.js
+   * @limits none
+   */
+  const phaseOf = k => phase[k] === 4 ? 2 : phase[k]
+  const records = rootRecords({...asked, phaseOf})
+  const {steps, points, lengths, generation, thick} = hairsOf({box, sideMm, count, records, settings, seed, day, cutDay: 0, care, fine: choices.fine}), white = Uint8Array.from(who, hole => isWhite(seed, hole, values) ? 1 : 0)
 
   // How high the hair stands, and how far every single one reaches.
   const n = scalpNormal(box[0], box[1]).map((x, k) => x / [width, depth, 1][k]), size = hypot(...n), up = n.map(x => x / size), p = onHead(box[0], box[1], settings), tops = [], balls = new Float32Array(4 * count)
@@ -268,7 +337,7 @@ export class Square extends Simulation {
    * @returns {object} copy with all of them
    * @equation none, bookkeeping
    * @source `Simulation.dressed`
-   * @limits none
+   * @limits square-usual
    */
   dressed(settings) {
     const all = super.dressed(settings), now = this.renewing ? null : this.settings
@@ -280,7 +349,7 @@ export class Square extends Simulation {
    * @returns {object} copy; throws a sentence for the screen when one is wrong
    * @equation none, checking
    * @source `Simulation.checked`
-   * @limits none
+   * @limits square-usual
    */
   checked(settings) {
     const all = super.checked(settings)
@@ -387,28 +456,90 @@ export class Square extends Simulation {
 
   // ---- What is where ------------------------------------------------------------
 
-  get active() { return squareId }
-  get other() { return undefined }
-  get cells() { return [] }
-  neighbours() { return [] }
-  owners() { return [] }
-  find(id) { return id === squareId ? this.stand?.plot : undefined }
-  visibleHairs() { return this.released }
-  drawn() { return [] }
-  canCarry() { return false }
-  shapeOf() { return null }
-
-  /** The hair of a square, made once for the same settings. The last few are kept, so that undo has them at once.
-   * @param {object} settings - all settings of a case [as in lab/settings.js]
-   * @param {object[]} gone - its lost hairs, see `standOf`; those of earlier days if missing
-   * @returns {object} result of `standOf`
+  /** What a hand works on when nothing else is named.
+   * @returns {string} the square [none]
    * @equation none, bookkeeping
    * @source this file
    * @limits none
    */
-  standFor(settings, gone = this.gone[censusOf(settings)] ?? []) {
-    const key = JSON.stringify([gone, ...['seed', 'width', 'depth', 'ageDays', ...squareKeys, ...hairKeys, ...scalpKeys].map(name => settings[name])])
-    const stand = this.stands.get(key) ?? standOf(settings, gone)
+  get active() { return squareId }
+  /** The second loc of a pair.
+   * @returns {undefined} there is none
+   * @equation none, bookkeeping
+   * @source this file
+   * @limits none
+   */
+  get other() { return undefined }
+  /** Sections of the loc grid that are on show.
+   * @returns {object[]} none
+   * @equation none, bookkeeping
+   * @source this file
+   * @limits none
+   */
+  get cells() { return [] }
+  /** Sections beside a loc.
+   * @returns {object[]} none
+   * @equation none, bookkeeping
+   * @source this file
+   * @limits none
+   */
+  neighbours() { return [] }
+  /** Locs on show.
+   * @returns {object[]} none
+   * @equation none, bookkeeping
+   * @source this file
+   * @limits none
+   */
+  owners() { return [] }
+  /** Looks for a place of the scalp by its name.
+   * @param {string} id - name [none]
+   * @returns {(object|undefined)} the square, see `plotOf`, or undefined [mm]
+   * @equation none, bookkeeping
+   * @source this file
+   * @limits none
+   */
+  find(id) { return id === squareId ? this.stand?.plot : undefined }
+  /** Hairs that are out of the drawing and on show.
+   * @returns {object[]} all of them, see lab/individual.js [mm]
+   * @equation none, bookkeeping
+   * @source this file
+   * @limits none
+   */
+  visibleHairs() { return this.released }
+  /** Guides of the locs of this case.
+   * @returns {object[]} none
+   * @equation none, bookkeeping
+   * @source this file
+   * @limits none
+   */
+  drawn() { return [] }
+  /** Whether the hairs of two locs have to find out which of them touch when time moves on.
+   * @returns {boolean} false
+   * @equation none, bookkeeping
+   * @source this file
+   * @limits none
+   */
+  canCarry() { return false }
+  /** Hairs of a loc.
+   * @returns {null} there is no loc
+   * @equation none, bookkeeping
+   * @source this file
+   * @limits none
+   */
+  shapeOf() { return null }
+
+  /** The hair of a square, made once for the same settings. The last few are kept, so that undo has them at once.
+   * @param {object} settings - all settings of a case [as in lab/settings.js]
+   * @param {object[]} gone - its lost hairs, see `standOf`; those of earlier days if missing [none, day, mm]
+   * @param {object[]} events - what is done to the head on certain days; the list of the case if missing [none]
+   * @returns {object} result of `standOf`
+   * @equation none, bookkeeping
+   * @source this file
+   * @limits square-kept
+   */
+  standFor(settings, gone = this.gone[censusOf(settings)] ?? [], events = this.events) {
+    const own = eventsHere(events, settings), key = JSON.stringify([gone, own, ...['seed', 'width', 'depth', 'ageDays', ...squareKeys, ...hairKeys, ...scalpKeys].map(name => settings[name])])
+    const stand = this.stands.get(key) ?? standOf(settings, gone, own)
     this.stands.delete(key)
     while (this.stands.size >= choices.kept) this.stands.delete(this.stands.keys().next().value) // not a limit: a forgotten square is made again, with the same numbers
     this.stands.set(key, stand)
@@ -437,6 +568,12 @@ export class Square extends Simulation {
     this.touch('strands', 'pose')
     this.onStrands?.(this)
   }
+  /** Tells whoever draws that single hairs have moved.
+   * @returns {undefined} a new pose
+   * @equation none, bookkeeping
+   * @source `Simulation.relink`
+   * @limits none
+   */
   relink() { this.touch('pose') }
   /** What the square would look like at other settings, without changing the case.
    * @param {object} partial - the other settings [as in lab/settings.js]
@@ -447,7 +584,7 @@ export class Square extends Simulation {
    */
   look(partial) {
     const settings = this.checked({...this.settings, ...partial})
-    return {settings, strands: [], stand: this.standFor(settings, censusOf(settings) === this.census ? this.diary : undefined)}
+    return {settings, strands: [], stand: this.standFor(settings, censusOf(settings) === this.census ? this.diary : undefined, eventsFor(this.events, this.settings, settings))}
   }
 
   // ---- Skin and roots -------------------------------------------------------------
@@ -470,11 +607,27 @@ export class Square extends Simulation {
   lifeOf(owner, serial) {
     const {stand} = this
     if (owner !== squareId || !(serial < stand?.count)) return null
-    const start = stand.at(0), rate = day => stand.at(day).speed[serial] * stand.values.growthSpeed / 1000
-    return {startMm: start.length[serial], rate: rate(this.settings.ageDays), at: day => {
+    const start = stand.at(0)
+    /** How fast the hair of this hole grows.
+     * @param {number} day - day [day]
+     * @returns {number} growth [mm/day]
+     * @equation speed of the hole against the mean x growth of the person / 1000
+     * @source `speedsOf` in lab/hair/loose.js
+     * @limits none
+     */
+    const rate = day => stand.at(day).speed[serial] * stand.values.growthSpeed / 1000
+    /** The hair of this hole on a day.
+     * @param {number} day - day [day]
+     * @returns {object} {generation, phase, activeMm, rate}: number of the hair in its hole [none], word for its phase [none], hair made since day 0 or since it came out [mm], growth [mm/day]
+     * @equation activeMm = length less the length on day 0 for the hair that stood there then
+     * @source lab/hair/loose.js
+     * @limits none
+     */
+    const at = day => {
       const now = stand.at(day), generation = now.generation[serial]
       return {generation, phase: phaseWords[now.phase[serial]], activeMm: now.length[serial] - (generation ? 0 : start.length[serial]), rate: rate(day)}
-    }}
+    }
+    return {startMm: start.length[serial], rate: rate(this.settings.ageDays), at}
   }
   /** Gives the square a scalp at rest, or one from a stored state. Lost hairs stay lost as long as the holes are counted the same way.
    * @param {(object|null)} saved - result of `snapshot` in host.js, or null for rest [none]
@@ -578,19 +731,19 @@ export class Square extends Simulation {
    */
   lineOf(k, last = this.stand.steps, now = true) {
     const {points, steps} = this.stand, a = 3 * (steps + 1) * k, move = new Float32Array(7), moved = now && this.poreMove(k, move), q = move.subarray(3), out = [0, 0, 0]
-    return Array.from({length: last + 1}, (_, i) => {
-      const j = a + 3 * i
-      if (!moved) return [points[j], points[j + 1], points[j + 2]]
-      turned(q, points[j] - points[a], points[j + 1] - points[a + 1], points[j + 2] - points[a + 2], out)
-      return [points[a] + move[0] + out[0], points[a + 1] + move[1] + out[1], points[a + 2] + move[2] + out[2]]
-    })
+    const line = []
+    for (let j = a; j <= a + 3 * last; j += 3) {
+      if (moved) turned(q, points[j] - points[a], points[j + 1] - points[a + 1], points[j + 2] - points[a + 2], out)
+      line.push(moved ? [points[a] + move[0] + out[0], points[a + 1] + move[1] + out[1], points[a + 2] + move[2] + out[2]] : [points[j], points[j + 1], points[j + 2]])
+    }
+    return line
   }
   /** How many straight pieces of a hair stand on the skin.
    * @param {number} k - number of the hair [none]
    * @returns {number} all of them, less when it snapped or was cut, 0 for an empty hole [none]
    * @equation floor(pieces x length of the stub / length of the hair)
    * @source `fate` in host.js
-   * @limits a stub is drawn to the last whole piece
+   * @limits square-stub
    */
   standing(k) {
     const {stand, living} = this, fate = living.fate(hairId(stand.plot, k)), long = stand.lengths[k]
@@ -624,7 +777,7 @@ export class Square extends Simulation {
    * @returns {undefined} changes released
    * @equation none, bookkeeping
    * @source this file
-   * @limits a hair keeps its name, not the shape that a hand gave it
+   * @limits square-over
    */
   replant() {
     if (!this.released.length) return
@@ -639,17 +792,29 @@ export class Square extends Simulation {
   }
 
   /** The hair that a pointer touches on the screen.
-   * @param {object} pointer - {origin, direction}: pointer in head axes [mm, none]
-   * @param {object} reach - {tolerance, pixel}: how far beside the pointer a hair may be; size of a pixel of the screen there [mm]
+   * @param {object} pointer - pointer in head axes [see below]
+   * @param {number[]} pointer.origin - where it starts [mm]
+   * @param {number[]} pointer.direction - where it goes [none]
+   * @param {object} reach - how exactly it points [see below]
+   * @param {number} reach.tolerance - how far beside the pointer a hair may be [mm]
+   * @param {number} reach.pixel - size of a pixel of the screen there [mm]
    * @returns {(object|null)} {h, kind, serial, index, f, pulled}: the square; 'root'; number of the hair, of its point nearest to the pointer [none]; the released hair when it is one already; null; null in all when there is no hair
    * @equation the hair with the best `fit` in front of the skin
    * @source drawn.js
-   * @limits drawn-hidden, square-curve
+   * @limits drawn-hidden, square-curve, square-cover
    */
   findHair({origin, direction}, {tolerance, pixel}) {
     const {stand, living} = this, {count, steps, points, balls, plot} = stand, size = hypot(...direction), way = direction.map(x => x / size)
     const sight = skinOnRay(living.scalp, {origin, direction: way}) + 1.5, out = new Set(this.released.map(r => r.serial)), move = new Float32Array(7), q = move.subarray(3), hit = {far: 0, along: 0, t: 0}, narrow = max(.04, pixel)
     let best = null, score = Infinity, beside = tolerance, a = [0, 0, 0], b = [0, 0, 0]
+    /** Compares the piece between the places a and b with the best one so far.
+     * @param {number} index - number of its end [none]
+     * @param {object} found - {serial, f}: number of the hair, and the hair itself when it is out [none]
+     * @returns {undefined} changes best, score and beside
+     * @equation see `fit`
+     * @source drawn.js
+     * @limits square-cover
+     */
     const look = (index, found) => {
       nearest(origin, way, a, b, hit)
       const value = fit(hit, pixel)
@@ -660,7 +825,18 @@ export class Square extends Simulation {
     }
     for (let k = 0; k < count; k++) {
       if (out.has(k)) continue
-      const j = 3 * (steps + 1) * k, moved = this.poreMove(k, move), place = (x, y, z, to) => {
+      const j = 3 * (steps + 1) * k, moved = this.poreMove(k, move)
+      /** Where a place of this hair lies now.
+       * @param {number} x - its place at rest [mm]
+       * @param {number} y - the same [mm]
+       * @param {number} z - the same [mm]
+       * @param {number[]} to - receives the place [mm]
+       * @returns {number[]} `to` [mm]
+       * @equation see `poreMove`
+       * @source this file
+       * @limits square-ride
+       */
+      const place = (x, y, z, to) => {
         if (moved) { turned(q, x - points[j], y - points[j + 1], z - points[j + 2], to); to[0] += points[j] + move[0]; to[1] += points[j + 1] + move[1]; to[2] += points[j + 2] + move[2] } else { to[0] = x; to[1] = y; to[2] = z }
         return to
       }
@@ -792,7 +968,7 @@ export class Square extends Simulation {
     this.recording.format = motionFormat
   }
   /** Lets one step of 1/90 s pass, from nothing but the state of the case and its inputs. The same frames from the same start give the same end.
-   * @param {Array} frame - result of `Simulation.inputs`, live or from a recording [see there]
+   * @param {Array} frame - result of `Simulation.inputs`, live or from a recording [mm, m/s2, none]
    * @returns {object[]} what gave in this step, see `take` in host.js [none]
    * @equation order: skin and roots under the present head, head, the hair in the hand and the others that are out, loose pieces
    * @source `Simulation.advance`, without locs
@@ -807,7 +983,16 @@ export class Square extends Simulation {
     const head = this.head()
     living.carry(released)
     advanceReleased(released, [{id: squareId}], head, gravity, hair)
-    living.fall({before, head, gravity, dt: step, hand: piece, touch: (x, r) => this.engine.touch([], x, r, this.facade)})
+    /** Keeps a loose hair out of the head.
+     * @param {number[]} x - place of a point [mm]
+     * @param {number} r - its radius [mm]
+     * @returns {(number[]|null)} as `touch` of the loc engine [mm]
+     * @equation none, bookkeeping
+     * @source sim-engine.js
+     * @limits none
+     */
+    const touch = (x, r) => this.engine.touch([], x, r, this.facade)
+    living.fall({before, head, gravity, dt: step, hand: piece, touch})
     return lost
   }
 
@@ -834,7 +1019,9 @@ export class Square extends Simulation {
   }
 
   /** The case as a file. `view` adds what only the screen knows.
-   * @param {object} view - {camera, display}: where the camera stands, what is on show [none]
+   * @param {object} view - what only the screen knows [see below]
+   * @param {object} view.camera - where the camera stands [none]
+   * @param {string} view.display - what is on show, hair or roots [none]
    * @returns {object} plain data in the format `caseFormat` [none]
    * @equation none, bookkeeping
    * @source this file, `toJSON` in host.js
@@ -850,13 +1037,21 @@ export class Square extends Simulation {
    * @returns {object} {camera, display}: the saved view [none]
    * @equation none, checking
    * @source this file
-   * @limits checks names, sizes, lengths and numbers of every hair that was out
+   * @limits square-file
    */
   restore(record) {
     check(record?.version === caseFormat, 'This file does not hold a square of scalp.')
     const {edits, locks, pair, events = []} = checkedCase(record), settings = this.checked(record.settings), {head, ticks, generatedAt, gripPercent = 100, material = 'illustrative', camera, display, gone = {}} = record
     checkGone(gone)
-    const stand = this.standFor(settings, gone[censusOf(settings)] ?? [])
+    const stand = this.standFor(settings, gone[censusOf(settings)] ?? [], events)
+    /** Tells whether something is a list of so many usual numbers.
+     * @param {*} a - what the file says [none]
+     * @param {number} n - how many [none]
+     * @returns {boolean} true when it is
+     * @equation none, checking
+     * @source this file
+     * @limits square-file
+     */
     const vector = (a, n) => Array.isArray(a) && a.length === n && a.every(x => Number.isFinite(x) && abs(x) <= 3000)
     check(vector(head?.position, 3) && vector(head.quaternion, 4) && abs(hypot(...head.quaternion) - 1) < 1e-6 && Number.isSafeInteger(ticks) && ticks >= 0 && Number.isFinite(generatedAt) && gripPercent >= 1 && gripPercent <= 100 && Object.hasOwn(filamentFlexure, material) && record.hairs === stand.count)
     checkOut(record.released, stand)
@@ -898,7 +1093,7 @@ function checkGone(gone) {
  * @returns {undefined} throws when one of them cannot be a hair of this square
  * @equation every point of the resting shape within 0.00001 mm of the standing hair; a hair that was cut is its first part
  * @source `checkRecords` in lab/individual.js
- * @limits none
+ * @limits square-file
  */
 function checkOut(list, stand) {
   check(Array.isArray(list) && list.length <= choices.most && new Set(list.map(r => r?.id)).size === list.length)
@@ -914,6 +1109,12 @@ function checkOut(list, stand) {
   }
 }
 
-// What needs a loc says so instead of failing somewhere inside.
+/** Says that there is no loc, instead of failing somewhere inside.
+ * @returns {undefined} never, it throws a sentence for the screen
+ * @equation none, wording
+ * @source this file
+ * @limits none
+ */
+function noLocs() { throw Error('There are no locs in this view.') }
 for (const name of ['adjust', 'choose', 'contactSetup', 'crossingRecord', 'crossings', 'crownPair', 'growthOf', 'growthReport', 'growthSummary', 'hairsOf', 'isolate', 'matched', 'matchedFile', 'nextCrossing', 'part', 'settleContact', 'showCrossing', 'showPair', 'spread', 'takeSurface', 'traitsOf'])
-  Square.prototype[name] = () => { throw Error('There are no locs in this view.') }
+  Square.prototype[name] = noLocs

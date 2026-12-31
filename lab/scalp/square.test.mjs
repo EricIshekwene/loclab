@@ -49,7 +49,8 @@ test('the square has the asked size, stays on the scalp, and its hairs stand whe
     for (let k = 0; k < count; k++) {
       // Back from the place on this head to the angles of the head map.
       const x = records.position[3 * k] / width, y = (records.position[3 * k + 1] - 8) / depth, z = records.position[3 * k + 2] - 53, a = Math.atan2(x, hypot(y, z)), b = Math.atan2(y, z)
-      assert(abs(a - u) <= w / 2 + 1e-5 && abs(b - v) <= h / 2 + 1e-5, `${label} ${side}, hole ${k}: ${a} ${b} is not in ${[u, v, w, h]}`)
+      // A group of holes at the edge may reach a little over it.
+      assert(abs(a - u) <= w / 2 + .3 / 92 && abs(b - v) * Math.cos(a) <= h / 2 + .3 / 92, `${label} ${side}, hole ${k}: ${a} ${b} is not in ${[u, v, w, h]}`)
     }
     // As many holes for an area as the locs of the same head have, more where the scalp has more.
     assert(count / areaMm2 > 1.2 && count / areaMm2 < 2.6, `${label}: ${count / areaMm2} per mm2`)
@@ -155,7 +156,9 @@ test('a hair that was pulled out is missing until the clock of its hole brings t
   const square = fresh({ageDays: 30}), {records, count} = square.stand, k = free(square), before = Array.from(square.stand.lengths), {generation} = square.stand
   pull(square, k, 900, .1, () => square.living.lost().length && 'stop')
   assert.equal(square.living.lost()[0].state, 'out', 'this one snapped, take another')
-  square.letGo(); square.pause()
+  square.letGo()
+  for (let i = 0; i < 900 && square.playing; i++) square.integrate()
+  assert(!square.playing)
   // On the same day the drawing stays the same, the hair is only hidden.
   assert.equal(square.stand.lengths[k], before[k]); assert.equal(square.standing(k), 0)
   const empty = plain(square.snapshot())
@@ -190,6 +193,26 @@ test('a hair that was pulled out is missing until the clock of its hole brings t
   other.restore(file)
   other.putAllBack(); assert(other.stand.lengths[k] > 0); other.undo(); assert.equal(other.stand.lengths[k], 0)
   other.loadPreset(other.settings.stage, true); assert.equal(other.diary.length, 0); other.undo(); assert.equal(other.stand.lengths[k], 0)
+})
+
+test('a stub grows on, and what is done to loose hair on certain days reaches the square', () => {
+  const square = fresh({ageDays: 30}), k = free(square), full = square.stand.lengths[k], width = share => square.stand.thick[(square.stand.steps + 1) * k + Math.round(share * square.stand.steps)], there = width(.4)
+  square.living.scalp.ledger.record({type: 'cut', hair: hairId({id: squareId}, k), arcMm: .4 * full, forceN: .05}, 30)
+  const [lost] = square.living.lost()
+  assert(lost.state === 'cut' && lost.stubMm > .3 * full && lost.stubMm < .5 * full, JSON.stringify(lost))
+  square.grow({ageDays: 60})
+  const grown = square.stand.lengths[k], whole = fresh({ageDays: 60}).stand
+  assert(abs(grown - lost.stubMm - (whole.lengths[k] - full)) < 1e-3 && grown > lost.stubMm + 5, `${grown} mm`)
+  // The end of a cut hair is as thick as the hair was at that place.
+  assert(abs(width(1) - there) < .02, `${width(1)} instead of ${there}`)
+  const head = new Simulation(engine, 'pair').open({'hair.on': true, ageDays: 60}), standing = s => s.stand.lengths.reduce((n, l) => n + (l > 0), 0)
+  head.setEvents([{day: 50, kind: 'cutloose', mm: 5, where: {region: 'crown'}}])
+  const cut = new Square(engine).open(undefined, head), longest = () => max(...cut.stand.lengths)
+  assert(longest() < 5 + 10 * .6, `${longest()} mm`)
+  cut.moveTo('nape'); assert(longest() > 25)
+  // Two to three months after a sudden shedding many holes are empty.
+  head.setEvents([{day: 0, kind: 'shed', share: 40}]); head.grow({ageDays: 100}); cut.adopt(head)
+  assert(standing(cut) < .9 * standing(fresh({ageDays: 100, 'square.v': 1.95})), `${standing(cut)} hairs`)
 })
 
 test('undo, a saved file and a replay give the same numbers to the last digit', () => {
