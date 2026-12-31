@@ -202,21 +202,6 @@ export function stepPieces(pieces,before,head,gravity,dt,hand=null,touch=null){
  return true
 }
 
-/** Carries a held piece to the hand in a paused case.
- * @param {object} piece - loose piece; changed in place [none]
- * @param {number} index - number of the held point [none]
- * @param {number[]} target - place of the hand in head axes [mm]
- * @returns {undefined} nothing
- * @equation the whole piece moves by the way of its held point
- * @source this file
- * @limits it neither swings nor bends, no time passes
- */
-export function carryPiece(piece,index,target){
- const a=piece.line[index],way=target.map((x,k)=>x-a[k])
- for(const p of piece.line)for(let k=0;k<3;k++)p[k]+=way[k]
- for(const v of piece.velocity)v.fill(0)
-}
-
 /** The part of a chain beyond a place along it.
  * @param {number[][]} line - points [mm]
  * @param {number} arc - length from the first point at which it is parted [mm]

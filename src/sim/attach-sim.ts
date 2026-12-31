@@ -71,9 +71,9 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
   }
   // The guides that the hairs on show are made for.
   const shown = (sim: Sim) => sim.living ? sim.drawnFrom : sim.strands
-  // Hidden parts of a guide do not survive a message on their own.
+  // Hidden parts of a guide do not survive a message on their own. Speed and twist of its pieces are not drawn.
   const plain = (h: any): any => {
-    const {velocity: _, ...copy} = h
+    const {velocity: _, roll: _roll, ...copy} = h
     return {...copy, _mat: h._mat, _start: h._start && {...h._start, _mat: h._start._mat, _start: undefined}}
   }
 

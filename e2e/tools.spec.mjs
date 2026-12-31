@@ -201,5 +201,5 @@ test('tools: readings', async ({app}) => {
   await app.card.getByRole('group', {name: 'Motion'}).getByRole('button', {name: 'Still'}).click()
   const {name, json} = await app.file(() => all.getByRole('button', {name: 'Save the last motion'}).click())
   expect(name).toBe(`Motion-${await app.value('seed')}.json`)
-  expect(json.format).toBe('LocLab.Motion.4')
+  expect(json.format).toBe('LocLab.Motion.5')
 })

@@ -129,10 +129,14 @@ export function checkedPose(o, independent, guides) {
   check(o.staticPose == null || typeof o.staticPose === 'boolean' && (!o.staticPose || settings.gravity === 9.81 && (o.ticks === 0 || !!o.scalp)))
   const gravity = legacy ? settings.gravity : o.generatedAt
   check(Number.isFinite(gravity) && gravity >= 0 && gravity <= 19.62)
+  // Stiffness and weight can change after the locs were made. Older files don't say so.
+  const {stiffness, density} = o.formedWith ?? settings, formedWith = {stiffness, density}
+  checkedSettings({...settings, ...formedWith})
+  check(o.settling == null || typeof o.settling === 'boolean')
   check(['unlocked', 'seeds', 'growth'].includes(o.scope ?? 'unlocked'))
   check((o.independentPair === true) === independent && (!independent || settings.patch))
 
-  let inventory = guides({...settings, gravity}, edits, pair, false)
+  let inventory = guides({...settings, gravity, ...formedWith}, edits, pair, false)
   check(Array.isArray(o.strands) && Array.isArray(o.background) &&
     o.strands.length === (settings.patch ? 2 : settings.count) && o.background.length === inventory.length - o.strands.length)
   const saved = new Map([...o.strands, ...o.background].map(h => [h.id, h]))
@@ -144,9 +148,9 @@ export function checkedPose(o, independent, guides) {
     const rest = saved.get(h.id)?.rest
     return Array.isArray(rest) && h.rest.some((p, i) => !equal(p, rest[i]))
   })
-  if (older) inventory = guides({...settings, gravity}, edits, pair, true)
+  if (older) inventory = guides({...settings, gravity, ...formedWith}, edits, pair, true)
 
-  const lines = new Map(), velocities = new Map(), feeds = new Map()
+  const lines = new Map(), velocities = new Map(), rolls = new Map(), feeds = new Map()
   for (const h of inventory) {
     const a = saved.get(h.id)
     check(a && a.seed === h.seed && a.line.length === h.line.length && same(a.L, h.L) && same(a.r, h.r))
@@ -164,7 +168,9 @@ export function checkedPose(o, independent, guides) {
       check(sameLinks(h.links ?? [], a.links ?? []))
       check(equal(a.offset, h.offset) && Object.keys(h.traits).every(k => same(a.traits[k], h.traits[k])))
       check(a.rest.length === h.rest.length && a.rest.every((p, i) => equal(p, h.rest[i])))
-      if (a.velocity != null) velocities.set(h.id, vector(a.velocity, 3 * a.line.length, 2251))
+      // A loc that a hand lets go of on a living scalp swings as fast as its bend throws it.
+      if (a.velocity != null) velocities.set(h.id, vector(a.velocity, 3 * a.line.length, o.scalp ? 30000 : 2251))
+      if (a.roll != null) rolls.set(h.id, vector(a.roll, a.line.length, 1000))
     }
     if (a.feed) {
       check(settings.cycling && settings.arealRoots && a.feed.version === 1 && a.feed.day === settings.ageDays &&
@@ -177,7 +183,7 @@ export function checkedPose(o, independent, guides) {
     }
     lines.set(h.id, a.line)
   }
-  return {legacy, older, settings, edits, locks, pair, camera, gravity, inventory, lines, velocities, feeds}
+  return {legacy, older, settings, edits, locks, pair, camera, gravity, formedWith, inventory, lines, velocities, rolls, feeds}
 }
 
 // The parts of a case that hang on the posed guides. Call after the lines are in place.

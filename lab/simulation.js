@@ -28,6 +28,7 @@ import {Parting} from './parting/session.js'
 import {releasePose} from './release-pose.js'
 import {fit, hairNow, hairUnder, movement, nearest, skinOnRay} from './scalp/drawn.js'
 import {choices as handed, Host, moveHand, readHost} from './scalp/host.js'
+import {choices as rodChoices, firmness, Rods} from './scalp/rods.js'
 import {hasScalp, scalpBase, scalpKeys, scalpOf, withoutScalp} from './scalp/settings.js'
 import {PulledHairs, readPulled} from './scalp/surface-pull.js'
 import {coreOnRay, jointsOnRay, stretchOf, surfaceId, surfaceOf, surfaceUnder} from './scalp/surface.js'
@@ -41,9 +42,7 @@ const {abs, ceil, hypot, max, min, round} = Math
 const centre = new Vector3(0, 8, 53), upright = new Quaternion()
 const vec = a => new Vector3(...a)
 const partActions = new Set(['scan', 'report', 'clear', 'placeAt', 'nextPlace', 'pairAt', 'indexOf', 'pull', 'bundle', 'dropGrips', 'gripsOf', 'group', 'record'])
-// How locs that stand still go back to their place: the way fades with the time `fade` [s], until they are `near` [mm]. While a loc is pulled it turns by the share `held` per step.
-const homing = {fade: .12, held: .03, near: .05}
-const step = 1 / 90, recordLimit = 2700, undoLimit = 40, keptInventories = 8, freeHairLimit = 32, keptShapes = 6, keptSurfaces = 4
+const step = 1 / 90, recordLimit = 2700, runDown = [.5, 40], undoLimit = 40, keptInventories = 8, freeHairLimit = 32, keptShapes = 6, keptSurfaces = 4
 const holds = ['loc', 'twist', 'hair', 'press', 'piece']
 // Kinds of hair, by their numbers in lab/strands.js.
 const kindNames = ['root', 'wound', 'loose']
@@ -56,12 +55,11 @@ const kindNames = ['root', 'wound', 'loose']
  */
 export const limits = [
   {id: 'case-one-hand', where: 'Simulation.hold', what: 'There is one hand at a time.', why: 'A pointer is one hand, and the scalp solves one place hair by hair.', effect: 'Holding a loc at its root with one hand while the other pulls cannot be tried yet.', evidence: 'derived'},
-  {id: 'case-slip-joints', where: 'Simulation.afterHand', what: 'A loc that slides through the hand is held at the nearest joint of its guide, which are 3 to 5 mm apart.', why: 'The loc engine holds joints.', effect: 'A slipping loc moves in small jerks. The pull itself is worked out with the exact place.', evidence: 'derived'},
   {id: 'case-hair-alone', where: 'Simulation.pullHair', what: 'A hair from the scalp is on its own in the hand. It touches the skin and the other locs, but not the hairs of its own loc, and the loc does not hold it back.', why: 'How strongly a loc holds one of its hairs was never measured.', effect: 'In a real loc the pull at the root is smaller than the pull of the hand.', evidence: 'assumption'},
-  {id: 'case-run-down', where: 'Simulation.letGo', what: 'When a pull has started the clock of a paused case, it runs on for half a second to five seconds after the hand has opened, until the skin is quiet and loose hair has fallen.', why: 'Skin and hair need time to come back.', effect: 'Skin that needs longer stands still a few hundredths of a millimetre before its end.', evidence: 'derived'},
-  {id: 'case-resting', where: 'Simulation.stir', what: 'A pull on a single hair lets time run for the skin, the single hairs and loose pieces. The locs of a case that stood still go along with their roots meanwhile, but they neither hang nor swing.', why: 'A case that stands still shows the locs as they were grown, not as they hang. They would fall as soon as somebody touches a hair.', effect: 'A loc that hangs would swing a little when the skin under it moves.', evidence: 'derived'},
-  {id: 'case-sway', where: 'Simulation.sway', what: 'When a hair on the surface of a loc is pulled in a case that stood still, the pulled loc comes along without swinging and without falling, and goes back to its place when the hand has opened. Its root carries the weight that it carried there, less what the hand has lifted.', why: 'Such a hair hangs on its loc, so the loc has to come along. With their weight the locs would fall as soon as somebody touches a hair.', effect: 'The part of the loc beyond the hair goes along with it. In a running case it hangs down and swings.', evidence: 'assumption'},
-  {id: 'case-paused-steps', where: 'Simulation.drag', what: 'In a paused case a jump of the hand is walked in up to 8 steps of about 10 mm.', why: 'Each step needs a balance.', effect: 'A jump over more than 80 mm is made in longer steps. What gives first is still found at its own force.', evidence: 'derived'},
+  {id: 'case-run-down', where: 'Simulation.runOut', what: 'When a hand has started the clock of a case that stood still, it runs on for half a second to forty seconds after the hand has opened, until skin and locs are at rest and loose hair has fallen.', why: 'Skin and hair need time to come back. After a hard pull the skin takes about half a minute.', effect: 'What still creeps after forty seconds stops where it is and goes on when time runs again. That can be so after a pull of minutes.', evidence: 'derived'},
+  {id: 'case-still', where: 'Simulation.stir', what: 'In a case that stands still, time runs only for what a hand touches: the skin, the held loc or hair, and every loc that is pushed or taken along. All other locs keep the shape that they are drawn with, and the locs of a turned head hang as if it stood upright.', why: 'The case shows the locs as they were grown. Whoever wants them to hang and swing lets the case run.', effect: 'After a change of weight, stiffness or gravity a loc moves to its new balance only when it is touched or when the case runs.', evidence: 'derived'},
+  {id: 'case-place', where: 'Simulation.comeHome, Simulation.poseOf', what: 'When something else interrupts a case that stands still while a loc is held or swings, skin and locs go to their places in one step. Undo steps and files have the locs there as well, and time runs on after they are opened until the skin is at rest.', why: 'Without time no loc can hang in the air.', effect: 'A loc jumps home when a setting is changed in the few seconds after a pull.', evidence: 'derived'},
+  {id: 'case-spread', where: 'Simulation.spread, Simulation.settleContact', what: 'When both locs are drawn apart at once, the skin under them stays at rest. Locs that were drawn or pushed apart stay where they are as if clips held them, until a hand touches them or the case runs.', why: 'The scalp knows one hand at a time.', effect: 'The part looks a little wider than it would be on skin that gives way. The pull is a few hundredths of a newton.', evidence: 'assumption'},
   {id: 'case-turn-speed', where: 'Simulation.hands', what: 'A hand turns a loc by at most 6 radians per second.', why: 'A pointer can jump. A wrist cannot.', effect: 'After a jump the turn arrives a little later.', evidence: 'assumption'},
 ]
 
@@ -110,13 +108,9 @@ export class Simulation {
     this.drawnFrom = []
     this.stopping = null
     this.taken = null
-    // Hairs that were pulled out of the surface of a loc, the lists of all such hairs, and where the locs of a case that stands still have their place.
+    // Hairs that were pulled out of the surface of a loc, and the lists of all such hairs.
     this.pulled = new PulledHairs()
     this.surfaces = new Map()
-    this.homes = null
-    this.seats = null
-    this.places = null
-    this.off = 0
 
     this.settings = this.dressed({...base, patch: this.independent})
     this.locks = this.usualLocks()
@@ -136,6 +130,8 @@ export class Simulation {
     this.resting = false
     this.changed = false
     this.generatedAt = 9.81
+    // Stiffness and weight with which the drawn locs are in balance.
+    this.formedWith = {stiffness: base.stiffness, density: base.density}
     this.ticks = 0
     this.solver = null
     this.grip = null
@@ -321,7 +317,7 @@ export class Simulation {
     const inventory = this.drawn(settings, edits, pair, older)
     for (const h of inventory) {
       h.line = h.rest.map(p => p.slice())
-      delete h.velocity; delete h.feed
+      delete h.velocity; delete h.roll; delete h.feed
     }
     return inventory
   }
@@ -333,6 +329,7 @@ export class Simulation {
     this.halt()
     this.ticks = 0; this.shift = [0, 0, 0]; this.peaks = {}; this.changed = false
     this.generatedAt = this.settings.gravity
+    this.formedWith = {stiffness: this.settings.stiffness, density: this.settings.density}
     if (this.independent) this.settings.patch = true
     this.older = false
     this.inventory = this.guides(this.settings, this.edits, resetSections ? crownPair : this.pair)
@@ -675,7 +672,7 @@ export class Simulation {
     const boxes = patch ? {patchBoxes: shown.map(h => h.box)} : null
     // Copies in the generated pose. The guides on screen can be these same ones.
     return {settings, strands: shown.map(h => {
-      const {velocity, feed, patchBoxes, ...copy} = h
+      const {velocity, roll, feed, patchBoxes, ...copy} = h
       return {...copy, line: h.rest, patch, ...boxes, _mat: h._mat, _start: h._start}
     })}
   }
@@ -873,9 +870,10 @@ export class Simulation {
   // Test hairs and the X01 position belong to a pair. Put away one, take out the other.
   changePair(pair) {
     if (pair.every(id => this.pair.includes(id))) return
-    const resume = this.playing
+    // A case whose clock runs for a hand goes on. Its recording starts anew, because it knows only one pair.
+    const resume = this.playing && !this.resting, goesOn = this.resting && !this.settings.patch
     this.settleGrowth()
-    this.halt()
+    if (!goesOn) this.halt()
     if (this.archive.has(pair.slice().reverse().join())) pair = pair.slice().reverse()
     if (this.probes.length) this.archive.set(this.pair.join(), {shift: this.shift, probes: this.probes})
     const saved = this.archive.get(pair.join())
@@ -886,6 +884,7 @@ export class Simulation {
     anchor(this.probes, this.owners(), this.head())
     if (this.settings.cross && !this.settings.patch) this.relink()
     if (this.settings.patch) { this.recrop(); this.publish() }
+    if (goesOn) this.record()
     this.touch('state', 'pose')
     if (resume) { this.selected = this.pair[0]; this.play() }
   }
@@ -916,57 +915,140 @@ export class Simulation {
 
   // ---- Motion ---------------------------------------------------------------
 
+  /** Lets the case run: locs hang, swing and move with the head.
+   * @returns {undefined} starts the clock. One that runs for a hand goes on from where it is
+   * @equation none, bookkeeping
+   * @source this file
+   * @limits none
+   */
   play() {
     if (this.playing && !this.resting) return
-    if (this.resting) this.halt()
-    this.settleGrowth()
     this.staticPose = false
-    this.recording = {format: this.living ? 'LocLab.Motion.4' : 'LocLab.Motion.3', start: structuredClone(this.snapshot()), dt: step, frames: []}
+    if (this.playing) {
+      this.resting = false
+      this.stopping = null
+      if (this.grip) this.grip.starts = false
+      this.touch('state')
+      return
+    }
+    this.settleGrowth()
+    this.record()
     this.start()
     this.measure(); this.touch('state')
   }
-  // From here on every step needs only the state of the case and one frame of input.
-  start() {
-    this.solver = this.engine.dynamics(this.strands, this.settings, undefined, this.facade)
-    this.solver.reset(this.position.toArray(), this.rotation.toArray(), true)
-    this.playing = true
-    this.changed = true
-  }
-  /** Lets time run for the skin, single hairs and loose pieces alone. In a case that stood still the locs keep their place, so that a pull on one hair does not make them fall.
-   * @returns {undefined} starts the clock if it stands
-   * @equation none, `advance` leaves the locs out
+  /** Lets time run in a case that stands still, for a hand and for what it touches.
+   * @returns {undefined} starts the clock if it stands; locs that were stopped in the middle of a swing stay where they are and lose their speed
+   * @equation none, bookkeeping
    * @source this file
-   * @limits case-resting
+   * @limits case-still
    */
   stir() {
     if (this.playing) return
-    const {staticPose} = this
-    this.play()
-    this.staticPose = staticPose
-    this.resting = true
+    this.settleGrowth()
+    for (const h of this.strands) delete h.velocity
+    this.record()
+    this.start(true)
+    this.measure(); this.touch('state')
+  }
+  /** Starts a new recording at the present state.
+   * @returns {undefined} fills recording
+   * @equation none, bookkeeping
+   * @source this file
+   * @limits none
+   */
+  record() {
+    this.recording = {format: this.living ? 'LocLab.Motion.5' : 'LocLab.Motion.3', start: structuredClone(this.snapshot({}, true)), dt: step, frames: []}
+  }
+  /** Gives the case its solver. From here on every step needs only the state of the case and one frame of input.
+   * @param {boolean} resting - true when time runs only for what a hand touches, see `stir` [none]
+   * @returns {undefined} fills solver
+   * @equation none, bookkeeping
+   * @source this file
+   * @limits none
+   */
+  start(resting = false) {
+    this.resting = resting
+    this.solver = this.living ? this.rods() : this.engine.dynamics(this.strands, this.settings)
+    this.solver.upright = resting && this.staticPose
+    this.solver.reset(this.position.toArray(), this.rotation.toArray(), !resting)
+    this.playing = true
+    this.pinned = false
+    this.changed = true
+  }
+  /** Writes speed and twist of the locs into the case, once between two steps, before it is saved. From there on the solver knows no more than a case that is opened from this state. The next frame says that it happened, so that a replay does the same.
+   * @returns {undefined} fills velocity and roll of the guides
+   * @equation see `checkpoint` in lab/scalp/rods.js
+   * @source this file
+   * @limits none
+   */
+  pin() {
+    if (!this.solver || this.pinned) return
+    this.solver.checkpoint()
+    this.pinned = true
+  }
+  /** Makes the locs on show springy rods, in balance in the shape with which they were generated.
+   * @returns {Rods} see lab/scalp/rods.js
+   * @equation none, bookkeeping
+   * @source lab/scalp/rods.js
+   * @limits none
+   */
+  rods() {
+    const {engine, strands, settings: s, facade} = this
+    return new Rods({strands, settings: s, base: {gravity: this.generatedAt, ...this.formedWith}, scalp: scalpOf(s), facade, ground: engine.ground(strands, facade, strands.reduce((sum, h) => sum + 2 * h.line.length, 0)),
+      links: engine.links(strands, s), stemOf: () => s.growth + rodChoices.stem})
   }
   pause() {
     if (!this.playing) return
     this.halt()
     this.moved(); this.measure(); this.touch('state')
   }
+  /** Stops the clock and opens the hand.
+   * @returns {undefined} ends the recording; in a case that stands still everything goes to its place
+   * @equation none, bookkeeping
+   * @source this file
+   * @limits case-place
+   */
   halt() {
+    const {solver, resting} = this
     if (this.playing) {
-      this.solver?.checkpoint()
+      this.pin()
       this.finishRecording()
       this.touch('state')
     }
-    this.homeward()
-    this.pulled.rest(id => this.find(id)?.line, this.resting)
-    this.playing = this.resting = false
+    if (resting) this.comeHome()
+    this.pulled.rest(id => this.find(id)?.line, resting)
+    this.playing = this.resting = this.pinned = false
     this.grip = null
     this.solver = null
     this.stopping = null
     this.targetPosition.copy(this.position)
     this.targetRotation.copy(this.rotation)
   }
+  /** Ends the time that ran for a hand: skin, locs, single hairs and test hairs go to their places at once, if they are not there yet.
+   * @returns {undefined} changes the case
+   * @equation balance of the skin under locs in their places, see `still` and `homeward`
+   * @source lab/scalp/host.js, lab/scalp/rods.js
+   * @limits case-place
+   */
+  comeHome() {
+    const {living, solver, released} = this
+    solver.homeward()
+    if (!living.scalp.quiet) {
+      living.still({strands: this.strands, head: this.head(), gravity: this.settings.gravity}, released)
+      solver.homeward()
+      living.carry(released); this.resetHairFrames()
+    }
+    anchor(this.probes, this.owners(), this.head())
+  }
+  /** Lets the time that runs for a hand come to its end by itself.
+   * @returns {undefined} sets the first and the last step at which the clock may stop
+   * @equation now + `runDown`
+   * @source this file
+   * @limits case-run-down
+   */
+  runOut() { const [first, last] = runDown; this.stopping = {first: this.ticks + round(first / step), last: this.ticks + round(last / step)} }
   finishRecording() {
-    if (this.recording?.frames.length && !this.recording.end) this.recording.end = structuredClone(this.snapshot())
+    if (this.recording?.frames.length && !this.recording.end) this.recording.end = structuredClone(this.snapshot({}, true))
   }
 
   /** One fixed step of 1/90 s.
@@ -984,18 +1066,18 @@ export class Simulation {
       if (this.recording.frames.length === recordLimit) this.finishRecording()
     }
     if (this.ticks % 15 === 0) { this.measure(); this.touch('state') }
-    else {
+    else if (!this.living || !this.solver.quiet) {
       const now = clearance(this.strands)
       this.raisePeaks(now, this.engine.metrics(this.strands, this.facade).maxSkinIntrusion)
     }
     this.moved()
     const {stopping: end, living} = this
-    if (end && !this.grip && (this.ticks >= end.last || this.ticks >= end.first && living.scalp.quiet && !living.pieces.length && !this.pulled.busy && !this.away)) this.pause()
+    if (end && !this.grip && (this.ticks >= end.last || this.ticks >= end.first && living.scalp.quiet && !living.pieces.length && !this.pulled.busy && this.solver.quiet)) this.pause()
   }
   /** What goes into the next step: where the head goes, what a hand holds and the settings that act at once.
    * The head follows its target at a bounded speed, so a jump of the pointer never becomes an instant rotation.
    * @param {number} dt - length of the step [s]
-   * @returns {Array} [position, quaternion, loc, gravity, stiffness, damping, density, probe, hair], and with a living scalp hand, piece, the hair that a hand has just taken out, true when the locs keep still, and snag: head at the end of the step [mm, none]; {id, index, target} of what is held, or null [none, none, mm]; settings; hand as in `step` of lab/scalp/index.js; snag, only while a hair from the surface of a loc is held, as in `plan` of lab/scalp/surface-pull.js
+   * @returns {Array} [position, quaternion, loc, gravity, stiffness, damping, density, probe, hair], and with a living scalp hand, piece, the hair that a hand has just taken out, true when only what the hand touches moves, snag, and true when the case was saved before this step: head at the end of the step [mm, none]; {id, index, target} of what is held, or null [none, none, mm]; settings; hand as in `step` of lab/scalp/index.js; snag, only while a hair from the surface of a loc is held, as in `plan` of lab/scalp/surface-pull.js
    * @equation the head moves by 13.5 % of the way that is left, at most 3.2 mm, and turns by 12 % of the angle, at most 0.022 rad
    * @source this file, unchanged since the first version
    * @limits none
@@ -1007,8 +1089,10 @@ export class Simulation {
     if (turn < 1e-5) q.copy(tq); else q.rotateTowards(tq, min(.022, turn * .12))
     const {loc, probe, hair, hand, piece, snag} = this.hands(dt), frame = [p.toArray(), q.toArray(), loc, s.gravity, s.stiffness, s.damping, s.density, probe, hair]
     if (this.living) { frame.push(hand, piece, this.taken ?? null); this.taken = null }
-    if (this.resting || snag) frame.push(this.resting)
-    if (snag) frame.push(snag)
+    const pinned = !!this.living && this.pinned
+    if (this.resting || snag || pinned) frame.push(this.resting)
+    if (snag || pinned) frame.push(snag ?? null)
+    if (pinned) frame.push(true)
     return frame
   }
   /** Lets one step pass, from nothing but the state of the case and its inputs. The same frames from the same start give the same end.
@@ -1018,18 +1102,19 @@ export class Simulation {
    * @source this file
    * @limits scalp-every
    */
-  advance([p, q, loc, gravity, stiffness, damping, density, probe, hair, hand = null, piece = null, taken = null, resting = false, snag = null]) {
+  advance([p, q, loc, gravity, stiffness, damping, density, probe, hair, hand = null, piece = null, taken = null, resting = false, snag = null, pinned = false]) {
     const {living, strands, pulled} = this, before = this.head()
+    if (pinned) this.pin()
+    this.pinned = false
     Object.assign(this.settings, {gravity, stiffness, damping, density})
     if (taken?.parts) pulled.put(taken.id, structuredClone(taken))
     else if (taken && !this.released.some(r => r.id === taken.id)) this.released.push(structuredClone(taken))
     if (snag?.first) living.begin()
-    if (resting) this.stand()
-    const lost = living ? living.step({strands, head: before, gravity, hand, stood: this.homes}, this.released) : []
+    const lost = living ? living.step({strands, head: before, gravity, hand, firm: firmness(this.settings.stiffness), calm: this.solver.quiet}, this.released) : []
     this.position.fromArray(p); this.rotation.fromArray(q)
     const head = this.head()
-    if (!resting) this.solver.step(step, p, q, loc)
-    else this.sway(loc)
+    if (living) { this.solver.still = resting; this.solver.upright = resting && this.staticPose }
+    this.solver.step(step, p, q, loc)
     moveProbes(this.probes, this.owners(), head, gravity, probe)
     living?.carry(this.released)
     advanceReleased(this.released, strands, head, gravity, hair)
@@ -1043,87 +1128,25 @@ export class Simulation {
     living?.fall({before, head, gravity, dt: step, hand: piece, touch: (x, r) => this.engine.touch(strands, x, r, this.facade)})
     return lost
   }
-  /** Remembers where the locs of a case that stands still have their place, before time runs for the skin.
-   * @returns {undefined} fills homes and seats, once until the clock stops
-   * @equation none, bookkeeping
-   * @source this file
-   * @limits none
-   */
-  stand() {
-    if (this.homes || !this.living) return
-    this.homes = new Map(this.strands.map(h => [h.id, h.line.map(x => x.slice())]))
-    this.seats = this.living.scalp.seats()
-    this.places = this.homes
-    this.off = 0
-  }
-  /** Moves the locs of a case that stands still. They go along with their roots, and one comes along with the hand that pulls on one of its hairs, as far as the hair demands. When the hand has opened, it goes back to its place.
-   * @param {(object|null)} loc - what pulls: {id, index, target, ropes}, see `plan` in lab/scalp/surface-pull.js [none, mm]
-   * @returns {undefined} moves the guides
-   * @equation place = pose at the start, moved with the root, see `follow` in sim-engine.js; every piece of a loc that is away turns towards its direction in that place by the share 1 - exp(-dt / `homing.fade`), while the loc is pulled by the share `homing.held`; then the held point goes as far towards the hand as the ropes demand, see `pull` in sim-engine.js
-   * @source this file
-   * @limits case-resting, case-sway
-   */
-  sway(loc) {
-    const {strands, living, engine} = this
-    if (!living) return
-    const now = strands.map(h => ({...h, line: this.homes.get(h.id).map(x => x.slice()), _mat: h._mat, _start: h._start}))
-    engine.follow(now, this.seats, this.facade)
-    this.places = new Map(now.map(h => [h.id, h.line]))
-    const away = this.off > 0 || loc
-    this.off = 0
-    strands.forEach((h, k) => {
-      const home = now[k].line
-      if (!away) { home.forEach((x, j) => { for (let a = 0; a < 3; a++) h.line[j][a] = x[a] }); return }
-      const share = loc?.id === h.id ? homing.held : 1 - Math.exp(-step / homing.fade), long = h.L / (h.line.length - 1), line = h.line.map(x => x.slice())
-      for (let a = 0; a < 3; a++) h.line[0][a] = home[0][a]
-      for (let j = 1; j < line.length; j++) {
-        const way = [0, 1, 2].map(a => { const own = line[j][a] - line[j - 1][a]; return own + share * (home[j][a] - home[j - 1][a] - own) }), size = hypot(...way) || 1
-        for (let a = 0; a < 3; a++) h.line[j][a] = h.line[j - 1][a] + way[a] / size * long
-        this.off = max(this.off, hypot(...home[j].map((x, a) => x - h.line[j][a])))
-      }
-    })
-    if (!loc) return
-    const at = strands.find(h => h.id === loc.id).line[loc.index], goal = at.slice()
-    for (let pass = 0; pass < 6; pass++) for (const {arm, within} of loc.ropes) {
-      const way = loc.target.map((x, a) => x - goal[a] - arm[a]), far = hypot(...way)
-      if (far > within) for (let a = 0; a < 3; a++) goal[a] += way[a] * (1 - within / far)
-    }
-    if (hypot(...goal.map((x, a) => x - at[a])) > 1e-6) engine.pull(strands, loc.id, loc.index, goal, this.settings, this.facade)
-  }
-  /** Are the locs of a case that stands still away from their place?
-   * @returns {boolean} true while one of them is more than `homing.near` off [none]
-   * @equation largest distance of a point from its place
-   * @source this file
-   * @limits none
-   */
-  get away() { return !!this.homes && this.off > homing.near }
-  /** Puts the locs of a case that stands still back in their place.
-   * @returns {undefined} empties homes, seats and places
-   * @equation none, bookkeeping
-   * @source this file
-   * @limits none
-   */
-  homeward() {
-    if (!this.homes) return
-    for (const h of this.strands) this.places.get(h.id).forEach((x, j) => { for (let a = 0; a < 3; a++) h.line[j][a] = x[a] })
-    this.homes = this.seats = this.places = null
-    anchor(this.probes, this.owners(), this.head())
-  }
-  /** Points of a guide as they belong to the case: its place, not where a hand has drawn it in a case that stands still.
+  /** A loc as it belongs to the case. In a case that stands still that is its place, not where a hand has drawn it.
    * @param {object} h - guide [mm]
-   * @returns {number[][]} points [mm]
+   * @returns {object} {line, velocity, roll}: points [mm]; speed and twist of its pieces, or undefined when it has none [mm/s, rad]
    * @equation none, bookkeeping
-   * @source this file
-   * @limits none
+   * @source `placeOf` in lab/scalp/rods.js
+   * @limits case-place
    */
-  placeOf(h) { return this.places?.get(h.id) ?? h.line }
-  /** The two test hairs as they belong to the case: on the locs in their place, see `placeOf`.
-   * @returns {object[]} test hairs, see lab/probes.js; copies while a hand has drawn a loc away [mm]
+  poseOf(h) {
+    const rod = this.resting && this.solver.byId.get(h.id)
+    if (!rod) return {line: h.line, velocity: h.velocity, roll: h.roll}
+    return {line: this.solver.placeOf(h.id), velocity: undefined, roll: rod.awake ? undefined : h.roll}
+  }
+  /** The two test hairs as they belong to the case: on the locs in their place, see `poseOf`.
+   * @returns {object[]} test hairs, see lab/probes.js; copies while the clock runs for a hand [mm]
    * @equation see `anchor` in lab/probes.js
    * @source this file
    * @limits none
    */
-  probesAtHome() { return this.places ? anchor(structuredClone(this.probes), this.owners().map(h => ({...h, line: this.placeOf(h)})), this.head()) : this.probes }
+  probesAtHome() { return this.resting ? anchor(structuredClone(this.probes), this.owners().map(h => ({...h, line: this.poseOf(h).line})), this.head()) : this.probes }
 
   // The settled shape at rest, with today's roots and no motion.
   standStill() {
@@ -1145,22 +1168,34 @@ export class Simulation {
     this.engine.settle(this.strands, this.settings, this.facade)
     this.keepPose()
   }
-  // A scripted trial that draws the two locs apart. It certifies nothing.
+  /** A scripted trial that draws the two locs apart by 13 mm each, 28 mm from their roots. It certifies nothing.
+   * @returns {undefined} changes the pose; one step to undo
+   * @equation place of each hand = place of the held point + 13 mm along the line between both roots
+   * @source this file
+   * @limits case-spread
+   */
   spread() {
     this.pause(); this.settleGrowth(); this.mark()
     const [a, b] = this.owners(), apart = vec(a.p).sub(vec(b.p)).normalize()
-    for (const [h, way] of [[a, 1], [b, -1]]) {
-      const i = min(h.line.length - 1, ceil(28 * (h.line.length - 1) / h.L)), target = vec(h.line[i]).addScaledVector(apart, 13 * way).toArray()
-      if (this.living) this.balance({kind: 'loc', id: h.id, index: i, target})
-      this.engine.pull(this.strands, h.id, i, target, this.settings, this.facade)
+    const hands = [[a, 1], [b, -1]].map(([h, way]) => {
+      const index = min(h.line.length - 1, ceil(28 * (h.line.length - 1) / h.L))
+      return {id: h.id, index, target: vec(h.line[index]).addScaledVector(apart, 13 * way).toArray()}
+    })
+    if (this.living) {
+      const rods = this.rods()
+      rods.upright = this.staticPose
+      for (const h of this.strands) delete h.velocity
+      rods.reset(this.position.toArray(), this.rotation.toArray())
+      rods.clip(hands)
+    } else {
+      for (const {id, index, target} of hands) this.engine.pull(this.strands, id, index, target, this.settings)
+      this.engine.settle(this.strands, this.settings)
     }
-    if (this.living) this.balance(null)
-    this.engine.settle(this.strands, this.settings, this.facade)
     this.keepPose()
   }
   // A paused edit has no momentum. The hairs are generated again on the new pose.
   keepPose() {
-    for (const h of this.strands) delete h.velocity
+    for (const h of this.strands) { delete h.velocity; delete h.roll }
     this.changed = true
     anchor(this.probes, this.owners(), this.head())
     this.publish(); this.measure(); this.touch('state')
@@ -1182,28 +1217,32 @@ export class Simulation {
    * @limits case-one-hand
    */
   hold({kind, id, index, point, forceN = handed.press, width}) {
-    const {living} = this
-    if (this.resting && kind !== 'hair' && kind !== 'piece') this.pause()
+    const {living} = this, lively = !!living && holds.includes(kind)
+    // The clock of a case that stands still runs only for a hand on the scalp or on hair.
+    if (this.resting && !lively) this.pause()
+    const starts = !this.playing || !!this.stopping, find = () => this.strands.find(t => t.id === id)
     if (kind === 'loc' || kind === 'twist' && living) {
-      const h = this.strands.find(t => t.id === id)
-      if (!h || !h.line[index]) return null
+      if (!find()?.line[index]) return null
       this.settleGrowth()
       this.choose(id); this.mark()
-      this.grip = {kind, id, index, start: h.line[index].slice()}
-      if (living) Object.assign(this.grip, {at: h.line[index].slice(), target: h.line[index].slice(), ...(kind === 'twist' ? {angle: 0, wanted: 0} : {})})
+      if (living) this.stir()
+      const start = find().line[index].slice()
+      this.grip = {kind, id, index, start, ...(living ? {at: start.slice(), target: start.slice(), ...(kind === 'twist' ? {angle: 0, wanted: 0} : {})} : {})}
     } else if (kind === 'hair') {
-      const f = this.currentHair()
-      if (!f) return null
+      if (!this.currentHair()) return null
       this.mark()
+      if (living) this.stir()
+      const f = this.currentHair()
       this.gripHair(f, gripAt(f, this.gripPercent))
     } else if (kind === 'press' && living) {
-      this.mark()
+      this.mark(); this.stir()
       this.grip = {kind, id: '', at: null, uv: living.placeUnder(point), start: point.slice(), forceN, width}
     } else if (kind === 'piece' && living) {
-      const piece = living.pieces.find(p => p.id === id)
-      if (!piece?.line[index]) return null
-      this.mark()
-      this.grip = {kind, id, index, start: piece.line[index].slice(), at: piece.line[index].slice(), target: piece.line[index].slice()}
+      const held = () => living.pieces.find(p => p.id === id)?.line[index]
+      if (!held()) return null
+      this.mark(); this.stir()
+      const start = held().slice()
+      this.grip = {kind, id, index, start, at: start.slice(), target: start.slice()}
     } else if (kind === 'probe') {
       const f = this.probes.find(p => p.id === id)
       if (!f) return null
@@ -1218,8 +1257,11 @@ export class Simulation {
       if (!this.staticPose && !this.playing) this.play()
       this.grip = {kind, start: this.head()}
     } else throw Error('Unknown grip ' + kind)
-    if (living && holds.includes(kind)) this.stopping = null
-    if (living && holds.includes(kind) && kind !== 'piece') { living.begin(); this.grip.first = true }
+    if (lively) {
+      this.stopping = null
+      this.grip.starts = starts
+      if (kind !== 'piece') { living.begin(); this.grip.first = true }
+    }
     this.touch('state')
     return this.grip.start
   }
@@ -1238,7 +1280,7 @@ export class Simulation {
   }
 
   /** What the hand does in the next step, for every solver that needs to know.
-   * @param {number} dt - time that passes; Infinity in a paused case, where the hand arrives at once [s]
+   * @param {number} dt - time that passes [s]
    * @returns {object} {loc, probe, hair, piece, hand, snag}: {id, index, target} for the locs, the test hairs, the single hairs and the loose pieces [none, none, mm]; hand for the scalp, see `step` in lab/scalp/index.js; snag for a hair from the surface of a loc, see `plan` in lab/scalp/surface-pull.js; null where the hand is not
    * @equation the hand goes straight to the pointer, at most `speed` (single hairs `hairSpeed`) of lab/scalp/host.js; it turns by at most `turnSpeed` dt
    * @source this file
@@ -1263,7 +1305,7 @@ export class Simulation {
       // The hand holds only a hair. Through it the hand pulls the loc along, and the loc pulls its root.
       const record = this.pulled.find(id), h = this.strands.find(t => t.id === record?.owner), {strands} = this
       if (!h) return out
-      const world = {strands, head: this.head(), gravity: this.settings.gravity, stood: this.homes}
+      const world = {strands, head: this.head(), gravity: this.settings.gravity}
       Object.assign(out, this.pulled.plan(record, target, {h, settings: scalpOf(this.settings), lifts: at => living.scalp.lifts(world, h.id, at), readings: living.scalp.readings}))
       if (first) { out.snag.first = true; grip.first = false }
       return out
@@ -1271,7 +1313,7 @@ export class Simulation {
     if (kind === 'hair') { out.hair = {id, index, target}; out.hand = {...grip.hand, target} }
     if (kind === 'piece') out.piece = {id, index, target}
     if (kind === 'loc' || kind === 'twist') {
-      out.loc = {id, index: round(index), target}
+      out.loc = {id, index, target}
       out.hand = {kind, id, index, target}
       if (kind === 'twist') {
         const most = handed.turnSpeed * dt
@@ -1288,7 +1330,7 @@ export class Simulation {
    * @returns {undefined} changes grip, tells what happened
    * @equation new place along the loc = old place + slip
    * @source this file
-   * @limits case-slip-joints
+   * @limits none
    */
   afterHand(lost) {
     const {living, grip} = this
@@ -1318,10 +1360,10 @@ export class Simulation {
 
   /** Moves what is held.
    * @param {any} target - a point in the head's own frame [mm]; for the head itself {position} or {quaternion} in the room [mm, none]; for a turned loc {angle} [rad]; for a fingertip a point on the skin, or {point, forceN} [mm, N]
-   * @returns {undefined} in a running case the hand sets out for it; in a paused case everything finds its new balance at once
+   * @returns {undefined} the hand sets out for it; on a head that does not give way everything finds its new place at once when the case stands still
    * @equation none, it puts the parts together
    * @source this file
-   * @limits case-paused-steps, host-paused
+   * @limits none
    */
   drag(target) {
     const {grip} = this
@@ -1353,12 +1395,12 @@ export class Simulation {
     } else poseTip(this.probes, this.owners(), this.head(), grip.id, target)
     this.moved(); this.touch('state')
   }
-  /** The same on a head whose skin gives way.
+  /** Tells the hand on a head whose skin gives way where to go. The clock runs while it holds something.
    * @param {(number[]|object)} target - as in `drag`
-   * @returns {undefined} as `drag`
-   * @equation as `drag`
+   * @returns {undefined} changes grip
+   * @equation none, bookkeeping
    * @source this file
-   * @limits case-paused-steps, host-paused
+   * @limits none
    */
   dragLiving(target) {
     const {grip, living} = this
@@ -1368,59 +1410,22 @@ export class Simulation {
       if (target.forceN >= 0) grip.forceN = target.forceN
     } else if (Array.isArray(target)) grip.target = target.slice()
     else if (Number.isFinite(target?.angle)) grip.wanted = target.angle
-    if (this.playing) return
-    this.changed = true
-    grip.pulled = true
-    const goal = grip.target, from = grip.at?.slice(), steps = from ? min(8, max(1, ceil(hypot(...goal.map((x, k) => x - from[k])) / 10))) : 1
-    for (let k = 1; k <= steps && this.grip; k++) {
-      const {grip: now} = this
-      if (from) now.target = goal.map((x, a) => from[a] + k / steps * (x - from[a]))
-      const {hand, piece} = this.hands(Infinity)
-      this.balance(hand)
-      const after = this.grip
-      if (!after) break
-      if (after.kind === 'loc' || after.kind === 'twist') this.engine.pull(this.strands, after.id, round(after.index), after.at, this.settings, this.facade)
-      else if (after.kind === 'hair') { const f = this.currentHair(); living.poseHair(f, after.index, after.at, this.strands.filter(h => h.id !== f.owner), this.head()) }
-      else if (after.kind === 'piece') living.carryPiece(after.id, after.index, (piece ?? after).target)
-    }
-    anchor(this.probes, this.owners(), this.head())
-    this.measure(); this.moved(); this.touch('state')
-  }
-  /** Finds the balance of skin, roots and hand in a paused case, and lets everything that hangs on them follow.
-   * @param {(object|null)} hand - what the hand does, see `hands`; null when it is open [none]
-   * @returns {undefined} changes the case
-   * @equation see `still` in lab/scalp/host.js
-   * @source lab/scalp/host.js
-   * @limits host-paused
-   */
-  balance(hand) {
-    const {living, released} = this
-    const lost = living.still({strands: this.strands, head: this.head(), gravity: this.settings.gravity, hand}, released)
-    living.carry(released)
-    this.resetHairFrames()
-    this.afterHand(lost)
   }
 
   /** Opens the hand.
-   * @returns {undefined} a running case goes on; in a paused case everything settles at once
+   * @returns {undefined} time runs on; in a case that stands still until everything has come to rest
    * @equation none, it puts the parts together
    * @source this file
-   * @limits host-paused, case-run-down
+   * @limits case-run-down
    */
   letGo() {
     const {grip, living} = this
     this.grip = null
     if (!grip) return
-    if (grip.surface && !this.playing) this.pulled.open(id => this.find(id)?.line)
     if (living && holds.includes(grip.kind)) {
-      const {release, break: snapped} = living.since, whole = grip.kind === 'loc' || grip.kind === 'twist'
-      if (whole && release + snapped) this.notice(grip.id + ' lost ' + [release && release + (release > 1 ? ' hairs' : ' hair') + ' by the root', snapped && snapped + (snapped > 1 ? ' hairs' : ' hair') + ' that snapped'].filter(Boolean).join(' and ') + '. Highest pull ' + force(living.peakN) + '.')
-      if (grip.starts && this.playing) this.stopping = {first: this.ticks + round(.5 / step), last: this.ticks + round(5 / step)}
-      if (!this.playing && grip.pulled) {
-        this.balance(null)
-        if (whole) { this.engine.settle(this.strands, this.settings, this.facade); this.balance(null); this.keepPose() }
-        else { anchor(this.probes, this.owners(), this.head()); this.measure(); this.moved() }
-      }
+      const {release, break: snapped} = living.since
+      if ((grip.kind === 'loc' || grip.kind === 'twist') && release + snapped) this.notice(grip.id + ' lost ' + [release && release + (release > 1 ? ' hairs' : ' hair') + ' by the root', snapped && snapped + (snapped > 1 ? ' hairs' : ' hair') + ' that snapped'].filter(Boolean).join(' and ') + '. Highest pull ' + force(living.peakN) + '.')
+      if (grip.starts) this.runOut()
     } else if (grip.kind === 'loc' && !this.playing && grip.pulled) {
       this.engine.settle(this.strands, this.settings)
       this.keepPose()
@@ -1760,8 +1765,7 @@ export class Simulation {
     if (event) this.notice(event.type === 'release' ? called(event.hair) + ' came out by its root at ' + force(event.forceN) + '.' : called(event.hair) + ' snapped ' + event.arcMm.toFixed(1) + ' mm above the skin at ' + force(event.forceN) + '.')
     living.carry(this.released); this.resetHairFrames()
     this.measure()
-    this.stir()
-    this.stopping = {first: this.ticks + round(.5 / step), last: this.ticks + round(5 / step)}
+    this.stir(); this.runOut()
     this.touch('state', 'pose')
     return {type: event?.type ?? null, forceN: event?.forceN ?? living.peakN, arcMm: event?.arcMm ?? 0, curve}
   }
@@ -1783,7 +1787,7 @@ export class Simulation {
     const {forceN} = living.scalp.cut({kind: 'hair', loc: f.owner, serial, arcMm})
     this.afterHand(living.take(this.released))
     this.changed = true
-    if (!this.playing) { this.stir(); this.stopping = {first: this.ticks + round(.5 / step), last: this.ticks + round(5 / step)} }
+    if (!this.playing) { this.stir(); this.runOut() }
     this.touch('state', 'pose')
     return {forceN, arcMm}
   }
@@ -1968,16 +1972,16 @@ export class Simulation {
   // A light copy of the case. Guides are kept by reference, because they can
   // always be generated again from the settings. Only their pose is copied.
   entry(label = '') {
-    this.solver?.checkpoint()
+    this.pin()
     const pose = new Map()
     for (const h of this.inventory) {
-      const flat = new Float64Array(3 * h.line.length)
-      this.placeOf(h).forEach((p, i) => { flat[3 * i] = p[0]; flat[3 * i + 1] = p[1]; flat[3 * i + 2] = p[2] })
-      pose.set(h.id, {line: flat, velocity: h.velocity ? Float64Array.from(h.velocity) : null, feed: h.feed})
+      const flat = new Float64Array(3 * h.line.length), {line, velocity, roll} = this.poseOf(h)
+      line.forEach((p, i) => { flat[3 * i] = p[0]; flat[3 * i + 1] = p[1]; flat[3 * i + 2] = p[2] })
+      pose.set(h.id, {line: flat, velocity: velocity ? Float64Array.from(velocity) : null, roll: roll ? Float64Array.from(roll) : null, feed: h.feed})
     }
     return {
       label, settings: {...this.settings}, locks: [...this.locks], edits: this.edits, pair: this.pair.slice(), selected: this.selected,
-      staticPose: this.staticPose, generatedAt: this.generatedAt, changed: this.changed, ticks: this.ticks, shift: this.shift.slice(),
+      staticPose: this.staticPose, settling: this.resting, generatedAt: this.generatedAt, formedWith: {...this.formedWith}, changed: this.changed, ticks: this.ticks, shift: this.shift.slice(),
       peaks: {...this.peaks}, head: this.head(), scope: this.scope, inventory: this.inventory, pose, carried: this.carried,
       probes: structuredClone(this.probesAtHome()), archive: structuredClone([...this.archive]), released: structuredClone(this.released),
       hair: this.hair, gripPercent: this.gripPercent, material: this.material, older: this.older,
@@ -2018,16 +2022,16 @@ export class Simulation {
   bringBack(e) {
     this.halt()
     this.awaiting = null
-    const inventory = e.inventory ?? this.guides({...e.settings, gravity: e.generatedAt}, e.edits, e.pair, e.older)
+    const inventory = e.inventory ?? this.guides({...e.settings, gravity: e.generatedAt, ...e.formedWith}, e.edits, e.pair, e.older)
     for (const h of inventory) {
       const saved = e.pose.get(h.id)
       for (let i = 0; i < h.line.length; i++) h.line[i] = [saved.line[3 * i], saved.line[3 * i + 1], saved.line[3 * i + 2]]
-      if (saved.velocity) h.velocity = Array.from(saved.velocity); else delete h.velocity
+      for (const key of ['velocity', 'roll']) if (saved[key]) h[key] = Array.from(saved[key]); else delete h[key]
       if (saved.feed) h.feed = saved.feed; else delete h.feed
     }
     Object.assign(this, {
       inventory, settings: {...e.settings}, locks: new Set(e.locks), edits: e.edits, pair: e.pair.slice(), selected: e.selected,
-      staticPose: e.staticPose, generatedAt: e.generatedAt, changed: e.changed, ticks: e.ticks, shift: e.shift.slice(), peaks: {...e.peaks},
+      staticPose: e.staticPose, generatedAt: e.generatedAt, formedWith: {...e.formedWith}, changed: e.changed, ticks: e.ticks, shift: e.shift.slice(), peaks: {...e.peaks},
       scope: e.scope, carried: e.carried, probes: structuredClone(e.probes), archive: new Map(structuredClone(e.archive)),
       released: structuredClone(e.released), hair: e.hair, gripPercent: e.gripPercent, material: e.material, older: e.older,
     })
@@ -2037,27 +2041,36 @@ export class Simulation {
     this.pulled.restore(e.pulled ?? [])
     this.plant(e.scalp)
     this.publish(); this.measure(); this.touch('state')
+    // The skin was on its way back when this state was kept. It goes on from there.
+    if (e.settling) { this.stir(); this.runOut() }
   }
 
   // ---- Saved cases ----------------------------------------------------------
 
-  // The complete case as a file. `view` adds what only the screen knows: the
-  // camera, the layer on show and the highlights.
-  snapshot(view = {}) {
+  /** The complete case as a file.
+   * @param {object} view - what only the screen knows: {camera, display, trace, showProbes}: the camera, the layer on show and the highlights [see `checkedPose` in lab/case-file.js]
+   * @param {boolean} exact - true for a recording, which needs every loc where it is at this moment; false: in a case that stands still the locs are saved in their places [none]
+   * @returns {object} the case; its lists belong to the case, copy them to keep them [see there]
+   * @equation none, bookkeeping
+   * @source this file
+   * @limits case-place
+   */
+  snapshot(view = {}, exact = false) {
     this.settleGrowth()
-    this.solver?.checkpoint()
-    for (const [key, group] of this.archive) anchor(group.probes, this.owners(key.split(',')), this.head())
-    const s = this.settings, {camera, display = 'hair', trace: traced = false, showProbes = false} = view
+    this.pin()
+    const s = this.settings, {camera, display = 'hair', trace: traced = false, showProbes = false} = view, placed = this.resting && !exact
+    const strands = placed ? this.strands.map(h => ({...h, ...this.poseOf(h)})) : this.strands, find = id => strands.find(h => h.id === id) ?? this.find(id)
+    for (const [key, group] of this.archive) anchor(group.probes, key.split(',').map(find), this.head())
     return {
       version: 'LocLab.3', ...(this.carried ? {feedStats: this.carried} : {}), ...(this.independent ? {independentPair: true} : {}),
       // A hair that has gone back into the surface of its loc is no longer chosen.
       released: this.released, hairIdNow: this.released.some(r => r.id === this.hair) || this.pulled.find(this.hair) ? this.hair : '', gripPercent: this.gripPercent, showProbes, staticPose: this.staticPose,
-      settings: {...s}, scope: this.scope, generatedAt: this.generatedAt, changed: this.changed, locks: [...this.locks],
-      edits: this.edits, pair: this.pair.slice(), shift: this.shift, selected: this.selected, strands: this.places ? this.strands.map(h => ({...h, line: this.placeOf(h)})) : this.strands,
+      settings: {...s}, scope: this.scope, generatedAt: this.generatedAt, ...(this.living ? {formedWith: {...this.formedWith}} : {}), changed: this.changed, locks: [...this.locks],
+      edits: this.edits, pair: this.pair.slice(), shift: this.shift, selected: this.selected, strands,
       background: s.patch ? this.inventory.filter(h => !this.pair.includes(h.id)) : [], head: this.head(), ticks: this.ticks, camera,
-      crossing: this.crossing, probes: this.probesAtHome(), archive: [...this.archive],
+      crossing: this.crossing, probes: placed ? this.probesAtHome() : this.probes, archive: [...this.archive],
       metrics: {...this.engine.metrics(this.strands, this.facade), clearance: clearance(this.strands)}, peaks: this.peaks, display, trace: traced,
-      ...(this.living ? {scalp: this.living.toJSON(), pulled: this.pulled.records} : {}),
+      ...(this.living ? {scalp: this.living.toJSON(), pulled: this.pulled.records} : {}), ...(placed ? {settling: true} : {}),
     }
   }
 
@@ -2073,6 +2086,7 @@ export class Simulation {
       for (const h of c.inventory) {
         h.line = c.lines.get(h.id).map(p => p.slice())
         if (c.velocities.has(h.id)) h.velocity = c.velocities.get(h.id)
+        if (c.rolls.has(h.id)) h.roll = c.rolls.get(h.id)
         if (c.feeds.has(h.id)) h.feed = c.feeds.get(h.id)
       }
       ({archive} = checkedAttachments(record, c))
@@ -2087,7 +2101,7 @@ export class Simulation {
     Object.assign(this, {
       older: c.older, inventory: c.inventory, settings, locks: new Set(plain ? [...c.locks, ...scalpKeys] : c.locks), edits: c.edits, pair: c.pair.slice(), selected: record.selected || '',
       staticPose: record.staticPose ?? (!record.changed && record.ticks === 0 && settings.gravity === 9.81),
-      generatedAt: c.gravity, changed: legacy ? true : !!record.changed, ticks: record.ticks, shift: record.shift.slice(),
+      generatedAt: c.gravity, formedWith: c.formedWith, changed: legacy ? true : !!record.changed, ticks: record.ticks, shift: record.shift.slice(),
       peaks: legacy ? {} : {...record.peaks}, archive, scope: record.scope ?? 'unlocked', carried: record.feedStats || null,
       released: record.released || [], hair: record.hairIdNow || '', gripPercent: record.gripPercent ?? 100,
     })
@@ -2104,6 +2118,7 @@ export class Simulation {
     if (now) { this.remember(now); this.future.length = 0 }
     if (plain) this.notice('This file is from before the living scalp. It got the usual scalp, and all its settings are locked.')
     this.publish(); this.measure(); this.noteOpened(); this.touch('state')
+    if (this.living && record.settling) { this.stir(); this.runOut() }
     return {camera: c.camera, display: ['hair', 'roots', 'guide'].includes(record.display) ? record.display : 'hair',
       trace: settings.cross && !!record.trace, showProbes: record.showProbes ?? false}
   }

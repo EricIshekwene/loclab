@@ -1,19 +1,18 @@
 // The living scalp inside a running case. A Host stands between the simulation, which
 // knows the case, its hand and its guides, and the scalp, which knows skin and roots:
-//  - it tells the scalp what the hand does, with time running or in a paused case;
-//  - it takes the roots of the guides along when the skin has moved;
+//  - it tells the scalp what the hand does;
+//  - it finds the balance of the skin when a case is stopped;
 //  - it turns a lost hair into a loose piece, a stub or an empty pore;
 //  - it hands out what the screen needs: the movement of the skin, the lost hairs
 //    and the numbers.
 // The view with locs and the square of scalp both use it.
 //
 // Lengths in mm, forces in N, time in s, places in head axes.
-import {movedHead,movedGuides} from '../filament-motion.js'
-import {poseFilament,resetFilament} from '../filament.js'
 import {folliclePath} from './follicle.js'
 import {createScalp,packed,unpacked} from './index.js'
 import {createLedger} from './ledger.js'
-import {addPiece,carryPiece,makePiece,part,stepPieces,validPieces} from './pieces.js'
+import {addPiece,makePiece,part,stepPieces,validPieces} from './pieces.js'
+import {atHome} from './rods.js'
 import {scalpOf} from './settings.js'
 import {hairLaw} from './strand.js'
 
@@ -36,7 +35,7 @@ export const choices={speed:1000,hairSpeed:440,turnSpeed:6,press:5,stepsBelow:8,
  */
 export const limits=[
  {id:'host-hand-speed',where:'moveHand',what:'A hand moves at most 1000 mm per second, with a single hair in it 440.',why:'A pointer can jump across the screen in one step. A real hand cannot. The solver of single hairs moves its held point no faster than 440.',effect:'After a jump of the pointer the hand arrives a few tenths of a second later.',evidence:'assumption'},
- {id:'host-paused',where:'Host.still',what:'In a paused case every pull is held long enough for the balance, but no time passes: nothing eases, nothing swings.',why:'The clock stands still.',effect:'Skin and hairs answer like at a fast pull. Letting go brings the skin back at once, except for what it has kept from earlier movement.',evidence:'derived'},
+ {id:'host-paused',where:'Host.still',what:'When a case is stopped, its skin goes to its balance at once: nothing eases, nothing swings.',why:'The clock stands still from then on.',effect:'What the skin has kept from earlier movement stays in it.',evidence:'derived'},
  {id:'host-stretch',where:'Host.lineOf',what:'A taut hair is drawn stretched evenly between its pore and the hand.',why:'The hair solver keeps every hair at its length. The law of the hair says how much longer it is.',effect:'In truth it stretches most where it is thinnest. The force does not depend on the drawing.',evidence:'derived'},
  {id:'host-stub',where:'Host.shorten',what:'A rest of a hair shorter than 0.05 mm is not kept as a hair.',why:'It is shorter than it is thick.',effect:'The pore looks empty. The diary still knows the hair.',evidence:'derived'},
  {id:'host-whole-move',where:'Host.calm',what:'When the view changes between the full head and two locs, or a setting of the scalp changes, the skin goes back to rest.',why:'The state of the skin belongs to its window and to its settings.',effect:'What the skin has kept from earlier pulls is forgotten. Lost hairs are kept.',evidence:'derived'},
@@ -46,7 +45,7 @@ export const limits=[
 /** Moves a hand towards the place where the pointer wants it.
  * @param {number[]} at - place of the hand; changed in place [mm]
  * @param {number[]} target - wanted place [mm]
- * @param {number} dt - time that has passed; Infinity for a paused case [s]
+ * @param {number} dt - time that has passed [s]
  * @param {number} speed - fastest movement [mm/s]
  * @returns {number[]} at
  * @equation step = min(distance, speed x dt) along the straight line
@@ -86,9 +85,9 @@ export class Host{
   this.scalp=null;this.pieces=[];this.away=new Set();this.count=0;this.peakN=0;this.slipMm=0;this.revision=0
   this.since={release:0,break:0,cut:0,first:null}
   this.known={size:-1,day:-1,away:-1,from:null,list:[],by:new Map()};this.told={scalp:null,hair:'',facts:null}
-  /** What the loc engine asks: movement of the skin under a point, its largest movement anywhere, and that of the root of a loc. */
+  /** What the loc engine asks: movement of the skin under a point, its largest movement anywhere, that of the root of a loc, and the neck of a loc that moves by itself. */
   const host=this
-  this.facade={lift:(p,out)=>host.scalp.lift(p,out),rootOf:id=>host.scalp.rootOf(id),get most(){return host.scalp.most}}
+  this.facade={lift:(p,out)=>host.scalp.lift(p,out),rootOf:id=>host.scalp.rootOf(id),neckOf:id=>host.scalp.neckOf(id),stirs:id=>host.scalp.stirs(id),get most(){return host.scalp.most}}
  }
 
  // ---- Setting up ----------------------------------------------------------
@@ -127,7 +126,7 @@ export class Host{
  /** Brings the skin back to rest at once, and the roots of the locs with it.
   * @param {object[]} strands - guides now; changed in place [mm]
   * @returns {boolean} true when anything had moved
-  * @equation see `follow` in sim-engine.js
+  * @equation a loc in its place goes back to its resting pose exactly; one that hangs elsewhere keeps its shape and follows its root, see `follow` in sim-engine.js
   * @source this file
   * @limits host-whole-move
   */
@@ -135,6 +134,7 @@ export class Host{
   const {scalp}=this,before=scalp.seats()
   if(!scalp.moved)return false
   scalp.rest()
+  for(const h of strands)if(before.has(h.id)&&atHome(h,before.get(h.id))){h.line=h.rest.map(p=>p.slice());before.delete(h.id)}
   this.engine?.follow(strands,before,this.facade)
   return true
  }
@@ -170,21 +170,18 @@ export class Host{
   * @limits none
   */
  fall({before,head,gravity,dt,hand,touch}){return stepPieces(this.pieces,before,head,gravity,dt,hand,touch)}
- /** Finds the balance in a paused case.
+ /** Finds the balance of the skin at once, without a hand, for a case that is stopped. The locs are moved afterwards, see `homeward` in rods.js.
   * @param {object} world - as in `step`
   * @param {object[]} released - single hairs, as in `step`
   * @returns {object[]} what gave, see `take`
-  * @equation see `Scalp.still`; the guides follow their roots
-  * @source index.js, `follow` in sim-engine.js
+  * @equation see `Scalp.still`
+  * @source index.js
   * @limits host-paused
   */
  still(world,released){
-  const {scalp}=this,before=scalp.seats(),{first=false,...hand}=world.hand??{}
-  if(first)this.begin()
-  scalp.still({...world,hand:world.hand?hand:null})
-  this.slipMm=scalp.takeSlip()
-  this.engine?.follow(world.strands,before,this.facade)
-  return this.take(released,world.hand)
+  this.scalp.still(world)
+  this.slipMm=this.scalp.takeSlip()
+  return this.take(released)
  }
  /** Starts the numbers of a new hold.
   * @returns {undefined} highest pull and losses start at zero
@@ -220,22 +217,6 @@ export class Host{
   for(const record of released){
    if(this.scalp.skinAt(record.state.line[0],d))record.shift=d.slice();else delete record.shift
   }
- }
- /** Brings the held point of a single hair to the hand in a paused case.
-  * @param {object} record - released hair [none]
-  * @param {number} index - number of the held point [none]
-  * @param {number[]} target - place of the hand [mm]
-  * @param {object[]} obstacles - guides that the hair must not cross [mm]
-  * @param {object} head - {position, quaternion} [mm, none]
-  * @returns {undefined} changes the state of the hair
-  * @equation the hair is posed as seen from its moved pore
-  * @source `poseFilament` in lab/filament.js
-  * @limits as `poseFilament`
-  */
- poseHair(record,index,target,obstacles,head){
-  const {state,shift}=record
-  poseFilament(state,index,shift?target.map((x,k)=>x-shift[k]):target,movedGuides(obstacles,shift))
-  resetFilament(state,movedHead(head,shift))
  }
  /** Points of a single hair as they are drawn: moved with the skin and stretched by the hand.
   * @param {object} record - released hair [none]
@@ -338,20 +319,6 @@ export class Host{
    speed=points.map((_,i)=>state.velocity[max(0,line.length-points.length+i)]) // not a limit: the point at the cut moves like the one before it
   }
   return addPiece(this.pieces,makePiece({id:'P'+(++this.count),kind:'hair',owner,serial,line:points,radius:diameterMm/2,bulb:type==='release',from,speed}))
- }
- /** Carries a loose piece in a paused case.
-  * @param {string} id - name of the piece [none]
-  * @param {number} index - number of the held point [none]
-  * @param {number[]} target - place of the hand [mm]
-  * @returns {boolean} false when there is no such piece
-  * @equation see `carryPiece`
-  * @source pieces.js
-  * @limits as `carryPiece`
-  */
- carryPiece(id,index,target){
-  const piece=this.pieces.find(p=>p.id===id)
-  if(piece)carryPiece(piece,index,target)
-  return !!piece
  }
  /** Which hairs are missing, snapped or cut today.
   * @returns {object[]} entries {owner, serial, state, stubMm, kept}: loc or plot and number of the hair; 'out', 'snapped' or 'cut'; length that stands on the skin today [mm]; true when its outer part is still in the loc. The same list is returned until something changes [none]
