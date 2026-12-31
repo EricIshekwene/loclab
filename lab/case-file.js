@@ -8,6 +8,7 @@ import {checkedViews, drawPlan} from './draw-study.js'
 import {sameLinks} from './felting.js'
 import {checkRecords, geometryFor} from './individual.js'
 import {validateProbes} from './probes.js'
+import {hairBase, hasHair, switchKey, wrongHair} from './hair/settings.js'
 import {completed, hasScalp, scalpKeys, wrongIn} from './scalp/settings.js'
 import {base, bounds, lockable, olderFileDefaults, specs} from './settings.js'
 
@@ -39,7 +40,9 @@ export function checkedSettings(record) {
     check(typeof value === typeof standard)
     if (typeof standard === 'number') {
       const [low, high, step] = bounds(key), n = (value - low) / step
-      check(value >= low && value <= high && abs(n - round(n)) < 1e-6)
+      // Hair of the growth engine has no last day.
+      if (key === 'ageDays' && record[switchKey] === true) check(Number.isSafeInteger(value) && value >= 0)
+      else check(value >= low && value <= high && abs(n - round(n)) < 1e-6)
     }
     out[key] = value
   }
@@ -48,6 +51,12 @@ export function checkedSettings(record) {
     const whole = completed(record), wrong = wrongIn(whole)
     check(!wrong, wrong)
     for (const key of scalpKeys) out[key] = whole[key]
+  }
+  // The same goes for cases from before the growth engine.
+  if (hasHair(record)) {
+    const wrong = wrongHair(record)
+    check(!wrong, wrong)
+    for (const key of Object.keys(hairBase)) out[key] = record[key]
   }
   return out
 }

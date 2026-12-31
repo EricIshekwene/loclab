@@ -278,8 +278,9 @@
     const a=s.box?.[1]??Math.atan2(p[1]-8,p[2]-53), sign=p[0]<0?-1:1;
     const nominalL=o.length*(1+(o.lengthSpread??strength)*(.22*rand()+.052*cos(a)+.045*sin(phase)-.12*max(-a-.12,0)));
     const nominalR=o.diameter*.5*(1+.23*rand()*(o.diameterSpread??strength));
-    const L=s.local?.length??s.growthLength??nominalL, r=s.local?.diameter?s.local.diameter*.5:nominalR;
-    const N=Math.ceil(L/clip(r*1.35,3.5,5)), h=L/N;
+    // A loc of the growth engine brings its length and its half width at every joint.
+    const own=s.body,L=own?own.length:s.local?.length??s.growthLength??nominalL, r=own?own.half:s.local?.diameter?s.local.diameter*.5:nominalR;
+    const N=own?own.radii.length-1:Math.ceil(L/clip(r*1.35,3.5,5)), h=L/N;
     const line=[p.slice()], radii=[r*.07];
     const style=.52+o.part*.73;
     const bx=.86*n[0]+sign*style*(.79+.20*cos(4*a))+.33*strength*rand();
@@ -297,7 +298,7 @@
       if(o.stage===1)profile+=.28*exp(-(((t-.6-.14*sin(phi))/.115)**2));
       if(o.stage===2)profile+=.11*sin(x*.18+phase);
       if(o.stage===4)profile+=.09*smooth((t-.74)/.22);
-      const rr=min(x*.76,r*profile*(.07+.93*smooth((x-.8)/(o.growth+.7)))*(.09+.91*smooth((L-x)/max(2.3,1.55*r))));
+      const rr=own?min(x*.76,own.radii[i]):min(x*.76,r*profile*(.07+.93*smooth((x-.8)/(o.growth+.7)))*(.09+.91*smooth((L-x)/max(2.3,1.55*r))));
       radii.push(rr);
       // A load-dependent intrinsic tangent, with correlated deviations on
       // three scales. Keeping this in arclength avoids tip-dependent noise.

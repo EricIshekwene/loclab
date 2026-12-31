@@ -1,5 +1,6 @@
 import {uniform,cycleProduction} from './cycles.js'
 import {surface} from './grid.js'
+import {holesIn,on as grown} from './hair/grown.js'
 import {Vector3 as V} from 'three'
 export const cohortRates=[
  {group:'South Africa',n:114,rate:.272,sd:.037},
@@ -50,7 +51,7 @@ export function footprint(h,s){
      prev=row
    }
  }
- const clumps=s.arealRoots?Math.max(1,Math.round(area*(s.fibreDensity??150)/400)):Math.max(36,Math.round(1.96*area/4))
+ const clumps=grown(s)?holesIn(h,s,area)/4:s.arealRoots?Math.max(1,Math.round(area*(s.fibreDensity??150)/400)):Math.max(36,Math.round(1.96*area/4))
  return {width,height,area,clumps,hairs:4*clumps}
 }
 export function sectionLedger(h,s){
