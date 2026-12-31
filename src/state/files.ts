@@ -1,0 +1,64 @@
+// Opening files and handing files to the person.
+import {toast} from 'sonner'
+import type {Workspace} from '@/sim/protocol'
+import {lab} from './lab'
+
+export function save(name: string, data: Blob | string | object, type = 'application/json') {
+  const blob = data instanceof Blob ? data : new Blob([typeof data === 'string' ? data : JSON.stringify(data)], {type: type + ';charset=utf-8'})
+  const link = document.createElement('a'), url = URL.createObjectURL(blob)
+  link.href = url; link.download = name
+  document.body.append(link); link.click(); link.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 10000)
+  toast('Saved as ' + name)
+}
+export const saveJson = (name: string, data: object) => save(name + '.json', data)
+
+const seedOf = () => lab.case?.settings.seed ?? ''
+export async function saveCase() {
+  const {layer, trace, probes} = lab.state
+  const record = await lab.act('Saving the case', 'snapshot', {camera: lab.viewer.rig.record(), display: layer === 'guides' ? 'guide' : layer, trace, showProbes: probes})
+  if (record) saveJson(`LocLab-${seedOf()}${lab.case?.settings.patch ? '-crop' : ''}`, record)
+}
+export async function saveMotion() {
+  const record = await lab.call('motionRecord')
+  if (record) saveJson('Motion-' + record.start.settings.seed, record); else toast('Nothing has moved yet. Press Moving in the Motion card first.')
+}
+export async function savePicture() {
+  const blob = await lab.run('Taking the picture', async () => { await lab.viewer.whenSettled(); return lab.viewer.photo() })
+  if (blob) save(`LocLab-${seedOf()}.png`, blob)
+}
+
+const largest = 268435456
+// A case, a study with trial plans or a contact trial. A file from the other
+// workspace is opened there.
+export async function openFile(file: File) {
+  await lab.run('Opening ' + file.name, async () => {
+    if (file.size > largest) throw Error('This file is larger than 256 MB, so it can’t be a LocLab case.')
+    let record: any
+    try { record = JSON.parse(await file.text()) } catch { throw Error('This file can’t be read. LocLab opens the .json files that it saved.') }
+    const version = String(record?.version ?? '')
+    if (version.startsWith('LocLab.Study')) {
+      const where: Workspace = record.workspace === 'pair' ? 'pair' : 'head'
+      await lab.open(where)
+      const other = await lab.ask('loadStudy', record)
+      if (other !== where && other) { await lab.open(other as Workspace); await lab.ask('loadStudy', record) }
+      lab.show('tests', 'plan'); toast('The trial plan is open.')
+      return
+    }
+    const trial = version === 'LocLab.Field.1', data = trial ? record.input : record
+    if (!data || !/^LocLab\.[23]$/.test(String(data.version ?? ''))) throw Error('This is not a LocLab case or study. Nothing was changed.')
+    await lab.open(data.independentPair ? 'pair' : 'head')
+    const view = await lab.ask('restore', data) as {camera?: any; display?: string; trace?: boolean; showProbes?: boolean}
+    if (view?.camera) lab.lookLike(view.camera)
+    lab.setLayer(view?.display === 'guide' ? 'guides' : view?.display === 'roots' ? 'roots' : 'hair')
+    lab.setView({trace: !!view?.trace, probes: !!view?.showProbes})
+    lab.offerUndo(`${file.name} is open.`)
+    if (trial) { lab.store.set({trial: record.config}); lab.show('tests', 'roots') }
+  })
+}
+export function chooseFile() {
+  const input = document.createElement('input')
+  input.type = 'file'; input.accept = '.json,application/json'
+  input.onchange = () => { const file = input.files?.[0]; if (file) void openFile(file) }
+  input.click()
+}

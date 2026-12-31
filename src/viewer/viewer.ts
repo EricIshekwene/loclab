@@ -235,10 +235,23 @@ export class Viewer {
     for (let i = 0; i < end; i += 3) for (const s of [[reach, 0, 0], [-reach, 0, 0], [0, reach, 0], [0, -reach, 0], [0, 0, reach], [0, 0, -reach]]) {
       p.set(live[i] + s[0], live[i + 1] + s[1], live[i + 2] + s[2]).applyMatrix4(this.model.matrixWorld); points.push(p.x, p.y, p.z)
     }
-    // Look at it from outside of the head.
-    const out = p.fromArray(loc.info.normal).applyQuaternion(this.model.quaternion), flat = Math.hypot(out.x, out.y)
-    const yaw = flat > .15 ? Math.atan2(out.x, -out.y) : this.rig.yaw, pitch = Math.max(.12, Math.min(1.2, Math.atan2(out.z, flat) * (root ? .85 : .45)))
+    const {yaw, pitch} = this.outside(loc.info.normal, root ? .85 : .45)
     this.fly(this.rig.frame(new Float32Array(points), yaw, pitch, root ? 1.2 : 1.12))
+  }
+  // Looking at a place on the head from outside of it.
+  private outside(normal: ArrayLike<number>, lift: number) {
+    const out = new THREE.Vector3(normal[0], normal[1], normal[2]).applyQuaternion(this.model.quaternion), flat = Math.hypot(out.x, out.y)
+    return {yaw: flat > .15 ? Math.atan2(out.x, -out.y) : this.rig.yaw, pitch: Math.max(.12, Math.min(1.2, Math.atan2(out.z, flat) * lift))}
+  }
+  // Closer to a few points of the head's own frame, such as one hair.
+  inspect(points: number[][], owner = '', around = .8) {
+    if (!points.length) return
+    const out: number[] = [], p = new THREE.Vector3()
+    for (const q of points) for (const s of [[around, 0, 0], [-around, 0, 0], [0, around, 0], [0, -around, 0], [0, 0, around], [0, 0, -around]]) {
+      p.set(q[0] + s[0], q[1] + s[1], q[2] + s[2]).applyMatrix4(this.model.matrixWorld); out.push(p.x, p.y, p.z)
+    }
+    const loc = this.hair.find(owner), {yaw, pitch} = loc ? this.outside(loc.info.normal, .85) : this.rig
+    this.fly(this.rig.frame(new Float32Array(out), yaw, pitch, 1.25))
   }
   fly(view: Partial<View>, now = false) {
     const time = performance.now()

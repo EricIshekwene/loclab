@@ -21,7 +21,9 @@ import {closestHair, free, geometryFor, gripAt, materialLength, sample, trace} f
 import {advance as moveProbes, anchor, makeProbes, poseTip} from './probes.js'
 import {releasePose} from './release-pose.js'
 import {appearanceOf, sectionKey} from './section-key.js'
+import {matchedRows, matchedTable} from './series.js'
 import {base, crownPair, liveKeys, lockable, specs, stageCurls, stageLengths, startingLocks, stock} from './settings.js'
+import {growthReport, looseTrend} from './timeline.js'
 import {advance as carryGrowth, encode, frame, install} from './transport.js'
 
 const {ceil, max, min} = Math
@@ -878,6 +880,34 @@ export class Simulation {
     const h = this.find(id), s = this.settings, {samples, ...sum} = sectionLedger(h, s)
     return {...sum, id, history: h.history ?? null, length: h.L, startLength: h.history?.baseLength ?? h.L,
       startLoose: h.history?.baseLoose ?? h.traits.growth, loose: h.history?.loose ?? h.traits.growth, rate: h.history?.rate ?? s.rate}
+  }
+
+  // What one loc is made with: drawn by chance or set by hand.
+  traitsOf(id = this.active) {
+    const h = this.find(id), {history} = h
+    return {diameter: 2 * h.r, length: history?.baseLength ?? h.L, growth: history?.baseLoose ?? h.traits.growth, rate: history?.rate ?? this.settings.rate, u: h.offset[0], v: h.offset[1]}
+  }
+  // The whole head in numbers. With `everyHair` it is the file that people
+  // save: every loc, every hair and the comparison with published rates.
+  growthReport(everyHair = false) {
+    return growthReport(this.settings, this.inventory, this.active, everyHair)
+  }
+  // What the growth card shows: the head, the chosen loc and how the loose
+  // hair at its root changed from day to day.
+  growthSummary() {
+    const {sections, hairTotals, comparison, locking, selected} = this.growthReport(), row = sections.find(r => r.id === selected)
+    // Pairs that can hand on a pull, strongest first.
+    const holding = sections.flatMap(r => (r.links ?? []).filter(l => l.loading?.stations && r.id < l.id)
+      .map(l => ({pair: [r.id, l.id], weight: l.loading.effective, stations: l.loading.stations}))).sort((a, b) => b.weight - a.weight)
+    return {locs: sections.length, hairTotals, comparison, locking: locking ?? null, row, trend: row ? looseTrend(this.settings, row) : [], holding}
+  }
+  // The same head with today's care, without care and with a retwist today.
+  matched() { return matchedTable(this.settings, this.find(this.active)) }
+  matchedFile() { return matchedRows(this.settings, this.inventory, this.edits) }
+  // The last run as a file: where it started, every input and where it ended.
+  motionRecord() {
+    this.pause()
+    return this.recording?.end ? this.recording : null
   }
 
   // ---- Undo -----------------------------------------------------------------

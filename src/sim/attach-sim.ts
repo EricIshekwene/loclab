@@ -13,7 +13,8 @@ const actions = new Set(['set', 'setTogether', 'grow', 'toggleLock', 'lockAll', 
   'setScope', 'buildPlan', 'trialWarnings', 'openTrial', 'holdBaseline', 'swapBaseline', 'studyRecord', 'loadStudy', 'choose', 'deselect',
   'isolate', 'crownPair', 'play', 'pause', 'standStill', 'earth', 'releasePulls', 'settleContact', 'spread', 'hold', 'letGo', 'straighten',
   'takeHair', 'pickHair', 'showHair', 'selectHair', 'putHairBack', 'setHairMaterial', 'setGrip', 'hairReadings', 'hairRecord', 'crossings',
-  'crossingRecord', 'nextCrossing', 'showCrossing', 'growthOf', 'undo', 'redo', 'snapshot', 'restore', 'motionRecord', 'carryStill'])
+  'crossingRecord', 'nextCrossing', 'showCrossing', 'growthOf', 'growthReport', 'growthSummary', 'matched', 'matchedFile', 'undo', 'redo',
+  'snapshot', 'restore', 'motionRecord'])
 
 export function attachSim(port: Port, breathe: () => Promise<void>) {
   const post = (message: FromSim, transfer: Transferable[] = []) => port.postMessage(message, transfer)
@@ -72,7 +73,7 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
       staticPose: sim.staticPose, playing: sim.playing, changed: sim.changed, ticks: sim.ticks, canUndo: sim.canUndo, canRedo: sim.canRedo,
       held: sim.grip?.kind ?? '', info: sim.info, peaks: sim.peaks,
       carried: sim.carried && {...sim.carried, residuals: undefined}, settling: !!sim.awaiting,
-      growth: sim.pair.map((id: string) => sim.growthOf(id)),
+      growth: sim.pair.map((id: string) => sim.growthOf(id)), traits: sim.traitsOf(),
       released: sim.released.map((r: any) => ({id: r.id, owner: r.owner, serial: r.serial, material: r.material})),
       hair: sim.currentHair()?.id ?? '', gripPercent: sim.gripPercent, material: sim.material, scope: sim.scope, baseline: !!sim.baseline,
       plan: sim.planState(), recorded: sim.recording?.frames.length ?? 0,
