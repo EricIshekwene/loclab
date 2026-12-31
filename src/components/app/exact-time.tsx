@@ -1,0 +1,46 @@
+// Type a time in any unit. The case stores whole days.
+import {useState} from 'react'
+import {durationAmount, resolveDuration} from '#lab/duration.js'
+import {Button} from '@/components/ui/button'
+import {NumberField, NumberFieldInput} from '@/components/ui/number-field'
+import {PopoverClose, PopoverTitle} from '@/components/ui/popover'
+import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from '@/components/ui/select'
+import {lab, useSetting} from '@/state/lab'
+import {about, checkpoints, inWords, spanFor} from '@/state/time'
+
+type Unit = 'days' | 'weeks' | 'months' | 'years'
+const units: {value: Unit; label: string}[] = [{value: 'days', label: 'days'}, {value: 'weeks', label: 'weeks'}, {value: 'months', label: 'months'}, {value: 'years', label: 'years'}]
+export const goTo = (days: number) => { lab.stopGrowing(); if (days > lab.state.span * .985) lab.setSpan(spanFor(days)); void lab.apply({ageDays: days}) }
+
+export function ExactTime() {
+  const now = Number(useSetting('ageDays') ?? 0)
+  const [unit, setUnit] = useState<Unit>('days'), [typed, setTyped] = useState<number | null>(null)
+  const amount = typed ?? durationAmount(now, unit), {days, error} = resolveDuration(amount, unit)
+  const go = (n: number) => { setTyped(null); goTo(n) }
+  return (
+    <form className="grid gap-3" onSubmit={e => { e.preventDefault(); if (days !== undefined) go(days) }}>
+      <PopoverTitle className="font-semibold">Go to an exact time</PopoverTitle>
+      <div className="flex gap-2">
+        <NumberField value={amount} min={0} step={unit === 'days' ? 1 : .5} onValueChange={setTyped} className="flex-1" format={{maximumFractionDigits: 3}} allowOutOfRange>
+          <NumberFieldInput aria-label="Time" aria-invalid={!!error} autoFocus onFocus={e => e.currentTarget.select()} />
+        </NumberField>
+        <Select items={units} value={unit} onValueChange={value => setUnit(value as Unit)}>
+          <SelectTrigger className="w-28" aria-label="Unit"><SelectValue /></SelectTrigger>
+          <SelectContent>{units.map(u => <SelectItem key={u.value} value={u.value}>{u.label}</SelectItem>)}</SelectContent>
+        </Select>
+        <PopoverClose render={<Button type="submit" disabled={days === undefined}>Go</Button>} />
+      </div>
+      <p className="tabular text-xs text-muted-foreground" role={error ? 'alert' : undefined}>
+        {error ? <span className="text-destructive">{error}</span> : unit === 'days' ? about(days!) : `Day ${days!.toLocaleString('en')}. A month is 365.2425 ÷ 12 days here.`}
+      </p>
+      <div className="flex flex-wrap gap-1.5">
+        {[0, ...checkpoints].map(day => (
+          <Button key={day} type="button" size="xs" variant="secondary" aria-pressed={day === now} className="aria-pressed:bg-accent aria-pressed:text-accent-foreground" onClick={() => go(day)}>
+            {day === 0 ? 'Start' : inWords(day)}
+          </Button>
+        ))}
+      </div>
+      {now > 0 && <p className="text-xs text-muted-foreground">Locking and shared roots are estimates of the model. Long times have not been checked against real hair.</p>}
+    </form>
+  )
+}

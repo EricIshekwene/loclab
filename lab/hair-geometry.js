@@ -101,10 +101,11 @@ export function looseHairs(shaft, path) {
   for (let j = 0; j < 28; j++) {
     const theta = R() * PI * 2, wave = .3 + R() * .54, shade = .004 + R() ** 3 * .065
     path.start(shade)
-    for (const {center, u, v, r, x, material} of frames) {
+    for (let f = 0; f <= n; f++) {
+      const {center, u, v, r, x, material} = frames[f]
       const a = theta + material * wave + .28 * sin(theta + material * .65) + .07 * sin(theta + material * 2.34) + .16 * sin(alt + material * 1.25)
-      const radius = r * (1.038 + .054 * sin(theta + x * .52) + .048 * cos(x * 1.2 + theta))
-      path.to(center.clone().addScaledVector(u, radius * cos(a)).addScaledVector(v, radius * sin(a)), x / h.L, x / h.L - 1 / n)
+      const radius = r * (1.038 + .054 * sin(theta + x * .52) + .048 * cos(x * 1.2 + theta)), A = radius * cos(a), B = radius * sin(a)
+      path.to(center.x + u.x * A + v.x * B, center.y + u.y * A + v.y * B, center.z + u.z * A + v.z * B, x / h.L, x / h.L - 1 / n)
     }
   }
   R = rng(h.seed ^ 0x331de62)
@@ -116,12 +117,12 @@ export function looseHairs(shaft, path) {
     path.start(shade)
     for (let l = 0, N = (s.arealRoots || s.patch) ? 67 : 29; l <= N; l++) {
       const t = l / N, dist = begin + t * span
-      const pos = dist * n / h.L, lo = min(n - 1, floor(pos)), A = frames[lo], B = frames[lo + 1]
-      const d = pos - lo, q = A.center.clone().lerp(B.center, d), a = theta + rate * t * 2.84 + .18 * sin(curls * t + theta)
-      const rr = (A.r + (B.r - A.r) * min(1, d)) * .95 + sin(t * (free ? 1.8 : 3.14)) * height + .35 * cos(curls * t + theta)
-      q.addScaledVector(A.u, cos(a) * rr).addScaledVector(A.v, sin(a) * rr)
-      q.addScaledVector(A.w, .44 * sin(curls * t + theta))
-      path.to(q, dist / h.L, (dist - span / N) / h.L)
+      const pos = dist * n / h.L, lo = min(n - 1, floor(pos)), {center: p, u, v, w, r} = frames[lo], {center: q, r: next} = frames[lo + 1]
+      const d = pos - lo, a = theta + rate * t * 2.84 + .18 * sin(curls * t + theta)
+      const rr = (r + (next - r) * min(1, d)) * .95 + sin(t * (free ? 1.8 : 3.14)) * height + .35 * cos(curls * t + theta)
+      const A = cos(a) * rr, B = sin(a) * rr, C = .44 * sin(curls * t + theta)
+      path.to(p.x + (q.x - p.x) * d + u.x * A + v.x * B + w.x * C, p.y + (q.y - p.y) * d + u.y * A + v.y * B + w.y * C,
+        p.z + (q.z - p.z) * d + u.z * A + v.z * B + w.z * C, dist / h.L, (dist - span / N) / h.L)
     }
   }
 }
@@ -140,11 +141,13 @@ export function openEnds(shaft, path) {
       const p = family(), len = rise * (.58 + .79 * family()), off = family() * 1.15
       path.start(bright)
       for (let i = 0; i <= 38; i++) {
-        const t = i / 38, m = 1 - t, d = h.L - m * start, f = d / h.L * n, k = min(n - 1, floor(f)), F = frames[k], B = frames[k + 1]
-        const x = F.center.clone().lerp(B.center, f - k), theta = tail + twist * t + (11 + 5 * lay) * t * t + .4 * sin(9 * t + off)
-        const r = (F.r + (B.r - F.r) * (f - k)) * (.87 + spread) + t * t * (.29 + .47 * lay + .26 * sin(t * 13 + p))
-        x.addScaledVector(B.u, cos(theta) * r).addScaledVector(B.v, sin(theta) * r).addScaledVector(B.w, t * t * len)
-        path.to(x, d / h.L, (d - start / 38) / h.L)
+        const t = i / 38, m = 1 - t, d = h.L - m * start, f = d / h.L * n, k = min(n - 1, floor(f)), e = f - k
+        const {center: q, r} = frames[k], {center: o, u, v, w, r: next} = frames[k + 1]
+        const theta = tail + twist * t + (11 + 5 * lay) * t * t + .4 * sin(9 * t + off)
+        const radius = (r + (next - r) * e) * (.87 + spread) + t * t * (.29 + .47 * lay + .26 * sin(t * 13 + p))
+        const A = cos(theta) * radius, B = sin(theta) * radius, C = t * t * len
+        path.to(q.x + (o.x - q.x) * e + u.x * A + v.x * B + w.x * C, q.y + (o.y - q.y) * e + u.y * A + v.y * B + w.y * C,
+          q.z + (o.z - q.z) * e + u.z * A + v.z * B + w.z * C, d / h.L, (d - start / 38) / h.L)
       }
     }
   }
@@ -188,16 +191,16 @@ export function makeHair(h, s, mode, hq, row, timing = null) {
   const afterRoot = performance.now()
   // Loose hairs as single segments, two points each.
   const flies = [], fc = [], fsi = [], hi = radii.length - 1
-  let prev = null, shade = 0
+  let first = true, px = 0, py = 0, pz = 0, shade = 0
   const path = {
-    start(value) { prev = null; shade = value },
-    to(q, t, before) {
-      if (prev) {
+    start(value) { first = true; shade = value },
+    to(x, y, z, t, before) {
+      if (!first) {
         fsi.push(min(hi - .0001, max(0, before * hi)), row, min(hi - .0001, max(0, t * hi)), row)
-        flies.push(prev.x, prev.y, prev.z, q.x, q.y, q.z)
+        flies.push(px, py, pz, x, y, z)
         fc.push(shade, shade * .81, shade * .70, shade, shade * .81, shade * .70)
       }
-      prev = q
+      first = false; px = x; py = y; pz = z
     },
   }
   if (!root) { looseHairs(shaft, path); openEnds(shaft, path) }

@@ -1,0 +1,25 @@
+// The addresses that LocLab understands. Links from earlier versions open the
+// same case as before.
+import type {Settings, Workspace} from '@/sim/protocol'
+import {setting} from '#lab/settings.js'
+import type {PanelName} from './lab'
+
+export interface Start { workspace: Workspace; change?: Settings; panel?: PanelName; page?: string }
+
+export function startFrom({pathname, search, hash}: {pathname: string; search: string; hash: string}): Start {
+  const pair = /two-?locs/i.test(pathname) || new URLSearchParams(search).get('w') === 'pair', workspace: Workspace = pair ? 'pair' : 'head'
+  const dated = /^#growth-(\d{1,9})$/.exec(hash), day = dated ? Number(dated[1]) : -1
+  if (dated && day <= setting.ageDays.max) return {workspace, change: {ageDays: day}, panel: pair ? 'growth' : undefined}
+  switch (hash) {
+    case '#growth': return {workspace, panel: 'growth'}
+    case '#pair': return {workspace, change: {patch: true}}
+    case '#pair-growth': return {workspace, change: {patch: true}, panel: 'growth'}
+    case '#growth90': return {workspace, change: {patch: true, ageDays: 90}, panel: 'growth'}
+    case '#contact': return {workspace, change: {patch: true, ageDays: 90}, panel: 'tests', page: 'roots'}
+    case '#series': return {workspace, change: {patch: true, ageDays: 90}, panel: 'tests', page: 'compare'}
+    case '#week': return {workspace, change: {patch: true, ageDays: 7}, panel: 'tests', page: 'compare'}
+    case '#trials': return {workspace, change: {patch: true, ageDays: 90}, panel: 'tests', page: 'plan'}
+    case '#head7': return pair ? {workspace} : {workspace, change: {ageDays: 7}, panel: 'tests', page: 'roots'}
+    default: return {workspace}
+  }
+}

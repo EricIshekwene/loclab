@@ -1,0 +1,40 @@
+// Keys for everything that is done often. They rest while you type.
+import {useEffect} from 'react'
+import type {Direction} from '@/viewer/camera'
+import {lab} from './lab'
+
+const views: Record<string, Direction> = {'1': 'front', '2': 'crown', '3': 'back', '4': 'left', '5': 'right', '0': 'threeQuarter'}
+export const keys: [string, string][] = [
+  ['Space', 'Let the hair grow, or stop'], ['1 2 3 4 5', 'Front, crown, back, right side, left side'], ['0', 'Three-quarter view'], ['F', 'Bring everything back into view'],
+  ['+ −', 'Zoom'], ['Arrow keys', 'Turn the view'], ['R', 'Stand the head upright'], ['Esc', 'Put the tool down, let go of the loc, close the card'],
+]
+
+export function useKeys() {
+  useEffect(() => {
+    const press = (e: KeyboardEvent) => {
+      const {state} = lab, at = e.target as HTMLElement, mod = e.metaKey || e.ctrlKey, key = e.key.toLowerCase()
+      const typing = at.matches('input:not([type=range]), textarea, [contenteditable]')
+      if (mod && key === 'k') { e.preventDefault(); lab.store.set({menu: !state.menu}); return }
+      if (mod && key === 'z' && !typing) { e.preventDefault(); if (e.shiftKey) lab.redo(); else lab.undo(); return }
+      if (mod && key === 'y' && !typing) { e.preventDefault(); lab.redo(); return }
+      if (typing || mod || e.altKey || document.querySelector('[role=dialog][data-open], [role=alertdialog][data-open]')) return
+      if (key === 'escape') {
+        if (state.growing) lab.stopGrowing(); else if (state.tool !== 'look') lab.setTool('look')
+        else if (lab.case?.selected) lab.leave(); else if (state.panel) lab.show(null)
+        return
+      }
+      const slider = at.matches('input[type=range]'), control = at.closest('button, a, [role=tab], [role=switch], [role=menuitem]')
+      if (key === ' ' && !control && !slider) { if (state.growing) lab.stopGrowing(); else void lab.grow() }
+      else if (views[key]) lab.face(views[key])
+      else if (key === 'f') lab.fit()
+      else if (key === 'r') void lab.act('Standing the head upright', 'straighten')
+      else if (key === '+' || key === '=') lab.viewer.zoom(.8)
+      else if (key === '-') lab.viewer.zoom(1.25)
+      else if (key.startsWith('arrow') && at === document.querySelector('canvas')) lab.viewer.nudge(key === 'arrowleft' ? -1 : key === 'arrowright' ? 1 : 0, key === 'arrowup' ? 1 : key === 'arrowdown' ? -1 : 0)
+      else return
+      e.preventDefault()
+    }
+    addEventListener('keydown', press)
+    return () => removeEventListener('keydown', press)
+  }, [])
+}

@@ -5,8 +5,9 @@ import type {Level, Pose, Row, Settings, Strands} from '@/sim/protocol'
 import type {Wanted} from '@/sim/client'
 import {CameraRig, directions, lens, type Direction, type Insets, type View} from './camera'
 import {Extras} from './extras'
-import {loadFelt} from './felt'
+import {feltReady, loadFelt} from './felt'
 import {HairLayer, type Layer} from './hair'
+import {frameUniforms} from './hair-materials'
 import {loadHead, Patch, shelterHead} from './head'
 import {Lights, lightUniforms} from './light'
 import {ScalpShade} from './scalp-shade'
@@ -27,6 +28,8 @@ export interface Events {
   drop(): void
   hover(hit: Hit | null): void
   frame(): void
+  // The last picture is finished, not only asked for.
+  shown?(): void
   view(): void
   trouble(message: string): void
 }
@@ -44,7 +47,12 @@ export class Viewer {
   layer: Layer = 'hair'
   // How much detail to draw: chosen by distance, or always every point.
   fixedLevel: Level | null = null
+  // Show the head without waiting for hair.
+  bare = false
   probe = ''
+  // The loc that a drag pulls, because it was clicked before.
+  chosen = ''
+  private painted = true
 
   private readonly scene = new THREE.Scene()
   // Head and hair move together inside this frame.
@@ -75,13 +83,21 @@ export class Viewer {
   private size = {width: 1, height: 1}
   private disposed = false
   private sheltered = false
+  // Pictures that the graphics card is still working on, and whether hair has
+  // arrived since the last one. Drawing rests until `restUntil`.
+  private drawing = 0
+  private news = false
+  private restUntil = 0
+  private shadowed = false
+  private restTimer = 0
+  private readonly gl: WebGL2RenderingContext
   private readonly settledWaiters: (() => void)[] = []
   private readonly watch: ResizeObserver
 
   constructor(canvas: HTMLCanvasElement, events: Events) {
     this.canvas = canvas; this.events = events
     this.renderer = new THREE.WebGLRenderer({canvas, antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'high-performance', preserveDrawingBuffer: false})
-    const gl = this.renderer.getContext() as WebGL2RenderingContext, info = gl.getExtension('WEBGL_debug_renderer_info')
+    const gl = this.gl = this.renderer.getContext() as WebGL2RenderingContext, info = gl.getExtension('WEBGL_debug_renderer_info')
     this.slow = software.test(info ? String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) : '')
     this.renderer.setPixelRatio(1)
     this.renderer.shadowMap.enabled = true
@@ -101,8 +117,8 @@ export class Viewer {
     const anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy())
     this.hair = new HairLayer(this.slow ? 1 : anisotropy)
     this.hair.onshade = () => this.reshade()
-    this.shade.onchange = () => this.invalidate()
-    loadFelt(this.slow ? 2 : anisotropy, () => this.invalidate())
+    this.shade.onchange = () => { if (this.filling) this.arrived(); else this.invalidate() }
+    loadFelt(this.slow ? 2 : anisotropy, () => { frameUniforms.uFelted.value = this.painted; if (this.hair.locs.length) this.invalidate() })
     this.model.add(this.shape, this.hair.group, this.extras.group)
     this.shape.add(this.patch.group)
     this.scene.add(this.model, this.lights.group, this.floor.group)
@@ -158,7 +174,11 @@ export class Viewer {
     this.hair.shadowChanged = true
   }
   add(key: string, level: Level, section: Section) {
-    if (this.hair.add(key, level, section)) this.invalidate()
+    const before = this.hair.progress.first
+    if (!this.hair.add(key, level, section)) return
+    // The first complete head and the finished one are shown at once.
+    if (this.hair.complete || (before < 1 && this.hair.progress.first === 1)) this.invalidate()
+    else this.arrived()
   }
   private arrange() {
     const crop = !!this.settings.patch, wide = Number(this.settings.width ?? 1), deep = Number(this.settings.depth ?? 1)
@@ -201,10 +221,11 @@ export class Viewer {
   }
   go(direction: Direction, now = false) {
     const {yaw, pitch} = directions[direction], crop = this.settings.patch
-    this.fly(crop && direction === 'threeQuarter' ? this.rig.frame(this.points('roots'), .5, .5, 1.35) : this.rig.frame(this.points(), yaw, pitch), now)
+    // The piece of scalp is best seen from a little higher.
+    this.fly(this.rig.frame(this.points(), yaw, crop && direction === 'threeQuarter' ? .34 : pitch), now)
   }
   // Bring everything back into view from where the camera is now.
-  fit(now = false) { this.fly(this.rig.frame(this.points(), this.rig.yaw, this.rig.pitch), now) }
+  fit(now = false) { const {to} = this.rig.destination; this.fly(this.rig.frame(this.points(), to.yaw, to.pitch), now) }
   // Closer to one loc, or to its root.
   focus(id: string, root = false) {
     const loc = this.hair.find(id)
@@ -226,10 +247,18 @@ export class Viewer {
     this.touch(); this.events.view()
   }
   setInsets(insets: Insets, now = false) { this.rig.setInsets(insets, now); this.invalidate() }
+  // The same direction, fitted to the free area again.
+  reframe() { if (this.hair.locs.length || this.headLoaded) this.fit() }
+  // The painted curls on the surface of the locs. Without them only hairs that
+  // the simulator made are drawn.
+  setFelt(on: boolean) { this.painted = on; frameUniforms.uFelted.value = on && feltReady(); this.invalidate() }
+  setShadows(on: boolean) { this.renderer.shadowMap.enabled = on; this.hair.shadowChanged = true; this.shadowed = false; this.invalidate() }
   setFlat(flat: boolean) { this.fly({lens: flat ? lens.flat : lens.normal}) }
+  // One step around the subject, for the arrow keys.
+  nudge(x: number, y: number) { this.rig.stop(); this.rig.turn(x * .12, y * .12, this.rig.target.clone()); this.touch(); this.events.view() }
   zoom(factor: number) { this.rig.scroll(Math.log(factor), this.rig.target); this.touch() }
   setLayer(layer: Layer) { this.layer = layer; this.hair.setLayer(layer); this.reshade(); this.invalidate() }
-  choose(id: string) { this.hair.choose(id); this.invalidate() }
+  choose(id: string) { if (id === this.chosen) return; this.chosen = id; this.hair.choose(id); this.invalidate() }
 
   // ---- Pointing at things --------------------------------------------------------------
 
@@ -304,7 +333,9 @@ export class Viewer {
         return
       }
       const spot = grab(p.x, p.y), sideways = e.button === 1 || e.button === 2 || e.shiftKey
-      const tool = sideways ? 'look' : this.tool, view = tool === 'look' || tool === 'pick-hair'
+      // The chosen loc can be pulled without a tool. Everything else turns the view.
+      const under = !sideways && this.tool === 'look' && this.chosen ? this.pick(p.x, p.y) : null
+      const tool = sideways ? 'look' : under?.kind === 'loc' && under.id === this.chosen ? 'pull' : this.tool, view = tool === 'look' || tool === 'pick-hair'
       drag = {kind: sideways ? 'pan' : view ? 'turn-view' : 'held', ...p, from: p, spot, depth: depthOf(spot), started: false, tool, hit: null, start: null, waiting: false}
       if (drag.kind === 'held' && tool === 'pull') drag.hit = this.pick(p.x, p.y)
     })
@@ -418,7 +449,7 @@ export class Viewer {
     if (now - this.hoverTime < 40 && x >= 0) return
     this.hoverTime = now
     const hit = x < 0 ? null : this.pick(x, y, 3)
-    const sure = this.tool === 'pull' ? hit?.kind === 'loc' : false
+    const sure = hit?.kind === 'loc' && (this.tool === 'pull' || (this.tool === 'look' && hit.id === this.chosen))
     this.canvas.style.cursor = this.tool === 'pick-hair' ? 'crosshair' : sure ? 'grab' : hit?.kind === 'loc' ? 'pointer' : 'default'
     this.events.hover(hit)
   }
@@ -442,10 +473,45 @@ export class Viewer {
   }
 
   // Something changed: draw again.
-  invalidate() {
-    this.gathered = 0
+  invalidate() { this.gathered = 0; this.next() }
+  private next() {
+    clearTimeout(this.restTimer); this.restTimer = 0
     if (!this.raf && !this.disposed) this.raf = requestAnimationFrame(this.draw)
   }
+  // More hair has arrived. While a head fills up, drawing takes turns with the
+  // workers that make the hair: it rests eight times as long as it took.
+  private arrived() {
+    this.gathered = 0
+    this.news = true
+    if (this.raf || this.restTimer || this.drawing || this.hair.progress.done > .9) return
+    // The first shapes all come within a moment, so wait for the last one.
+    const least = this.hair.progress.first < 1 ? 600 : 0
+    this.restTimer = window.setTimeout(() => {
+      this.restTimer = 0
+      if (this.hair.progress.done <= .9) this.next()
+    }, Math.max(least, this.restUntil - performance.now()))
+  }
+  // Notes when the graphics card has finished a picture, and goes on.
+  private follow(from: number) {
+    const {gl} = this, whole = this.hair.progress.first === 1, sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)
+    this.drawing++
+    gl.flush()
+    const look = () => {
+      if (this.disposed) return
+      if (sync && gl.getSyncParameter(sync, gl.SYNC_STATUS) !== gl.SIGNALED && !gl.isContextLost()) { setTimeout(look, 5); return }
+      gl.deleteSync(sync)
+      const now = performance.now()
+      this.restUntil = now + 8 * (now - from)
+      this.events.shown?.()
+      if (whole && this.hair.release()) { const jobs = this.hair.wanted(); if (jobs) this.events.want(jobs) }
+      if (--this.drawing) return
+      if (this.gathered) { if (this.gathered < this.frames) this.next() }
+      else if (this.news) this.arrived()
+    }
+    setTimeout(look, 0)
+  }
+  // Hair is still on its way.
+  private get filling() { return !this.bare && !this.hair.complete }
   // Something is moving: draw again, and quickly.
   touch() { this.touched = performance.now(); this.invalidate() }
 
@@ -456,14 +522,17 @@ export class Viewer {
     this.last = now
     const flying = this.rig.tick(now, dt)
     if (flying) { this.touched = performance.now(); this.gathered = 0; this.events.view() }
-    const moving = flying || this.dragging || performance.now() - this.touched < 140
+    const from = performance.now(), moving = flying || this.dragging || from - this.touched < 140, filling = !moving && this.filling
     this.adapt(moving, continuous, dt * 1000)
+    if (filling && this.slow) this.quality = 1 / 8
+    this.news = false
 
-    const jobs = this.render(moving)
+    const jobs = this.render(moving, filling)
     if (jobs) this.events.want(jobs)
     this.events.frame()
-    if (moving || this.gathered < this.frames) { if (!this.raf) this.raf = requestAnimationFrame(this.draw) }
-    else if (this.settled) for (const go of this.settledWaiters.splice(0)) go()
+    if (moving) this.next()
+    else this.follow(from)
+    if (this.settled) for (const go of this.settledWaiters.splice(0)) go()
   }
 
   // While things move, draw as many hairs as the graphics card can handle.
@@ -484,8 +553,8 @@ export class Viewer {
   }
   private start = this.quality
 
-  private render(moving: boolean) {
-    const {renderer, rig, model} = this, gathering = !moving
+  private render(moving: boolean, filling: boolean) {
+    const {renderer, rig, model} = this, gathering = !moving && !filling
     // Points inside one pixel, evenly spread, so edges become smooth.
     if (gathering) {
       this.frames = this.slow ? 6 : 24
@@ -501,11 +570,15 @@ export class Viewer {
     }
     renderer.info.reset()
     const height = this.size.height * this.ratio * this.scale
-    this.hair.update(rig.camera, height, model.matrixWorld, moving ? this.quality : 1, this.fixedLevel)
+    this.hair.update(rig.camera, height, model.matrixWorld, gathering ? 1 : this.quality, this.fixedLevel)
     this.floor.update(rig.pitch, rig.density(), !this.settings.patch)
     // The studio turns with the viewer, so the light is good from all sides.
     if (this.lampYaw !== rig.yaw) { this.lights.follow(rig.yaw); this.lampYaw = rig.yaw; this.hair.shadowChanged = true }
-    if (this.hair.shadowChanged) { renderer.shadowMap.needsUpdate = true; this.hair.shadowChanged = false }
+    // The first shapes already cast the shadows of the finished locs.
+    if (this.hair.shadowChanged && !(filling && this.hair.progress.first === 1 && this.shadowed)) {
+      renderer.shadowMap.needsUpdate = true; this.hair.shadowChanged = false
+      this.shadowed = this.hair.progress.first === 1
+    }
     this.extras.update(rig.camera, height)
     this.lights.share(renderer)
     renderer.setRenderTarget(this.frameTarget)
@@ -519,7 +592,7 @@ export class Viewer {
     return this.hair.wanted()
   }
 
-  get settled() { return this.gathered >= this.frames && this.hair.complete && this.shade.settled && !this.shadeTimer && (!!this.head || !!this.settings.patch) }
+  get settled() { return this.gathered >= this.frames && (this.bare || this.hair.complete) && this.shade.settled && !this.shadeTimer && (!!this.head || !!this.settings.patch) }
   // Resolves when everything in view is finished and smooth.
   async whenSettled() {
     while (!this.settled) {
@@ -551,7 +624,7 @@ export class Viewer {
   }
   dispose() {
     this.disposed = true
-    cancelAnimationFrame(this.raf); clearTimeout(this.shadeTimer)
+    cancelAnimationFrame(this.raf); clearTimeout(this.shadeTimer); clearTimeout(this.restTimer)
     this.watch.disconnect(); this.hair.dispose(); this.shade.dispose(); this.frameTarget.dispose(); this.sumTarget.dispose(); this.renderer.dispose()
   }
 }

@@ -1,0 +1,95 @@
+// Time is the main control. Drag through it, type an exact time or let it run.
+// The track has no last day: it gets longer when you reach its end. Everything
+// that happens to the hair on a certain day sits on the same track.
+import {useEffect, useRef, useState} from 'react'
+import {Slider} from '@base-ui/react/slider'
+import {ChevronsRight, Pause, Play} from 'lucide-react'
+import {cn} from 'cn'
+import {setting} from '#lab/settings.js'
+import {Button} from '@/components/ui/button'
+import {Popover, PopoverContent, PopoverTrigger} from '@/components/ui/popover'
+import {eventsOf} from '@/state/events'
+import {lab, useLab, useSetting, useSettings} from '@/state/lab'
+import {about, spanFor, ticksFor} from '@/state/time'
+import {EventEditor} from './event-editor'
+import {ExactTime} from './exact-time'
+import {Hint} from './hint'
+
+export function TimeCard({small = false}: {small?: boolean}) {
+  const shown = Number(useSetting('ageDays') ?? 0), settings = useSettings(), applied = Number(settings.ageDays ?? 0)
+  const span = useLab(s => s.span), growing = useLab(s => s.growing), last = setting.ageDays.max
+  const [room, setRoom] = useState(500), box = useRef<HTMLDivElement>(null), dragging = useRef(false), stretch = useRef<ReturnType<typeof setInterval>>(undefined)
+  useEffect(() => {
+    const watch = new ResizeObserver(([entry]) => setRoom(entry.contentRect.width))
+    watch.observe(box.current!)
+    return () => watch.disconnect()
+  }, [])
+  // Holding the thumb at the end makes the track longer.
+  const atEnd = (day: number) => {
+    if (dragging.current && day >= span * .995 && span < last) stretch.current ??= setInterval(() => lab.widen(), 520)
+    else { clearInterval(stretch.current); stretch.current = undefined }
+  }
+  useEffect(() => () => clearInterval(stretch.current), [])
+  const place = (day: number) => Math.min(100, day / span * 100) + '%'
+  const events = eventsOf(settings), ticks = ticksFor(span, room), future = Math.max(shown, applied) > applied
+
+  return (
+    <section aria-label="Time" className={cn('floating pointer-events-auto w-full rounded-[28px]', small ? 'px-3 pt-2.5 pb-2' : 'px-4 pt-3 pb-2.5')}>
+      <div className="flex items-center gap-3">
+        <Hint text={growing ? 'Stop here' : 'Let the hair grow along the track'} keys="Space" side="top">
+          <Button size="icon-lg" className="rounded-full" onClick={() => growing ? lab.stopGrowing() : void lab.grow()} aria-label={growing ? 'Stop' : 'Grow'}>
+            {growing ? <Pause className="size-5 fill-current" strokeWidth={0} /> : <Play className="size-5 translate-x-px fill-current" strokeWidth={0} />}
+          </Button>
+        </Hint>
+        <Popover>
+          <PopoverTrigger render={
+            <button type="button" className="group -mx-1 grid w-29 shrink-0 rounded-2xl px-2 py-1 text-left outline-none hover:bg-muted focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-expanded:bg-accent" aria-label={`Day ${shown}. Type an exact time.`}>
+              <span className="tabular text-[17px] leading-5 font-semibold tracking-tight">Day {shown.toLocaleString('en')}</span>
+              <span className="tabular truncate text-[11px] leading-4 text-muted-foreground group-aria-expanded:text-accent-foreground">{about(shown)}</span>
+            </button>} />
+          <PopoverContent side="top" align="start" sideOffset={16} className="w-80 rounded-3xl p-4"><ExactTime /></PopoverContent>
+        </Popover>
+        <div ref={box} className="relative min-w-0 flex-1 pt-3 pb-4">
+          {events.map(event => <EventEditor key={event.id} event={event} left={place(event.day)} hidden={event.day > span} />)}
+          <Slider.Root
+            value={Math.min(shown, span)} min={0} max={span} step={1} largeStep={Math.max(1, Math.round(span / 24))} aria-label="Time"
+            onValueChange={(value, {reason}) => {
+              const day = Math.min(value as number, last)
+              lab.stopGrowing()
+              dragging.current = reason === 'drag' || reason === 'track-press'
+              if (day !== shown) lab.preview({ageDays: day})
+              atEnd(day)
+            }}
+            onValueCommitted={value => {
+              dragging.current = false; atEnd(0)
+              const day = Math.min(value as number, last)
+              void lab.apply({ageDays: day})
+              if (day > span * .985) lab.setSpan(spanFor(day))
+            }}
+          >
+            <Slider.Control className="flex h-6 w-full touch-none items-center select-none">
+              <Slider.Track className="relative h-2 w-full rounded-full bg-muted ring-1 ring-edge/35 ring-inset">
+                {/* Filled up to the day that is on the head. Lighter up to where you are going. */}
+                {future && <div className="absolute inset-y-0 left-0 rounded-full bg-accent" style={{width: place(shown)}} />}
+                <div className="absolute inset-y-0 left-0 rounded-full bg-primary" style={{width: place(Math.min(applied, shown))}} />
+                <Slider.Thumb
+                  getAriaValueText={(_, value) => `Day ${value}, ${about(value)}`}
+                  className="block size-5 rounded-full border-2 border-primary bg-card shadow-sm ring-ring/40 transition-shadow outline-none hover:ring-4 focus-visible:ring-4 has-[:focus-visible]:ring-4"
+                />
+              </Slider.Track>
+            </Slider.Control>
+          </Slider.Root>
+          <div aria-hidden className="tabular absolute inset-x-0 bottom-0 h-3.5 text-[10px] text-muted-foreground">
+            <span className="absolute left-0">0</span>
+            {ticks.map(tick => <span key={tick.day} className="absolute -translate-x-1/2" style={{left: place(tick.day)}}>{tick.text}</span>)}
+          </div>
+        </div>
+        {!small && span < last && (
+          <Hint text="A longer track" side="top">
+            <Button variant="ghost" size="icon-sm" className="-mr-1.5 rounded-full text-muted-foreground" onClick={() => lab.widen()} aria-label="Longer track"><ChevronsRight /></Button>
+          </Hint>
+        )}
+      </div>
+    </section>
+  )
+}
