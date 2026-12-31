@@ -101,7 +101,7 @@ function TwoHairs({count, done}: {count: number; done(): void}) {
   return (
     <div className="grid gap-2">
       <Turner name="Pair" index={pair.index} count={count} go={i => void show(i, true)} />
-      <Note>They overlap by {um(pair.overlapMm)}.{pair.scans > 1 ? ` They touched in ${pair.scans} scans in a row, since day ${whole(pair.firstDay)}.` : ''}</Note>
+      <Note>{pair.overlapMm < 5e-5 ? 'They just touch.' : `They overlap by ${um(pair.overlapMm)}.`}{pair.scans > 1 ? ` They touched in ${pair.scans} scans in a row, since day ${whole(pair.firstDay)}.` : ''}</Note>
       <Choice label="Hair to pull" value={side} set={v => { setSide(v); setPulled(null); setPose('start'); mark('part', pair, Number(v)) }} options={[{value: '0', name: names[0]}, {value: '1', name: names[1]}]} />
       <Note className="flex items-center gap-1.5"><Dot side={0} /> pulled <Dot side={1} /> its neighbour</Note>
       <Dial name="Pull" value={load} set={v => { setLoad(v); change() }} max={.2} step={.005} digits={3} />

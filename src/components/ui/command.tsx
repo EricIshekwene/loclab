@@ -47,6 +47,8 @@ function CommandDialog({
   showCloseButton?: boolean
   children: React.ReactNode
 }) {
+  // On a phone the keyboard would hide the list, so it waits for a tap.
+  const popup = React.useRef<HTMLDivElement>(null)
   return (
     <Dialog {...props}>
       <DialogHeader className="sr-only">
@@ -54,6 +56,8 @@ function CommandDialog({
         <DialogDescription>{description}</DialogDescription>
       </DialogHeader>
       <DialogContent
+        ref={popup}
+        initialFocus={() => matchMedia("(pointer: coarse)").matches ? popup.current : true}
         className={cn(
           "top-1/3 translate-y-0 overflow-hidden rounded-4xl! p-0",
           className

@@ -45,6 +45,8 @@ export class Studio {
     this.trouble.length = 0
     if (!this.page) await this.open(workspace === 'pair' ? '/two-locs' : '/')
     await this.page.mouse.move(2, 2)
+    // Close what a test left open.
+    await this.page.keyboard.press('Escape'); await this.page.keyboard.press('Escape')
     await this.page.evaluate(async workspace => {
       const {lab} = window
       lab.stopGrowing(); lab.store.set({menu: false, dialog: ''}); lab.collect(false); lab.show(null)
@@ -91,7 +93,11 @@ export class Studio {
     await expect(part).toHaveAttribute('aria-expanded', 'true')
     return this.card.getByRole('region', {name: title, exact: true})
   }
-  async openTest(name) { await this.openCard('Tests'); await this.card.getByRole('button', {name}).click(); await expect(this.card).toHaveAttribute('aria-label', name) }
+  async openTest(name) {
+    // From one test page to another leads over the list of all five.
+    if (await this.look(() => lab.state.panel === 'tests' && !!lab.state.page)) await this.button('Back').click()
+    await this.openCard('Tests'); await this.card.getByRole('button', {name}).click(); await expect(this.card).toHaveAttribute('aria-label', name)
+  }
   button(name, exact = true) { return this.card.getByRole('button', {name, exact}) }
   async press(name, exact = true) { await this.button(name, exact).click(); await this.still() }
   // Choose something from the LocLab menu, found by what it is called.

@@ -89,9 +89,10 @@ export function TimeCard({beside}: {beside?: ReactNode}) {
           <PopoverContent side="top" align="start" sideOffset={16} className="w-80 rounded-3xl p-4"><ExactTime /></PopoverContent>
         </Popover>
         {small ? <div className="ml-auto">{beside}</div> : track}
-        {!small && span < last && shown > 0 && (
+        {/* Its place stays free at the start, so the track never moves under the hand. */}
+        {!small && (
           <Hint text="A longer track" side="top">
-            <Button variant="ghost" size="icon-sm" className="-mr-1.5 rounded-full text-muted-foreground" onClick={() => lab.widen()} aria-label="Longer track"><ChevronsRight /></Button>
+            <Button variant="ghost" size="icon-sm" className={cn('-mr-1.5 rounded-full text-muted-foreground', !(span < last && shown > 0) && 'invisible')} onClick={() => lab.widen()} aria-label="Longer track"><ChevronsRight /></Button>
           </Hint>
         )}
       </div>

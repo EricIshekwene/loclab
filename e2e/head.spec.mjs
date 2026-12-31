@@ -39,11 +39,12 @@ test('head: the skin changes while the hand moves', async ({app}) => {
   const {page} = app, key = 'scalp.skinTone'
   await app.openCard('Head'); await app.unfold('Look of the skin')
   await app.row(key).scrollIntoViewIfNeeded()
-  const picture = async () => { await app.finished(); return page.locator('canvas').screenshot() }
+  await app.finished()
+  const picture = () => page.locator('canvas').screenshot()
   const before = await picture(), now = await app.value(key)
   const thumb = await app.row(key).locator('[data-slot="slider-thumb"]').boundingBox(), track = await app.row(key).locator('[data-slot="slider-track"]').boundingBox(), y = track.y + track.height / 2
   await app.drag([thumb.x + thumb.width / 2, y], [track.x + track.width * .15, y], async () => {
-    expect((await picture()).equals(before), 'the picture while the slider is held').toBe(false)
+    await expect.poll(async () => (await picture()).equals(before), 'the picture is the same while the slider is held').toBe(false)
     expect(await app.value(key)).toBe(now)
   })
   await expect.poll(() => app.value(key)).toBeLessThan(now)

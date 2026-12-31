@@ -65,7 +65,7 @@ export function Dialogs() {
         ))}
       </dl>
     </Box>
-    <Box name="about" title="What the model can and can’t tell you" text="LocLab simulates locs so that a tool for retwisting and separating them can be tried on every kind of loc before it touches a person.">
+    <Box name="about" title="What the model can and can’t tell you" text="LocLab simulates locs on a head, so that ideas for their care can be tried on many kinds of locs before they reach a person.">
       <div className="grid gap-3 leading-relaxed text-muted-foreground">
         <p><b className="font-semibold text-foreground">Measured.</b> Growth rates, hairs per cm² and the share of resting hairs come from published studies of scalp hair. Each of these settings names its source.</p>
         <p><b className="font-semibold text-foreground">Estimated.</b> How quickly hair locks, loosens and marries, and how stiff and heavy a loc is. Nobody has measured these on real locs yet. They carry the word “estimate”.</p>

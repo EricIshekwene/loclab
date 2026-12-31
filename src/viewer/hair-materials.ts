@@ -361,9 +361,12 @@ export const tuftMaterial = () => new THREE.ShaderMaterial({
 ${coreCommon}
 void main() {
   vec4 f = feltHere();
-  float cover = .95 * smoothstep(.26, .52, f.a);
+  vec3 N = normalize(vNormal), V = normalize(cameraPosition - vWorld);
+  // Seen from the side this surface would stand beside the loc as a thin veil.
+  // There the hairs themselves make the outline.
+  float cover = .95 * smoothstep(.26, .52, f.a) * smoothstep(.12, .42, dot(N, V));
   if (cover < .01) discard;
-  vec3 N = normalize(vNormal), V = normalize(cameraPosition - vWorld), A = normalize(vAxis - N * dot(vAxis, N)), B = cross(N, A);
+  vec3 A = normalize(vAxis - N * dot(vAxis, N)), B = cross(N, A);
   colour = vec4(glow(feltLight(f, N, V, A, B), N, V), 1.) * cover;
 }`,
 })
