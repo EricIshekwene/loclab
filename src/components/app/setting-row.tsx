@@ -65,7 +65,7 @@ export function About({item}: {item: Item}) {
         {varies(item) && <p className="text-muted-foreground">{varies(item)}</p>}
         {evidenceText[item.evidence] && <p className="text-muted-foreground">
           {evidenceText[item.evidence]}{item.who && ` ${item.who[0].toUpperCase()}${item.who.slice(1)}.`} {item.url
-            ? <a href={item.url} target="_blank" rel="noreferrer" className="text-primary underline underline-offset-2">{item.source}</a> : !/^\d\d-/.test(item.source ?? '') && item.source}
+            ? <a href={item.url} target="_blank" rel="noreferrer" className="text-primary underline underline-offset-2">{item.source}</a> : item.source}
         </p>}
       </PopoverContent>
     </Popover>
