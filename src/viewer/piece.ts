@@ -1,0 +1,58 @@
+// The pieces of scalp in the view of two locs: skin on top, then all layers
+// down to the bone in the cut faces, with the roots that lie in them.
+import * as THREE from 'three'
+import type {Settings} from '@/sim/protocol'
+import type {Label, Piece} from './scalp.worker'
+import type {Openings} from './section'
+import {bufferGeometry, type Skins} from './skin'
+
+export interface Ground {id: string; box: number[]; openings: Openings | null}
+
+const close = (a: number, b: number) => Math.abs(a - b) < 1e-6
+// Which sides of a section have no neighbour: front, larger u, back, smaller u.
+function openSides(box: number[], all: number[][]) {
+  const [u, v, w, h] = box, half = [Math.abs(w) / 2, Math.abs(h) / 2]
+  return [[0, -1], [1, 0], [0, 1], [-1, 0]].map(([x, y]) => !all.some(o => {
+    if (o === box) return false
+    const [p, q] = [Math.abs(o[2]) / 2, Math.abs(o[3]) / 2]
+    return x ? close(u + x * half[0], o[0] - x * p) && Math.abs(v - o[1]) < half[1] + q - 1e-6 : close(v + y * half[1], o[1] - y * q) && Math.abs(u - o[0]) < half[0] + p - 1e-6
+  }))
+}
+
+export class Pieces {
+  readonly group = new THREE.Group()
+  labels: Label[][] = []
+  private made = ''
+  private readonly looks: Skins
+
+  constructor(looks: Skins) { this.looks = looks; looks.onpieces = pieces => this.take(pieces) }
+
+  show(grounds: Ground[], settings: Settings) {
+    const refine = !!settings.coherentRoots && Number(settings.wearDays) > 0, width = Number(settings.width ?? 1), depth = Number(settings.depth ?? 1)
+    const look = Object.entries(settings).filter(([key]) => key.startsWith('scalp.')), key = JSON.stringify([grounds.map(g => [g.id, g.box, g.openings?.count ?? 0, g.openings?.position[0] ?? 0]), refine, width, depth, settings.seed, settings.ageDays, look])
+    if (key === this.made) return
+    this.made = key
+    const boxes = grounds.map(g => g.box)
+    this.looks.askPieces(grounds.map(({box, openings}) => ({box, openings, open: openSides(box, boxes), refine, width, depth})))
+  }
+  private take(pieces: Piece[]) {
+    this.clear()
+    const {piece, tissue, roots} = this.looks
+    const add = (arrays: object, {material, depthMaterial}: {material: THREE.Material; depthMaterial: THREE.Material}, name: string) => {
+      const mesh = new THREE.Mesh(bufferGeometry(arrays), material)
+      mesh.name = name; mesh.customDepthMaterial = depthMaterial; mesh.castShadow = mesh.receiveShadow = true
+      this.group.add(mesh)
+      return mesh
+    }
+    for (const p of pieces) {
+      add(p.skin, piece, 'Skin')
+      add(p.tissue, tissue, 'Cut layers')
+      if (p.roots) add(p.roots, roots, 'Roots').raycast = () => {}
+    }
+    this.labels = pieces.map(p => p.labels)
+    // The roots move like the layers they stand in.
+    const middle = pieces[0]?.tissue as {near: Float32Array; far: Float32Array} | undefined
+    if (middle) roots.setDepths(middle.near[3], middle.far[0])
+  }
+  clear() { for (const o of this.group.children) (o as THREE.Mesh).geometry.dispose(); this.group.clear(); this.labels = [] }
+}

@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import {fibreLight, guideTable} from './fibre.glsl'
 import {lightUniforms} from './light'
+import {scalpShader, scalpUniforms} from './scalp'
 
 // Values that every hair material reads, set once per frame.
 export const frameUniforms = {
@@ -13,20 +14,26 @@ export const frameUniforms = {
   // The felted surface between the simulated hairs, see lab/felt.js.
   uFelt: {value: null as THREE.Texture | null},
   uFelted: {value: false},
+  // How much finer the surface is read than one pixel needs. Then every step of
+  // a smooth picture catches other hairs, and the glints of single hairs stay.
+  uFeltFine: {value: 1},
 }
 // Values of one loc. They are set right before it is drawn.
 const locUniforms = () => ({
   uRow: {value: 0}, uJoints: {value: 1}, uMoved: {value: false}, uRadius: {value: 4}, uTint: {value: 0},
   uFeltAt: {value: new THREE.Vector4(2, 12, 0, 0)}, // Repeats around and along, and where the picture starts.
 })
-const shared = () => ({...lightUniforms, ...frameUniforms, ...locUniforms()})
-export const maxHidden = 32
+const shared = () => ({...lightUniforms, ...frameUniforms, ...scalpUniforms, ...locUniforms()})
+// Hairs of this loc that are drawn apart from it or are no longer whole.
+const changedUniforms = () => ({uFates: {value: null as THREE.Texture | null}, uFateCount: {value: 0}})
+export const fatesAcross = 1024
 
 // Finds the point of a hair in the current pose, its direction, the side of
 // the loc that it lies on and how much of a pixel it fills.
 const strandCommon = /* glsl */`
 precision highp int;
 ${guideTable}
+${scalpShader}
 ${fibreLight}
 uniform float uPixels, uRadius, uTint, uGain;
 uniform bool uRootsOnly;
@@ -36,8 +43,11 @@ struct Point { vec3 p; vec3 t; vec3 n; float width; vec3 colour; int kind; bool 
 
 ivec4 split(uint w) { int i = int(w); return ivec4(i << 24, i << 16, i << 8, i) >> 24; }
 
-Point look(vec3 p, float at, uvec2 rest) {
+// The share says how much a root hair follows its loc: 0 stays with the skin, 1
+// goes with the loc, less than 0 passes from one to the other as usual.
+Point look(vec3 p, float at, uvec2 rest, float share) {
   Point o;
+  vec3 made = p;
   vec4 lay = vec4(split(rest.x)) / 127.;
   uvec4 tone = uvec4(rest.y, rest.y >> 8, rest.y >> 16, rest.y >> 24) & 255u;
   o.at = at;
@@ -48,16 +58,18 @@ Point look(vec3 p, float at, uvec2 rest) {
   vec3 t = normalize(lay.xyz + vec3(0., 0., 1e-4)), middle = along(0, at), away = p - middle;
   int i = int(at), last = int(uJoints);
   vec3 axis = normalize(joint(0, min(i + 1, last)) - joint(0, max(0, min(i, last - 1))));
+  // A root hair stays in its pore. Further out it follows the loc.
+  float k = o.kind != 0 ? 1. : share < 0. ? smoothstep(0., 1.75, at) : share;
   if (uMoved) {
     vec4 q = turn(at);
-    // A root hair stays in its pore. Further out it follows the loc.
-    float k = o.kind == 0 ? smoothstep(0., 1.75, at) : 1.;
     vec3 bent = turned(q, away);
     away = mix(away, bent, k);
     t = normalize(mix(t, turned(q, t), k));
     axis = turned(q, axis);
     p = along(1, at) + away;
-  } 
+  }
+  // The pore moves with the skin, and no hair goes through it.
+  if (o.kind == 0) p = rootPlace(p, made, at, k);
   vec3 side = away - axis * dot(away, axis);
   float reach = length(side);
   o.lift = reach / uRadius;
@@ -72,43 +84,58 @@ vec3 colourOf(Point o, vec3 world, vec3 eye, mat3 room) {
   // Hair deep inside gets less light than hair on top.
   float open = openness(o.at) * mix(.42, 1., smoothstep(.45, 1.15, o.lift));
   open *= .55 + .45 * smoothstep(.0, 1.2, o.at);
-  // A little less brown than the generator's shades, as in photos of 4C hair.
-  vec3 albedo = o.colour * vec3(.86, .90, .94) * (o.kind == 0 ? .63 : 1.);
+  // Darker and less brown than the generator's shades, as in photos of 4C hair.
+  vec3 albedo = o.colour * vec3(.40, .44, .485) * (o.kind == 0 ? 1.3 : 1.);
   vec3 c = fibre(T, N, V, albedo, open, lit(world, N));
   float edge = pow(1. - abs(dot(N, V)), 2.);
   return mix(c, uGlow * (.25 + .9 * edge), uTint * (.10 + .55 * edge));
 }
 `
 
-const hiddenCheck = /* glsl */`
-#if HIDDEN > 0
-uniform ivec2 uHidden[HIDDEN];
-bool gone(int i) { for (int k = 0; k < HIDDEN; k++) if (i >= uHidden[k].x && i < uHidden[k].y) return true; return false; }
+// Each entry tells of one hair: its first vertex, the vertex after its last, where
+// its stump ends (with a fraction, less than the first for none), and whether the
+// rest is still in the loc. They are sorted.
+const fateCheck = /* glsl */`
+#if CHANGED
+uniform highp sampler2D uFates;
+uniform int uFateCount;
+vec4 fateAt(int k) { return texelFetch(uFates, ivec2(k % ${fatesAcross}, k / ${fatesAcross}), 0); }
+vec4 fateOf(int i) {
+  int low = 0, high = uFateCount - 1;
+  while (low < high) { int mid = (low + high + 1) / 2; if (int(fateAt(mid).x) <= i) low = mid; else high = mid - 1; }
+  vec4 f = fateAt(low);
+  return i >= int(f.x) && i < int(f.y) ? f : vec4(-1.);
+}
 #else
-bool gone(int i) { return false; }
+vec4 fateOf(int i) { return vec4(-1.); }
 #endif
+// 0 is a stump, 1 what is still in the loc, 2 is gone, less than 0 is a whole hair.
+float partOf(vec4 fate, float i) { return fate.x < 0. ? -1. : i <= fate.z ? 0. : fate.w > .5 ? 1. : 2.; }
 `
 
 const outside = 'gl_Position = vec4(2., 2., 2., 1.);'
 
 // Hairs that are thinner than a pixel: lines that are as opaque as the part of
 // the pixel that they cover.
-export const lineMaterial = (hidden = 0) => new THREE.ShaderMaterial({
+export const lineMaterial = (changed = false) => new THREE.ShaderMaterial({
   glslVersion: THREE.GLSL3,
-  defines: {HIDDEN: hidden},
-  uniforms: {...shared(), uLow: {value: new THREE.Vector3()}, uBox: {value: new THREE.Vector3()}, uGain: {value: 1}, uHidden: {value: [] as THREE.Vector2[]}},
+  defines: {CHANGED: changed ? 1 : 0},
+  uniforms: {...shared(), ...changedUniforms(), uLow: {value: new THREE.Vector3()}, uBox: {value: new THREE.Vector3()}, uGain: {value: 1}},
   transparent: true, depthWrite: false,
   blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
   vertexShader: /* glsl */`
 in uvec4 pack;
 uniform vec3 uLow, uBox;
 out vec4 vColour;
+out float vPart;
 ${strandCommon}
-${hiddenCheck}
+${fateCheck}
 void main() {
   vec4 a = vec4(unpackSnorm2x16(pack.x), unpackSnorm2x16(pack.y)) * .5 + .5;
-  Point o = look(uLow + uBox * a.xyz, a.w * uJoints, pack.zw);
-  if ((uRootsOnly && o.kind != 0) || gone(gl_VertexID)) { vColour = vec4(0.); ${outside} return; }
+  float part = partOf(fateOf(gl_VertexID), float(gl_VertexID));
+  Point o = look(uLow + uBox * a.xyz, a.w * uJoints, pack.zw, part);
+  vPart = part;
+  if (uRootsOnly && o.kind != 0) { vColour = vec4(0.); ${outside} return; }
   vec4 world = modelMatrix * vec4(o.p, 1.), view = viewMatrix * world;
   gl_Position = projectionMatrix * view;
   float cover = min(1., o.width * uPixels / max(1e-3, isOrthographic ? 1. : -view.z) * uGain);
@@ -116,18 +143,25 @@ void main() {
 }`,
   fragmentShader: /* glsl */`
 in vec4 vColour;
+in float vPart;
 layout(location = 0) out vec4 colour;
-void main() { colour = vColour; }`,
+void main() {
+#if CHANGED
+  // Between a stump and the rest of its hair is a gap.
+  if (vPart > 1.001 || abs(vPart - round(vPart)) > .001) discard;
+#endif
+  colour = vColour;
+}`,
 })
 
 // Hairs that are wider than a pixel: flat ribbons that face the viewer and are
 // shaded as round fibres. `thin` is for the same hairs seen from afar: they
 // cover only a part of each pixel, so they may not hide what lies behind them.
 // `packed` reads points in the short form of the lighter levels.
-export const ribbonMaterial = (hidden = 0, thin = false, packed = false) => new THREE.ShaderMaterial({
+export const ribbonMaterial = (changed = false, thin = false, packed = false) => new THREE.ShaderMaterial({
   glslVersion: THREE.GLSL3,
-  defines: {HIDDEN: hidden, PACKED: packed ? 1 : 0},
-  uniforms: {...shared(), uLow: {value: new THREE.Vector3()}, uBox: {value: new THREE.Vector3()}, uGain: {value: 1}, uFirst: {value: 0}, uHidden: {value: [] as THREE.Vector2[]}},
+  defines: {CHANGED: changed ? 1 : 0, PACKED: packed ? 1 : 0},
+  uniforms: {...shared(), ...changedUniforms(), uLow: {value: new THREE.Vector3()}, uBox: {value: new THREE.Vector3()}, uGain: {value: 1}, uFirst: {value: 0}},
   transparent: true, depthWrite: !thin, side: THREE.DoubleSide,
   blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
   vertexShader: /* glsl */`
@@ -145,28 +179,44 @@ out vec3 vColour, vAcross, vWorld;
 out float vRidge, vCover;
 flat out vec3 vShine;
 ${strandCommon}
-${hiddenCheck}
+${fateCheck}
+struct Made { vec3 p; float at; uvec2 rest; };
 #if PACKED
-Point here(uvec4 k) { vec4 a = vec4(unpackSnorm2x16(k.x), unpackSnorm2x16(k.y)) * .5 + .5; return look(uLow + uBox * a.xyz, a.w * uJoints, k.zw); }
-#define FROM here(pack0)
-#define TO here(pack1)
+Made made(uvec4 k) { vec4 a = vec4(unpackSnorm2x16(k.x), unpackSnorm2x16(k.y)) * .5 + .5; return Made(uLow + uBox * a.xyz, a.w * uJoints, k.zw); }
+#define FROM made(pack0)
+#define TO made(pack1)
 #else
-#define FROM look(place0.xyz, place0.w, pack0)
-#define TO look(place1.xyz, place1.w, pack1)
+#define FROM Made(place0.xyz, place0.w, pack0)
+#define TO Made(place1.xyz, place1.w, pack1)
 #endif
+Point now(Made m, float part) { return look(m.p, m.at, m.rest, part); }
 void main() {
   vColour = vAcross = vWorld = vShine = vec3(0.); vRidge = vCover = 0.;
   bool end = corner.y > .5;
-  Point a = FROM;
-  if (a.last || (uRootsOnly && a.kind != 0) || gone(uFirst + gl_InstanceID)) { ${outside} return; }
-  Point b = TO, o = a;
-  if (end) o = b;
+  Made a = FROM;
+  int first = uFirst + gl_InstanceID;
+  vec4 fate = fateOf(first);
+  float part = partOf(fate, float(first));
+  uint what = a.rest.y >> 24;
+  bool root = (what & 127u) == 0u;
+  if (what > 127u || (uRootsOnly && !root) || part > 1.5) { ${outside} return; }
+  Made b = TO, m = a;
+  if (end) m = b;
+  Point o = now(m, part);
+  // Drawn out by a pull, a root hair no longer runs in the direction it was made in.
+  if (root && (uMoved || uScalpBounds0.z > 0.)) {
+    float rise = (b.at - a.at) / max(1e-4, distance(a.p, b.p));
+    vec3 way = vec4(split(m.rest.x)).xyz, ahead = look(m.p + .05 * normalize(way + vec3(0., 0., 1e-4)), max(0., m.at + .05 * rise), m.rest, part).p - o.p;
+    if (dot(ahead, ahead) > 1e-8) o.t = normalize(ahead);
+  }
+  // A stump ends where the hair was cut, also between two points.
+  if (end && part == 0. && fate.z < float(first + 1)) o.p = mix(now(a, part).p, o.p, fate.z - float(first));
   vec4 world = modelMatrix * vec4(o.p, 1.), view = viewMatrix * world;
   vec3 dir = mat3(viewMatrix) * mat3(modelMatrix) * o.t, aim = isOrthographic ? vec3(0., 0., 1.) : normalize(-view.xyz);
   vec3 right = cross(dir, aim);
   float turned = length(right);
   // A hair that points at the viewer has no side. Take the one across its step.
-  if (turned < .05) { right = cross(mat3(viewMatrix) * mat3(modelMatrix) * (b.p - a.p) + vec3(1e-4, 0., 0.), aim); turned = max(length(right), 1e-5); }
+  if (turned < .05) { right = cross(mat3(viewMatrix) * mat3(modelMatrix) * (now(b, part).p - now(a, part).p) + vec3(1e-4, 0., 0.), aim); turned = max(length(right), 1e-5); }
   right /= turned;
   float pixels = uPixels / max(1e-3, isOrthographic ? 1. : -view.z), wide = o.width * pixels;
   // The ribbon is never narrower than a pixel. Then it is as opaque as its share.
@@ -230,6 +280,7 @@ in vec2 vAt;
 in float vTone, vOpen, vJoint, vShade;
 uniform sampler2D uFelt;
 uniform bool uFelted;
+uniform float uFeltFine;
 uniform vec4 uFeltAt;
 uniform float uTint;
 uniform vec3 uGlow;
@@ -247,12 +298,21 @@ vec3 feltLight(vec4 f, vec3 N, vec3 V, vec3 A, vec3 B) {
   float det = dot(dx, g1);
   vec3 g = sign(det) * (dFdx(f.a) * g1 + dFdy(f.a) * g2);
   vec3 M = normalize(abs(det) * N - .34 * g);
-  vec3 albedo = vec3(.030, .0275, .0268);
-  float open = vOpen * (.12 + .88 * f.a), tone = (f.r * 4. * 1.25 + .03) * vTone * 255. / 160.;
+  vec3 albedo = vec3(.0085, .0081, .0082);
+  float open = vOpen * (.04 + .96 * f.a * f.a), tone = (f.r * 4. * 1.25 + .03) * vTone * 255. / 160.;
   vec3 one = fibre(T, M, V, albedo, open, vShade), other = fibre(normalize(cross(M, T)), M, V, albedo, open, vShade);
   return mix(.5 * (one + other), one, sure) * tone;
 }
-vec4 feltHere() { return texture(uFelt, vAt * uFeltAt.xy + uFeltAt.zw); }
+// The picture is 13 mm wide and would come back again and again along a loc. So
+// the part of it that is shown changes from spot to spot. Where two parts meet,
+// the tuft that stands out further lies on top.
+vec4 feltHere() {
+  vec2 p = vAt * uFeltAt.xy + uFeltAt.zw, dx = dFdx(p) * uFeltFine, dy = dFdy(p) * uFeltFine;
+  float around = 6.2831853 * vAt.x, k = 2.1 * sin(around + 1.9 * p.y) + 1.6 * sin(2. * around - 1.31 * p.y + 3.) + 1.4 * sin(2.63 * p.y + 5.) + .7 * p.y, i = floor(k);
+  const vec2 other = vec2(.7548777, .5698403);
+  vec4 a = textureGrad(uFelt, p + i * other, dx, dy), b = textureGrad(uFelt, p + (i + 1.) * other, dx, dy);
+  return mix(a, b, smoothstep(.35, .65, k - i + .5 * (b.a - a.a)));
+}
 vec3 glow(vec3 c, vec3 N, vec3 V) {
   float edge = pow(1. - abs(dot(N, V)), 2.);
   return mix(c, uGlow * (.25 + .9 * edge), uTint * (.10 + .55 * edge));
@@ -280,10 +340,10 @@ void main() {
     if (cover > .004) {
       float lean = (s.g - .5 * cover) / cover * 3.14159265;
       // A round hair catches a little more light than one that is painted on.
-      vec3 tint = vec3(1.03, .93, .88) * (s.r / cover / 16.);
+      vec3 tint = vec3(.48, .454, .454) * (s.r / cover / 16.);
       vec3 over = fibre(normalize(A * cos(lean) + B * sin(lean)), N, V, tint, vOpen, vShade);
       // Tufts that stand out lie over the wound hairs.
-      c = mix(c, over, cover * (1. - .85 * smoothstep(.52, .80, f.a)));
+      c = mix(c, over, cover * (1. - .95 * smoothstep(.26, .52, f.a)));
     }
   }
   colour = vec4(glow(c, N, V), 1.);
@@ -301,7 +361,7 @@ export const tuftMaterial = () => new THREE.ShaderMaterial({
 ${coreCommon}
 void main() {
   vec4 f = feltHere();
-  float cover = .85 * smoothstep(.52, .80, f.a);
+  float cover = .95 * smoothstep(.26, .52, f.a);
   if (cover < .01) discard;
   vec3 N = normalize(vNormal), V = normalize(cameraPosition - vWorld), A = normalize(vAxis - N * dot(vAxis, N)), B = cross(N, A);
   colour = vec4(glow(feltLight(f, N, V, A, B), N, V), 1.) * cover;

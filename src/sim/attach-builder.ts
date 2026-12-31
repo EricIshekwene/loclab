@@ -10,7 +10,7 @@ import type {Section} from '@/viewer/section'
 import type {Exact, FromBuilder, Level, Settings, ToBuilder} from './protocol'
 import {openShelf, type Shelf} from './shelf'
 
-interface Job { id: string; key: string; level: Level; order: number }
+interface Job { id: string; key: string; level: Level; stock: Level; order: number }
 type Port = {postMessage(message: unknown, transfer?: Transferable[]): void; onmessage: ((e: MessageEvent) => void) | null}
 
 export function attachBuilder(port: Port, breathe: () => Promise<void>) {
@@ -126,7 +126,7 @@ export function attachBuilder(port: Port, breathe: () => Promise<void>) {
     storing = false
   }
 
-  async function make({key, level}: Job) {
+  async function make({key, level, stock}: Job) {
     const [base, pose] = key.split('#')
     if (pose) {
       const {h, settings} = sources.get(base)!, x = poses.get(key)
@@ -136,14 +136,14 @@ export function attachBuilder(port: Port, breathe: () => Promise<void>) {
     }
     // A loc that was drawn before comes back from storage. For a first look
     // the finished level is then as quick as the draft.
-    const ready = level === 'draft' ? 'far' : level
+    const ready = level === 'draft' ? stock : level
     if (shelf?.has(key, ready)) {
       const found = await shelf.find(key, ready)
       if (found) { send(key, ready, found, true); return }
     }
     const {h, settings} = sources.get(key)!
     const section = buildSection(h, settings, level) as Section
-    if (shelf && level === 'far') unstored.push({key, level, section: structuredClone(section), bytes: bytesOf(section)})
+    if (shelf && (level === 'far' || level === 'near')) unstored.push({key, level, section: structuredClone(section), bytes: bytesOf(section)})
     send(key, level, section, false)
   }
   function send(key: string, level: Level, section: Section, stored: boolean) {

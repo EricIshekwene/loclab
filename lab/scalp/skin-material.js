@@ -62,14 +62,16 @@ export const limits=[
   why:'A turn of 180 degrees has no unique direction.',effect:'None, scalp skin never turns that far.',evidence:'derived'},
  {id:'stretch-look',where:'skin shader',what:'Stretched skin gets up to 60 % flatter lines and up to 8 % lighter.',
   why:'Stretch smooths skin lines. No scalp value was found.',effect:'Look only.',evidence:'assumption'},
- {id:'face-texture',where:'skin shader',what:'The painted face picture gives only light and dark drawing on the front of the face (lids, brows, nostrils, lips). Lips, eyes and beard shadow are placed by hand-set shapes in millimetres on this one head model. By eye: beard shadow up to 11 % darker and 24 % at its dots, small openings 16 % darker taken from the white-dot pattern at 1.35 times its density, lines at 34 % of the scalp, lips with 28 % and nose with 22 % less highlight width squared.',
-  why:'The picture has light painted into it.',effect:'Works for this head only. Cheeks, ears and neck have even skin with small openings, no own drawing.',evidence:'assumption'},
+ {id:'face-texture',where:'skin shader',what:'Colours of lids, brows, nostrils, lips and eyes come from the painted picture of this head model. It is read relative to its own plain skin (`face.plain`). Eyes and lips are found by their colour inside hand-set shapes in millimetres. By eye: eyes at 60 % of their painted brightness, beard shadow up to 11 % darker and 24 % at its dots, small openings 16 % darker taken from the white-dot pattern at 1.35 times its density, lines at 34 % of the scalp, lips with 28 % and nose with 22 % less highlight width squared.',
+  why:'No measured face belongs to this model.',effect:'Works for this head only. Cheeks, ears and neck have even skin with small openings, no own drawing.',evidence:'assumption'},
+ {id:'plain-tiles',where:'plainTiles',what:'Until the two patterns are made (about 0.7 s, once) the skin is drawn even, with the same mean colour and highlight width.',
+  why:'The page shows the head before they are ready.',effect:'Skin lines and pigment net appear a moment later.',evidence:'derived'},
  {id:'flake-look',where:'skin shader',what:'Flakes are irregular specks where noises of 0.34, 0.13 and 0.05 mm add up high, more of them at openings, gone above 0.30 mm per pixel.',
   why:'Share of people with flakes was measured (08 C06, T06), size was not.',effect:'Look only.',evidence:'assumption'},
  {id:'tissue-look',where:'tissue shader',what:'Fibre bundles, fat lobes, vessels, webs and marrow are drawn from noise. Lobe spacing follows 01 L108 (2.2 mm). Vessels are typical, not mapped: 60 % of the places every 6.5 mm have one of 0.4 to 0.9 mm. Slopes are cut at 0.9. Roughness grows where the surface turns between pixels, up to 0.8. Lamp light wraps 42, 26 and 20 % (red, green, blue) round edges. The pit darkens by up to 28 % towards its floor. Detail smaller than two pixels fades out.',
   why:'No picture of a cut dark scalp may be copied.',effect:'A teaching picture.',evidence:'assumption'},
- {id:'tissue-moves',where:'tissue shader',what:'Down to the bottom of the dermis tissue moves with the skin. Below, the movement falls in a straight line to zero at the bone.',
-  why:'The skin sheet of the physics has one movement per place.',effect:'The slip of the loose layer is spread over fat, galea and loose layer.',evidence:'assumption'},
+ {id:'tissue-moves',where:'tissue shader, root shader',what:'Skin, fat and galea move by the same amount, averaged over a circle of 1.2 times the depth. In the loose layer the movement falls in a straight line to zero at the lining of the bone. The head radius in that circle is fixed at 92 mm.',
+  why:'The physics gives one movement per place of the skin. The first three layers are bound together and glide on the loose one (01).',effect:'Shear inside the fat is not shown. How far the lift reaches down was never measured: the loose layer may open more, or the fat may stretch more, than drawn.',evidence:'assumption'},
  {id:'root-look',where:'root shader',what:'Roots are drawn like frosted glass rods with a dark hair inside, at most 94 % as dark as the hair. The clearness (0.16 mm) and the colours of sheath, bulb, papilla, gland and muscle are chosen by eye.',
   why:'Fresh grafts look like this (08 picture 26).',effect:'Look only.',evidence:'assumption'},
  {id:'shader-patch',where:'patchLights',what:'Two text replacements in the THREE light code carry the shadow colour. If the text is not found, plain grey shadows are used and `material.userData.shadowColour` is false.',
@@ -150,6 +152,7 @@ varying vec3 vRestNormal;
 varying float vStrain;
 #ifdef SKIN_FACE
 uniform sampler2D uFaceMap;
+uniform vec3 uFaceSkin; // plain skin in that picture
 varying vec2 vFaceUv;
 #endif
 ${scalpCoordinates}
@@ -354,23 +357,17 @@ const skinFragmentBody=/* glsl */`
  float reliefGain=uReliefScale.w*(.75+.5*patchB),alpha2=uBaseAlpha2,gloss=1.;
  #ifdef SKIN_FACE
  {
-  // The face picture has light and a cap painted in, so only its drawing is
-  // used, and only on the front of the face: lids, brows, nostrils, lips.
+  // The picture holds plain skin with lids, brows, nostrils, lips and eyes. Its
+  // colour is taken relative to its own plain skin, so the tone setting counts.
   vec3 paint=texture2D(uFaceMap,vFaceUv).rgb,q=vRestUnit;
-  float bright=dot(paint,vec3(.2126,.7152,.0722))/.135,wide=abs(q.x),grey=smoothstep(.42,.62,paint.b/(paint.r+.004));
-  float front=smoothstep(-42.,-58.,q.y)*(1.-smoothstep(46.,54.,wide))*(1.-smoothstep(56.,63.,q.z))*smoothstep(-70.,-56.,q.z);
-  float shade=bright>1.?pow(bright,.10):pow(max(bright,.03),.78);
-  shade=mix(shade,1.,grey*step(1.,bright));
-  skin*=mix(1.,shade,front);
-  // Lips: brown rose, the lower one lighter in the middle.
-  float low=step(q.z,-33.5),lipHeight=mix(15.,16.,low)*pow(max(0.,1.-q.x*q.x/1250.),.8);
-  float lips=(1.-smoothstep(lipHeight-2.2,lipHeight+.6,abs(q.z+33.5)))*smoothstep(-66.,-74.,q.y);
-  float rosy=low*exp(-(q.x*q.x)/210.-pow((q.z+41.)/6.,2.));
-  skin*=mix(vec3(1.),mix(vec3(1.02,.86,.91),vec3(1.34,1.10,1.22),rosy),lips);
-  // Eyeballs keep their own picture and are wet.
-  vec2 e=vec2((wide-32.6)/11.2,(q.z-33.0-.09*(wide-32.6))/(q.z>33.?3.95:4.35));
-  float eyeball=(1.-smoothstep(.80,1.05,dot(e,e)))*smoothstep(-60.,-64.,q.y)*max(smoothstep(.46,.66,paint.b/(paint.r+.004)),1.-smoothstep(.03,.09,bright));
-  skin=mix(skin,paint*.74,eyeball);
+  float wide=abs(q.x),front=smoothstep(-40.,-56.,q.y);
+  skin*=mix(vec3(1.),paint/uFaceSkin,1.-scalp);
+  // Eyeballs keep their own colour and are wet.
+  vec2 e=vec2((wide-32.6)/12.,(q.z-33.0-.09*(wide-32.6))/(q.z>33.?4.6:4.9));
+  float eyeball=max(smoothstep(.16,.24,min(paint.g,paint.b)),(1.-smoothstep(.55,.80,dot(e,e)))*(1.-smoothstep(.02,.06,paint.r)))*(1.-smoothstep(1.0,1.5,dot(e,e)))*front;
+  skin=mix(skin,paint*.60,eyeball);
+  // Lips are redder than skin. They shine a little more.
+  float lips=smoothstep(1.02,1.25,(paint.b/paint.r)/(uFaceSkin.b/uFaceSkin.r))*front*smoothstep(-52.,-47.,q.z)*(1.-smoothstep(-22.,-18.,q.z))*(1.-eyeball);
   // Beard shadow and small face openings.
   float beard=(1.-scalp)*smoothstep(-18.,-52.,q.z+.35*wide)*smoothstep(-92.,-78.,q.z)*smoothstep(-22.,-50.,q.y)*(1.-lips);
   float dots=pigmentAt(P,dx,dy,sides,uPigmentScale.x*1.35).g*(1.-smoothstep(.12,.40,pixel));
@@ -438,7 +435,11 @@ const skinFragmentBody=/* glsl */`
  alpha2*=1.-.35*uWet*open.near*scalp;
  skin*=mix(vec3(1.),vec3(1.01,.99,.96),uWet);
  if(uRootShadeOn){
-  float shade=texture2D(uRootShade,(at+vec2(1.5,1.25))/vec2(3.,3.6)).r;
+  // Below the head the angles jump. Without its own slopes the picture would be
+  // read at its coarsest there and leave a dark line down the neck.
+  vec2 place=(at+vec2(1.5,1.25))/vec2(3.,3.6),sx=dFdx(place),sy=dFdy(place);
+  if(abs(sx.y)+abs(sy.y)>.5)sx=sy=vec2(0.);
+  float shade=textureGrad(uRootShade,place,sx,sy).r;
   skin*=1.-vec3(.80,.86,.90)*shade;gloss*=1.-.85*shade;
  }
 
@@ -509,6 +510,29 @@ export function dataTexture(data,width,height,repeat=false){
  return texture
 }
 
+/** Turn the two patterns, as geometry.js makes them, into textures.
+ * @param {object} relief - result of reliefTile [none]
+ * @param {object} pigment - result of pigmentTile [none]
+ * @returns {object} {relief, pigment, reliefInfo, pigmentInfo, bytes} [none]
+ * @equation none, bookkeeping
+ * @source none
+ * @limits none
+ */
+export function tilesOf(relief,pigment){
+ const {data:a,...reliefInfo}=relief,{data:b,...pigmentInfo}=pigment
+ return {size:reliefInfo.size,relief:dataTexture(a,reliefInfo.size,reliefInfo.size,true),pigment:dataTexture(b,pigmentInfo.size,pigmentInfo.size,true),reliefInfo,pigmentInfo,bytes:4/3*(a.byteLength+b.byteLength)}
+}
+
+/** Even skin without lines and net, for the time until the real patterns are ready.
+ * @returns {object} the same form as tilesOf [none]
+ * @equation every pixel holds the mean of the real pattern
+ * @source means of reliefTile and pigmentTile at 1024 px, checked by skin-material.test.mjs
+ * @limits see limits: plain-tiles
+ */
+export function plainTiles(){
+ return tilesOf({data:new Uint8Array([128,128,71,135]),size:1,period:12,slopeRange:.8,wall:.16,variance:.0448},{data:new Uint8Array([165,21,128,126]),size:1,period:9,meanTone:.647})
+}
+
 let sharedTiles=null
 /** The two repeating skin patterns as textures, made once and shared by every skin.
  * @param {number} size - pixels per side [px]
@@ -519,8 +543,7 @@ let sharedTiles=null
  */
 export function skinTiles(size=1024){
  if(sharedTiles?.size===size)return sharedTiles
- const {data:a,...reliefInfo}=reliefTile(size),{data:b,...pigmentInfo}=pigmentTile(size)
- return sharedTiles={size,relief:dataTexture(a,size,size,true),pigment:dataTexture(b,size,size,true),reliefInfo,pigmentInfo,bytes:2*4*size*size*4/3}
+ return sharedTiles=tilesOf(reliefTile(size),pigmentTile(size))
 }
 
 /** A small empty movement grid, so every uniform has a texture from the start.
@@ -543,7 +566,7 @@ export function scalpUniforms(){
 
 /** Put new movement grids into the shared uniforms.
  * @param {object} shared - result of scalpUniforms [none]
- * @param {object[]} levels - one or two grids {u0,v0,du,dv,nu,nv,data} as in INTERFACE.md [rad, mm]
+ * @param {(object|null)[]} levels - one or two grids {u0,v0,du,dv,nu,nv,data} as in INTERFACE.md, null for one that is at rest [rad, mm]
  * @returns {number} bytes sent to the graphics card [count]
  * @equation none, bookkeeping
  * @source PLAN section 5, frame data
@@ -582,21 +605,24 @@ export function setOpening(shared,opening){
  * @param {object} [options.settings={}] - look settings, see skinLook [L*]
  * @param {object} [options.shared=scalpUniforms()] - uniforms shared with the cut faces and hairs [none]
  * @param {object} [options.tiles=skinTiles()] - the two repeating patterns [none]
- * @param {object} [options.face=null] - THREE.Texture of the painted face, null for plain scalp [none]
+ * @param {object} [options.face=null] - {map, plain, normalMap, normalScale}: THREE.Texture of the painted face, linear colour of plain skin in it, and optionally its fine shape; null for plain scalp [none]
  * @param {function} [options.extend=null] - gets the finished shader for further changes [none]
- * @returns {object} {material, depthMaterial, uniforms, set, setPores, setRootShade, setMatte, dispose} [none]
+ * @param {string} [options.name=''] - tells apart skins with a different `extend` [none]
+ * @returns {object} {material, depthMaterial, uniforms, set, setTiles, setPores, setRootShade, setMatte, dispose} [none]
  * @equation see the shader text: colour x openings x net, relief as slopes, GGX highlight, soft light with spread
  * @source 08-look shader recipe; Penner 2011 for the idea of spreading by curvature
  * @limits every entry of `limits`
  */
-export function createSkin({settings={},shared=scalpUniforms(),tiles=skinTiles(),face=null,extend=null}={}){
- const {reliefInfo,pigmentInfo}=tiles,empty=dataTexture(new Uint8Array(4),1,1)
+export function createSkin({settings={},shared=scalpUniforms(),tiles=skinTiles(),face=null,extend=null,name=''}={}){
+ const empty=dataTexture(new Uint8Array(4),1,1)
  const uniforms={...shared,uSkinBase:{value:new T.Vector3()},uSkinTone:{value:30},uToneSpread:{value:0},uBaseAlpha2:{value:.05},uWet:{value:0},uFlakes:{value:0},
   uPoreLook:{value:1},uNet:{value:1},uMatte:{value:0},uFarPores:{value:.94},uPoreMap:{value:empty},uPoreHairs:{value:still()},uPoreBounds:{value:new T.Vector4()},
-  uRelief:{value:tiles.relief},uReliefScale:{value:new T.Vector4(1/reliefInfo.period,reliefInfo.slopeRange,reliefInfo.wall,1)},
-  uPigment:{value:tiles.pigment},uPigmentScale:{value:new T.Vector2(1/pigmentInfo.period,pigmentInfo.meanTone)},uRootShade:{value:empty},uRootShadeOn:{value:false}}
+  uRelief:{value:null},uReliefScale:{value:new T.Vector4()},uPigment:{value:null},uPigmentScale:{value:new T.Vector2()},uRootShade:{value:empty},uRootShadeOn:{value:false}}
  const material=new T.MeshPhysicalMaterial({color:0xffffff,roughness:.52,metalness:0,ior:1.402})
- if(face){material.defines={...material.defines,SKIN_FACE:1};uniforms.uFaceMap={value:face}}
+ if(face){
+  material.defines={...material.defines,SKIN_FACE:1};uniforms.uFaceMap={value:face.map};uniforms.uFaceSkin={value:new T.Vector3(...face.plain)}
+  if(face.normalMap){material.normalMap=face.normalMap;material.normalScale.copy(face.normalScale)}
+ }
  /** Puts the scalp code into the shader THREE builds.
   * @param {object} shader - shader of THREE with vertexShader, fragmentShader, uniforms [none]
   * @returns nothing
@@ -625,7 +651,7 @@ export function createSkin({settings={},shared=scalpUniforms(),tiles=skinTiles()
   * @source three 0.179 shader parts
   * @limits none
   */
- material.customProgramCacheKey=()=>'scalp-skin'+(face?'-face':'')+(extend?extend.toString().length:'')
+ material.customProgramCacheKey=()=>'scalp-skin'+(face?'-face':'')+(extend?'-'+(name||extend.toString().length):'')
  const depthMaterial=new T.MeshDepthMaterial({depthPacking:T.RGBADepthPacking})
  /** Puts the scalp code into the shader THREE builds.
   * @param {object} shader - shader of THREE with vertexShader, fragmentShader, uniforms [none]
@@ -649,8 +675,21 @@ export function createSkin({settings={},shared=scalpUniforms(),tiles=skinTiles()
   * @limits none
   */
  depthMaterial.customProgramCacheKey=()=>'scalp-skin-depth'
- let poreTextures=null
+ let poreTextures=null,known={...settings},variance=0
  const api={material,depthMaterial,uniforms,shared,
+  /** Use other patterns of skin lines and pigment, for example once a worker has made them.
+   * @param {object} next - result of tilesOf, skinTiles or plainTiles [none]
+   * @returns {void} nothing [none]
+   * @equation none, bookkeeping
+   * @source none
+   * @limits none
+   */
+  setTiles(next){
+   const {reliefInfo:r,pigmentInfo:p}=next
+   uniforms.uRelief.value=next.relief;uniforms.uReliefScale.value.set(1/r.period,r.slopeRange,r.wall,1)
+   uniforms.uPigment.value=next.pigment;uniforms.uPigmentScale.value.set(1/p.period,p.meanTone)
+   variance=r.variance;api.set(known)
+  },
   /** Apply look settings.
    * @param {object} next - look settings, see skinLook [L*]
    * @returns {object} the numbers in use [none]
@@ -659,7 +698,8 @@ export function createSkin({settings={},shared=scalpUniforms(),tiles=skinTiles()
    * @limits see skinLook
    */
   set(next){
-   const look=skinLook(next,reliefInfo.variance)
+   known={...next}
+   const look=skinLook(next,variance)
    uniforms.uSkinBase.value.fromArray(look.base);uniforms.uSkinTone.value=look.tone;uniforms.uToneSpread.value=look.spread;uniforms.uBaseAlpha2.value=look.baseAlpha2
    uniforms.uWet.value=look.wet;uniforms.uFlakes.value=look.flakes;uniforms.uPoreLook.value=look.pores;uniforms.uNet.value=look.net
    uniforms.uFarPores.value=1-.075*look.pores
@@ -705,7 +745,7 @@ export function createSkin({settings={},shared=scalpUniforms(),tiles=skinTiles()
    */
   dispose(){material.dispose();depthMaterial.dispose();empty.dispose();if(poreTextures){poreTextures.cells.dispose();poreTextures.hairs.dispose()}}
  }
- api.set(settings)
+ api.setTiles(tiles)
  return api
 }
 
@@ -724,19 +764,31 @@ export function bufferGeometry(arrays){
  return shape
 }
 
-// How much of the skin's movement reaches a depth: all of it down to the
-// bottom of the dermis, none at the bone.
+// How the skin's movement goes on below: skin, fat and galea move together, the
+// loose layer under them takes up the difference to the bone. A narrow tent
+// spreads out and fades on its way down.
 const tissueShare=/* glsl */`
-/** Share of the skin movement that reaches a depth.
+/** Movement of the tissue at a depth.
+ * @param {vec2} uv - scalp place [rad]
  * @param {float} depth - depth below the skin [mm]
- * @param {float} dermis - lower edge of the dermis [mm]
- * @param {float} bone - surface of the bone [mm]
- * @returns {float} share, 0 to 1 [none]
- * @equation 1 - (depth - dermis)/(bone - dermis)
- * @source assumption
+ * @param {float} galea - lower face of the galea [mm]
+ * @param {float} bone - lower face of the loose layer [mm]
+ * @returns {vec3} movement [mm]
+ * @equation mean of the skin movement at the place and at six places 1.2 x depth around it, x (1 - (depth - galea)/(bone - galea))
+ * @source 01-layers: skin, fat and galea are bound into one sheet that glides on the loose layer; width of the mean: assumption
  * @limits see limits: tissue-moves
  */
-float tissueShare(float depth,float dermis,float bone){return 1.-clamp((depth-dermis)/max(.01,bone-dermis),0.,1.);}
+vec3 tissueShift(vec2 uv,float depth,float galea,float bone){
+ float share=1.-clamp((depth-galea)/max(.01,bone-galea),0.,1.);
+ if(share<=0.)return vec3(0.);
+ vec3 moved=scalpShift(uv);
+ if(depth>.05){
+  float reach=1.2*depth/92.;
+  for(int i=0;i<6;i++){float a=1.0471976*float(i);moved+=scalpShift(uv+reach*vec2(cos(a),sin(a)/max(.2,cos(uv.x))));}
+  moved/=7.;
+ }
+ return share*moved;
+}
 `
 
 // Light for wet, cloudy tissue: soft edge of the shadow side, normal highlight.
@@ -896,8 +948,8 @@ Tissue fatAt(vec2 q){
  Tissue t;
  t.colour=mix(uLayer[3],uLayerTwo[3],clamp(.05+.45*lobe.z+.50*(two(q*.55,35.)-.35),0.,1.));
  // Light runs through the grains: their edges turn redder, not black.
- t.colour*=(.86+.22*grain.z)*mix(vec3(1.05),vec3(.93,.70,.56),edge)*mix(vec3(1.02),vec3(.97,.92,.88),dent);
- t.colour=mix(t.colour,t.colour*vec3(1.02,.64,.54),.65*smoothstep(.55,.85,two(q*.9,37.)));
+ t.colour*=(.86+.22*grain.z)*mix(vec3(1.05),vec3(.94,.78,.62),edge)*mix(vec3(1.02),vec3(.97,.92,.88),dent);
+ t.colour=mix(t.colour,t.colour*vec3(1.,.76,.62),.55*smoothstep(.55,.85,two(q*.9,37.)));
  t.colour=mix(t.colour,vec3(.46,.10,.06),.30*(1.-smoothstep(.015,.08,grain.y))*smoothstep(.5,.75,two(q*1.6,39.)));
  t.colour=mix(t.colour,mix(vec3(.42,.17,.12),vec3(.64,.38,.31),fibre),.75*wall);
  t.slope=(.55*exp(-2.6*border)*in1+.62*edge*keep(size)*in2+.22*dent*in3)*(1.-.7*wall);
@@ -1068,10 +1120,10 @@ Tissue tissueAt(out vec2 q){
  * @param {object} shared - result of scalpUniforms [none]
  * @param {string} name - key for the shader store [none]
  * @param {string} head - GLSL for attributes and uniforms [none]
- * @param {string} share - GLSL expression: share of the skin movement at this point [none]
+ * @param {string} share - three GLSL expressions: depth of the point, lower face of the galea and of the loose layer [mm]
  * @param {object} uniforms - further uniforms [none]
  * @returns {object} THREE.MeshDepthMaterial [none]
- * @equation point = rest point + share x movement
+ * @equation point = rest point + movement at its depth
  * @source none, the same formula as the visible material
  * @limits none
  */
@@ -1088,7 +1140,7 @@ function movingDepth(shared,name,head,share,uniforms={}){
   Object.assign(shader.uniforms,shared,uniforms)
   shader.vertexShader='uniform vec2 uGeometryToUnit;uniform vec2 uUnitToMm;\n'+scalpCoordinates+scalpMovement+tissueShare+head+shader.vertexShader
    .replace('#include <begin_vertex>',`vec3 restUnit=vec3(position.x*uGeometryToUnit.x,8.+(position.y-8.)*uGeometryToUnit.y,position.z);
-   vec3 transformed=position+(${share})*scalpShift(scalpUV(restUnit))/vec3(uUnitToMm*uGeometryToUnit,1.);`)
+   vec3 transformed=position+tissueShift(scalpUV(restUnit),${share})/vec3(uUnitToMm*uGeometryToUnit,1.);`)
  }
  /** Name of this shader in the store of THREE.
   * @returns {string} name [none]
@@ -1104,12 +1156,13 @@ function movingDepth(shared,name,head,share,uniforms={}){
  * @param {object} options - what to build [none]
  * @param {object} [options.settings={}] - scalp settings, skinTone is used [L*]
  * @param {object} [options.shared=scalpUniforms()] - uniforms shared with the skin [none]
+ * @param {function} [options.extend=null] - gets the finished shader for further changes [none]
  * @returns {object} {material, depthMaterial, uniforms, set, dispose} [none]
  * @equation layer from depth and local thickness; borders made wavy by noise; relief from the picture-space slope of a height
  * @source 01-layers thickness; 08 X01, X12 to X15, K10 colours; see layerLook in geometry.js
  * @limits see limits: tissue-look, tissue-moves
  */
-export function createTissue({settings={},shared=scalpUniforms()}={}){
+export function createTissue({settings={},shared=scalpUniforms(),extend=null}={}){
  const uniforms={...shared,uLayer:{value:layerOrder.map(()=>new T.Vector3())},uLayerTwo:{value:layerOrder.map(()=>new T.Vector3())},uLayerRough:{value:layerOrder.map(name=>layerLook[name].rough)}}
  const material=new T.MeshPhysicalMaterial({color:0xffffff,roughness:.4,ior:1.38,side:T.DoubleSide})
  const attributes='attribute vec3 aCut;attribute vec4 aNear;attribute vec4 aFar;\n'
@@ -1125,7 +1178,7 @@ export function createTissue({settings={},shared=scalpUniforms()}={}){
   shader.vertexShader='uniform vec2 uGeometryToUnit;uniform vec2 uUnitToMm;\n'+attributes+'varying vec3 vCut;varying vec4 vNear;varying vec4 vFar;\n'+scalpCoordinates+scalpMovement+tissueShare+shader.vertexShader
    .replace('#include <begin_vertex>',`vCut=aCut;vNear=aNear;vFar=aFar;
    vec3 restUnit=vec3(position.x*uGeometryToUnit.x,8.+(position.y-8.)*uGeometryToUnit.y,position.z);
-   vec3 transformed=position+tissueShare(aCut.z,aNear.y,aFar.z)*scalpShift(scalpUV(restUnit))/vec3(uUnitToMm*uGeometryToUnit,1.);`)
+   vec3 transformed=position+tissueShift(scalpUV(restUnit),aCut.z,aNear.w,aFar.x)/vec3(uUnitToMm*uGeometryToUnit,1.);`)
   shader.fragmentShader=shader.fragmentShader
    .replace('#include <lights_physical_pars_fragment>','#include <lights_physical_pars_fragment>\n'+tissueFragmentHead+wetLight)
    .replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
@@ -1149,6 +1202,7 @@ export function createTissue({settings={},shared=scalpUniforms()}={}){
     // The pit gets darker towards its floor.
     diffuseColor.rgb*=1.-.28*smoothstep(0.,1.,vCut.z/max(1.,vFar.w));
    }`)
+  extend?.(shader)
  }
  /** Name of this shader in the store of THREE.
   * @returns {string} name [none]
@@ -1156,8 +1210,8 @@ export function createTissue({settings={},shared=scalpUniforms()}={}){
   * @source three 0.179 shader parts
   * @limits none
   */
- material.customProgramCacheKey=()=>'scalp-tissue'
- const depthMaterial=movingDepth(shared,'tissue',attributes,'tissueShare(aCut.z,aNear.y,aFar.z)')
+ material.customProgramCacheKey=()=>'scalp-tissue'+(extend?'-more':'')
+ const depthMaterial=movingDepth(shared,'tissue',attributes,'aCut.z,aNear.w,aFar.x')
  const api={material,depthMaterial,uniforms,
   /** Apply the skin tone to the outer skin.
    * @param {object} next - scalp settings, skinTone is used [L*]
@@ -1211,13 +1265,14 @@ ${noiseFunctions}
  * @param {object} [options.settings={}] - scalp settings, skinTone is used [L*]
  * @param {object} [options.shared=scalpUniforms()] - uniforms shared with the skin [none]
  * @param {number[]} [options.hair=[.0125,.0085,.0065]] - linear colour of the hair [none]
+ * @param {function} [options.extend=null] - gets the finished shader for further changes [none]
  * @returns {object} {material, depthMaterial, uniforms, set, setDepths, dispose} [none]
  * @equation sight line at distance h from the middle line passes sqrt(R^2-h^2) - sqrt(r^2-h^2) of sheath; clearness exp(-path/0.16 mm)
  * @source 08 picture 26 (fresh grafts), 03-follicle sizes
  * @limits see limits: root-look, tissue-moves
  */
-export function createRoots({settings={},shared=scalpUniforms(),hair=[.0125,.0085,.0065]}={}){
- const uniforms={...shared,uRootSkin:{value:new T.Vector3()},uRootHair:{value:new T.Vector3(...hair)},uRootDepths:{value:new T.Vector2(1.6,6)}}
+export function createRoots({settings={},shared=scalpUniforms(),hair=[.0125,.0085,.0065],extend=null}={}){
+ const uniforms={...shared,uRootSkin:{value:new T.Vector3()},uRootHair:{value:new T.Vector3(...hair)},uRootDepths:{value:new T.Vector2(4.6,5.6)}}
  const material=new T.MeshPhysicalMaterial({color:0xffffff,roughness:.33,ior:1.4,side:T.DoubleSide})
  const attributes='attribute vec3 aOffset;attribute vec3 aAxis;attribute vec2 aAlong;attribute float aCore;attribute float aPart;attribute float aDepth;uniform vec2 uRootDepths;\n'
  /** Puts the scalp code into the shader THREE builds.
@@ -1232,7 +1287,7 @@ export function createRoots({settings={},shared=scalpUniforms(),hair=[.0125,.008
   shader.vertexShader='uniform vec2 uGeometryToUnit;uniform vec2 uUnitToMm;\n'+attributes+'varying vec3 vOffset;varying vec3 vAxis;varying vec2 vAlong;varying float vCore;varying float vPart;varying vec3 vRestMm;\n'+scalpCoordinates+scalpMovement+tissueShare+shader.vertexShader
    .replace('#include <begin_vertex>',`vOffset=normalize(normalMatrix*aOffset)*length(aOffset);vAxis=mat3(modelViewMatrix)*aAxis;vAlong=aAlong;vCore=aCore;vPart=aPart;vRestMm=position;
    vec3 restUnit=vec3(position.x*uGeometryToUnit.x,8.+(position.y-8.)*uGeometryToUnit.y,position.z);
-   vec3 transformed=position+tissueShare(aDepth,uRootDepths.x,uRootDepths.y)*scalpShift(scalpUV(restUnit))/vec3(uUnitToMm*uGeometryToUnit,1.);`)
+   vec3 transformed=position+tissueShift(scalpUV(restUnit),aDepth,uRootDepths.x,uRootDepths.y)/vec3(uUnitToMm*uGeometryToUnit,1.);`)
   shader.fragmentShader=shader.fragmentShader
    .replace('#include <lights_physical_pars_fragment>','#include <lights_physical_pars_fragment>\n'+rootFragmentHead+wetLight)
    .replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
@@ -1271,6 +1326,7 @@ export function createRoots({settings={},shared=scalpUniforms(),hair=[.0125,.008
     }
     diffuseColor.rgb=colour;wetSoft=1.4;
    }`)
+  extend?.(shader)
  }
  /** Name of this shader in the store of THREE.
   * @returns {string} name [none]
@@ -1278,8 +1334,8 @@ export function createRoots({settings={},shared=scalpUniforms(),hair=[.0125,.008
   * @source three 0.179 shader parts
   * @limits none
   */
- material.customProgramCacheKey=()=>'scalp-roots'
- const depthMaterial=movingDepth(shared,'roots',attributes,'tissueShare(aDepth,uRootDepths.x,uRootDepths.y)',{uRootDepths:uniforms.uRootDepths})
+ material.customProgramCacheKey=()=>'scalp-roots'+(extend?'-more':'')
+ const depthMaterial=movingDepth(shared,'roots',attributes,'aDepth,uRootDepths.x,uRootDepths.y',{uRootDepths:uniforms.uRootDepths})
  const api={material,depthMaterial,uniforms,
   /** Apply the skin tone to the upper end of the roots.
    * @param {object} next - scalp settings, skinTone is used [L*]
@@ -1289,15 +1345,15 @@ export function createRoots({settings={},shared=scalpUniforms(),hair=[.0125,.008
    * @limits none
    */
   set(next){const rgb=layerColours(next).epidermis;uniforms.uRootSkin.value.fromArray(rgb);return rgb},
-  /** Tell the roots where the dermis ends and the bone starts, so they move like the tissue round them.
-   * @param {number} dermis - depth of the lower edge of the dermis [mm]
-   * @param {number} bone - depth of the bone surface [mm]
+  /** Tell the roots where the galea and the loose layer end, so they move like the tissue round them.
+   * @param {number} galea - depth of the lower face of the galea [mm]
+   * @param {number} bone - depth of the lower face of the loose layer [mm]
    * @returns {void} nothing [none]
-   * @equation see tissueShare
+   * @equation see tissueShift
    * @source geometry.js cutaway
    * @limits one pair of depths for all roots of a cut
    */
-  setDepths(dermis,bone){uniforms.uRootDepths.value.set(dermis,bone)},
+  setDepths(galea,bone){uniforms.uRootDepths.value.set(galea,bone)},
   /** Free the graphics memory.
    * @returns {void} nothing [none]
    * @equation none, bookkeeping

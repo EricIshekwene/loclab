@@ -150,29 +150,30 @@ export function along(line,at,out=[0,0,0]){
 export function movement({from,to,scalp=null}){
  let far=0
  for(let j=0;j<from.length;j++)far=max(far,abs(to[j][0]-from[j][0]),abs(to[j][1]-from[j][1]),abs(to[j][2]-from[j][2]))
- const bent=far>1e-5,skin=!!scalp?.moved,turns=bent?turnsOf(from,to):null,a=[0,0,0],b=[0,0,0],c=[0,0,0],d=[0,0,0],n=[0,0,0],q=[0,0,0,1],spot=[0,0,0]
+ const bent=far>1e-5,skin=!!scalp?.moved,turns=bent?turnsOf(from,to):null,a=[0,0,0],b=[0,0,0],c=[0,0,0],d=[0,0,0],q=[0,0,0,1],spot=[0,0,0],uv=[0,0]
  /** Where a point of a hair would be now if the skin had not moved.
   * @param {number} x - its place when the hair was made [mm]
   * @param {number} y - second number [mm]
   * @param {number} z - third number [mm]
   * @param {number} at - place on the guide that it belongs to, counted in joints [none]
   * @param {number[]} out - receives the place [mm]
+  * @param {number} share - how much the point follows the loc: 0 skin, 1 loc; less than 0 for the usual change from one to the other [none]
   * @returns {number[]} out
   * @equation as `movement` with D = 0
   * @source as `movement`
   * @limits as `movement`
   */
- function near(x,y,z,at,out=[0,0,0]){
+ function near(x,y,z,at,out=[0,0,0],share=-1){
   out[0]=x;out[1]=y;out[2]=z
   if(!bent)return out
-  const k=smooth(0,choices.root,at),i=min(from.length-1,floor(at)),t=at-i,m=turns[i],o=turns[min(i+1,from.length-1)] // not a limit: the last joint has no next one
+  const k=share<0?smooth(0,choices.root,at):share,i=min(from.length-1,floor(at)),t=at-i,m=turns[i],o=turns[min(i+1,from.length-1)] // not a limit: the last joint has no next one
   for(let c=0;c<4;c++)q[c]=m[c]+t*(o[c]-m[c])
   const size=sqrt(q[0]*q[0]+q[1]*q[1]+q[2]*q[2]+q[3]*q[3])
   for(let c=0;c<4;c++)q[c]/=size
   along(from,at,a);along(to,at,b)
-  const u=x-a[0],v=y-a[1],w=z-a[2],free=skin?1-k:0
+  const u=x-a[0],v=y-a[1],w=z-a[2],free=1-k
   turned(q,u,v,w,c)
-  // On skin that can move the pore end belongs to the skin, without one it follows the guide.
+  // The pore end belongs to the skin, the other end to the loc.
   out[0]=b[0]+u+k*(c[0]-u);out[1]=b[1]+v+k*(c[1]-v);out[2]=b[2]+w+k*(c[2]-w)
   out[0]+=free*(x-out[0]);out[1]+=free*(y-out[1]);out[2]+=free*(z-out[2])
   return out
@@ -183,29 +184,46 @@ export function movement({from,to,scalp=null}){
   * @param {number} z - third number [mm]
   * @param {number} at - place on the guide that it belongs to, counted in joints [none]
   * @param {number[]} out - receives the place now [mm]
+  * @param {number} share - as in `near`; 0 for what still stands of a hair that was cut, 1 for a hair that is out of its pore but still in the loc [none]
   * @returns {number[]} out
   * @equation as `movement`
   * @source as `movement`
   * @limits as `movement`
   */
- function place(x,y,z,at,out=[0,0,0]){
-  near(x,y,z,at,out)
-  if(!skin||at>choices.near)return out
-  const free=1-smooth(0,choices.root,at)
+ function place(x,y,z,at,out=[0,0,0],share=-1){
+  near(x,y,z,at,out,share)
+  const free=skin?1-(share<0?smooth(0,choices.root,at):share):0
   if(free>0){
    spot[0]=x;spot[1]=y;spot[2]=z
    scalp.skinAt(spot,d)
    out[0]+=free*d[0];out[1]+=free*d[1];out[2]+=free*d[2]
   }
+  if(!skin||at>choices.near)return out
   // Which skin lies under it now, and how high is it over that?
-  const {map}=scalp.built
-  spot[0]=x;spot[1]=y;spot[2]=z
-  const low=min(map.height(spot,n),choices.over)
+  const low=min(above(x,y,z),choices.over)
   scalp.lift(out,d)
-  for(let c=0;c<3;c++)spot[c]=out[c]-d[c]
-  const height=map.height(spot,n)
-  if(height<low)for(let c=0;c<3;c++)out[c]+=(low-height)*n[c]
+  const x1=out[0]-d[0],y1=out[1]-d[1],z1=out[2]-d[2],height=above(x1,y1,z1)
+  if(height<low){
+   const far=hypot(x1,y1-8,z1-53),more=(low-height)/far
+   out[0]+=more*x1;out[1]+=more*(y1-8);out[2]+=more*(z1-53)
+  }
   return out
+ }
+ /** Height of a point over the resting skin, along the line from the middle of the head.
+  * @param {number} x - place [mm]
+  * @param {number} y - second number [mm]
+  * @param {number} z - third number [mm]
+  * @returns {number} height, negative inside the head [mm]
+  * @equation |p - c| - R(u, v), R from the fourth number of the wide grid
+  * @source `scalpHeight` in shader-chunks.js, number for number
+  * @limits root-over-skin in shader-chunks.js
+  */
+ function above(x,y,z){
+  const {u0,v0,du,dv,nu,nv,data}=scalp.levels[0]
+  spot[0]=x;spot[1]=y;spot[2]=z
+  scalp.built.map.placeOf(spot,uv)
+  const a=min(nu-1,max(0,(uv[0]-u0)/du)),b=min(nv-1,max(0,(uv[1]-v0)/dv)),i=min(nu-2,floor(a)),j=min(nv-2,floor(b)),r=a-i,t=b-j,k=4*(j*nu+i)+3,q=k+4*nu // not a limit: beyond the grid its edge counts
+  return hypot(x,y-8,z-53)-((1-r)*(1-t)*data[k]+r*(1-t)*data[k+4]+(1-r)*t*data[q]+r*t*data[q+4])
  }
  // How fast the mix of the two movements changes along a hair says how much it can be drawn out.
  let shift=0,turn=0,long=0
@@ -292,7 +310,7 @@ export const fit=({far,along:deep},pixel=0)=>far<=max(choices.half,pixel)?deep:c
  * @param {object} move - result of `movement` [none]
  * @param {object} ray - {origin, direction}: the pointer as a ray in head axes, direction of length 1 [mm, none]
  * @param {object} reach - {tolerance, pixel}: how far beside the ray a hair may be; size of a pixel of the screen there [mm]
- * @param {(Function|null)} pieces - pieces(serial) -> how many pieces of a hair from the skin on can be taken, 0 for none; null when all of them can [none]
+ * @param {(Function|null)} pieces - pieces(serial) -> how many pieces of a hair from the skin on can be taken, 0 for none; null when all of them can; a hair with less than all is a stump and stays with the skin [none]
  * @param {number} sight - how far along the ray one can see [mm]
  * @returns {(object|null)} {serial, index, t, at, score}: number of the hair; piece of it and place on that piece; the point there [mm]; the smaller the score, the better [none]; null when no hair is near
  * @equation the place with the least `fit` wins
@@ -300,7 +318,8 @@ export const fit=({far,along:deep},pixel=0)=>far<=max(choices.half,pixel)?deep:c
  * @limits drawn-group
  */
 export function hairUnder(g,move,{origin,direction},{tolerance,pixel=0},pieces=null,sight=Infinity){
- const {N,hairs,packed,lengths}=g.userData,p=g.attributes.position.array,joint=g.attributes.labIndex.array,stride=packed?3:6,turn=packed?1:4,a=[0,0,0],b=[0,0,0],c=[0,0,0],d=[0,0,0],hit={far:0,along:0,t:0},[ox,oy,oz]=origin,[wx,wy,wz]=direction,{group,loose}=choices
+ const {N,hairs,packed,lengths}=g.userData,p=g.attributes.position.array,joint=g.attributes.labIndex.array,stride=packed?3:6,turn=packed?1:4,a=[0,0,0],b=[0,0,0],c=[0,0,0],d=[0,0,0],hit={far:0,along:0,t:0},[ox,oy,oz]=origin,[wx,wy,wz]=direction,{group}=choices
+ let follow=-1
  /** Reads one point of a hair where it is now.
   * @param {number} j - number of the point among all hairs [none]
   * @param {number[]} out - receives the point [mm]
@@ -309,7 +328,7 @@ export function hairUnder(g,move,{origin,direction},{tolerance,pixel=0},pieces=n
   * @source this file
   * @limits none
   */
- const read=(j,out)=>{const k=j*stride;if(move.still){out[0]=p[k];out[1]=p[k+1];out[2]=p[k+2]}else move.place(p[k],p[k+1],p[k+2],joint[j*turn],out)}
+ const read=(j,out)=>{const k=j*stride;if(move.still){out[0]=p[k];out[1]=p[k+1];out[2]=p[k+2]}else move.place(p[k],p[k+1],p[k+2],joint[j*turn],out,follow)}
  /** Reads one point of a hair where it would be on skin that has not moved.
   * @param {number} j - number of the point among all hairs [none]
   * @param {number[]} out - receives the point [mm]
@@ -318,7 +337,7 @@ export function hairUnder(g,move,{origin,direction},{tolerance,pixel=0},pieces=n
   * @source this file
   * @limits none
   */
- const guess=(j,out)=>{const k=j*stride;if(move.still){out[0]=p[k];out[1]=p[k+1];out[2]=p[k+2]}else move.near(p[k],p[k+1],p[k+2],joint[j*turn],out)}
+ const guess=(j,out)=>{const k=j*stride;if(move.still){out[0]=p[k];out[1]=p[k+1];out[2]=p[k+2]}else move.near(p[k],p[k+1],p[k+2],joint[j*turn],out,follow)}
  /** Does the pointer pass a point within a distance?
   * @param {number[]} q - the point [mm]
   * @param {number} far - square of the distance [mm2]
@@ -332,6 +351,7 @@ export function hairUnder(g,move,{origin,direction},{tolerance,pixel=0},pieces=n
  for(let serial=0;serial<hairs;serial++){
   const count=pieces?min(N,pieces(serial)):N
   if(!count)continue
+  follow=count<N?0:-1
   const first=serial*(N+1),long=(lengths?.[serial]>0?lengths[serial]:Infinity)*move.stretch,share=group/N // not a limit: old cases do not know the length of a hair, so all of it is looked at
   for(let i=0;i<count;i+=group){
    // First without the skin, which is ten times faster and enough for most of them. The pore speaks for the whole hair.
