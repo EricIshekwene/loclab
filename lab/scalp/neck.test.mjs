@@ -5,6 +5,10 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import '../../sim-engine.js'
+import {insideFor} from '../hair/inside.js'
+import {hairBase} from '../hair/settings.js'
+import {fixedBelow} from '../hair/root-hairs.js'
+import {valuesOf} from '../hair/settings.js'
 import {Simulation} from '../simulation.js'
 import {choices} from './index.js'
 
@@ -105,4 +109,20 @@ test('when there is no room for another place in the skin, the loc that is left 
   assert.ok(far(after[0],after[2])<1,'the first loc jumped by '+far(after[0],after[2])+' mm when its place was given up')
   assert.ok(far(after[1],after[3])<1e-6,'the second loc must not notice, but it moved by '+far(after[1],after[3])+' mm')
  }finally{choices.places=places}
+})
+
+test('a loc that is made of single hairs is calm in the hand and comes home, however short it is',async()=>{
+ await insideFor(valuesOf(hairBase))
+ for(const day of [0,100,365]){
+  const sim=new Simulation(engine,'pair').open({...hairBase,'hair.on':true,ageDays:day}),h=sim.find('L01.06'),first=shape(sim),index=Math.round((h.line.length-1)/2),lost=()=>sim.living.lost().length
+  const {scalp}=sim.living,shortest=scalp.rootsUnder(scalp.locs.get('L01.06').strand).contour.reduce((a,b)=>Math.min(a,b))
+  // Caught once is not held: a hair that is caught right above the skin must not pull like a stiff wire.
+  assert.ok(shortest>1,`day ${day}: a root hair of ${shortest} mm`)
+  pull(sim,'L01.06',index,12)
+  const piece=h.L/(h.line.length-1),stem=sim.solver.byId.get('L01.06').stem*piece,reach=fixedBelow(h,sim.settings,choices.reach);assert.ok(Math.abs(stem-reach)<piece,`day ${day}: stem of ${stem} mm, root hairs up to ${reach} mm`)
+  const gone=lost();let last=shape(sim),steps=0,biggest=0
+  while(sim.playing&&steps<4000){sim.integrate();const now=shape(sim),away=far(last,first);biggest=max(biggest,far(now,last)/(.3+Math.sqrt(2*9810*away)/90));last=now;steps++}
+  assert.ok(!sim.playing,'the clock never stopped');assert.ok(biggest<1,`day ${day}: a step ${biggest} times as large as in a free fall`)
+  assert.ok(far(last,first)<.5,`day ${day}: at the end ${far(last,first)} mm from its place`);assert.equal(lost(),gone,`day ${day}: hairs came out although nobody pulled any more`)
+ }
 })
