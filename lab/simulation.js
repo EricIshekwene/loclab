@@ -29,6 +29,7 @@ import {releasePose} from './release-pose.js'
 import {fit, hairNow, hairUnder, movement, nearest, skinOnRay} from './scalp/drawn.js'
 import {choices as handed, Host, moveHand, readHost} from './scalp/host.js'
 import {hasScalp, scalpBase, scalpKeys, withoutScalp} from './scalp/settings.js'
+import {hairBase} from './hair/settings.js'
 import {appearanceOf, sectionKey} from './section-key.js'
 import {matchedRows, matchedTable} from './series.js'
 import {base, crownPair, liveKeys, lockable, specs, stageCurls, stageLengths, startingLocks, stock} from './settings.js'
@@ -235,6 +236,8 @@ export class Simulation {
     const bare = withoutScalp(settings)
     if (!this.living) return bare
     for (const key of scalpKeys) bare[key] = settings[key] ?? scalpBase[key]
+    // A case from before the growth engine keeps its hair: there the engine is off.
+    for (const key in hairBase) bare[key] = settings[key] ?? hairBase[key]
     return bare
   }
   /** Locks of a new case.

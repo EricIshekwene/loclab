@@ -7,7 +7,7 @@
 //  - the brow point lies 34.7 mm above the ear notch; soldiers in that plane have 34.8 (09-B23, B17): 0 degrees
 // So it stands in the plane within about 2 degrees, less than the two checks can tell apart. No turn is applied.
 // A turn of 2 degrees would change the height above the ear by 0.1 mm and ear to back by 1.3 mm.
-import data from '../data.js'
+import {shell} from '../head-data.js'
 import tables from './template-data.js'
 const {hypot,max,min}=Math
 
@@ -42,7 +42,7 @@ export const middle=Object.freeze([0,8,53])
  * @source lab/data.js `shell`; the rows before and after it: lab/shape/tables.mjs, rays on the same mesh
  * @limits see limits of tables.mjs: table-ear-bridge
  */
-export const todayMap=Object.freeze({columns:135,rows:167,perRadian:50,startU:-1.34,startV:-1.12,endU:1.34,endV:2.2,before:0,radii:data.shell})
+export const todayMap=Object.freeze({columns:135,rows:167,perRadian:50,startU:-1.34,startV:-1.12,endU:1.34,endV:2.2,before:0,radii:shell})
 const front=tables.front.length/135,back=tables.back.length/135
 /** Radii of the scalp on a wider map: lower hairlines and lower napes.
  * @type {object} {columns, rows, before, startU, startV, endU, endV, radii}; `before` = rows in front of today's first row [mm, rad]
@@ -50,7 +50,7 @@ const front=tables.front.length/135,back=tables.back.length/135
  * @source lab/shape/tables.mjs
  * @limits see limits
  */
-export const wideMap=Object.freeze({...todayMap,rows:front+167+back,startV:-1.12-front/50,endV:2.2+back/50,before:front,radii:Float64Array.from([...tables.front,...data.shell,...tables.back])})
+export const wideMap=Object.freeze({...todayMap,rows:front+167+back,startV:-1.12-front/50,endV:2.2+back/50,before:front,radii:Float64Array.from([...tables.front,...shell,...tables.back])})
 
 /** The coarse shell of sim-engine.js.
  * @type {Uint16Array} 80 columns around, 41 rows from the top down [quarter mm]
