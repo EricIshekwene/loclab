@@ -17,7 +17,7 @@ export const hash=(seed,...words)=>{let h=seed|0;for(const k of words)h=word(h,k
 
 /** What a number is drawn for. Never change or reuse a value: every head would change. */
 export const purposes={person:1,habit:2,phase:3,total:4,age:5,grow:6,rest:7,gap:8,hasGap:9,wait:10,speed:11,short:12,start:13,lost:14,curl:15,curlAlong:16,hand:17,flip:18,flipAt:19,
- lean:20,clump:21,width:22,shape:23,tip:24,pull:25,area:26,loc:27,day:28,wind:29,partner:30,place:31,hold:32,creep:33,break:34,side:35,noise:36,search:37,twist:38,look:39,season:40}
+ lean:20,clump:21,width:22,shape:23,tip:24,pull:25,area:26,loc:27,day:28,wind:29,partner:30,place:31,hold:32,creep:33,break:34,side:35,noise:36,search:37,twist:38,look:39,season:40,square:41}
 
 /** A number between 0 and 1, never exactly 0 or 1.
  * @param {number} seed - number of the head @param {number} purpose - one of `purposes`

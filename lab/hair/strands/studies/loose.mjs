@@ -1,9 +1,9 @@
 // Study "loose": how does loose, tightly coiled hair lie above the scalp when it belongs to no loc?
-// The fast drawing (lab/hair/lie.js) is fitted to what comes out here. Runs the native solver (needs clang).
+// The hair of the app is taken from what comes out here (pack.mjs, lab/hair/crowd.js). Runs the native solver (needs clang).
 //
-//   node lab/hair/strands/studies/loose.mjs --out FOLDER [--curl 4C | --turn 6.34 --rise .386] [--side 14] [--length 30] [--spread .4] [--flip 0] [--stick 1e-5] [--seed 1] [--threads 2] [--seconds 3]
+//   node lab/hair/strands/studies/loose.mjs --out FOLDER [--curl 4C | --turn 6.34 --rise .386] [--wide 13] [--groups 100] [--length 60] [--spread .1] [--flip .3] [--seed 1] [--threads 1] [--seconds 1]
 //
-// Every hair is held in its pore. It starts pulled straight up, as after combing or a wash with the head down, and
+// Every hair is held in its pore, which also gives it a direction. It starts pulled straight up, as after combing or a wash with the head down, and
 // shrinks into its coil among its neighbours. As all hairs start side by side and none can pass another, every
 // winding at the end was made by a free tip. `flip` = chance per turn that the coil changes its hand.
 // The borders of the patch wrap round (`--open 1` leaves them open): what goes out on one side touches what stands on the
@@ -25,18 +25,38 @@ const coilOf=o=>{if(!o.turn)return curls[o.curl];const c=coil({turnMm:o.turn,coi
 /** Way from b to a, to the nearest copy of b when the borders wrap round every `wrap` mm. */
 export const gap=(a,b,wrap)=>{const x=a[0]-b[0],y=a[1]-b[1];return wrap?[x-wrap*round(x/wrap),y-wrap*round(y/wrap)]:[x,y]}
 
-/** The starting patch: straight hairs of different length, pores as far apart as on a head (190 per cm2). */
-export function start({curl='4C',turn:turnMm,rise,side=14,length=30,spread=.4,flip=0,stick=0,seed=1,friction=clean,open=0,spacing=.72,tolerance=3e-4,rounds=60}){
- const [k,t]=coilOf({curl,turn:turnMm,rise}),r=dice(seed),hairs=[],list=[],pores=[],mid=(side-1)/2,turn=2*PI/hypot(k,t);let from=0
- for(let i=0;i<side;i++)for(let j=0;j<side;j++){
-  const n=round(length*(1-spread*r())/seg)+1,a=2*PI*r();let pore;do pore=[(i-mid)*spacing+.15*bell(r),(j-mid)*spacing+.15*bell(r)];while(pores.some(p=>hypot(...gap(p,pore,open?0:side*spacing))<.2));pores.push(pore)
+/** Hair groups as on a scalp: spread without bunching, one to four hairs side by side in each. Places repeat every `wide` mm.
+ * @source 04-layout: groups per cm2, hairs per group, distance inside a group (04-U26), rows across the flow (04-U37)
+ */
+function groupsOn(wide,perCm2,r){
+ const n=round(wide*wide*perCm2/100),middles=[],pores=[]
+ for(let k=0;k<n;k++){let best=null,far=-1;for(let c=0;c<30;c++){const p=[(r()-.5)*wide,(r()-.5)*wide],d=middles.length?min(...middles.map(q=>hypot(...gap(p,q,wide)))):1;if(d>far){far=d;best=p}}middles.push(best)}
+ middles.forEach((m,g)=>{
+  const u=r(),hairs=u<.25?1:u<.65?2:u<.92?3:4,row=r()<.6?PI/2:PI*r(),at=[0];for(let k=1;k<hairs;k++)at.push(at[k-1]+.1+.1*r())
+  for(const d of at)pores.push({g,pore:[m[0]+(d-at.at(-1)/2)*cos(row),m[1]+(d-at.at(-1)/2)*sin(row)]})
+ })
+ return pores
+}
+
+/** The starting patch: straight hairs of different length, combed straight up. The skin holds the direction in which each one leaves it:
+ * they all lean towards +x, by `lean` degrees from upright, and every hair goes on bending the way its root bends, so its first turn goes that way too.
+ * @source lean: exit angle 64 degrees at the crown (04-layout, blend of surgeons' and coiled-hair reports); scatter 6 and 25 degrees with 0.84 shared inside a group (scalp thread); that the coil goes on in the plane of the root, give or take `roll` degrees: assumption from the shape of the follicle (03-M01)
+ */
+export function start({curl='4C',turn:turnMm,rise,wide=13,groups=100,length=60,spread=.1,flip=.3,stick=0,seed=1,friction=clean,open=0,lean=26,roll=30,tolerance=1e-3,rounds=15}){
+ const [k,t]=coilOf({curl,turn:turnMm,rise}),r=dice(seed),hairs=[],list=[],turn=2*PI/hypot(k,t),shared=[];let from=0
+ for(const {g,pore} of groupsOn(wide,groups,r)){
+  shared[g]??=[bell(r),bell(r)]
+  const n=round(length*(1-spread*r())/seg)+1,way=25*PI/180*(.917*shared[g][0]+.4*bell(r)),tilt=(lean+6*bell(r))*PI/180,out=[sin(tilt)*cos(way),sin(tilt)*sin(way),cos(tilt)]
   const own=exp(.13*bell(r)),keep=exp(-seg/8),bends=[],twists=[];let noise=.12*bell(r),hand=r()<.5?1:-1
   for(let m=0;m<n;m++){bends.push(k*own*exp(noise));noise=keep*noise+.12*sqrt(1-keep*keep)*bell(r);if(r()<flip*seg/turn)hand=-hand;twists.push(hand*t)}
+  const a=way+roll*PI/180*(.917*shared[g][1]+.4*bell(r))
   hairs.push({points:Array.from({length:n},(_,m)=>[...pore,m*seg]),natural:'curl',second:[cos(a),sin(a),0],curvature:[bends,0],twist:twists,...scaleFriction(friction,2.1*friction)})
-  list.push({start:from,nodes:n,pore,i,j,inner:!open||max(Math.abs(i-mid),Math.abs(j-mid))<=mid-3});from+=n
+  list.push({start:from,nodes:n,pore,g,out,inner:!open||max(Math.abs(pore[0]),Math.abs(pore[1]))<=wide/2-2});from+=n
  }
- return {list,wrap:open?0:side*spacing,scene:{hairs,...(open?{}:{wrap:[side*spacing,side*spacing]}),inertia:.01,drag:2e4,gravity:[0,0,-9810],adhesion:stick,tolerance,rounds,newtonSteps:1,tools:[{kind:'plane',from:[0,0,-.04],normal:[0,0,1]}]}}
+ return {list,wrap:open?0:wide,scene:{hairs,...(open?{}:{wrap:[wide,wide]}),inertia:.01,drag:2e4,gravity:[0,0,-9810],adhesion:stick,tolerance,rounds,newtonSteps:1,tools:[{kind:'plane',from:[0,0,-.04],normal:[0,0,1]}]}}
 }
+/** The skin round the pore: holds the place, and the direction like a spring [N mm per rad]. @limits nobody measured how stiff a pore is; 0.03 lets the pull of the coil turn a hair by about 6 degrees */
+export function plant(s,list,stiff=.03){for(const h of list){s.hold(h.start).holdSpin(h.start);s.guide[h.start]=stiff/seg**2;for(let c=0;c<3;c++)s.aim[3*h.start+c]=h.out[c]*seg}}
 
 /** Middle line of a coil: mean over one turn of hair; at the ends over what is there. */
 const middleOf=(x,h,half)=>Array.from({length:h.nodes},(_,m)=>{const w=min(half,m,h.nodes-1-m),p=[0,0,0];for(let q=m-w;q<=m+w;q++)for(let c=0;c<3;c++)p[c]+=x[3*(h.start+q)+c]/(2*w+1);return p})
@@ -69,8 +89,8 @@ export function look(s,list,turn,wrap=0){
 }
 
 export async function study(wish){
- const o={curl:'4C',side:14,length:30,spread:.4,flip:0,stick:0,seed:1,threads:2,seconds:3,step:1e-3,...wish},solver=await strandSolver(),folder=o.out;mkdirSync(folder,{recursive:true})
- const {list,scene,wrap}=start(o),s=solver.open(scene);for(const h of list)s.hold(h.start).holdSpin(h.start)
+ const o={curl:'4C',threads:1,seconds:1,step:1e-3,...wish},solver=await strandSolver(),folder=o.out;mkdirSync(folder,{recursive:true})
+ const {list,scene,wrap}=start(o),s=solver.open(scene);plant(s,list)
  writeFileSync(`${folder}/hairs.json`,JSON.stringify({list,seg,wrap,options:{...o,out:undefined}}));const turn=2*PI/hypot(...coilOf(o)),file=`${folder}/result.jsonl`;writeFileSync(file,'')
  let bytes=s.save(),time=0
  while(time<o.seconds-1e-9){
