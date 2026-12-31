@@ -20,7 +20,7 @@ export function HeadPanel({className}: {className?: string}) {
       {scalp.length > 0 && <Folds><More title="Scalp">{scalp.map(key => <SettingRow key={key} name={key} />)}</More></Folds>}
       <Title>Where to look</Title>
       <div className="grid gap-1.5">
-        {!two && <Button variant="secondary" size="sm" onClick={() => void lab.call('isolate', !crop)}>{crop ? 'Show the whole head again' : 'Show only the two chosen locs'}</Button>}
+        {!two && <Button variant="secondary" size="sm" onClick={() => void lab.call('isolate', !crop)}>{crop ? 'Show all locs again' : 'Hide all locs but the two chosen ones'}</Button>}
         <Button variant="secondary" size="sm" disabled={pair === (crownPair as string[]).join()} onClick={() => void lab.call('crownPair')}>Choose the two locs at the crown</Button>
       </div>
       <Title>This head</Title>

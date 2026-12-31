@@ -279,7 +279,13 @@ export class HairLayer {
   // ---- Every frame -------------------------------------------------------------
 
   setLayer(layer: Layer) { this.layer = layer; frameUniforms.uRootsOnly.value = layer === 'roots'; this.shadowChanged = true; for (const loc of this.locs) this.pick(loc) }
-  choose(id: string) { this.chosen = id; if (this.guides) this.guideLook.uniforms.uChosen.value = this.byId.get(id)?.row ?? -1 }
+  // Returns whether that changes the picture.
+  choose(id: string) {
+    const other = id !== this.chosen
+    this.chosen = id
+    if (this.guides) this.guideLook.uniforms.uChosen.value = this.byId.get(id)?.row ?? -1
+    return other
+  }
 
   private pick(loc: Loc) {
     const {base, detail} = loc

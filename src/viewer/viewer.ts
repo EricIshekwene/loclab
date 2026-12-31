@@ -14,16 +14,20 @@ import {ScalpShade} from './scalp-shade'
 import type {Section} from './section'
 import {Finish, Floor} from './stage'
 
-export type Tool = 'look' | 'turn' | 'move' | 'pull' | 'hair' | 'probe' | 'crossing' | 'pick-hair'
+export type Tool = 'look' | 'turn' | 'move' | 'pull' | 'hair' | 'probe' | 'crossing'
 export type Hit = {kind: 'loc'; id: string; index: number; at: number; point: THREE.Vector3; distance: number}
   | {kind: 'head'; point: THREE.Vector3; distance: number}
 
 // What the viewer reports. The interface decides what it means.
+export interface Ray { origin: number[]; direction: number[] }
+// What a drag takes hold of. For a single hair it is whatever hair lies closest
+// to the ray, in the frame of the head.
+export interface Grip { kind: Tool | 'loc'; id?: string; index?: number; ray?: Ray; tolerance?: number }
 export interface Events {
   want(jobs: Wanted[]): void
-  tap(hit: Hit | null, event: PointerEvent, ray: {origin: number[]; direction: number[]}, tolerance: number): void
+  tap(hit: Hit | null, event: PointerEvent, ray: Ray, tolerance: number): void
   // A drag that changes the simulation. `hold` answers with the start point.
-  hold(grip: {kind: string; id?: string; index?: number}): Promise<any>
+  hold(grip: Grip): Promise<any>
   drag(target: unknown): void
   drop(): void
   hover(hit: Hit | null): void
@@ -271,7 +275,9 @@ export class Viewer {
   nudge(x: number, y: number) { this.rig.stop(); this.rig.turn(x * .12, y * .12, this.rig.target.clone()); this.touch(); this.events.view() }
   zoom(factor: number) { this.rig.scroll(Math.log(factor), this.rig.target); this.touch() }
   setLayer(layer: Layer) { this.layer = layer; this.hair.setLayer(layer); this.reshade(); this.invalidate() }
-  choose(id: string) { if (id === this.chosen) return; this.chosen = id; this.hair.choose(id); this.invalidate() }
+  // The chosen loc is lit up, unless the hand works on single hairs.
+  choose(id: string) { this.chosen = id; if (this.hair.choose(this.tool === 'hair' ? '' : id)) this.invalidate() }
+  setTool(tool: Tool) { this.tool = tool; this.choose(this.chosen) }
 
   // ---- Pointing at things --------------------------------------------------------------
 
@@ -325,7 +331,7 @@ export class Viewer {
     const depthOf = (p: THREE.Vector3) => rig.project(p).depth
     interface Drag {
       kind: 'turn-view' | 'pan' | 'held'; x: number; y: number; from: {x: number; y: number}; spot: THREE.Vector3; depth: number; started: boolean; tool: Tool
-      hit: Hit | null; start: any; waiting: boolean; quaternion?: THREE.Quaternion; position?: THREE.Vector3
+      hit: Hit | null; start: any; waiting: boolean; over?: boolean; touch?: boolean; quaternion?: THREE.Quaternion; position?: THREE.Vector3
     }
     let drag: Drag | null = null, pinch: {length: number; x: number; y: number; spot: THREE.Vector3} | null = null, tapped = {time: 0, x: 0, y: 0}
 
@@ -340,7 +346,7 @@ export class Viewer {
       pointers.set(e.pointerId, p)
       rig.stop()
       if (pointers.size === 2) {
-        if (drag?.kind === 'held' && drag.started) this.events.drop()
+        if (drag?.kind === 'held' && drag.started) this.letGo(drag)
         drag = null
         const m = measure(); pinch = {...m, spot: grab(m.x, m.y)}
         return
@@ -348,9 +354,10 @@ export class Viewer {
       const spot = grab(p.x, p.y), sideways = e.button === 1 || e.button === 2 || e.shiftKey
       // The chosen loc can be pulled without a tool. Everything else turns the view.
       const under = !sideways && this.tool === 'look' && this.chosen ? this.pick(p.x, p.y) : null
-      const tool = sideways ? 'look' : under?.kind === 'loc' && under.id === this.chosen ? 'pull' : this.tool, view = tool === 'look' || tool === 'pick-hair'
+      const tool = sideways ? 'look' : under?.kind === 'loc' && under.id === this.chosen ? 'pull' : this.tool, view = tool === 'look'
       drag = {kind: sideways ? 'pan' : view ? 'turn-view' : 'held', ...p, from: p, spot, depth: depthOf(spot), started: false, tool, hit: null, start: null, waiting: false}
-      if (drag.kind === 'held' && tool === 'pull') drag.hit = this.pick(p.x, p.y)
+      if (drag.kind === 'held' && (tool === 'pull' || tool === 'hair')) drag.hit = this.pick(p.x, p.y)
+      drag.touch = e.pointerType !== 'mouse'
     })
     canvas.addEventListener('pointermove', e => {
       const p = at(e)
@@ -388,7 +395,7 @@ export class Viewer {
       if (!d) return
       if (d.started) {
         if (d.kind === 'turn-view') rig.release(d.spot, e.timeStamp)
-        if (d.kind === 'held') this.events.drop()
+        if (d.kind === 'held') this.letGo(d)
         this.touch()
         return
       }
@@ -402,7 +409,7 @@ export class Viewer {
         return
       }
       tapped = {time: e.timeStamp, ...p}
-      this.events.tap(hit, e, this.modelRay(p.x, p.y), 5 / rig.density(hit?.distance ?? rig.distance))
+      this.events.tap(hit, e, this.modelRay(p.x, p.y), this.reach(e.pointerType !== 'mouse', hit?.distance))
     }
     canvas.addEventListener('pointerup', end)
     canvas.addEventListener('pointercancel', end)
@@ -422,23 +429,34 @@ export class Viewer {
   }
 
   private dragging = false
+  // How far beside a hair a finger or a mouse may land, in mm at that distance.
+  private reach(touch: boolean, distance = this.rig.distance) { return (touch ? 14 : 6) / this.rig.density(distance) }
   private beginHold(drag: any) {
     const {tool} = drag
-    const grip = tool === 'pull' ? drag.hit?.kind === 'loc' ? {kind: 'loc', id: drag.hit.id, index: drag.hit.index} : null
-      : tool === 'hair' ? {kind: 'hair'} : tool === 'probe' ? {kind: 'probe', id: this.probe} : tool === 'crossing' ? {kind: 'crossing'} : {kind: tool}
+    const {hit} = drag, loc = hit?.kind === 'loc' ? hit : null
+    const grip: Grip | null = tool === 'pull' ? loc && {kind: 'loc', id: loc.id, index: loc.index}
+      : tool === 'hair' ? {kind: 'hair', id: loc?.id, ray: this.modelRay(drag.from.x, drag.from.y), tolerance: this.reach(drag.touch, hit?.distance)}
+      : tool === 'probe' ? {kind: 'probe', id: this.probe} : {kind: tool}
     if (!grip) { drag.kind = 'turn-view'; return }
     drag.waiting = true
     drag.quaternion = this.model.quaternion.clone()
     drag.position = this.offsetOf()
     this.events.hold(grip).then(start => {
       drag.waiting = false
-      if (!start) { drag.kind = 'turn-view'; return }
+      if (!start) { drag.kind = drag.over ? '' : 'turn-view'; return }
       drag.start = start
       if (Array.isArray(start) && tool !== 'crossing') {
         const spot = new THREE.Vector3(...start as [number, number, number]).applyMatrix4(this.model.matrixWorld)
         drag.depth = this.rig.project(spot).depth
       }
-    }, () => { drag.waiting = false; drag.kind = 'turn-view' })
+      // The pointer has moved on meanwhile, or has already let go.
+      this.moveHeld(drag, drag)
+      if (drag.over) this.events.drop()
+    }, () => { drag.waiting = false; drag.kind = drag.over ? '' : 'turn-view' })
+  }
+  private letGo(drag: any) {
+    drag.over = true
+    if (!drag.waiting && drag.start) this.events.drop()
   }
   private offsetOf() { return this.model.position.clone().sub(middle).add(offset.copy(middle).applyQuaternion(this.model.quaternion)) }
   private moveHeld(drag: any, p: {x: number; y: number}) {
@@ -462,8 +480,8 @@ export class Viewer {
     if (now - this.hoverTime < 40 && x >= 0) return
     this.hoverTime = now
     const hit = x < 0 ? null : this.pick(x, y, 3)
-    const sure = hit?.kind === 'loc' && (this.tool === 'pull' || (this.tool === 'look' && hit.id === this.chosen))
-    this.canvas.style.cursor = this.tool === 'pick-hair' ? 'crosshair' : sure ? 'grab' : hit?.kind === 'loc' ? 'pointer' : 'default'
+    const sure = hit?.kind === 'loc' && (this.tool === 'pull' || this.tool === 'hair' || (this.tool === 'look' && hit.id === this.chosen))
+    this.canvas.style.cursor = sure ? 'grab' : hit?.kind === 'loc' ? 'pointer' : 'default'
     this.events.hover(hit)
   }
 
@@ -531,12 +549,13 @@ export class Viewer {
   private readonly draw = (now: number) => {
     this.raf = 0
     if (this.disposed) return
-    const dt = Math.min(.1, Math.max(.001, (now - this.last) / 1000)), continuous = now - this.last < 400
+    const passed = now - this.last, dt = Math.min(.1, Math.max(.001, passed / 1000)), continuous = this.wasMoving && passed < 5000
     this.last = now
     const flying = this.rig.tick(now, dt)
     if (flying) { this.touched = performance.now(); this.gathered = 0; this.events.view() }
     const from = performance.now(), moving = flying || this.dragging || from - this.touched < 140, filling = !moving && this.filling
-    this.adapt(moving, continuous, dt * 1000)
+    this.adapt(moving, continuous, passed)
+    this.wasMoving = moving
     if (filling && this.slow) this.quality = 1 / 8
     this.news = false
 
@@ -555,16 +574,23 @@ export class Viewer {
       if (this.scale !== 1) this.fitTargets(1)
       return
     }
-    if (continuous) this.slowest += (ms - this.slowest) * .3
-    if (this.quality === 1 && this.gathered === 0 && !continuous) this.quality = this.start
-    if (!continuous) return
-    if (this.slowest > 27) this.quality = Math.max(1 / 16, this.quality * .72)
-    else if (this.slowest < 19.5) this.quality = Math.min(1, this.quality * 1.15)
-    this.start = this.quality
-    // The last resort is a smaller picture.
-    if (this.slowest > 60 && this.quality <= 1 / 15 && this.scale > .5) this.fitTargets(.5)
+    if (!continuous) { this.quality = this.start.quality; this.fitTargets(this.start.scale); return }
+    this.slowest += (ms - this.slowest) * (ms > 120 ? .8 : .3)
+    // Near by, the time goes into pixels, so a coarser picture helps most. From
+    // afar it goes into the number of hairs.
+    const near = this.rig.density() * this.ratio > 12
+    if (this.slowest > 27) {
+      if (this.scale > .5 && (near ? this.slowest > 45 : this.slowest > 60 && this.quality <= 1 / 15)) { this.fitTargets(.5); this.slowest *= .4 }
+      else this.quality = Math.max(1 / 16, this.quality * Math.max(.3, Math.min(.72, 27 / this.slowest)))
+    } else if (this.slowest < 19.5) {
+      if (this.quality < 1) this.quality = Math.min(1, this.quality * 1.15)
+      else if (this.scale < 1 && this.slowest < 7) this.fitTargets(1)
+    }
+    this.start = {quality: this.quality, scale: this.scale}
   }
-  private start = this.quality
+  // What the last motion could keep up with. The next one begins there.
+  private start = {quality: 1, scale: 1}
+  private wasMoving = false
 
   private render(moving: boolean, filling: boolean) {
     const {renderer, rig, model} = this, gathering = !moving && !filling

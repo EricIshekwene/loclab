@@ -37,6 +37,7 @@ export function Dialogs() {
       <ul className="grid gap-2 leading-relaxed">
         <li><b className="font-semibold">Look around.</b> Drag to turn, scroll or pinch to zoom, drag with the right button or two fingers to shift. The view turns around the spot where you start.</li>
         <li><b className="font-semibold">Work on a loc.</b> Click it to see its name and size. Drag it to pull it.</li>
+        <li><b className="font-semibold">Pull a single hair.</b> Open Two locs, choose “Pull a hair” in Tools, then press on a hair and drag.</li>
         <li><b className="font-semibold">Let it grow.</b> Drag along the time track, press play, or click the day and type a time.</li>
         <li><b className="font-semibold">Try many heads.</b> Lock what should stay the same, then press Randomize.</li>
       </ul>
@@ -51,7 +52,7 @@ export function Dialogs() {
         <p><b className="font-semibold text-foreground">Measured.</b> Growth rates, hairs per cm² and the share of resting hairs come from published studies of scalp hair. Each of these settings names its source.</p>
         <p><b className="font-semibold text-foreground">Estimated.</b> How quickly hair locks, loosens and marries, and how stiff and heavy a loc is. Nobody has measured these on real locs yet. They carry the word “estimate”.</p>
         <p><b className="font-semibold text-foreground">Not shown.</b> A clean part, a pull or a test here is not proof that something is safe on a person. The model does not find knots, and it marks no crossing as solved.</p>
-        <p><b className="font-semibold text-foreground">Drawn, not simulated.</b> The small curls on the surface of a loc are a painted texture. Under the eye button you can hide them and see only the hairs of the simulator. From far away, hairs are drawn with fewer points, at most 0.08 mm beside their true path.</p>
+        <p><b className="font-semibold text-foreground">Drawn, not simulated.</b> The small curls on the surface of a loc are a painted texture. The card “What to show” (press V) can hide them, so that you see only the hairs of the simulator. From far away, hairs are drawn with fewer points, at most 0.08 mm beside their true path.</p>
         <p className="border-t border-line pt-3">Works without internet: <a className="underline underline-offset-2 hover:text-primary" href="https://github.com/EricIshekwene/loclab/raw/refs/heads/main/LocLab.html">full head</a> and <a className="underline underline-offset-2 hover:text-primary" href="https://github.com/EricIshekwene/loclab/raw/refs/heads/main/TwoLocs.html">two locs</a> as one file each.</p>
       </div>
     </Box>

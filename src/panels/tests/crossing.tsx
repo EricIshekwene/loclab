@@ -7,6 +7,7 @@ import {SwitchRow} from '@/components/app/switch-row'
 import {Button} from '@/components/ui/button'
 import {saveJson} from '@/state/files'
 import {lab, useCase, useLab, useSettings} from '@/state/lab'
+import {viewOf} from '@/state/views'
 
 interface Entry { id: string; owner: string; toward: string; serial: number; mm: number; released: boolean }
 const most = 60
@@ -14,6 +15,7 @@ const most = 60
 export function CrossingPage() {
   const settings = useSettings(), pair = useCase(c => c.pair) ?? [], released = useCase(c => c.released), settling = useCase(c => c.settling), day = Number(settings.ageDays ?? 0)
   const [list, setList] = useState<Entry[] | null>(null), [shown, setShown] = useState(''), rooted = !!settings.arealRoots, both = pair.join(' and ')
+  const single = viewOf(useLab(s => s.workspace)).tools.includes('hair')
   useEffect(() => {
     let live = true
     setList(null)
@@ -41,32 +43,33 @@ export function CrossingPage() {
     <Note className="mt-2">{settings.coherentRoots ? 'Follows the full path of each loose hair.' : 'Looks at the first 10 mm of each hair.'} Crossing over is not a knot, and nothing here counts as solved. To test another part, click a loc and choose its neighbour.</Note>
 
     <Title>Test hairs F01 and F02</Title>
-    <Hand />
+    <Hand pull={single} />
     <Title>Test strand X01</Title>
-    <Strand rooted={rooted} />
+    <Strand rooted={rooted} pull={single} />
+    {!single && <Note className="mt-2">Pulling a test hair or the strand works in Two locs.</Note>}
   </>
 }
 
-function Hand() {
+function Hand({pull}: {pull: boolean}) {
   const on = useLab(s => s.probes), tool = useLab(s => s.tool), pair = useCase(c => c.pair) ?? [], [held, setHeld] = useState('')
   const take = (id: string) => { const off = tool === 'probe' && held === id; if (!off) lab.viewer.probe = id; setHeld(off ? '' : id); lab.setTool(off ? 'look' : 'probe') }
   return <>
     <SwitchRow name="Show two loose hairs" help={`One on ${pair[0]} and one on ${pair[1]}, to pull past each other`} on={on} set={value => { lab.setView({probes: value}); if (!value && tool === 'probe') lab.setTool('look') }} />
-    {on && <div className="mt-1 grid grid-cols-2 gap-1.5">
+    {on && pull && <div className="mt-1 grid grid-cols-2 gap-1.5">
       {['F01', 'F02'].map(id => <Button key={id} size="sm" variant={tool === 'probe' && held === id ? 'default' : 'secondary'} aria-pressed={tool === 'probe' && held === id} onClick={() => take(id)}>{tool === 'probe' && held === id ? `Pulling ${id}` : `Pull ${id}`}</Button>)}
     </div>}
     {on && tool === 'probe' && <Note className="mt-1.5">Drag anywhere to move the tip of {held}. The other hair can catch on it.</Note>}
   </>
 }
 
-function Strand({rooted}: {rooted: boolean}) {
+function Strand({rooted, pull}: {rooted: boolean; pull: boolean}) {
   const on = !!useCase(c => c.settings.cross), trace = useLab(s => s.trace), tool = useLab(s => s.tool)
   return <>
     <SwitchRow name="Tie one strand over the part" help="A made-up strand that belongs to both locs, as a known problem to solve" on={on} set={value => { void lab.call('showCrossing', value); if (!value && tool === 'crossing') lab.setTool('look') }} />
     {on && <>
       <SettingRow name={setting.slack.key} />
       <SwitchRow name="Show it through the hair" on={trace} set={value => lab.setView({trace: value})} />
-      <Button size="sm" className="mt-1 w-full" variant={tool === 'crossing' ? 'default' : 'secondary'} aria-pressed={tool === 'crossing'} onClick={() => lab.setTool(tool === 'crossing' ? 'look' : 'crossing')}>{tool === 'crossing' ? 'Pulling the strand' : 'Pull the strand'}</Button>
+      {pull && <Button size="sm" className="mt-1 w-full" variant={tool === 'crossing' ? 'default' : 'secondary'} aria-pressed={tool === 'crossing'} onClick={() => lab.setTool(tool === 'crossing' ? 'look' : 'crossing')}>{tool === 'crossing' ? 'Pulling the strand' : 'Pull the strand'}</Button>}
       {tool === 'crossing' && <Note className="mt-1.5">Drag anywhere to move the middle of the strand. Both ends stay in the skin.</Note>}
     </>}
     {!rooted && <Note className="mt-1.5">This older case has no single hairs.</Note>}

@@ -7,11 +7,15 @@ import {SimClient} from '@/sim/client'
 import type {CaseState, Settings, Strands, Workspace} from '@/sim/protocol'
 import type {Direction, Insets} from '@/viewer/camera'
 import type {Layer} from '@/viewer/hair'
-import {Viewer, type Hit, type Tool} from '@/viewer/viewer'
+import {Viewer, type Grip, type Hit, type Ray, type Tool} from '@/viewer/viewer'
+import {closestOn} from '@/viewer/extras'
 import {makeStore, useStore} from './store'
 import {spanFor, widerSpan} from './time'
+import {viewOf} from './views'
 
-export type PanelName = 'hair' | 'head' | 'growth' | 'motion' | 'tests'
+// `loc` belongs to the chosen loc and `show` to the 3D view. The others are in
+// the rail.
+export type PanelName = 'hair' | 'head' | 'growth' | 'tools' | 'tests' | 'loc' | 'show'
 export interface Task { text: string; since: number }
 
 export interface AppState {
@@ -31,7 +35,6 @@ export interface AppState {
   page: string
   // A setting that was looked up and should stand out for a moment.
   spotlight: string
-  details: boolean
   menu: boolean
   dialog: '' | 'new' | 'help' | 'about'
   tool: Tool
@@ -57,7 +60,7 @@ export interface AppState {
 
 const store = makeStore<AppState>({
   workspace: 'head', cases: {}, draft: {}, together: false, task: null, shapes: 0, hairs: 0, broken: '', panel: null, page: '', spotlight: '',
-  details: false, menu: false, dialog: '', tool: 'look', held: 0, layer: 'hair', felt: true, shadows: true, grid: false, flat: false, finest: false,
+  menu: false, dialog: '', tool: 'look', held: 0, layer: 'hair', felt: true, shadows: true, grid: false, flat: false, finest: false,
   probes: false, trace: false, facing: 'threeQuarter', away: false, speed: 1, span: 365, growing: false, trial: null,
 })
 export const useLab = <R,>(pick: (state: AppState) => R) => useStore(store, pick)
@@ -105,7 +108,7 @@ class Lab {
     const viewer = this.viewer = new Viewer(canvas, {
       want: jobs => this.client.build(jobs),
       tap: (hit, _event, ray, tolerance) => this.tap(hit, ray, tolerance),
-      hold: grip => this.call('hold', grip),
+      hold: grip => grip.kind === 'hair' ? this.holdHair(grip) : this.call('hold', grip),
       drag: target => this.client.drag(this.state.workspace, target),
       drop: () => { void this.call('letGo') },
       hover() {},
@@ -154,7 +157,7 @@ class Lab {
     this.viewer.extras.refresh()
     this.viewer.invalidate()
     if (day > span * .985 || span > spanFor(day) * 2.1) store.set({span: spanFor(day)})
-    if (!state.selected && this.state.details) store.set({details: false})
+    if (!state.selected && this.state.panel === 'loc') this.show(null)
   }
 
   // ---- Asking the simulator ---------------------------------------------------------
@@ -284,10 +287,12 @@ class Lab {
 
   async open(workspace: Workspace, change?: Settings) {
     if (workspace === this.state.workspace && !change) return
-    this.stopGrowing(); this.setTool('look')
-    store.set({workspace, draft: empty, details: false, page: ''})
+    const view = viewOf(workspace)
+    this.stopGrowing()
+    store.set(s => ({workspace, draft: empty, page: '', panel: s.panel === 'loc' || (s.panel && s.panel !== 'show' && !view.panels.includes(s.panel)) ? null : s.panel}))
+    this.setTool(view.first)
     if (workspace === 'head' && !this.viewer.headLoaded) void this.viewer.loadHead()
-    await this.run(workspace === 'pair' ? 'Opening two locs' : 'Opening the full head', () => this.client.open(workspace, change))
+    await this.run(view.opening, () => this.client.open(workspace, change))
     const day = Number(this.case?.settings.ageDays ?? 0)
     store.set({span: spanFor(day)})
   }
@@ -314,7 +319,7 @@ class Lab {
   }
   setInsets(insets: Insets, now = false) { this.viewer?.setInsets(insets, now); if (this.viewer && !this.state.away) this.refit() }
   private refit() { this.viewer.reframe(); this.remember() }
-  setTool(tool: Tool) { this.viewer.tool = tool; store.set({tool}) }
+  setTool(tool: Tool) { this.viewer.setTool(tool); store.set({tool}) }
   setLayer(layer: Layer) { this.viewer.setLayer(layer); store.set({layer}) }
   setView(change: Partial<Pick<AppState, 'felt' | 'shadows' | 'grid' | 'flat' | 'finest' | 'probes' | 'trace'>>) {
     const {viewer} = this
@@ -329,12 +334,9 @@ class Lab {
     store.set(change)
   }
 
-  private tap(hit: Hit | null, ray: {origin: number[]; direction: number[]}, tolerance: number) {
-    const {tool} = this.state
-    if (tool === 'pick-hair') {
-      void this.act('Looking for that hair', 'pickHair', ray, tolerance).then(found => {
-        if (found) this.setTool('hair'); else toast('No hair there. Zoom in and click a hair at the root of the chosen loc.')
-      })
+  private tap(hit: Hit | null, ray: Ray, tolerance: number) {
+    if (this.state.tool === 'hair') {
+      void this.findHair(ray, tolerance, hit?.kind === 'loc' ? hit.id : '').then(found => { if (!found) toast('No hair there. Zoom in a little and press right on a hair.') })
       return
     }
     if (hit?.kind === 'loc') this.choose(hit.id, hit.at)
@@ -345,10 +347,25 @@ class Lab {
     store.set({held: at})
     void this.call('choose', id)
   }
-  leave() { this.viewer.choose(''); this.viewer.extras.find(null); store.set({details: false}); void this.call('deselect') }
+  leave() { this.viewer.choose(''); this.viewer.extras.find(null); if (this.state.panel === 'loc') this.show(null); void this.call('deselect') }
 
   // ---- Single hairs and pairs -----------------------------------------------------------------------
 
+  // The hair under the pointer, freed from its loc. `share` is how far along
+  // it the pointer was, from its root to its tip.
+  private async findHair(ray: Ray, tolerance: number, loc = '') {
+    const {extras} = this.viewer, near = extras.closest(ray, tolerance)
+    if (near) { await this.call('selectHair', near.id); return near }
+    if (loc && loc !== (this.case?.selected || this.case?.pair[0])) await this.call('choose', loc)
+    const found = await this.call('pickHair', ray, tolerance) as {id: string; line: number[][]} | null | undefined
+    return found ? {id: found.id, share: closestOn(found.line, ray).share} : null
+  }
+  private async holdHair({ray, tolerance = 0, id}: Grip) {
+    const found = ray && await this.findHair(ray, tolerance, id)
+    if (!found) return null
+    await this.call('setGrip', Math.min(100, Math.max(1, Math.round(found.share * 100))))
+    return this.call('hold', {kind: 'hair'})
+  }
   // Point out where one hair of the chosen loc runs, without moving it.
   async showHair(serial: number) {
     const found = await this.call('showHair', serial) as {line: number[][]; free: boolean} | undefined
