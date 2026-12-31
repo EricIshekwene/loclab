@@ -62,17 +62,17 @@ export class Loc{
   * @param {object} o
   * @param {number} o.seed - number of the head @param {number} [o.id] - number of the section @param {object} o.values - values of the person
   * @param {number} o.count - holes in the section @param {ArrayLike<number>} [o.who] - their numbers on the head @param {ArrayLike<number>} [o.wide] @param {ArrayLike<number>} [o.thin] - width and thickness of their hair [um]
-  * @param {ArrayLike<number>} [o.run] - way of every hair over the scalp to its loc [mm] @param {ArrayLike<number>} [o.area] - speed of the area against the mean of the head
+  * @param {ArrayLike<number>} [o.run] - way of every hair over the scalp to its loc [mm] @param {ArrayLike<number>} [o.area] - speed of its place and colour @param {ArrayLike<number>} [o.thick] - thickness of its hair, both against the mean of the head, see `speedsOf` in loose.js; without it the mean of these holes counts
   * @param {number[]} [o.normal] - direction out of the skin @param {Life} [o.life] - habits, shared by all locs of a head @param {object[]} [o.care] - what happens to this loc on certain days, see care.js @param {object} [o.laws] - other free numbers @param {object} [o.growth] - growth of the average hair, shared by all locs
   * @param {Loc} [o.same] - the same section on day 0, made before without any care: its hairs are copied instead of being drawn again (for other habits or other laws)
   * @param {Loc} [o.from] - the same loc on a later day: everything is copied as it is. What both lists of care have up to that day must be the same
   */
  constructor(o){
-  const {seed,id=0,values,count,who,wide,thin,run,area,normal=[0,0,1],life,care=[],laws={},growth,same,from:past}=o
+  const {seed,id=0,values,count,who,wide,thin,run,area,thick,normal=[0,0,1],life,care=[],laws={},growth,same,from:past}=o
   this.seed=seed;this.id=id;this.values=values;this.count=count;this.normal=normal;this.care=care;this.laws={...usualLaws,...laws};this.life=life??new Life({seed,values,care:care.filter(e=>e.head)});this.start=starts[values.start]??starts[0];this.#given=o
   for(const e of care)if(e.kind==='sleep')this.#nights.set(e.day,e);else if(e.kind!=='habits'){if(!this.#acts.has(e.day))this.#acts.set(e.day,[]);this.#acts.get(e.day).push(e)}
   this.who=who??Int32Array.from({length:count},(_,k)=>k);const w=k=>(wide?wide[k]:98)/1000,t=k=>(thin?thin[k]:58)/1000,section=Float64Array.from({length:count},(_,k)=>PI/4*w(k)*t(k));let mean=0;for(const a of section)mean+=a/count
-  this.clock=new Clock({seed,values,count,who:this.who,area,thick:Float64Array.from(section,a=>sqrt(a/mean)),growth,same:(past??same)?.clock})
+  this.clock=new Clock({seed,values,count,who:this.who,area,thick:thick??Float64Array.from(section,a=>sqrt(a/mean)),growth,same:(past??same)?.clock})
   if(past){this.#fit(past.#room,past.#goneRoom);past.#own.forEach((l,i)=>this.#own[i].set(l));return}
   // Length of the hair of every hole on day 0: nothing is longer than `startMm`, many hairs are broken off below that, and a young hair is shorter still.
   const first=same?same.first:Float64Array.from({length:count},(_,k)=>this.clock.phase(k)===4?0:min(values.startMm*pow(draw(seed,P.cut,this.who[k]),values.startUneven),this.clock.made(k)))

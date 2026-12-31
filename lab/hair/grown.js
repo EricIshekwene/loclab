@@ -19,7 +19,7 @@ import {areaAt,emptyShare} from './areas.js'
 import {Clock,phases} from './clock.js'
 import {Life} from './life.js'
 import {Loc} from './loc.js'
-import {holesOf} from './loose.js'
+import {holesOf,speedsOf} from './loose.js'
 import {valuesOf} from './settings.js'
 import {guideOf,hairsOf,runs,shapeOf} from './shape.js'
 import {across,cross} from './vectors.js'
@@ -56,10 +56,10 @@ const lifeOf=(seed,v,care)=>{const own=care.filter(e=>e.head),key=seed+JSON.stri
 export function sectionOf(h,s,count){
  const v=valuesOf(s),scalp=scalpOf(s),fine=!!(s.coherentRoots&&s.wearDays>0),key=JSON.stringify([s.seed,h.id,h.box,h.p,h.n,s.width,s.depth,count,fine,v,scalp.unitDensity,scalp.hairWide,scalp.hairThin,scalp.hairSpread,scalp.follicleTurn]);let S=kept.get(key)
  if(S){kept.delete(key);kept.set(key,S);return S}
- const records=rootRecords({slot:h,count,settings:scalp,width:s.width,depth:s.depth,seed:s.seed,refine:fine}),n=h.n,a=across([1,0,0],n)??across([0,1,0],n),b=cross(n,a),at=new Float64Array(2*count),rise=new Float64Array(count),speed=new Float64Array(count)
- for(let k=0;k<count;k++){let x=0,y=0,z=0;for(let c=0;c<3;c++){const d=records.position[3*k+c]-h.p[c];x+=d*a[c];y+=d*b[c];z+=d*n[c]}at[2*k]=x;at[2*k+1]=y;rise[k]=z;speed[k]=areaAt(records.u[k],records.v[k]).speed}
+ const records=rootRecords({slot:h,count,settings:scalp,width:s.width,depth:s.depth,seed:s.seed,refine:fine}),n=h.n,a=across([1,0,0],n)??across([0,1,0],n),b=cross(n,a),at=new Float64Array(2*count),rise=new Float64Array(count)
+ for(let k=0;k<count;k++){let x=0,y=0,z=0;for(let c=0;c<3;c++){const d=records.position[3*k+c]-h.p[c];x+=d*a[c];y+=d*b[c];z+=d*n[c]}at[2*k]=x;at[2*k+1]=y;rise[k]=z}
  let area=0;for(let k=0;k<count;k++)area+=PI/4*records.wide[k]*records.thin[k]/1e6/count
- const given={seed:s.seed,id:number(h.id),values:v,count,who:holesOf(records),wide:records.wide,thin:records.thin,run:runs(at,count,usualHalf(count,area),pulled(v)),area:speed,normal:n,life:lifeOf(s.seed,v,[])}
+ const given={seed:s.seed,id:number(h.id),values:v,count,who:holesOf(records),wide:records.wide,thin:records.thin,run:runs(at,count,usualHalf(count,area),pulled(v)),...speedsOf(records,scalp,v,s.seed),normal:n,life:lifeOf(s.seed,v,[])}
  S={records,given,at,axes:{side:a,along:b,out:n},dip:bowl(at,rise,count),first:new Loc(given),loc:null,shape:null,care:''}
  while(kept.size>=300)kept.delete(kept.keys().next().value);kept.set(key,S);return S
 }

@@ -7,8 +7,9 @@
 // its clock. How it lies comes from a patch of coils that was solved with the strand physics (crowd.js): every group of
 // hairs gets the nearest group of the patch that has enough hairs. Near the skin the solved hair is led to its own hole and
 // direction; from about 4 mm of hair on it lies exactly as it was solved among its neighbours.
+import {scalpOf} from '../scalp/settings.js'
 import {crowdFor,fitted,loadedCrowd} from './crowd.js'
-import {Loose,holesOf} from './loose.js'
+import {Loose,holesOf,speedsOf} from './loose.js'
 import {rise} from './mathx.js'
 import {draw,purposes as P} from './random.js'
 import {valuesOf} from './settings.js'
@@ -70,15 +71,16 @@ function pairUp(mine,theirs,give){
  * @param {number} o.count - number of holes @param {object} o.records - result of `rootRecords` for them @param {object} [o.settings] - settings of the case: `square.hairMm`, `hair.*`, `scalp.*`
  * @param {number} [o.seed] - number of the head @param {number} [o.day] - day since day 0
  * @param {number} [o.cutDay] - day on which all hair was cut to `square.hairMm`; without it the hair is kept at that length
- * @param {{serial:number,day:number}[]} [o.lost] - hairs that were pulled out or snapped off, and when; `serial` = number of the hole
+ * @param {{serial:number,day:number}[]} [o.lost] - hairs that were pulled out with their root, and when; `serial` = number of the hole
+ * @param {object[]} [o.care] - what happened to this hair, see events.js: `pluck` and `snap` (with `leftMm`, one number or one per hole) name the holes of the square in `holes`; `shed` and `childbirth` of the head work as they are. A stub grows on from what was left
  * @param {number} [o.fine] - largest distance of the points along a hair [mm]
  * @returns {{steps:number,points:Float32Array,lengths:Float32Array,generation:Int32Array,phase:Uint8Array,thick:Float32Array,fresh:Uint8Array}} `points` = x y z of steps + 1 places per hair, from the hole to the tip, head axes [mm]; `lengths` = hair from hole to tip [mm], 0 for an empty hole; `phase` 0 growing, 1 shrinking, 2 resting, 3 ready to fall, 4 empty; `thick` = thickness of every place against the full thickness of the hair
  * @equation place = hole + frame x (solved hair - shift x rise(s, 0, 4 mm)) + (exit - first direction) x s exp(-(s/0.8 mm)^2)
  * @source crowd.js for the shapes; clock.js for the lengths
  */
-export function hairsOf({count,records,settings={},seed=2026,day=0,cutDay=day,lost=[],fine=.5}){
+export function hairsOf({count,records,settings={},seed=2026,day=0,cutDay=day,lost=[],care=[],fine=.5}){
  const v=valuesOf(settings),crowd=loadedCrowd(v),longest=settings['square.hairMm']??50,who=holesOf(records)
- const loose=new Loose({seed,values:{...v,startMm:1e9},count,who,wide:records.wide,thin:records.thin,cuts:[{day:max(0,cutDay),mm:longest}],touched:lost.map(l=>({who:who[l.serial],day:l.day,kind:'pluck'}))}).to(day)
+ const loose=new Loose({seed,values:{...v,startMm:1e9},count,who,...speedsOf(records,scalpOf(settings),v,seed),cuts:[{day:max(0,cutDay),mm:longest}],touched:lost.map(l=>({who:who[l.serial],day:l.day,kind:'pluck'})),care}).to(day)
  const lengths=new Float32Array(count),generation=new Int32Array(count),phase=new Uint8Array(count);let most=0
  for(let k=0;k<count;k++){lengths[k]=loose.length(k);generation[k]=loose.generation(k);phase[k]=loose.phase(k);most=max(most,lengths[k])}
  const steps=max(8,ceil(most/fine)),points=new Float32Array(3*(steps+1)*count),thick=new Float32Array((steps+1)*count)
