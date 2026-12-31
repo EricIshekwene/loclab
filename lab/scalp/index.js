@@ -1446,7 +1446,8 @@ export class Scalp{
   */
  cut({kind,loc,serial=null,arcMm}){
   const entry=this.locs.get(loc)
-  if(!entry)throw RangeError('No such loc: '+loc)
+  // A single hair can also stand in a plot, a piece of scalp without a loc.
+  if(!entry&&!(kind==='hair'&&this.plots.has(loc)))throw RangeError('No such loc: '+loc)
   if(!(arcMm>=0&&Number.isFinite(arcMm)))throw RangeError('Cut at '+arcMm+' mm')
   let event
   if(kind==='hair'){
