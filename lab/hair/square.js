@@ -16,14 +16,14 @@ import {across,cross,unit} from './vectors.js'
 const {ceil,cos,exp,floor,hypot,max,min,round,sin,sqrt}=Math
 
 /** Way along the hair on which it goes from its hole to its solved place, and on which its direction at the skin fades [mm of a 6.34 mm coil]. */
-export const settle={place:4,direction:.8}
+export const settle={place:4,direction:2}
 
 /** Loads the patch that fits the hair of these settings. Call it once before `hairsOf`, and again when curl settings change. */
 export const readySquare=settings=>crowdFor(valuesOf(settings))
 
 /** Which solved hair each hole gets.
  * @param {object} crowd - result of `readCrowd` @param {number} size - factor on its lengths @param {Float64Array} at - x y of every hole on the flat square [mm] @param {ArrayLike<number>} unit - number of the hair group of every hole @param {number} seed - number of the head
- * @returns {{hair:Int32Array,shift:Float64Array,mirror:number,reused:number}} solved hair of every hole; way from the hole of the solved hair to the own hole, in the axes of the patch [mm]; -1 for a mirrored patch; `reused` = groups that had to share a solved group
+ * @returns {{hair:Int32Array,shift:Float64Array,mirror:number,reused:number}} solved hair of every hole; way from the hole of the solved hair to the own hole, in the axes of the patch [mm]; -1 for a mirrored patch; `reused` = holes that had to share a solved hair, because this scalp has more holes than the patch
  */
 export function matched(crowd,size,at,unit,seed){
  const n=unit.length,W=crowd.wrap*size,mirror=draw(seed,P.square,1)<.5?-1:1,ox=W*draw(seed,P.square,2),oy=W*draw(seed,P.square,3)
@@ -34,27 +34,34 @@ export function matched(crowd,size,at,unit,seed){
  const wanted=[...groups.values()].map(list=>{let x=0,y=0;for(const k of list){x+=at[2*k]/list.length;y+=at[2*k+1]/list.length}return {list,x:x+ox,y:mirror*y+oy}})
  // Biggest groups choose first; a solved group is given away once per copy of the patch.
  wanted.sort((a,b)=>b.list.length-a.list.length||a.list[0]-b.list[0])
- const hair=new Int32Array(n).fill(-1),shift=new Float64Array(2*n),taken=new Set();let reused=0
+ const hair=new Int32Array(n).fill(-1),shift=new Float64Array(2*n),taken=new Set(),used=new Set(),left=[];let reused=0
+ const copy=(j,tx,ty)=>({j,tx,ty,x:crowd.pores[2*j]*size+tx*W,y:crowd.pores[2*j+1]*size+ty*W}),give=(m,t)=>{hair[m.k]=t.j;shift[2*m.k]=m.x-t.x;shift[2*m.k+1]=m.y-t.y;used.add(`${t.j} ${t.tx} ${t.ty}`)}
  for(const w of wanted){
   let best=null,least=Infinity
-  for(let pass=0;pass<2&&!best;pass++)for(let g=0;g<solved.length;g++){
-   const q=solved[g],tx=round((w.x-q.x)/W),ty=round((w.y-q.y)/W),dx=w.x-q.x-tx*W,dy=w.y-q.y-ty*W,far=hypot(dx,dy)+(pass?0:.6*size*max(0,w.list.length-q.list.length))+.15*size*max(0,q.list.length-w.list.length)
-   if(far<least&&(pass||!taken.has(`${g} ${tx} ${ty}`))){least=far;best={g,tx,ty,dx,dy}}
+  for(let g=0;g<solved.length;g++){
+   const q=solved[g],tx=round((w.x-q.x)/W),ty=round((w.y-q.y)/W),dx=w.x-q.x-tx*W,dy=w.y-q.y-ty*W,far=hypot(dx,dy)+.6*size*max(0,w.list.length-q.list.length)+.15*size*max(0,q.list.length-w.list.length)
+   if(far<least&&!taken.has(`${g} ${tx} ${ty}`)){least=far;best={g,tx,ty}}
   }
-  const name=`${best.g} ${best.tx} ${best.ty}`;if(taken.has(name))reused++;taken.add(name)
-  const list=solved[best.g].list,mine=w.list.map(k=>({k,x:at[2*k]+ox,y:mirror*at[2*k+1]+oy})),theirs=list.map(j=>({j,x:crowd.pores[2*j]*size+best.tx*W,y:crowd.pores[2*j+1]*size+best.ty*W}))
-   pairUp(mine,theirs,(m,t)=>{hair[m.k]=t.j;shift[2*m.k]=m.x-t.x;shift[2*m.k+1]=m.y-t.y})
+  const mine=w.list.map(k=>({k,x:at[2*k]+ox,y:mirror*at[2*k+1]+oy}));if(!best){left.push(...mine);continue}
+  taken.add(`${best.g} ${best.tx} ${best.ty}`);left.push(...pairUp(mine,solved[best.g].list.map(j=>copy(j,best.tx,best.ty)),give))
+ }
+ // Two hairs never share a solved one while there are free ones: they would lie in the same place. What is left over takes the nearest that is free.
+ for(const m of left){
+  let best=null,least=Infinity
+  for(let pass=0;pass<2&&!best;pass++)for(let j=0;j<crowd.count;j++){const tx=round((m.x-crowd.pores[2*j]*size)/W),ty=round((m.y-crowd.pores[2*j+1]*size)/W),t=copy(j,tx,ty),d=hypot(m.x-t.x,m.y-t.y);if(pass?d>W/4&&d<least:d<least&&!used.has(`${j} ${tx} ${ty}`)){least=d;best=t}}
+  if(used.has(`${best.j} ${best.tx} ${best.ty}`)){reused++;hair[m.k]=best.j}else give(m,best)
  }
  return {hair,shift,mirror,reused}
 }
-/** Gives every one of `mine` the nearest of `theirs`, each once while there are enough. */
+/** Gives every one of `mine` the nearest of `theirs`, each once. @returns {object[]} those of `mine` for which none was left */
 function pairUp(mine,theirs,give){
- const free=new Set(theirs);const open=new Set(mine)
- while(open.size){
-  let best=null,least=Infinity;const from=free.size?free:new Set(theirs)
-  for(const m of open)for(const t of from){const d=(m.x-t.x)**2+(m.y-t.y)**2;if(d<least){least=d;best=[m,t]}}
+ const free=new Set(theirs),open=new Set(mine)
+ while(open.size&&free.size){
+  let best=null,least=Infinity
+  for(const m of open)for(const t of free){const d=(m.x-t.x)**2+(m.y-t.y)**2;if(d<least){least=d;best=[m,t]}}
   give(...best);open.delete(best[0]);free.delete(best[1])
  }
+ return [...open]
 }
 
 /** All hairs of the square today.
@@ -84,14 +91,19 @@ export function hairsOf({count,records,settings={},seed=2026,day=0,cutDay=day,lo
   const o=3*(steps+1)*k,length=lengths[k],n=[nor[3*k],nor[3*k+1],nor[3*k+2]]
   for(let i=0;i<=steps;i++)thick[(steps+1)*k+i]=length>0?loose.thick(k,loose.tipAt(k)+length*(1-i/steps)):0
   if(!(length>0)){for(let i=0;i<=steps;i++)for(let c=0;c<3;c++)points[o+3*i+c]=pos[3*k+c];continue}
-  const X=across(ax,n),Y=cross(n,X),j=hair[k];if(!kept.has(j))kept.set(j,fitted(crowd,j,v));const line=longer(kept.get(j),length),p=line.points,h=line.step
+  const X=across(ax,n),Y=cross(n,X),j=hair[k];if(!kept.has(j))kept.set(j,fitted(crowd,j,v));const line=longer(kept.get(j),length+2),p=line.points,h=line.step
   // First direction of the solved hair in head axes, against the direction of the hole.
   const tilt=[0,0,0];{const l=hypot(p[3],p[4],p[5]);for(let c=0;c<3;c++)tilt[c]=records.exit[3*k+c]-(p[3]*X[c]+mirror*p[4]*Y[c]+p[5]*n[c])/l}
-  for(let i=0;i<=steps;i++){
-   const s=length*i/steps,q=s/h,a=min(floor(q),p.length/3-2),f=q-a,away=rise(s,0,place),turn=s*exp(-((s/fade)**2)),w=[0,0,0]
-   for(let c=0;c<3;c++)w[c]=between(p,a,f,c)
-   const x=w[0]-shift[2*k]*away,y=mirror*(w[1]-shift[2*k+1]*away),z=max(w[2],0)
-   for(let c=0;c<3;c++)points[o+3*i+c]=pos[3*k+c]+x*X[c]+y*Y[c]+z*n[c]+tilt[c]*turn
+  // Place on the hair after `s` mm of the solved hair. Leading it to its own hole makes the first millimetres longer or shorter, so the way is measured there.
+  const spot=(s,to,o)=>{
+   const q=s/h,a=min(floor(q),p.length/3-2),f=q-a,away=rise(s,0,place),turn=s*exp(-((s/fade)**2)),x=between(p,a,f,0)-shift[2*k]*away,y=mirror*(between(p,a,f,1)-shift[2*k+1]*away),z=max(between(p,a,f,2),0)
+   for(let c=0;c<3;c++)to[o+c]=pos[3*k+c]+x*X[c]+y*Y[c]+z*n[c]+tilt[c]*turn
+  }
+  const led=min(3*fade,length+2),pieces=ceil(led/.125),way=[0],here=[0,0,0],last=[0,0,0];spot(0,last,0)
+  for(let i=1;i<=pieces;i++){spot(led*i/pieces,here,0);way.push(way[i-1]+hypot(here[0]-last[0],here[1]-last[1],here[2]-last[2]));for(let c=0;c<3;c++)last[c]=here[c]}
+  for(let i=0,m=0;i<=steps;i++){
+   const l=length*i/steps;while(m<pieces-1&&way[m+1]<l)m++
+   spot(l>=way[pieces]?led+l-way[pieces]:led*(m+(l-way[m])/(way[m+1]-way[m]))/pieces,points,o+3*i)
   }
  }
  return {steps,points,lengths,generation,phase,thick}
