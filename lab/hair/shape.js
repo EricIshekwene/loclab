@@ -10,7 +10,7 @@
 // along the real, bent loc. Hair between its hole and the loc is made in its real place, so that it has its real length.
 import {coil,curl,line} from './fibre.js'
 import {between} from './inside.js'
-import {piece} from './loc.js'
+import {mmBetween,piece} from './loc.js'
 import {draw,purposes as P} from './random.js'
 import {cos,rise,sin} from './mathx.js'
 import {upright} from './way.js'
@@ -240,11 +240,11 @@ export function hairsOf(S,{block,every=.5,want=()=>true,stubs=0,way=upright,hole
  for(let k=0;k<loc.count;k++){
   if(loc.out[k]||c.generation[k]<0||c.born[k]>loc.day)continue
   const upTo=want(k)?Infinity:stubs;if(!(upTo>0))continue
-  const old=c.generation[k]===0&&loc.first[k]>0,run=loc.run[k],tip=loc.tipOf(k),root=loc.rootOf(k),speed=c.speed[k];if(root-tip<.3)continue
+  const tip=loc.tipOf(k),root=loc.rootOf(k),mm=loc.lengthOf(k);if(root-tip<.3)continue
   // Hair that this hole made before the present tip: it grew longer than `startMm` before day 0, or its end was cut off since.
-  hair(k,c.generation[k],tip,root,old?1:speed,true,max(0,c.made(k)-(old?max(0,run-tip)+speed*max(0,root-max(run,tip)):speed*(root-tip))),upTo)
+  hair(k,c.generation[k],tip,root,mm/(root-tip),true,max(0,c.made(k)-mm),upTo)
  }
- for(const f of loc.fallen)if(want(f.k)&&f.root-f.tip>.5)hair(f.k,f.gen,f.tip,f.root,f.old?1:f.speed,false,f.old?200+max(0,f.tip-loc.run[f.k]+loc.first[f.k]):max(0,f.speed*(f.tip-f.born-loc.run[f.k])),Infinity)
+ for(const f of loc.fallen)if(want(f.k)&&f.root-f.tip>.5)hair(f.k,f.gen,f.tip,f.root,mmBetween(f.tip,f.root,f.speed,f.old,loc.run[f.k])/(f.root-f.tip),false,f.old?200+max(0,f.tip-loc.run[f.k]+loc.first[f.k]):max(0,f.speed*(f.tip-f.born-loc.run[f.k])),Infinity)
 }
 /** Flat skin under an upright loc. */
 const level={side:[1,0,0],along:[0,1,0],out:[0,0,1],above:(x,y,z)=>z}

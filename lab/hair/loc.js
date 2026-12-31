@@ -44,9 +44,11 @@ export const retwists=[{name:'Palm roll',order:.9,coil:.19,steady:0,opens:1,reac
 const settings=['day','size','from','fallen','lost','lostMm','cutMm','farthest','g0','night','own','wide','rest','newHair','wind','windShare','loops','loss','tail','stir','squash','pack','packLoose','packCoil','packLocked','packHold','stiffen','shrink','untwist','drawIn','endFree','half','ways']
 const holes=['run','area','first','born','stops','falls','next','speed','generation','out','chance','full','bornAt','stopAt','gone','cutOff','cutAt']
 const pieces=['hairs','hair','volume','tips','roots','tipTurns','rootTurns','holds','order','packing','contour','added','steady','opens','ownCoil','style','luck','force','held','gain','mess','slips','deep','keep','pass','fit','up','down']
-const fallen=['k','gen','tip','root','speed','born','old','chance','loose','age']
+const fallen=['k','gen','tip','root','speed','born','old','chance','loose','age','broken']
 /** Friction of wet hair with conditioner against wet hair without it. @source 03-FRI-032, 0.67 to 0.75, three hairs of one head; 0.61 for a cream rinse on bleached hair (03-FRI-037) */
 const conditioned=.71
+/** Hair between two places [mm] of a hair that grew `speed` mm per mm of the average hair. What stood on the head on day 0 (below `run`) is counted as it is. @param {boolean} old - it stood on the head on day 0 */
+export const mmBetween=(tip,root,speed,old,run)=>old?max(0,min(run,root)-tip)+speed*max(0,root-max(tip,run)):speed*(root-tip)
 const twists=e=>e.kind==='retwist'||e.kind==='interlock'
 const at=Object.freeze(Object.fromEntries(settings.map((name,i)=>[name,i]))),settingRoom=64,strokeSize=5,dayStart=3,daySize=dayStart+4*strokeSize
 
@@ -163,7 +165,10 @@ export class Loc{
   else if(e.kind==='cut')this.cut(e.fromTipMm)
   else if(e.kind==='pluck'||e.kind==='shed'||e.kind==='childbirth'){
    const hit=c.happen(e);if(this.#s[at.fallen]+hit.length+1>=this.#goneRoom)this.#fit(this.#room,2*(this.#goneRoom+hit.length))
-   for(const k of hit)this.#hole(k);if(e.kind==='pluck')this.#with(x=>{for(const k of hit)x.pluck(k)})
+   for(const k of hit)this.#hole(k);if(e.kind==='pluck')this.#with(x=>{for(const k of hit)x.pluck(k,e.away??0)})
+  }else if(e.kind==='snap'){
+   const left=k=>Array.isArray(e.leftMm)?e.leftMm[e.holes.indexOf(k)]:e.leftMm,hit=c.pick(e,k=>this.lengthOf(k)>left(k)+1e-6);if(this.#s[at.fallen]+hit.length+1>=this.#goneRoom)this.#fit(this.#room,2*(this.#goneRoom+hit.length))
+   this.#with(x=>{for(const k of hit)x.snap(k,this.placeOn(k,left(k)),e.away??0)})
   }else throw new Error(`A loc does not know what "${e.kind}" is.`)
   return this
  }
@@ -193,13 +198,17 @@ export class Loc{
  /** Hair that was cut off [mm]. */
  get cutMm(){return this.#s[at.cutMm]}
  /** Place of the tip of the hair that stands in hole k, and of the place where it leaves the skin. */
- tipOf(k){const c=this.clock;return max((c.generation[k]===0&&this.first[k]>0&&c.born[k]<0?-this.first[k]:max(0,this.bornAt[k]))+this.run[k],this.cutAt[k])}
+ tipOf(k){return max((this.#old(k)?-this.first[k]:max(0,this.bornAt[k]))+this.run[k],this.cutAt[k])}
  rootOf(k){const c=this.clock;return max((c.stops[k]<=0?0:c.growth.at(min(this.day,c.stops[k])))+this.run[k],this.tipOf(k))}
+ #old(k){const c=this.clock;return c.generation[k]===0&&this.first[k]>0&&c.born[k]<0}
+ /** Length of the hair that stands in hole k today [mm], 0 for an empty hole. */
+ lengthOf(k){const c=this.clock;return this.out[k]||c.generation[k]<0||c.born[k]>this.day?0:mmBetween(this.tipOf(k),this.rootOf(k),c.speed[k],this.#old(k),this.run[k])}
+ /** Place on the hair of hole k that lies so far from the skin [mm along the hair]. */
+ placeOn(k,mm){const s=this.clock.speed[k],top=this.rootOf(k),x=top-mm/s,r=this.run[k];return max(this.tipOf(k),this.#old(k)&&x<r?r-(mm-s*max(0,top-r)):x)}
  /** Place where piece i begins, tip side [mm]. */
  at(i){return (this.#s[at.from]+i)*piece}
- /** Hairs that came out of the skin and are still in the loc: hole, generation, places of tip and root end, speed; `old` = it stood on the head on day 0; `loose` = it has no hold yet. */
- get fallen(){const n=this.#s[at.fallen],m=this.#goneRoom,f=this.#f;return Array.from({length:n},(_,q)=>{const o={};fallen.forEach((name,i)=>{o[name]=f[i*m+q]});o.old=o.old>0;o.loose=o.loose>0;return o})}
-
+ /** Hairs that came out of the skin and are still in the loc: hole, generation, places of tip and root end, speed; `old` = it stood on the head on day 0; `loose` = it has no hold yet; `broken` = only its outer part, the rest still stands. */
+ get fallen(){const n=this.#s[at.fallen],m=this.#goneRoom,f=this.#f;return Array.from({length:n},(_,q)=>{const o={};fallen.forEach((name,i)=>{o[name]=f[i*m+q]});o.old=o.old>0;o.loose=o.loose>0;o.broken=o.broken>0;return o})}
  /** Growth of the average hair since day 0: place of the skin in the numbers of the pieces [mm]. */
  get skin(){return this.clock.growth.at(this.day)}
  /** Body of every piece from the tip to the skin: length along the loc and width [mm], free length of a hair between two holds [mm]. What lies on the scalp on its way to the loc (places above `skin`) is no part of it. */

@@ -13,7 +13,7 @@ extern unsigned char __heap_base;
 enum {DAY,SIZE,FROM,FALLEN,LOST,LOSTMM,CUTMM,FARTHEST,G0,NIGHT,OWN,WIDE,REST,NEWHAIR,WIND,WINDSHARE,LOOPS,LOSS,TAIL,STIR,SQUASH,PACK,PACKLOOSE,PACKCOIL,PACKLOCKED,PACKHOLD,STIFFEN,SHRINK,UNTWIST,DRAWIN,ENDFREE,HALF,WAYS,SETTINGS=64};
 enum {RUN,AREA,FIRST,BORN,STOPS,FALLS,NEXT,SPEED,GEN,OUT,CHANCE,FULL,BORNAT,STOPAT,GONEMM,CUTOFF,CUTAT,HOLES};
 enum {HAIRS,HAIR,VOLUME,TIPS,ROOTS,TIPTURNS,ROOTTURNS,HOLDS,ORD,PACKING,CONT,ADDED,STEADY,OPENS,OWNCOIL,STYLE,LUCK,FORCE,HELD,GAIN,MESS,SLIPS,DEEP,KEEP,PASS,FIT,UP,DOWN,PIECES};
-enum {WHO,GENERATION,TIP,ROOT,HAIRSPEED,BIRTH,OLD,LUCKY,LOOSE,AGE,GONES};
+enum {WHO,GENERATION,TIP,ROOT,HAIRSPEED,BIRTH,OLD,LUCKY,LOOSE,AGE,BROKEN,GONES};
 // A day: how far its water wets the hair (0 to 1), how the hair is twisted at its end (0 = not, else number of the way + 1), friction of its strokes against the usual one, strokes.
 enum {WET,TWIST,SLICK,STROKES,RUBS=0,PRESS,SLIDE,FADE,ATNIGHT,STROKE,DAYSIZE=STROKES+4*STROKE};
 // A way of twisting: order, hair per mm of loc, share of the shortening in water that it keeps away, share of it that water opens, loc below the new growth that is twisted too [mm].
@@ -74,7 +74,7 @@ static number away(int k,number from,number to,number speed,number born,int old)
 /** The hair of hole k comes out of the skin. Its root end is loose in the loc from now on. */
 static void falls(int k){
  const int q=(int)S[FALLEN]++,old=stoodOnDay0(k);const number r=hole(RUN)[k],root=hole(STOPS)[k]<=0?0:hole(STOPAT)[k],born=old?0:most(0,hole(BORNAT)[k]);
- hole(OUT)[k]=1;fell(WHO)[q]=k;fell(GENERATION)[q]=hole(GEN)[k];fell(TIP)[q]=tipOf(k);fell(ROOT)[q]=most(root+r,fell(TIP)[q]);fell(HAIRSPEED)[q]=hole(SPEED)[k];fell(BIRTH)[q]=born;fell(OLD)[q]=old;fell(LUCKY)[q]=hole(CHANCE)[k];fell(LOOSE)[q]=1;fell(AGE)[q]=0;
+ hole(OUT)[k]=1;fell(WHO)[q]=k;fell(GENERATION)[q]=hole(GEN)[k];fell(TIP)[q]=tipOf(k);fell(ROOT)[q]=most(root+r,fell(TIP)[q]);fell(HAIRSPEED)[q]=hole(SPEED)[k];fell(BIRTH)[q]=born;fell(OLD)[q]=old;fell(LUCKY)[q]=hole(CHANCE)[k];fell(LOOSE)[q]=1;fell(AGE)[q]=fell(BROKEN)[q]=0;
  addEnd(part(ROOTS),part(ROOTTURNS),pieceOf(fell(ROOT)[q]-1e-9));
 }
 /** The hair of hole k as it stands on day 0, from its tip to the skin; `cut` = its tip was cut, so it is as thick as the rest. */
@@ -102,13 +102,22 @@ static void drop(int days){
   const number tip=fell(TIP)[q],root=fell(ROOT)[q];number sum=0;for(int i=pieceOf(tip),end=pieceOf(root);i<=end&&sum<20;i++)sum+=holds[i]*piece;
   if(fell(LUCKY)[q]>=power(-sum)){fell(LOOSE)[q]=0;continue;}
   if((fell(AGE)[q]+=days)<14)continue;
-  const int k=(int)fell(WHO)[q];const number made=away(k,tip,root,fell(HAIRSPEED)[q],fell(BIRTH)[q],fell(OLD)[q]>0);S[LOST]+=1;S[LOSTMM]+=made;hole(GONEMM)[k]+=made;
+  const int k=(int)fell(WHO)[q];const number made=away(k,tip,root,fell(HAIRSPEED)[q],fell(BIRTH)[q],fell(OLD)[q]>0);S[LOST]+=!(fell(BROKEN)[q]>0);S[LOSTMM]+=made;hole(GONEMM)[k]+=made;
   number *t=part(TIPS)+pieceOf(tip),*e=part(ROOTS)+pieceOf(root-1e-9);*t=most(0,*t-1);*e=most(0,*e-1);
   const int end=(int)(S[FALLEN]-=1);each(a,GONES)F[a*goneRoom+q]=F[a*goneRoom+end];q--;
  }
 }
-/** The hair of hole k is pulled out of the skin now. What nothing holds in the loc is gone at once, the rest stays in it. */
-void export(pluck)(int k){falls(k);fell(AGE)[(int)S[FALLEN]-1]=14;drop(0);}
+/** What becomes of a hair that a hand has just taken: 0 = what nothing holds in the loc is gone at once, 1 = all of it is gone, 2 = it lies in the loc like one that fell by itself. */
+static void taken(int away){const int q=(int)S[FALLEN]-1;if(away==1)fell(LUCKY)[q]=0;if(away!=2)fell(AGE)[q]=14;drop(0);}
+/** The hair of hole k is pulled out of the skin now. */
+void export(pluck)(int k,int away){falls(k);taken(away);}
+/** The hair of hole k breaks at the place x, or is cut there. Its outer part is a loose hair from now on; what stands grows on, with a blunt end. */
+void export(snap)(int k,number x,int away){
+ const number tip=tipOf(k);if(hole(OUT)[k]>0||hole(GEN)[k]<0||!(tip<x))return;
+ const int q=(int)S[FALLEN]++,old=stoodOnDay0(k);
+ fell(WHO)[q]=k;fell(GENERATION)[q]=hole(GEN)[k];fell(TIP)[q]=tip;fell(ROOT)[q]=x;fell(HAIRSPEED)[q]=hole(SPEED)[k];fell(BIRTH)[q]=old?0:most(0,hole(BORNAT)[k]);fell(OLD)[q]=old;fell(LUCKY)[q]=hole(CHANCE)[k];fell(LOOSE)[q]=fell(BROKEN)[q]=1;fell(AGE)[q]=0;
+ addEnd(part(ROOTS),part(ROOTTURNS),pieceOf(x-1e-9));hole(CUTAT)[k]=x;addEnd(part(TIPS),part(TIPTURNS),pieceOf(x));taken(away);
+}
 /** Everything that lies nearer to the tip than the place x is cut off. Every hair that was cut has a new, blunt end there. */
 void export(cut)(number x){
  number *hairs=part(HAIRS),*hair=part(HAIR),*volume=part(VOLUME),*tips=part(TIPS),*roots=part(ROOTS),*tipTurns=part(TIPTURNS),*rootTurns=part(ROOTTURNS),*holds=part(HOLDS),*held=part(HELD);const int j=pieceOf(x);const number had=hair[j],now=G[(int)(S[DAY]-S[G0])];
@@ -125,7 +134,7 @@ void export(cut)(number x){
   if(pieceOf(tip)==j)tips[j]=most(0,tips[j]-1);
   if(root>x){fell(TIP)[q]=x;addEnd(tips,tipTurns,j);continue;}
   if(pieceOf(root-1e-9)==j)roots[j]=most(0,roots[j]-1);
-  S[LOST]+=1;const int end=(int)(S[FALLEN]-=1);each(a,GONES)F[a*goneRoom+q]=F[a*goneRoom+end];q--;
+  S[LOST]+=!(fell(BROKEN)[q]>0);const int end=(int)(S[FALLEN]-=1);each(a,GONES)F[a*goneRoom+q]=F[a*goneRoom+end];q--;
  }
  each(i,j)hairs[i]=hair[i]=volume[i]=tips[i]=roots[i]=tipTurns[i]=rootTurns[i]=holds[i]=held[i]=0;
  if(had>0)held[j]*=hair[j]/had;

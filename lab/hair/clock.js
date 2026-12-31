@@ -78,7 +78,7 @@ export class Clock{
   this.touched=new Map();for(const t of touched){if(!this.touched.has(t.who))this.touched.set(t.who,[]);this.touched.get(t.who).push(t)}for(const l of this.touched.values())l.sort((x,y)=>x.day-y.day);this.#given=[...this.touched].map(([w,l])=>[w,[...l]])
   /** Number of the hair in its hole; day of birth, end of growth, ready, fall, next birth; own speed [mm per mm of the average hair]. */
   this.generation=new Int32Array(count);this.born=new Float64Array(count);this.stops=new Float64Array(count);this.ready=new Float64Array(count);this.falls=new Float64Array(count);this.next=new Float64Array(count);this.speed=new Float64Array(count)
-  this.day=0;if(same){for(const list of ['generation','born','stops','ready','falls','next','speed'])this[list].set(same[list]);this.day=same.day;for(const [w,l] of same.touched)this.touched.set(w,[...l])}else for(let k=0;k<count;k++)this.#start(k)
+  this.day=0;if(same){this.factor.set(same.factor);for(const list of ['generation','born','stops','ready','falls','next','speed'])this[list].set(same[list]);this.day=same.day;for(const [w,l] of same.touched)this.touched.set(w,[...l])}else for(let k=0;k<count;k++)this.#start(k)
  }
  /** Forgets what events did and goes back to day 0, so that they can be done again in their order. */
  forget(){this.touched=new Map(this.#given.map(([w,l])=>[w,[...l]]));return this.to(-1).to(0)}
@@ -147,6 +147,11 @@ export class Clock{
   return t
  }
  #birth(k){const g=++this.generation[k];this.born[k]=this.next[k];this.#own(k,g);this.stops[k]=this.#when(this.born[k],this.#growing(k,g,false));this.#after(k,g)}
+ /** Which hairs an event of the present day takes: those of the `holes` it names, or `hairs` of them by chance. @param {(k:number)=>boolean} [able] - further condition */
+ pick(e,able=()=>true){
+  const {seed,day}=this,fit=k=>this.generation[k]>=0&&this.born[k]<=day&&day<this.falls[k]&&able(k);if(e.holes)return e.holes.filter(k=>k<this.count&&fit(k))
+  const u=k=>draw(seed,P.pick,this.who[k],e.id??0,day);return Array.from({length:this.count},(_,k)=>k).filter(fit).map(k=>[u(k),k]).sort((a,b)=>a[0]-b[0]||a[1]-b[1]).slice(0,e.hairs).map(l=>l[1])
+ }
  /** What an event of the present day does to the hairs of these holes. Which ones it hits is drawn.
   *  pluck       pulls `hairs` of them out, or those of `holes`; they come back as after every plucking, see `#touch`
   *  shed        sends `share` % of the growing ones to rest at once; they fall two to three months later
@@ -157,7 +162,7 @@ export class Clock{
   */
  happen(e){
   const {seed,day,rates:r}=this,months=4*month,u=k=>draw(seed,P.pick,this.who[k],e.id??0,day),standing=k=>this.generation[k]>=0&&this.born[k]<=day&&day<this.falls[k],growing=k=>standing(k)&&day<this.stops[k],all=Array.from({length:this.count},(_,k)=>k);let hit
-  if(e.kind==='pluck')hit=e.holes?e.holes.filter(standing):all.filter(standing).sort((a,b)=>u(a)-u(b)||a-b).slice(0,e.hairs)
+  if(e.kind==='pluck')hit=this.pick(e)
   else{const wait=r.rest.mean+r.wait,mean=r.w*r.short+(1-r.w)*r.grow.mean,share=e.share/100*(e.kind==='childbirth'?months/(.95*wait)*(mean+wait)/mean:1);hit=all.filter(k=>growing(k)&&u(k)<share)}
   for(const k of hit){
    const w=this.who[k],t={who:w,day:e.kind==='childbirth'?day+months*draw(seed,P.later,w,e.id??0,day):day,kind:e.kind==='pluck'?'pluck':'shock'};if(!this.touched.has(w))this.touched.set(w,[]);const l=this.touched.get(w);l.push(t);l.sort((a,b)=>a.day-b.day);this.#touch(k)
