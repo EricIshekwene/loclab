@@ -1,14 +1,21 @@
 // The card next to the rail. On a phone it is a sheet above the time card.
-import type {ReactNode} from 'react'
+import {useEffect, useRef, useState, type ReactNode} from 'react'
 import {ChevronDown, ChevronLeft, X} from 'lucide-react'
 import {cn} from 'cn'
 import {Accordion as AccordionPrimitive} from '@base-ui/react/accordion'
 import {Button} from '@/components/ui/button'
-import {lab} from '@/state/lab'
+import {lab, useLab} from '@/state/lab'
 
 export function Card({title, note, back, onClose, action, children, className, label}: {
   title: string; note?: ReactNode; back?: () => void; onClose(): void; action?: ReactNode; children: ReactNode; className?: string; label?: string
 }) {
+  // The lower edge fades while there is more below.
+  const end = useRef<HTMLDivElement>(null), [more, setMore] = useState(false)
+  useEffect(() => {
+    const watch = new IntersectionObserver(([entry]) => setMore(!entry.isIntersecting), {root: end.current!.parentElement, rootMargin: '0px 0px 12px 0px'})
+    watch.observe(end.current!)
+    return () => watch.disconnect()
+  }, [])
   return (
     <section id="panel" aria-label={label ?? title} className={cn('floating pointer-events-auto flex min-h-0 animate-in flex-col overflow-hidden rounded-[28px] duration-150 fade-in-0', className)}>
       <header className="flex shrink-0 items-center gap-1 pt-3 pr-3 pb-1 pl-5">
@@ -17,9 +24,10 @@ export function Card({title, note, back, onClose, action, children, className, l
         {action}
         <Button variant="ghost" size="icon-sm" className="rounded-full" onClick={onClose} aria-label={'Close ' + title.toLowerCase()}><X /></Button>
       </header>
-      <div className="scroller min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pt-1 pb-5">
+      <div className={cn('scroller min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pt-1 pb-5', more && 'fading')}>
         {note && <p className="mb-2 text-xs leading-relaxed text-muted-foreground">{note}</p>}
         {children}
+        <div ref={end} aria-hidden className="h-px" />
       </div>
     </section>
   )
@@ -39,6 +47,13 @@ export function More({title, children, value = title}: {title: string; children:
     </AccordionPrimitive.Item>
   )
 }
-export function Folds({children, open}: {children: ReactNode; open?: string[]}) {
-  return <AccordionPrimitive.Root className="mt-3" defaultValue={open} multiple>{children}</AccordionPrimitive.Root>
+// `holds` says which settings are in which fold, so that a setting that was
+// searched for comes into view.
+export function Folds({children, holds}: {children: ReactNode; holds?: Record<string, string[]>}) {
+  const wanted = useLab(s => s.spotlight), [open, setOpen] = useState<string[]>([])
+  useEffect(() => {
+    const fold = wanted && Object.entries(holds ?? {}).find(([, keys]) => keys.includes(wanted))?.[0]
+    if (fold) setOpen(o => o.includes(fold) ? o : [...o, fold])
+  }, [wanted])
+  return <AccordionPrimitive.Root className="mt-3" value={open} onValueChange={value => setOpen(value as string[])} multiple>{children}</AccordionPrimitive.Root>
 }

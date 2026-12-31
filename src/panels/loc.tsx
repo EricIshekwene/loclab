@@ -1,0 +1,145 @@
+// Everything about the loc that was clicked.
+import {useEffect, useState} from 'react'
+import {ArrowLeft, ArrowRight} from 'lucide-react'
+import {fields} from '#lab/design.js'
+import {Card, closePanel, Folds, More} from '@/components/app/panel'
+import {mm, Note, Readings, Stat, whole} from '@/components/app/stats'
+import {Button} from '@/components/ui/button'
+import {NumberField, NumberFieldInput} from '@/components/ui/number-field'
+import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from '@/components/ui/select'
+import {Slider} from '@/components/ui/slider'
+import {saveJson} from '@/state/files'
+import {lab, useCase, useLab, useSettings} from '@/state/lab'
+import {viewOf} from '@/state/views'
+
+const own: [key: string, name: string, unit: string, digits: number][] = [
+  ['length', 'Length at the start', 'mm', 1], ['diameter', 'Thickness', 'mm', 2], ['growth', 'Loose at the start', 'mm', 1], ['rate', 'Growth rate', 'mm/day', 3],
+  ['u', 'Root, sideways', '%', 1], ['v', 'Root, front to back', '%', 1],
+]
+
+export function LocPanel({className}: {className?: string}) {
+  const id = useCase(c => c.selected) ?? '', growth = useCase(c => c.growth.find(g => g.id === c.selected)), settings = useSettings(), day = Number(settings.ageDays ?? 0)
+  const pair = useCase(c => c.pair) ?? [], neighbours = useCase(c => c.neighbours) ?? [], other = pair.find(p => p !== id) ?? '', two = useLab(s => s.workspace === 'pair')
+  const single = viewOf(useLab(s => s.workspace)).tools.includes('hair')
+  const values = useCase(c => c.edits[c.selected]), now = useCase(c => c.traits), crop = !!settings.patch
+  if (!id || !growth) return null
+  return (
+    <Card title={'Loc ' + id} onClose={closePanel} className={className}>
+      <div className="grid grid-cols-2 gap-1.5">
+        <Stat label="Length" value={growth.length.toFixed(0)} unit="mm" note={day > 0 ? `${growth.startLength.toFixed(0)} at start` : undefined} />
+        <Stat label="Loose at root" value={growth.loose.toFixed(1)} unit="mm" note={day > 0 ? `${growth.startLoose.toFixed(1)} at start` : undefined} />
+        <Stat label="Thickness" value={now ? now.diameter.toFixed(1) : '–'} unit="mm" />
+        <Stat label="Root hairs" value={whole(Number(growth.hairs))} note={`${whole(Number(growth.growing))} growing`} />
+      </div>
+
+      <div className="mt-3 flex items-center gap-2">
+        <span className="flex-1 text-sm">Neighbour</span>
+        <Select items={neighbours.map(n => ({value: n, label: n}))} value={other} onValueChange={n => void lab.call('choose', id, n)}>
+          <SelectTrigger size="sm" className="w-28" aria-label="Neighbour"><SelectValue /></SelectTrigger>
+          <SelectContent align="end">{neighbours.map(n => <SelectItem key={n} value={n}>{n}</SelectItem>)}</SelectContent>
+        </Select>
+      </div>
+      <div className="mt-2 grid grid-cols-2 gap-1.5">
+        <Button variant="secondary" size="sm" onClick={() => { lab.viewer.focus(id, true); lab.away() }}>Zoom to its root</Button>
+        <Button variant="secondary" size="sm" onClick={() => { lab.viewer.focus(id); lab.away() }}>Show the whole loc</Button>
+      </div>
+      {!two && <Button variant="secondary" size="sm" className="mt-1.5 w-full" onClick={() => void lab.call('isolate', !crop)}>{crop ? 'Show all locs again' : `Hide all locs but ${id} and ${other}`}</Button>}
+
+      <Folds>
+        <More title="Values of this loc only">
+          <Own id={id} values={values} now={now} />
+        </More>
+        {single && <More title="One single hair"><OneHair /></More>}
+      </Folds>
+    </Card>
+  )
+}
+
+function Own({id, values = {}, now}: {id: string; values?: Record<string, number>; now?: Record<string, number>}) {
+  const [typed, setTyped] = useState<Record<string, number | null>>({})
+  useEffect(() => setTyped({}), [id, values])
+  const next = {...values, ...typed}, changed = Object.keys(typed).some(k => typed[k] !== (values[k] ?? null))
+  const apply = () => void lab.act('Changing loc ' + id, 'adjust', id, Object.fromEntries(Object.entries(next).filter(([, v]) => v !== null && v !== undefined)))
+  return (
+    <form className="grid gap-1" onSubmit={e => { e.preventDefault(); apply() }}>
+      {own.map(([key, name, unit, digits]) => {
+        const [low, high] = (fields as Record<string, number[]>)[key]
+        return (
+          <label key={key} className="flex items-center gap-2 text-sm">
+            <span className="flex-1">{name}</span>
+            <NumberField value={next[key] ?? null} min={low} max={high} step={10 ** -digits} format={{maximumFractionDigits: 4}} onValueChange={v => setTyped(t => ({...t, [key]: v}))}>
+              <NumberFieldInput className="h-8 w-20 text-right" aria-label={`${name}, ${unit}`} placeholder={now?.[key]?.toFixed(digits)} />
+            </NumberField>
+            <span className="w-12 text-xs text-muted-foreground">{unit}</span>
+          </label>
+        )
+      })}
+      <div className="mt-2 grid grid-cols-2 gap-1.5">
+        <Button type="submit" size="sm" disabled={!changed}>Apply to {id}</Button>
+        <Button type="button" size="sm" variant="secondary" disabled={!Object.keys(values).length} onClick={() => void lab.act('Changing loc ' + id, 'adjust', id, {})}>As generated</Button>
+      </div>
+      <Note className="mt-1">An empty field uses the generated value. Own values lock the number of locs and the parting.</Note>
+    </form>
+  )
+}
+
+const models: [string, string][] = [['illustrative', 'A flexible hair'], ['switchHair', 'A hair switch']]
+function OneHair() {
+  const selected = useCase(c => c.selected) ?? '', hair = useCase(c => c.hair) ?? '', released = useCase(c => c.released) ?? [], grip = useCase(c => c.gripPercent) ?? 100, material = useCase(c => c.material) ?? 'illustrative'
+  const day = useCase(c => c.settings.ageDays), playing = useCase(c => c.playing), build = useCase(c => c.settings)
+  const current = released.find(r => r.id === hair && r.owner === selected), [number, setNumber] = useState(1), [read, setRead] = useState<Record<string, any> | null>(null)
+  const mine = released.filter(r => r.owner === selected)
+  useEffect(() => { if (current) setNumber(current.serial + 1) }, [current?.id])
+  useEffect(() => { let live = true; void lab.call('hairReadings', number - 1).then(r => { if (live) setRead(r ?? null) }); return () => { live = false } }, [number, selected, hair, day, grip, material, released, build])
+  const total = read?.total ?? 1, step = (by: number) => setNumber(n => (n - 1 + by + total) % total + 1)
+  const show = () => void lab.showHair(number - 1), free = read?.free
+  return (
+    <div className="grid gap-2">
+      <div className="flex items-center gap-1.5">
+        <span className="flex-1 text-sm">Hair</span>
+        <Button variant="ghost" size="icon-sm" className="rounded-full" onClick={() => step(-1)} aria-label="Previous hair"><ArrowLeft /></Button>
+        <NumberField value={number} min={1} max={total} step={1} onValueCommitted={v => { if (v) setNumber(Math.round(v)) }}><NumberFieldInput className="h-8 w-18 text-right" aria-label={`Hair number, 1 to ${total}`} /></NumberField>
+        <Button variant="ghost" size="icon-sm" className="rounded-full" onClick={() => step(1)} aria-label="Next hair"><ArrowRight /></Button>
+        <span className="tabular text-xs text-muted-foreground">of {whole(total)}</span>
+      </div>
+      <div className="grid grid-cols-2 gap-1.5">
+        <Button variant="secondary" size="sm" onClick={show}>Show it</Button>
+        <Button variant="secondary" size="sm" onClick={() => { lab.setTool('hair'); lab.viewer.focus(selected, true); lab.away() }}>Pick by hand</Button>
+        {free ? <>
+          <Button size="sm" onClick={() => { void lab.call('selectHair', read!.id); lab.setTool('hair') }}>Pull it</Button>
+          <Button variant="secondary" size="sm" onClick={() => { void lab.call('putHairBack', read!.id); lab.setTool('look') }}>Put it back</Button>
+        </> : <Button size="sm" className="col-span-2" onClick={() => void lab.takeHair(number - 1)}>Take it out and pull it</Button>}
+      </div>
+      {free && <>
+        <div className="grid gap-1">
+          <div className="flex items-baseline text-sm"><span className="flex-1">Hold it at</span><span className="tabular font-medium">{grip}%</span><span className="ml-1 text-xs text-muted-foreground">of its length{read?.gripMm ? `, ${read.gripMm.toFixed(1)} mm` : ''}</span></div>
+          <Slider value={grip} min={1} max={100} step={1} aria-label="Place of the grip" onValueChange={v => void lab.call('setGrip', v)} />
+        </div>
+        <Material material={material} />
+        <Button variant="secondary" size="sm" onClick={() => void lab.call(playing ? 'pause' : 'play')}>{playing ? 'Stop the motion' : 'Let go and watch it fall'}</Button>
+        <Button variant="secondary" size="sm" onClick={() => void lab.call('hairRecord').then(r => { if (r) saveJson(`LocLab-${read!.id.replace('/', '-')}`, r) })}>Save this hair</Button>
+      </>}
+      {read && <Readings label={'Hair ' + read.id} rows={[
+        ['Name', read.id],
+        ['Grows', read.paused ? 'resting' : `${Number(read.rate).toFixed(3)} mm/day`, read.phase ? phases[read.phase] : undefined],
+        ['New since the start', mm(read.produced, 2)],
+        ...(read.shed ? [['Shed', mm(read.shed, 2), `${read.generation} times`] as [string, string, string]] : []),
+        ...(free ? [['Length', mm(read.length, 1)] as [string, string], ['Thickness', `${(read.diameterMm * 1000).toFixed(0)} µm`] as [string, string]] : []),
+      ]} />}
+      {mine.length > 1 && <Note>{mine.length} hairs of this loc are out: {mine.map(r => r.serial + 1).join(', ')}.</Note>}
+    </div>
+  )
+}
+const phases: Record<string, string> = {anagen: 'growing phase', catagen: 'ending phase', telogen: 'resting phase', paused: 'paused'}
+
+function Material({material}: {material: string}) {
+  return (
+    <div className="flex items-center gap-2">
+      <span className="flex-1 text-sm">Bends like</span>
+      <Select items={models.map(([value, label]) => ({value, label}))} value={material} onValueChange={v => void lab.call('setHairMaterial', v)}>
+        <SelectTrigger size="sm" className="w-40" aria-label="Bending model"><SelectValue /></SelectTrigger>
+        <SelectContent align="end">{models.map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
+      </Select>
+    </div>
+  )
+}

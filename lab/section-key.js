@@ -62,6 +62,8 @@ function numbers(hash, rows) {
 export const appearanceOf = settings => {
   const seen = {...settings}
   for (const key of unrelated) delete seen[key]
+  // The living scalp moves the hairs that are there. It never changes them.
+  for (const key of Object.keys(seen)) if (key.startsWith('scalp.')) delete seen[key]
   // Old cases without individual roots sample a crop more finely than a head.
   if (!settings.arealRoots) seen.patch = settings.patch
   return JSON.stringify(seen)

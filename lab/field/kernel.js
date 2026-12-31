@@ -1,23 +1,10 @@
 import {surface,partition} from '../grid.js'
 import {skinQuery} from './mesh.js'
-import data from '../data.js'
+import {shell} from '../head-data.js'
 import {surfaceGuard} from '../skin-correction.js'
 const {asin,atan2,sqrt,max,min,floor}=Math
 export const properties=['contacts','betweenSections','nonlocalSelf','maxOverlapMm','maxBetweenMm','sumBetweenSlipMm','overlaps','over10um','sumOverlapMm','betweenOverlaps','immobileWitnessOverlaps','recorded','maxPoreDriftMm','maxSupportedDriftMm','meanFreeTipShiftMm','meanShiftMm','maxShiftMm','maxEdgeStrain','skinOverPoint1um','maxSkinIntrusionMm','maxHairStrain','freeTips','fixedEndpointOverlaps','maxFixedEndpointOverlapMm','porePairOverlaps','zeroRestLengthHairs']
-export const dimensions=(id,g)=>{
- const {hairs,N}=g.userData
- return {id,hairs,N,n:hairs*(N+1)}
-}
-export function pack(g){
- const {position,flow}=g.attributes
- const step=g.userData.packed?1:2,p=position.array,f=flow.array,n=p.length/(3*step)
- const x=new Float32Array(3*n),r=new Float32Array(n)
- for(let i=0;i<n;i++){
-  const j=i*step
-  x[3*i]=p[3*j];x[3*i+1]=p[3*j+1];x[3*i+2]=p[3*j+2];r[i]=Math.abs(f[4*j+3])
- }
- return {x,r,free:g.userData.freeMask.slice()}
-}
+export {dimensions,pack} from './pack.js'
 // Linearize the actual radial scalp at the original position of each vertex.
 // A new tangent is computed for each point in the near-surface band.
 function scalp(planes,x,s,support){
@@ -44,7 +31,7 @@ function scalp(planes,x,s,support){
    if(!support.mesh(x[i],x[i+1],x[i+2],planes,k)){planes[k+3]=10;missing++}
    continue
   }
-  let A=(u+1.34)*50,B=(a+1.12)*50,l=floor(A),j=floor(B),t=A-l,b=B-j,z=j*135+l,h=data.shell
+  let A=(u+1.34)*50,B=(a+1.12)*50,l=floor(A),j=floor(B),t=A-l,b=B-j,z=j*135+l,h=shell
   const gap=L-((1-b)*((1-t)*h[z]+t*h[z+1])+b*((1-t)*h[z+135]+t*h[z+136]))-(refine?surfaceGuard(u,a):0)
   if(gap>2){planes[k+3]=10;continue}
   const n=coord(u+.0004,a).sub(coord(u-.0004,a)).cross(coord(u,a+.0004).sub(coord(u,a-.0004))).normalize()

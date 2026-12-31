@@ -2,10 +2,12 @@
 import {useEffect} from 'react'
 import type {Direction} from '@/viewer/camera'
 import {lab} from './lab'
+import {viewOf} from './views'
 
-const views: Record<string, Direction> = {'1': 'front', '2': 'crown', '3': 'back', '4': 'left', '5': 'right', '0': 'threeQuarter'}
+const sides: Record<string, Direction> = {'1': 'front', '2': 'crown', '3': 'back', '4': 'left', '5': 'right', '0': 'threeQuarter'}
 export const keys: [string, string][] = [
   ['Space', 'Let the hair grow, or stop'], ['1 2 3 4 5', 'Front, crown, back, right side, left side'], ['0', 'Three-quarter view'], ['F', 'Bring everything back into view'],
+  ['P H', 'Pull a loc, pull a hair'], ['V', 'What to show'],
   ['+ −', 'Zoom'], ['Arrow keys', 'Turn the view'], ['R', 'Stand the head upright'], ['Esc', 'Put the tool down, let go of the loc, close the card'],
 ]
 
@@ -25,7 +27,11 @@ export function useKeys() {
       }
       const slider = at.matches('input[type=range]'), control = at.closest('button, a, [role=tab], [role=switch], [role=menuitem]')
       if (key === ' ' && !control && !slider) { if (state.growing) lab.stopGrowing(); else void lab.grow() }
-      else if (views[key]) lab.face(views[key])
+      else if (sides[key]) lab.face(sides[key])
+      else if (key === 'p' || key === 'h') {
+        const tool = key === 'p' ? 'pull' : 'hair'
+        if (viewOf(state.workspace).tools.includes(tool)) lab.setTool(state.tool === tool ? 'look' : tool)
+      } else if (key === 'v') lab.show(state.panel === 'show' ? null : 'show')
       else if (key === 'f') lab.fit()
       else if (key === 'r') void lab.act('Standing the head upright', 'straighten')
       else if (key === '+' || key === '=') lab.viewer.zoom(.8)

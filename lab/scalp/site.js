@@ -11,12 +11,12 @@ import {hairLaw,makeTies} from './strand.js'
 const {abs,ceil,hypot,max,min,sqrt}=Math
 
 /** Numbers of this file that are choices, not measurements.
- * @returns {object} {halves: how often a step may be cut in two [none]; batch: share of the overloaded hairs that fail before the balance is found again [share]; most: failures in one step [none]; hand: stiffness of a tool that holds one hair [N/mm]; handTurn: the same against turning [N mm/rad]; bar: push per area and squash of a loc that lies on the skin [N/mm3]; spread: distance over which the pull of one hair reaches the skin [mm]; test: pull with which the give of the skin under one hair is read [N]}
+ * @returns {object} {halves: how often a step may be cut in two [none]; batch: share of the overloaded hairs that fail before the balance is found again [share]; most: failures in one step [none]; hand: stiffness of a tool that holds one hair [N/mm]; handTurn: the same against turning [N mm/rad]; bar: push per area and squash of a loc that lies on the skin [N/mm3]; spread: distance over which the pull of one hair reaches the skin [mm]; test: pull with which the give of the skin under one hair is read [N]; exact: how closely the pull is brought to the moment when a hair gives [share]; tries: balances that this may take [none]; drag: time in which a neck without a pull comes to rest on its standing hairs [s]}
  * @equation none, choices
- * @source spread: 09-B04 and the tent of one hair, see `site-one-hair`
- * @limits site-steps, site-batch, site-one-hair
+ * @source spread: 09-B04 and the tent of one hair, see `site-one-hair`; drag: see `site-drag`
+ * @limits site-steps, site-batch, site-one-hair, site-moment, site-drag
  */
-export const choices={halves:4,batch:.125,most:200,hand:50,handTurn:5000,spread:2.6,test:.02,bar:.2}
+export const choices={halves:4,batch:.125,most:200,hand:50,handTurn:5000,spread:2.6,test:.02,bar:.2,exact:.002,tries:12,drag:.1}
 
 /** Everything this module cuts, freezes, fills in or assumes.
  * @returns {object[]} entries {id, where, what, why, effect, evidence} [none]
@@ -29,10 +29,13 @@ export const limits=[
  {id:'site-steps',where:'Site.solve',what:'When a step finds no balance, it is cut into 2, 4, 8 and at most 16 parts. If that fails too, the scalp stays where it was and `failed` counts it.',why:'A hand can jump further than a real hand moves in a thirtieth of a second.',effect:'A failed step is shown as a pause of the scalp, never as a made-up shape.',evidence:'derived'},
  {id:'site-batch',where:'Site.breakHairs',what:'When many hairs are overloaded at once, an eighth of them fails before the balance is found again, and at most 200 fail in one step of 1/30 s.',why:'Every failure needs a new balance of the skin.',effect:'With fewer than nine overloaded hairs the order is exact. In a violent pull it is not.',evidence:'derived'},
  {id:'site-standing',where:'Site.solve, Site.follow',what:'The bending stiffness of the root hairs holds the neck against the skin as it was one step ago.',why:'The skin solver does not know this stiffness.',effect:'A delay of 1/30 s for forces under about 0.1 N.',evidence:'derived'},
+ {id:'site-drag',where:'Site.brace',what:'The root hairs under a loc slow it down when it tips over: without a pull its neck comes to rest within about 0.1 s.',why:'Some hundred curled hairs rub on each other when they bend. How much was never measured for a loc.',effect:'A loc that is let go tips a few hundredths of a second later. Under a pull of the hand (more than about 0.1 N) it makes no difference.',evidence:'assumption'},
  {id:'site-rest',where:'Site.constructor',what:'The drawn pose is taken as the balance of skin, hairs and neck. The pull of the hairs at rest is held by a constant counterforce on the skin.',why:'The skin has settled under this load for days.',effect:'The dent or lift under a resting loc, about 0.02 mm, is not shown.',evidence:'assumption'},
  {id:'site-hand-hair',where:'Site.tieHair, Site.moveHair',what:'The hand holds a single hair like a stiff clamp: it never slips.',why:'Tweezers and lab clamps do not slip. The grip of two fingers on one hair was not found as a number.',effect:'With bare fingers many hairs would slip out of the hand before the root lets go.',evidence:'assumption'},
  {id:'site-bar',where:'Site.constructor',what:'A loc that is pressed on the skin gives way by 1 mm under 0.2 N per mm2.',why:'Nobody has squeezed a loc in a test.',effect:'It spreads the push of the loc. The loc sinks into itself by about 0.1 mm at 1 N.',evidence:'assumption'},
- {id:'site-one-hair',where:'hairTies, choices',what:'The pull of a single hair reaches the skin spread over about 2.6 mm to each side.',why:'The skin sheet has no bending stiffness. Under one hair it would form a sharp tip that depends on the size of the cells.',effect:'With this width a pull of 0.02 N lifts the skin by about the 0.24 mm that were measured. The shape of the small tent is not measured.',evidence:'assumption'}
+ {id:'site-one-hair',where:'hairTies, choices',what:'The pull of a single hair reaches the skin spread over about 2.6 mm to each side.',why:'The skin sheet has no bending stiffness. Under one hair it would form a sharp tip that depends on the size of the cells.',effect:'With this width a pull of 0.02 N lifts the skin by about the 0.24 mm that were measured. The shape of the small tent is not measured.',evidence:'assumption'},
+ {id:'site-moment',where:'Site.stopAt',what:'The moment at which a single hair snaps or comes out is searched within the step, in at most 12 balances, until its pull is within 0.2 % of what it can bear.',why:'A hand moves up to a millimetre between two balances, and the pull would shoot past the limit.',effect:'If 12 balances are not enough, the closest one counts and the event tells the pull that was really there.',evidence:'derived'},
+ {id:'site-hair-give',where:'Site.giveAt',what:'How much the skin sheet rises under one hair is measured once per window, for the first hair that is pulled there, on skin at rest.',why:'It takes a balance of its own, and it changes little within a window.',effect:'For hairs up to 14 mm away the small tent can be off by the change of the skin over that distance, a few hundredths of a millimetre.',evidence:'derived'}
 ]
 
 /** Splits the pull of one hair over a small round patch of skin.
@@ -80,7 +83,7 @@ export class Site{
   this.settings=settings;this.surface=surface;this.center=center
   this.mesh=makeWindow({surface,tissueAt,slideTaper,center,settings,middle,reach})
   this.sheet=new SkinSheet(this.mesh,settings);this.sheet.cap=cap
-  this.loc=loc;this.bundle=null;this.body=null;this.hair=null;this.failed=0
+  this.loc=loc;this.bundle=null;this.body=null;this.hair=null;this.goal=null;this.give=null;this.failed=0
   this.report={converged:true,parts:1,residualN:0,reason:''}
   this.restLoads=new Float64Array(3*this.mesh.count)
   this.patch=null;this.before=null;this.tipBefore=null
@@ -91,32 +94,26 @@ export class Site{
   this.bundle=createBundle({records:{...roots,u,v,position:roots.pore},anchors:{point:local,origin:neck},contour:roots.contour,generation:roots.generation??null,settings,weight:load})
   this.body=this.sheet.setBodies([{origin:neck,bar:bar&&{...bar,stiffness:choices.bar}}])[0];this.sheet.restBars()
   this.sheet.setTies({uv:roots.uv,body:new Int32Array(count),local,law:(x,f,k)=>this.bundle.law(x,f,k,{push:true})})
-  this.body.spring={matrix:this.bundle.standing,at:new Float64Array(6)}
+  this.body.spring={matrix:Float64Array.from(this.bundle.standing),at:new Float64Array(6)}
+  this.base=new Float64Array(6);this.sway=new Float64Array(6)
   this.setLoad(load.force,load.moment)
   this.holdRest()
   this.gauge()
  }
- /** Ties one single hair that a hand holds at its other end.
-  * @param {object} hair - {uv, end, contour, wide, thin, holdFactor, phase, weak, generation}: place of the pore [rad], place of the grip at rest [mm], hair length between them [mm], and the numbers of its root [um, none]
+ /** Ties one single hair that a hand holds at its other end. A hair that was tied before is let go.
+  * @param {object} hair - {uv, end, contour, wide, thin, holdFactor, phase, weak, generation}: place of the pore [rad], place of the grip when the hand takes hold [mm], hair length between them [mm], and the numbers of its root [um, none]
   * @returns {undefined} sets hair and body
   * @equation every part of the patch pulls with its share of the one hair law, along the hair
   * @source strand.js
-  * @limits site-one-hair, site-hand-hair
+  * @limits site-one-hair, site-hand-hair, site-hair-give
   */
  tieHair(hair){
   const {uv,end,contour}=hair,{sheet,settings}=this,ties=hairTies(uv,this.surface),n=ties.share.length,records={u:[uv[0]],v:[uv[1]]}
   for(const key of ['wide','thin','holdFactor','phase','weak'])records[key]=Float64Array.of(hair[key])
   const law=hairLaw(records,settings,{contour:Float64Array.of(contour),generation:Float64Array.of(hair.generation??0)}) // not a limit: without growth cycles every hair is the first of its pore
-  // How much the skin itself gives under this patch: that part must not be counted a second time in the small tent of the hair.
-  const pore=[0,0,0],up=[0,0,0],before=sheet.snapshot()
-  this.surface(uv[0],uv[1],pore)
-  const n0=this.mesh.normal.subarray(3*(this.mesh.count>>1),3*(this.mesh.count>>1)+3)
-  for(let k=0;k<n;k++)sheet.loadAt(ties.uv[2*k],ties.uv[2*k+1],Array.from(n0,x=>x*choices.test*ties.share[k]))
-  sheet.solve(0);sheet.shift(uv[0],uv[1],up)
-  const give=(up[0]*n0[0]+up[1]*n0[1]+up[2]*n0[2])/choices.test
-  sheet.loads.fill(0);sheet.restore(before)
-  this.hair={...hair,ties,law,give,alive:true,held:true,tension:0,strength:min(law.hold[0],law.breakN[0]),chain:null}
-  this.gripHair(contour)
+  const give=this.give??=this.giveAt(ties)
+  this.hair={...hair,ties,law,give,alive:true,held:true,due:false,tension:0,before:0,late:0,strength:min(law.hold[0],law.breakN[0]),chain:null}
+  this.gripHair(contour);this.goal=null
   this.body=sheet.setBodies([{origin:end}])[0]
   const one=[new Float64Array(1),new Float64Array(1),new Float64Array(1)]
   sheet.setTies({uv:ties.uv,body:new Int32Array(n),local:ties.local,law:(x,f,k)=>{
@@ -130,6 +127,28 @@ export class Site{
   const S=new Float64Array(36);for(let i=0;i<6;i++)S[7*i]=i<3?choices.hand:choices.handTurn
   this.body.spring={matrix:S,at:new Float64Array(6)}
  }
+ /** How much the skin sheet itself rises under the pull of one hair. That part must not be counted a second time in the small tent of the hair.
+  * @param {object} ties - result of `hairTies` [none]
+  * @returns {number} rise per pull [mm/N]
+  * @equation rise at the pore under `choices.test`, straight up, divided by it
+  * @source skin.js
+  * @limits site-hair-give
+  */
+ giveAt(ties){
+  const {sheet}=this,rest=[0,0,0],up=[0,0,0],before=sheet.snapshot(),mid=3*(this.mesh.count>>1),n0=this.mesh.normal.subarray(mid,mid+3),[u,v]=ties.uv
+  sheet.shift(u,v,rest)
+  for(let k=0;k<ties.share.length;k++)sheet.loadAt(ties.uv[2*k],ties.uv[2*k+1],Array.from(n0,x=>x*choices.test*ties.share[k]))
+  sheet.solve(0);sheet.shift(u,v,up)
+  sheet.loads.fill(0);sheet.restore(before)
+  return ((up[0]-rest[0])*n0[0]+(up[1]-rest[1])*n0[1]+(up[2]-rest[2])*n0[2])/choices.test
+ }
+ /** Unties the single hair. The skin goes on settling without it.
+  * @returns {undefined} clears hair and body
+  * @equation none, bookkeeping
+  * @source this file
+  * @limits none
+  */
+ untieHair(){this.hair=null;this.body=null;this.goal=null;this.sheet.setBodies([])}
  /** Takes the single hair at another place along its length.
   * @param {number} contour - hair length between pore and grip [mm]
   * @returns {undefined} changes the law of the hair
@@ -206,7 +225,7 @@ export class Site{
   }
   const t=[0,1,2].map(r=>J[3*r]*m[0]+J[3*r+1]*m[1]+J[3*r+2]*m[2]),arm=body.origin.map((x,a)=>x-middle[a])
   patch.shift=s;patch.turn=t
-  body.spring.at.set([s[0]+t[1]*arm[2]-t[2]*arm[1],s[1]+t[2]*arm[0]-t[0]*arm[2],s[2]+t[0]*arm[1]-t[1]*arm[0],...t])
+  this.base.set([s[0]+t[1]*arm[2]-t[2]*arm[1],s[1]+t[2]*arm[0]-t[0]*arm[2],s[2]+t[0]*arm[1]-t[1]*arm[0],...t])
   return patch
  }
  /** Sets what the loc itself puts on its neck.
@@ -254,6 +273,32 @@ export class Site{
   this.before=leash&&old?{point:old.point.slice(),length:old.length}:null
   body.leash=leash&&{...leash,point:leash.point.slice()}
  }
+ /** Sets the spring and the drag with which the standing hairs hold the neck during the next step.
+  * @param {number} dt - length of the step; 0 or Infinity = no drag [s]
+  * @returns {undefined} changes the spring of the neck
+  * @equation force = -S (q - b) - S T ((q - b) - r) / dt = -S (1 + s) (q - a) with s = T / dt, a = b + s r / (1 + s); S = stiffness of the standing hairs, q = movement of the neck, b = that of the skin under it, r = q - b at the start of the step, T = `choices.drag`
+  * @source a spring and a dashpot side by side (established), solved for the end of the step; T is an assumption
+  * @limits site-drag, site-standing
+  */
+ brace(dt){
+  const {bundle,body,base,sway}=this
+  if(!bundle)return
+  const {matrix,at}=body.spring,slow=dt>0?choices.drag/dt:0
+  for(let i=0;i<36;i++)matrix[i]=(1+slow)*bundle.standing[i]
+  for(let i=0;i<6;i++)at[i]=base[i]+slow/(1+slow)*sway[i]
+ }
+ /** Remembers how far the neck has moved against the skin under it.
+  * @returns {undefined} fills sway
+  * @equation r = q - b, see `brace`
+  * @source this file
+  * @limits none
+  */
+ swayed(){
+  const {bundle,body,base,sway,sheet}=this
+  if(!bundle)return
+  const {at}=body.spring,left=sheet.sprung(body)
+  for(let i=0;i<6;i++)sway[i]=left[i]+at[i]-base[i]
+ }
  /** Finds the new balance after a time step.
   * @param {number} dt - time since the last step; 0 = at once [s]
   * @returns {boolean} false when no balance was found and everything stayed where it was
@@ -264,9 +309,11 @@ export class Site{
  solve(dt){
   const {sheet,body,report,hair}=this,leash=body?.leash,tip=sheet.tip,from=this.before,tipFrom=this.tipBefore
   const start=sheet.snapshot(),goal=leash?{point:leash.point.slice(),length:leash.length}:null,tipGoal=tip?Array.from(tip.point):null
-  const at=hair&&body.spring.at,clampFrom=hair&&at.slice(),clampGoal=hair&&(this.goal??Array.from(at)) // not a limit: a hand that was not moved stays
+  const at=hair&&body.spring.at,clampFrom=hair&&at.slice(),clampGoal=hair&&(this.goal??Array.from(at)),sway=this.sway?.slice() // not a limit: a hand that was not moved stays
+  // Halving a step helps when hand or time move within it. When nothing does, it would be the same task again.
+  const halves=goal&&from||tipGoal&&tipFrom||hair||dt>0?choices.halves:0
   let cut=0
-  for(;cut<=choices.halves;cut++){
+  for(;cut<=halves;cut++){
    const parts=2**cut
    let fine=true
    for(let k=1;k<=parts&&fine;k++){
@@ -274,13 +321,16 @@ export class Site{
     if(goal&&from){for(let a=0;a<3;a++)leash.point[a]=from.point[a]+(goal.point[a]-from.point[a])*share;leash.length=from.length+(goal.length-from.length)*share}
     if(tipGoal&&tipFrom)for(let a=0;a<3;a++)tip.point[a]=tipFrom[a]+(tipGoal[a]-tipFrom[a])*share
     if(hair)for(let a=0;a<3;a++)at[a]=clampFrom[a]+(clampGoal[a]-clampFrom[a])*share
+    this.brace(dt/parts)
     fine=sheet.solve(dt/parts).converged
+    if(fine)this.swayed()
    }
    if(fine){report.converged=true;report.parts=parts;break}
    sheet.restore(start)
+   if(sway)this.sway.set(sway)
   }
   report.residualN=sheet.report.residualN;report.reason=sheet.report.reason
-  if(cut>choices.halves){
+  if(cut>halves){
    this.failed++;report.converged=false
    if(goal&&from){leash.point.splice(0,3,...from.point);leash.length=from.length}
    if(tipGoal&&tipFrom)for(let a=0;a<3;a++)tip.point[a]=tipFrom[a]
@@ -288,9 +338,43 @@ export class Site{
   }
   if(goal)this.before={point:leash.point.slice(),length:leash.length}
   this.tipBefore=tipGoal&&Array.from(tip.point)
-  if(hair)hair.tension=sheet.tieForce.reduce((a,b)=>a+max(0,b),0)
+  if(hair){
+   hair.tension=this.hairPull();hair.late=0
+   if(report.converged&&hair.alive&&hair.held&&hair.tension>hair.strength*(1+choices.exact))this.stopAt(start,clampFrom,clampGoal,dt)
+  }
   this.follow()
   return report.converged
+ }
+ /** Pull of the single hair in the present balance.
+  * @returns {number} sum over the parts of its patch [N]
+  * @equation sum of the shares
+  * @source this file
+  * @limits none
+  */
+ hairPull(){return this.sheet.tieForce.reduce((a,b)=>a+max(0,b),0)}
+ /** Goes back to the moment within a step at which the single hair reaches what it can bear.
+  * @param {object} start - state of the sheet before the step, see `snapshot` in skin.js
+  * @param {ArrayLike} from - place of the clamp before the step, from its place at rest [mm]
+  * @param {ArrayLike} goal - its place after the step [mm]
+  * @param {number} dt - length of the step [s]
+  * @returns {undefined} the sheet stands at that moment; tension of the hair is its pull then, and late the time of the step that is left [N, s]
+  * @equation share of the step with pull(share) = strength, by closing a bracket along straight lines
+  * @source root finding (established)
+  * @limits site-moment
+  */
+ stopAt(start,from,goal,dt){
+  const {sheet,body,hair}=this,{at}=body.spring,{strength}=hair
+  let low=0,high=1,lowN=min(hair.before??0,strength),highN=hair.tension,share=1 // not a limit: a hair that was not pulled before starts at 0
+  for(let k=0;k<choices.tries&&abs(hair.tension-strength)>choices.exact*strength;k++){
+   // The pull rises ever faster, so the straight line is mixed with halving.
+   share=low+(high-low)*(k%3===2?.5:max(.05,min(.95,(strength-lowN)/(highN-lowN)))) // not a limit: keeps the next try inside the bracket
+   sheet.restore(start)
+   for(let a=0;a<3;a++)at[a]=from[a]+(goal[a]-from[a])*share
+   if(!sheet.solve(dt*share).converged){high=share;continue}
+   hair.tension=this.hairPull()
+   if(hair.tension>strength){high=share;highN=hair.tension}else{low=share;lowN=hair.tension}
+  }
+  hair.late=dt*(1-share);hair.due=true
  }
  /** Lets overloaded hairs snap or come out, and finds the balance again after each group.
   * @returns {Array} events {type, hair, forceN, arcMm}, hair = place in the list of roots [none, none, N, mm]
@@ -301,10 +385,12 @@ export class Site{
  breakHairs(){
   const {bundle,sheet,hair}=this
   if(hair){
-   if(!hair.alive||!hair.held||hair.tension<=hair.strength)return []
+   hair.before=hair.tension
+   if(!hair.alive||!hair.held||!hair.due&&hair.tension<=hair.strength)return []
    const {law,tension}=hair,out=law.hold[0]<=law.breakN[0]
    hair.alive=false
-   sheet.solve(0);hair.tension=0
+   // The rest of the step passes without the hair.
+   sheet.solve(hair.late);hair.tension=hair.before=hair.late=0;hair.due=false
    return [{type:out?'release':'break',hair:0,forceN:tension,arcMm:out?0:law.breakAt[0]}]
   }
   if(!bundle)return []
@@ -354,8 +440,8 @@ export class Site{
   */
  snapshot(){
   const {sheet,bundle,body,hair,before,tipBefore,goal=null,failed}=this,{leash=null,twist=null,bow=null}=body??{} // not a limit: bare skin has no neck and no hand on it
-  return {failed,hand:structuredClone({leash,twist,bow,tip:sheet.tip,before,tipBefore,goal}),sheet:sheet.snapshot(),bundle:bundle?.snapshot()??null,at:body?Array.from(body.spring.at):null,springForce:body?Array.from(body.springForce):null,force:body?body.force.slice():null,moment:body?body.moment.slice():null,
-   hair:hair&&{alive:hair.alive,held:hair.held,contour:hair.contour,tension:hair.tension}}
+  return {failed,hand:structuredClone({leash,twist,bow,tip:sheet.tip,before,tipBefore,goal}),sheet:sheet.snapshot(),bundle:bundle?.snapshot()??null,at:body?Array.from(body.spring.at):null,base:bundle?Array.from(this.base):null,sway:bundle?Array.from(this.sway):null,springForce:body?Array.from(body.springForce):null,force:body?body.force.slice():null,moment:body?body.moment.slice():null,
+   hair:hair&&{alive:hair.alive,held:hair.held,contour:hair.contour,tension:hair.tension,before:hair.before}}
  }
  /** Goes back to a stored state.
   * @param {object} saved - result of `snapshot`
@@ -366,10 +452,10 @@ export class Site{
   */
  restore(saved){
   const {sheet,bundle,body}=this
-  if(bundle)bundle.restore(saved.bundle)
+  if(bundle){bundle.restore(saved.bundle);this.base.set(saved.base);this.sway.set(saved.sway)}
   const {leash,twist,bow,tip,before,tipBefore,goal}=structuredClone(saved.hand)
   this.failed=saved.failed;this.before=before;this.tipBefore=tipBefore;this.goal=goal;sheet.tip=tip
-  if(this.hair){this.hair.alive=saved.hair.alive;this.hair.held=saved.hair.held;this.hair.tension=saved.hair.tension;this.gripHair(saved.hair.contour)}
+  if(this.hair&&saved.hair){this.hair.alive=saved.hair.alive;this.hair.held=saved.hair.held;this.hair.tension=saved.hair.tension;this.hair.before=saved.hair.before;this.gripHair(saved.hair.contour)}
   if(body){body.spring.at.set(saved.at);body.leash=leash;body.twist=twist;body.bow=bow;for(let a=0;a<3;a++){body.force[a]=saved.force[a];body.moment[a]=saved.moment[a]}}
   sheet.restore(saved.sheet)
   if(!body)return

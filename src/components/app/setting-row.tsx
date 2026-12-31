@@ -1,14 +1,14 @@
 // One setting: name, number, lock and slider. Everything about it comes from
 // the list in lab/settings.js, so a new setting there needs no new screen.
-import {useEffect, useRef} from 'react'
 import {Lock, LockOpen, RotateCcw} from 'lucide-react'
 import {cn} from 'cn'
 import {lockable, setting, stock} from '#lab/settings.js'
 import {NumberField, NumberFieldInput} from '@/components/ui/number-field'
 import {Popover, PopoverContent, PopoverTrigger} from '@/components/ui/popover'
 import {Slider} from '@/components/ui/slider'
-import {lab, useCase, useLab, useSetting} from '@/state/lab'
+import {lab, useCase, useSetting} from '@/state/lab'
 import {Hint} from './hint'
+import {useSpotlight} from './spotlight'
 
 export interface Item {
   key: string; group: string; label: string; min: number; max: number; step: number; evidence: 'measured' | 'assumption' | 'design'
@@ -53,7 +53,7 @@ export function LockButton({name, label}: {name: string; label: string}) {
   return (
     <Hint side="top" text={locked ? 'Locked. Randomize keeps this value.' : 'Lock, so that Randomize keeps this value'}>
       <button type="button" aria-pressed={locked} aria-label={'Lock ' + label.toLowerCase()} onClick={() => lab.lock(name, !locked)}
-        className={cn('grid size-7 shrink-0 place-items-center rounded-full outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50',
+        className={cn('grid size-7 shrink-0 place-items-center rounded-full outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 pointer-coarse:size-10',
           locked ? 'bg-accent text-primary hover:bg-accent/70' : 'text-edge hover:bg-muted hover:text-foreground')}>
         {locked ? <Lock className="size-3.5" aria-hidden /> : <LockOpen className="size-3.5" aria-hidden />}
       </button>
@@ -62,33 +62,26 @@ export function LockButton({name, label}: {name: string; label: string}) {
 }
 
 export function SettingRow({name, disabled = false}: {name: string; disabled?: boolean}) {
-  const item = itemOf(name), value = Number(useSetting(name) ?? item.min), stage = Number(useCase(c => c.settings.stage) ?? 3), bright = useLab(s => s.spotlight === name)
-  const {unit, show, keep, step, digits} = reading(item), usual = Number((stock(stage) as unknown as Record<string, number>)[name]), row = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    if (!bright) return
-    row.current?.scrollIntoView({block: 'center'})
-    row.current?.querySelector<HTMLInputElement>('input[type=range]')?.focus({preventScroll: true})
-    const timer = setTimeout(() => lab.store.set({spotlight: ''}), 2200)
-    return () => clearTimeout(timer)
-  }, [bright])
+  const item = itemOf(name), value = Number(useSetting(name) ?? item.min), stage = Number(useCase(c => c.settings.stage) ?? 3), {bright, row} = useSpotlight(name)
+  const {unit, show, keep, step, digits} = reading(item), usual = Number((stock(stage) as unknown as Record<string, number>)[name])
   return (
     <div ref={row} data-setting={name} className={cn('-mx-2 grid gap-1 rounded-2xl px-2 py-1.5 transition-colors', bright && 'bg-accent', disabled && 'opacity-50')}>
-      <div className="flex h-7 items-center gap-1">
+      <div className="flex h-7 items-center gap-1 pointer-coarse:h-10">
         <About item={item} />
         {item.evidence === 'assumption' && <span className="text-[11px] text-muted-foreground">estimate</span>}
         <span className="flex-1" />
         {Math.abs(value - usual) > item.step / 2 && !disabled && (
           <Hint side="top" text={`Back to ${show(usual)}${unit && unit !== '%' ? ' ' : ''}${unit}`}>
             <button type="button" aria-label={'Reset ' + item.label.toLowerCase()} onClick={() => void lab.apply({[name]: usual})}
-              className="grid size-6 place-items-center rounded-full text-edge outline-none hover:bg-muted hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"><RotateCcw className="size-3" aria-hidden /></button>
+              className="grid size-6 place-items-center rounded-full text-edge outline-none pointer-coarse:size-10 hover:bg-muted hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"><RotateCcw className="size-3" aria-hidden /></button>
           </Hint>
         )}
         <NumberField value={show(value)} min={show(item.min)} max={show(item.max)} step={step} disabled={disabled} format={{maximumFractionDigits: digits}}
           onValueCommitted={typed => { if (typed !== null && keep(typed) !== value) void lab.apply({[name]: keep(typed)}) }}>
           <NumberFieldInput aria-label={item.label + (unit ? ', ' + unit : '')} onFocus={e => e.currentTarget.select()}
-            className="h-7 w-14 rounded-lg border-transparent bg-transparent px-1.5 text-right font-medium hover:border-input focus-visible:bg-card" />
+            className="h-7 w-14 rounded-lg border-transparent bg-transparent px-1.5 py-0 text-right font-medium hover:border-input focus-visible:bg-card pointer-coarse:h-10 pointer-coarse:w-16 pointer-coarse:border-line" />
         </NumberField>
-        <span className="min-w-4 text-xs text-muted-foreground">{unit}</span>
+        <span className="w-7 shrink-0 truncate text-xs text-muted-foreground">{unit}</span>
         {lockable.includes(name) && <LockButton name={name} label={item.label} />}
       </div>
       <Slider value={value} min={item.min} max={item.max} step={item.step} disabled={disabled} aria-label={item.label}

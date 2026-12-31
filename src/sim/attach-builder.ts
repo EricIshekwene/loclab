@@ -1,10 +1,13 @@
 // Turns guides into hairs. The simulation sends the guides of each loc
 // straight to here, and the page asks for the ones it wants to see, in the
 // order in which it wants them.
+import {pack} from '../../lab/field/pack.js'
+import {geometryFor} from '../../lab/individual.js'
 import {buffersOf, bytesOf, buildSection} from '../../lab/section.js'
+import type {BufferGeometry} from 'three'
 import sample from '@/generated/sample.json'
 import type {Section} from '@/viewer/section'
-import type {FromBuilder, Level, Settings, ToBuilder} from './protocol'
+import type {Exact, FromBuilder, Level, Settings, ToBuilder} from './protocol'
 import {openShelf, type Shelf} from './shelf'
 
 interface Job { id: string; key: string; level: Level; order: number }
@@ -14,7 +17,7 @@ export function attachBuilder(port: Port, breathe: () => Promise<void>) {
   // What was sent, in order, so that a list made before it arrived does not ask twice.
   const sent: string[] = []
   let forgotten = 0, current = ''
-  const post = (message: FromBuilder, transfer: Transferable[] = []) => { sent.push(message.key + message.level); port.postMessage(message, transfer) }
+  const post = (message: Exclude<FromBuilder, {kind: 'answer'}>, transfer: Transferable[] = []) => { sent.push(message.key + message.level); port.postMessage(message, transfer) }
   const sources = new Map<string, {h: any; settings: Settings}>()
   let jobs: Job[] = [], busy = false, wake: (() => void) | null = null
   let shelf: Shelf | null = null
@@ -39,8 +42,39 @@ export function attachBuilder(port: Port, breathe: () => Promise<void>) {
     wake?.()
   }
 
+  // ---- For the trial of root contact ---------------------------------------------
+
+  const poses = new Map<string, Float32Array>(), known = new Map<string, Exact & {N: number}>()
+  // The exact hairs of one loc. The last few are kept for looking at pairs.
+  function exact(key: string) {
+    let found = known.get(key)
+    if (!found) {
+      const {h, settings} = sources.get(key) ?? {}
+      if (!h) throw Error('The hairs of this loc are gone. Run the test again.')
+      const g = geometryFor(h, settings, !!settings!.patch) as BufferGeometry
+      found = {...pack(g), N: g.userData.N}
+      while (known.size >= 2) known.delete(known.keys().next().value!)
+      known.set(key, found!)
+    }
+    return found!
+  }
+  function respond(ticket: number, work: () => [value: unknown, transfer?: Transferable[]]) {
+    try { const [value, transfer = []] = work(); port.postMessage({kind: 'answer', ticket, value} satisfies FromBuilder, transfer) }
+    catch (error) { port.postMessage({kind: 'answer', ticket, error: error instanceof Error ? error.message : String(error)} satisfies FromBuilder) }
+  }
+
   port.onmessage = ({data}: MessageEvent<ToBuilder>) => {
     if (data.kind === 'port') { data.port.onmessage = receive; return }
+    if (data.kind === 'pose') { poses.set(data.key + '#' + data.pose, data.x); return }
+    if (data.kind === 'forget-poses') { poses.clear(); known.clear(); return }
+    if (data.kind === 'exact') { respond(data.ticket, () => { const {x, r, free} = exact(data.key); known.delete(data.key); return [{x, r, free}, [x.buffer, r.buffer, free.buffer]] }); return }
+    if (data.kind === 'path') {
+      respond(data.ticket, () => {
+        const [key] = data.key.split('#'), {x, N} = exact(key), from = poses.get(data.key) ?? x, first = data.serial * (N + 1)
+        return [Array.from({length: N + 1}, (_, i) => [...from.subarray(3 * (first + i), 3 * (first + i) + 3)])]
+      })
+      return
+    }
     // The newest list replaces the old one, so nobody waits for stale work.
     while (forgotten < data.received) { sent.shift(); forgotten++ }
     const underway = new Set(sent).add(current)
@@ -64,7 +98,7 @@ export function attachBuilder(port: Port, breathe: () => Promise<void>) {
     clearTimeout(rest)
     await opening
     while (jobs.length) {
-      let i = jobs.findIndex(j => sources.has(j.key))
+      let i = jobs.findIndex(j => sources.has(j.key.split('#')[0]))
       if (i < 0) {
         // The guides are on their way.
         await new Promise<void>(resolve => { wake = resolve })
@@ -93,6 +127,13 @@ export function attachBuilder(port: Port, breathe: () => Promise<void>) {
   }
 
   async function make({key, level}: Job) {
+    const [base, pose] = key.split('#')
+    if (pose) {
+      const {h, settings} = sources.get(base)!, x = poses.get(key)
+      if (!x) throw Error('This pose is gone. Run the test again.')
+      send(key, level, buildSection(h, settings, level, x) as Section, false)
+      return
+    }
     // A loc that was drawn before comes back from storage. For a first look
     // the finished level is then as quick as the draft.
     const ready = level === 'draft' ? 'far' : level

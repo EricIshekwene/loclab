@@ -61,10 +61,134 @@
     }
     return intrusion;
   }
+  // The living scalp of the case, or null for a head that does not give way.
+  // It is only set while one of the functions below runs with it (`withSkin`).
+  let skin=null;
+  const lifted=[0,0,0],resting=[0,0,0],upward=[0,0,0];
+  /** Runs a piece of work with a scalp that can move.
+   * @param {(object|null)} scalp - {lift(p,out), rootOf(id)} of lab/scalp/index.js, or null [none]
+   * @param {Function} work - what to do meanwhile [none]
+   * @returns {*} result of work
+   * @equation none, bookkeeping
+   * @source this file
+   * @limits none
+   */
+  function withSkin(scalp,work){
+    const before=skin;
+    skin=scalp??null;
+    try{return work()}finally{skin=before}
+  }
+  /** Where the root of a loc is now.
+   * @param {object} s - guide: id, p = root at rest [mm]
+   * @returns {number[]} place of the root [mm]
+   * @equation origin + shift + matrix (p - origin), the rigid movement of its neck
+   * @source rootOf in lab/scalp/index.js
+   * @limits none
+   */
+  function rootNow(s){
+    const at=skin?.rootOf(s.id);
+    if(!at)return s.p;
+    const {origin:o,shift:d,matrix:M}=at,x=s.p[0]-o[0],y=s.p[1]-o[1],z=s.p[2]-o[2];
+    return [o[0]+d[0]+M[0]*x+M[1]*y+M[2]*z,o[1]+d[1]+M[3]*x+M[4]*y+M[5]*z,o[2]+d[2]+M[6]*x+M[7]*y+M[8]*z];
+  }
+  /** Direction in which the scalp of a loc faces now.
+   * @param {object} s - guide: id, n = direction at rest [none]
+   * @returns {number[]} the direction, as long as n; the same list is used again by the next call [none]
+   * @equation matrix n
+   * @source rootOf in lab/scalp/index.js
+   * @limits none
+   */
+  function normalNow(s){
+    const at=skin?.rootOf(s.id);
+    if(!at)return s.n;
+    const M=at.matrix,[x,y,z]=s.n;
+    upward[0]=M[0]*x+M[1]*y+M[2]*z;upward[1]=M[3]*x+M[4]*y+M[5]*z;upward[2]=M[6]*x+M[7]*y+M[8]*z;
+    return upward;
+  }
+  /** Can a round piece of hair touch the skin, wherever the skin is now? A quick test that never misses a contact.
+   * @param {number[]} p - middle of the piece [mm]
+   * @param {number} r - its radius with any margin [mm]
+   * @param {object} shape - width and depth factor of the head, crop [ratio, see `cloud`]
+   * @param {number} most - largest movement of the skin anywhere [mm]
+   * @param {number} i - number of the joint in a running case, see `liftAt`, or -1 [none]
+   * @returns {boolean} false when the resting skin is further away than the piece and the movement together
+   * @equation distance from the resting head > 1.3 (r + most); a joint that was further away than that by x stays out of reach until it has moved by x / 1.5
+   * @source `meshSupport`, which leaves out pieces in the same way
+   * @limits only for the scanned head; a crop has two locs and is always looked at closely
+   */
+  function inReach(p,r,shape,most,i=-1){
+    if(!shape.meshField||shape.patch||!sdf)return true;
+    const near=1.3*(r+most),k=3*i;
+    if(notes&&i>=0){
+      const {from,free}=notes,x=p[0]-from[k],y=p[1]-from[k+1],z=p[2]-from[k+2],left=free[i]-near;
+      if(left>0&&2.25*(x*x+y*y+z*z)<left*left)return false;
+    }
+    const gap=restingGap(p,shape);
+    if(notes&&i>=0){const {from,free}=notes;from[k]=p[0];from[k+1]=p[1];from[k+2]=p[2];free[i]=gap}
+    return gap<=near;
+  }
+  /** Distance of a point from the scanned head at rest.
+   * @param {number[]} p - the point [mm]
+   * @param {object} shape - width and depth factor of the head [ratio]
+   * @returns {number} distance, negative inside, at most 15.875; outside the scanned box it is that or more [mm]
+   * @equation trilinear reading of the distance field
+   * @source `meshSupport`
+   * @limits the field knows no distances above 15.875 mm
+   */
+  function restingGap(p,shape){
+    const {d,size,min:lo,step}=sdf,n=size[0],b=n*size[1];
+    const x=(p[0]/shape.width-lo[0])/step,y=((p[1]-8)/shape.depth+8-lo[1])/step,z=(p[2]-lo[2])/step;
+    const i=floor(x),j=floor(y),k=floor(z);
+    if(i<0||j<0||k<0||i>=n-1||j>=size[1]-1||k>=size[2]-1)return 127/8;
+    const l=i+n*j+b*k,u=x-i,t=y-j,w=z-k;
+    const A=d[l]+u*(d[l+1]-d[l]),B=d[l+n]+u*(d[l+n+1]-d[l+n]),C=d[l+b]+u*(d[l+b+1]-d[l+b]),D=d[l+n+b]+u*(d[l+n+b+1]-d[l+n+b]);
+    const low=A+t*(B-A),high=C+t*(D-C);
+    return (low+w*(high-low))*.125;
+  }
+  // How the skin under every joint has moved, noted for one step of a running case (`dynamics`), or null.
+  let notes=null;
+  const nearby=.15**2;
+  /** Movement of the skin that lies under a point now.
+   * @param {number[]} p - the point [mm]
+   * @param {number} i - number of the joint that asks, so that the answer can be used again, or -1 [none]
+   * @returns {boolean} false when the skin there has not moved; `lifted` holds the movement [mm]
+   * @equation the noted movement counts while the joint is less than 0.15 mm from where it was noted
+   * @source `lift` in lab/scalp/index.js
+   * @limits a noted movement is off by at most 0.15 mm times the slope of the skin; contacts keep a margin of 0.025 to 0.55 mm. The notes are thrown away before every step, so that a recording can be replayed
+   */
+  function liftAt(p,i){
+    if(!notes||i<0)return skin.lift(p,lifted);
+    const {at,by,known}=notes,k=3*i,x=p[0]-at[k],y=p[1]-at[k+1],z=p[2]-at[k+2];
+    if(known[i]&&x*x+y*y+z*z<nearby){lifted[0]=by[k];lifted[1]=by[k+1];lifted[2]=by[k+2];return known[i]===2}
+    const moved=skin.lift(p,lifted);
+    at[k]=p[0];at[k+1]=p[1];at[k+2]=p[2];by[k]=lifted[0];by[k+1]=lifted[1];by[k+2]=lifted[2];known[i]=moved?2:1;
+    return moved;
+  }
+  /** Contact of a round piece of hair with the skin, where the skin is now.
+   * @param {number[]} p - middle of the piece, moved out when `move` is set [mm]
+   * @param {number} r - its radius with any margin [mm]
+   * @param {object} shape - width and depth factor of the head, crop [ratio, see `cloud`]
+   * @param {boolean} move - true to push the piece out [none]
+   * @param {number} i - number of the joint in a running case, see `liftAt`, or -1 [none]
+   * @returns {number} how deep it was in the skin [mm]
+   * @equation depth(p) = depth on the resting head at p - D, D = movement of the skin that now lies under p
+   * @source a surface that is carried along by a movement field (geometry)
+   * @limits the push goes along the direction of the resting skin, not of the tilted one; the difference is below 1 mm for tilts up to 30 degrees at the depths of one step. Movements of less than 0.01 mm everywhere count as none: contacts keep a margin of 0.025 to 0.22 mm
+   */
+  function support(p,r,shape,move,i=-1) {
+    if(!skin||!(skin.most>.01))return headSupport(p,r,shape,move);
+    if(!inReach(p,r,shape,skin.most,i))return 0;
+    if(!liftAt(p,i))return headSupport(p,r,shape,move);
+    const [x,y,z]=lifted;
+    resting[0]=p[0]-x;resting[1]=p[1]-y;resting[2]=p[2]-z;
+    const depth=headSupport(resting,r,shape,move);
+    if(move&&depth>0){p[0]=resting[0]+x;p[1]=resting[1]+y;p[2]=resting[2]+z}
+    return depth;
+  }
   // Return inward intrusion depth measured along the interpolated shell normal.
   // Write the normal if moving the point. The crop uses its local tangent plane
   // with a curvature correction and finite footprint.
-  function support(p,r,shape,move) {
+  function headSupport(p,r,shape,move) {
     if(shape.meshField&&!shape.patch&&sdf)return meshSupport(p,r,shape,move);
     const x=p[0]/shape.width, y=(p[1]-8)/shape.depth, z=p[2]-53;
     let nx,ny,nz,gap;
@@ -665,7 +789,7 @@
   // that cone without changing its material radius, origin or length.
   function protectLaunch(s,h) {
     if(s.radii?.[0]!==0 || !s.n)return false;
-    const a=s.line[0],b=s.line[1],n=s.n;
+    const a=s.line[0],b=s.line[1],n=normalNow(s);
     const x=b[0]-a[0],y=b[1]-a[1],z=b[2]-a[2];
     const len=sqrt(n[0]*n[0]+n[1]*n[1]+n[2]*n[2]);
     const rise=(x*n[0]+y*n[1]+z*n[2])/len,limit=min(h,s.radii[1]+rootSlope*h);
@@ -680,10 +804,10 @@
     return true;
   }
   function reconstruct(s,start) {
-    const p=s.line,h=s.L/(p.length-1);
+    const p=s.line,h=s.L/(p.length-1),n=start<2?normalNow(s).slice():s.n;
     for(let j=start;j<p.length;j++){
       const a=p[j-1],b=p[j],d=distance(a,b);
-      for(let k=0;k<3;k++)b[k]=a[k]+(d>1e-9?(b[k]-a[k])*h/d:j>1?a[k]-p[j-2][k]:h*s.n[k]);
+      for(let k=0;k<3;k++)b[k]=a[k]+(d>1e-9?(b[k]-a[k])*h/d:j>1?a[k]-p[j-2][k]:h*n[k]);
     }
   }
   // A static edit may have no live integrator to reconstruct downstream
@@ -711,8 +835,8 @@
     if(!s || !Number.isFinite(index) || !Array.isArray(target) || target.length!==3 || !target.every(Number.isFinite) || !(index>0))return strands;
     const links=sharedRoots(strands,settings);
     const pts=s.line,n=pts.length-1,i=clip(Math.round(index),1,n);
-    const reach=i*s.L/n,fac=min(1,reach/(distance(s.p,target)||1));
-    const goal=target.map((t,k)=>s.p[k]+(t-s.p[k])*fac);
+    const root=rootNow(s),reach=i*s.L/n,fac=min(1,reach/(distance(root,target)||1));
+    const goal=target.map((t,k)=>root[k]+(t-root[k])*fac);
     const shape=s.width?s:{width:1,depth:1,patch:strands.length===2,patchBoxes:s.patchBoxes};
     support(goal,s.radii?.[i]??s.r,shape,true);
     for(let k=0;k<3;k++){
@@ -737,7 +861,7 @@
     let maxDrift=0,maxLengthError=0,meanDrop=0;
     for(const s of strands){
       const p=s.line;
-      maxDrift=max(maxDrift,distance(s.p,p[0]));
+      maxDrift=max(maxDrift,distance(rootNow(s),p[0]));
       let length=0;
       for(let i=1;i<p.length;i++)length+=distance(p[i],p[i-1]);
       maxLengthError=max(maxLengthError,abs(length/s.L-1));
@@ -786,6 +910,73 @@
           curvature[3*i+k]=p[k]-(line[j-1][k]+line[j+1][k])*.5;
       }
     }
+    // ---- Roots that move with the scalp ----
+    // `rest` and `curvature` describe the resting loc. When the scalp moves the
+    // root of a loc, both move with it. Nothing here runs for a scalp at rest.
+    let seats=null;
+    const glide=new Float64Array(3*N),under=new Float64Array(3*N);
+    /** Works out where the resting pose of every loc goes in this step.
+     * @returns {boolean} true when any of it moves
+     * @equation rest' = origin + shift + M (rest - origin); bend' = bend + w (M bend - bend), w = 1 / (1 + (x / 50 mm)^5) along the loc
+     * @source the shape of a loc near its root belongs to the root; 50 mm = (B / weight per mm)^(1/3) of a 7 mm loc with locBend = 2 (assumption)
+     * @limits root movements are rigid; beyond about 50 mm the natural bend of a loc keeps its direction in the head
+     */
+    function aim(){
+      if(!skin&&!seats)return false;
+      if(!seats){
+        if(!strands.some(h=>skin.rootOf(h.id)))return false;
+        seats={rest:rest.slice(),bend:curvature.slice(),from:rest.slice(),to:rest.slice(),bent:curvature.slice(),bends:curvature.slice()};
+      }
+      seats.from.set(rest);seats.bent.set(curvature);
+      seats.to.set(seats.rest);seats.bends.set(seats.bend);
+      for(const h of strands){
+        const at=skin?.rootOf(h.id);
+        if(!at)continue;
+        const first=start.get(h.id),step=h.L/(h.line.length-1),{origin:o,shift:d,matrix:m}=at;
+        for(let j=0;j<h.line.length;j++){
+          const a=3*(first+j),x=seats.rest[a]-o[0],y=seats.rest[a+1]-o[1],z=seats.rest[a+2]-o[2];
+          const p=seats.bend[a],q=seats.bend[a+1],r=seats.bend[a+2],w=1/(1+(j*step/50)**5);
+          for(let k=0;k<3;k++){
+            seats.to[a+k]=o[k]+d[k]+m[3*k]*x+m[3*k+1]*y+m[3*k+2]*z;
+            seats.bends[a+k]+=w*(m[3*k]*p+m[3*k+1]*q+m[3*k+2]*r-seats.bend[a+k]);
+          }
+        }
+      }
+      for(let a=0;a<3*N;a++)if(abs(seats.to[a]-seats.from[a])>1e-9||abs(seats.bends[a]-seats.bent[a])>1e-9)return true;
+      return false;
+    }
+    /** Sets the resting pose to a time within the step.
+     * @param {number} part - 0 at the start of the step, 1 at its end [share]
+     * @returns {undefined} changes rest and curvature
+     * @equation straight lines
+     * @source calculus
+     * @limits none
+     */
+    function seat(part){
+      if(part===1){rest.set(seats.to);curvature.set(seats.bends);return}
+      for(let a=0;a<3*N;a++){
+        rest[a]=seats.from[a]+part*(seats.to[a]-seats.from[a]);
+        curvature[a]=seats.bent[a]+part*(seats.bends[a]-seats.bent[a]);
+      }
+    }
+    /** How far the skin under every point of a loc has moved since the last step.
+     * @returns {undefined} fills glide, 0 for points that do not touch the skin
+     * @equation D now - D before at the same point
+     * @source friction acts between a loc and the skin that it lies on, so skin that moves takes the loc along
+     * @limits points up to 1 mm above the skin count as touching; a point that comes near the skin starts to follow it one step later
+     */
+    function follow(){
+      const most=skin?.most??0; // not a limit: without a scalp nothing moves
+      for(let i=0;i<N;i++){
+        const a=3*i;
+        glide[a]=glide[a+1]=glide[a+2]=0;
+        if(!c.index[i]||!skin||!inReach(pts[i],c.radius[i]+1,c.shape,most)){under[a]=NaN;continue}
+        skin.lift(pts[i],lifted);
+        const [x,y,z]=lifted;
+        if(under[a]===under[a]&&support(pts[i],c.radius[i]+1,c.shape,false)>0){glide[a]=x-under[a];glide[a+1]=y-under[a+1];glide[a+2]=z-under[a+2]}
+        under[a]=x;under[a+1]=y;under[a+2]=z;
+      }
+    }
     // Position projections can inject kinetic energy into a long chain
     // through its bent, coupled base. During unforced release with fixed
     // pins, cap the kinetic energy by the preceding damped kinetic energy
@@ -813,9 +1004,10 @@
     }
     const pairs=[],near=[];
     const last=new Float64Array(3*N),diag=new Float64Array(N),pressure=new Float64Array(N);
-    function remember(){
+    function remember(part=0){
       pressure.fill(0);
       for(let i=0,k=0;i<N;i++,k+=3)for(let u=0;u<3;u++)last[k+u]=pts[i][u];
+      if(part)for(let k=0;k<3*N;k++)last[k]+=part*glide[k];
     }
     // Tangential position impulse capped by the applied normal correction.
     // All displacements here are in the current co-moving head frame.
@@ -854,7 +1046,7 @@
         cells.fill(-1);
         for(let i=0;i<N;i++){
           const p=pts[i],r=radius[i];
-          if(index[i]&&support(p,r+margin+band,shape,false)>0)near.push(i);
+          if(index[i]&&support(p,r+margin+band,shape,false,i)>0)near.push(i);
           const X=floor(p[0]*scale),Y=floor(p[1]*scale),Z=floor(p[2]*scale);
           for(let z=Z-1;z<=Z+1;z++)for(let y=Y-1;y<=Y+1;y++)for(let x=X-1;x<=X+1;x++){
             for(let j=cells[hash(x,y,z)];j>=0;j=next[j]){
@@ -870,7 +1062,7 @@
       for(let k=0;k<near.length;k++){
         const i=near[k],p=pts[i],x=p[0],y=p[1],z=p[2];
         if(drive&&!drive[c.owner[i]])continue;
-        const depth=support(p,c.radius[i]+margin*(drive?drive[c.owner[i]]:1),c.shape,true);
+        const depth=support(p,c.radius[i]+margin*(drive?drive[c.owner[i]]:1),c.shape,true,i);
         if(mu&&depth>0)pressure[i]+=depth;
         if(mu&&depth>0)friction(i,-1,(p[0]-x)/depth,(p[1]-y)/depth,(p[2]-z)/depth,mu*depth);
       }
@@ -918,18 +1110,18 @@
       for(const s of rods) {
         const load=drive?drive[c.owner[start.get(s.id)]]:1;
         if(!load)continue;
-        const nodes=s.line,h=s.L/(nodes.length-1);
+        const nodes=s.line,h=s.L/(nodes.length-1),first=start.get(s.id);
         for(let j=1;j<nodes.length;j++) {
           const a=nodes[j-1],p=nodes[j];
           for(let q=0;q<(skin?3:1);q++) {
             const d=distance(a,p);
             if(d<1e-8) {
-              const base=(start.get(s.id)+j)*3;
+              const base=(first+j)*3;
               for(let k=0;k<3;k++)p[k]=a[k]+rest[base+k]-rest[base+k-3];
             }
             const scale=h/(d<1e-8?(distance(a,p)||1):d);
             for(let k=0;k<3;k++)p[k]=a[k]+(p[k]-a[k])*scale;
-            if(!skin || q===2 || !support(p,(s.radii?.[j]??s.r)+.15*load,c.shape,true))break;
+            if(!skin || q===2 || !support(p,(s.radii?.[j]??s.r)+.15*load,c.shape,true,first+j))break;
           }
           if(j===1&&skin&&settings.taperRoot===true)protectLaunch(s,h);
         }
@@ -943,7 +1135,7 @@
       for(const s of rods) {
         const load=drive?drive[c.owner[start.get(s.id)]]:1;
         if(!load)continue;
-        const line=s.line,h=s.L/(line.length-1);
+        const line=s.line,h=s.L/(line.length-1),first=start.get(s.id);
         let active=false;
         for(let j=1;j<line.length;j++) {
           const a=line[j-1],b=line[j],r=s.radii?.[j]??s.r;
@@ -953,10 +1145,10 @@
               const ratio=h/(distance(a,b)||1);
               for(let l=0;l<3;l++)b[l]=a[l]+(b[l]-a[l])*ratio;
               if(k===4)break;
-              if(support(b,r+.09*load,c.shape,true))continue;
+              if(support(b,r+.09*load,c.shape,true,first+j))continue;
             }
             for(let l=0;l<3;l++)mid[l]=(a[l]+b[l])*.5;
-            if(!support(mid,rad+.025*load,c.shape,true))break;
+            if(!support(mid,rad+.025*load,c.shape,true,N+first+j))break;
             for(let l=0;l<3;l++)b[l]=2*mid[l]-a[l];
             active=true;
           }
@@ -1031,21 +1223,33 @@
       }
     }
     const oldX=zero.slice(), oldQ=identity.slice()
+    // One place for every joint and one for the middle of the piece before it.
+    const jotted=skin?{at:new Float64Array(6*N),by:new Float64Array(6*N),known:new Uint8Array(2*N),from:new Float64Array(6*N),free:new Float64Array(2*N)}:null;
     function step(dt,position=zero,quaternion=identity,grab=null){
       if(!Number.isFinite(dt)||dt<=0)return strands;
+      notes=jotted;jotted?.known.fill(0);jotted?.free.fill(0);
+      try{return steps(dt,position,quaternion,grab)}finally{notes=null}
+    }
+    function steps(dt,position,quaternion,grab){
       dt=clip(dt,1/240,1/45);
-      if(!settings.freeHang)return substep(dt,position,quaternion,grab)
+      const moving=aim()
+      if(skin||seats)follow()
+      if(!settings.freeHang){
+        if(moving)seat(1)
+        return substep(dt,position,quaternion,grab,moving,1)
+      }
       const count=Math.ceil(dt*180-1e-9),t=dt/count,pp=zero.slice(),qq=identity.slice()
       const sign=oldQ.reduce((r,x,i)=>r+x*quaternion[i],0)<0?-1:1
       for(let i=1;i<=count;i++){
         for(let k=0;k<3;k++)pp[k]=oldX[k]+i/count*(position[k]-oldX[k])
         for(let k=0;k<4;k++)qq[k]=oldQ[k]+i/count*(quaternion[k]*sign-oldQ[k])
-        substep(t,i===count?position:pp,i===count?quaternion:qq,grab)
+        if(moving)seat(i/count)
+        substep(t,i===count?position:pp,i===count?quaternion:qq,grab,moving,seats?1/count:0)
       }
       oldX.splice(0,3,...position);oldQ.splice(0,4,...quaternion)
       return strands
     }
-    function substep(dt,position,quaternion,grab) {
+    function substep(dt,position,quaternion,grab,moving=false,share=0) {
       if(!Number.isFinite(dt) || dt<=0)return strands;
       dt=clip(dt,1/900,1/45);
       pose(position,quaternion);
@@ -1055,10 +1259,10 @@
       const g=(settings.gravity??9.81)*1000,dt2=dt*dt;
       const drag=exp(-(settings.freeHang?1.7+15*damping:1.65+13*damping)*dt);
       const stiffnessRatio=130/density*(.32+2.25*stiffness*stiffness);
-      if(settings.freeHang)remember();
+      if(settings.freeHang)remember(share);
       if(links)links.remember();
       const linkRate=links?1000*130/density:0;
-      const free=links&&settings.freeHang&&oldX.every((x,k)=>x===position[k])&&oldQ.every((x,k)=>x===quaternion[k]);
+      const free=links&&settings.freeHang&&!moving&&oldX.every((x,k)=>x===position[k])&&oldQ.every((x,k)=>x===quaternion[k]);
       if(free)for(const group of links.groups){
         group.prior=grab&&[...group.hairs].some(h=>h.id===grab.id)?null:energy(group,g,stiffnessRatio,linkRate);
       }
@@ -1092,9 +1296,9 @@
         const base=start.get(grab.id),s=strands[c.owner[base]];
         const j=clip(Math.round(grab.index),1,s.line.length-1);
         grabbed=base+j;
-        const reach=j*s.L/(s.line.length-1);
-        const scale=min(1,reach/(distance(s.p,grab.target)||1));
-        goal=s.p.map((a,k)=>a+(grab.target[k]-a)*scale);
+        const reach=j*s.L/(s.line.length-1),root=seats?Array.from(rest.subarray(3*base,3*base+3)):s.p;
+        const scale=min(1,reach/(distance(root,grab.target)||1));
+        goal=root.map((a,k)=>a+(grab.target[k]-a)*scale);
         support(goal,c.radius[grabbed]+.25,c.shape,true);
       }
       const linkStep=1-exp(-linkRate*dt2),linkDamp=1-exp(-2*sqrt(linkRate/3)*dt);
@@ -1196,8 +1400,80 @@
       }
       return strands;
     }
+    // A case can start with a scalp that is already pulled.
+    if(aim())seat(1);
+    if(skin)follow();
+    glide.fill(0);
     reset();
     return {step,reset,checkpoint,resolve,get massKg(){return totalVolume*clip(settings.density??130,40,300)}};
   }
-  global.LabEngine={generate,pull,metrics,settle,dynamics,join,jointStats,settleOverhang};
+  /** Lets the lower part of every loc go along when the scalp of a paused case has moved.
+   * @param {object[]} strands - guides now, changed in place [mm]
+   * @param {Map} before - for every loc whose root had moved before: its {origin, shift, matrix} [mm, none]
+   * @returns {number} number of locs that went along [none]
+   * @equation p' = p + w (B A^-1 p - p), A and B = movement of the root before and now, w = 1 / (1 + (x / (6 + 0.95 r))^5), the weight of the root in `dynamics`
+   * @source the same law as the moving case, so both give one shape
+   * @limits bending stiffness and gravity act only in what is done next with the pose
+   */
+  function followRoots(strands,before){
+    const still={origin:[0,0,0],shift:[0,0,0],matrix:[1,0,0,0,1,0,0,0,1]};
+    let count=0;
+    for(const s of strands){
+      const a=before.get(s.id)??still,b=skin?.rootOf(s.id)??still;
+      if(a===b)continue;
+      const now=b===still?a.origin:b.origin,A=a.matrix,B=b.matrix,line=s.line,h=s.L/(line.length-1),old=a===still?now:a.origin;
+      let most=0;
+      for(let j=0;j<line.length;j++){
+        const p=line[j],w=1/(1+(j*h/(6+.95*s.r))**5);
+        // Back to the resting loc, then on to where its root is now.
+        const x=p[0]-old[0]-a.shift[0],y=p[1]-old[1]-a.shift[1],z=p[2]-old[2]-a.shift[2];
+        const u=A[0]*x+A[3]*y+A[6]*z+old[0]-now[0],v=A[1]*x+A[4]*y+A[7]*z+old[1]-now[1],t=A[2]*x+A[5]*y+A[8]*z+old[2]-now[2];
+        for(let k=0;k<3;k++){
+          const d=w*(now[k]+b.shift[k]+B[3*k]*u+B[3*k+1]*v+B[3*k+2]*t-p[k]);
+          p[k]+=d;most=max(most,abs(d));
+        }
+      }
+      if(most<1e-9)continue;
+      count++;
+      const shape=s.width?s:{width:1,depth:1,patch:strands.length===2,patchBoxes:s.patchBoxes};
+      for(let iter=0;iter<4;iter++){
+        for(let j=1;j<line.length;j++)support(line[j],(s.radii?.[j]??s.r)+.1,shape,true);
+        project(s);lengths(s,4);
+      }
+      protectStatic(s);
+    }
+    return count;
+  }
+  /** The head as something that falls on it meets it.
+   * @param {object[]} strands - guides on show: width, depth, patch, patchBoxes [ratio, none, rad]
+   * @returns {object} shape for `support`: the drawn pieces of scalp in a crop, otherwise the scanned head
+   * @equation none, bookkeeping
+   * @source `dynamics`, which sees the head the same way
+   * @limits a head without a scan is met as its smooth shell
+   */
+  function wholeHead(strands){
+    const first=strands[0],{width=1,depth=1,patch=false,patchBoxes}=first??{};
+    return patch||patchBoxes?.length?first:{width,depth,meshField:true};
+  }
+  /** What the rest of the simulator may call. The last argument is the living scalp of the case,
+   * {lift(p, out), rootOf(id)} of lab/scalp/index.js. Without it the head does not give way and every
+   * number is what it was before the scalp existed.
+   */
+  global.LabEngine={
+    generate,join,jointStats,settleOverhang,
+    pull:(strands,id,index,target,settings,scalp)=>withSkin(scalp,()=>pull(strands,id,index,target,settings)),
+    metrics:(strands,scalp)=>withSkin(scalp,()=>metrics(strands)),
+    settle:(strands,settings,scalp)=>withSkin(scalp,()=>settle(strands,settings)),
+    follow:(strands,before,scalp)=>withSkin(scalp,()=>followRoots(strands,before)),
+    touch:(strands,p,r,scalp)=>withSkin(scalp,()=>support(p,r,wholeHead(strands),true)),
+    dynamics(strands,settings,drive,scalp){
+      const solver=withSkin(scalp,()=>dynamics(strands,settings,drive??null));
+      return {
+        step:(...a)=>withSkin(scalp,()=>solver.step(...a)),
+        reset:(...a)=>withSkin(scalp,()=>solver.reset(...a)),
+        resolve:()=>withSkin(scalp,()=>solver.resolve()),
+        checkpoint:solver.checkpoint,get massKg(){return solver.massKg}
+      };
+    }
+  };
 })(typeof window==='undefined'?globalThis:window);

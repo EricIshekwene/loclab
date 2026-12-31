@@ -13,7 +13,9 @@ for(const [u,v] of [[0,0],[-.7,.4],[1.1,-.9],[.3,2.05]]){const p=surface(u,v),[a
 
 // 2. A straight-line field comes back exactly between the points, on both grids.
 const plane=(u,v)=>[1+2*u-v,.5*u,3*v,.1*u+.2*v],wide=grid(-1.34,-1.12,.04,.04,68,84,plane),fine=grid(-.3,-.2,.015,.015,41,41,plane)
-for(const levels of [[wide],[wide,fine]])for(const [u,v] of [[.011,.017],[-.29,-.19],[-1.0,1.5],[.299,.1]]){const out=scalpShiftAt(levels,u,v);plane(u,v).forEach((x,k)=>near(out[k],x,2e-6,'movement'))}
+for(const levels of [[wide],[wide,fine]])for(const [u,v] of [[.011,.017],[-.29,-.19],[-1.0,1.5],[.299,.1]]){const out=scalpShiftAt(levels,u,v);plane(u,v).slice(0,3).forEach((x,k)=>near(out[k],x,2e-6,'movement'))}
+// The fourth number is a stretch in the fine window only. In the wide grid it is the distance from the middle of the head.
+near(scalpShiftAt([wide],.011,.017)[3],0,0,'no stretch in the wide grid');near(scalpShiftAt([wide,fine],.011,.017)[3],plane(.011,.017)[3],2e-6,'stretch in the window')
 
 // 3. Outside the grid the movement ends at 0.20 rad, without a jump at the edge.
 const one=grid(-1,-1,.05,.05,41,41,()=>[1,0,0,0])

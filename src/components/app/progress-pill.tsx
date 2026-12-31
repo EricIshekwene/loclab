@@ -25,10 +25,13 @@ export function ProgressPill() {
         <div className="floating pointer-events-auto flex h-9 animate-in items-center gap-2 rounded-full pr-4 pl-3 text-xs text-muted-foreground fade-in-0 slide-in-from-bottom-1">
           <Spinner className="size-3.5 text-primary" />
           <span>{text}</span>
-          {!working && filling && shapes === 1 && <span className="tabular w-8 text-right font-medium text-foreground">{Math.floor(hairs * 100)}%</span>}
+          {!working && filling && shapes === 1 && <Share value={hairs} />}
+          {working && task?.share !== undefined && <Share value={task.share} />}
+          {working && task?.stop && <Button size="xs" variant="ghost" className="-mr-2" onClick={task.stop}>Cancel</Button>}
           {growing && <Button size="xs" variant="ghost" className="-mr-2" onClick={() => lab.stopGrowing()}>Stop</Button>}
         </div>
       )}
     </div>
   )
 }
+const Share = ({value}: {value: number}) => <span className="tabular w-8 text-right font-medium text-foreground">{Math.floor(value * 100)}%</span>
