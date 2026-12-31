@@ -1335,7 +1335,7 @@ export class Simulation {
     this.pinned = false
     Object.assign(this.settings, {gravity, stiffness, damping, density})
     if (taken?.parts) pulled.put(taken.id, structuredClone(taken))
-    else if (taken && !this.released.some(r => r.id === taken.id)) this.released.push(structuredClone(taken))
+    else if (taken && !this.released.some(r => r.id === taken.id)) this.released = [...this.others(), structuredClone(taken)]
     if (snag?.first) living.begin()
     const lost = living ? living.step({strands, head: before, gravity, hand, firm: firmness(this.settings.stiffness), calm: this.solver.quiet}, this.released) : []
     this.position.fromArray(p); this.rotation.fromArray(q)
@@ -1730,6 +1730,13 @@ export class Simulation {
     if (!this.currentHair()) this.hair = ''
   }
 
+  /** Hairs that stay out of the drawing when another one is taken.
+   * @returns {object[]} single hairs from the scalp [mm]
+   * @equation all of them. On the square of scalp none, see `others` in lab/scalp/square.js
+   * @source this file
+   * @limits none
+   */
+  others() { return this.released }
   /** Takes one hair out of its loc, so that it can be looked at and pulled on its own.
    * @param {(number|string)} serial - number of a root hair of the chosen loc, or the name of a hair on the surface of any loc, see `surfaceId` in lab/scalp/surface.js [none]
    * @returns {object} {id, serial, line}: name, number, points [none, mm]
@@ -1753,7 +1760,7 @@ export class Simulation {
       try { f = this.loosen(h, serial, g) }
       catch { throw Error('This hair cannot be released in its current shape.') }
       this.mark()
-      this.released = [...this.released, f]
+      this.released = [...this.others(), f]
     }
     this.selected = h.id
     this.hair = f.id
@@ -1920,7 +1927,7 @@ export class Simulation {
     const found = this.findHair(ray, {tolerance, pixel})
     if (!found) return null
     let {h, kind, serial, index, f} = found
-    if (!f && !found.pulled && this.released.length + this.pulled.records.length >= freeHairLimit) throw Error('Put back one of the ' + freeHairLimit + ' released hairs first.')
+    if (!f && !found.pulled && this.others().length + this.pulled.records.length >= freeHairLimit) throw Error('Put back one of the ' + freeHairLimit + ' released hairs first.')
     if (kind !== 'root') return this.pullSurface(found)
     const entry = this.entry()
     if (!f) {
@@ -1934,7 +1941,7 @@ export class Simulation {
     if (!found.f) {
       // A running case gets the hair with the next frame, so that a recording can be replayed.
       if (this.playing) { this.taken = structuredClone(f) }
-      this.released = [...this.released, f]
+      this.released = [...this.others(), f]
     }
     this.stir()
     f = this.currentHair()
