@@ -3,7 +3,7 @@ import type {Section} from '@/viewer/section'
 
 export type Workspace = 'head' | 'pair'
 export type Settings = Record<string, number | boolean>
-export type Level = 'draft' | 'far' | 'mid' | 'full' | 'core'
+export type Level = 'draft' | 'far' | 'near' | 'mid' | 'full' | 'core'
 
 // One loc as the viewer needs it. `key` names its exact hairs.
 export interface Row {
@@ -120,7 +120,7 @@ export type ToBuilder =
   | {kind: 'path'; key: string; serial: number; ticket: number}
   | {kind: 'pose'; key: string; pose: string; x: Float32Array}
   | {kind: 'forget-poses'}
-  | {kind: 'build'; jobs: {id: string; key: string; level: Level; order: number}[]; received: number}
+  | {kind: 'build'; jobs: {id: string; key: string; level: Level; stock: Level; order: number}[]; received: number}
 export type FromBuilder =
   | {kind: 'section'; key: string; level: Level; section: Section; stored: boolean}
   | {kind: 'failed'; key: string; level: Level; error: string}

@@ -60,7 +60,7 @@ vec3 lobe(vec3 T, vec3 N, vec3 V, vec3 L, vec3 light, vec3 albedo, float wrap) {
   vec3 T1 = normalize(T - .06 * N), T2 = normalize(T + .10 * N);
   float h1 = dot(T1, H), h2 = dot(T2, H);
   float surface = pow(max(0., 1. - h1 * h1), 42.), inside = pow(max(0., 1. - h2 * h2), 11.);
-  return light * facing * (albedo * across + vec3(.040, .039, .0385) * surface + (.012 + .45 * albedo) * .55 * inside);
+  return light * facing * (albedo * across + vec3(.070, .0685, .0675) * surface + (.012 + .45 * albedo) * .55 * inside);
 }
 vec3 fibre(vec3 T, vec3 N, vec3 V, vec3 albedo, float open, float shade) {
   vec3 around = mix(uGround, uSky, .5 + .5 * N.z);

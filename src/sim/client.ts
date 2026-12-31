@@ -14,7 +14,8 @@ export interface Listener {
   failed(key: string, level: Level, error: string): void
   notices(notices: Notice[]): void
 }
-export interface Wanted { id: string; key: string; level: Level; order: number }
+// `stock` is the finished level that would do instead of a draft, if it is there.
+export interface Wanted { id: string; key: string; level: Level; stock: Level; order: number }
 
 export class SimClient {
   readonly ready: Promise<void>

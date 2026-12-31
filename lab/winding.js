@@ -5,10 +5,12 @@ import {shaftVariation} from './shaft-variation.js'
 
 const {sin, cos, PI, min, max, floor, round} = Math
 
+export const woundCount = h => round(175 + 15 * h.r)
+
 // Every wound hair of one loc. `each(l, hair)` gets its number, colour and
 // width factors. `hair.angle(f)` is where it lies around ring f.
 export function woundHairs(h, s, frames, phase, R) {
-  const count = round(175 + 15 * h.r), places = frames.map(f => f.material ?? f.x)
+  const count = woundCount(h), places = frames.map(f => f.material ?? f.x)
   const variation = s.organicShaft === true ? shaftVariation(h, s, places) : null
   const hairs = []
   for (let l = 0; l < count; l++) {

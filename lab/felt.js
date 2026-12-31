@@ -12,15 +12,23 @@ export const feltSize = 512, feltMm = 13
 export function felt(size = feltSize, mm = feltMm) {
   const R = rng(4021), scale = size / mm, wrap = size - 1
   const shade = new Float32Array(size * size), across = new Float32Array(size * size), along = new Float32Array(size * size), height = new Float32Array(size * size)
-  // Hairs lie in small tufts that share their place, curl and height.
-  const tufts = Array.from({length: 540}, () => ({
-    x: R() * mm, y: R() * mm, heading: R() * 2 * PI, bend: (R() < .5 ? -1 : 1) * (.7 + 1.7 * R() * R()), wave: 1.2 + 2.2 * R(), phase: R() * 2 * PI,
-    z: R(), light: .55 + .75 * R() * R() + (R() < .10 ? .8 : 0), length: 1.4 + 3 * R(), count: 3 + floor(R() * 5),
-  })).sort((a, b) => a.z - b.z)
+  // The surface has knobs and hollows of a few millimetres. Hair on a knob
+  // stands out further and catches more light.
+  const waves = Array.from({length: 7}, () => ({a: (R() < .5 ? -1 : 1) * (1 + floor(R() * 4)), b: 1 + floor(R() * 4), at: R() * 2 * PI}))
+  const knob = (x, y) => .5 + .5 * Math.tanh(.55 * waves.reduce((sum, w) => sum + cos(2 * PI * (w.a * x + w.b * y) / mm + w.at), 0))
+  // Hairs lie in small tufts that share their place, curl and height. Some
+  // single hairs are much lighter than the ones around them.
+  const tufts = Array.from({length: 1000}, () => {
+    const x = R() * mm, y = R() * mm, high = knob(x, y)
+    return {
+      x, y, heading: R() * 2 * PI, bend: (R() < .5 ? -1 : 1) * (.8 + 2.2 * R() * R()), wave: 1.2 + 2.2 * R(), phase: R() * 2 * PI,
+      z: .55 * R() + .45 * high, light: (.5 + .5 * R()) * (.6 + .6 * high), length: 1 + 2.4 * R(), count: 3 + floor(R() * 5),
+    }
+  }).sort((a, b) => a.z - b.z)
   for (const t of tufts) for (let k = 0; k < t.count; k++) {
-    let x = t.x + .42 * (R() - .5), y = t.y + .42 * (R() - .5), angle = t.heading + .5 * (R() - .5)
-    const bend = t.bend * (.75 + .5 * R()), phase = t.phase + R(), z = max(0, min(1, t.z + .22 * (R() - .5))), light = t.light * (.6 + .8 * R())
-    const step = .7 / scale, steps = floor(t.length * (.7 + .6 * R()) / step), wide = .034 * scale * (.8 + .4 * R())
+    let x = t.x + .7 * (R() - .5), y = t.y + .7 * (R() - .5), angle = t.heading + 1.1 * (R() - .5)
+    const bend = t.bend * (.7 + .6 * R()), phase = t.phase + R(), z = max(0, min(1, t.z + .3 * (R() - .5))), light = t.light * (.45 + 1.7 * R() ** 3)
+    const step = .7 / scale, steps = floor(t.length * (.7 + .6 * R()) / step), wide = .030 * scale * (.8 + .4 * R())
     for (let i = 0; i <= steps; i++) {
       angle += step * (bend + 1.1 * bend * cos(phase + t.wave * i * step))
       x += cos(angle) * step; y += sin(angle) * step

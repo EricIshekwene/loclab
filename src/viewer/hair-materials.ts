@@ -13,6 +13,9 @@ export const frameUniforms = {
   // The felted surface between the simulated hairs, see lab/felt.js.
   uFelt: {value: null as THREE.Texture | null},
   uFelted: {value: false},
+  // How much finer the surface is read than one pixel needs. Then every step of
+  // a smooth picture catches other hairs, and the glints of single hairs stay.
+  uFeltFine: {value: 1},
 }
 // Values of one loc. They are set right before it is drawn.
 const locUniforms = () => ({
@@ -72,8 +75,8 @@ vec3 colourOf(Point o, vec3 world, vec3 eye, mat3 room) {
   // Hair deep inside gets less light than hair on top.
   float open = openness(o.at) * mix(.42, 1., smoothstep(.45, 1.15, o.lift));
   open *= .55 + .45 * smoothstep(.0, 1.2, o.at);
-  // A little less brown than the generator's shades, as in photos of 4C hair.
-  vec3 albedo = o.colour * vec3(.86, .90, .94) * (o.kind == 0 ? .63 : 1.);
+  // Darker and less brown than the generator's shades, as in photos of 4C hair.
+  vec3 albedo = o.colour * vec3(.40, .44, .485) * (o.kind == 0 ? 1.3 : 1.);
   vec3 c = fibre(T, N, V, albedo, open, lit(world, N));
   float edge = pow(1. - abs(dot(N, V)), 2.);
   return mix(c, uGlow * (.25 + .9 * edge), uTint * (.10 + .55 * edge));
@@ -230,6 +233,7 @@ in vec2 vAt;
 in float vTone, vOpen, vJoint, vShade;
 uniform sampler2D uFelt;
 uniform bool uFelted;
+uniform float uFeltFine;
 uniform vec4 uFeltAt;
 uniform float uTint;
 uniform vec3 uGlow;
@@ -247,12 +251,21 @@ vec3 feltLight(vec4 f, vec3 N, vec3 V, vec3 A, vec3 B) {
   float det = dot(dx, g1);
   vec3 g = sign(det) * (dFdx(f.a) * g1 + dFdy(f.a) * g2);
   vec3 M = normalize(abs(det) * N - .34 * g);
-  vec3 albedo = vec3(.030, .0275, .0268);
-  float open = vOpen * (.12 + .88 * f.a), tone = (f.r * 4. * 1.25 + .03) * vTone * 255. / 160.;
+  vec3 albedo = vec3(.0085, .0081, .0082);
+  float open = vOpen * (.04 + .96 * f.a * f.a), tone = (f.r * 4. * 1.25 + .03) * vTone * 255. / 160.;
   vec3 one = fibre(T, M, V, albedo, open, vShade), other = fibre(normalize(cross(M, T)), M, V, albedo, open, vShade);
   return mix(.5 * (one + other), one, sure) * tone;
 }
-vec4 feltHere() { return texture(uFelt, vAt * uFeltAt.xy + uFeltAt.zw); }
+// The picture is 13 mm wide and would come back again and again along a loc. So
+// the part of it that is shown changes from spot to spot. Where two parts meet,
+// the tuft that stands out further lies on top.
+vec4 feltHere() {
+  vec2 p = vAt * uFeltAt.xy + uFeltAt.zw, dx = dFdx(p) * uFeltFine, dy = dFdy(p) * uFeltFine;
+  float around = 6.2831853 * vAt.x, k = 2.1 * sin(around + 1.9 * p.y) + 1.6 * sin(2. * around - 1.31 * p.y + 3.) + 1.4 * sin(2.63 * p.y + 5.) + .7 * p.y, i = floor(k);
+  const vec2 other = vec2(.7548777, .5698403);
+  vec4 a = textureGrad(uFelt, p + i * other, dx, dy), b = textureGrad(uFelt, p + (i + 1.) * other, dx, dy);
+  return mix(a, b, smoothstep(.35, .65, k - i + .5 * (b.a - a.a)));
+}
 vec3 glow(vec3 c, vec3 N, vec3 V) {
   float edge = pow(1. - abs(dot(N, V)), 2.);
   return mix(c, uGlow * (.25 + .9 * edge), uTint * (.10 + .55 * edge));
@@ -280,10 +293,10 @@ void main() {
     if (cover > .004) {
       float lean = (s.g - .5 * cover) / cover * 3.14159265;
       // A round hair catches a little more light than one that is painted on.
-      vec3 tint = vec3(1.03, .93, .88) * (s.r / cover / 16.);
+      vec3 tint = vec3(.48, .454, .454) * (s.r / cover / 16.);
       vec3 over = fibre(normalize(A * cos(lean) + B * sin(lean)), N, V, tint, vOpen, vShade);
       // Tufts that stand out lie over the wound hairs.
-      c = mix(c, over, cover * (1. - .85 * smoothstep(.52, .80, f.a)));
+      c = mix(c, over, cover * (1. - .95 * smoothstep(.26, .52, f.a)));
     }
   }
   colour = vec4(glow(c, N, V), 1.);
@@ -301,7 +314,7 @@ export const tuftMaterial = () => new THREE.ShaderMaterial({
 ${coreCommon}
 void main() {
   vec4 f = feltHere();
-  float cover = .85 * smoothstep(.52, .80, f.a);
+  float cover = .95 * smoothstep(.26, .52, f.a);
   if (cover < .01) discard;
   vec3 N = normalize(vNormal), V = normalize(cameraPosition - vWorld), A = normalize(vAxis - N * dot(vAxis, N)), B = cross(N, A);
   colour = vec4(glow(feltLight(f, N, V, A, B), N, V), 1.) * cover;
