@@ -11,6 +11,7 @@ import {lab, useCase, useLab} from '@/state/lab'
 import {saveJson} from '@/state/files'
 import {viewOf} from '@/state/views'
 import type {Tool} from '@/viewer/viewer'
+import {handScalp, keysOf, locScalp, ScalpGroups, useLiving} from './scalp'
 
 export interface ToolItem { tool: Tool; name: string; help: string; key?: string; icon: ComponentType<LucideProps> }
 export const tools: ToolItem[] = [
@@ -42,7 +43,7 @@ export function ToolsPanel({className}: {className?: string}) {
   const tool = useLab(s => s.tool), playing = useCase(c => c.playing), changed = useCase(c => c.changed || !c.staticPose), speed = useLab(s => s.speed)
   const all = viewOf(useLab(s => s.workspace)).tools.map(t => tools.find(i => i.tool === t)!), pulls = all.filter(t => !byHand.has(t.tool)), head = all.filter(t => byHand.has(t.tool))
   const info = useCase(c => c.info), peaks = useCase(c => c.peaks) ?? {}, ticks = useCase(c => c.ticks) ?? 0, recorded = useCase(c => c.recorded) ?? 0, seed = useCase(c => c.settings.seed)
-  const pair = useCase(c => c.pair) ?? [], contact = info?.clearance, now = (value: number | undefined, unit = 1, digits = 2) => value === undefined ? '–' : (value * unit).toFixed(digits)
+  const pair = useCase(c => c.pair) ?? [], living = useLiving(), contact = info?.clearance, now = (value: number | undefined, unit = 1, digits = 2) => value === undefined ? '–' : (value * unit).toFixed(digits)
   return (
     <Card title="Tools" onClose={closePanel} className={className}>
       <Tiles of={pulls} label="Pull" />
@@ -62,7 +63,7 @@ export function ToolsPanel({className}: {className?: string}) {
       <SettingRow name="gravity" />
       <Button variant="secondary" size="sm" className="w-full" onClick={() => void lab.call('earth')}>Let it hang under Earth’s gravity</Button>
 
-      <Folds holds={{'Material of the locs': ['stiffness', 'damping', 'density']}}>
+      <Folds holds={{[locScalp.title]: ['stiffness', 'damping', 'density', ...keysOf(locScalp)], [handScalp.title]: keysOf(handScalp)}}>
         <More title="What the pull does"><PullReadings /></More>
         {head.length > 0 && <More title="Turn or move the head">
           <Tiles of={head} label="The head" />
@@ -72,10 +73,12 @@ export function ToolsPanel({className}: {className?: string}) {
             <Button variant="secondary" size="sm" onClick={() => void lab.call('straighten', true)}>Head to the middle</Button>
           </div>
         </More>}
-        <More title="Material of the locs">
+        <More title={locScalp.title}>
           <SettingRow name="stiffness" /><SettingRow name="damping" /><SettingRow name="density" />
           <Note>These three are guesses. They have not been measured on real locs.</Note>
+          {living && <div className="mt-3"><ScalpGroups fold={locScalp} /></div>}
         </More>
+        {living && <More title={handScalp.title}><ScalpGroups fold={handScalp} /></More>}
         <More title="Two locs against each other">
           <div className="grid gap-1.5">
             <Button variant="secondary" size="sm" onClick={() => void lab.act('Drawing the two locs apart', 'spread')}>Draw {pair.join(' and ')} apart</Button>

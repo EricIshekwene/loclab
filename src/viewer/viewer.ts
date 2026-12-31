@@ -47,6 +47,9 @@ export interface Events {
 const software = /swiftshader|llvmpipe|softpipe|software|basic render/i
 // Graphics cards that draw ten million lines for one picture with ease.
 const quick = /Apple M\d|GeForce|RTX|Radeon/i
+// Pieces of hair lines in one picture while the view moves. An Apple M5 Pro
+// draws 9.8 million in 15 ms on a sharp screen, and this many in about 6.
+const lively = 3.5e6
 
 export class Viewer {
   readonly renderer: THREE.WebGLRenderer
@@ -220,6 +223,13 @@ export class Viewer {
     if (crop && this.strands) this.ground()
     this.shape.updateMatrixWorld(true)
   }
+  // Settings that change the skin but no hair. While a slider moves, only the
+  // colors follow.
+  dress(settings: Settings, passing = false) {
+    if (passing) this.skins.set(settings, Number(settings.width ?? 1), Number(settings.depth ?? 1))
+    else { this.settings = settings; this.arrange() }
+    this.invalidate()
+  }
   // The pieces of scalp under the locs, with the openings that are known by now.
   private ground() {
     const {list} = this.hair.openings()
@@ -339,12 +349,20 @@ export class Viewer {
       const last = this.layer === 'roots' ? Math.min(live.length, 3 * Math.ceil(2 + 12 * info.joints / info.length)) : live.length
       for (let i = 3; i < last; i += 3) {
         a.fromArray(live, i - 3); b.fromArray(live, i)
-        const off = Math.sqrt(local.distanceSqToSegment(a, b, onRay, onLoc)), depth = onRay.distanceTo(local.origin)
-        if (off > info.radius + Math.max(.6, slack / this.rig.density(depth)) || (skin && depth > skin.distance + 1)) continue
+        const off = Math.sqrt(local.distanceSqToSegment(a, b, onRay, onLoc)), middle = onRay.distanceTo(local.origin)
+        if (off > info.radius + Math.max(.6, slack / this.rig.density(middle))) continue
+        // Its surface lies in front of its middle. Where the pointer is on the
+        // loc, the spot is exactly under the pointer.
+        const along = Math.abs(b.sub(a).normalize().dot(local.direction)), depth = middle - Math.sqrt(Math.max(0, info.radius ** 2 - off ** 2) / Math.max(.1, 1 - along * along))
+        if (skin && depth > skin.distance + .3) continue
         const value = depth + Math.max(0, off - info.radius) * 60
         if (value < score) {
           score = value
-          best = {kind: 'loc', id: loc.id, index: i / 3, at: i / 3 - 1 + a.distanceTo(onLoc) / Math.max(1e-6, a.distanceTo(b)), point: onLoc.clone().applyMatrix4(this.model.matrixWorld), distance: depth}
+          b.fromArray(live, i)
+          best = {
+            kind: 'loc', id: loc.id, index: i / 3, at: i / 3 - 1 + a.distanceTo(onLoc) / Math.max(1e-6, a.distanceTo(b)), distance: depth,
+            point: (off < info.radius ? local.at(depth, new THREE.Vector3()) : onLoc.clone()).applyMatrix4(this.model.matrixWorld),
+          }
         }
       }
     }
@@ -542,9 +560,12 @@ export class Viewer {
 
   // ---- Drawing ----------------------------------------------------------------------------
 
-  private resize() {
+  // Below 1 the picture is coarser and drawn faster. For tests that only ask
+  // whether something works, on a machine without a graphics card.
+  fineness = 1
+  resize() {
     const box = (this.canvas.parentElement ?? this.canvas).getBoundingClientRect(), width = Math.max(1, Math.round(box.width)), height = Math.max(1, Math.round(box.height))
-    this.ratio = this.slow ? 1 : Math.min(2, window.devicePixelRatio || 1)
+    this.ratio = (this.slow ? 1 : Math.min(2, window.devicePixelRatio || 1)) * this.fineness
     this.size = {width, height}
     this.renderer.setSize(width * this.ratio, height * this.ratio, false)
     this.rig.resize(width, height)
@@ -634,16 +655,18 @@ export class Viewer {
       if (this.scale !== 1) this.fitTargets(1)
       return
     }
-    if (!continuous) { this.quality = this.start.quality; this.fitTargets(this.start.scale); return }
+    const most = this.slow ? 1 : Math.min(1, lively / Math.max(1, this.hair.segments))
+    if (!continuous) { this.quality = Math.min(most, this.start.quality); this.fitTargets(this.start.scale); return }
     this.slowest += (ms - this.slowest) * (ms > 120 ? .8 : .3)
     // Near by, the time goes into pixels, so a coarser picture helps most. From
-    // afar it goes into the number of hairs.
+    // afar it goes into the number of hairs. A fast card stops at `lively`, so
+    // that turning stays smooth on a screen with 120 pictures a second.
     const near = this.rig.density() * this.ratio > 12
     if (this.slowest > 27) {
       if (this.scale > .5 && (near ? this.slowest > 45 : this.slowest > 60 && this.quality <= 1 / 15)) { this.fitTargets(.5); this.slowest *= .4 }
       else this.quality = Math.max(1 / 16, this.quality * Math.max(.3, Math.min(.72, 27 / this.slowest)))
     } else if (this.slowest < 19.5) {
-      if (this.quality < 1) this.quality = Math.min(1, this.quality * 1.15)
+      if (this.quality < most) this.quality = Math.min(most, this.quality * 1.15)
       else if (this.scale < 1 && this.slowest < 7) this.fitTargets(1)
     }
     this.start = {quality: this.quality, scale: this.scale}

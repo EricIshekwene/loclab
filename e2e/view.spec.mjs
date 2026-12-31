@@ -1,0 +1,137 @@
+// The camera, and what the view shows.
+import {expect, test} from './app.mjs'
+
+const show = async app => { await app.page.keyboard.press('v'); await expect(app.card).toHaveAttribute('aria-label', 'What to show') }
+
+test('view: directions', async ({app}) => {
+  const {page} = app, ball = name => page.getByRole('group', {name: 'Look from'}).getByRole('button', {name, exact: true})
+  const looksFrom = async side => { await app.landed(); expect(await app.look(() => lab.viewer.rig.facing())).toBe(side) }
+  // The opposite side lies behind the ball in front: another click goes there.
+  for (const [name, side, shown] of [['Front', 'front', 'Front'], ['Front', 'back', 'Back'], ['Right side', 'left', 'Right side'], ['Right side', 'right', 'Left side'], ['Crown', 'crown', 'Crown'], ['Back', 'back', 'Back']]) {
+    await ball(name).click()
+    await looksFrom(side)
+    await expect(ball(shown)).toHaveAttribute('aria-pressed', 'true')
+  }
+  const keys = {1: 'front', 2: 'crown', 3: 'back', 4: 'left', 5: 'right', 0: 'threeQuarter'}
+  for (const [key, side] of Object.entries(keys)) { await page.keyboard.press(key); await looksFrom(side) }
+  await app.menu('Back'); await looksFrom('back')
+  // Right is the head's own right, as a hairdresser would say it.
+  await page.keyboard.press('4')
+  await app.landed()
+  expect(await app.look(() => lab.viewer.rig.camera.position.x)).toBeLessThan(0)
+})
+
+test('view: turning', async ({app}) => {
+  const {page} = app, from = await app.beside(), before = await app.camera()
+  await app.drag(from, [from[0] - 80, from[1] + 24])
+  await app.landed()
+  const turned = await app.camera()
+  expect(Math.abs(turned.yaw - before.yaw)).toBeGreaterThan(.1)
+  expect(turned.tall).toBeCloseTo(before.tall, 0)
+
+  // It never flips over, however far one drags.
+  for (const dy of [260, -260]) for (let i = 0; i < 4; i++) await app.drag([from[0], 420 - dy / 2], [from[0], 420 + dy / 2], {steps: 6, wait: 5})
+  const {pitch} = await app.camera()
+  expect(Math.abs(pitch)).toBeLessThanOrEqual(Math.PI / 2)
+
+  // Shift, the right button or two fingers move the picture without turning it.
+  await page.keyboard.press('0'); await app.landed()
+  const still = await app.camera(), moved = async () => {
+    await app.landed()
+    const now = await app.camera()
+    expect(now.yaw).toBeCloseTo(still.yaw, 3); expect(now.pitch).toBeCloseTo(still.pitch, 3)
+    expect(Math.hypot(...now.target.map((v, i) => v - still.target[i]))).toBeGreaterThan(2)
+    await page.keyboard.press('0'); await app.landed()
+  }
+  if (app.phone) return
+  await app.drag(from, [from[0] - 70, from[1] - 40], {button: 'right'}); await moved()
+  await page.keyboard.down('Shift'); await app.drag(from, [from[0] - 70, from[1] - 40]); await page.keyboard.up('Shift'); await moved()
+  // The arrow keys turn as well, once the picture is chosen.
+  await page.locator('canvas').focus()
+  await page.keyboard.press('ArrowLeft'); await app.landed()
+  expect((await app.camera()).yaw).not.toBeCloseTo(still.yaw, 2)
+})
+
+test('view: the view turns around the spot that is held', async ({app}) => {
+  const [id] = await app.look(() => lab.case.pair), spot = await app.on(id, .3)
+  const held = await app.look(([x, y]) => lab.viewer.pick(x, y).point.toArray(), spot)
+  await app.drag(spot, [spot[0] + 60, spot[1] + 20], () => null)
+  await app.landed()
+  const now = await app.look(p => { const s = lab.viewer.rig.project(new lab.viewer.rig.target.constructor(...p)); return [s.x, s.y] }, held)
+  expect(Math.hypot(now[0] - spot[0], now[1] - spot[1])).toBeLessThan(6)
+})
+
+test('view: zoom', async ({app}) => {
+  const {page} = app, [id] = await app.look(() => lab.case.pair), spot = await app.on(id, .3), before = await app.camera()
+  const held = await app.look(([x, y]) => lab.viewer.pick(x, y).point.toArray(), spot)
+  // What is under the pointer, or between two fingers, stays there.
+  if (app.phone) await app.pinch(spot, 40, 110)
+  else { await page.mouse.move(...spot); for (let i = 0; i < 5; i++) { await page.mouse.wheel(0, -120); await page.waitForTimeout(30) } }
+  await app.landed()
+  const closer = await app.camera(), now = await app.look(p => { const s = lab.viewer.rig.project(new lab.viewer.rig.target.constructor(...p)); return [s.x, s.y] }, held)
+  expect(closer.tall).toBeLessThan(before.tall * .8)
+  expect(Math.hypot(now[0] - spot[0], now[1] - spot[1])).toBeLessThan(6)
+  await page.keyboard.press('0'); await app.landed()
+  for (const [key, smaller] of [['+', true], ['-', false]]) {
+    const {tall} = await app.camera()
+    await page.keyboard.press(key); await app.landed()
+    expect((await app.camera()).tall < tall).toBe(smaller)
+  }
+  const {tall} = await app.camera()
+  await app.menu('Zoom in'); await app.landed()
+  expect((await app.camera()).tall).toBeLessThan(tall)
+  // Twice on a spot goes there.
+  await page.keyboard.press('0'); await app.landed()
+  const at = await app.on(id, .3), wide = await app.camera()
+  if (app.phone) { await app.tap(at); await page.waitForTimeout(90); await app.tap(at) } else await page.mouse.dblclick(...at)
+  await app.landed()
+  expect((await app.camera()).tall).toBeLessThan(wide.tall * .6)
+})
+
+test('view: fit', async ({app}) => {
+  const {page} = app, before = await app.camera(), fit = page.getByRole('button', {name: 'Fit', exact: true})
+  await expect(fit).toBeHidden()
+  for (const how of [() => fit.click(), () => page.keyboard.press('f'), () => app.menu('Everything in view')]) {
+    const from = await app.beside()
+    if (app.phone) await app.pinch([195, 330], 40, 110); else { await page.mouse.move(...from); for (let i = 0; i < 6; i++) await page.mouse.wheel(0, -120) }
+    await expect(fit).toBeVisible()
+    await how(); await app.landed()
+    await expect(fit).toBeHidden()
+    expect((await app.camera()).tall / before.tall).toBeCloseTo(1, 1)
+  }
+})
+
+test('view: layers', async ({app}) => {
+  await show(app)
+  const seen = () => app.look(() => { const {hair} = lab.viewer; return {layer: lab.state.layer, guides: hair.guides.visible, cores: hair.locs.some(l => l.shown?.core.visible), hairs: hair.locs.some(l => l.shown?.parts.some(p => p.object.visible))} })
+  await app.press('Roots'); await app.finished()
+  expect(await seen()).toEqual({layer: 'roots', guides: false, cores: false, hairs: true})
+  await app.press('Guides'); await app.finished()
+  expect(await seen()).toEqual({layer: 'guides', guides: true, cores: false, hairs: false})
+  await app.press('Hair'); await app.finished()
+  expect(await seen()).toEqual({layer: 'hair', guides: false, cores: true, hairs: true})
+  await app.menu('Show the guides')
+  expect((await seen()).layer).toBe('guides')
+})
+
+test('view: switches', async ({app}) => {
+  await show(app)
+  const {page} = app, flip = name => app.card.getByRole('switch', {name}), scale = page.getByRole('img', {name: /^Scale: the line is \d+ mm long/})
+  const picture = async () => { await app.finished(); return page.screenshot({clip: app.phone ? {x: 60, y: 130, width: 270, height: 180} : {x: 560, y: 180, width: 560, height: 480}}) }
+  await expect(scale).toBeHidden()
+  // Each of them changes the picture, and changes it back.
+  for (const [name, state, on] of [['Only simulated hairs', 'felt', false], ['Shadows', 'shadows', false], ['No perspective', 'flat', true]]) {
+    const before = await picture()
+    await flip(name).click()
+    expect(await app.look(key => lab.state[key], state)).toBe(on)
+    expect((await picture()).equals(before), name).toBe(false)
+    if (name === 'No perspective') { await expect(scale).toBeVisible(); expect(await app.look(() => lab.viewer.rig.camera.fov)).toBeLessThan(5) }
+    await flip(name).click()
+  }
+  await flip('Scale and floor grid').click()
+  await expect(scale).toBeVisible()
+  await flip('Scale and floor grid').click()
+  await expect(scale).toBeHidden()
+  await app.menu('Shadows: turn off')
+  expect(await app.look(() => lab.state.shadows)).toBe(false)
+})

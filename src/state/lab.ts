@@ -83,7 +83,10 @@ const growthKeys = new Set(['ageDays', 'rate', 'serviceDay', 'capture', 'separat
 // These act on motion only. They need no new hair.
 const motionKeys = new Set(['gravity', 'stiffness', 'damping', 'density'])
 
-const doing = (change: Settings) => 'ageDays' in change ? `Growing to day ${Number(change.ageDays).toLocaleString('en')}`
+// These change the skin and the roots, but no hair is made again.
+const ofScalp = (key: string) => key.startsWith('scalp.')
+const skinOf = (settings: Settings) => Object.entries(settings).filter(([key]) => ofScalp(key)).join()
+const doing = (change: Settings) => Object.keys(change).every(ofScalp) ? 'Changing the scalp' : 'ageDays' in change ? `Growing to day ${Number(change.ageDays).toLocaleString('en')}`
   : 'count' in change || 'pattern' in change ? 'Parting the scalp again' : 'seed' in change ? 'Making another head' : 'Updating the hair'
 
 class Lab {
@@ -166,9 +169,11 @@ class Lab {
   }
 
   private receive(state: CaseState) {
-    const {cases, span, workspace} = this.state, day = Number(state.settings.ageDays)
+    const {cases, span, workspace} = this.state, day = Number(state.settings.ageDays), before = cases[state.workspace]?.settings
     store.set({cases: {...cases, [state.workspace]: state}})
     if (state.workspace !== workspace) return
+    // A changed scalp comes without new hair, so the viewer hears about it here.
+    if (before && skinOf(before) !== skinOf(state.settings)) this.viewer.dress(state.settings)
     this.viewer.choose(state.selected)
     this.viewer.extras.chosenHair = state.hair
     this.viewer.extras.refresh()
@@ -213,11 +218,13 @@ class Lab {
       if (this.case?.playing) for (const key of keys) void this.call('set', key, change[key])
       return
     }
+    if (keys.every(ofScalp)) { if (this.case) this.viewer.dress({...this.case.settings, ...draft}, true); return }
     void this.client.look(this.state.workspace, draft).catch(() => {})
   }
   // Take a preview back.
   forget() {
     if (!Object.keys(this.state.draft).length) return
+    if (Object.keys(this.state.draft).some(ofScalp) && this.case) this.viewer.dress(this.case.settings)
     store.set({draft: empty})
     void this.client.look(this.state.workspace, null).catch(() => {})
   }
@@ -308,14 +315,15 @@ class Lab {
 
   // ---- Workspaces and files ----------------------------------------------------------------
 
-  async open(workspace: Workspace, change?: Settings) {
+  // Another view of the same head. A file brings a case of its own (`own`).
+  async open(workspace: Workspace, change?: Settings, own = false) {
     if (workspace === this.state.workspace && !change) return
     const view = viewOf(workspace)
     this.stopGrowing()
     store.set(s => ({workspace, draft: empty, page: '', panel: s.panel === 'loc' || (s.panel && s.panel !== 'show' && !view.panels.includes(s.panel)) ? null : s.panel}))
     this.setTool(view.first)
     if (workspace === 'head' && !this.viewer.headLoaded) void this.viewer.loadHead()
-    await this.run(view.opening, () => this.client.open(workspace, change))
+    await this.run(view.opening, () => this.client.open(workspace, change, own))
     const day = Number(this.case?.settings.ageDays ?? 0)
     store.set({span: spanFor(day)})
   }

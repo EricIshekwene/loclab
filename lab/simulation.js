@@ -156,11 +156,48 @@ export class Simulation {
     this.older = false
   }
 
-  // Build the first case. `change` can set a day or a crop before anything is generated.
-  open(change = {}) {
+  /** Build the first case.
+   * @param {object} [change] - settings to start with, such as a day or a crop [as in lab/settings.js]
+   * @param {Simulation|null} [other] - the case of another view, to open the same head here [none]
+   * @returns {Simulation} this case
+   * @equation none, bookkeeping
+   * @source none
+   * @limits none
+   */
+  open(change = {}, other = null) {
+    if (other) this.take(other)
     this.settings = this.dressed(checkedSettings({...this.settings, ...change, ...(this.independent ? {patch: true} : {})}))
     this.generate()
     return this
+  }
+  // The head of another view: its settings, locks, own values and chosen locs.
+  take({settings, locks, edits, pair}) {
+    this.settings = this.dressed({...settings, patch: this.settings.patch})
+    this.locks = new Set(locks)
+    this.edits = structuredClone(edits)
+    this.pair = pair.slice()
+  }
+  /** Show the head that was on screen in another view here as well. That is one step to undo. What is the same head already keeps its pose.
+   * @param {Simulation} other - the case of the other view [none]
+   * @returns {boolean} whether other guides had to be generated [none]
+   * @equation none, bookkeeping
+   * @source none
+   * @limits none
+   */
+  adopt(other) {
+    const next = this.dressed({...other.settings, patch: this.settings.patch})
+    if (sameValue(next, this.settings) && sameValue(other.edits, this.edits)) {
+      this.locks = new Set(other.locks)
+      this.changePair(other.pair)
+      this.touch('state')
+      return false
+    }
+    this.halt(); this.mark()
+    this.take(other)
+    this.selected = ''
+    this.regroupAll()
+    this.generate()
+    return true
   }
 
   // ---- What is where --------------------------------------------------------

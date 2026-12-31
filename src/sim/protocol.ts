@@ -136,7 +136,8 @@ export interface Notice { text: string; kind: 'info' | 'warning' }
 
 export type ToSim =
   | {kind: 'start'; scalp: ArrayBuffer | null; ports: MessagePort[]}
-  | {kind: 'open'; workspace: Workspace; change?: Settings; ticket: number}
+  // The views show one head. With `own` a view keeps the case that it had before.
+  | {kind: 'open'; workspace: Workspace; change?: Settings; own?: boolean; ticket: number}
   | {kind: 'call'; workspace: Workspace; method: string; args: unknown[]; ticket: number}
   | {kind: 'look'; workspace: Workspace; change: Settings | null; ticket: number}
   | {kind: 'drag'; workspace: Workspace; target: unknown}
