@@ -32,7 +32,7 @@ export const retwists=[{name:'Palm roll',order:.9,contour:1.3},{name:'Comb twist
 // Lists in the memory of days.c, in the same order as there.
 const settings=['day','size','from','fallen','lost','lostMm','farthest','g0','night','own','wide','rest','newHair','twisted','wind','windShare','loops','loss','tail','stir','squash','pack','packLoose','packCoil','packLocked','packHold','stiffen','shrink','drawIn','endFree','half','keepOrder','keepContour']
 const holes=['run','area','first','born','stops','falls','next','speed','generation','out','chance','full','bornAt','stopAt','gone']
-const pieces=['hairs','hair','volume','tips','roots','tipTurns','rootTurns','holds','order','packing','contour','luck','force','near','gain','mess','slips','deep','keep']
+const pieces=['hairs','hair','volume','tips','roots','tipTurns','rootTurns','holds','order','packing','contour','luck','force','held','gain','mess','slips','deep','keep','pass','fit','up','down']
 const fallen=['k','gen','tip','root','speed','born','old','chance','loose','age']
 const at=Object.freeze(Object.fromEntries(settings.map((name,i)=>[name,i]))),settingRoom=48,strokeSize=5,daySize=2+4*strokeSize
 

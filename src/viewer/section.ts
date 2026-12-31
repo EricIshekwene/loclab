@@ -45,5 +45,5 @@ export interface Section {
   picture: {data: Uint8Array; width: number; height: number; end: number} | null
   shade: {left: number; top: number; width: number; height: number; data: Float32Array} | null
   openings: Openings | null
-  stats: {time: Record<string, number>; ms: number; hairs: number; shown?: number; generated: number; drawn: number; freeEnds: number; longest: number}
+  stats: {time: Record<string, number>; ms: number; hairs: number; shown?: number; metres?: number; generated: number; drawn: number; freeEnds: number; longest: number}
 }

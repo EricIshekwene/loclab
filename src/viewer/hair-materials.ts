@@ -277,7 +277,7 @@ ${guideTable}
 uniform float uRadius;
 out vec3 vWorld, vNormal, vAxis;
 out vec2 vAt;
-out float vTone, vOpen, vJoint, vShade;
+out float vTone, vFill, vOpen, vJoint, vShade;
 `
 const corePlace = /* glsl */`
   float j = clamp(place.w, 0., uJoints - .0001);
@@ -297,14 +297,14 @@ void main() {
   ${lift}
   mat3 room = mat3(modelMatrix);
   vec4 world = modelMatrix * vec4(p, 1.);
-  vWorld = world.xyz; vNormal = room * n; vAxis = room * axis; vAt = at; vTone = tone.r; vOpen = openness(j); vJoint = j;
+  vWorld = world.xyz; vNormal = room * n; vAxis = room * axis; vAt = at; vTone = tone.r; vFill = tone.a; vOpen = openness(j); vJoint = j;
   vShade = lit(vWorld, normalize(vNormal));
   gl_Position = projectionMatrix * viewMatrix * world;
 }`
 const coreCommon = /* glsl */`
 in vec3 vWorld, vNormal, vAxis;
 in vec2 vAt;
-in float vTone, vOpen, vJoint, vShade;
+in float vTone, vFill, vOpen, vJoint, vShade;
 uniform sampler2D uFelt;
 uniform bool uFelted;
 uniform float uFeltFine;
@@ -359,6 +359,8 @@ uniform float uPictureEnd;
 uniform bool uInside; // The dark inside of a loc of real hairs: hardly any light gets here.
 void main() {
   vec3 N = normalize(vNormal), V = normalize(cameraPosition - vWorld), A = normalize(vAxis - N * dot(vAxis, N)), B = cross(N, A), c;
+  // Where one sees through the hairs, there is no closed inside.
+  if (uInside && vFill < .1) discard;
   if (uInside) { colour = vec4(glow(vec3(.0011, .00098, .0009) * vOpen, N, V), 1.); return; }
   vec4 f = vec4(0.);
   if (uFelted) { f = feltHere(); c = feltLight(f, N, V, A, B); }
@@ -412,7 +414,7 @@ void main() {
   ${corePlace}
   // Under real hairs the core is narrower than the loc. The shadow is not.
   vec3 middle = along(uMoved ? 1 : 0, j);
-  p = middle + (p - middle) / max(.2, tone.a);
+  p = middle + (p - middle) / max(.1, tone.a);
   gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(p, 1.);
 }`,
   fragmentShader: /* glsl */`

@@ -21,12 +21,13 @@
 // Drawn in this order, the nearer hair lies on top. `body` tells the drawing
 // how wide the loc is at every joint and how fast light dies between its hairs.
 //
-// `stats.hairs` counts what the loc has, `stats.shown` what is drawn.
+// `stats.hairs` counts what the loc has, `stats.shown` what is drawn, and
+// `stats.metres` is the length of all its hairs in a row.
 import {openingsOf} from '../scalp/openings.js'
 import {Hairs, packHairs, root, wound} from '../strands.js'
 import {thickness} from './fibre.js'
 import {grownTo, hairsAlong} from './grown.js'
-import {cos, sin} from './mathx.js'
+import {cos, rise, sin} from './mathx.js'
 import {draw, purposes as P} from './random.js'
 import {bent} from './way.js'
 
@@ -94,13 +95,15 @@ export function drawGrown(h, s, level, {block, count, shade}) {
   const body = bodyOf(h, S, joints, usual), way = bent(h.line, h.L, axes.side, axes.out)
 
   hairs.clear()
-  let generated = 0, all = 0, shown = 0, longest = 0, freeEnds = 0
+  let generated = 0, all = 0, shown = 0, longest = 0, freeEnds = 0, held = 0, length = 0
   const drawn = !plan.shape && !plan.bare, share = drawn ? (plan.share < 1 ? plan.share * min(1, max(.12, usualLength / h.L)) : 1) : 0
   if (drawn) {
     const mark = performance.now(), low = S.height + foot, A = new Float64Array(12)
     hairsAlong(h, s, count, {block, every: plan.every}, x => {
       const {hole: k, points, places, count: n, mm, cut, standing, generation} = x, step = mm / (n - 1)
-      all++; generated += n - 1; longest = max(longest, mm)
+      // A hair that stands in the skin has the number of its hole, the others are counted in the order in which they come.
+      const name = standing ? k : held++
+      all++; generated += n - 1; length += mm; longest = max(longest, mm)
       if (standing) {
         lengths[k] = mm
         for (let i = 0; i <= steps; i++) {
@@ -123,7 +126,7 @@ export function drawGrown(h, s, level, {block, count, shade}) {
       if (standing) {
         while (at < n && places[at] < low) at++
         if (at > 1) {
-          hairs.reserve(at + 1); hairs.begin(root, 0, k)
+          hairs.reserve(at + 1); hairs.begin(root, 0, name)
           for (let i = 0; i <= min(at, n - 1); i++) add(i)
           hairs.end(); shown++
         }
@@ -142,10 +145,10 @@ export function drawGrown(h, s, level, {block, count, shade}) {
       hairs.reserve(n - at + 2 * pieces + 2)
       const rank = min(255, round(sum / top * 170)), kind = standing ? root : wound, layer = 1 + (deep > 1 ? rank < 85 ? 0 : rank < 119 ? 1 : rank < 144 ? 2 : 3 : 0)
       let piece = pieceOf(places[at])
-      hairs.begin(kind, piece * deep + layer, k, rank)
+      hairs.begin(kind, piece * deep + layer, name, rank)
       for (let i = at; i < n; i++) {
         const here = pieceOf(places[i])
-        if (here !== piece) { add(i); hairs.end(); piece = here; hairs.begin(kind, piece * deep + layer, k, rank) }
+        if (here !== piece) { add(i); hairs.end(); piece = here; hairs.begin(kind, piece * deep + layer, name, rank) }
         add(i)
       }
       hairs.end()
@@ -163,7 +166,7 @@ export function drawGrown(h, s, level, {block, count, shade}) {
     id: h.id, level, strands, core, body, picture: null,
     shade: drawn ? shade({points: roots, stride: 3, steps, count, normals, widths, lengths}, s) : null,
     openings: openingsOf({points: roots, stride: 3, steps, count, normals, widths, lengths, width: s.width, depth: s.depth}),
-    stats: {time, ms: performance.now() - started, hairs: all, shown, generated, drawn: strands.points - strands.hairs, freeEnds, longest, day: loc.day},
+    stats: {time, ms: performance.now() - started, hairs: all, shown, metres: drawn ? length / 1000 : undefined, generated, drawn: strands.points - strands.hairs, freeEnds, longest, day: loc.day},
   }
 }
 
@@ -208,8 +211,11 @@ function tube(h, S, way, plan, joint) {
     const j = max(0, min(S.n - 1, i - 1)), span = S.s[j] - S.s[j + 1], f = span > 1e-9 ? 1 - (z - S.s[j + 1]) / span : 0
     const wide = z < S.height ? S.base * 2 : S.wide[j], o = max(0, min(1, S.ord[j]))
     // Below the place where the loc begins, only a thin stem: the hairs that come together there are drawn one by one.
-    const stem = plan.shape ? 1 : z < S.height ? .35 * z / max(.01, S.height) : 1, tip = min(1, .25 + (h.L - z) / max(.5, wide))
-    const inside = plan.shape ? 1 : (1 - o) * .68 + o * .5, R = wide / 2 * inside * stem * tip
+    const stem = plan.shape ? 1 : z < S.height ? .35 * z / max(.01, S.height) : 1, tip = min(1, (plan.shape ? .25 : 0) + (h.L - z) / max(.5, wide))
+    // Where few hairs or loose hairs lie, one sees through them, so nothing closed may stand there.
+    const closed = plan.shape ? 1 : rise(S.loc.hairs[j], 40, 250) * rise(S.pack[j], .03, .1)
+    // Kept in the same steps as in the colour below. What is under a tenth is not drawn, but its direction is still known to the shadow.
+    const inside = plan.shape ? 1 : max(4, round(255 * ((1 - o) * .68 + o * .5) * closed)) / 255, R = wide / 2 * inside * stem * tip
     way.at(z, A)
     for (let q = 0; q <= sides; q++, t++) {
       const a = 2 * PI * q / sides, ca = cos(a), sa = sin(a), rr = R * outline(S, j, f, a)

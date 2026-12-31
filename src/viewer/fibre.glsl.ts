@@ -92,26 +92,34 @@ vec3 lobe(vec3 T, vec3 N, vec3 V, vec3 L, vec3 light, vec3 albedo, float wrap) {
   float surface = pow(max(0., 1. - h1 * h1), 42.), inside = pow(max(0., 1. - h2 * h2), 11.);
   return light * facing * (albedo * across + vec3(.070, .0685, .0675) * surface + (.012 + .45 * albedo) * .55 * inside);
 }
-// The same for a hair among many others: no surface turns towards the light or
-// away from it, the light only gets weaker on its way through the hair.
-vec3 glint(vec3 T, vec3 V, vec3 L, vec3 light, vec3 albedo) {
-  float tl = dot(T, L), across = sqrt(max(0., 1. - tl * tl));
-  vec3 H = normalize(L + V);
-  float h = dot(T, H), g = max(0., 1. - h * h);
-  return light * (albedo * across + vec3(.070, .0685, .0675) * pow(g, 42.) + (.012 + .45 * albedo) * .55 * pow(g, 11.));
+// Light that one of many hairs sends to the eye. No surface turns towards the
+// light or away from it, the light only gets weaker on its way through the hair.
+// Black hair lets hardly any light through, so what one sees is its surface: a
+// mirror for each side that a round hair has, a little blurred by its scales.
+// This is the first lobe of Marschner and others, "Light scattering from human
+// hair fibers" (2003): index 1.55, blurred by 5 degrees (5 to 10 were measured).
+// "seen" is the angle between the eye and the plane across the hair.
+vec3 glint(vec3 T, vec3 V, float seen, vec3 L, vec3 light, vec3 albedo) {
+  float tl = clamp(dot(T, L), -1., 1.), tv = sin(seen), across = sqrt(1. - tl * tl), from = asin(tl), lean = .5 * (from + seen), apart = cos(.5 * (from - seen));
+  float around = clamp((dot(L, V) - tl * tv) / max(1e-3, across * cos(seen)), -1., 1.), half_ = sqrt(.5 + .5 * around);
+  // Share of light that a surface sends back, for light in all directions of swing (Fresnel).
+  float c = apart * half_, g = sqrt(1.55 * 1.55 - 1. + c * c), r = (g - c) / (g + c), q = (c * (g + c) - 1.) / (c * (g - c) + 1.), back = .5 * r * r * (1. + q * q);
+  const float blur = .0873;
+  float mirror = exp(-.5 * lean * lean / (blur * blur)) / (blur * 2.5066) * .25 * half_ * back / (apart * apart);
+  return light * across * (.45 * albedo + 3.14159 * mirror);
 }
 // O leads from the middle line of the loc to the hair, A runs along the loc,
 // body = half width of the loc and how fast light dies in it.
 vec3 amongHairs(vec3 world, vec3 T, vec3 N, vec3 V, vec3 O, vec3 A, vec2 body, vec3 albedo, float open) {
-  float dark = body.y, begun = clamp(dark, 0., 1.);
+  float dark = body.y, begun = clamp(dark, 0., 1.), seen = asin(clamp(dot(T, V), -.9999, .9999));
   // Over the scalp, before the loc begins, the skin below decides what a hair gets.
   vec3 facing = mix(clamp((vec3(dot(N, uKeyFrom), dot(N, uRimFrom), dot(N, uFillFrom)) + .25) / 1.25, 0., 1.), vec3(1.), begun);
-  vec3 c = glint(T, V, uKeyFrom, uKey, albedo) * facing.x * through(world, max(dark, .6));
-  c += glint(T, V, uRimFrom, uRim, albedo) * facing.y * open * exp(-dark * wayOut(O, A, uRimFrom, body.x));
-  c += glint(T, V, uFillFrom, uFill, albedo) * facing.z * (.35 + .65 * open) * exp(-dark * wayOut(O, A, uFillFrom, body.x));
+  vec3 c = glint(T, V, seen, uKeyFrom, uKey, albedo) * facing.x * through(world, max(dark, .6));
+  c += glint(T, V, seen, uRimFrom, uRim, albedo) * facing.y * open * exp(-dark * wayOut(O, A, uRimFrom, body.x));
+  c += glint(T, V, seen, uFillFrom, uFill, albedo) * facing.z * (.35 + .65 * open) * exp(-dark * wayOut(O, A, uFillFrom, body.x));
   // Light from all sides falls about twice as fast as a single ray.
   vec3 around = mix(uGround, uSky, .5 + .5 * N.z);
-  c += around * open * exp(-1.9 * dark * max(0., body.x - length(O))) * (.42 * albedo + .0012);
+  c += around * open * exp(-1.9 * dark * max(0., body.x - length(O))) * (.3 * albedo + .006);
   return c;
 }
 vec3 fibre(vec3 T, vec3 N, vec3 V, vec3 albedo, float open, float shade) {
