@@ -15,7 +15,7 @@ test('tests: many heads', async ({app}) => {
   await expect.poll(() => app.look(() => lab.case.scope)).toBe('seeds')
   await scope(/^Everything that is not locked/).click()
   await expect.poll(() => app.look(() => lab.case.scope)).toBe('unlocked')
-  await card.getByRole('button', {name: 'Lock all'}).click(); await expect.poll(locks).toBe(lockable.length)
+  await card.getByRole('button', {name: 'Lock all', exact: true}).click(); await expect.poll(locks).toBe(lockable.length)
   await card.getByRole('button', {name: 'Unlock all'}).click(); await expect.poll(locks).toBe(0)
 
   // Twelve trials, six of them closed until the end.
@@ -23,8 +23,8 @@ test('tests: many heads', async ({app}) => {
   const tune = card.getByRole('region', {name: 'To tune with'}), check = card.getByRole('region', {name: 'For the final check'})
   await expect(tune.getByRole('button')).toHaveCount(6); await expect(check.getByRole('button')).toHaveCount(6)
   const start = await app.values()
-  await tune.getByRole('button').first().click(); await app.still()
-  expect((await app.values()).seed).not.toBe(start.seed)
+  await tune.getByRole('button').first().click()
+  await expect.poll(() => app.value('seed')).not.toBe(start.seed); await app.still()
   await expect(tune.getByRole('button', {name: /on screen/})).toHaveCount(1)
   await check.getByRole('button').first().click()
   const ask = box(app, 'Open a trial of the final check?')
@@ -156,7 +156,7 @@ test('tests: parting', async ({app}) => {
   for (const button of await moment.getByRole('button').all()) { await button.click(); await expect(button).toHaveAttribute('aria-pressed', 'true') }
   await two.getByRole('button', {name: 'Next pair'}).click()
   await expect(two.getByRole('status')).toBeHidden()
-  await two.getByRole('button', {name: 'Show it'}).click(); await expect.poll(() => marks(app, 'part')).toBe(true)
+  await two.getByRole('button', {name: 'Show them'}).click(); await expect.poll(() => marks(app, 'part')).toBe(true)
   // The same places on a later day.
   await app.given({ageDays: 75})
   await app.press('Scan this day'); await expect(card).toContainText('Since day 60')
@@ -206,10 +206,10 @@ test('tests: crossings', async ({app}) => {
   // A strand that belongs to both locs.
   await card.getByRole('switch', {name: /^Tie one strand over the part/}).click()
   await expect.poll(() => app.value('cross')).toBeTruthy()
-  await app.type('slack', 30); expect(await app.value('slack')).toBe(30)
+  await app.type('slack', 12); await expect.poll(() => app.value('slack')).toBe(12)
   await card.getByRole('switch', {name: 'Show it through the hair'}).click()
   expect(await app.look(() => lab.state.trace)).toBe(true)
-  await app.button('Pull the test strand').click(); expect(await tool()).toBe('crossing')
+  await app.button('Pull the strand').click(); expect(await tool()).toBe('crossing')
   await app.drag(from, [from[0] - 50, from[1] - 30])
   await card.getByRole('switch', {name: /^Tie one strand over the part/}).click()
   await expect.poll(() => app.value('cross')).toBeFalsy()

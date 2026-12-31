@@ -7,14 +7,16 @@ import {Note, Readings, Title, whole} from '@/components/app/stats'
 import {Button} from '@/components/ui/button'
 import {lab, useCase, useLab, useSettings} from '@/state/lab'
 import {crownPair} from '#lab/settings.js'
+import {GrownRows, useGrown} from './grown'
 import {ScalpFolds} from './scalp'
 
 const head = (settings as Item[]).filter(s => s.group === 'head').map(s => s.key)
 
 export function HeadPanel({className}: {className?: string}) {
-  const {seed, count} = useSettings(), pair = useCase(c => c.pair.join()), two = useLab(s => s.workspace === 'pair'), crop = useCase(c => !!c.settings.patch)
+  const grown = useGrown(), {seed, count} = useSettings(), pair = useCase(c => c.pair.join()), two = useLab(s => s.workspace === 'pair'), crop = useCase(c => !!c.settings.patch)
   return (
     <Card title="Head" onClose={closePanel} className={className}>
+      {grown && <><Title>Person</Title><GrownRows on="head" /></>}
       <Title>Shape</Title>
       {head.map(key => <SettingRow key={key} name={key} />)}
       <ScalpFolds />

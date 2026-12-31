@@ -56,7 +56,8 @@ test('access: a loc, tools and messages', async ({app}) => {
 
 test('access: dialogs', async ({app}) => {
   const {page} = app
-  await page.keyboard.press('Control+k'); await expect(page.getByPlaceholder('What do you want to do?')).toBeFocused()
+  // On a phone the keyboard waits for a tap, because it would hide half of the list.
+  await page.keyboard.press('Control+k'); await expect(page.getByPlaceholder('What do you want to do?')).toBeFocused({focused: !app.phone})
   await faults(app, 'menu')
   await page.keyboard.press('Escape')
   for (const entry of ['How LocLab works', 'What the model can', 'New head']) {

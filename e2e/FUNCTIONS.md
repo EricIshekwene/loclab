@@ -144,3 +144,19 @@ another view, says so.
 | Hair, grip, load, limit | "Pull a whole bundle" | tests: parting |
 | Pull in bundle, Remove load, Release one grip | "Pull this hair", "Take the load off", "Release this grip" | tests: parting |
 | Focus group, Hide bundle marks | "Show the bundle" | tests: parting |
+
+## Not in the old interface
+
+| New | Where it is | Test |
+| --- | --- | --- |
+| Look from the left and from the right | Balls of the small axis figure, keys 4 and 5, menu | view: directions |
+| Light of a studio, a window, the sun or a camera flash | Card "What to show", menu | view: light |
+| Only the picture, without any panel | M, card "What to show", menu. Esc or a tap brings the panels back | view: only the picture |
+| Find everything by name | Menu under "LocLab", Ctrl or ⌘ K | start: help |
+| Locs of nothing but their own hairs, grown day by day | Card "Hair": "Real hairs only" | grown: switch |
+| Their settings for the person, the hair, growth and care | Cards "Hair", "Head" and "Growth" | grown: every setting has a place |
+| What such a loc is made of | Card of the loc | grown: what a loc says about itself |
+| Their retwist days | Track of the time card | grown: retwists on the time track |
+| Settings of the skin, the hair roots and the hand | Cards "Head" and "Tools" | head: every setting says where it comes from |
+| Drag any hair that the pointer lies on | Tool "Pull a hair" in Two locs | tools: pull a hair |
+| Hairs that came out or broke | Card "Tools" | tools: hairs lost |

@@ -14,6 +14,8 @@ export default defineConfig({
   expect: {timeout: 20_000},
   forbidOnly: true,
   reporter: [['list']],
+  // Node reads the files of the simulator as they are.
+  build: {external: ['**/lab/**']},
   outputDir: 'test-results',
   use: {baseURL: `http://localhost:${port}`, trace: 'off', acceptDownloads: true},
   webServer: {command: `node e2e/serve.mjs ${port}`, port, reuseExistingServer: true},

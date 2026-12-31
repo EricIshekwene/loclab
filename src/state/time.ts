@@ -1,6 +1,12 @@
-// Days in words, and the scale of the time track. A case has no last day, so
-// the track grows with the day that is chosen.
+// Days in words, and the scale of the time track, which grows with the day that
+// is chosen.
+import {setting} from '#lab/settings.js'
+import type {Settings} from '@/sim/protocol'
+
 export const year = 365.2425, month = year / 12
+// Hair that grows hair by hair goes on for as long as anyone asks. The older
+// locs are worked out up to a last day.
+export const lastDay = (settings: Settings): number => settings['hair.on'] === true ? Infinity : setting.ageDays.max
 
 const round = (value: number, digits = 0) => Number(value.toFixed(digits))
 const many = (n: number, unit: string) => `${n} ${unit}${n === 1 ? '' : 's'}`

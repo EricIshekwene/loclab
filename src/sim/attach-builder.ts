@@ -2,6 +2,9 @@
 // straight to here, and the page asks for the ones it wants to see, in the
 // order in which it wants them.
 import {pack} from '../../lab/field/pack.js'
+import {on as grown} from '../../lab/hair/grown.js'
+import {insideFor} from '../../lab/hair/inside.js'
+import {valuesOf} from '../../lab/hair/settings.js'
 import {geometryFor} from '../../lab/individual.js'
 import {buffersOf, bytesOf, buildSection} from '../../lab/section.js'
 import type {BufferGeometry} from 'three'
@@ -142,6 +145,8 @@ export function attachBuilder(port: Port, breathe: () => Promise<void>) {
       if (found) { send(key, ready, found, true); return }
     }
     const {h, settings} = sources.get(key)!
+    // Grown locs take the way their hairs lie from blocks that were solved before.
+    if (grown(settings)) await insideFor(valuesOf(settings))
     const section = buildSection(h, settings, level) as Section
     if (shelf && (level === 'far' || level === 'near')) unstored.push({key, level, section: structuredClone(section), bytes: bytesOf(section)})
     send(key, level, section, false)

@@ -28,6 +28,7 @@ import {Parting} from './parting/session.js'
 import {releasePose} from './release-pose.js'
 import {fit, hairNow, hairUnder, movement, nearest, skinOnRay} from './scalp/drawn.js'
 import {choices as handed, Host, moveHand, readHost} from './scalp/host.js'
+import {hairBase} from './hair/settings.js'
 import {choices as rodChoices, firmness, Rods} from './scalp/rods.js'
 import {hasScalp, scalpBase, scalpKeys, scalpOf, withoutScalp} from './scalp/settings.js'
 import {PulledHairs, readPulled} from './scalp/surface-pull.js'
@@ -36,7 +37,7 @@ import {appearanceOf, sectionKey} from './section-key.js'
 import {matchedRows, matchedTable} from './series.js'
 import {base, crownPair, liveKeys, lockable, specs, stageCurls, stageLengths, startingLocks, stock} from './settings.js'
 import {growthReport, looseTrend} from './timeline.js'
-import {advance as carryGrowth, encode, frame, install} from './transport.js'
+import {encode, frame, install, meeting} from './transport.js'
 
 const {abs, ceil, hypot, max, min, round} = Math
 const centre = new Vector3(0, 8, 53), upright = new Quaternion()
@@ -276,6 +277,8 @@ export class Simulation {
     const bare = withoutScalp(settings)
     if (!this.living) return bare
     for (const key of scalpKeys) bare[key] = settings[key] ?? scalpBase[key]
+    // A case from before the growth engine keeps its hair: there the engine is off.
+    for (const key in hairBase) bare[key] = settings[key] ?? hairBase[key]
     return bare
   }
   /** Locks of a new case.
@@ -577,15 +580,26 @@ export class Simulation {
     }
   }
 
-  // Follow the selected pair's own hairs from the previous date to this one.
-  // One contact step per date that is applied.
-  settleGrowth() {
+  /** Follows the hairs of the selected pair from the last finished date to this one, one contact step per date.
+   * @param {number} ms - time after which it stops [ms], to go on where it was when it is called again [Infinity]
+   * @returns {boolean} true when it finished the step now
+   * @equation none, `meeting` in lab/transport.js
+   * @source this file
+   * @limits the result does not depend on where it stopped
+   */
+  settleGrowth(ms = Infinity) {
     if (!this.awaiting) return false
-    const before = this.awaiting, pair = this.owners()
-    this.awaiting = null
-    const hairs = pair.map(h => this.hairOf(h))
-    const after = pair.map((h, k) => frame(h, this.settings, hairs[k], true))
-    const {positions, stats} = carryGrowth(before, after)
+    const until = performance.now() + ms, pair = this.owners(), keys = pair.map(h => this.keyOf(this.basisOf(h))).join()
+    if (this.meet?.before !== this.awaiting || this.meet.settings !== this.settings || this.meet.keys !== keys) {
+      const hairs = pair.map(h => this.hairOf(h))
+      this.meet = {before: this.awaiting, settings: this.settings, keys, hairs, steps: meeting(this.awaiting, pair.map((h, k) => frame(h, this.settings, hairs[k], true)))}
+    }
+    const {hairs, steps} = this.meet
+    let step
+    do step = steps.next(); while (!step.done && performance.now() < until)
+    if (!step.done) return false
+    const {positions, stats} = step.value
+    this.awaiting = this.meet = null
     stats.errorMm = 0
     this.hairs.clear()
     pair.forEach((h, k) => {
@@ -644,14 +658,15 @@ export class Simulation {
   }
 
   // Time, growth and care. A still pose is carried forward hair by hair when
-  // only time moves on.
-  grow(partial) {
+  // only time moves on. `skip` leaves out a date whose contact step has not
+  // finished: the hairs then go from the last finished date to the new one.
+  grow(partial, skip = false) {
     const next = {...this.settings, ...partial}
     if (sameValue(this.settings, next)) return
     const checked = checkedSettings(next)
     const carry = this.canCarry(partial)
-    this.settleGrowth()
-    const before = carry ? this.owners().map(h => frame(h, this.settings, this.hairOf(h))) : null
+    if (!skip) this.settleGrowth()
+    const before = carry ? this.awaiting ?? this.owners().map(h => frame(h, this.settings, this.hairOf(h))) : null
     this.halt(); this.mark()
     this.settings = checked
     this.generate({before})
@@ -1985,7 +2000,7 @@ export class Simulation {
       peaks: {...this.peaks}, head: this.head(), scope: this.scope, inventory: this.inventory, pose, carried: this.carried,
       probes: structuredClone(this.probesAtHome()), archive: structuredClone([...this.archive]), released: structuredClone(this.released),
       hair: this.hair, gripPercent: this.gripPercent, material: this.material, older: this.older,
-      scalp: this.living?.scalp ? this.living.snapshot() : null, pulled: this.pulled.snapshot(),
+      scalp: this.living?.scalp ? this.living.snapshot() : null, pulled: this.pulled.snapshot(), awaiting: this.awaiting,
     }
   }
   mark(label = '') {
@@ -2021,7 +2036,7 @@ export class Simulation {
   }
   bringBack(e) {
     this.halt()
-    this.awaiting = null
+    this.awaiting = e.awaiting
     const inventory = e.inventory ?? this.guides({...e.settings, gravity: e.generatedAt, ...e.formedWith}, e.edits, e.pair, e.older)
     for (const h of inventory) {
       const saved = e.pose.get(h.id)

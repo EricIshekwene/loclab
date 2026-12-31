@@ -8,6 +8,8 @@ import {timeDefaults,growthLedger} from './growth.js'
 import {adjacent,partition,surface} from './grid.js'
 import {Vector3 as V} from 'three'
 import {drawScalp,hasScalp} from './scalp/settings.js'
+import {guideFor,on as grown} from './hair/grown.js'
+import {drawHair,hasHair} from './hair/settings.js'
 const clamp=(x,a=0,b=1)=>Math.min(b,Math.max(a,x))
 const quant=(x,d)=>(Math.round(x/d)*d)
 export const presets=[42,72,109,151,206]
@@ -53,6 +55,11 @@ export function describe(s,local={},cells=partition(s)){
     tip:vary(s.tip,noise()*.46+tufts*.20),
     finish:vary(s.finish,-tufts*.42+noise()*.11)}
    const normal=new V(n[0]/s.width,n[1]/s.depth,n[2]).normalize().toArray()
+   // The growth engine makes the length and the width of a loc itself (lab/hair/grown.js).
+   if(grown(s)){
+     const slot={id:cell.id,seed:cell.seed,p:[p[0]*s.width,(p[1]-8)*s.depth+8,p[2]],n:normal,box:cell.box,traits,offset,local:edit}
+     return {...slot,body:guideFor(slot,s,footprint(slot,s).hairs)}
+   }
    let history=growthLedger(s,cell,traits.growth,edit)
    const follicleCell={seed:(cell.seed+Math.imul(s.seed-2026,0x9e3779b1))>>>0}
    const record={}
@@ -88,12 +95,12 @@ function buildInventory(E,s,edits,legacyRest,cells){
    const mat=slots.find(t=>t.id===h.id)?._mat
    if(mat)Object.defineProperty(h,'_mat',{value:mat})
  }
- bridges(inv,s)
+ if(!grown(s))bridges(inv,s)
  distribute(inv)
  if(inv.some(h=>h.links?.length))E.join(inv,s)
  // New controls keep the same unsupported-arm gravity law in both arms.
  // Preserve stored poses of cases made before this option existed.
- if(cells&&(s.balancedOverhang||feltEnabled(s))&&s.ageDays)E.settleOverhang(inv,options)
+ if(cells&&(s.balancedOverhang||feltEnabled(s))&&(s.ageDays||grown(s)))E.settleOverhang(inv,options)
  if(s.freeHang&&s.refinePose&&(clearance(inv).overlap>.05||E.metrics(inv).maxSkinIntrusion>.05)){
    const solver=E.dynamics(inv,s)
    for(let i=0;i<3;i++){
@@ -106,7 +113,7 @@ function buildInventory(E,s,edits,legacyRest,cells){
  neighbours(inv,E.jointStats?.(inv,s))
  // Day-zero contours use the same support, active sections and edits.
  // Omit the temporary geometry from the serialized case.
- if(s.arealRoots&&(s.ageDays>0||s.serviceDay===0)){
+ if(s.arealRoots&&!grown(s)&&(s.ageDays>0||s.serviceDay===0)){
    const start=buildInventory(E,{...s,ageDays:0,serviceDay:-1,separationDay:-1},edits,legacyRest,cells)
    inv.forEach((h,i)=>Object.defineProperty(h,'_start',{value:start[i]}))
  }
@@ -126,7 +133,8 @@ export function varied(s,locks,specs,key,onlySeed=false){
    r[k]=+clamp(quant(n,d),a,b).toFixed(3)
  }
  // The scalp of another person, from draws of its own.
- return hasScalp(s)?{...r,...drawScalp(s,locks,key)}:r
+ const own=hasHair(s)?{...r,...drawHair(s,locks,key)}:r
+ return hasScalp(s)?{...own,...drawScalp(s,locks,key)}:own
 }
 export function nextSeed(seed){return 1+Math.floor(generator(seed^0x1a367a)()*2147483645)}
 export function shuffleSeed(seed){

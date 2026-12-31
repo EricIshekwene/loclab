@@ -18,6 +18,10 @@ import {rootedFibres} from './groom.js'
 import {openingBuffers, openingsOf} from './scalp/openings.js'
 import {woundCount, woundHairs, woundRadius, woundWidth} from './winding.js'
 import {Hairs, loose, packHairs, root, wound} from './strands.js'
+import {drawGrown} from './hair/drawing.js'
+import {on as grown} from './hair/grown.js'
+import {loadedInside} from './hair/inside.js'
+import {valuesOf} from './hair/settings.js'
 
 const {abs, atan2, ceil, cos, exp, floor, max, min, round, sin, sqrt, PI} = Math
 
@@ -220,17 +224,18 @@ function fullCore(shaft) {
 // angular coordinates. The first few millimetres of every hair count.
 export const shadeSize = 2048
 let spots = new Float64Array(1 << 16)
-function scalpShade(g, s) {
-  const {N, hairs: count, follicles, diameters} = g.userData, p = g.attributes.position.array, size = shadeSize
+function scalpShade({points: p, stride, steps: N, count, normals: follicles, widths: diameters, lengths = null}, s) {
+  const size = shadeSize
   const wx = 1 / s.width, wy = 1 / s.depth
   let left = size, top = size, right = -1, bottom = -1, found = 0
   for (let k = 0; k < count; k++) {
-    const offset = 6 * k * (N + 1), x0 = p[offset], y0 = p[offset + 1], z0 = p[offset + 2]
+    if (lengths && !(lengths[k] > 0)) continue
+    const offset = stride * k * (N + 1), x0 = p[offset], y0 = p[offset + 1], z0 = p[offset + 2]
     const nx = follicles[3 * k], ny = follicles[3 * k + 1], nz = follicles[3 * k + 2]
     let arc = 0
     if (spots.length < found + 5 * N) { const more = new Float64Array(2 * spots.length + 5 * N); more.set(spots); spots = more }
     for (let i = 1; i <= N && arc < 4.4; i++) {
-      const j = offset + 6 * i, dx = p[j] - p[j - 6], dy = p[j + 1] - p[j - 5], dz = p[j + 2] - p[j - 4]
+      const j = offset + stride * i, dx = p[j] - p[j - stride], dy = p[j + 1] - p[j + 1 - stride], dz = p[j + 2] - p[j + 2 - stride]
       const length = sqrt(dx * dx + dy * dy + dz * dz), px = p[j] - .5 * dx, py = p[j + 1] - .5 * dy, pz = p[j + 2] - .5 * dz
       const height = max(0, (px - x0) * nx + (py - y0) * ny + (pz - z0) * nz)
       const x = px * wx, y = (py - 8) * wy, z = pz - 53, R = sqrt(y * y + z * z)
@@ -259,6 +264,8 @@ function scalpShade(g, s) {
  * worked out: the centre line of every hair, three numbers for each point.
  * @param {any} h @param {any} s @param {import('../src/sim/protocol').Level} level @param {Float32Array | null} paths */
 export function buildSection(h, s, level, paths = null) {
+  // Locs of the growth engine are drawn from their own hairs. Their solved blocks have to be loaded before, see lab/hair/inside.js.
+  if (grown(s)) { const blocks = loadedInside(valuesOf(s)); return drawGrown(h, s, level, {block: blocks[0], count: footprint(h, s).hairs, shade: scalpShade}) }
   const plan = levels[level], started = performance.now(), time = {}
   let mark = started
   const lap = name => { const now = performance.now(); time[name] = now - mark; mark = now }
@@ -281,7 +288,8 @@ export function buildSection(h, s, level, paths = null) {
   lap('pack')
   const core = plan.exact ? fullCore(shaft) : lightCore(shaft, plan), picture = plan.rows ? woundPicture(shaft, plan) : null
   lap('core')
-  const shade = g && s.coherentRoots && s.arealRoots ? scalpShade(g, s) : null
+  const shade = g && s.coherentRoots && s.arealRoots
+    ? scalpShade({points: g.attributes.position.array, stride: 6, steps: g.userData.N, count: g.userData.hairs, normals: g.userData.follicles, widths: g.userData.diameters}, s) : null
   lap('shade')
   const {hairs: count = 0, lengths, freeEnds = 0} = g?.userData ?? {}
   // Where every root hair comes out of the skin. Without real roots the drawing starts a little under it.
@@ -296,8 +304,8 @@ export function buildSection(h, s, level, paths = null) {
 
 // Every buffer of a finished section, to hand it over without a copy.
 export function buffersOf(section) {
-  const {strands, core, picture, shade, openings} = section
+  const {strands, core, picture, shade, openings, body} = section
   return [strands.pack.buffer, ...(strands.place ? [strands.place.buffer] : []), strands.index.buffer, strands.cuts.buffer, strands.slots.buffer, strands.parts.buffer, ...Object.values(core).map(a => a.buffer),
-    ...(picture ? [picture.data.buffer] : []), ...(shade ? [shade.data.buffer] : []), ...(openings ? openingBuffers(openings) : [])]
+    ...(body ? [body.wide.buffer, body.dark.buffer] : []), ...(picture ? [picture.data.buffer] : []), ...(shade ? [shade.data.buffer] : []), ...(openings ? openingBuffers(openings) : [])]
 }
 export const bytesOf = section => buffersOf(section).reduce((sum, b) => sum + b.byteLength, 0)

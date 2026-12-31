@@ -65,12 +65,12 @@ export function Dialogs() {
         ))}
       </dl>
     </Box>
-    <Box name="about" title="What the model can and can’t tell you" text="LocLab simulates locs so that a tool for retwisting and separating them can be tried on every kind of loc before it touches a person.">
+    <Box name="about" title="What the model can and can’t tell you" text="LocLab simulates locs on a head, so that ideas for their care can be tried on many kinds of locs before they reach a person.">
       <div className="grid gap-3 leading-relaxed text-muted-foreground">
         <p><b className="font-semibold text-foreground">Measured.</b> Growth rates, hairs per cm² and the share of resting hairs come from published studies of scalp hair. Each of these settings names its source.</p>
         <p><b className="font-semibold text-foreground">Estimated.</b> How quickly hair locks, loosens and marries, and how stiff and heavy a loc is. Nobody has measured these on real locs yet. They carry the word “estimate”.</p>
         <p><b className="font-semibold text-foreground">Not shown.</b> A clean part, a pull or a test here is not proof that something is safe on a person. The model does not find knots, and it marks no crossing as solved.</p>
-        <p><b className="font-semibold text-foreground">Drawn, not simulated.</b> The small curls on the surface of a loc are a painted texture. The card “What to show” (press V) can hide them, so that you see only the hairs of the simulator. From far away, hairs are drawn with fewer points, at most 0.08 mm beside their true path.</p>
+        <p><b className="font-semibold text-foreground">Drawn, not simulated.</b> With “Real hairs only” in the Hair card, every line on the locs is a hair of the simulator. Hairs too deep inside to be seen are left out, and from far away every second hair is drawn, a little wider. Without it, the small curls on the surface are a painted texture, which “What to show” (press V) can hide. Whether one hair lies in the shadow of another is decided by chance, with the right share.</p>
         <p className="border-t border-line pt-3">Works without internet: <a className="underline underline-offset-2 hover:text-primary" href="https://github.com/EricIshekwene/loclab/raw/refs/heads/main/LocLab.html">full head</a> and <a className="underline underline-offset-2 hover:text-primary" href="https://github.com/EricIshekwene/loclab/raw/refs/heads/main/TwoLocs.html">two locs</a> as one file each. LocLab is built with <a className="underline underline-offset-2 hover:text-primary" href="/licences.txt" target="_blank" rel="noreferrer" onClick={licences}>the free work of others</a>.</p>
       </div>
     </Box>

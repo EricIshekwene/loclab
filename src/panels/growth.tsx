@@ -16,6 +16,7 @@ import {available, eventsOf, kindOf, moved, type CareEvent} from '@/state/events
 import {saveJson} from '@/state/files'
 import {lab, useCase, useLab, useSetting, useSettings} from '@/state/lab'
 import {about} from '@/state/time'
+import {countsOf, grownFolds, GrownMore, GrownRows, sinceRetwist, useGrown} from './grown'
 
 interface Summary {
   locs: number
@@ -39,13 +40,14 @@ function useSummary() {
 }
 const rates = [{group: 'Adults, 2001 study', rate: .256}, ...cohortRates.map(r => ({group: r.group, rate: r.rate}))]
 
-function RateFromStudy() {
-  const rate = Number(useSetting('rate') ?? 0), known = rates.find(r => r.rate === rate)
+// `unit` = what one millimetre is in the unit of the setting.
+function RateFromStudy({setting = 'rate', unit = 1}: {setting?: string; unit?: number}) {
+  const rate = Number(useSetting(setting) ?? 0) / unit, known = rates.find(r => Math.abs(r.rate - rate) < 1e-9)
   const items = rates.map(r => ({value: String(r.rate), label: r.group}))
   return (
     <div className="-mt-0.5 mb-1 flex items-center gap-2">
       <span className="flex-1 text-xs text-muted-foreground">Rate from a study</span>
-      <Select items={items} value={known ? String(known.rate) : null} onValueChange={value => { if (value) void lab.apply({rate: Number(value)}) }}>
+      <Select items={items} value={known ? String(known.rate) : null} onValueChange={value => { if (value) void lab.apply({[setting]: Math.round(Number(value) * unit * 1e6) / 1e6}) }}>
         <SelectTrigger size="sm" className="h-7 max-w-44 text-xs" aria-label="Rate from a study"><SelectValue placeholder="My own" /></SelectTrigger>
         <SelectContent align="end">{rates.map(r => <SelectItem key={r.group} value={String(r.rate)}>{r.group}<span className="tabular ml-auto pl-3 text-muted-foreground">{r.rate.toFixed(3)}</span></SelectItem>)}</SelectContent>
       </Select>
@@ -89,7 +91,36 @@ export function Care() {
   </>
 }
 
-export function GrowthPanel({className}: {className?: string}) {
+export const GrowthPanel = ({className}: {className?: string}) => useGrown() ? <GrownGrowth className={className} /> : <ShapedGrowth className={className} />
+
+// A loc that is made of nothing but its own hairs.
+function GrownGrowth({className}: {className?: string}) {
+  const selected = useCase(c => c.selected) ?? '', loc = useCase(c => c.grown.find(g => g.id === c.selected) ?? c.grown[0]), day = loc?.day ?? 0
+  return (
+    <Card title="Growth" onClose={closePanel} className={className}>
+      <div className="grid grid-cols-3 gap-1.5">
+        <Stat label="New growth" value={loc ? loc.since.toFixed(1) : '–'} unit="mm" note={loc && sinceRetwist(loc)} />
+        <Stat label="Length" value={loc ? loc.length.toFixed(0) : '–'} unit="mm" note={loc && `${loc.width.toFixed(1)} mm wide`} />
+        <Stat label="Locked" value={loc ? Math.round(100 * loc.locked) : '–'} unit="%" note={loc && `${Math.round(100 * loc.half)}% half locked`} />
+      </div>
+      <Note className="mt-1.5">Loc {loc?.id} on day {day.toLocaleString('en')}.{!selected && ' Click another loc to see its growth.'}</Note>
+
+      <Title>Speed and care</Title>
+      <SettingRow name="hair.growthSpeed" />
+      <RateFromStudy setting="hair.growthSpeed" unit={1000} />
+      <GrownRows on="growth" but="hair.growthSpeed" />
+
+      <Folds holds={grownFolds('growth')}>
+        <GrownMore on="growth" />
+        <More title="What has grown">{loc && <Readings label={'Growth of loc ' + loc.id} rows={countsOf(loc)} />}</More>
+      </Folds>
+      <Note className="mt-3 border-t border-line pt-3">{day > 0 ? `${about(day)[0].toUpperCase() + about(day).slice(1)} after the start. ` : ''}How fast hairs lock is an estimate of the model. It has not been measured on real locs.</Note>
+    </Card>
+  )
+}
+
+// A loc with a given shape and hairs on its surface.
+function ShapedGrowth({className}: {className?: string}) {
   const settings = useSettings(), summary = useSummary(), selected = useCase(c => c.selected) ?? ''
   const row = useCase(c => c.growth.find(g => g.id === c.selected) ?? c.growth[0]), day = Number(settings.ageDays ?? 0)
   const history = (row?.history ?? {}) as Record<string, number>, on = (key: string) => !!settings[key]

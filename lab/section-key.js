@@ -3,8 +3,9 @@
 // again, in memory or in the browser's storage.
 
 // Raise this when a change to the generator changes any hair, or what is kept
-// with a finished drawing. 2: the openings of the hairs in the skin.
-export const generatorVersion = 2
+// with a finished drawing. 2: the openings of the hairs in the skin. 3: how the
+// flat side of every hair is turned, and new laws of growth.
+export const generatorVersion = 3
 
 // Settings that never reach the hair geometry of a section.
 const unrelated = ['patch', 'cross', 'slack', 'gravity', 'stiffness', 'density', 'damping']

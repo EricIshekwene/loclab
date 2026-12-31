@@ -2,8 +2,10 @@
 // the page when a browser does not allow workers for local files.
 import {loadEngine} from '../../lab/engine.js'
 import {Simulation} from '../../lab/simulation.js'
+import {switchKey} from '../../lab/hair/settings.js'
+import {summaryOf} from '../../lab/hair/summary.js'
 import {appearanceOf, sectionKey} from '../../lab/section-key.js'
-import type {Bare, CaseState, FromSim, HairPath, Lost, Pose, Readings, Row, Settings, Strands, ToSim, Workspace} from './protocol'
+import type {Bare, CaseState, FromSim, Grown, HairPath, Lost, Pose, Readings, Row, Settings, Strands, ToSim, Workspace} from './protocol'
 
 type Sim = InstanceType<typeof Simulation>
 type Port = {postMessage(message: unknown, transfer?: Transferable[]): void; onmessage: ((e: MessageEvent) => void) | null}
@@ -15,6 +17,14 @@ const actions = new Set(['set', 'setTogether', 'grow', 'toggleLock', 'lockAll', 
   'hairAt', 'pullHair', 'pluck', 'cutHair', 'putAllBack', 'takeHair', 'pickHair', 'showHair', 'selectHair', 'putHairBack', 'setHairMaterial', 'setGrip', 'hairReadings', 'hairRecord', 'crossings',
   'crossingRecord', 'nextCrossing', 'showCrossing', 'part', 'contactSetup', 'growthOf', 'growthReport', 'growthSummary', 'matched', 'matchedFile', 'undo', 'redo',
   'snapshot', 'restore', 'motionRecord'])
+
+// After a step in time the hairs of the pair still have to meet. What is in this
+// list doesn't look at them and goes ahead meanwhile. Everything else waits.
+const ahead = new Set(['set', 'setTogether', 'grow', 'toggleLock', 'lockAll', 'loadPreset', 'adjust', 'redrawLengths', 'randomize', 'setScope', 'buildPlan',
+  'trialWarnings', 'openTrial', 'loadStudy', 'deselect', 'pause', 'letGo', 'setHairMaterial', 'setGrip', 'growthOf', 'growthReport', 'growthSummary', 'matched', 'matchedFile',
+  'undo', 'redo', 'restore', 'motionRecord'])
+// What a hand wants to take. It lets go of that when the case changes.
+const grips = new Set(['hold', 'hairAt', 'pullHair', 'takeHair', 'pickHair'])
 
 export function attachSim(port: Port, breathe: () => Promise<void>) {
   const post = (message: FromSim, transfer: Transferable[] = []) => port.postMessage(message, transfer)
@@ -77,15 +87,23 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
     return {...copy, _mat: h._mat, _start: h._start && {...h._start, _mat: h._start._mat, _start: undefined}}
   }
 
+  // A loc that was grown is counted once for every day.
+  const counted = new WeakMap<object, Grown>()
+  function grownOf(sim: Sim, id: string): Grown {
+    const h: any = sim.find(id)
+    let sum = counted.get(h.radii)
+    if (!sum) counted.set(h.radii, sum = {id, ...summaryOf(h, sim.settings)} as Grown)
+    return sum
+  }
   function stateOf(sim: Sim): CaseState {
-    const {settings: s} = sim
+    const {settings: s} = sim, own = s[switchKey] === true
     return {
       kind: 'state', workspace: sim.workspace as Workspace, settings: {...s}, locks: [...sim.locks] as string[], edits: sim.edits, pair: sim.pair.slice(),
       selected: sim.selected, neighbours: sim.neighbours(), sections: sim.cells.map((h: any) => h.id),
       staticPose: sim.staticPose, playing: sim.playing && !sim.resting, changed: sim.changed, ticks: sim.ticks, steps: sim.steps, canUndo: sim.canUndo, canRedo: sim.canRedo,
       held: sim.grip?.kind ?? '', info: sim.info, peaks: sim.peaks,
       carried: sim.carried && {...sim.carried, residuals: undefined}, settling: !!sim.awaiting,
-      growth: sim.pair.map((id: string) => sim.growthOf(id)), traits: sim.traitsOf(),
+      growth: own ? [] : sim.pair.map((id: string) => sim.growthOf(id)), grown: own ? sim.pair.map((id: string) => grownOf(sim, id)) : [], long: own ? sim.strands.reduce((sum: number, h: any) => sum + h.L, 0) / sim.strands.length : null, traits: sim.traitsOf(),
       released: sim.freed as CaseState['released'],
       hair: sim.chosenHair, gripPercent: sim.gripPercent, material: sim.material, scope: sim.scope, baseline: !!sim.baseline,
       plan: sim.planState(), recorded: sim.recording?.frames.length ?? 0, readings: sim.readings as Readings | null,
@@ -158,18 +176,35 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
         return
       }
       if (!actions.has(message.method)) throw Error('Unknown action ' + message.method)
+      if (sim.awaiting && !ahead.has(message.method) && !(message.method === 'choose' && !message.args[1] && sim.pair.includes(message.args[0] as string)) && !await met(sim, message.method)) { answer(null); return }
       // A preview that is not applied leaves the case as it was.
       const before = build, wasLooking = looking
-      const value = (sim as any)[message.method](...message.args)
+      // A newer date takes the place of one whose hairs are still meeting.
+      const value = (sim as any)[message.method](...message.args, ...(message.method === 'grow' ? [true] : []))
       if (wasLooking && before === build) { looking = false; show(sim, shown(sim), sim.settings, false) }
       report(sim); answer(value)
       if (sim.playing) run()
-      // The new date is on screen. Now let the hairs of the pair meet.
-      if (sim.awaiting && !queue.length) { await breathe(); if (!queue.length && sim.settleGrowth()) report(sim) }
       void getReady()
     } catch (error) {
       if (showing) report(showing)
       answer(undefined, error instanceof Error ? error.message : String(error))
+    }
+  }
+
+  // Let the hairs of the pair meet, a piece at a time, before something is done that needs them.
+  async function met(sim: Sim, method: string) {
+    while (sim.awaiting) {
+      await breathe()
+      if (grips.has(method) && queue.some(m => m.kind === 'open' || m.kind === 'look' || m.kind === 'call' && ahead.has(m.method))) return false
+      if (sim.settleGrowth(24)) report(sim)
+    }
+    return true
+  }
+  // The same while nothing else is asked for. The new date is on screen before.
+  async function goOn() {
+    while (showing?.awaiting && !looking && !queue.length) {
+      await breathe()
+      if (!queue.length && showing.settleGrowth(24)) { report(showing); void getReady() }
     }
   }
 
@@ -193,7 +228,7 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
       post({kind: 'answer', ticket: last.ticket, notices: []})
       queue[queue.length - 1] = data
     } else queue.push(data)
-    work = work.then(async () => { const next = queue.shift(); if (next) await handle(next) })
+    work = work.then(async () => { const next = queue.shift(); if (next) await handle(next); await goOn() })
   }
 
   // ---- Time -------------------------------------------------------------------

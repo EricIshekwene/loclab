@@ -21,7 +21,7 @@ function alongLoc(id: string) {
 const kinds = {root: 'Hair', wound: 'Wound hair', loose: 'Loose hair'}
 
 export function Callout() {
-  const chosen = useCase(c => c.selected) ?? '', open = useLab(s => s.panel === 'loc'), growth = useCase(c => c.growth.find(g => g.id === c.selected)), settings = useCase(c => c.settings)
+  const chosen = useCase(c => c.selected) ?? '', open = useLab(s => s.panel === 'loc'), growth = useCase(c => c.growth.find(g => g.id === c.selected)), grown = useCase(c => c.grown.find(g => g.id === c.selected)), settings = useCase(c => c.settings)
   // With the hair tool it is about the hair in the hand, not about its loc.
   const byHair = useLab(s => s.tool === 'hair'), hair = useCase(c => c.released.find(r => r.id === c.hair)), grip = useCase(c => c.gripPercent) ?? 100
   const id = byHair ? hair?.id ?? '' : chosen, share = useRef(1)
@@ -56,7 +56,7 @@ export function Callout() {
     return lab.onFrame(place)
   }, [id, byHair])
   if (!id) return null
-  const name = byHair ? `${kinds[hair!.kind]} ${hair!.serial + 1}` : `Loc ${id}`
+  const name = byHair ? `${kinds[hair!.kind]} ${hair!.serial + 1}` : `Loc ${id}`, long = grown?.length ?? growth?.length, free = grown?.fresh ?? growth?.loose
   return (
     <div className="pointer-events-none absolute inset-0 overflow-hidden">
       <svg className="absolute inset-0 size-full" aria-hidden><polyline ref={line} fill="none" stroke="var(--primary)" strokeWidth="1.25" /></svg>
@@ -66,7 +66,7 @@ export function Callout() {
           <span className="tabular text-sm leading-5 font-semibold whitespace-nowrap">{pull ? force(pull.pullN) : name}</span>
           <span className="tabular text-xs leading-4 whitespace-nowrap text-muted-foreground">
             {pull ? `${name} · skin up ${Math.max(0, pull.liftMm).toFixed(1)} mm` : byHair ? `of loc ${hair!.owner} · ${peak || 'drag it'}`
-              : [growth && `${Math.round(growth.length)} mm`, peak || (settings && Number(settings.ageDays) > 0 && growth ? `${growth.loose.toFixed(1)} mm loose` : 'drag it to pull')].filter(Boolean).join(' · ')}
+              : [long && `${Math.round(long)} mm`, peak || (settings && Number(settings.ageDays) > 0 && free !== undefined ? `${free.toFixed(1)} mm loose` : 'drag it to pull')].filter(Boolean).join(' · ')}
           </span>
         </div>
         {!pull && <>{byHair

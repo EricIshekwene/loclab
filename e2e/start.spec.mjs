@@ -49,7 +49,7 @@ test('start: help', async ({app}) => {
   await page.keyboard.press('Escape')
   await page.keyboard.press('Control+k')
   const field = page.getByPlaceholder('What do you want to do?')
-  await expect(field).toBeFocused()
+  await expect(field).toBeFocused({focused: !app.phone})
   await field.fill('zzzz'); await expect(page.getByText('Nothing with that name.')).toBeVisible()
   await field.fill('gravity'); await page.keyboard.press('Enter')
   await expect(app.card).toHaveAttribute('aria-label', 'Tools'); await expect(app.row('gravity')).toBeInViewport()

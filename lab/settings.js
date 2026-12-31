@@ -11,6 +11,7 @@ import {draws, extra} from './design.js'
 import {rootDefaults, wearBounds} from './wear.js'
 import {timeBounds} from './growth.js'
 import {hasScalp, scalpBase, scalpGroups, scalpKeys, scalpSettings, startLocks} from './scalp/settings.js'
+import {hairBase, hairKeys, hairSettings, hasHair} from './hair/settings.js'
 
 export const crownPair = ['L01.06', 'R01.06']
 export const stages = ['Starter', 'Budding', 'Teen', 'Mature', 'Rooted']
@@ -128,7 +129,9 @@ export const settings = [...drawn, ...growing]
 // The living scalp has its own list. In a case its settings stand beside the
 // others, under names like `scalp.skinStretch`. See lab/scalp/evidence.js.
 export {hasScalp, scalpBase, scalpGroups, scalpKeys, scalpSettings}
-export const setting = Object.fromEntries([...settings, ...scalpSettings].map(item => [item.key, item]))
+// So has the growth engine, under names like `hair.growthSpeed`. See lab/hair/variables.js.
+export {hairBase, hairKeys, hairSettings, hasHair}
+export const setting = Object.fromEntries([...settings, ...scalpSettings, ...hairSettings].map(item => [item.key, item]))
 
 export const switches = [
   {key: 'naturalLocking', label: 'Natural locking', help: 'Coils that touch slowly bind into the loc, even without a retwist.', needs: ['arealRoots', 'coherentRoots']},
@@ -141,7 +144,7 @@ export const switches = [
 
 // [low, high, step] of everything the randomizer may draw, in the fixed order.
 export const specs = Object.fromEntries(drawn.map(({key, min, max, step}) => [key, [min, max, step]]))
-export const lockable = ['stage', 'pattern', ...Object.keys(specs), ...scalpKeys]
+export const lockable = ['stage', 'pattern', ...Object.keys(specs), ...scalpKeys, ...hairKeys]
 export const startingLocks = ['gravity', 'density', 'damping', 'stiffness', 'width', 'depth', ...startLocks]
 export const liveKeys = drawn.filter(item => item.live).map(item => item.key)
 
@@ -149,6 +152,6 @@ const plain = {
   cohesion: [0, 2, .05], stage: [0, 4, 1], pattern: [0, 2, 1], seed: [1, 2147483646, 1],
   lengthKey: [0, 2147483646, 1], growthKey: [0, 2147483646, 1], productionKey: [0, 2147483646, 1],
 }
-const ofScalp = Object.fromEntries(scalpSettings.map(({key, min, max, step}) => [key, [min, max, step]]))
+const ofScalp = Object.fromEntries([...scalpSettings, ...hairSettings].map(({key, min, max, step}) => [key, [min, max, step]]))
 export const bounds = key => specs[key] ?? timeBounds[key] ?? wearBounds[key] ?? plain[key] ?? ofScalp[key]
 export const longestDay = day[1]
