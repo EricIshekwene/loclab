@@ -7,7 +7,7 @@ import type {Settings} from '@/sim/protocol'
 import faceUrl from '@/generated/face.bin?url'
 import headUrl from '@/generated/head.bin?url'
 import {shelter} from './guides'
-import {patchMaterial, skinMaterial} from './skin'
+import {patchMaterial, skinMaterial, skinShadowMaterial} from './skin'
 
 const load = async (url: string) => {
   const r = await fetch(url)
@@ -37,7 +37,7 @@ export async function loadHead(anisotropy: number) {
   g.setAttribute('open', new THREE.BufferAttribute(new Uint8Array(points).fill(255), 1, true))
   g.computeBoundingBox(); g.computeBoundingSphere()
   const head = new THREE.Mesh(g, skinMaterial(color, normal))
-  head.name = 'Head'; head.castShadow = true
+  head.name = 'Head'; head.castShadow = true; head.customDepthMaterial = skinShadowMaterial()
   head.add(faceHair(face))
   return head
 }
@@ -77,6 +77,7 @@ function faceHair(buffer: ArrayBuffer) {
 export class Patch {
   readonly group = new THREE.Group()
   private readonly skin = patchMaterial()
+  private readonly shadow = skinShadowMaterial()
   private made = ''
 
   show(boxes: number[][], settings: Settings) {
@@ -120,7 +121,7 @@ export class Patch {
     g.setAttribute('open', new THREE.BufferAttribute(new Uint8Array(place.length / 3).fill(255), 1, true))
     normals.forEach((p, k) => g.attributes.normal.setXYZ(k, p.x, p.y, p.z))
     const mesh = new THREE.Mesh(g, this.skin)
-    mesh.castShadow = true
+    mesh.castShadow = true; mesh.customDepthMaterial = this.shadow
     return mesh
   }
   clear() { for (const o of this.group.children) (o as THREE.Mesh).geometry.dispose(); this.group.clear() }

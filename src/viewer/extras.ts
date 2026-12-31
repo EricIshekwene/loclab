@@ -105,7 +105,8 @@ export class Extras {
 
   set(pose: Pose, _rows: Row[]) {
     this.pose = pose
-    this.released.set(pose.hairs.filter(h => h.id !== this.chosenHair).map(h => h.line))
+    // Hairs that came off lie in the hand or fall. They look like the released ones.
+    this.released.set([...pose.hairs.filter(h => h.id !== this.chosenHair), ...pose.pieces].map(h => h.line))
     const held = pose.hairs.filter(h => h.id === this.chosenHair).map(h => h.line)
     this.halo.set(held); this.current.set(held)
     this.probes.forEach((s, i) => s.set(this.showProbes && pose.probes[i] ? [pose.probes[i].line] : []))

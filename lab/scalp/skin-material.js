@@ -543,7 +543,7 @@ export function scalpUniforms(){
 
 /** Put new movement grids into the shared uniforms.
  * @param {object} shared - result of scalpUniforms [none]
- * @param {object[]} levels - one or two grids {u0,v0,du,dv,nu,nv,data} as in INTERFACE.md [rad, mm]
+ * @param {(object|null)[]} levels - one or two grids {u0,v0,du,dv,nu,nv,data} as in INTERFACE.md, null for one that is at rest [rad, mm]
  * @returns {number} bytes sent to the graphics card [count]
  * @equation none, bookkeeping
  * @source PLAN section 5, frame data

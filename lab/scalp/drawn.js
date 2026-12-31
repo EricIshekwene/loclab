@@ -150,7 +150,7 @@ export function along(line,at,out=[0,0,0]){
 export function movement({from,to,scalp=null}){
  let far=0
  for(let j=0;j<from.length;j++)far=max(far,abs(to[j][0]-from[j][0]),abs(to[j][1]-from[j][1]),abs(to[j][2]-from[j][2]))
- const bent=far>1e-5,skin=!!scalp?.moved,turns=bent?turnsOf(from,to):null,a=[0,0,0],b=[0,0,0],c=[0,0,0],d=[0,0,0],n=[0,0,0],q=[0,0,0,1],spot=[0,0,0]
+ const bent=far>1e-5,skin=!!scalp?.moved,turns=bent?turnsOf(from,to):null,a=[0,0,0],b=[0,0,0],c=[0,0,0],d=[0,0,0],q=[0,0,0,1],spot=[0,0,0],uv=[0,0]
  /** Where a point of a hair would be now if the skin had not moved.
   * @param {number} x - its place when the hair was made [mm]
   * @param {number} y - second number [mm]
@@ -198,14 +198,30 @@ export function movement({from,to,scalp=null}){
    out[0]+=free*d[0];out[1]+=free*d[1];out[2]+=free*d[2]
   }
   // Which skin lies under it now, and how high is it over that?
-  const {map}=scalp.built
-  spot[0]=x;spot[1]=y;spot[2]=z
-  const low=min(map.height(spot,n),choices.over)
+  const low=min(above(x,y,z),choices.over)
   scalp.lift(out,d)
-  for(let c=0;c<3;c++)spot[c]=out[c]-d[c]
-  const height=map.height(spot,n)
-  if(height<low)for(let c=0;c<3;c++)out[c]+=(low-height)*n[c]
+  const x1=out[0]-d[0],y1=out[1]-d[1],z1=out[2]-d[2],height=above(x1,y1,z1)
+  if(height<low){
+   const far=hypot(x1,y1-8,z1-53),more=(low-height)/far
+   out[0]+=more*x1;out[1]+=more*(y1-8);out[2]+=more*(z1-53)
+  }
   return out
+ }
+ /** Height of a point over the resting skin, along the line from the middle of the head.
+  * @param {number} x - place [mm]
+  * @param {number} y - second number [mm]
+  * @param {number} z - third number [mm]
+  * @returns {number} height, negative inside the head [mm]
+  * @equation |p - c| - R(u, v), R from the fourth number of the wide grid
+  * @source `scalpHeight` in shader-chunks.js, number for number
+  * @limits root-over-skin in shader-chunks.js
+  */
+ function above(x,y,z){
+  const {u0,v0,du,dv,nu,nv,data}=scalp.levels[0]
+  spot[0]=x;spot[1]=y;spot[2]=z
+  scalp.built.map.placeOf(spot,uv)
+  const a=min(nu-1,max(0,(uv[0]-u0)/du)),b=min(nv-1,max(0,(uv[1]-v0)/dv)),i=min(nu-2,floor(a)),j=min(nv-2,floor(b)),r=a-i,t=b-j,k=4*(j*nu+i)+3,q=k+4*nu // not a limit: beyond the grid its edge counts
+  return hypot(x,y-8,z-53)-((1-r)*(1-t)*data[k]+r*(1-t)*data[k+4]+(1-r)*t*data[q]+r*t*data[q+4])
  }
  // How fast the mix of the two movements changes along a hair says how much it can be drawn out.
  let shift=0,turn=0,long=0

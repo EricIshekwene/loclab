@@ -3,6 +3,7 @@
 // lights and the same shadow map as the hair, see light.ts.
 import * as THREE from 'three'
 import {lightUniforms, softShadow} from './light'
+import {scalpShader, scalpUniforms} from './scalp'
 
 // Darkening where hair lies close over the scalp, see scalp-shade.ts.
 export const shadeUniforms = {
@@ -10,19 +11,37 @@ export const shadeUniforms = {
   uShaded: {value: false},
 }
 
+// The mesh is the plain head at rest. The movement of the skin is in
+// millimetres of the real head, which is wider or deeper by `mm`.
+const moved = /* glsl */`
+  vec3 mm = vec3(uUnitToMm, 1.);
+  vec2 at = scalpUV(position);
+  vec4 world = modelMatrix * vec4(position + scalpShift(at) / mm, 1.);`
 const vertex = (extra = '', set = '') => /* glsl */`
 ${extra}
+${scalpShader}
 in float open;
 out vec3 vPlace, vWorld, vNormal;
 out vec2 vUv;
 out float vOpen;
 void main() {
+  ${moved}
   vPlace = position; vUv = uv; vOpen = open; ${set}
-  vec4 world = modelMatrix * vec4(position, 1.);
   vWorld = world.xyz;
-  vNormal = mat3(modelMatrix) * normal;
+  vNormal = mat3(modelMatrix) * (scalpBent(normalize(normal / mm), position, at, mm) / mm);
   gl_Position = projectionMatrix * viewMatrix * world;
 }`
+// The same skin in the picture that the shadows come from.
+export const skinShadowMaterial = () => new THREE.ShaderMaterial({
+  glslVersion: THREE.GLSL3,
+  uniforms: scalpUniforms,
+  side: THREE.DoubleSide,
+  vertexShader: `${scalpShader}\nvoid main() {${moved}\n  gl_Position = projectionMatrix * viewMatrix * world;\n}`,
+  fragmentShader: /* glsl */`
+#include <packing>
+layout(location = 0) out vec4 colour;
+void main() { colour = packDepthToRGBA(gl_FragCoord.z); }`,
+})
 
 const common = /* glsl */`
 uniform vec3 uKeyFrom, uKey, uRimFrom, uRim, uFillFrom, uFill, uSky, uGround;
@@ -88,7 +107,7 @@ vec3 shaded(vec3 c, float amount) {
 }
 `
 
-const material = (options: THREE.ShaderMaterialParameters) => new THREE.ShaderMaterial({glslVersion: THREE.GLSL3, ...options, uniforms: {...lightUniforms, ...shadeUniforms, ...options.uniforms}})
+const material = (options: THREE.ShaderMaterialParameters) => new THREE.ShaderMaterial({glslVersion: THREE.GLSL3, ...options, uniforms: {...lightUniforms, ...shadeUniforms, ...scalpUniforms, ...options.uniforms}})
 
 export const skinMaterial = (color: THREE.Texture, normal: THREE.Texture) => material({
   uniforms: {uColor: {value: color}, uNormal: {value: normal}},
