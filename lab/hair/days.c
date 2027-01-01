@@ -443,14 +443,18 @@ static void loops(number from,number to,number perMm,int side,int id){
  into=0;
 }
 void export(stitch)(number from,number to,number times,number perMm,number loopsPerMm,int side,int id){
- const int n=count+(int)S[FALLEN];into=(word)side;each(h,n)each(which,2){
-  number a=which?most(tipAt(h),freeTo[2*h+1]):tipAt(h),b=which?rootAt(h):least(rootAt(h),freeTo[2*h]);if(h<count&&(hole(OUT)[h]>0||hole(GEN)[h]<0||hole(BORN)[h]>S[DAY]))continue;
-  if(which&&!(freeTo[2*h+1]>-1e299))continue; // nothing holds it yet, so its two loose parts are one
+ const int n=count+(int)S[FALLEN];into=(word)side;
+ // A hook takes the hair as it finds it. So what is loose is noted for all hairs before the first winding is made, in a list that holds something else otherwise.
+ number *loose=limitOf;each(j,2*n)loose[j]=freeTo[j];
+ each(h,n)each(which,2){
+  number a=which?most(tipAt(h),loose[2*h+1]):tipAt(h),b=which?rootAt(h):least(rootAt(h),loose[2*h]);if(h<count&&(hole(OUT)[h]>0||hole(GEN)[h]<0||hole(BORN)[h]>S[DAY]))continue;
+  if(which&&!(loose[2*h+1]>-1e299))continue; // nothing holds it yet, so its two loose parts are one
   a=most(a,from);b=least(b,to);const number mm=(b-a)*(h<count?hole(SPEED)[h]:fell(HAIRSPEED)[h-count]);if(!(mm>GRABS))continue;
   const word who=nameOf(h),row=rowOf(h,which)^((word)(long long)S[DAY]*2654435761u+(word)id*40503u+1u);const int many=whole(times+perMm*mm+chance(who,row,0xfffffff1u));
   each(t,many){const word c=(word)t*DRAWS;tie(h,which&&h>=count?BYROOT:BYTIP,a+(b-a)*chance(who,row,c+PLACE),who,row,c);}
  }
  into=0;if(loopsPerMm>0)loops(from,to,loopsPerMm,side,id);
+ each(h,n)each(w,h<count?1:2)limitOf[2*h+w]=firstLimit(h,w);
 }
 /** A comb works from the end of the loc up to the place x, `times` strokes on every hair, with a pull of `damp` against that in dry, clean hair. What nothing holds in the skin or behind x comes out; what sits behind x with more than it bears breaks there. A hair that stands in the skin stays.
  *  Its tangles are undone from the end on, so it breaks at a knot, where one of the two hairs has to give, each as often as the other, and where the comb catches it, as in `combs`. What is left is loose hair. */
