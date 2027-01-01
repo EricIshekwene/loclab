@@ -2,7 +2,7 @@
 // it replaces what is on screen. A file that does not match the generated
 // model is refused as a whole.
 import {Quaternion, Vector3} from 'three'
-import {adjacent, partition} from './grid.js'
+import {adjacent, partition, withShares} from './grid.js'
 import {extra, fields, plan} from './design.js'
 import {checkedViews, drawPlan} from './draw-study.js'
 import {sameLinks} from './felting.js'
@@ -79,7 +79,7 @@ export function checkedCase(record, legacy = false) {
   // What is done to the head on certain days. Its own sentences say what is wrong with it. Locs of the older kind carry it along.
   const events = record.events === undefined ? undefined : checkEvents(record.events)
   if (events) checkNames(settings, events)
-  const today = sectionsToday(settings, events)
+  const today = sectionsToday(withShares(settings, edits), events)
   check(Array.isArray(pair) && pair.length === 2 && pair.every(id => today.some(h => h.id === id)) && adjacent(...pair.map(id => today.find(h => h.id === id))))
   return {settings, edits, locks, pair, ...(events && {events})}
 }

@@ -180,6 +180,7 @@ class Lab {
   private readonly views = new Map<string, {view: View; away: boolean}>()
   private scene = ''
   private under = ''
+  private side: unknown = null
 
   get state() { return store.get() }
   get case() { return caseOf(store.get()) }
@@ -219,9 +220,12 @@ class Lab {
           this.face('threeQuarter', true)
           // Whoever looks at the cut side sees that of the new place, and comes back to the outside of it.
           if (this.state.under !== null) { this.cameFrom = null; this.lookUnder('') }
+        } else if (message.workspace === 'scalp' && this.state.under !== null) {
+          // A wider square has a wider cut side.
+          if (this.side !== message.settings['square.side']) viewer.lookUnder()
         } else if (whole && !viewer.sees()) this.fit(); else this.follow()
         // The square of scalp stays where it is on the screen, and the head moves below it.
-        if (message.workspace === 'scalp') this.under = placeOf(message.settings)
+        if (message.workspace === 'scalp') { this.under = placeOf(message.settings); this.side = message.settings['square.side'] }
         viewer.choose(this.case?.selected ?? '')
         this.tally()
       },
@@ -765,7 +769,8 @@ class Lab {
       this.cameFrom = null
       viewer.openSkin(null); viewer.named = false
       store.set({under: null, ...(back && {away: back.away})})
-      if (back) viewer.fly(back.view)
+      // What was changed meanwhile can be larger than it was.
+      if (back) { viewer.fly(back.view); this.follow() }
       return
     }
     if (whole) id ||= viewer.nearest()
@@ -774,7 +779,9 @@ class Lab {
     this.cameFrom ??= {view: viewer.rig.destination.to, away: this.state.away}
     // The card with the names takes room, but the view must not fly back to all of the hair for that.
     store.set({under: id, away: true, over: null})
-    viewer.openSkin(place); viewer.lookUnder(); viewer.named = true
+    viewer.openSkin(place); viewer.named = true
+    // First the card with the names takes its room, then the camera goes to what is left of the screen.
+    requestAnimationFrame(() => requestAnimationFrame(() => { if (this.state.under === id) viewer.lookUnder() }))
   }
   private cameFrom: {view: View; away: boolean} | null = null
   setLayer(layer: Layer) { this.viewer.setLayer(layerIn(this.state.workspace, layer)); store.set({layer}); this.follow() }

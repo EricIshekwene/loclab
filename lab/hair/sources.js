@@ -40,6 +40,7 @@ export const sources=Object.freeze({
  dandruff:from('people with and without dandruff: how many cells come off. How many flakes stay in a loc was never counted','J Soc Cosmet Chem 39, 1988','https://library.scconline.org/v039n03/25'),
  grease:from('single hairs of untreated heads, with their own grease and without it','Bowen et al. 2016','https://core.ac.uk/download/82982306.pdf'),
  gel:from('flat strips of 3 g of hair that were dried with gel and bent until it broke','Hoessel et al. 2010','https://library.scconline.org/v061n05/12'),
+ startGel:from('people who make locs: a small amount for comb coils, finger coils and twists','Dreadlockswig; Curl Centric; Trendy Hair Picks','https://www.curlcentric.com/starter-locs-on-4c-hair/'),
  traction:from('874 women in South Africa: 32 % had lost hair through hairstyles that pull, 23 % of those with locs or twists. How hard something pulled was not measured','Khumalo et al. 2007','https://pubmed.ncbi.nlm.nih.gov/17725667/'),
  // for events
  heat:from('Afro hair in the laboratory: the temperature at which its curl goes for good','Lam 2013','https://library.scconline.org/v064n02/42'),

@@ -8,7 +8,8 @@
 //
 // Places inside the loc are first counted along a straight one: x y across, z from the skin on. `way` (way.js) then lays them
 // along the real, bent loc. Hair between its hole and the loc is made in its real place, so that it has its real length.
-import {bendingAt,gramsAt} from './bending.js'
+import {beadsOn} from './beads.js'
+import {bendingAt,gramsAt,hairGrams} from './bending.js'
 import {coil,curl,line} from './fibre.js'
 import {between} from './inside.js'
 import {looks} from './lists.js'
@@ -40,6 +41,8 @@ const edge={round:.3,ragged:.4,tuft:2.5}
 const windRise=.15
 /** Hair on which a coil slows down and turns the other way [mm]: half a turn. @source assumption: a change of hand between two coils that stay on one line */
 const turnRound=3
+/** Hair without a curl of its own, straight or straightened, still lies in waves between the others: so many times as tightly bent as the curled hair of this head. Where it is free it is nearly straight. Both are assumptions. */
+const waves=.2,straightest=.03
 /** Loose hair curls in tufts: hairs that stand close together lie in each other's coils, turn the same way round and at the same height, and lean to the middle of their tuft.
  * `mm` = size of a tuft, `apart` = how far the hairs of one tuft differ in the turn of their coil [turns], `same` = share of them that turns round the same way, `lean` = how far they have gone to the middle of the tuft half way to the loc
  * @source assumption, read off photos of comb coils of 3 to 28 days and of roots that nobody touched for two weeks: the hair under the coils is a pad of small C and S curls of about 2 mm, many hairs in each (research/PICTURES.md, starting methods 01, new growth 14, 15, 20 and 26) */
@@ -53,6 +56,8 @@ const swirls={calm:1.15,most:4}
  * `turned` = one single bundle that a comb, a finger or two palms turn about its own middle line: every hair keeps its side of the bundle and goes round with it.
  * @source geometry; that an interlocked root looks like two crossing strands is an assumption
  */
+/** So much wider than high a strand gets at most where it lies on the others. An assumption. */
+const fills=1.4
 const rope=m=>{const s=1/(1+1/sin(PI/m));return {strands:m,out:1-s,thick:s}}
 const loose={strands:0,out:0,thick:1},bundle={strands:1,out:0,thick:1,turned:true},windings=[bundle,rope(2),{strands:3,out:.6,thick:.4,cross:true},bundle,rope(2),loose,bundle,bundle,loose,loose]
 /** The same for hair that was twisted later, by the way it was done: palms, comb, interlocking, fingers (`retwists` in loc.js). */
@@ -63,9 +68,12 @@ const retwisted=[bundle,bundle,rope(2),bundle]
  * @source the ridges are read off photos of comb coils of 20 and 35 days: a line every .22 to .3 widths along the coil, and hairs that run at 60 to 65 degrees against its middle line (research/PICTURES.md, new growth 14 and 17, starting methods 04). With seven tufts and the length that a comb coil takes that gives .24 widths and 61 degrees.
  *  That fibres move in and out: Hearle, Gupta and Merchant 1965, Migration of fibers in yarns; how far they do in hair is an assumption */
 const turnedBy={ridges:[[7,.045],[4,.035],[11,.025]],waves:.03,wander:.5,wanderMm:13,room:1.1}
-/** Loose ends. From its last hold on a hair lies free, at most `most` mm of it. Where many hairs of a piece end within that stretch they curl out of the loc, and it is less dense there: `open` of its density is gone when all of them do. A twist holds only against something, so a coil opens at its free end, over `opens` of its width.
- * @source the free stretch is the inverse of the holds per mm of hair, with the grip that a coil has on its hairs (`twistHolds`, laws.js). Photos of comb coils show ends as wide as the coil and fluffy (research/PICTURES.md, new growth 14, starting methods 02 and 04). How much they open is an assumption */
-const ends={most:10,open:.65,opens:1.2}
+/** Loose ends. A hair lies free up to its first tangle, or up to the first place where the hairs around it hold it: those of a twist by their grip, others by chance, `holds` of them on every mm. At most `most` mm of it are seen. Where many hairs of a piece end within that stretch they curl out of the loc, and it is less dense there: `open` of its density is gone when all of them do. A twist holds only against something, so a coil opens at its free end, over `opens` of its width.
+ * A free end longer than `shows` mm stands off from the loc when it lies near the surface. A hair that reaches further than the loc and is held out there turns round within `turns` mm of hair and lies in the loc again: together these hairs make the blunt end of a loc.
+ * @source the free stretch of every hair follows from its own tangles (loc.js), in a twist from the grip that a coil has on its hairs (`twistHolds`, laws.js). Photos of comb coils show ends as wide as the coil and fluffy (research/PICTURES.md, new growth 14, starting methods 02 and 04). How much they open, what shows, how steeply an end leaves the loc (`off`: most of them hardly) and how tightly a hair turns round are assumptions */
+const ends={most:10,holds:.1,open:.65,opens:1.2,shows:1.5,turns:3,off:2.5}
+/** Share of the room in a cuff that the drawn hair fills, and how fast it runs out of it again on both sides [mm for each mm along the loc]. @source assumptions, looks only */
+const snug=.96,runsOut=1.2
 
 /** Honeycomb places round the middle, nearest first: row, column, y, z, distance, in units of the distance of neighbours. */
 export function places(count){
@@ -91,6 +99,8 @@ function sitesOf(at,holes,count){
  if(count>holes){const more=placed(at.slice(2*holes),count-holes),f=outer/reach(more);for(const [r,c,y,z,far] of more)site.push([r,c,y*f,z*f,far*f,y+beyond[0],z+beyond[1]])}
  return {site,outer}
 }
+/** The plan of a section as x y of every row. */
+export const spotsOf=({x,y})=>{const at=new Float64Array(2*x.length);for(let k=0;k<x.length;k++){at[2*k]=x[k];at[2*k+1]=y[k]}return at}
 /** Half of a solved block further on, which has 16 places in each of 14 rows (inside.js). */
 const beyond=[8,6*sqrt(3)/2]
 /** Way of every hair over the scalp until it stands beside its loc [mm]. @param {ArrayLike<number>} at - x y of every hole against the middle of the section [mm] @param {number} loc - half width of the loc [mm] @param {number} pulled - 1: gathered flat on the scalp at every retwist, 0: never gathered */
@@ -113,7 +123,7 @@ const swirlOf=({far,near,high,long})=>{let a=0,b=swirls.most;if(wayRound(far,nea
  *  wide, rolled = width that the loc has with its pelt, and the one that it has when all hair is drawn in [mm]; joined = the locs that it has grown together with and how far from the skin [id, mm]; one = the locs that somebody has combined with it, and from where to where they are one body [id, mm, mm]; mat = where it comes out of the mat with them [mm over the skin], 0 without one
  */
 export function shapeOf(loc,{at}){
- const n=loc.size,skin=loc.skin,begun=windings[loc.values.start]??loose,usual=retwisted[loc.values.retwistBy]??retwisted[0],{site,outer}=sitesOf(at,loc.holes,loc.count),strands=new Map(),inside=w=>{let own=strands.get(w);if(!own)strands.set(w,own=strandsOf(w,at,loc.holes,loc.count));return own}
+ const n=loc.size,skin=loc.skin,begun=windings[loc.values.start]??loose,usual=retwisted[loc.values.retwistBy]??retwisted[0],{site,outer}=sitesOf(spotsOf(loc.plot),loc.holes,loc.count),strands=new Map(),inside=w=>{let own=strands.get(w);if(!own)strands.set(w,own=strandsOf(w,at,loc.holes,loc.count));return own}
  const ridges=turnedBy.ridges.map(([m,high],j)=>[m,high,2*PI*draw(loc.seed,P.place,loc.id,j,41)]),ridge=Float64Array.from(site,p=>ridgeAt(ridges,angleOf(p[2],p[3])))
  const first0=-aboveOf(starts[loc.values.start]??starts[0],loc.values),styles=Array.from({length:n},(_,i)=>{const x=loc.style[i];return x>=looks?windings[x-looks]??loose:x>0?retwisted[x-1]:loc.at(i)<first0-piece/2?begun:usual}),styleAt=i=>styles[i]
  // Numbers at the borders of the pieces, evened out over about one half width of the loc, because hair cannot follow a sudden change.
@@ -153,6 +163,7 @@ export function shapeOf(loc,{at}){
  const one=loc.plot.ids.map((id,q)=>{let from=Infinity,to=0;for(let i=n-1;i>=0;i--)if(loc.joins[i]>>>q&1&&s[i]>s[i+1]&&loc.hairs[i]>.5){from=min(from,max(height,s[i+1]));to=s[i]}return [id,from,to]}).filter(([,from,to])=>to>from)
  const S={loc,at,site,outer,inside,ridges,ridge,styleAt,n,skin,fresh,gathered,since,takes,pelt,height,base,held,swirl,s,phase,turns,wide,rolled:wide,pack,ord,cont,first,end:loc.at(last),length:s[0],one,joined:[],mat:0,windows:new Map()}
  if(pelt>0)spread(S)
+ S.beads=beadsOn(S)
  return S
 }
 /** Hair in the pelt stands above its own hole: how far that is from its place in the loc, and from there how wide the loc is with its pelt and how dense. Hair without a hole here goes with the hair around it, but the width is that of the own hair. */
@@ -237,6 +248,8 @@ export function pieceAt(S,z){
  */
 export function guideOf(S,count,hair){
  const {loc,s,height}=S,out={length:S.length,joined:S.joined,one:S.one,mat:S.mat,radii:[],area:[],packing:[],holds:[],mass:[],bend:[]},step=S.length/count,grams=new Float64Array(count+1);let i=S.n
+ // Where clippers left nothing there is still a place to count with: it weighs as much as one hair and is as stiff.
+ const one=hairGrams*loc.area[0]
  // All hair between the skin and the loc hangs in the span there, also what lay on the scalp after the last retwist.
  let span=0;for(let j=S.held;j<S.n;j++)span+=loc.volume[j]*min(1,max(0,S.first+j+1-S.takes/piece))
  const lay=(from,to,g)=>{
@@ -246,8 +259,8 @@ export function guideOf(S,count,hair){
  for(let j=0;j<S.n;j++){const g=gramsAt(loc,j),rooted=j<S.held?0:min(1,max(0,S.first+j+1-S.takes/piece));if(rooted>0)lay(0,height,g*rooted);if(rooted<1)lay(j===S.held?height:s[j+1],s[j],g*(1-rooted))}
  for(let q=0;q<=count;q++){
   const z=min(S.length,q*step);while(i>0&&s[i-1]<z)i--;const j=max(0,min(S.n-1,i-1)),low=z<height,wide=S.rolled[low?S.held:j],area=low?span/height:loc.volume[j]*S.cont[j]/piece
-  out.radii.push(wide/2);out.area.push(area);out.packing.push(S.pack[j]);out.holds.push(loc.holds[j]);out.mass.push(grams[q]/(q&&q<count?step:step/2))
-  out.bend.push(bendingAt({hairs:loc.hairs[j],contour:S.cont[j],packing:area/(PI/4*wide*wide),wide,holds:low?0:loc.holds[j],holdsHalf:loc.laws.packHold,body:1+S.one.reduce((n,[,from,to])=>n+(z>=from&&z<=to),0),...hair}))
+  out.radii.push(wide/2);out.area.push(area);out.packing.push(S.pack[j]);out.holds.push(loc.holds[j]);out.mass.push(max(one,grams[q]/(q&&q<count?step:step/2)))
+  out.bend.push(max(hair.bend,bendingAt({hairs:loc.hairs[j],contour:S.cont[j],packing:wide>0?area/(PI/4*wide*wide):0,wide,holds:low?0:loc.holds[j],holdsHalf:loc.laws.packHold,body:1+S.one.reduce((n,[,from,to])=>n+(z>=from&&z<=to),0),...hair})))
  }
  return out
 }
@@ -286,6 +299,56 @@ export const reachOf=h=>{const p=h.part;if(!p)return ()=>1;const n=p.weight.leng
 export function middles(S,{way,ground,part}){
  const {put}=sheet(way,ground),D=new Float64Array(12),share=part&&inPart(part,way,S.length),xy=[0,0]
  return (k,z)=>{const [i,f]=pieceAt(S,z),r=.5*(z<S.height?S.rolled[S.held]:S.rolled[i]*(1-f)+S.rolled[min(S.n-1,i+1)]*f),at=[0,0,0];turned(S.site[k],of(S.turns,i,f),r/S.outer,xy);share?.(z,r,xy);const [x,y]=xy;way.at(z,D);put([x,y],[S.pelt>0&&z<S.top?standsAt(S,k,z):0,x,y],[S.at[2*k],S.at[2*k+1]],D,at);return {at,along:[D[9],D[10],D[11]]}}
+}
+
+/** How a hair lies across its loc, by chance: where it wanders in a turned bundle, and whether it has left the strands. @param {object} S - result of `shapeOf` */
+function acrossIn({loc,outer}){
+ const wander={who:NaN,cell:NaN,from:[0,0],to:[0,0]}
+ /** Where a hair lies in the cut of a turned bundle at its number x, as shares of the half width, and the square of its distance from the middle. Hair moves in and out on its way: its place wanders by chance to all sides and turns back at the surface, so the bundle stays evenly filled, and a hair passes the middle on a curve. */
+ const moved=[0,0],inwards=(p,who,x)=>{
+  let y=p[2]/outer,z=p[3]/outer,r2=y*y+z*z
+  if(r2<1){
+   const q=(x+1e4)/turnedBy.wanderMm,a=floor(q),f=rise(q-a,0,1),d=n=>{for(let c=0;c<2;c++)n[c]=2*draw(loc.seed,P.place,who,n===wander.to?a+1:a,42+c)-1}
+   if(wander.who!==who||wander.cell!==a){if(wander.who===who&&wander.cell===a-1){wander.from[0]=wander.to[0];wander.from[1]=wander.to[1]}else d(wander.from);d(wander.to);wander.who=who;wander.cell=a}
+   y+=turnedBy.wander*(wander.from[0]+(wander.to[0]-wander.from[0])*f);z+=turnedBy.wander*(wander.from[1]+(wander.to[1]-wander.from[1])*f);const r=hypot(y,z);if(r>1){const back=max(0,2-r)/r;y*=back;z*=back}r2=y*y+z*z
+  }
+  moved[0]=y;moved[1]=z;return r2
+ }
+ /** Which hairs have left the strands: those near the surface first, on some way along the hair.
+  * @equation share that is still in them = order^2 (3 - 2 order): few leave at first, then many at once, as a twist opens
+  * @source assumption, read off the photos of day 20 and month 5: a coil of three weeks shows hardly a hair outside, a loc of five months has almost none left inside
+  */
+ const left=(p,who,x,o)=>{
+  if(o<=0)return 0;const q=(x+1e4)/11,a=floor(q),f=rise(q-a,0,1),d=min(1,p[4]/outer),r=(1-f)*draw(loc.seed,P.place,who,a,21)+f*draw(loc.seed,P.place,who,a+1,21),t=.5*d*d+.5*r,u=t<.5?2*t*t:1-2*(1-t)*(1-t);return rise(o*o*(3-2*o)-u,-.08,.08)
+ }
+ return {moved,inwards,left}
+}
+/** The loose tips of the hairs of a loc, for the drawing and for scissors: both mean the same hairs.
+ * @param {object} S - result of `shapeOf`
+ * @returns {(h:number,p:number[],who:number,gen:number,tip:number,speed:number,mm:number)=>{over:number,held:number,free:number,shows:boolean,turns:boolean}} for hair number h of the loc (-1 = a hair of a neighbour), at the place p of the cross section, with its tip there:
+ *  over = hair that it has beyond the place where the loc ends [mm], held = hair from its tip to the first place where something holds it [mm], free = what is seen of that, shows = it stands off from the loc, turns = its end lies in the loc again, because something holds it beyond the end
+ * @limits where the hairs around hold an end is drawn by chance, and no more than 10 mm of it are seen free. What a hook has drawn in at the end stays there until the end is cut or combed out
+ */
+export function tipsOf(S){
+ const {loc,ord,n,first,outer}=S,{left,inwards}=acrossIn(S),grip=loc.laws.twistHolds,drawnIn=loc.get('drawnIn')
+ /** Hair [mm] between a place and the next one where the hairs around hold it. These places lie fixed on every hair, so whoever cuts a free end shorter finds the rest of it free, and no more.
+  * @equation distance to the next hold = -ln(1 - chance) / holds per mm, drawn anew in every piece */
+ const upTo=(p,who,gen,from,speed)=>{
+  for(let i=max(0,floor(from/piece)-first);i<n;i++){const at=(first+i)*piece,x=at-log(1-draw(loc.seed,P.hold,who,gen,1000+first+i))/((ends.holds+grip*ord[i]*left(p,who,at+1,ord[i]))*speed);if(x>from&&x<at+piece)return (x-from)*speed}
+  return Infinity
+ }
+ return (h,p,who,gen,tip,speed,mm)=>{
+  const x=max(tip,S.end),q=max(0,min(n-1,floor(x/piece-first))),over=max(0,(S.end-tip)*speed),own=h<0?1/max(.01,loc.holds[q]):(loc.firstHold(h)-tip)*speed,next=upTo(p,who,gen,x,speed)
+  const free=max(0,min(over+.45*(mm-over),own,over+min(ends.most,next))),turns=over>.5&&(free<over||tip<drawnIn),from=turns?(tip<drawnIn?min(free,ends.turns):free):free-over
+  return {over,held:min(own,over+next),free:turns?from:free,turns,shows:from>ends.shows&&(left(p,who,x+1,ord[q])>.5&&S.styleAt(q).turned?sqrt(inwards(p,who,x)):p[4]/outer)>.3+.6*draw(loc.seed,P.hold,who,gen,4)}
+ }
+}
+/** All loose tips of a loc, see `tipsOf`. @returns {{h:number,tip:number,speed:number,mm:number,over:number,held:number,free:number,shows:boolean,turns:boolean}[]} h = number of the hair, tip = its place, mm = its length */
+export function looseTips(S){
+ const {loc,site}=S,c=loc.clock,of=tipsOf(S),all=[]
+ for(let k=0;k<loc.count;k++){if(loc.out[k]||c.generation[k]<0||c.born[k]>loc.day)continue;const tip=loc.tipOf(k),root=loc.rootOf(k),mm=loc.lengthOf(k),speed=mm/(root-tip);if(root-tip<.3)continue;all.push({h:k,tip,speed,mm,...of(k,site[k],loc.who[k],c.generation[k],tip,speed,mm)})}
+ loc.fallen.forEach((f,q)=>{if(!(f.root-f.tip>.5))return;const {mm}=fallenHair(loc,f),speed=mm/(f.root-f.tip);all.push({h:loc.count+q,tip:f.tip,speed,mm,...of(loc.count+q,site[f.k],loc.who[f.k],f.gen,f.tip,speed,mm)})})
+ return all
 }
 
 /** Lines of the hairs of a loc.
@@ -335,9 +398,12 @@ export function hairsOf(S,{block,every=.5,want=()=>true,stubs=0,way=upright,hole
   for(let a=i-1;a<=i+1;a++)for(let b=j-1;b<=j+1;b++){const key=(a+512)*1024+b+512;let c=known.get(key);if(!c){const d=q=>draw(loc.seed,P.place,loc.id,key,q);known.set(key,c={x:(a+.15+.7*d(51))*tufts.mm,y:(b+.15+.7*d(52))*tufts.mm,turn:d(53),right:d(54)<.5})}const far=hypot(c.x-x,c.y-y);if(far<least){least=far;best=c}}
   return best
  }
- /** Own free coil of a hair: how far each of its points is beside its middle line [mm], for a hair that runs only across. */
- const coils=(who,gen,made,step,count,tuft)=>{
-  curl(v,loc.seed,who,gen,made,-step,count,bend,hand);const turn=(draw(loc.seed,P.hand,who,gen)<.5)===(draw(loc.seed,P.look,who,gen,9)<tufts.same===tuft.right)?1:-1;if(turn<0)for(let i=0;i<count;i++)hand[i]=-hand[i]
+ /** How much of its curl a hair has at a place: heat and relaxers take it away, and bought hair may never have had any. */
+ const curledAt=x=>loc.curled[max(0,min(n-1,floor(x/piece-S.first)))],tamed=loc.curled.some(q=>q<1)
+ /** Own free coil of a hair: how far each of its points is beside its middle line [mm], for a hair that runs only across. Hair without any curl still lies in waves beside the others. */
+ const coils=(who,gen,made,step,count,tuft,placeOf)=>{
+  curl(v,loc.seed,who,gen,made,-step,count,bend,hand);if(tamed)for(let i=0;i<count;i++){const q=max(waves,curledAt(placeOf(i)));bend[i]*=q;hand[i]*=q}
+  const turn=(draw(loc.seed,P.hand,who,gen)<.5)===(draw(loc.seed,P.look,who,gen,9)<tufts.same===tuft.right)?1:-1;if(turn<0)for(let i=0;i<count;i++)hand[i]=-hand[i]
   const reach=max(1,round(turnRound/2/step));let f=2*PI*(tuft.turn+tufts.apart*(2*draw(loc.seed,P.look,who,gen,8)-1)),sum=0;for(let i=0;i<min(count,reach);i++)sum+=hand[i]/bend[i]
   const whole=free0.twist/free0.curvature*(2*reach+1)
   for(let i=0;i<count;i++){sum+=(i+reach<count?hand[i+reach]/bend[i+reach]:0)-(i>reach?hand[i-reach-1]/bend[i-reach-1]:0);const w=bend[i]*faster,r=1/w;coilX[i]=r*cos(f);coilY[i]=r*sin(f);f+=w*step*max(-1,min(1,sum/whole))}
@@ -349,31 +415,14 @@ export function hairsOf(S,{block,every=.5,want=()=>true,stubs=0,way=upright,hole
   const w=styleAt(i),own=inside(w);if(!w.strands){to[0]=to[1]=to[2]=NaN;return}
   const c=cont[min(n-1,i)],t=turn+2*PI*own.of[k]/w.strands,ct=cos(t),st=sin(t),out=w.out*R,s=w.thick*R,p=pitch(w,R,c)
   if(w.cross){to[0]=out*st+s*own.y[k];to[1]=.5*out*2*st*ct+s*own.z[k];to[2]=0;return}
-  // Across the strand: away from the middle, and square to that and to its path. Steep strands are pressed flat by their neighbours.
-  const l=hypot(2*PI*out,p),up=p/l,round1=2*PI*out/l,flat=min(1,.5*p/w.strands*round1/s),u=out+s*own.y[k],v1=s*flat*own.z[k]
+  // Across the strand: away from the middle, and square to that and to its path. Steep strands are pressed flat by their neighbours, and where they have room beside them they fill it.
+  const l=hypot(2*PI*out,p),up=p/l,round1=2*PI*out/l,flat=min(fills,.5*p/w.strands*round1/s),u=out+s*own.y[k],v1=s*flat*own.z[k]
   to[0]=u*ct-v1*up*st;to[1]=u*st+v1*up*ct;to[2]=-v1*round1
  }
- const s1=[0,0,0],s2=[0,0,0],xy=[0,0],share=part&&inPart(part,way,S.length),wander={who:NaN,cell:NaN,from:[0,0],to:[0,0]}
- /** Where a hair lies in the cut of a turned bundle at its number x, as shares of the half width, and the square of its distance from the middle. Hair moves in and out on its way: its place wanders by chance to all sides and turns back at the surface, so the bundle stays evenly filled, and a hair passes the middle on a curve. */
- const moved=[0,0],inwards=(p,who,x)=>{
-  let y=p[2]/outer,z=p[3]/outer,r2=y*y+z*z
-  if(r2<1){
-   const q=(x+1e4)/turnedBy.wanderMm,a=floor(q),f=rise(q-a,0,1),d=n=>{for(let c=0;c<2;c++)n[c]=2*draw(loc.seed,P.place,who,n===wander.to?a+1:a,42+c)-1}
-   if(wander.who!==who||wander.cell!==a){if(wander.who===who&&wander.cell===a-1){wander.from[0]=wander.to[0];wander.from[1]=wander.to[1]}else d(wander.from);d(wander.to);wander.who=who;wander.cell=a}
-   y+=turnedBy.wander*(wander.from[0]+(wander.to[0]-wander.from[0])*f);z+=turnedBy.wander*(wander.from[1]+(wander.to[1]-wander.from[1])*f);const r=hypot(y,z);if(r>1){const back=max(0,2-r)/r;y*=back;z*=back}r2=y*y+z*z
-  }
-  moved[0]=y;moved[1]=z;return r2
- }
+ const s1=[0,0,0],s2=[0,0,0],xy=[0,0],share=part&&inPart(part,way,S.length),{moved,inwards,left}=acrossIn(S),tipOf=tipsOf(S)
  /** Place in a turned bundle. */
  const inBundle=(k,p,who,x,R,turn,to)=>{
   const u=inwards(p,who,x),[y,z]=moved,ct=cos(turn),st=sin(turn),r=R*(1+u*S.ridge[k]);to[0]=r*(y*ct-z*st);to[1]=r*(z*ct+y*st);to[2]=0;return u
- }
- /** Which hairs have left the strands: those near the surface first, on some way along the hair.
-  * @equation share that is still in them = order^2 (3 - 2 order): few leave at first, then many at once, as a twist opens
-  * @source assumption, read off the photos of day 20 and month 5: a coil of three weeks shows hardly a hair outside, a loc of five months has almost none left inside
-  */
- const left=(p,who,x,o)=>{
-  if(o<=0)return 0;const q=(x+1e4)/11,a=floor(q),f=rise(q-a,0,1),d=min(1,p[4]/outer),r=(1-f)*draw(loc.seed,P.place,who,a,21)+f*draw(loc.seed,P.place,who,a+1,21),t=.5*d*d+.5*r,u=t<.5?2*t*t:1-2*(1-t)*(1-t);return rise(o*o*(3-2*o)-u,-.08,.08)
  }
  /** Place of hair in the loc, from its number x. Hair that was gathered lay on the scalp for the length `run` before it came to the loc. Since then the new growth has lifted it, and the hair between its hole and the gathered part hangs there with even slack.
   * @equation the hair from the skin to the gathered part is since + run long and reaches over the height that an average hair fills with `since`
@@ -415,6 +464,11 @@ export function hairsOf(S,{block,every=.5,want=()=>true,stubs=0,way=upright,hole
   // What is still too long after that follows the hair from its root end on.
   for(let q=1;q<count;q++){const b=3*q,a=b-3,x=points[b]-points[a],y=points[b+1]-points[a+1],z=points[b+2]-points[a+2],l=sqrt(x*x+y*y+z*z);if(l>1.3*step){const f=1.3*step/l;points[b]=points[a]+f*x;points[b+1]=points[a+1]+f*y;points[b+2]=points[a+2]+f*z}}
  }
+ /** Beads and cuffs press the hair together where they sit, and beside them it runs out again. */
+ const press=count=>{for(let i=0;i<count;i++){
+  let most=Infinity;for(const b of S.beads)most=min(most,snug*b.inner+runsOut*max(0,abs(places[i]-b.at)-b.long/2))
+  way.at(places[i],A);const j=3*i,x=points[j]-A[0],y=points[j+1]-A[1],z=points[j+2]-A[2],d=x*A[9]+y*A[10]+z*A[11],u=[x-d*A[9],y-d*A[10],z-d*A[11]],r=hypot(...u);if(r>most)for(let c=0;c<3;c++)points[j+c]-=(1-most/r)*u[c]
+ }}
  const axis=[0,0,0],origin=[0,0,0]
  /** A place turned by an angle about an axis through p with the direction n. @equation Rodrigues */
  const about=(p,n0,n1,n2,angle,x,y,z)=>{const c=cos(angle),s=sin(angle),u=x-p[0],v=y-p[1],w=z-p[2],d=(n0*u+n1*v+n2*w)*(1-c);return [p[0]+c*u+s*(n1*w-n2*v)+d*n0,p[1]+c*v+s*(n2*u-n0*w)+d*n1,p[2]+c*w+s*(n0*v-n1*u)+d*n2]}
@@ -451,7 +505,7 @@ export function hairsOf(S,{block,every=.5,want=()=>true,stubs=0,way=upright,hole
  const hair=(one,gen,tip,root,speed,standing,cut,upTo,piece0,place0=-1)=>{
   const {p,who,zero,start:[x0,y0,z0],exit:[e0,e1,e2],guest,along:turns1,wound=0,low=0,turn=0}=one,first=standing||!!turns1;tip+=turn;root+=turn;const mm=(root-tip)*speed,all=max(3,ceil(mm/every)+1),step=mm/(all-1),part=min(all,max(3,ceil(upTo/step)+2)),count=min(all,part+ceil(1.5*max(3,min(v.turnMm,longestTurn))/step)),stands=zero-root,length=zero-tip
   if(places.length<count+8){const room=2*count+16;points=new Float32Array(3*room);places=new Float32Array(room);bend=new Float32Array(room);hand=new Float32Array(room);coilX=new Float32Array(room);coilY=new Float32Array(room)}
-  const tuft=tuftAround(one.over);coils(who,gen,cut+mm,step,min(all,count+8),tuft)
+  const tuft=tuftAround(one.over);coils(who,gen,cut+mm,step,min(all,count+8),tuft,i=>zero-stands-(root-tip)*i/(all-1))
   inBody(one,zero-one.give-.01,speed,0,0);inSpace(one,B);let [ex,ey,ez]=spot;const high=place[2],swirl=standing&&!guest&&!turns1?S.swirl:0
   if(swirl)[ex,ey,ez]=about(B,B[9],B[10],B[11],-swirl,ex,ey,ez)
   const chord=swirl?wayRound(hypot(one.over[0],one.over[1]),hypot(ex-B[0],ey-B[1],ez-B[2]),high,swirl):hypot(ex-x0,ey-y0,ez-z0),f0=x0-one.over[0]*side[0]-one.over[1]*along[0],f1=y0-one.over[0]*side[1]-one.over[1]*along[1],f2=z0-one.over[0]*side[2]-one.over[1]*along[2]
@@ -462,8 +516,11 @@ export function hairsOf(S,{block,every=.5,want=()=>true,stubs=0,way=upright,hole
   const begins=first?max(from,give-1.5):give-1.5
   const reach=turn?max(.5,min(length-give,max(18,4*abs(turn)))):1,back0=a=>turn*min(1,max(0,(a-give)/reach)) // from the new way back to the place that the hair has in the loc
   // A hair that does not reach the loc stands by itself.
-  const alone=standing&&!guest?1-rise(length-from,.6*(give-from),1.1*(give-from)):0
-  let lone=null;if(alone>0){const {curvature,twist}=curl(v,loc.seed,who,gen,cut+mm,-every,count),a=2*PI*draw(loc.seed,P.look,who,gen,7),ca=cos(a),sa=sin(a);lone=line(curvature,twist,every,[e0,e1,e2],[0,1,2].map(q=>ca*side[q]+sa*along[q]+.2*out[q]))}
+  const alone=standing&&!guest?1-rise(length-from,.6*(give-from),1.1*(give-from)):0,far=p[4]/outer
+  // Its tip. When something holds it beyond the end of the loc, it turns round there and lies in the loc again, at another place of the cross section.
+  const {over,free,shows,turns:back1}=tipOf(guest?-1:standing?one.k:loc.count+place0,p,who,gen,tip-back0(length),speed,mm),turns=back1&&(takes-S.end)*speed>2*ends.turns,lowest=S.end+.8*max(0,takes-S.end)
+  let other=null;if(turns){const d=i=>draw(loc.seed,P.hold,who,gen,i),a=2*PI*d(6),r=outer*sqrt(d(7));other={...one,p:[0,0,r*cos(a),r*sin(a),r]}}
+  let lone=null;if(alone>0){const {curvature,twist}=curl(v,loc.seed,who,gen,cut+mm,-every,count),a=2*PI*draw(loc.seed,P.look,who,gen,7),ca=cos(a),sa=sin(a);if(tamed)for(let i=0;i<count;i++){const q=max(straightest,curledAt(zero-stands-i*every/speed));curvature[i]*=q;twist[i]*=q}lone=line(curvature,twist,every,[e0,e1,e2],[0,1,2].map(q=>ca*side[q]+sa*along[q]+.2*out[q]))}
   for(let i=0;i<count;i++){
    const a=stands+(root-tip)*i/(all-1),x=zero-a,j=3*i
    let X=0,Y=0,Z=0,W=0
@@ -489,24 +546,29 @@ export function hairsOf(S,{block,every=.5,want=()=>true,stubs=0,way=upright,hole
     const c0=B[10]*w1-B[11]*v1,c1=B[11]*u-B[9]*w1,c2=B[9]*v1-B[10]*u,cs=B[9]*u+B[10]*v1+B[11]*w1,sx=wa*B[3]+wb*B[6],sy=wa*B[4]+wb*B[7],sz=wa*B[5]+wb*B[8],k1=(c0*sx+c1*sy+c2*sz)/max(.1,1+cs)
     X+=cs*sx+c1*sz-c2*sy+k1*c0;Y+=cs*sy+c2*sx-c0*sz+k1*c1;Z+=cs*sz+c0*sy-c1*sx+k1*c2
    }
-   if(a>begins){const w=rise(a,begins,give+1.5);inBody(one,x+slip-back0(a),speed,1,i);inSpace(one,A);X+=(spot[0]-X)*w;Y+=(spot[1]-Y)*w;Z+=(spot[2]-Z)*w;W+=(place[2]-W)*w}
+   if(a>begins){
+    const w=rise(a,begins,give+1.5),own=x+slip-back0(a),m=turns?(own-S.end)*speed:Infinity
+    if(m<ends.turns){const x1=min(lowest,S.end+(m>-ends.turns?.5*(m*m/ends.turns+ends.turns):-m)/speed),t=rise(-m,-ends.turns,ends.turns);inBody(other,x1,speed,1,i);if(t<1){const [u,v2,w2]=place;inBody(one,x1,speed,1,i);place[0]+=(u-place[0])*t;place[1]+=(v2-place[1])*t;place[2]+=(w2-place[2])*t}}
+    else inBody(one,own,speed,1,i)
+    inSpace(one,A);X+=(spot[0]-X)*w;Y+=(spot[1]-Y)*w;Z+=(spot[2]-Z)*w;W+=(place[2]-W)*w}
    if(lone){const q=3*min(i,lone.length/3-1);X+=(x0+lone[q]-X)*alone;Y+=(y0+lone[q+1]-Y)*alone;Z+=(z0+lone[q+2]-Z)*alone;W*=1-alone}
    points[j]=X;points[j+1]=Y;points[j+2]=Z;places[i]=W
    if(a<give+1.5&&(i||!standing))clear(i,.06)
   }
-  // A loose tip has its own free shape from the last hold on, and stands off from the loc when it lies near the surface.
-  tip-=back0(length);const over=max(0,(S.end-tip)*speed),q=max(0,min(n-1,floor(max(tip,S.end)/piece-S.first))),lies=left(p,who,max(tip,S.end)+1,ord[q]),loose=min(ends.most,1/max(.01,loc.holds[q]+loc.laws.twistHolds*ord[q]*lies)),end=min(.45*(mm-over),loose*draw(loc.seed,P.hold,who,gen,3)),far=p[4]/outer,out1=lies>.5&&styleAt(q).turned?sqrt(inwards(p,who,max(tip,S.end))):far,stands1=end>1.5&&out1>.3+.6*draw(loc.seed,P.hold,who,gen,4)
-  if(count===all&&alone<.5&&(stands1||over>.5)){
-   const back=max(2,round((over+(stands1?end:0))/every)),e=count-1-back
+  // A loose tip has its own free shape from its first tangle on, and stands off from the loc when it lies near the surface.
+  if(count===all&&alone<.5&&(shows||over>.5&&!turns)){
+   const back=max(2,round((turns||shows?free:over)/every)),e=count-1-back
    if(e>2){
     const {curvature,twist}=curl(v,loc.seed,who,gen,cut+back*every,-every,back+1),g=3*e,ax=points[g]-points[g-6],ay=points[g+1]-points[g-5],az=points[g+2]-points[g-4],l=hypot(ax,ay,az)||1,ang=2*PI*draw(loc.seed,P.hold,who,gen,5),ca=cos(ang),sa=sin(ang)
+    if(tamed){const q=max(straightest,curledAt(tip));for(let i=0;i<=back;i++){curvature[i]*=q;twist[i]*=q}}
     way.at(places[e],A);let ux=points[g]-A[0],uy=points[g+1]-A[1],uz=points[g+2]-A[2];const d=ux*A[9]+uy*A[10]+uz*A[11];ux-=d*A[9];uy-=d*A[10];uz-=d*A[11];const r=hypot(ux,uy,uz)||1
-    const free=line(curvature,twist,every,[ax/l+.9*ux/r,ay/l+.9*uy/r,az/l+.9*uz/r],[0,1,2].map(q=>ca*A[3+q]+sa*A[6+q]+.3*A[9+q])),low=places[e]
-    for(let i=1;i<=back;i++){const f=3*i,x=free[f],y=free[f+1],z=free[f+2];points[g+f]=points[g]+x;points[g+f+1]=points[g+1]+y;points[g+f+2]=points[g+2]+z;places[e+i]=min(S.length,max(0,low+x*A[9]+y*A[10]+z*A[11]));clear(e+i,.06)}
+    const steep1=draw(loc.seed,P.hold,who,gen,8)**2,off=ends.off*steep1*steep1,loose1=line(curvature,twist,every,[ax/l+off*ux/r,ay/l+off*uy/r,az/l+off*uz/r],[0,1,2].map(q=>ca*A[3+q]+sa*A[6+q]+.3*A[9+q])),low=places[e]
+    for(let i=1;i<=back;i++){const f=3*i,x=loose1[f],y=loose1[f+1],z=loose1[f+2];points[g+f]=points[g]+x;points[g+f+1]=points[g+1]+y;points[g+f+2]=points[g+2]+z;places[e+i]=min(S.length,max(0,low+x*A[9]+y*A[10]+z*A[11]));clear(e+i,.06)}
    }
   }
   lengthen(count,step);if(standing)even(min(count-1,round(rootZone/step)));for(let i=1;i<count&&places[i]<=12;i++)clear(i,.06)
   tighten(count,step,standing) // of a part, one turn and a half more than needed is made, because a hair gives way to what comes behind
+  if(S.beads.length)press(part)
   take({hole:guest?guest.hole:one.k,generation:gen,part:piece0,q:place0,points,places,count:part,step,whole:part===all,standing,height:far,cut,mm,guest})
  }
  const three=(list,k)=>[list[3*k],list[3*k+1],list[3*k+2]],own=(k,run)=>({k,p:site[k],who:loc.who[k],zero:skin+run,start:holes?three(holes,k):[at[2*k],at[2*k+1],0],exit:exit?three(exit,k):out,over:[at[2*k],at[2*k+1]],run,turn:run-loc.run[k],give:since===Infinity?skin-takes:since>1e-6?(skin-takes)*(1+run/since):run})

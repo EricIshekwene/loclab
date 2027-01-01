@@ -17,7 +17,7 @@ const rows = hairSettings as (Item & {panel: string})[], name = (key: string) =>
 // Which of the engine's cards are on which card here.
 const cards: Record<string, Where> = {Head: 'head', Hair: 'hair', Growth: 'growth', Life: 'growth', Care: 'growth', Surroundings: 'growth'}
 // The first day belongs to the hair, whatever card the engine puts it on.
-const firstDay = ['start', 'startMm', 'startUneven', 'startAreas', 'startAbove'].map(name)
+const firstDay = ['start', 'startMm', 'startUneven', 'startAreas', 'startAbove', 'startGel'].map(name)
 export const cardOf = (key: string): Where => firstDay.includes(key) ? 'hair' : cards[rows.find(r => r.key === key)?.panel ?? ''] ?? 'growth'
 
 const layout: Record<Where, {top: string[]; folds: Fold[]}> = {
@@ -26,7 +26,7 @@ const layout: Record<Where, {top: string[]; folds: Fold[]}> = {
     folds: [
       {title: 'Shape of the coils', keys: ['coilRise', 'curlSpread', 'curlAlong', 'flipChance'].map(name)},
       {title: 'Thickness and color', keys: ['newHairMm', 'thinning', 'whiteShare'].map(name)},
-      {title: 'Before the locs', keys: ['startUneven', 'startAreas', 'startAbove', 'before', 'beforeMm'].map(name)},
+      {title: 'Before the locs', keys: ['startGel', 'startUneven', 'startAreas', 'startAbove', 'before', 'beforeMm'].map(name)},
       {title: 'Grip and water', keys: ['friction', 'waterUptake'].map(name)},
     ],
   },
@@ -70,8 +70,14 @@ export const HowTheyLie = () => <More title="How the locs lie">{lying.map(key =>
 
 const share = (value: number) => `${Math.round(100 * value)}%`, days = (n: number) => n === 0 ? 'today' : n === 1 ? 'yesterday' : `${whole(n)} days ago`
 export const sinceRetwist = ({sinceRetwist: n, day}: Grown) => day === 0 ? 'at the start' : n === null ? 'no retwist yet' : `retwist ${days(n)}`
+// Why a loc has the word for its stage: what it still waits for, as the rules in lab/hair/stages.js count it.
+const reasonOf = ({stage, reached: {half, locked, firm, closed}}: Grown) => stage === 'Starter' ? 'no bud yet'
+  : stage === 'Budding' ? `${share(half)} holds in the wash`
+  : stage === 'Teen' ? closed ? `${share(locked)} locked` : 'its end is open'
+  : `${share(firm)} firm`
 // Everything that a loc can say about itself, counted from its hairs.
 export const countsOf = (g: Grown): Reading[] => [
+  ['Stage', g.stage, reasonOf(g)],
   ['Length', mm(g.length), `${mm(g.width)} wide`],
   ['Weight, dry', `${g.grams.toFixed(2)} g`],
   ['Hairs in the scalp', whole(g.standing), `${whole(g.growing)} growing`],
@@ -82,7 +88,9 @@ export const countsOf = (g: Grown): Reading[] => [
   ...(g.added ? [['Worked in by hand', `${whole(g.added)} hairs`, 'added or put back'] as Reading] : []),
   ['Grown since the start', mm(g.grown), 'average hair, pulled straight'],
   ['New since the last retwist', mm(g.since), 'pulled straight'],
-  ['Loose hair at the root', mm(g.fresh), 'pulled straight'],
+  ['New growth, loose', mm(g.root.loose), 'no hold within 10 mm'],
+  ['New growth, half locked', mm(g.root.half), 'a hold every 4 to 10 mm'],
+  ['New hair that no hand has laid', mm(g.fresh), 'pulled straight'],
   ['Free hair between two holds', mm(g.free)],
   ['Locked', share(g.locked), 'under 4 mm free'],
   ['Half locked', share(g.half), '4 to 10 mm'],

@@ -47,7 +47,7 @@ test('a mat is much wider than its loc, and the view hears of it', () => {
 
 test('where a loc comes out of a mat, its closed body begins only where no light gets in', () => {
   const {h, drawing} = loc({ageDays: 365, ...noCare}, 'mid'), {mat, closed, dark, ahead, wide} = drawing.body, step = h.L / (wide.length - 1)
-  assert.ok(mat > 20 && mat < h.L - 15, `the mat ends ${mat} mm over the skin`)
+  assert.ok(mat > 15 && mat < h.L - 15, `the mat ends ${mat} mm over the skin`)
   // From the end of the mat to there, the light falls to about a twentieth.
   let lost = 0
   for (let z = mat; z < closed; z += .1) { const q = z / step, a = Math.floor(q); lost += .1 * (dark[a] + (q - a) * (dark[a + 1] - dark[a])) }

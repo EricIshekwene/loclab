@@ -55,7 +55,8 @@ test('a loc bears what its hairs bear: a thin neck little, a healthy body much, 
 })
 test('where a strong pull meets a weak place, what lies beyond it goes, hairs in the skin stay, and the loc grows on',()=>{
  const l=make({fast:12,wear:{pulls:20}});let seen=0;for(let q=4;q<30&&seen<3;q++){
-  l.to(91*q-1);const was=l.wear,standing=l.counts().standing,length=l.counts().length;l.to(91*q);if(l.wear.tornMm>was.tornMm+50){seen++;assert.ok(l.counts().standing>=standing-2);assert.ok(l.counts().length<1.1*length+2)}
+  // The same day without the pull: a wash or a retwist on it makes a loc longer or shorter as well.
+  l.to(91*q-1);const was=l.wear,standing=l.counts().standing,whole=make({fast:12,state:structuredClone(l.copy())});whole.set('pulls',.01);whole.to(91*q);l.to(91*q);if(l.wear.tornMm>was.tornMm+50){seen++;assert.ok(l.counts().standing>=standing-2);assert.ok(l.counts().length<whole.counts().length+.5,`day ${91*q}: ${l.counts().length} mm, whole ${whole.counts().length}`)}
  }
  assert.ok(seen>0);const length=l.counts().length,{tears}=l.wear;l.to(l.day+89);assert.equal(l.wear.tears,tears);assert.ok(l.counts().length>length,'until the next strong pull it grows')
 })

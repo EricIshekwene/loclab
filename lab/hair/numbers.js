@@ -69,8 +69,8 @@ of('life.js',[
  ['kPa:.12*g,reach:«10»','Way that swinging locs slide along each other','mm',[4,25],assumption],
  ['[[«1»,grips.cotton],[1.5','Pressure of a cap','kPa',[.3,2],assumption],['[«1.5»,grips.wool]','Pressure of a wool hat','kPa',[.5,3],assumption],['[«3»,grips.foam]','Pressure of a helmet','kPa',[2,5],measured,'07-H01'],
  ['[«1»,grips.satin]','Pressure of a satin scarf','kPa',[.3,2],assumption],['[«1»,grips.cotton]][what]','Pressure of a cotton scarf or turban','kPa',[.3,2],assumption],
- ['rubs:«1640»*.02*hours','Turns of the head in an hour at work','1/h',[800,2500],measured,'07-M04'],
- ['1640*«.02»*hours','Share of them in which the cover slips on the hair','share',[.005,.05],assumption],
+ ['rubs:«1640»*.003*hours','Turns of the head in an hour at work','1/h',[800,2500],measured,'07-M04'],
+ ['1640*«.003»*hours','Share of them in which the cover slips on the hair','share',[.0005,.02],assumption,'','5 an hour. Makers of locs say that a hat drags over them when it is put on or taken off and with turns of the head, and that hours under a snug one slow the matting of new locs'],
  ['hours,kPa,reach:«10»','Way of such a slip','mm',[3,20],assumption],
  ['grip,wet:false,deep:«60»','Way from the skin up to which a cover reaches','mm',[30,90],assumption],
  ['rubs:«30»*minutes','Strokes of the arms in a minute of swimming: each moves the hair once','1/min',[15,60],assumption],
@@ -190,6 +190,7 @@ of('roots.js',[
 ])
 of('loc.js',[
  ['young=«4000»,wetYoung','Stiffness of dry hair','MPa',[2700,4600],measured,'04-FIB','2.7 to 4.6 GPa; a person has a stiffness of its own on top of it'],['wetYoung=«.45»','Stiffness of wet hair against dry hair','x',[.35,.6],measured,'04-FIB'],
+ ['const luckEvery=«32»','Days after which the luck of every place is worked out again','days',null,computing],['squeezes:«.5»}','How much closer an interlock leaves a loc that it pulls through its own root, as a share of the way to the closeness of a coil','share',[.1,1],assumption,'','makers of locs say that interlocked locs get a tight, dense base and are more slender than palm-rolled ones'],
  ['alike=«7»','Hair over which chance stays alike along a loc','mm',[3,20],assumption,'','about one turn of a coil'],['chunk=«64»','Days that are worked out at once','days',null,computing],
  ['few=«.02»','Share of its hairs that a loc needs to go on: what is thinner at the tip does not count as loc','share',[.01,.1],assumption,'','about a dozen hairs'],
  ['scalpArea=«650»','Scalp with hair on a head','cm²',[550,750],measured,'09'],['hookedPerMm=«.35»','Windings that a hook makes for each mm of hair it works in','1/mm',[.15,.8],derived,'05-T34, L07','so that a hooked loc has shrunk a bit after half a year and by 40 % of its hair after the first one'],
@@ -204,17 +205,17 @@ of('loc.js',[
  ["'Comb twist',order:«.9»",'Order of new growth after a comb twist','share',[.7,1],assumption],["'Comb twist',order:.9,coil:«.25»",'Length of comb twisted new growth','share',[.1,.4],assumption],["order:.9,coil:.25,steady:0,opens:1,reach:«25»,comb:1",'the same reach as for a palm roll','mm',null,same],["comb:1,round:«.6»",'Share of its flatness that it keeps','share',[.3,1],assumption],
  ["'Interlock',order:«.9»",'Order of interlocked new growth','share',[.6,1],assumption],["'Interlock',order:.9,coil:«.126»",'Length of interlocked new growth','share',[.05,.25],assumption],["coil:.126,steady:«.8»",'Share of the shortening in water that it keeps away','share',null,same],["reach:0,comb:«.5»",'Combings that an interlock equals for the loose hair','',[.1,1],assumption],
  ["'Finger twist',order:«.9»",'Order of finger twisted new growth: that of a comb twist','share',null,same],["'Finger twist',order:.9,coil:«.25»",'the same for its length','share',null,same],["'Finger twist',order:.9,coil:.25,steady:0,opens:1,reach:«25»",'the same for its reach','mm',null,same],["reach:25,comb:«.3»,round:.6",'the same for how it combs as for a palm roll','',null,same],["reach:25,comb:.3,round:«.6»",'the same for its flatness','share',null,same],
- ['halfRound=«.5»','A loc cut through its middle is half as thick as wide','',null,maths],['filmOf(grams,«40»,density)','New growth that gets the gel of a retwist','mm',[10,80],assumption],
+ ['halfRound=«.5»','A loc cut through its middle is half as thick as wide','',null,maths],['gelOf=(grams,density,mm=«40»)','Hair of each strand that gets the gel of a retwist','mm',[10,80],assumption],['(p.grams*mm/«40»)','the same: for it the grams of a retwist are meant, longer hair needs more','mm',null,same],
  ['interlocking={perPass:«2.4»','Loose hair that one pass of an interlock takes up','mm',[1,5],derived,'06-I01, I02, D03, I06, I12','4 passes for five weeks of growth, 6 for seven'],['slack:«3.2»','Hair that stays loose under an interlock','mm',[1,8],derived,'06-I06, I12'],['split:[«.5»','How far a root splits when every pass goes the same way','share',[.2,1],assumption,'06-I05'],['split:[.5,«.05»','the same with two ways by turns','share',[0,.2],assumption],['.05,«.03»]','the same with four ways','share',[0,.15],assumption],
  ['{turns=«5»,gel=0','Turns of a usual palm roll','',[3,10],assumption],['turns===«5»&&clips','the same','',null,same],['exp(-«2.5»)','Order grows with the turns like 1 - e^(-turns / 2): its value at five','',null,maths],['(clips?1:«.8»)','Share of its order that a roll keeps when nothing holds it while it dries','share',[.4,1],assumption],
- ['max(«1e-6»,r.order*share)','Order that counts as some order','',null,computing],['strokeSize=«7»','Numbers that describe one kind of stroke','',null,computing],['mostStrokes=«8»','Kinds of strokes on one day at most','',null,computing],['wayAt=«140»','Place in a list','',null,computing],['wayRoom=«11»','Size of a list','',null,computing],
+ ['max(«1e-6»,r.order*share)','Order that counts as some order','',null,computing],['strokeSize=«7»','Numbers that describe one kind of stroke','',null,computing],['mostStrokes=«8»','Kinds of strokes on one day at most','',null,computing],['wayAt=«140»','Place in a list','',null,computing],['wayRoom=«12»','Size of a list','',null,computing],
  ['(wide?wide[k]:«98»)','Wide side of the section of a usual hair','µm',[80,115],measured,'01-F; 04-FIB'],['(thin?thin[k]:«58»)','Its narrow side','µm',[45,72],measured,'01-F; 04-FIB'],['max(«1.02»,1/values','Hair is never quite straight: least hair per mm','',[1,1.1],assumption],['now.size,«64»)','Size of a list','',null,computing],
  ['oilWeekly??0)/«7»*','Days in a week','days',null,unit],['scalpArea/«1.3e-3»/products','Density of hair','g/mm³',null,same],['fill(-«1e18»)','Stands for "never cut"','',null,computing],['starts[«5»]?-Infini','Number of a start: hair left alone','',null,computing],['<=-above+«1e-9»','Rounding','',null,computing],['first[k]+«1e-9»?1:0','Rounding','',null,computing],
  ['forEach((l,i)=>{if(i<«5»)this.#ow','Number of lists','',null,computing],['this.#own[«5»]=own[5].slice()','Number of a list','',null,computing],['this.#own[5]=own[«5»].slice()','the same','',null,computing],['goneRoom=max(«64»,n+1)','Size of a list','',null,computing],['...own,old[«5»].slice()','Number of a list','',null,computing],
  ['n=own[«5»].length/','Number of a list','',null,computing],['for(let i=0;i<«5»;i++)this','Number of lists','',null,computing],['this.#there(«5»,4*sides','Number of a list','',null,computing],['this.#there(«6»,cells.le','Number of a list','',null,computing],['x.where(«9»),own[5]','Number of a list','',null,computing],['x.where(9),own[«5»].length)','Number of a list','',null,computing],['.length).set(own[«5»])','Number of a list','',null,computing],['own.slice(0,«5»).map','Number of lists','',null,computing],['this.#there(«7»,chunk+2)','Number of a list','',null,computing],['this.#there(«8»,chunk*da','Number of a list','',null,computing],['if(i<«5»)l.set(th','Number of lists','',null,computing],
 ])
 of('loc.js',[['(L.soft*«.1»*young','Pressure against which a stroke is measured: a tenth of the stiffness of hair, times `soft`','',null,unit],['humidity??«50»);if(byHa','Humidity of a usual day','%',null,unit],['max(1e-3,«1.3e-3»*mm3)','Density of hair','g/mm³',null,same],['[wide?.[k]??«98»,thin','Wide side of the section of a usual hair','µm',null,same],['thin?.[k]??«58»]:[','Its narrow side','µm',null,same]])
-all('loc.js','Place or size of a list, or bits of a number that holds several',computing,[')});this.#own[«5»]=new',"?1:0;d[q+«5»]=s.wet?1:0;d","?1:0;d[q+«6»]=wearOf(s)",'+n+this.count+«64»;if(need','way!==«5»)this.#s[more','this.#there(«11»,this.siz','this.#own[«5»].length/','const w=this.#own[«5»];if(this','words*j]&«0xffffff»)+2]++','words*j]&«0xffffff»)+1]++','const w=this.#own[«5»],i=words','{a:a&«0xffffff»,b:w','kinds[a>>>«24»&3]','(a>>>«26»&31)-1','(a>>>26&«31»)-1','knot:a>>>«31»>0','((of[j]>>>«24»&3)!==2)'])
+all('loc.js','Place or size of a list, or bits of a number that holds several',computing,[')});this.#own[«5»]=new',"?1:0;d[q+«5»]=s.wet?1:0;d","?1:0;d[q+«6»]=wearOf(s)",'+n+this.count+«64»;if(need','way!==«5»)this.#s[more','this.#there(«11»,this.siz',"in aside().');return this.#own[«5»]",'words*j]&«0xffffff»)+2]++','words*j]&«0xffffff»)+1]++','{a:a&«0xffffff»,b:w','kinds[a>>>«24»&3]','(a>>>«26»&31)-1','(a>>>26&«31»)-1','knot:a>>>«31»>0','((of[j]>>>«24»&3)!==2)'])
 all('loc.js','Rounding, or a number that stands for "never", "nothing" or "any"',computing,['this.hairs[i]>«.5»?max(0,mi','floor(x/piece+«1e-12»)-this.#s','/100/max(«1e-3»,1.3e-3','rip(x,grip=-«1e300»){','off.grip??-«1e300»)','reach:«1e9»,comb:1','&&open>«.5»)this.sty','this.pieceAt(to-«1e-9»)','strength(grip=-«1e300»){','return r>=«1e300»?Infinity','(!(this.hairs[i]>«.5»)||part','free:1/max(«1e-9»,this.hol'])
 of('acts.js',[
  ['const soaked=«10»','Minutes of moderate rain that wet hair for the most part','min',[3,30],derived,'','40 g of water on a head'],['const fresh=«40»','Loc that "the new growth" means in an event','mm',null,unit],['fresh=40,ends=«50»','Hair that "the ends" means in an event','mm',null,unit],
@@ -225,8 +226,8 @@ of('acts.js',[
  ['opened),«20»,slide.da','Pull of a hand that combs a loc out','N',[5,40],assumption],['e.grams/«1.3e-3»','Density of hair','g/mm³',null,same],['??-«1e9»:l.placeF','Stands for "nowhere"','',null,computing],
  ['const bandMm=«100»','Where the band of a ponytail sits, from the skin','mm',[40,200],assumption],['const tipMm=«15»','Loc that counts as its tip when somebody closes it','mm',[5,40],assumption],['const opened=«8»','Loc that is combed out in a minute','mm',[2,20],professional,'08-E01 to E05','a quarter of an hour to two hours for a loc'],['const caught=«.02»','Hairs of the next loc that a hook catches by mistake, for each pass and loose hair','',[.002,.1],assumption,'06-J20'],
  ['hookedLoops=«.01»','Loops that a hook draws through another loc for each mm of hair','1/mm',[.003,.03],assumption,'06-J14'],['export const hooked=«1»','Windings that it makes for each loose part of a hair','',[.3,3],assumption],['const beadRubs=«200»','Rubs of a bead over the same place in a day','',[10,2000],assumption],['const stub=«1»','What is left of a hair that a fungus breaks','mm',[.2,3],assumption],
- ['l.cut(«3»,{keeps:false})','Loc that burns away when its end is closed with a flame','mm',[1,10],assumption],['treat(l,heated(«230»,5)','Heat of the flame on the hair behind it','°C',[180,300],assumption],['treat(l,heated(230,«5»)','How long','s',[1,15],assumption],['l.residue[i]+=«.5»;','Gum, glue or paint against the weight of the hair it sticks to','share',[.1,2],assumption],['l.rough[i]*=«3»','How much rougher it makes that hair','x',[1.5,10],assumption],
- ['left(k)+«1e-6»),left','Rounding','',null,computing],['hairs[i]>«.5»&&bears','Is there any hair','',null,computing],['strokes:washing(v,{minutes:«3»})','Minutes of squeezing in a deep cleaning','min',null,same],['l.hooks(«2»,l.placeFromTip(0)','Passes of a hook that close an end','',[1,6],assumption]
+ ['l.cut(«3»,{keeps:false})','Loc that burns away when its end is closed with a flame','mm',[1,10],assumption],['treat(l,{...heated(«230»,5)','Heat of the flame on the hair behind it','°C',[180,300],assumption],['treat(l,{...heated(230,«5»)','How long','s',[1,15],assumption],['l.residue[i]+=«.5»;','Gum, glue or paint against the weight of the hair it sticks to','share',[.1,2],assumption],['l.rough[i]*=«3»','How much rougher it makes that hair','x',[1.5,10],assumption],
+ ['left(k)+«1e-6»),left','Rounding','',null,computing],['hairs[i]>«.5»&&bears','Is there any hair','',null,computing],['strokes:washing(v,{minutes:«3»})','Minutes of squeezing in a deep cleaning','min',null,same],['const passes=«1»','Passes of a hook through each mm of a loose end, until the end of a loc is round','1/mm',[.3,3],assumption]
 ])
 of('added.js',[
  ["'Straight human hair',wide:«75»",'Wide side of straight human hair for extensions','µm',[60,100],assumption],["wide:75,thin:«65»",'Its narrow side','µm',[45,85],assumption],["with grip',wide:«80»",'Wide side of synthetic hair','µm',[60,115],measured,'a patent on fibres for artificial hair'],["with grip',wide:80,thin:«50»",'Its narrow side','µm',[20,80],measured,'the same patent'],["thin:50,curled:0,rough:«1.3»",'Friction of synthetic hair with grip against hair','x',[1,2],assumption],["'Smooth synthetic hair',wide:«80»",'the same for smooth synthetic hair','µm',null,same],["'Smooth synthetic hair',wide:80,thin:«50»",'the same','µm',null,same],["thin:50,curled:0,rough:«.7»",'Friction of smooth synthetic hair against hair','x',[.3,1],assumption],
@@ -263,7 +264,26 @@ of('newparts.js',[['start:«5»,retwistEvery','Number of a start','',null,comput
 all('regroup.js','Rounding, room in lists and the parts of a packed number',computing,['cutAt:-«1e18»,gen','abs(r)/2+«1e-9»&&','s/2+«1e-9»,far','for(let n=0;n<«9»&&','max(«64»,fallen+1)','a<root-«1e-12»;','floor(a/piece+«1e-12»),b','h*«4294967296»+x','w=p.own[«5»],places','hair=a&«0xffffff»','side=a>>>«26»&31','a>>>26&«31»,place','if(other>«31»||','a&«0x83000000»)|to','other<<«26»)>>>0','floor(x/piece+«1e-12»)-from','(a>>>«24»&3)===2'])
 of('parting.js',[['const fewest=«.25»','Least share of its piece of scalp that a loc keeps when it moves to a part of its own','share',[.1,.5],assumption]])
 all('parting.js','Letters, rounding and room in lists',computing,['n<«26»?String','fromCharCode(«97»+n):','floor(n/«26»)','fromCharCode(«97»+n%26','97+n%«26»)','imul(n,«33»)','x.part>«1e-6»','known.size>=«32»','<«1e-9»)'])
-of('bending.js',[['hairGrams=«1.3e-3»','Density of hair','g/mm³',[1.3e-3,1.32e-3],measured,'07-W15'],['export const felt=«.01»','Stiffness of a felted loc: its own against that of hair, at a packing of 1 (it goes with the cube of the packing)','share',[.003,.05],assumption,'04-FEL-025','that it goes with the cube is measured for fibre wads'],['twisting=«.74»','Twisting against bending stiffness of a hair of this flat shape','',[.5,1.1],derived]])
+of('bending.js',[['hairGrams=«1.3e-3»','Density of hair','g/mm³',[1.3e-3,1.32e-3],measured,'07-W15'],['export const felt=«.01»','Stiffness of a felted loc: its own against that of hair, at a packing of 1 (it goes with the cube of the packing)','share',[.0035,.0153],assumption,'04-FEL-025','that it goes with the cube is measured for fibre wads; the range is that of four needled mats of polypropylene (Alirezazadeh and others 2018), nobody has measured a loc'],['twisting=«.74»','Twisting against bending stiffness of a hair of this flat shape','',[.5,1.1],derived]])
+of('search.js',[
+ ['within:()=>«.5»,line','How far the width of a loc may lie beside the wanted one','mm',null,assumption,'','8 mm with half a millimetre to both sides is what the search is tested with'],
+ ['within:x=>max(«5»,.05*x)','The same for the length: at least','mm',[1,20],assumption],['max(5,«.05»*x)','or this share of it','share',[.01,.2],assumption],
+ ['x=>max(«.5»,.1*x)','The same for frizz: at least','mm/mm',[.1,2],assumption],['max(.5,«.1»*x)','or this share of it','share',[.02,.3],assumption],
+ ['farthest={one:«3.5»','A person who would have to lie farther out than this in one value does not exist','spreads',[2.5,5],assumption,'','a bell leaves one in 2,000 people beyond it'],['all:«5»}','The same for all values together','spreads',[4,7],assumption,'','one in three million for a single bell'],
+ ['span=[«90»,3650]','A head whose age may be anything is at least so old','days',[1,180],assumption],['span=[90,«3650»]','and at most so old','days',[1800,7300],assumption],
+ ["thick={'scalp.hairWide':«.12»",'Spread of the wide side of the hair between people','ln',null,same,'','as in lab/scalp/evidence.js'],["'scalp.hairThin':«.12»}",'the same for the thin side','ln',null,same],
+ ['countSpread=«.45»','Spread of the number of locs between people','ln',[.2,.8],assumption],
+])
+within('search.js',[
+ ["key:'width'",'export const farthest',12,'What the form offers first, and how far its sliders go',computing],
+ ['export const crowd','/** What is wanted, checked',4,'People, locs and days that are looked at',computing],
+ ['const right=(w,x)','',67,'Rounding, steps of the calculation, how closely days are looked through',computing],
+])
+of('beads.js',[
+ ['const brass=«8.5e-3»','Density of brass','g/mm³',[8.4e-3,8.7e-3],measured,'','tables of materials'],['const walls=[«1»,3]','Wall of a light cuff','mm',[.3,2],assumption],['walls=[1,«3»]','and of a heavy one','mm',[2,5],assumption],['longest=«10»','Greatest length of one cuff','mm',[4,25],assumption],
+ ['between=«3»','Way between two cuffs, so that the loc can bend there','mm',[0,20],assumption],['pressed=«.95»','Inside of a cuff against the loc that it sits on','share',[.6,1],assumption]
+])
+within('beads.js',[['','',1,'Rounding',computing]])
 of('shape.js',[
  ['windowMm=«45»,change','Hair over which one piece of a solved block is used in the picture','mm',[20,100],assumption],['change=«6»','Hair on which it changes over to the next','mm',[2,15],assumption],
  ['freely=«.004»','Packing up to which a hair lies in its own free coil','share',[.001,.01],assumption],['densely=«.015»','Packing from which it lies as in the solved blocks','share',[.008,.03],assumption],['longestTurn=«12»','Hair over which its length is made right at once','mm',null,computing],['rootZone=«6»','Hair from the skin on whose points are spread evenly','mm',null,computing],
@@ -273,27 +293,30 @@ of('shape.js',[
  ['swirls={calm:«1.15»','Hair per mm of way of combed hair under a coil','',[1.05,1.5],assumption],['most:«4»}','How far such hair goes round the foot of the loc at most','rad',[2,8],assumption,'','read off photos'],
  ['strands:3,out:«.6»','A braid: how far from the middle its strands run','share',null,derived,'','geometry'],['out:.6,thick:«.4»','and how thick they are','share',null,derived,'','geometry'],
  ['ridges:[[«7»,.045]','Tufts round a turned bundle','',[4,12],derived,'','from lines on coils in photos'],['ridges:[[7,«.045»]','their height against the half width','share',[.02,.1],assumption],['[4,«.035»]','a second set of tufts: height','share',[.01,.08],assumption],['[«11»,.025]','a third set: how many','',[8,16],assumption],['[11,«.025»]','its height','share',[.01,.06],assumption],['waves:«.03»','Length of a hair on a turned bundle that is left for small waves','share',[.005,.1],assumption],['wander:«.5»','How far a hair moves to each side in the bundle, against its half width','share',[.1,1],assumption,'','that fibres in yarn do it: Hearle, Gupta and Merchant 1965'],['wanderMm:«13»','over so much hair','mm',[5,40],assumption],['room:«1.1»}','A hair in a turned bundle stays within so much of its half width','x',[1,1.3],assumption],
- ['ends={most:«10»','Longest free end of a hair at the surface of a loc','mm',[4,20],assumption],['open:«.65»','How much less dense a loc is where many hairs end','share',[.2,.9],assumption],['opens:«1.2»}','A twist opens at its free end over so many of its widths','',[.5,3],assumption],
+ ['ends={most:«10»','Longest free end of a hair at the surface of a loc','mm',[4,20],assumption],['open:«.65»','How much less dense a loc is where many hairs end','share',[.2,.9],assumption],['opens:«1.2»,shows','A twist opens at its free end over so many of its widths','',[.5,3],assumption],
+ ['holds:«.1»,open','Places on a free hair where the hairs around it hold it by chance','1/mm',[.03,.3],assumption,'','on top come the tangles, each of which the engine knows, and the grip of a twist'],['shows:«1.5»','Free end from which on a hair stands off the loc','mm',[.5,4],assumption],['turns:«3»','Hair over which an end turns round that something holds beyond the end of the loc','mm',[1,8],assumption],['off:«2.5»}','How steeply the steepest free ends leave a loc: mm across for each mm along it','',[.5,5],assumption],
+ ['over+«.45»*(mm-over)','Most of a hair that can hang free','share',[.2,.8],assumption],['>«.3»+.6*draw','Free ends show from so far out in the cut of a loc','share',[0,.6],assumption],['>.3+«.6»*draw','up to so much further out, by chance','share',[.2,1],assumption],
+ ['const waves=«.2»','Hair without any curl still lies in waves beside the others: its curl against that of the head','share',[.02,.5],assumption],['straightest=«.03»','the same for its free end','share',[0,.2],assumption],['const fills=«1.4»','A strand of a rope fills the room beside it up to so many of its own half widths','x',[1,1.8],assumption],['const snug=«.96»','Share of the room in a cuff that the hair fills','share',[.7,1],assumption],['runsOut=«1.2»','How fast the hair beside a cuff gets wide again: mm across for each mm along the loc','',[.3,4],assumption],
  ['holds[held]<«.1»&&','Fewer windings than that per mm: loose hair under the loc','1/mm',[.03,.3],assumption],['ord[held]<«.5»)held--','and less order than that','share',[.2,.8],assumption],['height=max(above,«.35»*base)','A loc begins at least so many half widths of its root above the skin','share',[.1,.8],assumption],['const near=«.4»*wide[held]','Combed hair goes round a loc as far in as this share of its width','share',[.2,.5],assumption],['high+«1.5»*most/lean','Above the hair that stands for itself everything has gone to the loc over so many of its distances','',[1,3],assumption],['keep+«1.5»*S.far[k]/lean','the same for one hair','',null,same],['end-«.6»*S.far[k]','and it begins to go so many of them lower','',[.3,1],assumption],
  ['w.out*w.out*«5»/8+','Mean way of the strands of a braid','',null,maths],['w.out*w.out*5/«8»+','the same','',null,maths],['(x+1e4)/«11»,a','Hair over which a hair leaves the twist and comes back to it','mm',[5,30],assumption],['-«.08»,.08)','How suddenly','share',[.02,.2],assumption],['-.08,«.08»)','the same','',null,same],
  ['max(0,«1.06»*chord/speed','Hair between skin and loc is at least so much longer than the straight way','x',[1.01,1.3],assumption],['a<from?1:amp*min(1,(a-from)/«2.5»)','Hair over the skin on which its coil begins','mm',[1,5],assumption],['max(«18»,4*abs(turn)','After its loc has changed a hair goes back to its old place over at least so much hair','mm',[10,40],assumption],
  ['const room=«.06»+w','Half of the thickness of a hair: as far its middle line stays over the skin','mm',null,derived],['(i||!standing))clear(i,«.06»)','the same','mm',null,same],['clear(e+i,«.06»)','the same','mm',null,same],['places[i]<=12;i++)clear(i,«.06»)','the same','mm',null,same],
- ['root-tip<«.3»)continue','Shorter hair is not drawn','mm',null,computing],['(f.root-f.tip>«.5»)','Shorter pieces of fallen hair are not drawn','mm',null,computing]
+ ['root=loc.rootOf(k),mm=loc.lengthOf(k);if(root-tip<«.3»)continue','Shorter hair is not drawn','mm',null,computing],['!want(f.k)||!(f.root-f.tip>«.5»)','Shorter pieces of fallen hair are not drawn','mm',null,computing],['speed=mm/(root-tip);if(root-tip<«.3»)continue','nor looked at by scissors','mm',null,same],['{if(!(f.root-f.tip>«.5»))return;const','the same','mm',null,same]
 ])
 within('shape.js',[
  ['const outside=','const swirlOf=',9,'Places in a honeycomb, and the length of a way round the foot of a loc',maths],
  ['const ridges=turnedBy','return S.s[j+1]+(S.s[j]',23,'Form of a loc and of its root in the picture: means over neighbours, limits, rounding',computing],
- ['const pitch=(w,R','const windowOf=q',33,'Ways of the strands, place on a middle line, rotations, rounding',maths],
+ ['const pitch=(w,R','const windowOf=q',44,'Ways of the strands, place on a middle line, rotations, rounding',maths],
  ['((q+.5)*windowMm','coilX=new Float32Array(1024)',18,'Reading of the solved hairs between their points (Catmull and Rom), choice of a block, rounding',maths],
- ['const key=(a+512)','const A=new Float64Array(12)',36,'Coil, tuft and place of a hair in its strand: numbers of cells, half turns, limits, rounding',computing],
- ['const clear=(i,least)','middle[3*i+5]=z}',12,'Points of a hair are brought to equal distances: how often, how exactly, lists',computing],
- ['const a=max(0,i-H)','export const fallenHair',73,'The free way between skin and loc as one smooth curve (Hermite), frames along it, limits, rounding',maths]
+ ['const key=(a+512)','const A=new Float64Array(12)',28,'Coil, tuft and place of a hair in its strand: numbers of cells, half turns, limits, rounding',computing],
+ ['const clear=(i,least)','middle[3*i+5]=z}',16,'Points of a hair are brought to equal distances: how often, how exactly, lists',computing],
+ ['const a=max(0,i-H)','export const fallenHair',69,'The free way between skin and loc as one smooth curve (Hermite), frames along it, limits, rounding',maths]
 ])
 of('days.c',[
  ['static const number piece=«2»;','Length of a piece of a loc in the program','mm of hair',null,computing],
  ['open*(1-o)<«.5»&&(below','How open and out of order a piece is from which on a retwist sets its hair in order','share',[.2,.8],assumption],
  ['S[CATCHES]*mm/«50»*power(-strongAt(k,pieceOf((root','Length over which the catches of a comb were counted','mm',null,unit],['S[CATCHES]/«50»*power(-strongAt(k,pieceOf((to+tip','the same','mm',null,same],
- ['__builtin_sqrt(«700»/near)','Hairs of a usual loc, for which the share at the outside holds; thinner locs have more outside','',null,unit],['__builtin_sqrt(«700»/h),outer','the same','',null,same],
+ ['__builtin_sqrt(«700»/h),outer','Hairs of a usual loc, for which the share at the outside holds; thinner locs have more outside','',null,unit],
  ['way=far>«.01»?most(0,least(','Rounding','',null,computing],['(mess[i]+«.02»),stay','Order that is missing even in a perfect twist, as far as rubbing it goes','share',[.005,.06],assumption],
  ['number swings=«50»;','Longest loose end that still goes round its neighbours','mm',[25,100],assumption],['if(grip>«.02»)','Rounding','',null,computing],
  ['{number t=worn-«.5»;t=t<0','Hairs of one place break between half and one and a half times the wear at which the middle one does','share',[.1,.8],assumption],
@@ -315,7 +338,7 @@ within('days.c',[
  ['void export(f','hole(RUN)[k]=hole(RUNNEXT)[k];i',20,'Tables of slipping in quarter steps, "nothing" as a huge number',computing],
  ['near+=hair[i','if(from<2){n',25,'Rounding, ranks packed in eight bits',computing],
  ['if(rootEnd&&','const int sh',15,'Table of crossing hairs, "unknown" and "nothing"',computing],
- ['for(int i=pieceOf(f','if(h<count)h',10,'Rounding, tries, and "nothing" as a huge number',computing],
+ ['for(int i=pieceOf(f','if(h<count)h',8,'Rounding, tries, and "nothing" as a huge number',computing],
  ['{number heav','static number g',2,'Rounding',computing],
  ['const number of','for(int t=0;t<6',3,'Is there hair in the piece, tries',computing],
  ['static const number n','const number ou',7,'Places in memory, rounding, "nothing" as a huge number',computing],
@@ -327,27 +350,45 @@ of('grown.js',[
  ['count*section*«1.5»/laws','Hair per mm of loc where a hand has just gathered it, for the way of a hair to its loc','',[1.2,2.6],assumption],['!v.retwistEvery?«.3»:1','Share of the way to the loc that hair runs flat on the scalp where nobody ever gathers it','share',[.1,.8],assumption,'','read off photos']
 ])
 within('grown.js',[['','',22,'Units, joints of the guide line, sizes of lists, memory for earlier days',computing]])
+of('root-hairs.js',[['const together=«.5»','Share of the standing hairs that carry a loc at the least when somebody pulls at it','share',[.3,.9],assumption,'','hair that nothing holds yet is a tuft, and a hand has all of it at once'],['graspable=«10»','Shortest hair that fingers can hold','mm',[5,20],assumption]])
 of('surface.js',[['const body=«.89»','Share of the half width inside which nothing of a hair can be reached','share',[.7,.97],assumption,'','as for the older locs'],['const least=«1.5»','Shortest stretch of hair that can be reached','mm',[.5,4],assumption,'','as for the older locs']])
 within('surface.js',[['','',15,'Distance of the points of a hair, sizes of lists, places in an axis frame, rounding',computing]])
 of('drawing.js',[
  ['return [«255», 240, 218]','Colour of a white hair: red, of 255','',[200,255],assumption],['return [255, «240», 218]','green','',[190,255],assumption],['return [255, 240, «218»]','blue','',[160,250],assumption],
  ['l = «2.8» + 5.4','Lightness of the darkest hair, of 255','',[1,8],assumption,'','shades that were matched to photos of 4C hair'],['2.8 + «5.4» * a','how much lighter single hairs are','',[0,15],assumption],['+ «4.8» * b * b','the same, for few','',[0,15],assumption],['[«1.04» * l, .84','Share of red','',[1,1.2],assumption],['l, «.84» * l','of green','',[.7,1],assumption],['«.73» * l]','of blue','',[.5,1],assumption],
+ ['const open = «.85»','How much less dark a plait is inside, because every strand comes to the surface again and again','share',[.5,1],assumption],['strands > 1 ? «.35» : .5','Half width of the dark inside of a loc made of strands, against its own','share',[.2,.5],assumption],
  ['m) => «.86» + .28','Lightness of a hair changes along it: at least this share','share',[.5,1],assumption],['.86 + «.28» * draw(seed','and at most so much more','share',[0,1],assumption]
 ])
-within('drawing.js',[['','',106,'How finely a loc is drawn from which distance, how dark the unseen inside is, sizes of lists, rounding: the picture only',computing]])
-within('crew.js',[['','',3,'Room in lists',computing]])
+within('drawing.js',[['','',111,'How finely a loc is drawn from which distance, how dark the unseen inside is, sizes of lists, rounding: the picture only',computing]])
+within('crew.js',[['','',4,'Room in lists',computing]])
 within('crowd.js',[['','',24,'File of a solved patch: step, unit, letters at its head, distance between two hairs by which the nearest patch is chosen',computing]])
 within('inside.js',[['','',25,'File of a solved block: step, unit, letters at its head, distance by which the nearest block is chosen',computing]])
 within('lists.js',[['','',4,'Places in lists',computing]])
+// The five words of the trade. These numbers only read a loc, nothing in the growth asks for them.
+of('stages.js',[
+ ['root:«25»','Stretch next to the skin that never counts as locked','mm',[10,50],professional,'05-R01','"an inch or so"'],['few:«.06»','Single ends that stand out beyond the loc are left out while they are fewer than this share of its hairs','share',[.02,.15],assumption],
+ ['bud:{order:«.6»','What may be left of the starting pattern in a bud (1 = all of it)','share',[.3,.8],assumption],['skin:«12.7»','Hair next to the skin in which no bud is looked for: half an inch','mm',[5,25],assumption],
+ ['teen:«.9»','Share of a loc that is at least half locked from "Teen" on','share',[.7,1],assumption,'05-T17','professionals say that it does not come undone in the wash any more, nobody counts it'],['mature:«.8»','Share of a loc that is locked from "Mature" on','share',[.6,.95],assumption,'05-T19, T21'],
+ ['end:{pieces:«3»','Pieces of 2 mm of hair that are looked at as the end','',[2,6],assumption],['pieces:3,order:«.4»','What may be left of the coil in a closed end','share',[.2,.6],assumption,'05-T19'],
+ ['along:«8»','Stretch of a loc over which it is asked whether new growth is still loose','mm',[4,20],assumption,'','shorter than the 12.7 mm in which the trade counts new growth, longer than one piece of hair'],
+ ['rooted:{free:«2»','Free hair between two holds in a firm place','mm',[1,3],assumption],['free:2,share:«.5»','Share of a loc that is firm from "Rooted" on','share',[.3,.8],assumption,'05-T16'],
+])
+of('frizz.js',[
+ ['off=«1»','A hair stands off where it is further than this from the surface of the loc','mm',[.3,3],assumption,'','at the surface the hair of a loc thins out over about a millimetre'],['every=«.5»','Distance of the points at which a hair is looked at','mm',null,computing],
+ ['bare=«1.1»','A loc stands free where hair from holes beside it makes it at most so many times as wide','',[1.02,1.5],assumption],['least=«5»','Shortest free part whose frizz is counted','mm',[2,20],assumption],['(i,f)=>«.5»','Half of a width','',null,maths],
+])
+of('levers.js',[['places=[[«.2»,0]','Places that stand for a whole head, in the directions of the map of the scalp','rad',null,computing]])
+within('levers.js',[['','',19,'The other places that stand for a whole head, and the smallest number whose logarithm is taken',computing]])
+within('even.js',[['','',4,'Outermost place and first columns of the grid as in lab/grid.js, and a number that stands for "never"',computing]])
 within('person.js',[['','',4,'Heads that are kept aside (9001 to 9112), tries, largest number of a head',computing]])
 within('record.js',[['','',1,'Rounding',computing]])
 within('root-hairs.js',[['','',7,'Points of a guide line, rounding, the two shares of the root hairs whose heights every guide keeps (0.6 and 0.95, asked for by the scalp)',computing]])
 within('settings.js',[['','',1,'Rounding',computing]])
 within('square.js',[['','',17,'Number of a head, points of a hair, smooth curve through points, rounding',computing]])
-within('summary.js',[['','',3,'A loc is called by the part that makes up half of it',computing]])
+within('summary.js',[['','',1,'Rounding',computing]])
 within('vectors.js',[['','',1,'Rounding',computing]])
 within('way.js',[['','',17,'Axes along a smooth curve',maths]])
-within('random.js',[['','',113,'Draws at random from counters (murmur3), what each draw is for, polynomials of the normal distribution',maths]])
+within('random.js',[['','',117,'Draws at random from counters (murmur3), what each draw is for, polynomials of the normal distribution',maths]])
 within('mathx.js',[['','',62,'e to a power, logarithm, sine, cosine, angle (fdlibm)',maths]])
 within('checksum.js',[['','',19,'Checksum of a head (murmur3)',maths]])
 /** @type {readonly {file:string,text:string,at:number,value:number,what:string,unit:string,low:?number,high:?number,evidence:string,ids:string,note:string}[]} `at` = where the number begins in the text */

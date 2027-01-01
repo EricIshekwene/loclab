@@ -10,6 +10,7 @@ import {hookedPerMm} from './loc.js'
 import {exp,pow} from './mathx.js'
 import {draw,purposes as P} from './random.js'
 import {slide,tools} from './roots.js'
+import {looseTips,shapeOf,spotsOf} from './shape.js'
 import {combing,scales} from './wear.js'
 const {max,min}=Math
 
@@ -96,18 +97,20 @@ export const acts={
   if(v.separateBy>0)l.separate(forTwist);const [from]=piecesOf(l,e.part);l.hooks(e.passes,l.at(from),l.skin,e.id??0)
   l.plot.ids.forEach((_,i)=>l.hooks(caught*e.passes,l.placeFromSkin(fresh),l.skin,(e.id??0)+1000*(i+1),{side:i+1}));strain(l,1)
  },
- /** Scissors or clippers go along the loc and take what stands out. New growth is left alone. */
- trimfuzz(l,e){l.work(p=>p.trim(e.mm,l.placeFromSkin(fresh/2)))},
- /** The end is hooked through itself until it is round. */
- closetip(l,e){l.hooks(2,l.placeFromTip(0),l.placeFromTip(tipMm),e.id??0)},
+ /** Scissors go along the loc and take what stands out from it, of every loose tip all but the last mm before its first tangle. They see what the drawing shows, see `tipsOf`. New growth is left alone. */
+ trimfuzz(l,e){
+  const to=l.placeFromSkin(fresh/2),far=l.aside(()=>looseTips(shapeOf(l,{at:spotsOf(l.plot)}))).filter(t=>t.tip<to&&(t.shows||t.over>0&&!t.turns))
+  l.work(p=>{for(const {h,tip,held,speed,mm} of far){const off=min(held,mm)-e.mm;if(off>0)p.snip(h,tip+off/speed)}})
+ },
+ closetip(l,e){closed(l,e.id??0)},
  /** The loc is opened from its end on, wet and with conditioner. */
- combout(l,e){l.work(p=>p.combOut(l.placeFromTip(e.minutes*opened),20,slide.damp*conditioned))},
+ combout(l,e){l.work(p=>p.combOut(l.placeFromTip(e.minutes*opened),20,slide.damp*conditioned));l.set('drawnIn',-Infinity)},
  brush(l,e){l.act({strokes:strokesOf.brushing(e)});l.work(p=>p.comb(e.strokes/combing.strokes))},
  /** Two or more locs become one body, from the skin on. The hook takes the hair of each of them in turn and draws it through the other, so each loc does its own half. */
  combine(l,e){const to=e.upToMm>0?l.placeFromSkin(e.upToMm):l.at(0);l.join(e.with,to);if(e.how!==1)for(const id of e.with){const i=l.plot.ids.indexOf(id);l.hooks(hooked,to,l.skin,(e.id??0)+1000*(i+1),{side:i+1,perMm:hookedPerMm,loops:hookedLoops})}},
  /** Locs that were made one come apart where they met. A loc that was always one is torn through its middle instead: that makes two locs of it, see `remade` in grown.js. */
  split(l,e){const {over,cuts}=tools[e.tool];l.part(e.with,{force:e.force,damp:e.damp,over,cuts,upTo:e.upToMm||Infinity})},
- start(l,e){l.begin(e.how)},
+ start(l,e){l.begin(e.how,{gel:e.gel})},
  /** Beads, cuffs or rings hang on the hair where they were put, so they move away from the skin with it. Where they sit they rub. They come off again after `forDays`, see `Schedule` in care.js. */
  beads(l,e){
   const id=e.id??0,more=e.grams/1.3e-3,i=l.pieceAt(e.off?l.beads.get(id)??-1e9:l.placeFromTip(e.atMm));if(!e.off){l.beads.set(id,l.at(i)+1);l.hung[i]+=more;return}
@@ -120,8 +123,8 @@ export const acts={
  // ---------------------------------------------------------------- scissors and combs
  cut(l,e){l.cut(e.fromTipMm)},
  shave(l,e){l.shave(e.leftMm)},
- /** The ends are closed with a flame: the last of them burns off, and the hair behind it melts. */
- singe(l){l.cut(3,{keeps:false});treat(l,heated(230,5),l.pieceAt(l.placeFromTip(0)),l.pieceAt(l.placeFromTip(tipMm))+1)},
+ /** The ends are closed with a flame: the last of them burns off, and what is left sticks together. The hair behind is weaker then. It keeps its curl, because the flame is gone before it is hot all through. */
+ singe(l,e){l.cut(3,{keeps:false});treat(l,{...heated(230,5),curled:1},l.pieceAt(l.placeFromTip(0)),l.pieceAt(l.placeFromTip(tipMm))+1);closed(l,e.id??0)},
  /** Something sticks a stretch of the loc together. It rubs so much that nothing slides there any more, and it goes out as slowly as old product. */
  stuck(l,e){const a=l.pieceAt(l.placeFromTip(e.atMm+e.mm/2)),b=l.pieceAt(l.placeFromTip(max(0,e.atMm-e.mm/2)));for(let i=min(a,b);i<=max(a,b);i++){l.residue[i]+=.5;l.rough[i]*=3}},
  // ---------------------------------------------------------------- hair and body
@@ -139,6 +142,10 @@ export const acts={
 const bandMm=100
 /** Loc that counts as its tip when somebody closes it [mm]. @source assumption */
 const tipMm=15
+/** Passes of the hook through each mm of a loose end, until the end of a loc is round. @source assumption: then it takes every loose end close to its tip */
+const passes=1
+/** The end is hooked through itself until it is round: every loose end longer than a hook can take is wound in close to its tip, and hair that reaches further than the loc is drawn into it. */
+const closed=(l,id)=>{l.hooks(1,l.at(0),l.placeFromTip(tipMm),id,{perMm:passes});l.set('drawnIn',l.placeFromTip(0))}
 /** Loc that is combed out in a minute [mm]. @source 08-E01 to E05: a quarter of an hour to two hours for a loc; a loc of 20 cm in 25 minutes: assumption */
 const opened=8
 /** Windings with each neighbour that a pass of a hook makes by mistake, for each loose hair near the skin. @source a patent application on loc tools says that hooks catch hair of the next loc (06-J20); how often is an assumption */

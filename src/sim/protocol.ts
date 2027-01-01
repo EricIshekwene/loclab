@@ -27,6 +27,8 @@ export interface Row {
   root: [number, number, number]
   normal: [number, number, number]
   box: [number, number, number, number]
+  // Beads, cuffs or rings on it: middle from the skin along the loc, half widths inside and outside, length [mm].
+  beads?: {at: number; inner: number; outer: number; long: number}[]
   // Not a loc but a square of scalp with single hairs. Its line runs straight up to
   // the ends of the hair, `radius` reaches from its middle to a corner. The number says
   // how many times as wide as the square its hair is.
@@ -162,7 +164,12 @@ export interface Grown {
   half: number
   locked: number
   free: number
-  stage: 'loose' | 'half locked' | 'locked'
+  // New growth from the skin on: how long the loose stretch is, and the half locked one after it, along the loc.
+  root: {loose: number; half: number}
+  // How far it is, in the words of the trade, and what the rules in lab/hair/stages.js look at:
+  // shares of the loc, without the stretch next to the skin, with a hold at least every 10, 4 and 2 mm.
+  stage: 'Starter' | 'Budding' | 'Teen' | 'Mature' | 'Rooted'
+  reached: {bud: boolean; half: number; locked: number; firm: number; coil: number; closed: boolean}
   // The last hand that drew this loc from its neighbours, and how many hairs cross there still.
   opening: {day: number; slid: number; broke: number; left: number} | null
   // Hairs that broke under a comb, hairs that wore through, and what a strong pull tore off.

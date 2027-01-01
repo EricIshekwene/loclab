@@ -22,6 +22,8 @@ const ofHole=['run','area','first','born','stops','falls','next','speed','genera
 const books=['gone','cutOff','lostHairs']
 /** Numbers of a piece that are mixed, and those that come from the loc that brings most of the hair there; how it was twisted and when, `laid`, comes from the one that brings most of the order. */
 const mixed=['order','packing','contour','added','steady','opens','ownCoil','hookSum','worn','wornIn','sound','soundIn','lint','frayed','later','laterWet','laterGain','rough','oil','gel','residue','curled','flat','gap','dark','mould'],taken=['luck','hookMade','frays','tint'],laid=['style','turned']
+/** What is kept of the last wash, the last hairstyle, the last parting of the roots and the last hand that laid them: that of the loc whose body it gets. */
+const ofHands=['damp','dampSince','tension','tensionAt','gathered','pulled','openAt','openSlid','openBroke','openLeft','drawnIn']
 /** What a piece without hair is like, see `go` in days.c. */
 const empty=(name,packing,rest)=>({packing,contour:rest,ownCoil:rest,sound:1,soundIn:1,rough:1,curled:1,dark:1,luck:1})[name]??0
 /** What the lists say of a hole that has no hair and never gets one. */
@@ -119,7 +121,7 @@ export function regroup({given,box,near,parents,takes,keeps=(k,p)=>p.body,split=
  // ---- numbers of the whole loc
  const body=old.filter(p=>p.body),now=own[0],of=(p,i)=>p.own[0][i],most=(i,of_=old)=>of_.reduce((m,p)=>max(m,of(p,i)),0),sum=i=>body.reduce((m,p)=>m+of(p,i),0),main=body[0]??old[0],all=name=>{let x=0;for(let k=0;k<count;k++)x+=get(name,k);return x}
  const change={day,size,from,fallen,lost:all('lostHairs'),lostMm:all('gone'),cutMm:all('cutOff'),farthest:old.reduce((m,p)=>{for(let k=0;k<p.loc.holes;k++)if(p.to[k]>=0)m=max(m,p.hole('run',k));return m},begun.state.own[0][S.farthest]),since:day,skin:parents[0].loc.skin};for(const name in change)now[S[name]]=change[name]
- now[M.halves]=most(M.halves);for(const name of ['combed','wornOff','torn','tears','slid','broke'])now[M[name]]=split&&!body.length?0:sum(M[name]);for(const name of ['damp','dampSince','tension','tensionAt'])now[M[name]]=of(main,M[name]);now[M.one]=old.length===1||same?turned(of(old[0],M.one),heirs[0]):0
+ now[M.halves]=most(M.halves);for(const name of ['combed','wornOff','torn','tears','slid','broke'])now[M[name]]=split&&!body.length?0:sum(M[name]);for(const name of ofHands)now[M[name]]=of(main,M[name]);now[M.one]=old.length===1||same?turned(of(old[0],M.one),heirs[0]):0
  const beads=body.flatMap(p=>[...p.loc.beads]),brought={count:guests.who.length,who:Float64Array.from(guests.who),x:Float64Array.from(guests.x),y:Float64Array.from(guests.y),wide:Float32Array.from(guests.wide),thin:Float32Array.from(guests.thin),mm:Float64Array.from(guests.mm),from:Float64Array.from(guests.from)}
  return new Loc({...given,state:{room:size,goneRoom,own:[...own,list],clock,beads,guests:brought.count?brought:undefined,worked:old.filter(p=>p.body||split).flatMap(p=>p.loc.worked)}}).relay()
 }

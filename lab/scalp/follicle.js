@@ -381,6 +381,23 @@ export function countHoles({box,density,settings:given=usual,width=1,depth=1,see
  return count
 }
 
+/** All hair groups of a head with the number of their holes, for a parting that goes by hairs and not by area.
+ * @param {object} options - the head, see `countHoles` [none]
+ * @param {number} options.density - holes of this head, mean of crown, back and temple [per cm2]
+ * @param {object} options.settings - scalp settings; missing ones get their default [units of evidence.js]
+ * @param {number} options.width - factor on the width of the head [ratio]
+ * @param {number} options.depth - factor on the length of the head [ratio]
+ * @param {number} options.seed - seed of the head [none]
+ * @returns {object} {u, v, holes}: middle of every group [rad], its holes [hairs], in the order of their numbers
+ * @equation none, see `unitField` and `sizesOf`
+ * @source `sizesOf`
+ * @limits see limits: hole-density, hole-size
+ */
+export function groupsOf({density,settings:given=usual,width=1,depth=1,seed=2026}){
+ const settings={...usual,...given},field=unitField({seed,unitDensity:settings.unitDensity,width,depth})
+ return {u:field.u,v:field.v,holes:sizesOf(field,Array.from({length:field.count},(_,i)=>i),density,settings,seed)}
+}
+
 /** How many hairs each group of a section gets. The sum is exactly the engine's count.
  * @param {object[]} places - result of `layoutAt` for every group [none]
  * @param {number[]} units - group numbers [none]

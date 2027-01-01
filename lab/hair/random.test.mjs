@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import * as x from './mathx.js'
-import {bell,bellAt,draw,hash,nameNumber,purposes} from './random.js'
+import {bell,bellAt,draw,hash,nameNumber,purposes,shareBelow} from './random.js'
 
 const apart=(a,b)=>{const f=new Float64Array([a,b]),i=new BigInt64Array(f.buffer);const d=i[0]-i[1];return Number(d<0n?-d:d)}
 test('own exp, log, sin, cos stay within 1 or 2 last digits of the platform',()=>{
@@ -37,6 +37,9 @@ test('draws are even, and neighbours know nothing of each other',()=>{
  // Other head, other purpose: no link either.
  let s=0,q=0;for(let t=0;t<n;t++){s+=(draw(1,6,t)-.5)*(draw(2,6,t)-.5);q+=(draw(1,6,t)-.5)*(draw(1,7,t)-.5)}
  assert.ok(Math.abs(12*s/n)<4/Math.sqrt(n)&&Math.abs(12*q/n)<4/Math.sqrt(n))
+})
+test('the share of people below a value is the way back from a draw on the bell curve',()=>{
+ for(const p of [1e-9,1e-4,.01,.2,.5,.77,.975,.9999])assert.ok(Math.abs(shareBelow(bellAt(p))/p-1)<1e-6,`${p}: ${shareBelow(bellAt(p))}`);assert.equal(shareBelow(0),.5);assert.ok(Math.abs(shareBelow(1)+shareBelow(-1)-1)<1e-12)
 })
 test('purposes are all different, names too',()=>{
  assert.equal(new Set(Object.values(purposes)).size,Object.keys(purposes).length)

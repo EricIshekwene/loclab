@@ -130,7 +130,7 @@ function Everything() {
     ['Settings', [
       growable && !square && {name: `Real hairs only: turn ${ownHairs ? 'off' : 'on'}`, icon: scale, card: 'Hair', words: 'grow engine every hair hole day by day realistic', run: () => { lab.show('hair'); void lab.realHairs(!ownHairs) }},
       !ownHairs && !square && {name: 'Stage', icon: scale, card: 'Hair', words: 'starter budding teen mature rooted age', run: () => lab.show('hair')},
-      !square && {name: 'Parting pattern', icon: scale, card: 'Hair', words: 'grid aligned staggered uneven parting', run: () => goToSetting('pattern', 'hair')},
+      !square && {name: 'Parting pattern', icon: scale, card: 'Hair', words: 'grid aligned staggered uneven even parting', run: () => goToSetting('pattern', 'hair')},
       ...[...settings as Item[], ...living ? scalpSettings as Item[] : [], ...ownHairs || square ? grownRows : [], ...square ? squareSettings as Item[] : []]
         .filter(s => s.key !== 'ageDays' && !(s.key === 'count' && here.view === 'pair') && (square ? !!onSquare(s.key, s.group) : !(ownHairs && grown.without(s.key, s.group)))).map(({key, label, group, help}) => ({name: label, icon: scale, card: labelOf(homeOf(key, group)[0]), words: help, run: () => goToSetting(key, group)})),
       ...(ownHairs || square ? [] : switches as {key: string; label: string; help: string}[]).map(({key, label, help}) => {

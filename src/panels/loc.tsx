@@ -3,6 +3,7 @@ import {Fragment, useEffect, useRef, useState} from 'react'
 import {ArrowLeft, ArrowRight} from 'lucide-react'
 import {tell} from '@/state/tell'
 import {fields} from '#lab/design.js'
+import {evenly} from '#lab/grid.js'
 import {Hint} from '@/components/app/hint'
 import {useWhole} from '@/components/app/layers'
 import {Card, closePanel, Folds, More} from '@/components/app/panel'
@@ -28,6 +29,7 @@ const own: [key: string, name: string, unit: string, digits: number, about: stri
   ['growth', 'Loose hair at the start', 'mm', 1, 'Loose hair between skin and loc on day 0'], ['rate', 'Growth rate', 'mm/day', 3, 'How fast the hairs of this loc grow'],
   ['u', 'Root, sideways', '%', 1, 'Larger is further right, as you see the face'],
   ['v', 'Root, front to back', '%', 1, 'Larger is further back on the head'],
+  ['share', 'Hair of this loc', 'times', 2, '1 is as much as the others get'],
 ]
 
 export const LocPanel = ({className}: {className?: string}) => useSquare() ? <HairDetails className={className} /> : <LocDetails className={className} />
@@ -82,7 +84,7 @@ function LocDetails({className}: {className?: string}) {
       <Folds holds={parts}>
         {grown && <More title="All its numbers" about="All numbers of this loc, hair by hair"><Readings label={'Numbers of loc ' + id} rows={countsOf(grown)} /></More>}
         <More title="Values of this loc only" about="Make this loc longer, thicker or faster">
-          <Own id={id} values={values} now={now} only={grown ? places : undefined} />
+          <Own id={id} values={values} now={now} only={[...grown ? places : own.map(([key]) => key).filter(key => key !== 'share'), ...Number(settings.pattern) === evenly ? ['share'] : []]} />
         </More>
         {single && !grown && <More title="One single hair" about="Pick one hair to pull, pluck or cut"><OneHair /></More>}
       </Folds>
@@ -95,14 +97,14 @@ const parts = {'One single hair': ['one hair']}
 const none: Record<string, number> = {}
 // A loc that grows hair by hair can only be given another place. All else follows from its hairs.
 const places = ['u', 'v']
-function Own({id, values = none, now, only}: {id: string; values?: Record<string, number>; now?: Record<string, number>; only?: string[]}) {
+function Own({id, values = none, now, only}: {id: string; values?: Record<string, number>; now?: Record<string, number>; only: string[]}) {
   const [typed, setTyped] = useState<Record<string, number | null>>({}), [said, say] = useState<[key: string, why: string]>(['', ''])
   useEffect(() => setTyped({}), [id, values])
   const next = {...values, ...typed}, changed = Object.keys(typed).some(k => typed[k] !== (values[k] ?? null))
   const apply = () => void lab.act('Changing loc ' + id, 'adjust', id, Object.fromEntries(Object.entries(next).filter(([, v]) => v !== null && v !== undefined)))
   return (
     <form className="grid gap-1" onSubmit={e => { e.preventDefault(); apply() }}>
-      {own.filter(([key]) => !only || only.includes(key)).map(([key, name, unit, digits, about]) => {
+      {own.filter(([key]) => only.includes(key)).map(([key, name, unit, digits, about]) => {
         const [low, high] = (fields as Record<string, number[]>)[key]
         const take = (v: number | null) => setTyped(t => ({...t, [key]: v}))
         return <div key={key}>

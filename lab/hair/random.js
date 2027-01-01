@@ -3,7 +3,7 @@
 // A usual random generator hands out one number after the other, so the result depends on who asks first. Here every
 // number belongs to a question: "this head, growing time, hair 4711, generation 3". The same question always gets the
 // same answer, whatever was asked before, in which order, on how many threads, and however the days are cut.
-import {log} from './mathx.js'
+import {exp,log} from './mathx.js'
 const {imul,sqrt}=Math
 
 const word=(h,k)=>{k=imul(k,0xcc9e2d51);k=imul(k<<15|k>>>17,0x1b873593);h^=k;return imul(h<<13|h>>>19,5)+0xe6546b64|0}
@@ -44,6 +44,10 @@ export function bellAt(p){
    (((((((r*2.04426310338993978564e-15+1.4215117583164458887e-7)*r+1.8463183175100546818e-5)*r+7.868691311456132591e-4)*r+.0148753612908506148525)*r+.13692988092273580531)*r+.59983220655588793769)*r+1)}
  return q<0?-x:x
 }
+/** Share of the bell curve (mean 0, SD 1) that lies below a value: the way back from `bellAt`.
+ * @equation 1/2 + e^(-z^2/2) / sqrt(2 pi) x (z + z^3/3 + z^5/(3 5) + z^7/(3 5 7) + ...), until a term no longer counts
+ */
+export function shareBelow(z){if(z<=-8)return 0;if(z>=8)return 1;let term=z,sum=z;for(let k=3;sum+term!==sum;k+=2){term*=z*z/k;sum+=term}return .5+sum*exp(-z*z/2)/2.5066282746310002}
 /** Bell curve draw with mean 0 and SD 1. The largest possible is 6.4. */
 export const bell=(seed,purpose,who=0,which=0,when=0)=>bellAt(draw(seed,purpose,who,which,when))
 

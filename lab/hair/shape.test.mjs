@@ -84,7 +84,8 @@ const sheetOn=async(more,low,high,pair=['L01.06','R01.06'])=>{
 /** Hair in a strip over the border between the two against hair in strips of the same width over the middle of both sections. */
 const overBorder=places=>{const near=(x,w=.15)=>places.filter(q=>Math.abs(q-x)<w).length;return near(0)/(.5*(near(-1)+near(1)))}
 test('roots that nobody separates grow into one closed sheet, and separated ones stay two locs',async()=>{
- const one=await sheetOn({'hair.separateBy':0},8,14),two=await sheetOn({'hair.separateBy':2},8,14),[a,b]=one.sim.strands
+ // Nobody lies on the top of the head, so nothing rubs there at night, and roots take half a year longer to join than at the side and the back.
+ const one=await sheetOn({'hair.separateBy':0,ageDays:545},8,14),two=await sheetOn({'hair.separateBy':2},8,14),[a,b]=one.sim.strands
  // On the top, at the side and at the back of the head: how much of the hair over the middle of the sections stands over their border.
  const shares=[overBorder(one.places)];for(const pair of [['L04.05','L04.06'],['R02.14','R02.15']])shares.push(overBorder((await sheetOn({'hair.separateBy':0},8,14,pair)).places))
  assert.ok(shares.every(x=>x>.45)&&shares.reduce((x,y)=>x+y)/3>.55,`joined: ${shares.map(x=>x.toFixed(2))}`);assert.ok(overBorder(two.places)<.3,`separated after every wash: ${overBorder(two.places).toFixed(2)}`)

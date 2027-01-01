@@ -5,6 +5,7 @@ import {isOutside} from './lists.js'
 import {mmBetween} from './loc.js'
 import {firstHolds} from './root-hairs.js'
 import {crossing} from './roots.js'
+import {stageNames} from './stages.js'
 import {summaryOf} from './summary.js'
 import {rowId} from './tangles.js'
 const {min}=Math
@@ -41,11 +42,11 @@ export function recordOf(h,s,count=footprint(h,s).hairs){
 
 /** All locs of a head together, counted from their hairs.
  * @param {object[]} all - guides of the locs @param {object} s - settings of the case
- * @returns {{locs:object[],totals:object}} locs = `summaryOf` for each, with its id; totals: locs, holes, standing, growing, resting, empty, held, lost, lostMm [mm], grams; length and width as {least, middle, most} [mm]; stages = number of locs that are loose, half locked and locked
+ * @returns {{locs:object[],totals:object}} locs = `summaryOf` for each, with its id; totals: locs, holes, standing, growing, resting, empty, held, lost, lostMm [mm], grams; length and width as {least, middle, most} [mm]; stages = number of locs at each of the five stages of stages.js
  */
 export function headOf(all,s){
  const locs=all.map(h=>({id:h.id,...summaryOf(h,s)})),sum=key=>locs.reduce((a,l)=>a+l[key],0),range=key=>{const l=locs.map(x=>x[key]).sort((a,b)=>a-b);return {least:l[0]??0,middle:l[l.length>>1]??0,most:l.at(-1)??0}},totals={locs:locs.length}
  for(const key of ['holes','standing','growing','resting','empty','held','lost','lostMm','grams'])totals[key]=sum(key)
- totals.length=range('length');totals.width=range('width');totals.stages={loose:0,'half locked':0,locked:0};for(const l of locs)totals.stages[l.stage]++
+ totals.length=range('length');totals.width=range('width');totals.stages=Object.fromEntries(stageNames.map(n=>[n,0]));for(const l of locs)totals.stages[l.stage]++
  return {locs,totals}
 }

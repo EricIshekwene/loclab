@@ -9,7 +9,9 @@ const on = {'hair.on': true}, kinds = eventKinds.filter(k => k.ready), labelOf =
 // What is needed most is a button of its own. Everything else lies in the fold of its group.
 const usual = ['retwist', 'wash', 'separate', 'interlock', 'cut', 'product']
 // How often it comes again is asked for apart from the other values.
-const again = ['every', 'times'], valuesOf = ({options}) => options.filter(o => o.ready && !again.includes(o.key))
+// The values that the form asks for, with the usual choices: some count only for one of them.
+const again = ['every', 'times'], counts = (options, o) => !o.only || Object.entries(o.only).every(([key, list]) => list.includes(options.find(x => x.key === key).value))
+const valuesOf = ({options}) => options.filter(o => o.ready && !again.includes(o.key) && counts(options, o))
 const time = app => app.page.getByRole('region', {name: 'Time', exact: true})
 const mark = (app, name) => time(app).getByRole('button', {name, exact: true})
 const list = app => app.look(() => lab.case.events)
@@ -53,6 +55,26 @@ test('care: a day, a place and its values', async ({app}) => {
   await app.look(() => lab.undo()); await app.still()
   expect(await list(app)).toEqual([]); expect(await loc(app)).toEqual(before)
   await expect(app.card).toContainText('Nothing besides the habits below.')
+})
+
+// Scissors need no strength of the hand, and an end that is put back has no height. What counts for no choice is not asked.
+test('care: only the values that count', async ({app}) => {
+  await app.given({...on, ageDays: 40}); await app.openCard('Growth')
+  const some = kinds.filter(k => k.options.some(o => o.only)), asked = async kind => (await form(app).locator(`[data-setting^="${kind}."]`).evaluateAll(list => [...new Set(list.map(e => e.dataset.setting.split('.')[1]))])).sort()
+  expect(some.map(k => k.kind)).toEqual(expect.arrayContaining(['separate', 'split', 'repair', 'colour']))
+  for (const {kind, label, options} of some) {
+    await plan(app, label)
+    const [key] = Object.keys(options.find(o => o.only).only), chooser = options.find(o => o.key === key), counts = value => options.filter(o => !['every', 'times'].includes(o.key) && (!o.only || o.only[key].includes(value))).map(o => o.key).sort()
+    for (const value of new Set([chooser.value, ...chooser.options.keys()])) {
+      if (value !== chooser.value) await pick(app, form(app), chooser.label, chooser.options[value])
+      await expect.poll(() => asked(kind), {message: `${label}: ${chooser.options[value]}`}).toEqual(counts(value))
+    }
+    await app.look(() => lab.store.set({plan: null}))
+  }
+  // The line in the list says only these as well.
+  const name = labelOf('separate')
+  await plan(app, name); await pick(app, form(app), 'With', 'Scissors'); await done(app)
+  await expect(line(app, name, 40)).toContainText('Scissors'); await expect(line(app, name, 40)).not.toContainText(/\d N/)
 })
 
 // "Turn on" only led to the switch. And nobody knew that it puts other locs on the head.

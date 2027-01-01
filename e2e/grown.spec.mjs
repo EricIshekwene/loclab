@@ -112,7 +112,7 @@ test('grown: what a loc says about itself', async ({app}) => {
   await expect(app.button('One single hair')).toHaveCount(0)
   // The label of a phone only has room for the length.
   await app.look(() => lab.show(null))
-  await expect(app.page.getByRole('group', {name: `Loc ${loc.id}`})).toContainText(`${Math.round(loc.length)} mm${app.phone ? '' : ` · ${loc.fresh.toFixed(1)} mm loose`}`)
+  await expect(app.page.getByRole('group', {name: `Loc ${loc.id}`})).toContainText(`${Math.round(loc.length)} mm${app.phone ? '' : ` · ${loc.root.loose.toFixed(1)} mm loose`}`)
 })
 
 test('grown: locs that grow together', async ({app}) => {

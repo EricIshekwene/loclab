@@ -16,7 +16,8 @@ import {ToggleGroup, ToggleGroupItem} from '@/components/ui/toggle-group'
 import {againOn, common, eventsOf, idle, inPlace, kindsOf, openKinds, placed, usually, whereFor, type CareEvent, type EventKind, type Fact, type Where} from '@/state/events'
 import {lab, useCase, useLab, useSettings} from '@/state/lab'
 import {about} from '@/state/time'
-import {reading} from '@/state/reading'
+import {counts, reading} from '@/state/reading'
+import {split} from '@/state/short'
 import {BothDays} from './both-days'
 import {Hint} from './hint'
 import {More, OneOf} from './panel'
@@ -35,7 +36,7 @@ const repeated = (event: CareEvent) => Number(event.every ?? 0) > 0
 // Its values in a few words, for the line in the list. First how it comes again.
 function inShort({options, again}: EventKind, event: CareEvent) {
   const [every] = again, times = Number(event.times ?? 0), more = repeated(event) ? [`every ${reading(every).text(Number(event.every))}`, ...times > 0 ? [`${whole(times)} ${times === 1 ? 'time' : 'times'}`] : []] : []
-  return [...more, ...options.map(item => {
+  return [...more, ...options.filter(item => counts(item, event, options)).map(item => {
     const value = Number(event[item.key] ?? item.value)
     return item.options ? item.options[value] : item.key === 'hairs' ? `${whole(value)} ${value === 1 ? 'hair' : 'hairs'}` : reading(item).text(value)
   })].join(' · ')
@@ -122,7 +123,7 @@ function Fields({kind, event, set, remove}: {kind: EventKind; event: CareEvent; 
         {about(day)[0].toUpperCase() + about(day).slice(1)}{day > now ? ' · still to come' : day === now ? ' · today' : ` · ${whole(now - day)} ${now - day === 1 ? 'day' : 'days'} ago`}
       </p>
       {kind.where !== 'head' && (kind.kind === 'combine' ? <Together where={event.where} set={where => set({where})} /> : <Place kind={kind} where={event.where} set={where => set({where})} />)}
-      {kind.options.map(item => <ValueLine key={item.key} name={`${kind.kind}.${item.key}`} item={item} value={Number(event[item.key] ?? item.value)} usual={item.value} set={value => set({[item.key]: value})} />)}
+      {kind.options.filter(item => counts(item, event, kind.options)).map(item => <ValueLine key={item.key} name={`${kind.kind}.${item.key}`} item={item} value={Number(event[item.key] ?? item.value)} usual={item.value} set={value => set({[item.key]: value})} />)}
       {kind.settings?.map(key => <SettingRow key={key} name={key} />)}
       {kind.again.length > 0 && <SwitchRow name="Repeat" help="From this day on, again and again" on={repeated(event)} set={on => set({every: on ? usually : 0, times: 0})} />}
       {repeated(event) && kind.again.map(item => item.key === 'every' ? {...item, min: 1, value: usually} : item).map(item =>
@@ -197,7 +198,8 @@ function Plan() {
     const choices = (list: EventKind[]) => (
       <div className="grid grid-cols-2 gap-1.5">
         {list.map(({kind, name, help, icon: Icon}) => (
-          <Hint key={kind} text={help} side="top"><button type="button" onClick={() => lab.plan(kind)} className="flex min-h-10 items-center gap-2 rounded-xl bg-muted px-2.5 py-1.5 text-left text-xs leading-tight font-medium outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 pointer-coarse:min-h-11">
+          // Here one sentence is enough. Whoever chooses it finds the rest in its form.
+          <Hint key={kind} text={split(help).main} side="top"><button type="button" onClick={() => lab.plan(kind)} className="flex min-h-10 items-center gap-2 rounded-xl bg-muted px-2.5 py-1.5 text-left text-xs leading-tight font-medium outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 pointer-coarse:min-h-11">
             <Icon className="size-4 shrink-0 text-primary" aria-hidden />{name}
           </button></Hint>
         ))}

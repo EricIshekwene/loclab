@@ -73,13 +73,13 @@ test('where no loc comes to, the loose hair starts one',()=>{
  // It is as short as the loose hair was, turned like the coils with which this person once began, and it grows into a loc of its own.
  const near=asNow(now(cells.find(c=>adjacent(c,cells.find(o=>o.id===id))&&!empty.includes(c)).id,300));assert.ok(long(l)<.3*long(near),`${long(l)} and ${long(near)} mm`);assert.ok(stands(l).every(k=>l.lengthOf(k)<60));assert.ok(l.order[l.pieceAt(l.skin-5)]>.5);assert.equal(l.counts().locked,0)
   // Under it stays the loose hair of every start. New parts are a day with a retwist, and that hair is twisted in the way of this person.
-  const above=aboveOf(starts[usual['hair.start']],valuesOf(usual));assert.ok(above>10);for(const x of [6,10])assert.equal(l.style[l.pieceAt(l.skin-above-x)],looks+usual['hair.start'],`${x} mm above the loose hair`);assert.ok(l.style[l.pieceAt(l.skin-6)]<looks)
+  const above=aboveOf(starts[usual['hair.start']],valuesOf(usual));assert.ok(above>10);const far=l.body().filter(p=>p.place+2<=l.skin-above);assert.ok(far.length>0);for(const p of far)assert.equal(l.style[p.i],looks+usual['hair.start'],`${l.skin-p.place} mm from the skin`);assert.ok(l.style[l.pieceAt(l.skin-6)]<looks)
  const later=asNow(now(id,700));assert.ok(long(later)>long(l)+40);assert.ok(later.counts().locked>.3,`${later.counts().locked} of it is locked`);assert.ok(books(later).far<1e-9)
 })
 test('two locs that come to one section are made one with a hook; locs that were one already are not',()=>{
  const now=head([parts(300,60)]),cells=gridAt(usual,checkEvents([parts(300,60)])),c=cells.find(c=>c.from.filter(f=>f.to===c.box).length===2&&c.id.startsWith('L')),l=asNow(now(c.id,300)),ids=comes(now(c.id,300).h),olds=ids.map(id=>asNow(head([])(id,300)));assert.deepEqual(l.worked.at(-1).locs,ids)
- // More holds than both had before, by about what a hook makes, and hair of both lies at every place of the shorter one.
- const mid=l.placeFromTip(.5*Math.min(...olds.map(long))),holds=(l,x)=>l.tangled[l.pieceAt(x)]/l.hair[l.pieceAt(x)];const mm=olds.map(o=>o.hair[o.pieceAt(mid)]),mean=sum(olds.map((o,i)=>holds(o,mid)*mm[i]))/sum(mm);assert.ok(holds(l,mid)>mean+.02,`${holds(l,mid)} tangles per mm of hair, before ${mean}`)
+ // More holds than both had before, by about what a hook makes (`hookedLoops` .01 for each mm), and hair of both lies at every place of the shorter one.
+ const mid=l.placeFromTip(.5*Math.min(...olds.map(long))),holds=(l,x)=>l.tangled[l.pieceAt(x)]/l.hair[l.pieceAt(x)];const mm=olds.map(o=>o.hair[o.pieceAt(mid)]),mean=sum(olds.map((o,i)=>holds(o,mid)*mm[i]))/sum(mm);assert.ok(holds(l,mid)>mean+.008,`${holds(l,mid)} tangles per mm of hair, before ${mean}`)
  assert.ok(l.hairs[l.pieceAt(mid)]>.8*sum(olds.map(o=>o.hairs[o.pieceAt(mid)])));assert.ok(books(l).far<1e-9);checkTangles(l,c.id)
  // The same grid again after two locs were combined: both are in one place now, and the other place starts anew. No hook: they have been one for a hundred days.
  const pair=[one,'R01.06'],combined=[{day:200,kind:'combine',where:{locs:pair}},parts(300,134)],two=head(combined),there=pair.map(id=>two(id,300)),stay=there.find(x=>comes(x.h).length);assert.deepEqual(there.map(x=>comes(x.h).length).sort(),[0,2])

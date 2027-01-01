@@ -1,0 +1,100 @@
+// node --test lab/hair/seen.test.mjs   Faults that somebody saw in films of the app. Each of them had passed all other tests, so each has its own here.
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import {loadEngine} from '../engine.js'
+import {Simulation} from '../simulation.js'
+import {cuffs} from './beads.js'
+import {hairGrams} from './bending.js'
+import {fillOf} from './drawing.js'
+import {insideFor} from './inside.js'
+import {carrying,firstHolds} from './root-hairs.js'
+import {hairBase,valuesOf} from './settings.js'
+import {hairsOf,looseTips} from './shape.js'
+import {books,checkTangles,head,usual} from './test-tools.mjs'
+
+const {PI,abs,acos,atan2,floor,hypot,max,min}=Math,one='L01.06',where={locs:[one]},act=(kind,day,o={})=>({day,kind,where,...o}),block=await insideFor(valuesOf(usual)),sum=list=>list.reduce((a,b)=>a+b,0),middle=list=>list.sort((a,b)=>a-b)[list.length>>1]
+/** Width of a loc [mm] at a height above the skin. */
+const wideAt=(S,mm)=>{let i=S.n-1;while(i>0&&S.s[i]<mm)i--;return S.wide[i]}
+const sound=(l,what)=>{assert.ok(books(l).far<.01,`${what}: ${books(l).far} mm are missing`);checkTangles(l,what)}
+/** The loc on a day after these events, as `{loc, shape, h}`, with its books looked at. */
+const after=(events,day=200,id=one)=>{const x=head(events)(id,day);sound(x.loc,`${events.map(e=>e.kind)} on day ${day}`);return x}
+
+test('trimming cuts loose ends short, closing draws them in, a flame takes them off',()=>{
+ const seen=(...a)=>{const {loc,shape}=after(...a),old=loc.placeFromSkin(22),tips=looseTips(shape).filter(t=>t.shows&&t.tip<old);return {loc,far:tips.map(t=>t.free),end:sum(tips.filter(t=>t.tip<shape.end+4).map(t=>t.free)),mm:loc.counts().length}}
+ const plain=seen([]),trim=seen([act('trimfuzz',200,{mm:2})]),close=seen([act('closetip',200)]),burnt=seen([act('singe',200)]),long=x=>x.far.filter(mm=>mm>2.5).length
+ // A few hairs come loose again, because what they were wound round was cut away.
+ assert.ok(long(plain)>100,`only ${long(plain)} ends stood off before`);assert.ok(long(trim)<.12*long(plain),`${long(trim)} ends are longer than 2.5 mm after trimming to 2 mm, ${long(plain)} before`)
+ assert.ok(close.end<.5*plain.end,`${close.end} mm of ends stand off the closed tip, ${plain.end} before`)
+ assert.ok(burnt.mm<plain.mm-.5&&burnt.mm>plain.mm-6,`a flame made ${plain.mm} mm to ${burnt.mm}`);assert.ok(abs(trim.mm-plain.mm)<2.01,`trimming is no cut: ${plain.mm} to ${trim.mm} mm`);assert.ok(close.mm<plain.mm+.5)
+ // What was drawn in stays in, until the end is cut off.
+ assert.ok(seen([act('closetip',200)],230).end<.7*seen([],230).end);const cut=act('cut',210,{fromTipMm:15}),open=seen([cut],210).end;assert.ok(abs(seen([act('closetip',200),cut],210).end-open)<.25*open)
+})
+test('added hair shows its strands and never the dark inside between them, and straight hair ends straight',()=>{
+ const turns=24,curly=ends(0,1).bend
+ for(const [hair,how] of [[1,1],[1,2],[3,0]]){
+  const {S,rows,reach,bend}=ends(hair,how),what=`hair ${hair}, way ${how}`,rings=400,fill=fillOf(S,rings,S.length,0)
+  rows.forEach((z,r)=>{const dark=fill[Math.round(z/S.length*(rings-1))],least=min(...reach[r]);assert.ok(dark<least,`${what}, ${z} mm from the skin: the dark inside reaches ${dark} mm, the hair in one direction only ${least}`)})
+  assert.ok(bend<(how?.25:.5)*curly,`${what}: ends turn by ${bend} a mm, those of curly hair by ${curly}`)
+ }
+ function ends(hair,how){
+  const {shape:S,loc}=after([act('addhair',200,{hair,how})]),rows=[S.length-40,S.length-70,S.length-100],reach=rows.map(()=>new Float64Array(turns)),bends=[]
+  hairsOf(S,{block,every:.4,want:k=>k>=loc.holes},({points:p,count})=>{
+   for(let j=0;j<count;j++)rows.forEach((z,r)=>{if(abs(p[3*j+2]-z)<.4){const a=floor((atan2(p[3*j+1],p[3*j])/(2*PI)+1)%1*turns);reach[r][a]=max(reach[r][a],hypot(p[3*j],p[3*j+1]))}})
+   if(count<60||hypot(p[3*count-3],p[3*count-2])<.6*wideAt(S,p[3*count-1]))return;let turn=0,long=0;for(let j=count-6;j<count;j++){const u=[0,1,2].map(c=>p[3*j+c]-p[3*j-3+c]),v=[0,1,2].map(c=>p[3*j-3+c]-p[3*j-6+c]),l=hypot(...u)*hypot(...v);turn+=acos(min(1,max(-1,sum(u.map((x,c)=>x*v[c]))/l)));long+=hypot(...u)}
+   bends.push(turn/long)
+  })
+  return {S,rows,reach,bend:middle(bends)}
+ }
+})
+test('beads weigh what was asked, sit where they were put, hang the loc down, and are gone with the hair that they sat on',()=>{
+ for(const grams of [.1,2,20,50])for(const half of [2,5]){const c=cuffs(grams,half),brass=8.5e-3*PI*(c.outer**2-c.inner**2)*c.long*c.count;assert.ok(abs(brass-grams)<1e-9*grams+1e-12,`${grams} g became ${brass} g`);assert.ok(c.inner<half&&c.outer>half&&c.long<=10.001)}
+ const put=(grams,day,{then=[],...more}={})=>after([act('beads',195,{grams,atMm:20,forDays:0,...more}),...then],day),{loc,shape}=put(20,200)
+ assert.ok(abs(sum([...loc.hung])*hairGrams-20)<1e-6)
+ const at=sum(shape.beads.map(b=>b.at))/shape.beads.length,from=shape.length-at;assert.ok(abs(from-20)<4,`the middle of the cuffs is ${from} mm from the end`)
+ // No drawn hair goes through the metal.
+ let most=0;hairsOf(shape,{block,every:.5},({points:p,count})=>{for(let j=0;j<count;j++)for(const b of shape.beads)if(abs(p[3*j+2]-b.at)<b.long/2-.2)most=max(most,hypot(p[3*j],p[3*j+1])-b.inner)});assert.ok(most<.01,`a hair reaches ${most} mm into the metal`)
+ assert.equal(put(2,230,{forDays:20}).shape.beads.length,0,'they come off again');assert.equal(put(2,210,{then:[act('cut',205,{fromTipMm:40})]}).shape.beads.length,0,'they fall with the end that they sat on')
+})
+test('a repair, added hair or a split leaves the roots as the last retwist laid them',()=>{
+ const care=act('retwist',195),plain=after([care]).shape,root=S=>[S.gathered,S.height,wideAt(S,1),wideAt(S,4)]
+ for(const e of [act('addhair',198),act('repair',198,{atMm:60}),act('split',198)]){
+  const S=after([care,e]).shape,was=root(plain),now=root(S),what=e.kind;assert.ok(abs(now[0]-was[0])<2.01,`${what}: gathered at ${now[0]}, before at ${was[0]}`)
+  if(e.kind!=='split'){assert.ok(abs(now[1]-was[1])<.3,`${what}: the cone is ${now[1]} mm high, before ${was[1]}`);assert.ok(now[2]<1.1*was[2]&&now[3]<1.1*was[3],`${what}: ${now[2]} and ${now[3]} mm wide, before ${was[2]} and ${was[3]}`)}else assert.ok(now[2]<was[2]&&now[3]<was[3],`${what}: ${now[2]} mm wide`)
+ }
+})
+test('an end that is put back adds its length, and what the loc has counted once is not counted again',()=>{
+ for(const [mm,least] of [[20,7],[30,12],[40,25]]){
+  const cut=act('cut',200,{fromTipMm:mm}),whole=after([],200).loc.counts().length,short=after([cut]).loc,back=after([cut,act('repair',200,{what:1})]).loc,more=back.counts().length-short.counts().length
+  assert.ok(more>least&&more<mm+.01&&back.counts().length<whole+.01,`${mm} mm came off, ${more} mm came back`)
+ }
+ const torn=act('snag',200,{atMm:30,force:60}),a=after([torn]).loc,b=after([torn,act('repair',200,{what:1})]).loc;for(const name of ['combed','wornOff','torn','tears','slid','broke'])assert.ok(b.get(name)<=a.get(name)+1e-9,`${name}: ${a.get(name)} before, ${b.get(name)} after the end was put back`)
+})
+test('an interlock makes the root tight and narrow, and it widens evenly into the loc',()=>{
+ const e=act('interlock',200),{loc,shape:S}=after([e]),body=middle([25,30,35,40].map(mm=>wideAt(S,mm)));let before=0
+ for(let mm=1;mm<=25;mm+=2){const w=wideAt(S,mm);assert.ok(w<1.25*body,`${w} mm wide at ${mm} mm, the loc itself ${body}`);if(mm>3)assert.ok(w>before-1.6,`a neck behind a ball at ${mm} mm: ${before}, then ${w}`);before=w}
+ assert.ok(wideAt(S,4)<.8*body,'the base is no narrower than the loc')
+ // The squeeze on the way through the own root moves no hair.
+ const rolled=after([act('retwist',200)]).loc.counts(),now=loc.counts();assert.equal(now.standing,rolled.standing);assert.ok(abs(now.held-rolled.held)<4&&abs(now.grams-rolled.grams)<.005)
+})
+test('clippers may leave nothing at all, and the rest of the head stays as it was',async()=>{
+ await loadEngine();for(const leftMm of [0,1,10]){
+  const sim=new Simulation(globalThis.LabEngine,'pair').open({...hairBase,'hair.on':true,ageDays:1});await insideFor(valuesOf(sim.settings));sim.setEvents([{id:1,...act('shave',60,{leftMm})}]);await sim.grow({ageDays:60});let n=0;while(sim.prepareNext())assert.ok(++n<1000)
+  const [a,b]=sim.owners();assert.ok(a.L<leftMm+3.5&&b.L>20,`${a.id} ${a.L} mm, ${b.id} ${b.L} mm`);for(const h of sim.owners())assert.ok([...h.line.flat()].every(Number.isFinite))
+  const list=sim.surfaceFor(sim.drawnFrom.find(x=>x.id===b.id));assert.ok(list.hole.length>100&&list.force.length===2*list.from.length&&list.rooted.some(x=>x),'the hand picks the real hairs on the surface')
+ }
+})
+test('a hand can take a tuft that nothing holds yet and lets it go again, but no stubble',async()=>{
+ await loadEngine();const take=async(more,day,events=[])=>{
+  const sim=new Simulation(globalThis.LabEngine,'pair').open({...hairBase,'hair.on':true,...more,ageDays:0});await insideFor(valuesOf(sim.settings));sim.setEvents(events.map((e,k)=>({id:k+1,...e})));await sim.grow({ageDays:day});let n=0;while(sim.prepareNext())assert.ok(++n<1000)
+  sim.play();for(let i=0;i<9;i++)sim.integrate();const h=sim.find(one),start=sim.hold({kind:'loc',id:one,index:Math.round(.6*(h.line.length-1))});return {sim,h,start}
+ }
+ // Started as loose hair, and combed out again: on that day no tangle holds any hair.
+ for(const [more,day,events] of [[{'hair.start':5},0],[{},60,[act('combout',60,{minutes:240})]]]){
+  const {sim,h,start}=await take(more,day,events),what=`day ${day}`,g=sim.shapeOf({...h,line:h.rest,_mat:h._mat,_start:h._start}),{lengths,force,freeMask}=g.userData,stand=lengths.filter(mm=>mm>0).length,held=lengths.filter((mm,k)=>mm>0&&!freeMask[k]).length
+  assert.ok(start,what+': the hand got nothing');assert.ok(held<.2*stand,`${what}: ${held} of ${stand} hairs are held`);assert.equal(carrying(g).loose.filter((x,k)=>lengths[k]>0&&!x).length,max(held,Math.ceil(.5*stand)))
+  // A single one of these hairs still comes out freely.
+  assert.ok(force.every((f,k)=>!freeMask[k]||f===0));const at=start.slice();for(let i=1;i<=18;i++){sim.drag(at.map((v,c)=>v+h.n[c]*10*i/18));sim.integrate()}
+  const {pullN,hairs}=sim.living.scalp.readings;assert.ok(pullN>0&&pullN<3&&hairs>.4*stand,`${what}: ${pullN} N at ${hairs} hairs`);sim.letGo();for(let i=0;i<270&&sim.playing;i++)sim.integrate();assert.ok(h.line.flat().every(Number.isFinite)&&sim.living.lost().length<9,`${what}: ${sim.living.lost().length} hairs came out`)
+ }
+ for(const day of [60,65]){const {sim,start}=await take({},day,[act('shave',60,{leftMm:1})]);assert.equal(start,null,'stubble was held');assert.match(sim.takeNotices().map(x=>x.text).join(),/long enough to hold/);for(let i=0;i<90;i++)sim.integrate();assert.ok(sim.playing)}
+})

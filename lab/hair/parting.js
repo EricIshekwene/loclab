@@ -12,8 +12,9 @@
 //   split            the part that lies nearer to the middle of the head or further to the front keeps the name, the other one gets a letter: L01.06 and L01.06b
 //   newpart          names of the regular grid with the new number, as in settings with that number; the same for `start` with a number
 //   combine          no name changes, and no section: both locs keep their roots. The same holds for hair from outside (`addhair`, `repair` in events.js), which has no root here
-import {adjacent,overlap,partition,sectionAt,surface} from '../grid.js'
+import {adjacent,evenly,gridKey,overlap,partition,sectionAt,surface} from '../grid.js'
 import {careOf,until} from './care.js'
+import {countedBy} from './holes.js'
 const {abs,cos,floor,hypot,max,min}=Math
 
 /** Can this event change how the head is parted? */
@@ -27,11 +28,11 @@ const over=new Set(['pluck','snap','combine','split','cutloose','addhair','repai
 const letters=n=>n<26?String.fromCharCode(97+n):letters(floor(n/26))+String.fromCharCode(97+n%26)
 const seedOf=id=>{let n=0;for(const c of id)n=Math.imul(n,33)+c.charCodeAt(0)>>>0;return n>>>1}
 /** The two halves of a section. It is cut across its longer side, so both are as square as they can be. @param {Set<string>} taken - names that are in use; the new one joins them */
-function halves({id,box:[u,v,w,h],seed},taken,s){
+function halves({id,box:[u,v,w,h],seed,even},taken,s){
  const at=(a,b)=>{const p=surface(a,b);return [p.x*s.width,p.y*s.depth,p.z]},far=(a,b)=>hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]),wide=far(at(u-w/2,v),at(u+w/2,v))>=far(at(u,v-h/2),at(u,v+h/2)),base=id.replace(/[a-z]+$/,'')
  let n=1;while(taken.has(base+letters(n)))n++;const other=base+letters(n);taken.add(other)
  // On the left side of the head u and the width are negative, so u - w/4 lies nearer to the middle on both sides.
- const [a,b]=wide?[[u-w/4,v,w/2,h],[u+w/4,v,w/2,h]]:[[u,v-h/4,w,h/2],[u,v+h/4,w,h/2]];return [sectionAt(id,a,seed),sectionAt(other,b,seedOf(other))]
+ const [a,b]=wide?[[u-w/4,v,w/2,h],[u+w/4,v,w/2,h]]:[[u,v-h/4,w,h/2],[u,v+h/4,w,h/2]];return [sectionAt(id,a,seed),sectionAt(other,b,seedOf(other))].map(c=>even?{...c,even}:c)
 }
 /** Least share of its piece of scalp that a loc keeps when it moves to a section for itself. @source assumption: with less than a quarter of its roots it is better joined to the loc that stands on most of them */
 const fewest=.25
@@ -49,7 +50,7 @@ function moves(old,next,tied){
 }
 /** Number of the section that stands nearest to a loc. */
 const closest=({p},cells)=>{const far=c=>hypot(c.p[0]-p[0],c.p[1]-p[1],c.p[2]-p[2]);return cells.reduce((m,c,j)=>far(c)<far(cells[m])?j:m,0)}
-const beside=(c,cells)=>cells.filter(o=>adjacent(c,o)).map(({id,box})=>({id,box}))
+export const beside=(c,cells)=>cells.filter(o=>adjacent(c,o)).map(({id,box})=>({id,box}))
 function named(cells,id,e){const c=cells.find(c=>c.id===id);if(!c)throw new Error(`There is no loc called "${id}" on this head${e.day?` on day ${e.day}`:''}.`);return c}
 
 /** Every parting that the head has had so far.
@@ -62,7 +63,7 @@ function named(cells,id,e){const c=cells.find(c=>c.id===id);if(!c)throw new Erro
  */
 export function erasOf(s,events,see){
  if(!see&&!events.some(changes))return [{event:null,cells:partition(s),own:events,before:[]}]
- const key=see?'':JSON.stringify([s.count,s.pattern,s.width,s.depth,events]),eras=known.get(key)??[{event:null,cells:partition(s),own:[],before:[]}];if(known.has(key))return eras
+ const key=see?'':JSON.stringify([gridKey(s),s.width,s.depth,...(events.some(e=>sorts(e)&&e.pattern===evenly+1)?[s.seed,countedBy(s)]:[]),events]),eras=known.get(key)??[{event:null,cells:partition(s),own:[],before:[]}];if(known.has(key))return eras
  let one=new Map(),pattern=s.pattern // one: name -> names of the locs that somebody made one body with it
  const last=()=>eras.at(-1),tied=id=>[...one.get(id)??[]]
  /** Begins another parting. @param {object[]} next - its sections; one that is new has `from` = names of those it came from @param {(id:string)=>string[]} heirs - names that a loc has from now on @param {Map<string,object>} [goal] - see `moves` */
@@ -77,9 +78,9 @@ export function erasOf(s,events,see){
   const at=new Map(e.where?.locs?.map(id=>[id,named(cells,id,e)]))
   if(e.kind==='combine')for(const [a,x] of at)for(const [b,y] of at)if(adjacent(x,y))one.set(a,new Set([...tied(a),b]))
   if(!changes(e)){last().own.push(e);continue}
-  const born=eras.length,bare=({id,p,n,box,seed,grid,cut})=>({id,p,n,box,seed,grid,...(cut&&{cut})}),renew=c=>({...bare(c),born,from:[c.id]})
+  const born=eras.length,bare=({id,p,n,box,seed,grid,cut,even})=>({id,p,n,box,seed,grid,...(cut&&{cut}),...(even&&{even})}),renew=c=>({...bare(c),born,from:[c.id]})
   if(sorts(e)){
-   if(e.pattern)pattern=e.pattern-1;const next=partition({...s,count:e.count,pattern}),goal=moves(cells,next,tied);one=new Map()
+   if(e.pattern)pattern=e.pattern-1;const next=partition({...s,shares:undefined,count:e.count,pattern}),goal=moves(cells,next,tied);one=new Map()
    begin(e,next.map(c=>({...bare(c),born,cut:true,from:cells.filter(o=>goal.get(o.id)===c||overlap(o,c)).map(o=>o.id)})),()=>[],goal)
    // The hand that has sorted the hair turns it to its locs: a retwist of the whole head as this person does it, or the start that was asked for.
    last().own.push(e.kind==='start'?{...e,count:0}:{id:e.id,day:e.day,order:e.order,kind:'retwist',usual:true});continue
@@ -120,8 +121,8 @@ export function told(s,events,holes){
 /** Checks that every event, also one of a later day, names locs that are there on its day. @throws {Error} */
 export const checkNames=(s,events)=>{told(s,events,()=>1)}
 
-const sameBox=(a,b)=>a.every((x,i)=>abs(x-b[i])<1e-9)
-/** What stays on a list when the head changes, or when something else on the list does. A loc is known by the piece of scalp on which it stands, so an event stays as long as the loc of that name stands on the same piece on that day. What is new on the list is not touched.
+const sameBox=(a,b)=>a.every((x,i)=>abs(x-b[i])<1e-9),within=(box,[u,v])=>abs(u-box[0])<=abs(box[2])/2&&abs(v-box[1])<=box[3]/2
+/** What stays on a list when the head changes, or when something else on the list does. A loc is known by the piece of scalp on which it stands, so an event stays as long as the loc of that name stands on the same piece on that day. In the even parting the borders move with the hair of the head: there it is enough when the middle of the loc still lies in its old section, except for single hairs. What is new on the list is not touched.
  * @param {object[]} events - the list, in the order in which it is done @param {object} next - settings of the head for which it has to be right
  * @param {object} s - settings for which it was right until now @param {object[]} [before] - the list as it was, when something on it has changed
  * @param {(box:number[])=>boolean} [sameHoles] - do both heads have the same hair holes on this piece of scalp? Single hairs are known by the number of their hole
@@ -129,11 +130,11 @@ const sameBox=(a,b)=>a.every((x,i)=>abs(x-b[i])<1e-9)
  */
 export function stillRight(events,next,s,before=events,sameHoles=()=>true){
  const stood=new Map(),key=e=>JSON.stringify([e.id,e.day,e.where.locs]),kept=[]
- erasOf(s,before,(e,cells)=>{if(e.where?.locs)stood.set(key(e),new Map(cells.filter(c=>e.where.locs.includes(c.id)).map(c=>[c.id,c.box])));return e})
+ erasOf(s,before,(e,cells)=>{if(e.where?.locs)stood.set(key(e),new Map(cells.filter(c=>e.where.locs.includes(c.id)).map(c=>[c.id,c])));return e})
  erasOf(next,events,(e,cells)=>{
   const was=e.where?.locs&&stood.get(key(e));if(!was){kept.push(e);return e}
-  const locs=e.where.locs.filter(id=>{const c=cells.find(c=>c.id===id),box=was.get(id);return c&&box&&sameBox(c.box,box)})
-  if(!locs.length||e.kind==='combine'&&locs.length<2||e.holes&&!sameHoles(was.get(locs[0])))return null
+  const locs=e.where.locs.filter(id=>{const c=cells.find(c=>c.id===id),o=was.get(id);return c&&o&&(sameBox(c.box,o.box)||!e.holes&&c.even&&o.even&&within(o.box,c.box))})
+  if(!locs.length||e.kind==='combine'&&locs.length<2||e.holes&&!sameHoles(was.get(locs[0]).box))return null
   const x=locs.length===e.where.locs.length?e:{...e,where:{locs}};kept.push(x);return x
  })
  return kept

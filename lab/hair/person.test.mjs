@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {drawPerson,keptAside,wrong} from './person.js'
+import {drawPerson,keptAside,movable,wrong} from './person.js'
 import {areas,usual,variables} from './variables.js'
 
 const people=Array.from({length:3000},(_,k)=>drawPerson(k+1)),mean=v=>v.reduce((a,b)=>a+b,0)/v.length,sd=v=>{const m=mean(v);return Math.sqrt(mean(v.map(x=>(x-m)**2)))}
@@ -26,6 +26,19 @@ test('locking: the locked row holds, every other row stays as it was, unless it 
   const moved=variables.filter(w=>w.key!==v.key&&p[w.key]!==q[w.key]).map(w=>w.key),allowed={sex:['growMonths'],age:['whiteShare']}[v.key]??[];assert.ok(moved.every(k=>allowed.includes(k)),`${v.key} moved ${moved}`)
  }
  const h=drawPerson(5,{locked:{head:{length:210}}});assert.equal(h.head.length,210)
+})
+test('a person can be moved by a part of the spread in one thing, and stays the same in all others',()=>{
+ const moved=variables.filter(movable);assert.ok(moved.length>25&&moved.length<variables.length,moved.length+' of '+variables.length)
+ for(const v of variables)for(const seed of [7,31]){
+  const [low,p,high]=[-1,0,1].map(m=>drawPerson(seed,{moves:{[v.key]:m}}));assert.deepEqual(p,drawPerson(seed))
+  if(!movable(v)){assert.deepEqual(low,p);assert.deepEqual(high,p);continue}
+  const [a,b]=v.key==='whiteShare'?[high,low]:[low,high];assert.ok(a[v.key]<=p[v.key]&&p[v.key]<=b[v.key]&&(a[v.key]<b[v.key]||v.spread.law==='mix'||[v.min,v.max].includes(p[v.key])),`${v.key}: ${low[v.key]}, ${p[v.key]}, ${high[v.key]}`);for(const x of [low,high])assert.equal(wrong(v.key,x[v.key]),null)
+  const other=variables.filter(w=>w.key!==v.key&&(p[w.key]!==low[w.key]||p[w.key]!==high[w.key])).map(w=>w.key),allowed={age:['whiteShare']}[v.key]??[];assert.ok(other.every(k=>allowed.includes(k)),`${v.key} moved ${other}`)
+ }
+ // One standard deviation is what the row says it is.
+ const p=drawPerson(7),q=drawPerson(7,{moves:{density:1,growthSpeed:-.5}}),sd=key=>variables.find(v=>v.key===key).spread.sd;assert.ok(Math.abs(q.density-p.density-sd('density'))<1e-9);assert.ok(Math.abs(q.growthSpeed-p.growthSpeed+.5*sd('growthSpeed'))<=.5)
+ // What is locked does not move.
+ assert.equal(drawPerson(7,{locked:{density:150},moves:{density:1}}).density,150)
 })
 test('heads differ, and the same number is the same person',()=>{
  assert.deepEqual(drawPerson(42),drawPerson(42));assert.notDeepEqual(drawPerson(42).head,drawPerson(43).head)

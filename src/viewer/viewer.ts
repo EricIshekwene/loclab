@@ -5,6 +5,7 @@ import type {Label} from './scalp.worker'
 import type {Level, Pose, Row, Settings, Strands} from '@/sim/protocol'
 import type {Wanted} from '@/sim/client'
 import {CameraRig, directions, lens, type Direction, type Insets, type View} from './camera'
+import {Beads} from './beads'
 import {Extras} from './extras'
 import {feltComes, feltReady, loadFelt} from './felt'
 import {HairLayer, layers, type Layer} from './hair'
@@ -73,6 +74,7 @@ export class Viewer {
   readonly rig = new CameraRig()
   readonly hair: HairLayer
   readonly extras = new Extras()
+  readonly beads = new Beads()
   readonly floor = new Floor()
   readonly slow: boolean
   tool: Tool = 'look'
@@ -185,7 +187,7 @@ export class Viewer {
     if (!this.slow) this.hair.nearBudget = small ? 150e6 : 400e6
     this.hair.onshade = () => this.reshade()
     this.shade.onchange = () => { this.shading.done(this.hair.complete); this.redraw() }
-    this.model.add(this.shape, this.hair.group, this.extras.group)
+    this.model.add(this.shape, this.hair.group, this.beads.group, this.extras.group)
     this.model.add(this.patch.group, this.window.group)
     this.window.onhairs = gone => { this.hair.setCutOut(gone); this.sheltered = false }
     // The hairs of a picture bring the same shade and the same openings once more.
@@ -243,6 +245,7 @@ export class Viewer {
     // Locs that are not made of their own hairs have a painted surface.
     if (!message.settings['hair.on'] && !message.rows.some(r => r.plot)) this.paintFelt()
     this.hair.setStrands(message)
+    this.beads.set(message.rows); this.beads.place(this.hair.locs)
     this.sheltered = false
     this.arrange()
     this.place(message.pose)
@@ -256,6 +259,7 @@ export class Viewer {
   }
   private lookAt(message: Strands) {
     if (this.covered || !this.hair.lead(message)) return
+    this.beads.place(this.hair.locs)
     // The head can become wider or deeper on the way.
     this.settings = message.settings
     this.arrange()
@@ -290,7 +294,7 @@ export class Viewer {
   // The square of scalp on show, when there is one instead of locs.
   private get plot() { return this.strands?.rows.find(r => r.plot) ?? null }
   setPose(pose: Pose) {
-    if (pose.lines && this.strands && pose.build === this.strands.build) { this.hair.setPose(pose.lines); this.sheltered = false; this.posed = performance.now() }
+    if (pose.lines && this.strands && pose.build === this.strands.build) { this.hair.setPose(pose.lines); this.beads.place(this.hair.locs); this.sheltered = false; this.posed = performance.now() }
     this.place(pose)
     this.extras.set(pose, this.strands?.rows ?? [])
     this.showScalp(pose)
@@ -372,9 +376,18 @@ export class Viewer {
     // The shape of the cut is still on its way.
     this.peeks = !side
     if (!side) return
-    const points = open ? this.window.corners().flatMap(p => this.model.localToWorld(b.fromArray(p)).toArray()) : cornersOf(new THREE.Box3().setFromObject(this.patch.group))
+    // Beside the names a phone has room for a part of the cut side only. It shows the part that they belong to, as large on a wide piece as on a narrow one.
+    const {rig, model} = this, narrow = !open && rig.width - rig.insets.left - rig.insets.right < 300
+    const points = open ? this.window.corners().flatMap(p => model.localToWorld(b.fromArray(p)).toArray()) : narrow ? this.besideNames(side) : cornersOf(new THREE.Box3().setFromObject(this.patch.group))
     a.copy(side.up).multiplyScalar(open ? 1 : .3).add(side.out).normalize().applyQuaternion(this.model.quaternion)
-    this.fly(this.rig.frame(new Float32Array(points), Math.atan2(a.x, -a.y), Math.asin(Math.max(-1, Math.min(1, a.z))), 1.25), now)
+    this.fly(this.rig.frame(new Float32Array(points), Math.atan2(a.x, -a.y), Math.asin(Math.max(-1, Math.min(1, a.z))), narrow ? 1.1 : 1.25), now)
+  }
+  // The names point at places near one edge of the cut side. From there 11 mm inwards, from the hair over the skin down into the bone.
+  private besideNames({at, out, up}: {at: THREE.Vector3; out: THREE.Vector3; up: THREE.Vector3}) {
+    const {model} = this, edge = model.localToWorld(at.clone()), higher = up.clone().applyQuaternion(model.quaternion), aside = higher.clone().cross(out.clone().applyQuaternion(model.quaternion)).normalize()
+    if (edge.clone().sub(new THREE.Box3().setFromObject(this.patch.group).getCenter(b)).dot(aside) < 0) aside.negate()
+    const deep = this.layerNames.at(-1)!.depthMm + 3
+    return [1.5, -11].flatMap(x => [4, -deep].flatMap(y => edge.clone().addScaledVector(aside, x).addScaledVector(higher, y).toArray()))
   }
   private peeks = false
   // The layers of a cut piece have their names beside them. Without them a click on that side asks for them.
@@ -1299,7 +1312,7 @@ export class Viewer {
   dispose() {
     this.disposed = true; this.gone.abort()
     cancelAnimationFrame(this.raf); clearTimeout(this.restTimer); clearTimeout(this.hoverLate); this.shading.stop(); this.opening.stop()
-    this.watch.disconnect(); this.hair.dispose(); this.shade.dispose(); this.skins.dispose(); this.finish.dispose(); this.frameTarget.dispose(); this.sumTarget.dispose(); this.renderer.dispose()
+    this.watch.disconnect(); this.hair.dispose(); this.beads.dispose(); this.shade.dispose(); this.skins.dispose(); this.finish.dispose(); this.frameTarget.dispose(); this.sumTarget.dispose(); this.renderer.dispose()
   }
 }
 

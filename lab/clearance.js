@@ -69,7 +69,7 @@ export function clearance(ss) {
       const p = line[i-1], q = line[i], d = sub(q,p), dd = dot(d,d), length = sqrt(dd)
       const start = radii?.[i-1] ?? r, end = radii?.[i] ?? r
       const mid = scale(add(p,q),.5), cover = length*.5+max(start,end)
-      segments.push({guide,p,q,d,dd,length,r:start,end,dr:end-start,mid,cover,one:!!part && i*rest>part.from-3*max(start,end),next:null})
+      segments.push({guide,p,q,d,dd,length,r:start,end,dr:end-start,mid,cover,one:!!part && i*rest>part.from-4*max(start,end),next:null})
       largest = max(largest,cover)
       strain = max(strain,abs(length/rest-1))
     }

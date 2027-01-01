@@ -86,7 +86,7 @@ export function Callout({small}: {small: boolean}) {
   if (!id || hushed) return null
   // The card of a loc has a part about single hairs. On the square of scalp the whole card is about the hair.
   const details = () => byHair && !square ? lab.showSetting('one hair', 'loc') : lab.show(open && !small ? null : 'loc')
-  const name = byHair ? hairName(hair!) : `Loc ${id}`, long = grown?.length ?? growth?.length, free = grown?.fresh ?? growth?.loose
+  const name = byHair ? hairName(hair!) : `Loc ${id}`, long = grown?.length ?? growth?.length, free = grown?.root.loose ?? growth?.loose
   const brief = peak || (beside ? '' : byHair ? pulls ? 'drag it' : '' : long ? `${Math.round(long)} mm` : ''), told = brief && <span className="ml-1.5 text-xs font-normal text-muted-foreground">{brief}</span>
   const leave = !byHair && <Button variant="ghost" size="icon-sm" className="rounded-full" onClick={() => lab.leave()} aria-label="Let go of this loc" hint="Let go of this loc" keys="Esc"><X /></Button>
   const back = byHair && <Hint text={square ? 'Put it back among the others' : 'Put it back into its loc'} side="top"><Button variant="ghost" size="icon-sm" className="rounded-full" onClick={() => void lab.call('putHairBack', id)} aria-label="Put the hair back"><CornerDownLeft /></Button></Hint>

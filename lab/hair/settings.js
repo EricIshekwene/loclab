@@ -16,7 +16,7 @@ export const hairBase=Object.freeze({[switchKey]:false,...Object.fromEntries(hai
 /** Does a case know the growth engine? Cases from before it have none of these settings and keep the hair they were saved with. */
 export const hasHair=settings=>settings[switchKey]!==undefined
 /** Variables that came after the first saved cases with grown locs. */
-const later=['separateBy','friction','waterUptake','before','beforeMm','sportHours','coverHours','coverWhat','headrest','flakes','sunHours','humidity','hardWater','dust','gravity','washWith','dryHow','oilWeekly','retwistGel','retwistPull','rootHold','startAbove','startAreas']
+const later=['separateBy','friction','waterUptake','before','beforeMm','sportHours','coverHours','coverWhat','headrest','flakes','sunHours','humidity','hardWater','dust','gravity','washWith','dryHow','oilWeekly','startGel','retwistGel','retwistPull','rootHold','startAbove','startAreas']
 /** Settings of a saved case with the usual value for every variable that did not exist yet when it was saved. */
 export const completedHair=settings=>({...Object.fromEntries(later.map(key=>[prefix+key,usual[key]])),...settings})
 /** What is wrong with the hair settings of a case from outside, in words, or null. */
@@ -38,10 +38,10 @@ export function withTwins(change){
  return all
 }
 const ranges=Object.fromEntries(twins.flatMap(([older,here])=>{const [min,max,step]=timeBounds[older];return [[older,{min,max,step}],[here,hairSettings.find(v=>v.key===here)]]}))
-/** Hair settings of another person, drawn from the measured spreads. Locked ones, the start and the switch stay as they are. */
-export function drawHair(settings,locks,seed){
+/** Hair settings of another person, drawn from the measured spreads. Locked ones, the start and the switch stay as they are. `moves` as in `drawPerson`. */
+export function drawHair(settings,locks,seed,moves={}){
  const locked={};for(const {key} of variables)if(locks.has(prefix+key))locked[key]=settings[prefix+key]
- return withTwins({[switchKey]:settings[switchKey],...settingsOf(drawPerson(keptAside(seed)?seed+1000:seed,{locked}))})
+ return withTwins({[switchKey]:settings[switchKey],...settingsOf(drawPerson(keptAside(seed)?seed+1000:seed,{locked,moves}))})
 }
 
 /** Values of the person in a case. What a case does not say has its usual value.

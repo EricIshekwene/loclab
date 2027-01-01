@@ -66,6 +66,31 @@ export function rootHairs(h,s,{count=footprint(h,s).hairs,block=loadedInside(val
  g.userData={hairs:count,N,packed:true,grown:true,sections:1,segments:N*count,freeMask:loose,freeEnds:free,hidden,force,give,opens,follicles:Float32Array.from(records.normal),diameters,lengths,excursions:[],maxMismatch:0};return g
 }
 
+/** Share of the standing hairs that carry a loc at the least, and shortest hair that can take part [mm]. Hair that nothing holds yet hangs side by side in a tuft. Who takes the tuft has all of its hairs in the hand at once, so the hand holds them and not their tangles; fingers cannot hold shorter hair (both are assumptions). */
+const together=.5,graspable=10
+/** What the scalp feels when somebody pulls at the whole loc: its root hairs, and where the loc holds too few of them, loose ones that carry with them.
+ * @param {BufferGeometry} g - result of `rootHairs`
+ * @returns {{points:Float32Array,lengths:Float64Array,loose:Uint8Array,hold:object}} N + 1 places per hair, length of each line [mm], 1 for a hair that carries nothing, and what holds the others, see `rootHairs`. All hairs are loose when nobody could take hold of the loc
+ * @equation hairs that carry = the held ones, and the longest loose ones until `together` of all standing hairs are reached. Each of these is held at half of its length, and does not slip there
+ */
+export function carrying(g){
+ const {N,hairs,lengths,freeMask,hidden,force,give,opens}=g.userData,points=g.attributes.position.array,spare=[];let stand=0,held=0
+ for(let k=0;k<hairs;k++)if(lengths[k]>0){stand++;if(!freeMask[k])held++;else if(lengths[k]>=graspable)spare.push(k)}
+ const more=ceil(together*stand)-held;if(!(more>0&&spare.length))return {points,lengths,loose:freeMask,hold:{hidden,force,give,opens}}
+ const to={points:points.slice(),lengths:lengths.slice(),loose:freeMask.slice(),hold:{hidden:hidden.slice(),force:force.slice(),give:give.slice(),opens}}
+ for(const k of spare.sort((a,b)=>lengths[b]-lengths[a]||a-b).slice(0,more)){
+  const a=3*k*(N+1),p=to.points;let sum=0
+  for(let i=1;i<=N;i++){
+   const j=i>>1,b=a+3*i,c=a+3*j;for(let x=0;x<3;x++)p[b+x]=i%2?(points[c+x]+points[c+3+x])/2:points[c+x]
+   sum+=hypot(p[b]-p[b-3],p[b+1]-p[b-2],p[b+2]-p[b-1])
+  }
+  to.loose[k]=0;to.hold.force[k]=Infinity;to.hold.give[k]=0;to.hold.hidden[k]=lengths[k]-sum;to.lengths[k]=sum
+ }
+ return to
+}
+/** Whether a hand can take hold of a loc: only when a hair that carries it is long enough for fingers. @param {BufferGeometry} g - result of `rootHairs` @returns {boolean} false after clippers, until the hair has grown back */
+export function canHold(g){const {lengths,loose,hold}=carrying(g);return lengths.some((mm,k)=>mm>0&&!loose[k]&&mm+hold.hidden[k]>=graspable)}
+
 /** What holds the outer part of every hair that stands in the skin, from its hold on: see `rootHairs`. `holds`, `first` = results of `firstHolds`; a hair without the one is held by the other, or by nothing. One row for each hole of the section. */
 function heldBy(loc,holds,first,s){
  const n=loc.holes,damp=dampOf(s),bend=bendOf(s),{curvature}=coil(loc.values),opens=opensAt({curvature,bend,damp}),by=k=>holds.loose[k]?first:holds,hidden=new Float64Array(n),give=new Float64Array(n),force=Float64Array.from(loc.grips(Array.from({length:n},(_,k)=>[k,by(k).place[k],0])),r=>slides(r===Infinity?1e300:r,loc,damp))

@@ -28,7 +28,7 @@ import {scalpOf} from '../scalp/settings.js'
 import {Hairs, packHairs, root, wound} from '../strands.js'
 import {thickness} from './fibre.js'
 import {grownTo, hairsAlong} from './grown.js'
-import {cos, rise, sin} from './mathx.js'
+import {angle, cos, rise, sin} from './mathx.js'
 import {draw, purposes as P} from './random.js'
 import {outline, pieceAt, reachOf} from './shape.js'
 import {crossersOf} from './ties.js'
@@ -123,6 +123,8 @@ export function drawGrown(h, s, level, {block, count, shade}) {
     widths[k] = sqrt(records.wide[k] * records.thin[k]) / 1000; usual += widths[k] / count; flat += records.thin[k] / records.wide[k] / count
   }
   const body = {...bodyOf(h, S, joints, usual), flat}, way = bent(h.line, h.L, axes.side, axes.out)
+  // The strands of a rope leave grooves between them, and a hair in a groove lies as near to the eye as one on a ridge.
+  const roped = S.ord.some((o, i) => o > .02 && S.styleAt(i).strands > 1 && !S.styleAt(i).cross)
 
   hairs.clear()
   const guests = []
@@ -183,6 +185,7 @@ export function drawGrown(h, s, level, {block, count, shade}) {
         const u = points[j] - A[0], v = points[j + 1] - A[1], w = points[j + 2] - A[2], along = u * A[9] + v * A[10] + w * A[11], out = sqrt(max(0, u * u + v * v + w * w - along * along))
         const q = joint(z), a = floor(q), wide = body.wide[a] + (q - a) * (body.wide[a + 1] - body.wide[a])
         outs[i] = out / max(.2, wide); deeps[i] = wide - out
+        if (roped) { const [b, f] = pieceAt(S, z); deeps[i] = wide * outline(S, b, f, angle(u * A[3] + v * A[4] + w * A[5], u * A[6] + v * A[7] + w * A[8])) - out }
         // One also looks into a mat from its end, and from there into the loc as far as its closed body.
         if (body.mat) deeps[i] = z < body.mat ? min(deeps[i], body.mat - z) : out < slender * (z - body.closed) ? deeps[i] : 0
         deeps[i] *= body.dark[a]
@@ -302,6 +305,11 @@ function spreadOf({points, point}, way, joints, L) {
   return out
 }
 
+// In a plait every strand comes to the surface again and again, so light reaches nearly all of its hairs.
+const open = .85
+/** Share of the hairs that lie in a flat plait at a piece of the loc, see `acrossIn` in shape.js. */
+const wovenAt = (S, j) => { const o = max(0, min(1, S.ord[j])); return S.styleAt(j).cross ? o * o * (3 - 2 * o) : 0 }
+
 /** Half width of the loc at every joint of its guide [mm], how fast light dies in it [1/mm], and how far it is from there along the loc to the
  * end of the mat or of the loc [mm]. Over the scalp, where the hairs only come together, light does not die. `full` = 1 where a hair has others
  * on all sides, 0 on the bare skin. `mat` = end of the mat over the skin, `closed` = from where on nobody looks into the loc from there [mm].
@@ -315,7 +323,7 @@ function bodyOf(h, S, joints, width) {
     // In a mat the hair stands over its own holes, as close at the skin as further up.
     const j = max(0, min(S.n - 1, i - 1)), begun = z < mat ? 1 : min(1, z / max(.5, S.height))
     wide[q] = (z < S.height ? S.base : S.wide[j] / 2) * reach(z)
-    dark[q] = dimming(S.pack[z < S.height ? S.held : j], width) * begun * begun
+    dark[q] = dimming(S.pack[z < S.height ? S.held : j], width) * begun * begun * (1 - open * wovenAt(S, j))
     ahead[q] = (z < mat ? mat : h.L) - z; full[q] = z < mat ? 1 : min(1, dark[q])
   }
   return {wide, dark, ahead, full, mat, closed}
@@ -334,15 +342,16 @@ function matOf(S, width) {
 
 /** Half width of what fills the inside of a loc [mm], ring by ring from the skin on, before the loc begins and ends. It reaches as far as no eye gets, and
  * where few hairs or loose hairs lie one sees through them, so nothing closed may stand there. Beside such an open place, and where the loc comes out
- * of a mat (`start`), it grows only as a slender cone, because one looks in from there too.
+ * of a mat (`start`), it grows only as a slender cone, because one looks in from there too. The strands of a plait pass through its middle, so there is
+ * nothing to fill.
  */
-function fillOf(S, rings, L, start) {
+export function fillOf(S, rings, L, start) {
   const fill = new Float64Array(rings), step = L / (rings - 1)
   for (let r = 0, i = S.n; r < rings; r++) {
     const z = r * step
     while (i > 0 && S.s[i - 1] < z) i--
     const j = max(0, min(S.n - 1, i - 1)), o = max(0, min(1, S.ord[j])), wide = z < S.height ? S.base * 2 : S.wide[j]
-    fill[r] = wide / 2 * ((1 - o) * .68 + o * .5) * rise(S.loc.hairs[j], 40, 250) * rise(S.pack[j], .03, .1)
+    fill[r] = wide / 2 * ((1 - o) * .68 + o * (S.styleAt(j).strands > 1 ? .35 : .5)) * rise(S.loc.hairs[j], 40, 250) * rise(S.pack[j], .03, .1) * (1 - wovenAt(S, j))
     if (start) fill[r] = min(fill[r], max(0, slender * (z - start)))
     if (r) fill[r] = min(fill[r], fill[r - 1] + slender * step)
   }
