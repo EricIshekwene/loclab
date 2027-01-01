@@ -283,8 +283,10 @@ export class Viewer {
       const wide = Number(this.settings.width ?? 1), long = Number(this.settings.depth ?? 1)
       for (const {root: [x, y, z], box: [u, v, w, h], plot, length} of rows) {
         const outer = Math.hypot(x / wide, (y - 8) / long, z - 53)
-        for (const r of [outer, outer - (this.patch.thickness || 14), ...(plot ? [outer + length] : [])]) for (const i of [-.5, .5]) for (const j of [-.5, .5]) {
-          const a = u + i * w, b = v + j * h
+        // Single hairs reach highest over the square, and half as high beside it.
+        const layers = [[outer, 1], [outer - (this.patch.thickness || 14), 1], ...(plot ? [[outer + length, 1], [outer + length / 2, plot]] : [])]
+        for (const [r, wider] of layers) for (const i of [-.5, .5]) for (const j of [-.5, .5]) {
+          const a = u + i * w * wider, b = v + j * h * wider
           put(wide * r * Math.sin(a), 8 + long * r * Math.sin(b) * Math.cos(a), 53 + r * Math.cos(b) * Math.cos(a))
         }
       }

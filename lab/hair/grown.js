@@ -168,7 +168,7 @@ export const isTold=name=>told.has(name)
 /** Puts a guide away that `guideFor` gives out from now on, wherever it was made. */
 export function tell(name,guide){told.delete(name);while(told.size>=mostTold)told.delete(told.keys().next().value);told.set(name,guide)}
 export function forgetTold(){told.clear()}
-/** Length of the loc, mean half width, and at every joint of the motion engine half width, hair in the cut, packing and holds, see `guideOf` in shape.js. */
+/** Length of the loc, mean half width, the locs that it has grown together with, and at every joint of the motion engine half width, hair in the cut, packing and holds, see `guideOf` in shape.js. */
 export function guideFor(h,s,count){
  const name=nameOf(h,s,count);let g=told.get(name)
  if(!g){
@@ -185,6 +185,10 @@ const mean=l=>{let s=0,n=0;for(let i=1;i<l.length-1;i++){s+=l[i];n++}return n?s/
  * @param {object} o - `block` = solved hair (inside.js), `every` = distance of the points [mm], `want` and `stubs` = which hairs are needed whole or only near the skin, `ties` = hairs that cross to a neighbour (`crossersOf` in ties.js) @param {Function} take - see `hairsOf` in shape.js
  */
 export function hairsAlong(h,s,count,{block,every,want,stubs,ties},take){
- const S=grownTo(h,s,count),{side,along,out}=S.axes,[A,B,C]=S.dip,p=h.p,above=(x,y,z)=>{const a=x-p[0],b=y-p[1],c=z-p[2],q=a*side[0]+b*side[1]+c*side[2],r=a*along[0]+b*along[1]+c*along[2];return a*out[0]+b*out[1]+c*out[2]-(A*q*q+B*q*r+C*r*r)}
- hairsOf(S.shape,{block,every,want,stubs,ties,way:bent(h.line,h.L,side,out),holes:S.records.position,exit:S.records.exit,ground:{side,along,out,above}},take);return S
+ const S=grownTo(h,s,count);hairsOf(S.shape,{block,every,want,stubs,ties,...poseOf(h,S),holes:S.records.position,exit:S.records.exit},take);return S
+}
+/** How a loc hangs over its section: axes along its guide, and the skin under it, as `hairsOf` and `middles` in shape.js take them. @param {object} h - guide: line, L, p @param {object} S - its section, see `grownTo` */
+export function poseOf(h,{axes:{side,along,out},dip}){
+ const [A,B,C]=dip,p=h.p,above=(x,y,z)=>{const a=x-p[0],b=y-p[1],c=z-p[2],q=a*side[0]+b*side[1]+c*side[2],r=a*along[0]+b*along[1]+c*along[2];return a*out[0]+b*out[1]+c*out[2]-(A*q*q+B*q*r+C*r*r)}
+ return {way:bent(h.line,h.L,side,out),ground:{side,along,out,dip,above}}
 }

@@ -16,8 +16,9 @@ export interface Row {
   normal: [number, number, number]
   box: [number, number, number, number]
   // Not a loc but a square of scalp with single hairs. Its line runs straight up to
-  // the ends of the hair, `radius` reaches from its middle to a corner.
-  plot?: boolean
+  // the ends of the hair, `radius` reaches from its middle to a corner. The number says
+  // how many times as wide as the square its hair is.
+  plot?: number
 }
 // Where a hair was taken: on the way from the scalp into a loc, or on the surface of a loc, wound round it or loose.
 export type HairKind = 'root' | 'wound' | 'loose'

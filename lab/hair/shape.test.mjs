@@ -4,7 +4,7 @@ import {loadEngine} from '../engine.js'
 import {Simulation} from '../simulation.js'
 import {hairBase} from '../settings.js'
 import {footprint} from '../follicles.js'
-import {grownTo,guideFor,hairsAlong} from './grown.js'
+import {grownTo,guideFor,hairsAlong,poseOf} from './grown.js'
 import {insideFor} from './inside.js'
 import {valuesOf} from './settings.js'
 import {pieceAt} from './shape.js'
@@ -34,7 +34,7 @@ const bendsOf=lines=>{const out=[];for(const {points:p,from,to} of lines)for(let
 // Laid into the loc the wrong way round, the solved hairs were squeezed in one place and stretched in the next: every tenth point had a bend over 3.5 per mm, every hundredth one over 18.
 test('inside a loc hairs bend as in the solved block, without corners',async()=>{
  const {s,h,block,count}=await locOn(430),lines=[];hairsAlong(h,s,count,{block,every:.25},x=>{let from=1;while(from<x.count-1&&x.places[from]<8)from++;lines.push({points:x.points.slice(0,3*x.count),from,to:x.count-1})})
- const b=block.at(-1),{about:a,ways}=b,w=ways.at(-1),solved=bendsOf(Array.from({length:a.rows},(_,r)=>{const points=new Float32Array(3*a.places);for(let i=0;i<a.places;i++)for(let c=0;c<3;c++)points[3*i+c]=w[3*(r*a.places+i)+c]+(c?0:i*a.step/a.along);return {points,from:1,to:a.places-1}}))
+ const solved=bendsOf(block.flatMap(({about:a,ways})=>{const w=ways.at(-1);return Array.from({length:a.rows},(_,r)=>{const points=new Float32Array(3*a.places);for(let i=0;i<a.places;i++)for(let c=0;c<3;c++)points[3*i+c]=w[3*(r*a.places+i)+c]+(c?0:i*a.step/a.along);return {points,from:1,to:a.places-1}})}))
  const drawn=bendsOf(lines),at=(list,f)=>list[Math.floor(f*(list.length-1))],show=list=>[.5,.9,.99].map(f=>at(list,f).toFixed(2)).join(', ');assert.ok(drawn.length>1e5)
  assert.ok(at(drawn,.5)>.8*at(solved,.5)&&at(drawn,.5)<1.1*at(solved,.5)&&at(drawn,.9)<1.25*at(solved,.9)&&at(drawn,.99)<1.8*at(solved,.99),`bends per mm (half, 90 %, 99 % are below): drawn ${show(drawn)}, solved ${show(solved)}`)
 })
@@ -68,4 +68,30 @@ test('free stretches lie outside the body, in order from the root, and what they
    for(let i=F.from[k];i<=F.to[k];i++){const p=[0,1,2].map(c=>F.points[3*i+c]),b=F.ball.subarray(4*k,4*k+4);assert.ok(Math.hypot(p[0]-b[0],p[1]-b[1],p[2]-b[2])<=b[3]+1e-3)}
   }
  }
+})
+
+/** Two neighbouring locs after some days without a retwist, with every point of their hairs brought back to where it would be if both stood upright: place along the line from the one root to the other, 0 in the middle, as a share of half the way between them; only hair at a height along the loc. */
+const sheetOn=async(more,low,high)=>{
+ const sim=new Simulation(engine,'pair').open({...hairBase,'hair.on':true,ageDays:365,'hair.retwistEvery':0,...more}),s=sim.settings,block=await insideFor(valuesOf(s)),[a,b]=sim.strands,d=b.p.map((x,c)=>x-a.p[c]),l=Math.hypot(...d),out=[]
+ for(const h of sim.strands){const {way}=poseOf(h,grownTo(h,s,footprint(h,s).hairs)),D=new Float64Array(12);hairsAlong(h,s,footprint(h,s).hairs,{block,every:.5},x=>{for(let i=0;i<x.count;i++)if(x.places[i]>low&&x.places[i]<high){way.at(x.places[i],D);let q=0;for(let c=0;c<3;c++)q+=(x.points[3*i+c]-(D[c]-h.p[c])-.5*(a.p[c]+b.p[c]))*d[c]/l;out.push(q/(l/2))}})}
+ return {sim,s,places:out}
+}
+/** Hair in a strip over the border between the two against hair in strips of the same width over the middle of both sections. */
+const overBorder=places=>{const near=(x,w=.15)=>places.filter(q=>Math.abs(q-x)<w).length;return near(0)/(.5*(near(-1)+near(1)))}
+test('roots that nobody separates grow into one closed sheet, and separated ones stay two locs',async()=>{
+ const one=await sheetOn({'hair.separateBy':0},8,14),two=await sheetOn({'hair.separateBy':2},8,14),[a,b]=one.sim.strands
+ assert.ok(overBorder(one.places)>.6,`joined: ${overBorder(one.places).toFixed(2)} of the hair over the middle of the sections stands over their border`);assert.ok(overBorder(two.places)<.3,`separated after every wash: ${overBorder(two.places).toFixed(2)}`)
+ // Each guide names the other and how far they have grown together, and they lean the same way for so long: their middle lines stay as far from each other as their roots are.
+ const guide=h=>guideFor(h,one.s,footprint(h,one.s).hairs),far=(x,y)=>Math.hypot(...x.map((v,c)=>v-y[c])),[[id,mm]]=guide(a).joined.filter(([id])=>id===b.id);assert.equal(id,b.id);assert.ok(mm>20&&mm<60,`joined over ${mm} mm`)
+ const step=h=>h.L/(h.line.length-1),at=(h,z)=>{const t=z/step(h),i=Math.floor(t);return h.line[i].map((v,c)=>v+(t-i)*(h.line[i+1][c]-v))};for(const z of [5,10,15,20])assert.ok(Math.abs(far(at(a,z),at(b,z))/far(a.p,b.p)-1)<.12,`${z} mm from the skin they are ${far(at(a,z),at(b,z)).toFixed(1)} mm apart, their roots ${far(a.p,b.p).toFixed(1)}`)
+ for(const h of two.sim.strands)assert.deepEqual(guideFor(h,two.s,footprint(h,two.s).hairs).joined,[])
+})
+test('new growth stands over its own holes until a hand gathers it',async()=>{
+ // Middle of the hairs that grow more than 7 mm from the middle of the section, at a height of 2 to 3 mm: how far they have gone from their hole to the loc.
+ const gone=async day=>{const {s,h,block,count}=await locOn(day),{records,at}=grownTo(h,s,count),{ground}=poseOf(h,grownTo(h,s,count)),out=[];hairsAlong(h,s,count,{block,every:.3},x=>{
+   const far=Math.hypot(at[2*x.hole],at[2*x.hole+1]);if(!x.standing||far<7)return;let sum=[0,0],n=0
+   for(let i=0;i<x.count&&i*x.step<14;i++){const p=[0,1,2].map(c=>x.points[3*i+c]),z=ground.above(...p);if(z>2&&z<3){const d=p.map((v,c)=>v-h.p[c]);sum[0]+=d.reduce((q,v,c)=>q+v*ground.side[c],0);sum[1]+=d.reduce((q,v,c)=>q+v*ground.along[c],0);n++}}
+   if(n)out.push(1-(sum[0]/n*at[2*x.hole]+sum[1]/n*at[2*x.hole+1])/far/far)})
+  out.sort((a,b)=>a-b);assert.ok(out.length>100);return out[out.length>>1]}
+ const [before,after]=[await gone(34),await gone(36)];assert.ok(before<.45,`34 days after the start: ${(100*before).toFixed(0)} % of the way`);assert.ok(after>before+.2,`a day after the first retwist: ${(100*after).toFixed(0)} %`)
 })
