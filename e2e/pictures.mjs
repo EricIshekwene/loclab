@@ -10,7 +10,7 @@ import {mkdirSync, writeFileSync} from 'node:fs'
 import {spawn} from 'node:child_process'
 import {fileURLToPath} from 'node:url'
 
-const root = new URL('..', import.meta.url), media = new URL('media/', root), port = 5390, hairs = {'hair.on': true}, without = {'hair.retwistEvery': 0, 'hair.separateBy': 0}
+const root = new URL('..', import.meta.url), media = new URL('media/', root), port = +(process.env.PORT ?? 5390), hairs = {'hair.on': true}, without = {'hair.retwistEvery': 0, 'hair.separateBy': 0}
 mkdirSync(media, {recursive: true})
 const server = spawn(process.execPath, [fileURLToPath(new URL('e2e/serve.mjs', root)), String(port), 'dist'], {cwd: fileURLToPath(root), stdio: ['ignore', 'pipe', 'inherit']})
 await once(server.stdout, 'data')
@@ -28,7 +28,12 @@ async function open(route, {size = [1000, 1000], scale = 2, settings = null, set
   if (set) await page.evaluate(`(async () => { ${set} })()`)
   return page
 }
-const ready = async page => { await page.waitForTimeout(200); await page.evaluate(() => lab.viewer.whenSettled()); await page.waitForTimeout(100) }
+// The new hair is on screen once the loader is gone, and the picture is smooth a little later.
+const ready = async page => {
+  await page.waitForTimeout(200)
+  await page.waitForFunction(() => !lab.state.task && !lab.state.making && !lab.viewer.veiled && !lab.client.waiting.size && lab.viewer.hair.complete, null, {timeout: 300_000})
+  await page.evaluate(() => lab.viewer.whenSettled()); await page.waitForTimeout(100)
+}
 async function shot(page, name) { await ready(page); await page.mouse.move(2, 2); await page.screenshot({path: fileURLToPath(new URL(name + '.jpg', media)), type: 'jpeg', quality: 88}); await page.close() }
 
 const pictures = {
