@@ -141,7 +141,7 @@ function joinAt(points,a,stride,steps,course,within,top){
  if(k>steps)return null
  let i=k?k-1:0,t=k?(within-arcs[i])/(arcs[k]-arcs[i]):0 // not a limit: a hair that lies above all the way passes the height at its pore
  if(near<away(i,t)/2){i=left;t=0}
- let below=t*long[i]
+ let below=t>0?t*long[i]:0 // not a limit: a hair that is tied at its far end has no piece behind that end
  for(let j=0;j<i;j++)below+=long[j]
  below=Math.min(whole,Math.max(shortest,below))
  let j=0,rest=below
