@@ -13,6 +13,7 @@ import {DropZone} from '@/components/app/drop-zone'
 import {Gizmo} from '@/components/app/gizmo'
 import {Guard} from '@/components/app/guard'
 import {Hint} from '@/components/app/hint'
+import {useLoading} from '@/components/app/loader'
 import {Layers} from '@/components/app/layers'
 import {ProgressPill} from '@/components/app/progress-pill'
 import {Rail} from '@/components/app/rail'
@@ -35,7 +36,7 @@ export function App({start}: {start: Start}) {
   const panel = useLab(s => s.panel), away = useLab(s => s.away), alone = useLab(s => s.alone), tooled = useLab(pillShown)
   // The names of the layers under the skin. A card on a small screen takes their place for a while.
   const named = useLab(s => s.under !== null) && !(small && panel)
-  const [ready, setReady] = useState(false), first = useRef(true)
+  const [ready, setReady] = useState(false), first = useRef(true), loading = useLoading()
   const Panel = panel && panelOf[panel]
   useKeys()
   // Tell the camera which part of the screen is free. On a small one that depends on
@@ -67,9 +68,12 @@ export function App({start}: {start: Start}) {
     <TooltipProvider delay={450}>
       <main className="fixed inset-0 overflow-hidden bg-background" style={{'--sheet': sheet + 'px', '--side': card + 'px', '--bars': bottom + 'px'} as CSSProperties}>
         <h1 className="sr-only">LocLab</h1>
-        <Stage {...start} ready={() => setReady(true)} />
+        <Stage {...start} loading={loading} ready={() => setReady(true)} />
         {ready && <>
-          {!alone && <Guard className="absolute bottom-40 left-1/2 -translate-x-1/2"><Callout small={small} />{named && <Layers screen={screen} />}</Guard>}
+          {/* A label points at something in the picture. While that lies blurred behind the loader it points at nothing. */}
+          {!alone && <div className="group/labels" data-loading={loading || undefined}>
+            <Guard className="absolute bottom-40 left-1/2 -translate-x-1/2"><Callout small={small} />{named && <Layers screen={screen} />}</Guard>
+          </div>}
           <div inert={alone} className={cn('pointer-events-none absolute inset-0 flex flex-col', small ? 'p-3 pb-[max(.75rem,env(safe-area-inset-bottom))]' : 'p-5', low && 'pl-[max(.75rem,env(safe-area-inset-left))]', alone && 'invisible')}>
             <header className={cn('grid items-start', small ? 'grid-cols-[2.75rem_1fr] gap-2' : 'grid-cols-[1fr_auto_1fr] gap-3')}>
               <MenuButton small={small} />

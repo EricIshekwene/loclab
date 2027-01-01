@@ -19,8 +19,8 @@ export function ProgressPill() {
           {climbing && <Climb {...rising!} />}
           {!climbing && !working && filling && <Share value={hairs} />}
           {!climbing && working && task?.share !== undefined && <Share value={task.share} />}
-          {!climbing && working && task?.stop && <Button size="xs" variant="ghost" className="-mr-2" onClick={task.stop}>Cancel</Button>}
-          {(growing || climbing) && <Button size="xs" variant="ghost" className="-mr-2" onClick={() => lab.stopHere()}>Stop</Button>}
+          {!climbing && working && task?.stop && <Button size="xs" variant="ghost" className="-mr-2" onClick={task.stop} hint="Everything stays as it was before">Cancel</Button>}
+          {(growing || climbing) && <Button size="xs" variant="ghost" className="-mr-2" onClick={() => lab.stopHere()} hint="The hair stays on the day that it has reached">Stop</Button>}
         </div>
       )}
     </div>

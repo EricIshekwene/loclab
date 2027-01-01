@@ -4,10 +4,10 @@ import {Button} from '@/components/ui/button'
 import {saveCase} from '@/state/files'
 import {lab, useCase, useLab} from '@/state/lab'
 import type {Start} from '@/state/links'
-import {Loader, useLoading} from './loader'
+import {Loader} from './loader'
 
-export function Stage({workspace, change, trials, ready}: Start & {ready(): void}) {
-  const canvas = useRef<HTMLCanvasElement>(null), loading = useLoading()
+export function Stage({workspace, change, trials, loading, ready}: Start & {loading: boolean; ready(): void}) {
+  const canvas = useRef<HTMLCanvasElement>(null)
   const locs = useCase(c => c.sections.length), crop = useCase(c => !!c.settings.patch), day = useCase(c => c.settings.ageDays), plot = useCase(c => c.plot)
   useEffect(() => {
     if (!lab.start(canvas.current!, workspace, change)) return

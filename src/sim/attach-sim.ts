@@ -89,8 +89,11 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
   }
   const postPose = (pose: Pose) => post(pose, [...(pose.lines ? [pose.lines.buffer] : []), ...(pose.skin?.levels.flatMap(g => g ? [g.data.buffer] : []) ?? [])] as Transferable[])
 
+  // Two locs whose hairs still have to meet. They come on the page when that is done, so that their hair is drawn only once.
+  let held: Sim | null = null
   function show(sim: Sim, strands: any[], settings: Settings, preview: boolean) {
     build++
+    if (!preview) held = null
     // For a look at other values the hairs on screen are laid along the new guides. Only a square of scalp is drawn for it.
     const plot = strands.some(h => h.plot), keys: string[] = strands.map((h, i) => h.plot ? h.key : preview ? '' : sim.sections[i].key)
     const rows: Row[] = strands.map((h, i) => ({
@@ -174,6 +177,8 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
     }
   }
   function report(sim: Sim) {
+    // The page still shows the hair before. Places of other guides would pull it out of shape.
+    if (held === sim) { reportValues(sim); return }
     if (sent.pose !== sim.revision.pose) { sent.pose = sim.revision.pose; postPose(poseOf(sim, true)) }
     if (sent.state !== sim.revision.state) { sent.state = sim.revision.state; const state = stateOf(sim); told.set(sim, state); post(state) }
   }
@@ -215,14 +220,18 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
 
   // A view that has no case yet.
   function make(workspace: Workspace): Sim {
-    const options = {onStrands: (s: Sim) => { looking = false; if (s === showing) show(s, shown(s), s.settings, false) }}
+    const options = {onStrands: (s: Sim) => {
+      looking = false
+      if (s !== showing) return
+      if (s.awaiting && s.strands.length < 3) held = s; else show(s, shown(s), s.settings, false)
+    }}
     const sim = workspace === 'scalp' ? new Square(engine, options) as unknown as Sim : new Simulation(engine, workspace, options)
     sim.waits = builders.length > 0
     history.join(sim)
     return sim
   }
   function front(sim: Sim) {
-    showing = sim; looking = false
+    showing = sim; looking = false; held = null
     post({kind: 'view', workspace: sim.workspace as Workspace})
     if (!sim.due) show(sim, shown(sim), sim.settings, false)
     sent = {...sent, state: -1, pose: sim.revision.pose}
@@ -321,7 +330,9 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
       if (!solved && wantsGrown(message)) await (opens(message) ? loadGuides() : loadSolved())
       anew = message.kind !== 'call' || remakes.has(message.method)
       if (message.kind === 'open' || message.kind === 'file') {
-        answer(message.kind === 'file' ? await openFile(message.record, message.ticket) : void await present(message.workspace, message.ticket, message.change))
+        const opened = message.kind === 'file' ? await openFile(message.record, message.ticket) : void await present(message.workspace, message.ticket, message.change)
+        if (await meet()) report(showing!)
+        answer(opened)
         if (early && showing) { early = false; await breathe(); sent.state = -1; report(showing) }
         // These 4 MB would hold up the head, so they come after it.
         void loadSolved().catch(() => {})
@@ -371,7 +382,9 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
         throw error
       }
       history.fresh = null
-      if (wasLooking && before === build) { looking = false; show(now, shown(now), now.settings, false) }
+      if (wasLooking && before === build && held !== now) { looking = false; show(now, shown(now), now.settings, false) }
+      // Its new values count at once, its hair when it is finished.
+      if (now.awaiting) { reportValues(now); await meet() }
       report(now); answer(value)
       if (now.playing) run()
       void getReady()
@@ -390,7 +403,16 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
     }
     return true
   }
-  // The same while nothing else is asked for. The new date is on screen before.
+  // The same until something else is asked for. Says whether it has come to an end now.
+  async function meet() {
+    const sim = showing
+    while (sim?.awaiting && sim === showing && !looking && !queue.length) {
+      await breathe()
+      if (!queue.length && sim.settleGrowth(24)) return true
+    }
+    return false
+  }
+  // What is left to do while nothing is asked for.
   async function goOn() {
     // When the newer request came to nothing, what it had stopped is finished now.
     anew = !!showing?.due
@@ -403,11 +425,9 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
         report(sim); post({kind: 'notices', workspace: sim.workspace as Workspace, notices: sim.takeNotices()})
       }
     }
+    anew = !!held
+    if (await meet()) { report(showing!); void getReady() }
     anew = false
-    while (showing?.awaiting && !looking && !queue.length) {
-      await breathe()
-      if (!queue.length && showing.settleGrowth(24)) { report(showing); void getReady() }
-    }
   }
 
   // While nothing happens the scalp works out what the next pull needs, one part at a time, so that the hand does not wait.

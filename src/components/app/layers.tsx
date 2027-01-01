@@ -56,7 +56,7 @@ export function Layers({screen}: {screen: Screen}) {
   }, [under, found, labels, wide])
   if (under === null) return null
   return <>
-    <svg ref={lines} className="pointer-events-none absolute inset-0 size-full" aria-hidden>
+    <svg ref={lines} className="pointer-events-none absolute inset-0 size-full transition-opacity duration-200 group-data-loading/labels:opacity-0" aria-hidden>
       {labels.map(({layer}) => <g key={layer} style={{visibility: 'hidden'}}>
         <polyline fill="none" stroke="var(--primary)" strokeWidth="1.25" /><circle r={wide ? 4 : 3} fill="var(--primary)" stroke="var(--card)" strokeWidth="1.5" />
       </g>)}
@@ -66,7 +66,7 @@ export function Layers({screen}: {screen: Screen}) {
         <header className={cn('flex', wide ? 'items-start pt-1 pl-3' : 'items-center pl-2')}>
           <div className="min-w-0 flex-1 py-1"><h2 className={cn('leading-tight font-semibold', wide ? 'text-sm' : 'text-xs')}>Under the skin</h2>
             {wide && <p className="text-xs text-muted-foreground">{!head ? 'The cut side of the scalp' : under ? `At the root of loc ${under}` : 'In the middle of the view'}</p>}</div>
-          <Button variant="ghost" size="icon-sm" className="rounded-full" onClick={() => lab.lookUnder(null)} aria-label="Close the look under the skin"><X /></Button>
+          <Button variant="ghost" size="icon-sm" className="rounded-full" onClick={() => lab.lookUnder(null)} aria-label="Close the look under the skin" hint="Closes the skin again" keys="Esc"><X /></Button>
         </header>
         {!labels.length && <p role="status" className={cn('pb-2 text-xs text-muted-foreground', wide ? 'px-3' : 'px-2')}>Opening the skin…</p>}
         <ul className={cn(wide && 'mt-1')}>{labels.map(label => <li key={label.layer} data-layer={label.layer}><Name {...label} wide={wide} /></li>)}</ul>
@@ -81,7 +81,7 @@ function Name({layer, title, words, thicknessMm, depthMm, wide}: Label & {wide: 
   const [name, other] = title.split(/ \((.*)\)/), top = depthMm - (layer === 'skull' ? Math.min(.5, thicknessMm / 2) : thicknessMm / 2), from = top < .05 ? '' : ` It starts ${thick(top)} under the surface.`
   return (
     <Popover>
-      <PopoverTrigger openOnHover delay={200} closeDelay={100} render={
+      <PopoverTrigger data-hint="" openOnHover delay={200} closeDelay={100} render={
         <button type="button" className={cn('flex w-full items-center gap-2 text-left outline-none hover:bg-muted focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-inset aria-expanded:bg-muted',
           wide ? 'min-h-8 rounded-xl px-3 text-sm' : 'min-h-6 rounded-lg px-2 text-[11px] leading-tight [@media(min-height:600px)]:min-h-7')}>
           <span className="flex-1 font-medium">{name}</span><span className="tabular text-xs whitespace-nowrap text-muted-foreground">{thick(thicknessMm)}</span>

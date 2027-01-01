@@ -2,6 +2,7 @@
 // hairs is worked out, before, during and after the press.
 import {useEffect, useMemo, useState} from 'react'
 import {Choice, Dial, Dot, Turner} from '@/components/app/dial'
+import {Hint} from '@/components/app/hint'
 import {Folds, More} from '@/components/app/panel'
 import {Note, Readings, Stat, Title, um, whole, type Reading} from '@/components/app/stats'
 import {SwitchRow} from '@/components/app/switch-row'
@@ -16,6 +17,7 @@ import {lookAt, mark, turn} from '@/state/marks'
 
 const usual: Options = {amplitudeMm: .12, friction: .32, steps: 4, compare: true}
 const poseNames: Record<Pose, string> = {initial: 'Start', held: 'Pressed', released: 'Let go', control: 'No press'}
+const poseHints: Record<Pose, string> = {initial: 'Before the press', held: 'While the roots are held together', released: 'After they were let go', control: 'The same time without a press'}
 const percent = (n: number) => (n * 100).toFixed(n >= .01 ? 2 : n >= .0001 ? 3 : 4)
 const region = (t: Touch) => [t.a.split('/')[0], t.b.split('/')[0]].sort().join(' + ')
 
@@ -28,26 +30,26 @@ export function RootsPage() {
     {running ? <div className="grid gap-2" role="status">
       <p className="text-sm">{text}…</p>
       <Progress value={100 * share} aria-label="Progress of the contact test" />
-      <Button variant="secondary" size="sm" onClick={() => contact.cancel()}>Cancel</Button>
+      <Button variant="secondary" size="sm" onClick={() => contact.cancel()} hint="Ends the test without a result">Cancel</Button>
       <Note>You can turn the head while it runs, or close this card. Changing the case stops the test.</Note>
     </div> : <>
-      <Dial name="Press from each side" value={Math.round(options.amplitudeMm * 1000)} set={v => change({amplitudeMm: v / 1000})} max={240} step={5} unit="µm" digits={0} />
+      <Dial name="Press from each side" value={Math.round(options.amplitudeMm * 1000)} set={v => change({amplitudeMm: v / 1000})} max={240} step={5} unit="µm" digits={0} hint="How far each of the two roots is pushed toward the other. A thousandth of a millimetre is 1 µm, and a hair is about 70 µm thick." />
       {!result && <Note className="mb-2">The middle of every loose hair is drawn toward the other loc, held and let go. LocLab then counts the hairs that touch.</Note>}
-      <Button className="w-full" variant={result ? 'secondary' : 'default'} onClick={() => { mark('touch', null); void contact.run(options) }}>{result ? 'Press again' : 'Press the two roots'}</Button>
+      <Button className="w-full" variant={result ? 'secondary' : 'default'} onClick={() => { mark('touch', null); void contact.run(options) }} hint="Pushes both together, holds them and lets go, and counts the hairs that touch">{result ? 'Press again' : 'Press the two roots'}</Button>
       {problem && <Note alert className="mt-2">{problem}</Note>}
-      {!settings.patch && !result && <Note className="mt-2">Every loc on the head takes part, so this can take several minutes. <button type="button" className="font-medium text-primary underline underline-offset-2" onClick={() => void lab.call('isolate', true)}>Show only these two locs</button> to make it quick.</Note>}
+      {!settings.patch && !result && <Note className="mt-2">Every loc on the head takes part, so this can take several minutes. <Hint text="The others are hidden, and the test is much faster" side="top"><button type="button" className="font-medium text-primary underline underline-offset-2" onClick={() => void lab.call('isolate', true)}>Show only these two locs</button></Hint> to make it quick.</Note>}
     </>}
     {result && <Outcome result={result} />}
     <Folds>
-      {result && <More title="Hairs that touch"><Pairs result={result} /></More>}
-      {result && <More title="All measurements"><Measured result={result} /></More>}
-      {!running && <More title="How hard and how long">
+      {result && <More title="Hairs that touch" about="Go through every pair and look at it"><Pairs result={result} /></More>}
+      {result && <More title="All measurements" about="Every number of this moment"><Measured result={result} /></More>}
+      {!running && <More title="How hard and how long" about="Friction, the time of the press, and a run without it">
         <Dial name="Friction" value={options.friction} set={v => change({friction: v})} max={1} step={.01} help="How much hairs grip each other. 0 is perfectly slippery." />
         <p className="mt-2 mb-1 text-sm font-medium">Time to press, and time to let go</p>
-        <Choice label="Time of each phase" value={String(options.steps)} set={v => change({steps: Number(v)})} options={[{value: '4', name: '1.6 ms'}, {value: '8', name: '3.2 ms'}, {value: '16', name: '6.4 ms'}]} />
+        <Choice label="Time of each phase" value={String(options.steps)} set={v => change({steps: Number(v)})} options={['4', '8', '16'].map(value => ({value, name: `${(Number(value) * .4).toFixed(1)} ms`, hint: `${value} steps of 0.4 thousandths of a second each`}))} />
         <div className="mt-2"><SwitchRow name="Run it again without the press" help="The same start and the same time, to see what the press itself did" on={options.compare} set={v => change({compare: v})} /></div>
       </More>}
-      <More title="What this test assumes">
+      <More title="What this test assumes" about="What is simplified or left out">
         <div className="grid gap-2">
           <Note>The press is a distance, not a force. Roots stay in the skin and the locs themselves stay still. A step is 0.4 ms, so this is a short push on one day of growth.</Note>
           <Note>Two hairs touch when at most 1 µm is left between them at the moment that is measured. An overlap is how far two hairs still sit inside each other. Either hair can slide.</Note>
@@ -58,8 +60,8 @@ export function RootsPage() {
       </More>
     </Folds>
     {result && <div className="mt-3 grid grid-cols-2 gap-1.5">
-      <Button variant="secondary" size="sm" onClick={() => saveJson(`LocLab-Contact-${result.input.settings.seed}-day${result.input.settings.ageDays}`, result)}>Save this test</Button>
-      <Button variant="secondary" size="sm" onClick={() => contact.close()}>Close the test</Button>
+      <Button variant="secondary" size="sm" onClick={() => saveJson(`LocLab-Contact-${result.input.settings.seed}-day${result.input.settings.ageDays}`, result)} hint="A file with every touch and all measurements">Save this test</Button>
+      <Button variant="secondary" size="sm" onClick={() => contact.close()} hint="Takes the result and the marks away">Close the test</Button>
     </div>}
   </>
 }
@@ -68,7 +70,7 @@ function Outcome({result}: {result: Result}) {
   const pose = useContact(s => s.pose), poses = useContact(s => s.poses), {metrics} = momentOf(result, pose), alone = result.control?.released.metrics
   return (
     <div className="mt-3 grid gap-2">
-      <Choice label="Moment to show" value={pose} set={p => contact.show(p)} options={poses.map(value => ({value, name: poseNames[value]}))} />
+      <Choice label="Moment to show" value={pose} set={p => contact.show(p)} options={poses.map(value => ({value, name: poseNames[value], hint: poseHints[value]}))} />
       <div className="grid grid-cols-2 gap-1.5">
         <Stat label="Pairs of hairs that touch" value={whole(metrics.betweenHairPairs)} note="between different locs" />
         <Stat label="Deepest overlap" value={(metrics.maxOverlapMm * 1000).toFixed(1)} unit="µm" note={`${whole(metrics.over10um)} deeper than 10 µm`} />
@@ -132,19 +134,19 @@ function Pairs({result}: {result: Result}) {
   return (
     <div className="grid gap-2">
       {regions.length > 1 && <Select items={items} value={where} onValueChange={v => { setWhere(String(v)); setHeld(null); mark('touch', null) }} disabled={!!search}>
-        <SelectTrigger size="sm" className="w-full" aria-label="Between which locs"><SelectValue /></SelectTrigger>
+        <Hint text="Every pair of neighbours whose hairs touch, and how many do" side="top"><SelectTrigger size="sm" className="w-full" aria-label="Between which locs"><SelectValue /></SelectTrigger></Hint>
         <SelectContent>{items.map(i => <SelectItem key={i.value} value={i.value}>{i.label}</SelectItem>)}</SelectContent>
       </Select>}
       {turnover && <Note>After letting go, {whole(turnover.both)} pairs touch with and without the press, {whole(turnover.pressed)} only with it and {whole(turnover.alone)} only without it.</Note>}
-      <Input type="search" value={query} onChange={e => { setQuery(e.target.value); setHeld(null) }} placeholder={`Find a hair, such as ${result.input.pair[0]}/H0224`} maxLength={20} autoComplete="off" aria-label="Find a hair by its name" aria-invalid={!!search && !list.length} className="h-9" />
+      <Hint text="Hairs are named after their loc and their number" side="top"><Input type="search" value={query} onChange={e => { setQuery(e.target.value); setHeld(null) }} placeholder={`Find a hair, such as ${result.input.pair[0]}/H0224`} maxLength={20} autoComplete="off" aria-label="Find a hair by its name" aria-invalid={!!search && !list.length} className="h-9" /></Hint>
       {search && <Note><span role="status">{many ? `${whole(list.length)} matches. Type more of the name.` : list.length ? `${whole(list.length)} ${list.length === 1 ? 'match' : 'matches'}` : 'No hair with this name touches another one at this moment.'}</span></Note>}
       {!many && list.length > 0 && <>
         <Turner name="Pair" index={index} count={list.length} go={i => take(list[i])} />
         {now && <p className="text-sm"><Dot side={0} /> {now.a} and <Dot side={1} /> {now.b} {now.gapMm < 0 ? `overlap by ${um(-now.gapMm)}` : `are ${um(now.gapMm)} apart`}.</p>}
         {now === null && held && <p className="text-sm"><Dot side={0} /> {held.a} and <Dot side={1} /> {held.b} don’t touch at this moment.</p>}
         <div className="grid grid-cols-2 gap-1.5">
-          <Button size="sm" onClick={() => held ? void show(held, true) : take(list[0])}>Show both hairs</Button>
-          <Button size="sm" variant="secondary" disabled={!held} onClick={() => { setHeld(null); mark('touch', null) }}>Hide them</Button>
+          <Button size="sm" onClick={() => held ? void show(held, true) : take(list[0])} hint="Goes close to the place where they touch">Show both hairs</Button>
+          <Button size="sm" variant="secondary" disabled={!held} onClick={() => { setHeld(null); mark('touch', null) }} hint="Takes the marks away" why="No hairs are shown">Hide them</Button>
         </div>
         <Note>Sorted by overlap, the deepest first. The dots mark where the two hairs touch.</Note>
       </>}

@@ -9,6 +9,7 @@ import {sizeOf} from '@/panels/square'
 import {whole} from './stats'
 import {Hint} from './hint'
 import {Logo} from './marks'
+import {pillShown} from './tool-pill'
 
 export const command = lab.keyName
 
@@ -31,12 +32,12 @@ export function MenuButton({small = false}: {small?: boolean}) {
 }
 
 export function Views() {
-  const workspace = useLab(s => s.workspace)
+  const workspace = useLab(s => s.workspace), bar = useLab(pillShown)
   return (
     <Tabs value={workspace} onValueChange={value => void lab.open(value as View)} className="pointer-events-auto">
       <TabsList className="floating h-11! rounded-full bg-card p-1" aria-label="View">
-        {views.map(({view, name}) => (
-          <TabsTrigger key={view} value={view} className="rounded-full px-4 text-muted-foreground data-active:bg-accent data-active:text-accent-foreground max-md:px-3 max-[23rem]:px-2">{name}</TabsTrigger>
+        {views.map(({view, name, hint}) => (
+          <Hint key={view} text={hint} beyond={bar ? 42 : 0}><TabsTrigger value={view} className="rounded-full px-4 text-muted-foreground data-active:bg-accent data-active:text-accent-foreground max-md:px-3 max-[23rem]:px-2">{name}</TabsTrigger></Hint>
         ))}
       </TabsList>
     </Tabs>

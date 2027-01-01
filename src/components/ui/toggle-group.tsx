@@ -4,6 +4,7 @@ import { ToggleGroup as ToggleGroupPrimitive } from "@base-ui/react/toggle-group
 import { type VariantProps } from "class-variance-authority"
 import { cn } from "cn"
 
+import { Hint } from "@/components/app/hint"
 import { toggleVariants } from "@/components/ui/toggle"
 
 const ToggleGroupContext = React.createContext<
@@ -54,16 +55,18 @@ function ToggleGroup({
   )
 }
 
+// `hint` says on hover what one gets with it.
 function ToggleGroupItem({
   className,
   children,
   variant = "default",
   size = "default",
+  hint,
   ...props
-}: TogglePrimitive.Props & VariantProps<typeof toggleVariants>) {
+}: TogglePrimitive.Props & VariantProps<typeof toggleVariants> & { hint?: string }) {
   const context = React.useContext(ToggleGroupContext)
 
-  return (
+  const item = (
     <TogglePrimitive
       data-slot="toggle-group-item"
       data-variant={context.variant || variant}
@@ -82,6 +85,7 @@ function ToggleGroupItem({
       {children}
     </TogglePrimitive>
   )
+  return hint ? <Hint text={hint} side="top">{item}</Hint> : item
 }
 
 export { ToggleGroup, ToggleGroupItem }

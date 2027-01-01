@@ -1,12 +1,13 @@
 // Time is the main control. Drag through it or type an exact time. The track has no last day: it gets longer when you
 // reach its end. Everything that happens to the hair on a certain day sits on the same track.
 // The round button before it is for real physics. The hair hangs still until somebody switches that on.
-import {useEffect, useRef, useState, type ReactNode} from 'react'
+import {useEffect, useRef, useState, type PointerEvent, type ReactElement, type ReactNode} from 'react'
 import {Slider} from '@base-ui/react/slider'
 import {ChevronsRight, Pause, Play} from 'lucide-react'
 import {cn} from 'cn'
 import {Button} from '@/components/ui/button'
 import {Popover, PopoverContent, PopoverTrigger} from '@/components/ui/popover'
+import {Tooltip, TooltipContent, TooltipTrigger} from '@/components/ui/tooltip'
 import {lab, useLab, useSetting, useSettings} from '@/state/lab'
 import {useGrown} from '@/panels/grown'
 import {useSquare} from '@/panels/square'
@@ -34,6 +35,17 @@ function Physics({named}: {named: boolean}) {
         )}
       </button>
     </Hint>
+  )
+}
+
+// The day under the pointer, before one goes there.
+function DayUnder({span, last, children}: {span: number; last: number; children: ReactElement}) {
+  const [day, setDay] = useState(0), follow = (e: PointerEvent<HTMLElement>) => { const {left, width} = e.currentTarget.getBoundingClientRect(); setDay(Math.min(last, Math.max(0, Math.round((e.clientX - left) / width * span)))) }
+  return (
+    <Tooltip trackCursorAxis="x">
+      <TooltipTrigger data-hint="" render={children} onPointerMove={follow} />
+      <TooltipContent side="top" sideOffset={14} className="max-w-64"><span><b className="tabular font-semibold">Day {day.toLocaleString('en')}</b> · {about(day)}. Press to let the hair grow to this day, or drag.</span></TooltipContent>
+    </Tooltip>
   )
 }
 
@@ -80,7 +92,7 @@ export function TimeCard({beside, track: where = 'beside'}: {beside?: ReactNode;
           if (day > span * .985) lab.setSpan(spanFor(day))
         }}
       >
-        <Slider.Control className="flex h-6 w-full touch-none items-center select-none pointer-coarse:h-9">
+        <DayUnder span={span} last={last}><Slider.Control className="flex h-6 w-full touch-none items-center select-none pointer-coarse:h-9">
           <Slider.Track className="relative h-1 w-full rounded-full bg-line">
             {/* Filled up to the day that is on the head. Lighter up to where you are going. */}
             {future && <div className="absolute inset-y-0 left-0 rounded-full bg-accent" style={{width: place(shown)}} />}
@@ -90,7 +102,7 @@ export function TimeCard({beside, track: where = 'beside'}: {beside?: ReactNode;
               className="block size-4 rounded-full border border-primary bg-card shadow-xs ring-ring/30 transition-[box-shadow] outline-none after:absolute after:-inset-2 hover:ring-4 active:ring-6 has-focus-visible:ring-4 has-focus-visible:ring-ring/50 pointer-coarse:size-5"
             />
           </Slider.Track>
-        </Slider.Control>
+        </Slider.Control></DayUnder>
       </Slider.Root>
       <div aria-hidden className="tabular absolute inset-x-0 bottom-0 h-3.5 text-[11px] leading-3.5 text-muted-foreground">
         <span className="absolute left-0">0</span>
@@ -103,18 +115,18 @@ export function TimeCard({beside, track: where = 'beside'}: {beside?: ReactNode;
       <div className="flex items-center gap-3">
         <Physics named={!small} />
         <Popover>
-          <PopoverTrigger render={
+          <Hint text="Type an exact time, go to a usual day, or watch the hair grow" side="top"><PopoverTrigger render={
             <button type="button" className={cn('group -mx-1 grid rounded-2xl px-2 py-1 text-left outline-none hover:bg-muted focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-expanded:bg-accent', where === 'none' ? 'min-w-0 flex-1' : 'w-29 shrink-0')} aria-label={`Day ${shown}. Type an exact time.`}>
               <span className="tabular truncate text-[17px] leading-5 font-semibold tracking-tight">Day {shown.toLocaleString('en')}</span>
               <span className="tabular truncate text-[11px] leading-4 text-muted-foreground group-aria-expanded:text-accent-foreground">{about(shown)}</span>
-            </button>} />
+            </button>} /></Hint>
           <PopoverContent side="top" align="start" sideOffset={16} className="w-80 rounded-3xl p-4"><ExactTime /></PopoverContent>
         </Popover>
         {where === 'beside' && track}
         {small && <div className="ml-auto">{beside}</div>}
         {/* Its place stays free at the start, so the track never moves under the hand. */}
         {!small && (
-          <Hint text="A longer track" side="top">
+          <Hint text="A longer track, so that you can go on to later years" side="top">
             <Button variant="ghost" size="icon-sm" className={cn('-mr-2 -ml-1 rounded-full text-muted-foreground', !(span < last && shown > 0) && 'invisible')} onClick={() => lab.widen()} aria-label="Longer track"><ChevronsRight /></Button>
           </Hint>
         )}

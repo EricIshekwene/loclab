@@ -2,6 +2,7 @@
 import type {ComponentType} from 'react'
 import {Hand, Move3d, Rotate3d, Spline, type LucideProps} from 'lucide-react'
 import {cn} from 'cn'
+import {Hint} from '@/components/app/hint'
 import {Card, closePanel, Folds, More} from '@/components/app/panel'
 import {SettingRow} from '@/components/app/setting-row'
 import {SwitchRow} from '@/components/app/switch-row'
@@ -32,12 +33,12 @@ function Tiles({of, label}: {of: ToolItem[]; label: string}) {
   const tool = useLab(s => s.tool), workspace = useLab(s => s.workspace), settings = useSettings()
   return (
     <div className={cn('grid gap-1.5', of.length > 1 && 'grid-cols-2')} role="group" aria-label={label}>
-      {of.map(({tool: id, name, icon: Icon}) => (
-        <button key={id} type="button" aria-pressed={tool === id} disabled={!canPull(id, workspace, settings)} onClick={() => lab.setTool(tool === id ? 'look' : id)} className={cn('flex flex-col justify-center gap-1.5 rounded-2xl bg-muted px-3 text-left text-[13px] font-medium outline-none transition-colors',
-          'hover:text-primary disabled:pointer-events-none disabled:opacity-50 focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-pressed:bg-accent aria-pressed:text-accent-foreground aria-pressed:ring-1 aria-pressed:ring-primary/50', of.length > 1 ? 'h-16' : 'h-12 flex-row items-center justify-start gap-2.5')}>
+      {of.map(({tool: id, name, help, key, icon: Icon}) => { const can = canPull(id, workspace, settings); return (
+        <Hint key={id} text={can ? help : tied} keys={can ? key : undefined} side="top"><button type="button" aria-pressed={tool === id} aria-disabled={!can} onClick={() => { if (can) lab.setTool(tool === id ? 'look' : id) }} className={cn('flex flex-col justify-center gap-1.5 rounded-2xl bg-muted px-3 text-left text-[13px] font-medium outline-none transition-colors',
+          'hover:text-primary aria-disabled:cursor-default aria-disabled:opacity-50 aria-disabled:hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-pressed:bg-accent aria-pressed:text-accent-foreground aria-pressed:ring-1 aria-pressed:ring-primary/50', of.length > 1 ? 'h-16' : 'h-12 flex-row items-center justify-start gap-2.5')}>
           <Icon className="size-4.5 text-primary" strokeWidth={1.8} aria-hidden />{name}
-        </button>
-      ))}
+        </button></Hint>
+      ) })}
     </div>
   )
 }
@@ -52,8 +53,8 @@ function Pulls({of}: {of: ToolItem[]}) {
     <Tiles of={of} label="Pull" />
     <Note className="mt-1.5">{of.find(t => t.tool === tool)?.help ?? free}{of.some(t => !canPull(t.tool, workspace, settings)) && ' ' + tied}</Note>
     <div className="mt-2 grid grid-cols-2 gap-1.5">
-      <Button variant="secondary" size="sm" disabled={!changed} onClick={() => void lab.act('Letting go of all pulls', 'releasePulls')}>Undo all pulls</Button>
-      <Button variant="secondary" size="sm" disabled={!changed} onClick={() => void lab.act('Settling the hair', 'standStill')}>Back to rest</Button>
+      <Button variant="secondary" size="sm" disabled={!changed} onClick={() => void lab.act('Letting go of all pulls', 'releasePulls')} hint="Every loc and every hair hangs again as before the first pull" why="Nothing has been pulled yet">Undo all pulls</Button>
+      <Button variant="secondary" size="sm" disabled={!changed} onClick={() => void lab.act('Settling the hair', 'standStill')} hint="The locs hang still again, under the gravity of the Earth. Hairs that you took out stay out." why="The hair hangs at rest already">Back to rest</Button>
     </div>
     <LostHairs />
   </>
@@ -66,14 +67,14 @@ function Physics() {
   return <>
     <SwitchRow name="Real physics" help={told} on={on} set={value => void lab.physics(value)} />
     <SettingRow name="gravity" />
-    <Button variant="secondary" size="sm" className="w-full" onClick={() => void lab.call('earth')}>Let the hair hang</Button>
+    <Button variant="secondary" size="sm" className="w-full" onClick={() => void lab.call('earth')} hint="Sets gravity to that of the Earth and switches real physics on">Let the hair hang</Button>
   </>
 }
 
 function Recording() {
   const recorded = useCase(c => c.recorded) ?? 0
   return <>
-    <Button variant="secondary" size="sm" className="w-full" disabled={!recorded} onClick={() => void saveMotion()}>Save the last motion</Button>
+    <Button variant="secondary" size="sm" className="w-full" disabled={!recorded} onClick={() => void saveMotion()} hint="A file with the way of every loc and hair, step by step" why="Nothing has moved yet">Save the last motion</Button>
     <Note className="mt-1.5">{recorded ? `${(recorded / 90).toFixed(1)} s recorded. ` : ''}A recording stops after 30 s of simulated time.</Note>
   </>
 }
@@ -87,10 +88,10 @@ function SquareTools({className}: {className?: string}) {
       <Title>What the pull does</Title>
       <PullReadings />
       <Folds holds={{'Real physics': ['gravity'], [handScalp.title]: keysOf(handScalp)}}>
-        <More title="One single hair"><OneHair /></More>
-        <More title="Real physics"><Physics /><Note className="mt-2">Hairs that stand in the skin keep their shape. Gravity acts on the hair in your hand and on hairs that are out.</Note></More>
+        <More title="One single hair" about="Pick a hair by its number, take it out, pluck it or cut it"><OneHair /></More>
+        <More title="Real physics" about="Switch it on and off, and set gravity"><Physics /><Note className="mt-2">Hairs that stand in the skin keep their shape. Gravity acts on the hair in your hand and on hairs that are out.</Note></More>
         {living && <More title={handScalp.title}><ScalpGroups fold={handScalp} /></More>}
-        <More title="Recording"><Recording /></More>
+        <More title="Recording" about="Save what has moved as a file"><Recording /></More>
       </Folds>
     </Card>
   )
@@ -107,13 +108,13 @@ function LocTools({className}: {className?: string}) {
       <Physics />
 
       <Folds holds={{[locScalp.title]: ['stiffness', 'damping', 'density', ...keysOf(locScalp)], [handScalp.title]: keysOf(handScalp)}}>
-        <More title="What the pull does"><PullReadings /></More>
-        {head.length > 0 && <More title="Turn or move the head">
+        <More title="What the pull does" about="How hard you pull, how far the skin gives way, and how many hairs hold"><PullReadings /></More>
+        {head.length > 0 && <More title="Turn or move the head" about="The head follows your hand, and the hair swings along">
           <Tiles of={head} label="The head" />
           <Note className="mt-1.5">{head.find(t => t.tool === tool)?.help ?? 'The hair swings along with the head.'}</Note>
           <div className="mt-2 grid grid-cols-2 gap-1.5">
-            <Button variant="secondary" size="sm" onClick={() => void lab.call('straighten')}>Head upright</Button>
-            <Button variant="secondary" size="sm" onClick={() => void lab.call('straighten', true)}>Head to the middle</Button>
+            <Button variant="secondary" size="sm" onClick={() => void lab.call('straighten')} hint="Takes back every turn of the head" keys="R">Head upright</Button>
+            <Button variant="secondary" size="sm" onClick={() => void lab.call('straighten', true)} hint="Upright, and back to where it stood at first">Head to the middle</Button>
           </div>
         </More>}
         <More title={locScalp.title}>
@@ -121,14 +122,14 @@ function LocTools({className}: {className?: string}) {
           {living && <div className="mt-3"><ScalpGroups fold={locScalp} /></div>}
         </More>
         {living && <More title={handScalp.title}><ScalpGroups fold={handScalp} /></More>}
-        <More title="Two locs against each other">
+        <More title="Two locs against each other" about="Draw the two apart, or make room where they overlap">
           <div className="grid gap-1.5">
-            <Button variant="secondary" size="sm" onClick={() => void lab.act('Drawing the two locs apart', 'spread')}>Draw {pair.join(' and ')} apart</Button>
-            <Button variant="secondary" size="sm" onClick={() => void lab.act('Letting the locs find room', 'settleContact')}>Push locs apart where they overlap</Button>
+            <Button variant="secondary" size="sm" onClick={() => void lab.act('Drawing the two locs apart', 'spread')} hint="Moves both away from each other, so that you can look into the part between them">Draw {pair.join(' and ')} apart</Button>
+            <Button variant="secondary" size="sm" onClick={() => void lab.act('Letting the locs find room', 'settleContact')} hint="Where two locs lie inside each other, moves them until they only touch">Push locs apart where they overlap</Button>
           </div>
           <Note className="mt-2">Drawing apart moves both locs 13 mm. It does not show that the part is free.</Note>
         </More>
-        <More title="Readings">
+        <More title="Readings" about="How close the locs are, and how exactly the model keeps them apart">
           <Readings rows={[
             ['Closest two locs', contact?.gap == null ? 'over 2 mm' : `${now(contact.gap, 1, 3)} mm`],
             ['Deepest overlap', `${now(contact?.overlap, 1, 3)} mm`, `most ${now(peaks.overlap, 1, 3)}`],
@@ -155,7 +156,7 @@ function LostHairs() {
   return (
     <div className="mt-1.5 flex items-center gap-2 rounded-2xl bg-accent py-1.5 pr-1.5 pl-3 text-[13px] text-accent-foreground">
       <span className="flex-1">Hairs lost: {all.join(', ')}</span>
-      <Button variant="secondary" size="sm" className="bg-card" onClick={() => void lab.act('Putting the hairs back', 'putAllBack')}>Put back</Button>
+      <Button variant="secondary" size="sm" className="bg-card" onClick={() => void lab.act('Putting the hairs back', 'putAllBack')} hint="All of them stand in their holes again">Put back</Button>
     </div>
   )
 }

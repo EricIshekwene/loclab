@@ -27,7 +27,7 @@ export const pages: Test[] = [
 // What stands in place of a test that does not know the locs on screen.
 const NotYet = () => <>
   <Note>This test works with the older kind of locs only, not with real hairs yet.</Note>
-  <Button variant="secondary" size="sm" className="mt-3 w-full" onClick={() => void lab.offer('These are the older locs.', lab.apply({[switchKey]: false}))}>Change to the older locs</Button>
+  <Button variant="secondary" size="sm" className="mt-3 w-full" onClick={() => void lab.offer('These are the older locs.', lab.apply({[switchKey]: false}))} hint="Switches “Real hairs only” off. You can undo it.">Change to the older locs</Button>
 </>
 
 export function TestsPanel({className}: {className?: string}) {

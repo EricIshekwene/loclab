@@ -48,7 +48,7 @@ export function ShowPanel({className}: {className?: string}) {
       {flagsOf(ownHairs, square).map(item => <Flick key={item.flag} {...item} />)}
       {ownHairs && !square && layer === 'hair' && <Drawn />}
       <Note className="mt-2">None of this changes the simulation.</Note>
-      <Button variant="secondary" size="sm" className="mt-3 w-full" onClick={() => lab.hide(true)}><EyeOff />Hide all panels<Kbd className="ml-1 pointer-coarse:hidden">M</Kbd></Button>
+      <Button variant="secondary" size="sm" className="mt-3 w-full" onClick={() => lab.hide(true)} hint="Only the model stays. M or Esc brings everything back."><EyeOff />Hide all panels<Kbd className="ml-1 pointer-coarse:hidden">M</Kbd></Button>
     </Card>
   )
 }
@@ -57,8 +57,8 @@ function Choice<T extends string>({label, all, value, pick, title = false}: {lab
     <div className="mb-2.5 grid gap-1.5">
       {title && <span className="text-sm font-medium" aria-hidden>{label}</span>}
       <ToggleGroup value={[value]} onValueChange={([next]) => { if (next) pick(next as T) }} className="w-full gap-1 rounded-full bg-muted p-1" aria-label={label}>
-        {all.map(([id, name]) => (
-          <ToggleGroupItem key={id} value={id} className="h-9 min-w-0 flex-1 rounded-full px-2 text-muted-foreground aria-pressed:bg-accent aria-pressed:text-accent-foreground">{name}</ToggleGroupItem>
+        {all.map(([id, name, about]) => (
+          <ToggleGroupItem key={id} value={id} hint={about} className="h-9 min-w-0 flex-1 rounded-full px-2 text-muted-foreground aria-pressed:bg-accent aria-pressed:text-accent-foreground">{name}</ToggleGroupItem>
         ))}
       </ToggleGroup>
       <Note>{all.find(l => l[0] === value)![2]}</Note>

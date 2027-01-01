@@ -54,7 +54,7 @@ function Locks() {
         </li>
       })}
     </ul>
-    <Button variant="secondary" onClick={() => void lab.call('lockAll', false)}>Unlock all</Button>
+    <Button variant="secondary" onClick={() => void lab.call('lockAll', false)} hint="Randomize then changes all of them">Unlock all</Button>
   </>
 }
 
@@ -70,7 +70,7 @@ export function Dialogs() {
           </button>
         ))}
       </div>
-      <Button variant="secondary" onClick={() => begin(3, true)}>Back to the very first case</Button>
+      <Button variant="secondary" onClick={() => begin(3, true)} hint="The head that LocLab opens with, with all settings as they were">Back to the very first case</Button>
     </Box>
     <Box name="locks" title="Locked settings" text="Randomize keeps these values. A new head starts with gravity, the weight and stiffness of a loc, the shape of the head, and the hand and its tools locked, because those are conditions of a test.">
       <Locks />

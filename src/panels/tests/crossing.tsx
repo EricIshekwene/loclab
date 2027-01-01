@@ -1,6 +1,7 @@
 // Hairs that reach the other loc, and three test strands to pull by hand.
 import {useEffect, useState} from 'react'
 import {setting} from '#lab/settings.js'
+import {Hint} from '@/components/app/hint'
 import {SettingRow} from '@/components/app/setting-row'
 import {Note, Title, whole} from '@/components/app/stats'
 import {SwitchRow} from '@/components/app/switch-row'
@@ -30,13 +31,13 @@ export function CrossingPage() {
     <p className="text-sm">{list === null ? 'Following every hair of both locs…' : list.length ? <><b className="tabular text-lg font-semibold">{whole(list.length)}</b> {list.length === 1 ? 'hair reaches' : 'hairs reach'} over the part to the other loc.</> : 'No hair reaches over the part.'}</p>
     {!!list?.length && <>
       <div className="mt-2 grid grid-cols-2 gap-1.5">
-        <Button size="sm" onClick={next}>{shown ? 'Show the next one' : 'Show the first one'}</Button>
-        <Button size="sm" variant="secondary" onClick={() => void lab.call('crossingRecord').then(r => { if (r) saveJson(`LocLab-crossings-${settings.seed}-day-${day}`, r) })}>Save the list</Button>
+        <Button size="sm" onClick={next} hint="Marks a hair that crosses over and goes there">{shown ? 'Show the next one' : 'Show the first one'}</Button>
+        <Button size="sm" variant="secondary" onClick={() => void lab.call('crossingRecord').then(r => { if (r) saveJson(`LocLab-crossings-${settings.seed}-day-${day}`, r) })} hint="A file with every hair that crosses over">Save the list</Button>
       </div>
       <ul className="scroller mt-2 grid max-h-48 overflow-y-auto rounded-2xl bg-muted p-1" aria-label="Hairs that cross over">
         {list.slice(0, most).map(e => (
-          <li key={e.id}><button type="button" aria-pressed={e.id === shown} onClick={() => void look(e)} className="tabular flex w-full items-center gap-2 rounded-xl px-2 py-1.5 text-left text-[13px] outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-pressed:bg-accent aria-pressed:text-accent-foreground">
-            <span className="flex-1 font-medium">{e.id}</span><span className="text-xs text-muted-foreground">crosses {e.mm?.toFixed(1)} mm from its root</span></button></li>
+          <li key={e.id}><Hint text={`A hair of loc ${e.owner} that reaches ${e.toward}. Shows it in the picture.`} side="right"><button type="button" aria-pressed={e.id === shown} onClick={() => void look(e)} className="tabular flex w-full items-center gap-2 rounded-xl px-2 py-1.5 text-left text-[13px] outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-pressed:bg-accent aria-pressed:text-accent-foreground">
+            <span className="flex-1 font-medium">{e.id}</span><span className="text-xs text-muted-foreground">crosses {e.mm?.toFixed(1)} mm from its root</span></button></Hint></li>
         ))}
       </ul>
       {list.length > most && <Note className="mt-1.5">The first {most} are listed. The saved file has all of them.</Note>}
@@ -57,7 +58,7 @@ function Hand({pull}: {pull: boolean}) {
   return <>
     <SwitchRow name="Show two loose hairs" help={`One on ${pair[0]} and one on ${pair[1]}, to pull past each other`} on={on} set={value => { lab.setView({probes: value}); if (!value && tool === 'probe') lab.setTool('look') }} />
     {on && pull && <div className="mt-1 grid grid-cols-2 gap-1.5">
-      {['F01', 'F02'].map(id => <Button key={id} size="sm" variant={tool === 'probe' && held === id ? 'default' : 'secondary'} aria-pressed={tool === 'probe' && held === id} onClick={() => take(id)}>{tool === 'probe' && held === id ? `Pulling ${id}` : `Pull ${id}`}</Button>)}
+      {['F01', 'F02'].map(id => <Button key={id} size="sm" variant={tool === 'probe' && held === id ? 'default' : 'secondary'} aria-pressed={tool === 'probe' && held === id} onClick={() => take(id)} hint={`Then drag anywhere to move the tip of ${id}`}>{tool === 'probe' && held === id ? `Pulling ${id}` : `Pull ${id}`}</Button>)}
     </div>}
     {on && tool === 'probe' && <Note className="mt-1.5">Drag anywhere to move the tip of {held}. The other hair can catch on it.</Note>}
   </>
@@ -69,8 +70,8 @@ function Strand({rooted, pull}: {rooted: boolean; pull: boolean}) {
     <SwitchRow name="Tie one strand over the part" help="A made-up strand that belongs to both locs, as a known problem to solve" on={on} set={value => { void lab.call('showCrossing', value); if (!value && tool === 'crossing') lab.setTool('look') }} />
     {on && <>
       <SettingRow name={setting.slack.key} />
-      <SwitchRow name="Show it through the hair" on={trace} set={value => lab.setView({trace: value})} />
-      {pull && <Button size="sm" className="mt-1 w-full" variant={tool === 'crossing' ? 'default' : 'secondary'} aria-pressed={tool === 'crossing'} onClick={() => lab.setTool(tool === 'crossing' ? 'look' : 'crossing')}>{tool === 'crossing' ? 'Pulling the strand' : 'Pull the strand'}</Button>}
+      <SwitchRow name="Show it through the hair" help="Draws the strand on top, also where hair hides it" on={trace} set={value => lab.setView({trace: value})} />
+      {pull && <Button size="sm" className="mt-1 w-full" variant={tool === 'crossing' ? 'default' : 'secondary'} aria-pressed={tool === 'crossing'} onClick={() => lab.setTool(tool === 'crossing' ? 'look' : 'crossing')} hint="Then drag anywhere to move its middle">{tool === 'crossing' ? 'Pulling the strand' : 'Pull the strand'}</Button>}
       {tool === 'crossing' && <Note className="mt-1.5">Drag anywhere to move the middle of the strand. Both ends stay in the skin.</Note>}
     </>}
     {!rooted && <Note className="mt-1.5">This older case has no single hairs.</Note>}
