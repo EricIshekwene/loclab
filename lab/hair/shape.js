@@ -124,10 +124,12 @@ function standsAt(S,k,z){const keep=S.keep[k],end=min(keep+1.5*S.far[k]/lean+.5,
  * @equation every 5 mm count as far as 25 mm of loc there hold what `joined.touching` asks for, half to twice of it gradually; from the skin on
  */
 function keepOf(S){
- const {loc}=S,{near}=loc,keep=new Float32Array(loc.count);if(!near?.ids.length)return keep
+ const {loc}=S,{ids,sides,x,y,width,depth}=loc.plot,keep=new Float32Array(loc.count);if(!ids.length)return keep
  const high=gripsOf(loc).map(list=>{let high=0;for(const f of list){const e=rise(2*f/joined.touching,.5,2);high+=5*e;if(!(e>0))break}return high}).map(mm=>S.pelt*min(S.top,mm))
- S.joined=near.ids.map((id,i)=>[id,high[i]]).filter(([,mm])=>mm>1);if(!S.joined.length)return keep
- const mean=high.reduce((a,b)=>a+b,0)/high.length;for(let k=0;k<loc.count;k++){let sum=mean*.05,w=.05;for(let e=near.first[k];e<near.first[k+1];e++){const q=exp(-near.mm[e]/2);sum+=q*high[near.to[e]];w+=q}keep[k]=sum/w}
+ S.joined=ids.map((id,i)=>[id,high[i]]).filter(([,mm])=>mm>1);if(!S.joined.length)return keep
+ // Distance of a hole to the stretch of the border behind which a neighbour lies.
+ const far=(k,[side,from,to])=>{const across=side<2?x[k]:y[k],beside=side<2?y[k]:x[k],half=(side<2?width:depth)/2;return hypot(half+(side%2?-across:across),max(0,from-beside,beside-to))}
+ const mean=high.reduce((a,b)=>a+b,0)/high.length;for(let k=0;k<loc.count;k++){let sum=mean*.05,w=.05;sides.forEach((s,i)=>{const q=exp(-far(k,s)/2);sum+=q*high[i];w+=q});keep[k]=sum/w}
  return keep
 }
 /** Loc on which the strands go once round [mm]: so that their hairs together are as long as the contour says.
@@ -373,7 +375,7 @@ export function hairsOf(S,{block,every=.5,want=()=>true,stubs=0,way=upright,hole
  const three=(list,k)=>[list[3*k],list[3*k+1],list[3*k+2]],own=k=>({k,p:site[k],who:loc.who[k],zero:skin+loc.run[k],start:holes?three(holes,k):[at[2*k],at[2*k+1],0],exit:exit?three(exit,k):out,over:[at[2*k],at[2*k+1]],run:loc.run[k],give:since===Infinity?skin-takes:since>1e-6?(skin-takes)*(1+loc.run[k]/since):loc.run[k]})
  for(let k=0;k<loc.count;k++){
   if(loc.out[k]||c.generation[k]<0||c.born[k]>loc.day)continue
-  const upTo=want(k)&&!ties?.gone.has(k)?Infinity:typeof stubs==='function'?stubs(k):stubs;if(!(upTo>0))continue
+  const upTo=want(k)&&!ties?.gone.has(k)?ties?.until.get(k)??Infinity:typeof stubs==='function'?stubs(k):stubs;if(!(upTo>0))continue
   const tip=loc.tipOf(k),root=loc.rootOf(k),mm=loc.lengthOf(k);if(root-tip<.3)continue
   // Hair that this hole made before the present tip: it grew longer than `startMm` before day 0, or its end was cut off since.
   hair(own(k),c.generation[k],tip,root,mm/(root-tip),true,max(0,c.made(k)-mm),upTo)

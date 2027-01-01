@@ -23,7 +23,7 @@ import {Clock,phases} from './clock.js'
 import {Life} from './life.js'
 import {Loc} from './loc.js'
 import {holesOf,speedsOf} from './loose.js'
-import {bordersOf} from './roots.js'
+import {plotOf} from './roots.js'
 import {valuesOf} from './settings.js'
 import {guideOf,hairsOf,runs,shapeOf} from './shape.js'
 import {across,cross} from './vectors.js'
@@ -63,7 +63,7 @@ const lives=new Map(),kept=new Map()
 const lifeOf=(seed,v,care)=>{const own=care.filter(e=>e.head),key=seed+JSON.stringify([v,own]);if(!lives.has(key)){while(lives.size>=8)lives.delete(lives.keys().next().value);lives.set(key,new Life({seed,values:v,care:own}))}return lives.get(key)}
 
 const keyOf=(h,s,count)=>{const scalp=scalpOf(s);return JSON.stringify([s.seed,h.id,h.box,h.p,h.n,s.width,s.depth,s.count,s.pattern,count,refined(s),valuesOf(s),scalp.unitDensity,scalp.hairWide,scalp.hairThin,scalp.hairSpread,scalp.follicleTurn])},refined=s=>!!(s.coherentRoots&&s.wearDays>0)
-/** How many sections are kept with their holes, their locs and the marks of these: 1 to 2 MB each. */
+/** How many sections are kept with their holes, their locs and the marks of these: 2 to 4 MB each. */
 let room=300
 /** Keeps fewer or more sections from now on, for a worker that knows how many it works on. */
 export function keepAtMost(n){room=max(2,n);while(kept.size>room)kept.delete(kept.keys().next().value)}
@@ -76,7 +76,7 @@ export function sectionOf(h,s,count){
  const n=h.n,a=across([1,0,0],n)??across([0,1,0],n),b=cross(n,a),at=new Float64Array(2*count),rise=new Float64Array(count)
  for(let k=0;k<count;k++){let x=0,y=0,z=0;for(let c=0;c<3;c++){const d=records.position[3*k+c]-h.p[c];x+=d*a[c];y+=d*b[c];z+=d*n[c]}at[2*k]=x;at[2*k+1]=y;rise[k]=z}
  let area=0;for(let k=0;k<count;k++)area+=PI/4*records.wide[k]*records.thin[k]/1e6/count
- const given={seed:s.seed,id:number(h.id),values:v,count,who:holesOf(records),wide:records.wide,thin:records.thin,run:runs(at,count,usualHalf(count,area),pulled(v)),...speedsOf(records,scalp,v,s.seed),near:bordersOf(records,h.box,around(h,s)),normal:n,life:lifeOf(s.seed,v,[])}
+ const given={seed:s.seed,id:number(h.id),values:v,count,who:holesOf(records),wide:records.wide,thin:records.thin,run:runs(at,count,usualHalf(count,area),pulled(v)),...speedsOf(records,scalp,v,s.seed),plot:plotOf(records,h.box,around(h,s)),normal:n,life:lifeOf(s.seed,v,[])}
  S={records,given,at,axes:{side:a,along:b,out:n},dip:bowl(at,rise,count),first:new Loc(given),locs:[],marks:[],every:firstMarks,loc:null,shape:null}
  while(kept.size>=room)kept.delete(kept.keys().next().value);kept.set(key,S);return S
 }
@@ -103,7 +103,7 @@ function goOn(loc,life,care){
  const next=loc.with({life,care});for(const e of more)if(e.kind!=='habits')next.happen(e);return next
 }
 /** Days between the marks of a section at first. When it has too many of them, or they take too much memory [bytes], every second one goes and the days between them double. */
-const firstMarks=30,mostMarks=6,mostBytes=1.2e6,weight=({own,clock})=>[...own,...Object.values(clock)].reduce((sum,list)=>sum+(list.byteLength??0),0)
+const firstMarks=30,mostMarks=6,mostBytes=2.4e6,weight=({own,clock})=>[...own,...Object.values(clock)].reduce((sum,list)=>sum+(list.byteLength??0),0)
 /** Care up to a day as a text: two lists that agree so far lead to the same loc on that day. */
 const pastOf=(care,day)=>{const list=care.filter(e=>e.day<=day);return list.length?JSON.stringify(list):''}
 /** Grows a loc of a section to a day and leaves marks on the way: copies of itself, evenly spread over its life, from which an earlier day or another past is near. */

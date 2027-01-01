@@ -17,7 +17,7 @@ const engine=await loadEngine(),sim=new Simulation(engine,'pair').open({...hairB
 const careFor=(events,h)=>careOf(checkEvents(events),[one,two],h=>footprint(h,base).hairs).get(h.id)??[]
 const on=(day,events=[],h=one)=>grownTo({...h,care:careFor(events,h)},{...base,ageDays:day},footprint(h,base).hairs)
 /** All lists of a loc as text, to compare two of them bit for bit. */
-const print=({loc})=>JSON.stringify([loc.day,loc.lost,loc.cutMm,...['hairs','hair','tips','roots','tipTurns','rootTurns','holds','order','packing','contour','added'].map(n=>[...loc[n].subarray(0,loc.size)]),[...loc.out],[...loc.cutAt],loc.fallen])
+const print=({loc})=>JSON.stringify([loc.day,loc.parted,...loc.copy().own.slice(1).map(l=>[...l])])
 /** The same loc made by itself, from day 0 in one go, without anything that is kept. */
 const anew=(day,events=[],h=one)=>{const care=careFor(events,h),{given}=sectionOf(h,base,footprint(h,base).hairs);return {loc:new Loc({...given,life:new Life({seed:given.seed,values:given.values,care:care.filter(e=>e.head)}),care}).to(day)}}
 

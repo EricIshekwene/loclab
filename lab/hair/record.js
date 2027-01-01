@@ -18,7 +18,7 @@ const states=['growing','shrinking','resting','ready to fall'],little=1e-6
  *  crosses = id of the loc beside this one that holds its other end, null for a hair that keeps to its own loc. The model says which hair that is: it draws by chance, from the distance of the hole to the parting and from the windings that loose ends have by then
  */
 export function recordOf(h,s,count=footprint(h,s).hairs){
- const {loc,records}=grownTo(h,s,count),{clock:c,day}=loc,size=k=>({wideUm:records.wide[k],thinUm:records.thin[k]}),g=c.growth,life=livesOf(h,s,count),{mm,loose}=firstHolds(loc),inside=new Map(),out=[],over=new Map(crossing(loc).map(x=>[x.q<0?'hole '+x.hole:x.q,loc.near.ids[x.to]])),other=key=>over.get(key)??null
+ const {loc,records}=grownTo(h,s,count),{clock:c,day}=loc,size=k=>({wideUm:records.wide[k],thinUm:records.thin[k]}),g=c.growth,life=livesOf(h,s,count),{mm,loose}=firstHolds(loc),inside=new Map(),out=[],over=new Map(crossing(loc).map(x=>[x.q<0?'hole '+x.hole:x.q,loc.plot.ids[x.to]])),other=key=>over.get(key)??null
  loc.fallen.forEach((f,q)=>{if(!inside.has(f.k))inside.set(f.k,[]);inside.get(f.k).push({...f,q})})
  for(let k=0;k<count;k++){
   const id=hairId(h,k),run=loc.run[k],own=inside.get(k);if(own){

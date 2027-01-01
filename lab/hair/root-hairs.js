@@ -14,30 +14,26 @@ import {footprint} from '../follicles.js'
 import {grownTo,hairsAlong} from './grown.js'
 import {loadedInside} from './inside.js'
 import {log} from './mathx.js'
+import {draw,purposes as P} from './random.js'
 import {valuesOf} from './settings.js'
-import {mmBetween,piece} from './loc.js'
+import {piece} from './loc.js'
 const {ceil,floor,hypot,max,min,sqrt}=Math
 
 /** Distance of the points on a hair [mm], fewest and most pieces of a hair. A coil of 4C hair of 6.3 mm gets 12 of them. Hair that is longer than 240 mm before anything holds it gets longer pieces. */
 const grain=.5,fewest=24,most=480
-/** Grip of a coil or a twist in full order, per mm of hair, against that of one hold. Hairs that lie side by side in a twist carry each other by friction although none is wound round another.
- * @source assumption: one hold per 10 mm, the same free length at which a piece starts to count as half locked */
-const twistHolds=.1
-
-/** Where a loc first holds the hair that stands in each hole.
- * @param {import('./loc.js').Loc} loc @param {number} [more] - holds that a hair passes before the place that counts: 0 = the first one, 1 = one hold further on, on average
+/** Where a loc first holds the hair that stands in each hole: at its last winding before the skin, or nearer to the skin where a coil or twist carries it.
+ * @param {import('./loc.js').Loc} loc @param {number} [more] - holds that a hair passes before the place that counts: 0 = the first one, 1 = the second one
  * @returns {{mm:Float64Array,loose:Uint8Array,place:Float64Array}} hair from the skin to that place [mm], the whole hair when nothing holds it there (then `loose` = 1), 0 for an empty hole; `place` = where on the loc that is, in the axis of `loc.at` [mm]
- * @equation holds along the hair from the skin to the place = -ln(chance of this hair): the first hold of a hair whose holds lie at random; the same draw decides whether a hair that falls stays in the loc
+ * @equation windings: read from the list of the loc; a hook gives way and does not count. Coil or twist: it grips a hair where the order x `twistHolds` along it, from the skin on, adds up to -ln(chance of this hair), and the next time one unit further on
  */
 export function firstHolds(loc,more=0){
- const n=loc.size,sum=new Float64Array(n+1),mm=new Float64Array(loc.count),place=new Float64Array(loc.count),loose=new Uint8Array(loc.count),{clock:c}=loc,first=loc.at(0);for(let i=0;i<n;i++)sum[i+1]=sum[i]+piece*(loc.holds[i]+twistHolds*max(0,loc.order[i]))
+ const n=loc.size,sum=new Float64Array(n+1),mm=new Float64Array(loc.count),place=new Float64Array(loc.count),loose=new Uint8Array(loc.count),{clock:c,laws:{twistHolds}}=loc,first=loc.at(0);for(let i=0;i<n;i++)sum[i+1]=sum[i]+piece*twistHolds*max(0,loc.order[i])
  const upTo=x=>{const q=min(n,max(0,(x-first)/piece)),i=min(n-1,floor(q));return sum[i]+(q-i)*(sum[i+1]-sum[i])}
  for(let k=0;k<loc.count;k++){
   const long=loc.lengthOf(k);if(!(long>0))continue
-  const tip=loc.tipOf(k),top=loc.rootOf(k),run=loc.run[k],s=c.speed[k],old=c.generation[k]===0&&loc.first[k]>0&&c.born[k]<0,edge=old?max(tip,min(top,run)):tip,high=upTo(top);let left=more-log(max(1e-300,loc.chance[k])),x=NaN
-  // Hair that grew since day 0 is `speed` mm per mm of the average hair, what stood there before is 1.
-  const grown=s*(high-upTo(edge));if(left<=grown)x=find(sum,high-left/s,first);else if(edge>tip&&(left-=grown)<=upTo(edge)-upTo(tip))x=find(sum,upTo(edge)-left,first)
-  if(x>=tip){mm[k]=mmBetween(x,top,s,old,run);place[k]=x}else{mm[k]=long;loose[k]=1;place[k]=tip}
+  const tip=loc.tipOf(k),top=loc.rootOf(k),high=upTo(top),low=upTo(tip),by=-log(draw(loc.seed,P.hold,loc.who[k],c.generation[k])),holds=loc.lastWindings(k,more+1)
+  for(let i=0;i<=more&&high-by-i>low;i++)holds.push(find(sum,high-by-i,first))
+  const x=holds.sort((a,b)=>b-a)[more];if(x>=tip){mm[k]=loc.mmOn(k,x,top);place[k]=min(x,top)}else{mm[k]=long;loose[k]=1;place[k]=tip}
  }
  return {mm,loose,place}
 }

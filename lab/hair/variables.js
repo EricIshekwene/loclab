@@ -74,7 +74,7 @@ export const variables=Object.freeze([
   help:'No hair is longer than this on day 0. Set it to the end for hair that was never cut.'}),
  // The ends of uncut 4C hair are broken ends, and combed 4C hair stops at 50 to 70 mm because it breaks. How the lengths spread was never measured. Hair that grows and breaks at
  // random places spreads about as much as 1 does (calculated: standard deviation 0.52 of the mean, against 0.58), and a layered cut spreads it more. The dated 4C head that sets the laws fits with 1.25 to 1.5.
- row('Growth','startUneven','Broken ends on day 0','share',1.25,[0,1.5,.01],{spread:{law:'even',low:.5,high:1.5},evidence:assumption,ids:'02-COI-110, 111; 01-G01, G02',...sources.khumalo,
+ row('Growth','startUneven','Broken ends on day 0','share',1.5,[0,1.5,.01],{spread:{law:'even',low:.5,high:1.5},evidence:assumption,ids:'02-COI-110, 111; 01-G01, G02',...sources.khumalo,
   help:'0: every hair is as long as the cut. 0.5: half of the hairs are shorter than 0.7 of it. 1: all lengths are equally common. It decides how the ends of new locs taper.'}),
  // ------------------------------------------------------------ life
  row('Life','washEvery','Washed every','days',14,[1,365,1],{common:true,spread:{law:'logbell',sd:.45},evidence:professional,ids:'07-D01, W01 to W10',...sources.washing,

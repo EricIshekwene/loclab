@@ -6,42 +6,45 @@ import {careOf} from './care.js'
 import {checkEvents} from './events.js'
 import {Life} from './life.js'
 import {Loc} from './loc.js'
-import {behind,between,bordersOf,crossing,gripsOf,reach,tools} from './roots.js'
-import {books} from './test-tools.mjs'
+import {between,crossing,gripsOf,plotOf,tools} from './roots.js'
+import {books,checkTangles,sameLoc} from './test-tools.mjs'
 import {usual} from './variables.js'
-const {abs,exp,hypot,max,min,PI}=Math
+const {abs,hypot,max,min}=Math
 
 // A row of flat, square sections of 20 mm: A0, A1, A2 from left to right. A radian is 100 mm here.
 const count=420,side=.2,boxes=[0,1,2].map(i=>({id:'A'+i,box:[i*side,0,side,side]})),dice=n=>{let a=n*2654435761>>>0;return ()=>{a=a+0x6D2B79F5>>>0;let t=a;t=Math.imul(t^t>>>15,t|1);t^=t+Math.imul(t^t>>>7,t|61);return ((t^t>>>14)>>>0)/4294967296}}
 const section=i=>{const r=dice(77+i),[u0]=boxes[i].box,u=Float64Array.from({length:count},()=>u0+(r()-.5)*side),v=Float64Array.from({length:count},()=>(r()-.5)*side),position=new Float64Array(3*count);for(let k=0;k<count;k++){position[3*k]=100*u[k];position[3*k+1]=100*v[k]}
- return {u,v,position,count,run:Float64Array.from({length:count},(_,k)=>max(0,hypot(100*(u[k]-u0),100*v[k])-3.5)),near:bordersOf({u,v,position,count},boxes[i].box,boxes.filter((_,j)=>abs(i-j)===1))}},all=[0,1,2].map(section)
+ return {u,v,position,count,run:Float64Array.from({length:count},(_,k)=>max(0,hypot(100*(u[k]-u0),100*v[k])-3.5)),plot:plotOf({u,v,position,count},boxes[i].box,boxes.filter((_,j)=>abs(i-j)===1))}},all=[0,1,2].map(section)
 const care=(events,i)=>events?careOf(checkEvents(events),boxes,()=>count).get('A'+i)??[]:[]
-const make=(i=1,{events,seed=5,values={},near=true,...more}={})=>{const v={...usual,retwistEvery:0,washEvery:7,separateBy:0,...values},list=care(events,i);return new Loc({seed,id:i,values:v,count,run:all[i].run,who:Int32Array.from({length:count},(_,k)=>1000*i+k),near:near?all[i].near:null,care:list,...more})}
-const lists=['hairs','hair','volume','tips','roots','tipTurns','rootTurns','holds','order','packing','contour','wound'],same=(a,b,what)=>{assert.equal(a.size,b.size,what);for(const name of lists)for(let i=0;i<a.size;i++)assert.ok(Object.is(a[name][i],b[name][i]),`${what}: ${name} of piece ${i} is ${a[name][i]}, not ${b[name][i]}`);assert.deepEqual(a.fallen,b.fallen,what);assert.deepEqual(a.counts(),b.counts(),what);assert.deepEqual(a.parted,b.parted,what);assert.deepEqual(a.apart,b.apart,what);assert.deepEqual(crossing(a),crossing(b),what)}
+const make=(i=1,{events,seed=5,values={},alone=false,...more}={})=>{const v={...usual,retwistEvery:0,washEvery:7,separateBy:0,...values},list=care(events,i);return new Loc({seed,id:i,values:v,count,run:all[i].run,who:Int32Array.from({length:count},(_,k)=>1000*i+k),plot:alone?{...all[i].plot,ids:[],sides:[]}:all[i].plot,care:list,...more})}
+const same=(a,b,what)=>{sameLoc(a,b,what);assert.deepEqual(crossing(a),crossing(b),what)}
 const pair=(o={},day)=>{const [A,B]=[0,1].map(i=>make(i,o).to(day));return {A,B,...between(A,B,'A0','A1')}}
 
-test('the chance that a partner stands behind a border is that of points thrown at random',()=>{
- assert.ok(abs(behind(0,1)-.5)<1e-9);const r=dice(3),n=200000;for(const d of [.5,1.5,3]){
-  // The distance of a partner is spread as x e^-x, sum of two exponential draws.
-  let hit=0;for(let i=0;i<n;i++){const far=-Math.log(r()*r()),turn=2*PI*r();hit+=far*Math.cos(turn)>d}
-  assert.ok(abs(behind(2*d,2)-hit/n)<4*Math.sqrt(hit)/n+1e-3,`${d}: ${behind(2*d,2)} against ${hit/n}`)
- }
- assert.ok(behind(100,1)===0)
+test('the plan of a section: every hole at its place, every neighbour behind its border, every hole in one cell',()=>{
+ const {plot,u,v}=all[1];assert.deepEqual(plot.ids,['A0','A2']);assert.ok(abs(plot.width-20)<1e-9&&abs(plot.depth-20)<1e-9);assert.deepEqual(plot.sides.map(s=>s[0]),[0,1]);for(const [,from,to] of plot.sides)assert.ok(abs(from+10)<1e-9&&abs(to-10)<1e-9)
+ for(let k=0;k<count;k++)assert.ok(abs(plot.x[k]-100*(u[k]-side))<1e-9&&abs(plot.y[k]-100*v[k])<1e-9)
+ const [n,most]=plot.cells,start=plot.cells.subarray(2,3+n*n),list=plot.cells.subarray(3+n*n);assert.deepEqual([...list].sort((a,b)=>a-b),Array.from({length:count},(_,k)=>k));let largest=0
+ for(let c=0;c<n*n;c++){largest=max(largest,start[c+1]-start[c]);for(let e=start[c];e<start[c+1];e++){const k=list[e];assert.equal(c,n*min(n-1,Math.floor((plot.y[k]/20+.5)*n))+min(n-1,Math.floor((plot.x[k]/20+.5)*n)))}}assert.equal(largest,most)
 })
-test('borders are found on the right side, at the right distance, and only for holes near them',()=>{
- const {near,u}=all[1];assert.deepEqual(near.ids,['A0','A2']);let n=0
- for(let k=0;k<count;k++)for(let e=near.first[k];e<near.first[k+1];e++){const left=near.to[e]===0,d=left?100*(u[k]-side/2):100*(1.5*side-u[k]);assert.ok(abs(near.mm[e]-d)<1e-6,`hole ${k}: ${near.mm[e]} mm, not ${d}`);assert.equal(near.tips[e],behind(near.mm[e],reach.tips));n++}
- const close=[...u].filter(x=>min(100*(x-side/2),100*(1.5*side-x))<=6*reach.roots).length;assert.equal(n,close)
+test('a partner comes from the surroundings of a hole, fewer with the distance, and across a border as often as on this side of it',()=>{
+ // Windings of the tips at the roots, where a hair stands beside its hole: how far away the partner stands, and on which side of the border.
+ let near=0,all2=0,mirrored=[0,0];for(let seed=1;seed<=10;seed++){
+  const l=make(1,{seed,values:{separateBy:0}}).to(60),{x,y}=l.plot
+  for(let j=0;j<l.tangles;j++){const t=l.tangle(j),a=l.hairAt(t.a),b=l.hairAt(t.b);if(t.kind!=='tip'||t.place<l.run[a.k])continue;const d=hypot(x[a.k]-x[b.k],y[a.k]-y[b.k]);all2++;near+=d<2.5;if(10-abs(x[a.k])<.6)mirrored[t.to>=0?1:0]++}
+ }
+ assert.ok(near/all2>.6,`${near} of ${all2} within 2.5 mm`);assert.ok(mirrored[1]/(mirrored[0]+mirrored[1])>.25&&mirrored[1]/(mirrored[0]+mirrored[1])<.6,`${mirrored[1]} of ${mirrored[0]+mirrored[1]} at the border reach over it`)
 })
 test('on a real head both sides of a part know each other',async()=>{
  const {loadEngine}=await import('../engine.js'),{Simulation}=await import('../simulation.js'),{hairBase}=await import('../settings.js'),{sectionOf,holesIn}=await import('./grown.js')
  const sim=new Simulation(await loadEngine(),'pair').open({...hairBase,'hair.on':true,ageDays:1}),s=sim.settings,grid=partition(s);let pairs=0
- for(const h of grid.filter((_,i)=>i%9===0)){const {near}=sectionOf(h,s,holesIn(h,s)).given;assert.ok(near.ids.length>=2&&near.ids.length<=9,h.id);for(const [to,id] of near.ids.entries()){
-  const g=grid.find(x=>x.id===id),other=sectionOf(g,s,holesIn(g,s)).given.near;assert.ok(other.ids.includes(h.id),`${h.id} and ${id}`);assert.ok([...near.to].filter(t=>t===to).length>0,`${h.id}: no hole near ${id}`);pairs++
+ for(const h of grid.filter((_,i)=>i%9===0)){const {plot}=sectionOf(h,s,holesIn(h,s)).given;assert.ok(plot.ids.length>=2&&plot.ids.length<=9,h.id);for(const [to,id] of plot.ids.entries()){
+  const g=grid.find(x=>x.id===id),other=sectionOf(g,s,holesIn(g,s)).given.plot,[mine,from,end]=plot.sides[to],[its,start,stop]=other.sides[other.ids.indexOf(h.id)]??[];assert.ok(other.ids.includes(h.id),`${h.id} and ${id}`);assert.equal(mine^1,its,`${h.id} and ${id} do not lie opposite each other`);assert.ok(abs((end-from)-(stop-start))<.1*(end-from)+.5&&end>from,`${h.id} and ${id}: borders of ${end-from} and ${stop-start} mm`);pairs++
  }}
  assert.ok(pairs>40)
 })
-test('crossing hairs alone change nothing in a loc',()=>{for(const day of [90,400]){const with1=make().to(day),without=make(1,{near:false}).to(day);for(const name of ['hairs','hair','tips','roots','holds','order','contour'])assert.deepEqual(with1[name].slice(0,with1.size),without[name].slice(0,without.size),name)}})
+test('hairs that cross to a neighbour change little in the loc itself: each one has a partner from there in its place',()=>{
+ const sum=(l,name)=>{let s=0;for(let i=0;i<l.size;i++)s+=l[name][i]*l.hair[i];return s};for(const day of [90,400]){let a=0,b=0;for(let seed=1;seed<=4;seed++){const with1=make(1,{seed}).to(day),without=make(1,{seed,alone:true}).to(day);a+=sum(with1,'holds');b+=sum(without,'holds');assert.deepEqual(with1.hairs.slice(0,20),without.hairs.slice(0,20))}assert.ok(abs(a/b-1)<.04,`day ${day}: ${a} holds with neighbours, ${b} without`)}
+})
 test('two locs that nobody separates grow together, first single hairs, later so that a hand cannot pass',()=>{
  let early=0,late=0;for(let seed=1;seed<=6;seed++){const a=pair({seed},40),b=pair({seed},500);early=max(early,a.root);late+=b.root>=1;assert.ok(b.hairs.length>a.hairs.length,`seed ${seed}`);assert.ok(b.joinedMm<=max(...[b.A,b.B].map(l=>l.body().filter(p=>p.place>=0).reduce((s,p)=>s+p.long,0)))+1e-6,'joined over more than has grown')}
  assert.ok(early<1,`${early} N after 40 days`);assert.ok(late>=4,`${late} of 6 joined after 500 days`)

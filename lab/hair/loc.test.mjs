@@ -3,10 +3,11 @@ import assert from 'node:assert/strict'
 import {Loc} from './loc.js'
 import {lawList,laws} from './laws.js'
 import {Life} from './life.js'
+import {checkTangles,sameLoc} from './test-tools.mjs'
 import {usual} from './variables.js'
 
 const count=240,make=(o={})=>{const n=o.count??count;return new Loc({seed:5,id:3,values:usual,count:n,run:Float64Array.from({length:n},(_,k)=>(k*7)%9),...o})}
-const lists=['hairs','hair','volume','tips','roots','holds','order','packing','contour','held'],same=(a,b,what)=>{assert.equal(a.size,b.size,what);for(const name of lists)for(let i=0;i<a.size;i++)assert.ok(Object.is(a[name][i],b[name][i]),`${what}: ${name} of piece ${i} is ${a[name][i]}, not ${b[name][i]}`);assert.deepEqual(a.counts(),b.counts(),what)}
+const same=sameLoc
 
 test('no hair gets lost in the books: what grew stands, lies in the loc or has fallen out',()=>{
  const l=make(),begin=Array.from(l.clock.generation),had=Array.from(l.first,x=>x>0)
