@@ -348,7 +348,12 @@ export class Viewer {
     if (now) this.rig.tick(time + 2, .1)
     this.touch(); this.events.view()
   }
-  setInsets(insets: Insets, now = false) { this.rig.setInsets(insets, now); this.invalidate() }
+  setInsets(insets: Insets, now = false) {
+    // When the window changes, this is called before the canvas has noticed.
+    const {width, height} = this.canvas.parentElement!.getBoundingClientRect()
+    if (Math.round(width) !== this.size.width || Math.round(height) !== this.size.height) this.resize()
+    this.rig.setInsets(insets, now); this.invalidate()
+  }
   // The same direction, fitted to the free area again.
   reframe() { if (this.hair.locs.length || this.headLoaded) this.fit() }
   // The painted curls on the surface of the locs. Without them only hairs that
