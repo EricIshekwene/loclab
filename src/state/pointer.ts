@@ -6,7 +6,7 @@ let moved = -Infinity, walked = -Infinity, finger = false
 
 if (typeof window !== 'undefined') {
   const always = {capture: true, passive: true}, touched = (e: PointerEvent) => { finger = e.pointerType === 'touch' }
-  window.addEventListener('pointerdown', touched, always)
+  window.addEventListener('pointerdown', e => { touched(e); at.x = e.clientX; at.y = e.clientY }, always)
   window.addEventListener('pointermove', e => {
     touched(e)
     if (e.clientX === at.x && e.clientY === at.y) return
@@ -14,6 +14,8 @@ if (typeof window !== 'undefined') {
   }, always)
   window.addEventListener('keydown', e => { walked = /^(Tab|Arrow|Home|End|Page)/.test(e.key) ? performance.now() : -Infinity }, always)
 }
+/** Where the mouse is, or where the finger was last. Not a number before the first move. */
+export const hand: Readonly<{x: number; y: number}> = at
 const lately = (time: number, ms: number) => performance.now() - time < ms
 
 /** Whether the mouse came here by hand, when something opens after it has rested for `wait` ms. */

@@ -48,7 +48,7 @@ test('care: a day, a place and its values', async ({app}) => {
   // Enter in a field takes its value and adds the wash.
   await app.type('wash.minutes', 8); await expect(form(app)).toHaveCount(0)
   expect(await list(app)).toEqual([expect.objectContaining({kind: 'wash', day: 60, where: {region: 'crown'}, minutes: 8, pressure: 5, product: 1})])
-  await expect(line(app, 'Wash', 60)).toContainText('Crown · 8 min · 5 N · Shampoo')
+  await expect(line(app, 'Wash', 60)).toContainText('Crown · Rubbing 8 min · Shampoo')
   await expect(app.told('Wash on day 60. The day is on the time track.')).toBeVisible()
   expect((await loc(app)).washes).toBe(before.washes + 1)
   await expect(mark(app, 'Wash on day 60')).toBeVisible()
@@ -58,6 +58,17 @@ test('care: a day, a place and its values', async ({app}) => {
 })
 
 // Scissors need no strength of the hand, and an end that is put back has no height. What counts for no choice is not asked.
+test('care: a loc without a single hair', async ({app}) => {
+  await app.given({...on, ageDays: 60})
+  const id = await app.look(() => lab.case.pair[1])
+  await app.ask('addEvent', {kind: 'shave', day: 60, where: {locs: [id]}, leftMm: 0}); await app.still()
+  // Nothing can be measured on it. The cards say so in words.
+  await app.look(async id => { await lab.goToLoc(id); lab.show('loc') }, id); await app.landed()
+  await expect(app.card).toContainText('Length0mmno hair is left'); await app.unfold('All its numbers')
+  await expect(app.card).toContainText('Locked–'); await expect(app.card).not.toContainText(/NaN|undefined|1000000/)
+  await app.openCard('Growth'); await expect(app.card).toContainText('no hair is left'); await expect(app.card).not.toContainText(/NaN|undefined/)
+  await expect(line(app, 'Clippers', 60)).toContainText('Left on the scalp 0 mm')
+})
 test('care: only the values that count', async ({app}) => {
   await app.given({...on, ageDays: 40}); await app.openCard('Growth')
   const some = kinds.filter(k => k.options.some(o => o.only)), asked = async kind => (await form(app).locator(`[data-setting^="${kind}."]`).evaluateAll(list => [...new Set(list.map(e => e.dataset.setting.split('.')[1]))])).sort()

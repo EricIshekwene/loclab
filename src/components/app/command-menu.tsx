@@ -120,7 +120,7 @@ function Everything() {
       {name: 'Zoom out', icon: <ZoomOut />, keys: '−', words: 'view camera away smaller', run: () => lab.viewer.zoom(1.4)},
       ...layersOf(square).filter(l => l[0] !== shown).map(([layer, name, about]) => ({name: `Show the ${name.toLowerCase()}`, icon: <Eye />, words: 'layer display ' + about, run: () => lab.setLayer(layer)})),
       ...lights.filter(l => l[0] !== state.light).map(([light, name, about]) => ({name: `Light: ${name.toLowerCase()}`, icon: <Lightbulb />, words: 'lamp sun shine studio ' + about, run: () => lab.setView({light})})),
-      ...flagsOf(ownHairs, square).map(({flag, name, note, words, invert = false}) => ({name: `${name}: turn ${state[flag] !== invert ? 'off' : 'on'}`, icon: <Eye />, words: note + ' ' + words, run: () => lab.setView({[flag]: !state[flag]})})),
+      ...flagsOf(ownHairs, state.workspace).map(({flag, name, note, words, invert = false}) => ({name: `${name}: turn ${state[flag] !== invert ? 'off' : 'on'}`, icon: <Eye />, words: note + ' ' + words, run: () => lab.setView({[flag]: !state[flag]})})),
     ]],
     ['Cards', [
       ...panels.filter(p => here.panels.includes(p.name)).map(({name, label, icon: Icon, about}) => ({name: label, icon: <Icon />, words: about, run: () => lab.show(name)})),

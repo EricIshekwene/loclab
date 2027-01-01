@@ -42,7 +42,7 @@ function Parting({children}: {children?: ReactNode}) {
       <ToggleGroup value={[String(pattern)]} onValueChange={([value]) => { if (value) void lab.apply({pattern: Number(value)}) }} className="w-full gap-1 rounded-full bg-muted p-1" aria-label="Parting pattern">
         {(patterns as string[]).map((name, i) => <ToggleGroupItem key={name} value={String(i)} hint={patternHints[i]} className="h-8 flex-1 rounded-full text-muted-foreground aria-pressed:bg-accent aria-pressed:text-accent-foreground">{name}</ToggleGroupItem>)}
       </ToggleGroup>
-      <p className={cn('mt-2 text-xs text-muted-foreground')}>Another pattern parts the scalp again, so values of single locs are lost.</p>
+      <p className={cn('mt-2 text-xs text-muted-foreground')}>Another pattern makes new locs. Values set for single locs are lost then.</p>
       {children}
     </More>
   )

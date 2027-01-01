@@ -135,6 +135,13 @@ export const numberLook = 'h-7 border-transparent bg-transparent px-1.5 py-0 tex
 // What was wrong with a number that someone typed. On a small card the line may
 // stand at the very edge, so it comes into view.
 const seen = (line: HTMLElement | null) => reveal(line)
+// It is true only until the number changes again, whoever changes it: "The most here is 19.62 m/s²" has nothing to say about another gravity.
+export function useSaid(value: number) {
+  const [said, set] = useState({text: '', from: value, to: value}), is = (other: number) => Math.abs(value - other) <= 1e-9 * Math.max(1, Math.abs(value))
+  // Kept while it draws. On its way from the old number to the one it was changed to, it is not yet another one.
+  if (said.text && !is(said.from)) set(is(said.to) ? {...said, from: said.to} : {...said, text: ''})
+  return [said.text, (text: string, to = value) => set({text, from: value, to})] as const
+}
 export function Said({text}: {text: string}) {
   const words = useCalm(text)
   return words && <p role="alert" ref={seen} key={words} className="text-right text-xs leading-relaxed text-primary">{words}</p>
@@ -176,7 +183,7 @@ function ChoiceLine(line: Value) {
 
 function NumberLine(line: Value) {
   const own = useRef<HTMLDivElement>(null), explained = useExplained(), {name, item, disabled = false, usual = line.value, row = own, lock} = line, {unit, show, keep, limits, zero, text} = reading(item)
-  const [held, setHeld] = useState<number | null>(null), value = held ?? line.value, [said, say] = useState('')
+  const [held, setHeld] = useState<number | null>(null), value = held ?? line.value, [said, say] = useSaid(show(value))
   const set = (next: number) => { setHeld(null); if (next !== line.value || line.preview) line.set(next) }, preview = line.preview ?? setHeld
   const slid = {set: (next: number) => { say(''); set(next) }, preview: (next: number) => { say(''); preview(next) }}
   return (

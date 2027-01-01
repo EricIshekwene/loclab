@@ -106,6 +106,7 @@ export class HairLayer {
   private fatesKey = ''
   private layer: Layer = 'hair'
   private chosen = ''
+  private neighbour = ''
   private clock = 0
   build = 0
   // For a picture in full detail: the locs that are drawn now, and whether their
@@ -575,16 +576,16 @@ export class HairLayer {
     this.litAt = now
     let changing = false
     for (const {id} of this.locs) {
-      const to = id === this.chosen && !held ? 1 : 0, from = this.lit.get(id) ?? 0, next = Math.abs(to - from) < .02 ? to : from + (to - from) * share
+      const to = held ? 0 : id === this.chosen ? 1 : id === this.neighbour ? .45 : 0, from = this.lit.get(id) ?? 0, next = Math.abs(to - from) < .02 ? to : from + (to - from) * share
       if (next !== from) { this.lit.set(id, next); changing = true }
     }
     return changing
   }
   setLayer(layer: Layer) { this.layer = layer; frameUniforms.uRootsOnly.value = layer === 'roots'; this.shadowChanged = true; for (const loc of this.locs) this.pick(loc) }
-  // Returns whether that changes the picture.
-  choose(id: string) {
-    const other = id !== this.chosen
-    this.chosen = id
+  // Returns whether that changes the picture. The loc that stands beside it can be lit up as well, more faintly.
+  choose(id: string, neighbour = '') {
+    const other = id !== this.chosen || neighbour !== this.neighbour
+    this.chosen = id; this.neighbour = neighbour
     if (this.guides) this.guideLook.uniforms.uChosen.value = this.byId.get(id)?.row ?? -1
     return other
   }
@@ -881,7 +882,7 @@ export class HairLayer {
     mesh.frustumCulled = false; mesh.matrixAutoUpdate = false; mesh.visible = this.layer === 'guides'
     mesh.material.side = THREE.DoubleSide
     this.group.add(mesh)
-    this.choose(this.chosen)
+    this.choose(this.chosen, this.neighbour)
   }
 
   dispose() {

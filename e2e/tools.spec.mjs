@@ -286,8 +286,11 @@ test('tools: real physics', async ({app}) => {
   await app.type('gravity', 3); await expect.poll(on).toBe(true); await expect(flip).toBeChecked()
   await expect.poll(away).toBeGreaterThan(1); await expect(app.card).toContainText(/The hair moves|of real speed/)
   await flip.click(); await expect.poll(on).toBe(false)
+  // What was said about a number that was too large has nothing to say about the next one, whoever sets it.
+  const most = app.row('gravity').getByText(/^The most here is/)
+  await app.type('gravity', 20); await expect(most).toBeVisible()
   await app.press('Let the hair hang')
-  await expect.poll(() => app.value('gravity')).toBeCloseTo(9.81, 1); await expect.poll(on).toBe(true)
+  await expect.poll(() => app.value('gravity')).toBeCloseTo(9.81, 1); await expect.poll(on).toBe(true); await expect(most).toHaveCount(0)
   await flip.click(); await expect.poll(on).toBe(false); await app.press('Back to rest')
   // It stays on through a change of the hair, and another view starts with hair that hangs still.
   await flip.click(); await expect.poll(on).toBe(true)

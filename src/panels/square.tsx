@@ -107,7 +107,7 @@ export function SquareGrowth({className}: {className?: string}) {
       <SettingRow name="hair.growthSpeed" />
       <RateFromStudy setting="hair.growthSpeed" unit={1000} />
       <Folds holds={folds}>{Object.entries(folds).map(([title, keys]) => <More key={title} title={title}>{rows(keys)}</More>)}</Folds>
-      <Note className="mt-3 border-t border-line pt-3">A hole stays empty after its hair was pulled out, until its next one comes: usually after about three months. Retwists, washing and sleep change locs. They don’t change these hairs.</Note>
+      <Note className="mt-3 border-t border-line pt-3">A pulled hair usually comes back after three months. Until then its hole stays empty. Retwists, washing and sleep change locs, not these hairs.</Note>
     </Card>
   )
 }

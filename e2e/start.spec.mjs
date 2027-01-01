@@ -83,9 +83,14 @@ test('start: the first moments', async ({browser}, {project}) => {
   const app = await alone(browser, project, '/', async context => {
     await context.route(/\/assets\/index-[^/]*\.js$/, async route => { await held; await route.continue() })
   }, {until: 'commit'}), {page} = app
-  await expect(page.getByText('Opening LocLab')).toBeVisible()
+  // The mark and the word stand where the loader comes next, so the eye stays where it is.
+  const middle = async what => { const {x, y, width, height} = await what.boundingBox(); return [x + width / 2, y + height / 2] }, word = page.getByText('Opening LocLab')
+  await expect(word).toBeVisible(); await expect(word.locator('svg')).toBeVisible()
+  const at = await middle(word)
   go()
   await expect(page.getByRole('status').filter({hasText: 'Opening the full head'})).toBeVisible(); await expect(app.loader).toContainText('Drawing the hair of')
+  const then = await middle(app.loader)
+  for (const i of [0, 1]) expect(Math.abs(at[i] - then[i]), `pixels from the word to the loader, ${'xy'[i]}`).toBeLessThan(12)
   await expect(page.getByText('Opening LocLab')).toHaveCount(0)
   await page.waitForFunction(() => window.lab?.viewer, null, {timeout: 30_000})
   const grounds = await app.look(async () => {

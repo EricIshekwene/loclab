@@ -14,6 +14,27 @@ export interface Item {
 // Does a value count for what was chosen beside it? `given` holds the choices, `all` the list with the usual ones.
 export const counts = ({only}: Item, given: Readonly<Record<string, unknown>>, all: readonly Item[]) =>
   !only || Object.entries(only).every(([key, choices]) => choices.includes(Number(given[key] ?? all.find(item => item.key === key)?.value)))
+const lower = (word: string) => /^.[A-Z]/.test(word) ? word : word.charAt(0).toLowerCase() + word.slice(1)
+// One of several: "pass" of "passes", "hair" of "hairs".
+const single = (noun: string) => noun.replace(/(ss)es\b|s\b/, '$1')
+// What something is done with, or how. That says the most about it.
+const telling = /^(What|How|With|Water|Hair)$/
+// A value in words that need nothing beside them: "5 turns", "Hand 6 N", "Sleeps on cotton".
+function inWords(item: Item, value: number, first: boolean) {
+  const {label, options} = item, word = options?.[value]
+  if (word !== undefined) return options!.join() === 'No,Yes' ? value ? label : 'No ' + lower(label) : first || telling.test(label) ? word : label + (/( on| by|ed)$/.test(label) ? ' ' : ': ') + lower(word)
+  const {unit, show, text, zero} = reading(item), often = / every$/.test(label)
+  if (value === 0 && zero) return zero.startsWith(lower(label) + ' ') ? label + zero.slice(label.length) : `${often ? label.slice(0, -6) : label} ${zero}`
+  return unit ? often ? label.slice(0, -5) + again(item, value) : `${label} ${text(value)}` : `${show(value).toLocaleString('en')} ${lower(value === 1 ? single(label) : label).replace(/^number of /, '')}`
+}
+// The values of a care for its line in the list: the first one and the telling ones, and of the others only what was changed. All of them stand in its form.
+export function briefly(options: readonly Item[], given: Readonly<Record<string, unknown>>) {
+  const of = (item: Item) => Number(given[item.key] ?? item.value), counted = options.filter(item => counts(item, given, options))
+  return counted.filter((item, i) => !i || (item.options && telling.test(item.label)) || of(item) !== item.value).map(item => inWords(item, of(item), item === counted[0]))
+}
+// How it comes again: "every day", "every 7 days".
+export const again = (item: Item, value: number) => value === 1 && reading(item).unit ? 'every ' + single(reading(item).unit) : 'every ' + reading(item).text(value)
+
 // How Randomize draws a value: between two ends, or around its middle. `sd` of a
 // "logbell" is a share: one step up times 1 + sd, one step down divided by it.
 export type Spread = {law: 'even' | 'bell' | 'logbell' | 'mix' | 'given'; low?: number; high?: number; sd?: number; else?: [number, number]}

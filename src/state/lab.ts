@@ -127,6 +127,15 @@ function shareOf(line: number[][], index: number) {
   const steps = line.map((p, i) => i ? Math.hypot(p[0] - line[i - 1][0], p[1] - line[i - 1][1], p[2] - line[i - 1][2]) : 0), sum = (list: number[]) => list.reduce((a, b) => a + b, 0)
   return Math.min(100, Math.max(1, Math.round(100 * sum(steps.slice(0, index + 1)) / (sum(steps) || 1))))
 }
+// The beginning of a line, up to a given length.
+function beginning(line: number[][], mm: number) {
+  const out = line.slice(0, 1)
+  for (let i = 1, left = mm; i < line.length && left > 0; i++) {
+    const a = line[i - 1], step = Math.hypot(line[i][0] - a[0], line[i][1] - a[1], line[i][2] - a[2]), part = Math.min(1, left / (step || 1))
+    out.push(a.map((v, k) => v + part * (line[i][k] - v))); left -= step
+  }
+  return out
+}
 
 const growthKeys = new Set(['ageDays', 'rate', 'serviceDay', 'capture', 'separationDay', 'cohesion', 'wearDays', 'mixMm', 'idlePct', 'hairSpreadPct',
   'fibreDensity', 'projection', 'rateSpread', 'productionKey', 'naturalLocking', 'joinRoots', 'cycling', 'fieldGrowth', 'coherentRoots', 'organicShaft'])
@@ -898,13 +907,15 @@ class Lab {
     this.grip = {id: held.id, index: held.index}
     return held.at
   }
-  // Point out where one hair of the chosen loc runs, without moving it.
-  async showHair(serial: number) {
+  // Point out where one hair of the chosen loc runs, without moving it. One that reaches over to the other loc is seen as far as
+  // that place, `crosses` mm from its root, together with the beginning of both locs. Otherwise a long hair leaves its root very small.
+  async showHair(serial: number, crosses = 0) {
     const found = await this.call('showHair', serial) as {line: number[][]; free: boolean} | undefined
     if (!found) return
-    const {viewer} = this
+    const {viewer} = this, pair = crosses ? this.case?.pair ?? [] : []
+    const roots = pair.flatMap(id => { const live = viewer.hair.find(id)?.live; return live ? beginning(Array.from({length: live.length / 3}, (_, i) => [...live.subarray(3 * i, 3 * i + 3)]), 10) : [] })
     viewer.extras.find(found.free ? null : found.line)
-    viewer.inspect(found.line, this.case?.selected || this.case?.pair[0])
+    viewer.inspect(crosses ? [...beginning(found.line, crosses + 3), ...roots] : found.line, this.case?.selected || this.case?.pair[0])
     this.away()
   }
   // The same without going there, for the next hair. Where none stands, and with null, the mark goes away.

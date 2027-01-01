@@ -86,6 +86,7 @@ export class Viewer {
   probe = ''
   // The loc that a drag pulls, because it was clicked before.
   chosen = ''
+  private neighbour = ''
   private painted = true
 
   private readonly scene = new THREE.Scene()
@@ -598,7 +599,9 @@ export class Viewer {
   }
   setLayer(layer: Layer) { this.layer = layer; this.hair.setLayer(layer); this.reshade(); this.invalidate() }
   // The chosen loc is lit up, unless the hand works on single hairs.
-  choose(id: string) { this.chosen = id; if (this.hair.choose(this.tool === 'hair' ? '' : id)) this.invalidate() }
+  choose(id: string) { this.chosen = id; if (this.hair.choose(this.tool === 'hair' ? '' : id, this.neighbour)) this.invalidate() }
+  // The one that a card calls its neighbour is lit up too, more faintly, so that a name in a list has a place on the head.
+  setNeighbour(id: string) { this.neighbour = id; this.choose(this.chosen) }
   setTool(tool: Tool) { this.tool = tool; this.choose(this.chosen) }
 
   // ---- Pointing at things --------------------------------------------------------------

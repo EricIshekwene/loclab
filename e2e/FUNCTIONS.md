@@ -225,6 +225,10 @@ another view, says so.
 | Nothing hangs in front of the opening, and it stays while a loc is pulled | The same look | window: cut open under a loc at the side |
 | The same while a loc is pulled or the hair gets another length | The window stays where it is | window: it stays open while a loc is pulled and while the hair gets another length |
 | The same where the middle of the view lies | Without a chosen loc | window: in the middle of the view, and only on the full head |
+| What is shown from close by lies in the part that no card covers | "Show the next one" in "Hairs that cross over", "Zoom to its root", "Show the whole loc", "Look under the skin" | tests: a hair that crosses over lies beside the card |
+| The neighbour of the chosen loc, lit up a little | The full head, while the card of a loc is open | full: neighbours |
+| The label of a hair that was let go keeps away from the hand | The label beside the hair | scalp: the label keeps away from the hand |
+| A loc without a single hair | Its card and the card "Growth" say that no hair is left | care: a loc without a single hair |
 | Take back and redo steps of every view in the order in which they were made | The same two buttons and keys. The view changes when the step can only be seen in another one | history: steps of all views |
 | A case stays when the page is loaded again, also with its pulled hairs | By itself. Back and Forward of the browser go through the views | history: reload and the browser’s Back |
 | The case of the visit before | Menu "Open your last case" | faults: a case that LocLab breaks on |

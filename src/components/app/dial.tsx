@@ -1,12 +1,11 @@
 // Small controls for values that belong to a test, not to the case.
-import {useState} from 'react'
 import {ArrowLeft, ArrowRight} from 'lucide-react'
 import {Button} from '@/components/ui/button'
 import {NumberField} from '@/components/ui/number-field'
 import {Slider} from '@/components/ui/slider'
 import {ToggleGroup, ToggleGroupItem} from '@/components/ui/toggle-group'
 import {Hint} from './hint'
-import {Line, numberLook, Said} from './setting-row'
+import {Line, numberLook, Said, useSaid} from './setting-row'
 import {whole} from './stats'
 import {Told} from './told'
 
@@ -14,7 +13,7 @@ import {Told} from './told'
 export function Dial({name, value, set, min = 0, max, step, unit = '', digits = 2, help, hint, disabled = false}: {
   name: string; value: number; set(value: number): void; min?: number; max: number; step: number; unit?: string; digits?: number; help?: string; hint?: string; disabled?: boolean
 }) {
-  const [said, say] = useState('')
+  const [said, say] = useSaid(value)
   const line = (
     <div {...help && {'data-hint': 'beside'}} className="grid gap-1 py-1.5">
       <Line name={<span className="text-sm leading-[1.2] font-medium">{name}</span>} unit={unit}
@@ -29,7 +28,7 @@ export function Dial({name, value, set, min = 0, max, step, unit = '', digits = 
 
 // "3 of 88", with arrows and a number to type.
 export function Turner({name, index, count, go, disabled = false}: {name: string; index: number; count: number; go(index: number): void; disabled?: boolean}) {
-  const to = (i: number) => go((i % count + count) % count), [said, say] = useState('')
+  const to = (i: number) => go((i % count + count) % count), [said, say] = useSaid(index + 1)
   return (
     <div className="grid gap-1">
       <div className="flex items-center gap-1.5">

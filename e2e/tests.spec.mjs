@@ -202,16 +202,31 @@ test('tests: parting', async ({app}) => {
   await app.button('Start over').click(); await expect(app.button('Scan this day')).toBeVisible()
 })
 
+// How much of the marked hair, as far as the place where it crosses, and of the roots of both locs lies in the part that no card covers.
+const crossingSeen = app => app.look(async () => {
+  const {viewer} = lab, {rig} = viewer, {insets, width, height} = rig, marked = document.querySelector('[aria-label="Hairs that cross over"] [aria-pressed=true]').textContent
+  const entry = (await lab.ask('crossings')).find(e => marked.startsWith(e.id)), {line} = await lab.ask('showHair', entry.serial), far = line.map((p, i) => i ? Math.hypot(...p.map((v, k) => v - line[i - 1][k])) : 0)
+  let run = 0
+  const places = [...line.filter((_, i) => (run += far[i]) <= entry.mm), ...lab.case.pair.map(id => [...viewer.hair.find(id).live.subarray(0, 3)])].map(p => viewer.locate(p))
+  return places.filter(({x, y}) => x > insets.left && x < width - insets.right && y > insets.top && y < height - insets.bottom).length / places.length
+})
+// Press a button that leads to another view, and wait until the view is there. It begins to fly only when the hair is found.
+const goes = async (app, name) => { const from = (await app.camera()).target.join(); await app.button(name).click(); await expect.poll(async () => (await app.camera()).target.join()).not.toBe(from); await app.landed() }
+test('tests: a hair that crosses over lies beside the card', async ({app}) => {
+  // Between these two the way is long, and one of them leans over the other.
+  await app.ask('choose', 'L03.04', 'L02.04'); await app.still()
+  await app.openTest('Hairs that cross over'); await goes(app, 'Show the first one'); expect(await crossingSeen(app)).toBe(1)
+  await goes(app, 'Show the next one'); expect(await crossingSeen(app)).toBe(1)
+})
 test('tests: crossings', async ({app}) => {
   const {card} = app, tip = id => app.look(id => lab.viewer.extras.probe(id)?.at(-1), id), tool = () => app.look(() => lab.state.tool)
   await app.given({ageDays: 90})
   await app.openTest('Hairs that cross over')
   await expect(card).toContainText(/\d+ hairs? reach(es)? over the part/)
-  await app.button('Show the first one').click(); await app.landed()
-  await expect(app.button('Show the next one')).toBeVisible()
+  await goes(app, 'Show the first one'); await expect(app.button('Show the next one')).toBeVisible(); expect(await crossingSeen(app)).toBe(1)
   const list = card.getByRole('list', {name: 'Hairs that cross over'}), first = list.getByRole('button', {pressed: true})
   await expect(first).toHaveCount(1); const one = await first.innerText()
-  await app.button('Show the next one').click(); await app.landed(); await expect(first).not.toHaveText(one)
+  await goes(app, 'Show the next one'); await expect(first).not.toHaveText(one); expect(await crossingSeen(app)).toBe(1)
   // The list stays until the next one is there.
   const gone = app.look(() => new Promise(done => {
     let times = 0

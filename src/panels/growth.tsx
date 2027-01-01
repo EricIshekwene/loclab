@@ -14,7 +14,7 @@ import {eventsOf, kindsOf} from '@/state/events'
 import {saveJson} from '@/state/files'
 import {lab, useCase, useLab, useSettings} from '@/state/lab'
 import {about} from '@/state/time'
-import {countsOf, grownFolds, GrownMore, GrownRows, sinceRetwist, useGrown} from './grown'
+import {bald, countsOf, grownFolds, GrownMore, GrownRows, lengthOf, share, sinceRetwist, useGrown, wide} from './grown'
 import {RateFromStudy} from './rates'
 import {SquareGrowth, useSquare} from './square'
 
@@ -51,8 +51,8 @@ function GrownGrowth({className}: {className?: string}) {
     <Card title="Growth" onClose={closePanel} className={className}>
       <div className="grid grid-cols-3 gap-1.5">
         <Stat label="New growth" value={loc ? loc.since.toFixed(1) : '–'} unit="mm" note={loc && sinceRetwist(loc)} hint="Hair grown since the last retwist, pulled straight" />
-        <Stat label="Length" value={loc ? loc.length.toFixed(0) : '–'} unit="mm" note={loc && `${loc.width.toFixed(1)} mm wide`} hint="From the skin to its end, hanging" />
-        <Stat label="Locked" value={loc ? Math.round(100 * loc.locked) : '–'} unit="%" note={loc && `${Math.round(100 * loc.half)}% half locked`} hint="Part of the loc whose hairs hold each other. Locked: every 4 mm or closer. Half locked: every 4 to 10 mm." />
+        <Stat label="Length" value={loc ? lengthOf(loc) : '–'} unit="mm" note={loc && wide(loc)} hint="From the skin to its end, hanging" />
+        <Stat label="Locked" value={loc && !bald(loc) ? Math.round(100 * loc.locked) : '–'} unit="%" note={loc && !bald(loc) && `${share(loc.half)} half locked`} hint="Part of the loc whose hairs hold each other. Locked: every 4 mm or closer. Half locked: every 4 to 10 mm." />
       </div>
       <Note className="mt-1.5">{loc ? `Loc ${loc.id} on day ${day.toLocaleString('en')}. New growth counts as if it were pulled straight.` : 'Its hairs are being counted.'}{!selected && ' Choose another loc to see its growth.'}</Note>
 
@@ -145,7 +145,7 @@ function ShapedGrowth({className}: {className?: string}) {
               <tr key={s.group} className="border-b border-line last:border-0"><th scope="row" className="py-1.5 text-left font-medium">{s.group}</th><td>{s.rate.toFixed(3)}</td><td>{signed(s.producingDifferenceMmDay, 3)}</td>{day > 0 && <td>{signed(s.producingLinearDifferenceMm, 1)}</td>}</tr>
             ))}</tbody>
           </table>}
-          <Note className="mt-2">Compares the hairs that are growing on this head with the average of each study. The studies measured scalp hair. They do not show how much of a loc is kept.</Note>
+          <Note className="mt-2">Compares the growing hairs here with each study’s average. The studies measured scalp hair. They do not show how much of a loc is kept.</Note>
           <Note className="mt-2">Sources: Loussouarn 2001, 38 adults, 0.256 ± 0.044 mm/day, <Doi id="10.1046/j.1365-2133.2001.04350.x" />. Loussouarn and others 2016, South Africa 114, West Africans in Paris 152, Chicago 64 people, <Doi id="10.1684/ejd.2015.2726" />. In all three groups 12% of the hairs were resting. Brazilian curl types VI to VIII: 194 ± 66 hairs per cm², number of people not given.</Note>
         </More>
       </Folds>
@@ -160,7 +160,7 @@ function CarriedOn() {
   const {pairs = 0, peakMm} = c.remaining ?? {}
   return (
     <Note className="mt-2">
-      Every day is worked out from day 0, so the same day always shows the same hair. Until day {whole(c.day)}, {whole(c.carried)} hairs of {c.owners.join(' and ')} grew on from where they lay then.
+      Every day is worked out from day 0. So the same day always shows the same hair. Until day {whole(c.day)}, {whole(c.carried)} hairs of {c.owners.join(' and ')} grew on from where they lay then.
       {c.previouslyEmpty > 0 && ` ${whole(c.previouslyEmpty)} came out of pores that were empty.`}{c.renewed > 0 && ` ${whole(c.renewed)} fell out and started again.`}
       {` ${whole(pairs)} ${pairs === 1 ? 'pair of hairs touches' : 'pairs of hairs touch'}${c.stop && Number.isFinite(peakMm) ? `, at most ${um(peakMm)} deep after ${c.sweeps} rounds` : ''}.`} The model does not count the part between them as clear.
     </Note>

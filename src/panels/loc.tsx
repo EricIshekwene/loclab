@@ -20,7 +20,7 @@ import {saveJson} from '@/state/files'
 import {lab, useCase, useLab, useSettings} from '@/state/lab'
 import {hairName} from '@/state/names'
 import {viewOf} from '@/state/views'
-import {countsOf, sinceRetwist} from './grown'
+import {countsOf, lengthOf, sinceRetwist, wide} from './grown'
 import {useSquare} from './square'
 import {Ties} from './ties'
 
@@ -46,11 +46,14 @@ function LocDetails({className}: {className?: string}) {
   const pair = useCase(c => c.pair) ?? [], neighbours = useCase(c => c.neighbours) ?? [], other = pair.find(p => p !== id) ?? '', two = useLab(s => s.workspace === 'pair')
   const single = viewOf(useLab(s => s.workspace)).tools.includes('hair'), head = useWhole(), under = useLab(s => s.under), small = useScreen() !== 'wide'
   const values = useCase(c => c.edits[c.selected]), now = useCase(c => c.traits), crop = !!settings.patch, sections = useCase(c => c.sections) ?? [], halves = partsOf(id, sections)
+  // On the head a name in a list says little. As long as this card is open, the neighbour is lit up there as well.
+  const named = id && !two ? other : ''
+  useEffect(() => { lab.viewer.setNeighbour(named); return () => lab.viewer.setNeighbour('') }, [named])
   if (!id || !(growth || grown)) return null
   return (
     <Card title={'Loc ' + id} onClose={closePanel} className={className}>
       {grown && <div className="grid grid-cols-2 gap-1.5">
-        <Stat label="Length" value={grown.length.toFixed(0)} unit="mm" note={`${grown.width.toFixed(1)} mm wide`} hint="From the skin to its end, hanging" />
+        <Stat label="Length" value={lengthOf(grown)} unit="mm" note={wide(grown)} hint="From the skin to its end, hanging" />
         <Stat label="New growth, straight" value={grown.since.toFixed(1)} unit="mm" note={sinceRetwist(grown)} hint="Hair grown since the last retwist, pulled straight" />
         <Stat label="Hairs in the scalp" value={whole(grown.standing)} note={`${whole(grown.growing)} growing`} hint="Hairs of this loc that stand in the skin" />
         <Stat label="Fell out, still inside" value={whole(grown.held)} note={`${whole(grown.lost)} lost`} hint="Fell out of the skin, held by others. Lost ones fell to the ground." />

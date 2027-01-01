@@ -16,13 +16,13 @@ import {ToggleGroup, ToggleGroupItem} from '@/components/ui/toggle-group'
 import {againOn, common, eventsOf, idle, inPlace, kindsOf, openKinds, placed, usually, whereFor, type CareEvent, type EventKind, type Fact, type Where} from '@/state/events'
 import {lab, useCase, useLab, useSettings} from '@/state/lab'
 import {about} from '@/state/time'
-import {counts, reading} from '@/state/reading'
+import {again, briefly, counts} from '@/state/reading'
 import {split} from '@/state/short'
 import {BothDays} from './both-days'
 import {Hint} from './hint'
 import {More, OneOf} from './panel'
 import {reveal} from './reveal'
-import {Said, SettingRow, ValueLine} from './setting-row'
+import {Said, SettingRow, useSaid, ValueLine} from './setting-row'
 import {Note, Title, whole} from './stats'
 import {SwitchRow} from './switch-row'
 import {Told} from './told'
@@ -34,12 +34,9 @@ const onDay = (day: number) => `Day ${whole(day)}`
 const repeated = (event: CareEvent) => Number(event.every ?? 0) > 0
 
 // Its values in a few words, for the line in the list. First how it comes again.
-function inShort({options, again}: EventKind, event: CareEvent) {
-  const [every] = again, times = Number(event.times ?? 0), more = repeated(event) ? [`every ${reading(every).text(Number(event.every))}`, ...times > 0 ? [`${whole(times)} ${times === 1 ? 'time' : 'times'}`] : []] : []
-  return [...more, ...options.filter(item => counts(item, event, options)).map(item => {
-    const value = Number(event[item.key] ?? item.value)
-    return item.options ? item.options[value] : item.key === 'hairs' ? `${whole(value)} ${value === 1 ? 'hair' : 'hairs'}` : reading(item).text(value)
-  })].join(' · ')
+function inShort(kind: EventKind, event: CareEvent) {
+  const times = Number(event.times ?? 0), more = repeated(event) ? [again(kind.again[0], Number(event.every)), ...times > 0 ? [`${whole(times)} ${times === 1 ? 'time' : 'times'}`] : []] : []
+  return [...more, ...briefly(kind.options, event)].join(' · ')
 }
 
 // What is known about hair before and after it. What nobody has measured says so.
@@ -109,7 +106,7 @@ function Place({kind, where, set}: {kind: EventKind; where: Where | undefined; s
 
 function Fields({kind, event, set, remove}: {kind: EventKind; event: CareEvent; set(change: Partial<CareEvent>): void; remove?(): void}) {
   // The words under the day go along while another one is typed.
-  const now = Number(useCase(c => c.settings.ageDays) ?? 0), [typed, setTyped] = useState<number | null>(null), [said, say] = useState(''), day = Math.max(kind.first, Math.round(typed ?? event.day))
+  const now = Number(useCase(c => c.settings.ageDays) ?? 0), [typed, setTyped] = useState<number | null>(null), [said, say] = useSaid(event.day), day = Math.max(kind.first, Math.round(typed ?? event.day))
   useEffect(() => setTyped(null), [event.day])
   return (
     <div className="grid gap-1">
@@ -210,7 +207,7 @@ function Plan() {
         <div className="flex items-center"><p className="flex-1 text-sm font-medium">What is done?</p><Button variant="ghost" size="icon-sm" className="-my-1 -mr-1.5 rounded-full" onClick={close} aria-label="Add nothing" hint="Close this list"><X /></Button></div>
         {choices(first)}
         {groups.length > 0 && <OneOf className="-mb-2">{groups.map(group => { const list = rest.filter(k => k.group === group); return <More key={group} title={group} holds={list.map(k => k.name).join(', ')}>{choices(list)}</More> })}</OneOf>}
-        {missing && <div className="grid justify-items-start gap-2 pt-1"><Note>A wash, rain, a night or a cut works on locs of real hairs only. Those are new locs, which start short on day 0.</Note>
+        {missing && <div className="grid justify-items-start gap-2 pt-1"><Note>Washes, rain, nights and cuts need locs of real hairs. Those are new locs, which start short on day 0.</Note>
           <Button variant="secondary" size="sm" onClick={() => void lab.realHairs(true)} hint="Undo brings these locs back">Change to real hairs</Button></div>}
       </div>
     )
@@ -245,7 +242,7 @@ export function Care() {
     {plan && <div className={cn(events.length > 0 && 'mb-1.5')}><Plan /></div>}
     {events.length > 0 && <ul className="grid gap-1.5">{events.map(event => <CareRow key={event.id} event={event} fresh={event.id === fresh} />)}</ul>}
     {!events.length && !plan && <Note>{square ? 'Nothing so far. Loose hair can be cut, or much of it can fall at once.' : grown ? 'Nothing besides the habits below. Add a single wash, a retwist, rain or a cut.' : 'Nothing is done to the hair. Add a retwist or a separation and it appears on the time track.'}</Note>}
-    {square && all > 0 && <Note className="mt-1.5">{all === 1 ? 'One more thing is' : `${all} more things are`} done to the locs of this head. {all === 1 ? 'It does' : 'They do'} not reach these hairs.</Note>}
+    {square && all > 0 && <Note className="mt-1.5">{all === 1 ? 'One more belongs' : `${all} more belong`} to the locs of this head. {all === 1 ? 'It doesn’t' : 'They don’t'} reach these hairs.</Note>}
   </>
 }
 

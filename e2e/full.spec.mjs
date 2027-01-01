@@ -146,14 +146,20 @@ test('full: a loc from the side goes over the face', async ({app}) => {
 })
 
 test('full: neighbours', async ({app}) => {
-  const {page} = app, id = await inFront(app)
+  const {page} = app, id = await inFront(app), lit = () => app.look(() => Object.fromEntries([...lab.viewer.hair.lit].filter(([, light]) => light > 0)))
   await details(app, id)
+  // As long as the card is open the neighbour is lit up as well, more faintly. A name alone says nothing about its place.
+  const first = await app.look(id => lab.case.pair.find(other => other !== id), id)
+  await expect.poll(lit).toEqual({[id]: 1, [first]: .45})
   // Any of its neighbours.
   await app.card.getByRole('combobox', {name: 'Neighbour'}).click()
   await expect(page.getByRole('option').nth(2)).toBeVisible()
   const names = (await page.getByRole('option').allInnerTexts()).map(t => t.trim()); expect(names.length).toBeGreaterThan(2)
   const near = names.at(-1); await page.getByRole('option', {name: near}).click()
   await expect.poll(() => app.look(() => [...lab.case.pair].sort())).toEqual([id, near].sort())
+  await expect.poll(lit).toEqual({[id]: 1, [near]: .45})
+  await app.look(() => lab.show(null)); await expect.poll(lit).toEqual({[id]: 1})
+  await app.look(() => lab.show('loc')); await expect.poll(lit).toEqual({[id]: 1, [near]: .45})
   // Only these two, then all again.
   await app.press(`Hide all locs but ${id} and ${near}`); await expect.poll(() => locs(app)).toBe(2)
   await app.press('Show all locs again'); await expect.poll(() => locs(app)).toBe(134)

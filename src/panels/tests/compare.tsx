@@ -4,7 +4,7 @@ import {useEffect, useState} from 'react'
 import {cn} from 'cn'
 import {reserved} from '#lab/series.js'
 import {Ask} from '@/components/app/ask'
-import {Said} from '@/components/app/setting-row'
+import {Said, useSaid} from '@/components/app/setting-row'
 import {Note, Title, whole} from '@/components/app/stats'
 import {Button} from '@/components/ui/button'
 import {NumberField} from '@/components/ui/number-field'
@@ -20,7 +20,7 @@ const last = 2147483646
 
 export function ComparePage() {
   const settings = useSettings(), selected = useCase(c => c.selected), pair = useCase(c => c.pair.join()), settling = useCase(c => c.settling), day = Number(settings.ageDays ?? 0), rooted = !!settings.arealRoots
-  const [found, setFound] = useState<Matched & {of: unknown} | null>(null), [asked, setAsked] = useState<number | null>(null), [said, say] = useState(''), draw = Number(settings.productionKey ?? 0)
+  const [found, setFound] = useState<Matched & {of: unknown} | null>(null), [asked, setAsked] = useState<number | null>(null), draw = Number(settings.productionKey ?? 0), [said, say] = useSaid(draw)
   useEffect(() => {
     let live = true
     void lab.call('matched').then(m => { if (live && m) setFound({...m, of: settings}) })

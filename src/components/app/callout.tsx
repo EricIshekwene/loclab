@@ -4,8 +4,10 @@ import {useEffect, useRef} from 'react'
 import {ChevronRight, CornerDownLeft, Hand, Layers2, X, ZoomIn} from 'lucide-react'
 import {cn} from 'cn'
 import {Button} from '@/components/ui/button'
+import {bald, lengthOf, wide} from '@/panels/grown'
 import {lab, useCase, useLab} from '@/state/lab'
 import {hairName} from '@/state/names'
+import {hand} from '@/state/pointer'
 import {Hint} from './hint'
 import {Pulling, usePull} from './pulling'
 import {grams} from './stats'
@@ -36,7 +38,8 @@ export function Callout({small}: {small: boolean}) {
   const peak = gone ? {snapped: 'snapped', out: 'came out', cut: 'cut'}[gone] + (most && gone !== 'cut' ? ` at ${most}` : '') : most && `highest pull ${most}`
   // While the scalp is open under it, the names of the layers stand there.
   const hushed = useLab(s => s.under !== null && s.workspace === 'head') && !pull, inBar = small && !!pull
-  const card = useRef<HTMLDivElement>(null), line = useRef<SVGPolylineElement>(null), dot = useRef<HTMLSpanElement>(null)
+  const card = useRef<HTMLDivElement>(null), line = useRef<SVGPolylineElement>(null), dot = useRef<HTMLSpanElement>(null), held = useRef(false)
+  held.current = !!pull
   useEffect(() => {
     if (!id || hushed) return
     // On a small screen the bar of the hand tells how hard it is pulled, so that the hair stays in sight. Here only the dot is left.
@@ -48,7 +51,7 @@ export function Callout({small}: {small: boolean}) {
       mark()()
       return lab.onFrame(mark)
     }
-    let over = false, outward = 0
+    let over = false, outward = 0, dodged = '', last: {x: number; y: number; w: number; h: number} | null = null
     const place = () => {
       const at = alongOf(id, byHair, share.current), box = card.current
       if (!at || !box) return
@@ -60,16 +63,33 @@ export function Callout({small}: {small: boolean}) {
       // Close up a hair is longer than the gap beside it, so its label stands beyond its root and its tip.
       const ownEnds = byHair ? lab.viewer.extras.ends(id).map(p => lab.viewer.locate(p).x) : [], from = Math.max(spot.x - 90, Math.min(spot.x, ...ownEnds)) - gap, till = Math.min(spot.x + 90, Math.max(spot.x, ...ownEnds)) + gap
       // It moves a little closer before it changes sides.
-      const off = spot.x - width / 2 - lab.viewer.rig.centre.x, room = (side: number) => side > 0 ? till + w < free.right + 20 : from - w > free.left - 20
-      if (!outward || Math.abs(off) > 40) outward = off < 0 ? -1 : 1
-      const side = room(outward) ? outward : room(-outward) ? -outward : 0, under = spot.y + gap + h < free.bottom
-      const inside = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value))
-      // Never below a card, also where the spot itself lies there.
-      let x = inside(side ? side > 0 ? till : from - w : spot.x - w / 2, free.left, free.right - w)
-      let y = side ? inside(spot.y - h / 2, free.top, free.bottom - h) : under ? spot.y + gap : Math.max(free.top, spot.y - gap - h)
-      // Never under the axis figure in the upper right corner, and the button below it.
-      const wide = small ? 124 : 140, high = small ? 184 : lab.state.away ? 188 : 140
-      if (x + w > width - wide && y < high) { if (high + h < free.bottom) y = high; else x = Math.max(free.left, width - wide - w) }
+      const off = spot.x - width / 2 - lab.viewer.rig.centre.x, room = (side: number) => side > 0 ? till + w < free.right + 20 : from - w > free.left - 20, view = `${lab.viewer.rig.yaw.toFixed(2)} ${lab.viewer.rig.pitch.toFixed(2)}`
+      if (!outward || Math.abs(off) > 40 && dodged !== view) outward = off < 0 ? -1 : 1
+      const below = spot.y + gap + h < free.bottom, inside = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value))
+      const stand = (side: number, under = below) => {
+        // Never below a card, also where the spot itself lies there.
+        let x = inside(side ? side > 0 ? till : from - w : spot.x - w / 2, free.left, free.right - w)
+        let y = side ? inside(spot.y - h / 2, free.top, free.bottom - h) : under ? spot.y + gap : Math.max(free.top, spot.y - gap - h)
+        // Never under the axis figure in the upper right corner, and the button below it.
+        const wide = small ? 124 : 140, high = small ? 184 : lab.state.away ? 188 : 140
+        if (x + w > width - wide && y < high) { if (high + h < free.bottom) y = high; else x = Math.max(free.left, width - wide - w) }
+        return {side, x, y, w, h}
+      }
+      // What falls back from a hand takes its label along, and a model that was turned does too. The label must not come to
+      // lie under that hand: whoever goes on would press a button. It goes to another side, and stays there until the model is
+      // turned. A hand that comes to the label by itself finds it where it is, also while the hair still swings.
+      const meets = (b: {x: number; y: number; w: number; h: number}) => hand.x > b.x - 6 && hand.x < b.x + b.w + 6 && hand.y > b.y - 6 && hand.y < b.y + b.h + 6
+      const usual = stand(room(outward) ? outward : room(-outward) ? -outward : 0), fits = (b: {x: number; y: number}) => b.x >= free.left && b.x + w <= free.right && b.y >= free.top && b.y + h <= free.bottom
+      const busy = held.current || lab.viewer.dragging
+      let to = usual
+      if (busy) last = null
+      else if (last && meets(last) && fits(last)) to = {...usual, x: last.x, y: last.y}
+      else if (meets(usual)) {
+        const other = [...[outward, -outward].filter(room).map(side => stand(side)), stand(0), stand(0, !below)].find(b => fits(b) && !meets(b))
+        if (other) { to = other; dodged = view; outward = other.side || outward }
+      }
+      const {x, y} = to, side = Math.abs(spot.x - x - w / 2) > w / 2 + 8 ? Math.sign(x - spot.x) : 0
+      if (!busy) last = {x, y, w, h}
       const ends = side ? [[x + (side < 0 ? w : 0) - side * 10, y + h / 2], [x + (side < 0 ? w : 0), y + h / 2]] : [[inside(spot.x, x + 14, x + w - 14), y > spot.y ? y : y + h]]
       return () => {
         if (over) return
@@ -86,7 +106,9 @@ export function Callout({small}: {small: boolean}) {
   if (!id || hushed) return null
   // The card of a loc has a part about single hairs. On the square of scalp the whole card is about the hair.
   const details = () => byHair && !square ? lab.showSetting('one hair', 'loc') : lab.show(open && !small ? null : 'loc')
-  const name = byHair ? hairName(hair!) : `Loc ${id}`, long = grown?.length ?? growth?.length, free = grown?.root.loose ?? growth?.loose
+  const name = byHair ? hairName(hair!) : `Loc ${id}`, long = grown ? Number(lengthOf(grown)) : growth?.length, free = grown?.root.loose ?? growth?.loose
+  // Before the first hairs hold each other, all of a young loc is loose. Pulled straight that hair is longer than the loc.
+  const loose = free === undefined ? '' : grown && bald(grown) ? wide(grown) : grown && !grown.reached.bud ? 'all of it loose' : `${free.toFixed(1)} mm loose`
   const brief = peak || (beside ? '' : byHair ? pulls ? 'drag it' : '' : long ? `${Math.round(long)} mm` : ''), told = brief && <span className="ml-1.5 text-xs font-normal text-muted-foreground">{brief}</span>
   const leave = !byHair && <Button variant="ghost" size="icon-sm" className="rounded-full" onClick={() => lab.leave()} aria-label="Let go of this loc" hint="Let go of this loc" keys="Esc"><X /></Button>
   const back = byHair && <Hint text={square ? 'Put it back among the others' : 'Put it back into its loc'} side="top"><Button variant="ghost" size="icon-sm" className="rounded-full" onClick={() => void lab.call('putHairBack', id)} aria-label="Put the hair back"><CornerDownLeft /></Button></Hint>
@@ -106,7 +128,7 @@ export function Callout({small}: {small: boolean}) {
           <span className="tabular text-sm leading-5 font-semibold whitespace-nowrap">{name}</span>
           <span className="tabular text-xs leading-4 whitespace-nowrap text-muted-foreground">
             {byHair ? [square ? 'Single hair' : `of loc ${hair!.owner}`, peak || pulls && 'drag it'].filter(Boolean).join(' · ')
-              : [long && `${Math.round(long)} mm`, peak || (settings && Number(settings.ageDays) > 0 && free !== undefined ? `${free.toFixed(1)} mm loose` : pulls && 'drag it to pull')].filter(Boolean).join(' · ')}
+              : [long && `${Math.round(long)} mm`, peak || (settings && Number(settings.ageDays) > 0 && loose || pulls && 'drag it to pull')].filter(Boolean).join(' · ')}
           </span></>}
         </div>
         {!pull && <>{!byHair && !pulls && <Hint text="Pull it. That switches real physics on." keys="P" side="top"><Button variant="ghost" size="icon-sm" className="-mr-1 rounded-full" onClick={() => lab.setTool('pull')} aria-label="Pull this loc"><Hand /></Button></Hint>}
