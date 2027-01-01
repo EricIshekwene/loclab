@@ -3,6 +3,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {loadEngine} from '../engine.js'
 import {Simulation} from '../simulation.js'
+import {whiteAt} from './clock.js'
 import {completedHair,drawHair,hairBase,hairKeys,prefix,settingsOf,switchKey,valuesOf,withTwins,wrongHair} from './settings.js'
 import {usual,variables} from './variables.js'
 
@@ -32,4 +33,8 @@ test('values go into a case and come back, and a case without them has the usual
 test('wrong hair settings from outside are refused with a reason, and an older case gets what it does not know yet',()=>{
  assert.equal(wrongHair(hairBase),null);assert.match(wrongHair({...hairBase,'hair.nothing':1}),/Unknown/);assert.match(wrongHair({...hairBase,[switchKey]:1}),/true or false/);assert.match(wrongHair({...hairBase,[density]:-4}),/./)
  const {[prefix+'startAbove']:_,...older}=hairBase;assert.match(wrongHair(older),/Missing/);assert.equal(wrongHair(completedHair(older)),null);assert.equal(hairKeys.every(key=>Object.hasOwn(hairBase,key)),true)
+ // A case once said how much of the hair is white on day 0. It opens with the age at which hair has to begin to turn white for that.
+ const {[prefix+'whiteFrom']:__,...rest}=hairBase,now=(share,age)=>completedHair({...rest,[prefix+'whiteShare']:share,[prefix+'age']:age}),white=s=>whiteAt(valuesOf(s),0)
+ for(const [share,age] of [[.05,40],[.3,60],[.3,30],[1,90]]){const s=now(share,age);assert.equal(wrongHair(s),null);assert.ok(Math.abs(white(s)-share)<.03,`${white(s)} at ${age}, was ${share}`)}
+ assert.equal(now(0,30)[prefix+'whiteFrom'],usual.whiteFrom);assert.equal(white(now(0,60)),0);assert.match(wrongHair(now(-1,30)),/Unknown/)
 })

@@ -44,6 +44,8 @@ test('a saved case opens as it was, with its care, and grows on in the same way'
   const other=new Simulation(engine,view);other.restore(file);assert.equal(print(other),print(sim),view);for(const s of [sim,other])s.grow({ageDays:210});assert.equal(print(other),print(sim),view+', later');assert.ok(sim.events.every((e,i)=>e.day===file.events[i].day))
  }
  const file=save(open(30));assert.equal(file.events,undefined);const sim=open(5);sim.addEvent({kind:'wash'});sim.restore(file);assert.deepEqual(sim.events,[]);sim.undo();assert.equal(sim.events.length,1)
+ // From before hair turned white with age: another name, also among the locks.
+ {const now=open(30,'pair',{'hair.age':60,'hair.whiteFrom':47}),{settings,...rest}=save(now),{['hair.whiteFrom']:_,...old}=settings,sim=open(5);sim.restore({...rest,settings:{...old,'hair.whiteShare':.31},locks:['hair.whiteShare']});assert.equal(print(sim),print(now));assert.deepEqual([...sim.locks],['hair.whiteFrom'])}
  const broken={...file,events:[{kind:'wash',day:2,minutes:900}]},was=print(sim);assert.throws(()=>sim.restore(broken),/minutes|Rubbing/);assert.equal(print(sim),was)
 })
 test('a hair that a hand pulls out leaves an empty hole and comes back by its clock, and what is left of a cut hair grows on',()=>{

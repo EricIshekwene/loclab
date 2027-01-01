@@ -74,15 +74,15 @@ function pairUp(mine,theirs,give){
  * @param {{serial:number,day:number}[]} [o.lost] - hairs that were pulled out with their root, and when; `serial` = number of the hole
  * @param {object[]} [o.care] - what happened to this hair, see events.js: `pluck` and `snap` (with `leftMm`, one number or one per hole) name the holes of the square in `holes`; `shed` and `childbirth` of the head work as they are. A stub grows on from what was left
  * @param {number} [o.fine] - largest distance of the points along a hair [mm]
- * @returns {{steps:number,points:Float32Array,lengths:Float32Array,generation:Int32Array,phase:Uint8Array,thick:Float32Array,fresh:Uint8Array}} `points` = x y z of steps + 1 places per hair, from the hole to the tip, head axes [mm]; `lengths` = hair from hole to tip [mm], 0 for an empty hole; `phase` 0 growing, 1 shrinking, 2 resting, 3 ready to fall, 4 empty; `thick` = thickness of every place against the full thickness of the hair
+ * @returns {{steps:number,points:Float32Array,lengths:Float32Array,generation:Int32Array,phase:Uint8Array,thick:Float32Array,white:Uint8Array}} `points` = x y z of steps + 1 places per hair, from the hole to the tip, head axes [mm]; `lengths` = hair from hole to tip [mm], 0 for an empty hole; `phase` 0 growing, 1 shrinking, 2 resting, 3 ready to fall, 4 empty; `thick` = thickness of every place against the full thickness of the hair
  * @equation place = hole + frame x (solved hair - shift x rise(s, 0, 4 mm)) + (exit - first direction) x s exp(-(s/0.8 mm)^2)
  * @source crowd.js for the shapes; clock.js for the lengths
  */
 export function hairsOf({count,records,settings={},seed=2026,day=0,cutDay=day,lost=[],care=[],fine=.5}){
  const v=valuesOf(settings),crowd=loadedCrowd(v),longest=settings['square.hairMm']??50,who=holesOf(records)
  const loose=new Loose({seed,values:{...v,startMm:1e9},count,who,...speedsOf(records,scalpOf(settings),v,seed),cuts:[{day:max(0,cutDay),mm:longest}],touched:lost.map(l=>({who:who[l.serial],day:l.day,kind:'pluck'})),care}).to(day)
- const lengths=new Float32Array(count),generation=new Int32Array(count),phase=new Uint8Array(count);let most=0
- for(let k=0;k<count;k++){lengths[k]=loose.length(k);generation[k]=loose.generation(k);phase[k]=loose.phase(k);most=max(most,lengths[k])}
+ const lengths=new Float32Array(count),generation=new Int32Array(count),phase=new Uint8Array(count),white=new Uint8Array(count);let most=0
+ for(let k=0;k<count;k++){lengths[k]=loose.length(k);generation[k]=loose.generation(k);phase[k]=loose.phase(k);white[k]=loose.white(k)?1:0;most=max(most,lengths[k])}
  const steps=max(8,ceil(most/fine)),points=new Float32Array(3*(steps+1)*count),thick=new Float32Array((steps+1)*count)
  // Flat axes of the square: its middle, the direction in which its hairs lean, and across.
  const pos=records.position,nor=records.normal,mid=[0,0,0],up=[0,0,0],flow=[0,0,0];for(let k=0;k<count;k++)for(let c=0;c<3;c++){mid[c]+=pos[3*k+c]/count;up[c]+=nor[3*k+c];flow[c]+=records.bend[3*k+c]}
@@ -108,7 +108,7 @@ export function hairsOf({count,records,settings={},seed=2026,day=0,cutDay=day,lo
    spot(l>=way[pieces]?led+l-way[pieces]:led*(m+(l-way[m])/(way[m+1]-way[m]))/pieces,points,o+3*i)
   }
  }
- return {steps,points,lengths,generation,phase,thick}
+ return {steps,points,lengths,generation,phase,thick,white}
 }
 
 /** Smooth curve through the places of a solved hair (Catmull-Rom): place a + f, one axis. */

@@ -25,7 +25,7 @@ import {regionAt} from '../hair/areas.js'
 import {crowdFor} from '../hair/crowd.js'
 import {crowdList} from '../hair/crowds/list.js'
 import {countedBy, holesAt} from '../hair/grown.js'
-import {holesOf, isWhite, Loose, speedsOf} from '../hair/loose.js'
+import {holesOf, Loose, speedsOf} from '../hair/loose.js'
 import {hairKeys, switchKey, valuesOf} from '../hair/settings.js'
 import {hairsOf} from '../hair/square.js'
 import {across, cross, unit} from '../hair/vectors.js'
@@ -232,7 +232,7 @@ export function standOf(settings, gone = [], events = []) {
    */
   const phaseOf = k => phase[k] === 4 ? 2 : phase[k]
   const records = holesAt(box, settings, {day, phaseOf})
-  const {steps, points, lengths, generation, thick} = hairsOf({box, sideMm, count, records, settings, seed, day, cutDay: 0, care, fine: choices.fine}), white = Uint8Array.from(who, hole => isWhite(seed, hole, values) ? 1 : 0)
+  const {steps, points, lengths, generation, thick, white} = hairsOf({box, sideMm, count, records, settings, seed, day, cutDay: 0, care, fine: choices.fine})
 
   // How high the hair stands, and how far every single one reaches.
   const n = scalpNormal(box[0], box[1]).map((x, k) => x / [width, depth, 1][k]), size = hypot(...n), up = n.map(x => x / size), p = onHead(box[0], box[1], settings), tops = [], balls = new Float32Array(4 * count)
@@ -249,7 +249,7 @@ export function standOf(settings, gone = [], events = []) {
     for (let i = 0; i <= steps; i++) balls[4 * k + 3] = max(balls[4 * k + 3], hypot(points[a + 3 * i] - balls[4 * k], points[a + 3 * i + 1] - balls[4 * k + 1], points[a + 3 * i + 2] - balls[4 * k + 2]))
   }
   const plot = plotOf({box, p, up, tall: tops.sort((a, b) => a - b)[floor(.95 * (count - 1))], sideMm})
-  const key = contentKey(squareId + JSON.stringify([box, steps, count, width, depth]), points, lengths, generation, thick, records.wide, records.thin)
+  const key = contentKey(squareId + JSON.stringify([box, steps, count, width, depth]), points, lengths, generation, thick, white, records.wide, records.thin)
   /** The roots of the holes themselves, for the scalp.
    * @param {object} more - {day, phaseOf}: day [day], phase of the root in a hole [none]
    * @returns {object} root records, see `holeRecords` in follicle.js [mm, rad, um, none]

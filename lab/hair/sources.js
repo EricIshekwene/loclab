@@ -13,7 +13,7 @@ export const sources=Object.freeze({
  lasisi:from('36 people of African descent, and 10 heads measured by us on published photos','Lasisi et al. 2016 and 2021','https://doi.org/10.1002/ajpa.22971'),
  kamath:from('31 twists in hair of Black people in the USA: 55 % turned one way. How often one hair changes over was not measured','Kamath et al. 1984','https://library.scconline.org/v035n01/26'),
  hutchinson:from('women with long hair, none of African descent; only the summary could be read','Hutchinson and Thompson 1997','https://doi.org/10.1111/j.1365-2133.1997.tb14888.x'),
- maymone:from('a review: hair of people of African descent turns gray from the mid-forties on average. How long it takes is assumed','Maymone et al. 2021','https://pmc.ncbi.nlm.nih.gov/articles/PMC7869811/'),
+ anaba:from('307 adults in Lagos: at 43.6 years half of them have some white hair. How long it takes until all of it is white is assumed','Anaba 2022','https://doi.org/10.4314/gmj.v56i1.1'),
  halloy:from('three men, two of them balding, followed for up to 12 years; descent not stated','Halloy et al. 2000','https://pmc.ncbi.nlm.nih.gov/articles/PMC26947'),
  halloyOne:from('one man without balding, about 100 hair holes over 12 years','Halloy et al. 2000','https://pmc.ncbi.nlm.nih.gov/articles/PMC26947'),
  bernard:from('ten men, some of them balding; descent not stated','Bernard 2012','https://doi.org/10.1111/j.1600-0625.2012.01457.x'),

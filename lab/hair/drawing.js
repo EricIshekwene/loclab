@@ -82,11 +82,11 @@ export function ink(seed, who, generation, white) {
 /** What is known about the look of one hair that `hairsAlong` hands out: who it is, its colour, both sides of it where it is full grown [um], and how far its growth has come.
  * @param {object} x - the hair @param {object} loc @param {object} rows - both as `grownTo` gives them
  */
-function lookOf({hole: k, generation, standing, guest}, loc, rows, {seed}, values) {
-  // A hair of this head has the colour of the hole in which it grew, also when it came off and was put back. Hair that was bought has a colour of its own.
-  const from = guest?.loc ?? loc, hole = guest ? guest.hole : k, {born, stops} = from.clock, grew = from.grewIn(hole), bought = grew < 0, who = bought ? from.who[hole] : grew
+export function lookOf({hole: k, generation, standing, guest}, loc, rows, {seed}, values) {
+  // A hair of this head has the colour that its hole had when it grew, also when it came off and was put back. Hair that was bought has a colour of its own, and its rows know of no white.
+  const from = guest?.loc ?? loc, hole = guest ? guest.hole : k, {born, stops, white} = from.clock, grew = from.grewIn(hole), who = grew < 0 ? from.who[hole] : grew
   const {wide, thin} = guest?.rows ?? rows, grown = standing && stops[hole] > born[hole] ? min(1, max(0, (loc.day - born[hole]) / (stops[hole] - born[hole]))) : .5
-  return {who, colour: ink(seed, who, generation, !bought && draw(seed, P.look, who) < values.whiteShare), wide: wide[hole], thin: thin[hole], grown}
+  return {who, colour: ink(seed, who, generation, generation >= white[hole]), wide: wide[hole], thin: thin[hole], grown}
 }
 /** Its thickness as a share, and its light, in the distance m from its root end [mm]. */
 const thicknessOf = (values, m, grown) => m > values.newHairMm && !values.thinning ? 1 : thickness(values, m, grown)

@@ -25,7 +25,7 @@ const layout: Record<Where, {top: string[]; folds: Fold[]}> = {
     top: ['start', 'startMm', 'turnMm', 'density'].map(name),
     folds: [
       {title: 'Shape of the coils', keys: ['coilRise', 'curlSpread', 'curlAlong', 'flipChance'].map(name)},
-      {title: 'Thickness and color', keys: ['newHairMm', 'thinning', 'whiteShare'].map(name)},
+      {title: 'Thickness and color', keys: ['newHairMm', 'thinning', 'whiteFrom'].map(name)},
       {title: 'Before the locs', keys: ['startGel', 'startUneven', 'startAreas', 'startAbove', 'before', 'beforeMm'].map(name)},
       {title: 'Grip and water', keys: ['friction', 'waterUptake'].map(name)},
     ],

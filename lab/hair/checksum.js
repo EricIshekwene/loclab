@@ -1,6 +1,7 @@
 // One number that stands for a loc or a whole head, the same in Node and in every browser. If a single bit of a single
 // hair differs, the number differs.
 import {footprint} from '../follicles.js'
+import {lives} from './clock.js'
 import {grownTo} from './grown.js'
 const {imul}=Math
 
@@ -19,7 +20,7 @@ export class Checksum{
  * The first setting of the last call (day from which the fast program counted) is no property of the loc and stays out. */
 export function locSum(loc,sum=new Checksum()){
  const {own,clock}=loc.copy(),[settings,...lists]=own;settings[8]=0;sum.numbers(settings);for(const l of lists)sum.numbers(l)
- for(const name of ['generation','born','stops','ready','falls','next','speed'])sum.numbers(clock[name]);return sum
+ for(const name of lives)sum.numbers(clock[name]);return sum
 }
 /** Checksum of all grown locs of a case, with the shape in which they hang.
  * @param {object[]} guides - locs with their `line`, or sections @param {object} s - settings of the case

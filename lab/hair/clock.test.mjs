@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {Clock,Growth,month,phases,ratesOf,year} from './clock.js'
+import {Clock,Growth,lives,month,never,phases,ratesOf,whiteAt,whiteSince,year} from './clock.js'
 
 const usual={growthSpeed:298,speedSpread:.075,speedThickness:.33,growMonths:18,growSpread:.92,shortShare:0,restMonths:2.5,restSpread:1.1,gapChance:.8,gapMonths:2.8,gapSpread:1,fallDays:14,season:0,startDayOfYear:1,holeLoss:0,age:30,oldSlowing:0}
 const make=(change={},count=40000,more={})=>new Clock({seed:11,values:{...usual,...change},count,...more})
@@ -23,7 +23,7 @@ test('speed: mean and spread over hairs, and length is exactly speed times time'
 test('one step or thirty, forward or back: the same holes, number for number',()=>{
  const a=make({season:.25,holeLoss:.22},5000),b=make({season:.25,holeLoss:.22},5000)
  a.to(1000);for(let d=0;d<=1000;d+=1)b.to(d)
- const same=()=>{for(const name of ['generation','born','stops','ready','falls','next','speed'])assert.deepEqual(a[name],b[name],name)}
+ const same=()=>{for(const name of lives)assert.deepEqual(a[name],b[name],name)}
  same();a.to(4000).to(1000);same()
 })
 test('any day: 200 years are calculated, no limit anywhere',()=>{
@@ -66,7 +66,25 @@ test('a plucked hair comes back by the clock: 9 of 10 within 129 days',()=>{
  let had=0;free.to(50);for(let k=0;k<count;k++)if(free.phase(k)!==phases.empty){had++;assert.equal(c.phase(k),phases.empty)}
  c.to(50+129);let back=0;for(let k=0;k<count;k++)if(free.phase(k)!==phases.empty&&c.phase(k)!==phases.empty)back++;near(back/had,.9,.02,'back after 129 days')
 })
+test('hair turns white with age: hole by hole, from the root, never back, and no hair changes its colour',()=>{
+ const values={age:40,whiteFrom:44,season:.25,holeLoss:.22},c=make(values,20000),stands=k=>c.phase(k)!==phases.empty,was=new Map();let before=0
+ assert.ok(c.white.every(x=>x===never),'none is white at 40')
+ for(const years of [4,10,20,30,40]){
+  c.to(years*year);let white=0,all=0,wanted=0;const speed=[0,0],n=[0,0]
+  for(let k=0;k<c.count;k++){if(!stands(k))continue;const is=c.generation[k]>=c.white[k];all++;white+=is;wanted+=whiteAt(c.values,c.born[k]);speed[+is]+=c.speed[k];n[+is]++}
+  near(white/all,wanted/all,.012,`white after ${years} years`);assert.ok(white/all>=before,`${white/all} after ${before}`);before=white/all
+  if(n[1]>3000)near(speed[1]/n[1]/(speed[0]/n[0]),1.1,.01,'white hair grows 10 % faster')
+  for(const [k,g] of was)assert.equal(c.white[k],g,`hole ${k} changed its mind`);for(let k=0;k<c.count;k++)if(c.white[k]<=c.generation[k])was.set(k,c.white[k])
+ }
+ assert.ok(before>.95,`${before} are white at 80`);const first=[...was].filter(([,g])=>g>0).length;assert.ok(first>15000,`${first} holes turned white with a later hair`)
+ const other=make(values,20000).to(40*year);assert.deepEqual(other.white,c.white);assert.ok(c.to(0).white.every(x=>x===never),'back at 40')
+ // The share of white hair of an older case gives an age, and that age the same share.
+ for(const share of [.01,.2,.5,.9,1])near(whiteAt({age:60,whiteFrom:whiteSince(share,60)},0),share,1e-9,'there and back')
+})
 test('growth of an average hair: before 0, between days, ageing',()=>{
- const g=new Growth({...usual,age:20});near(g.at(-10),-2.98,1e-12,'before 0');near(g.at(.5),.149,1e-9,'half a day');assert.ok(g.at(12*year)<12*year*.298&&g.at(12*year)>.97*12*year*.298)
+ const g=new Growth(usual);near(g.at(-10),-2.98,1e-12,'before 0');near(g.at(.5),.149,1e-9,'half a day');near(g.at(12*year),12*year*.298,1e-6,'nothing changes from 30 to 42')
+ // The speed of a person is that at the age of 30. Younger people grow 3 % faster, older ones slower year by year.
+ for(const [age,wanted] of [[18,1/.97],[22,1/.97],[30,1],[50,1],[70,.96],[100,.9]])near(new Growth({...usual,age,oldSlowing:.2}).rate(0)/.298,wanted,1e-12,`speed at ${age}`)
+ const young=new Growth({...usual,age:20}).at(12*year);assert.ok(young>12*year*.298&&young<12*year*.298/.97);near(new Growth({...usual,age:60,oldSlowing:.2}).rate(10*year)/.298,.96,1e-12,'ten years later')
  assert.ok(ratesOf(usual).grow.mean===18*month)
 })

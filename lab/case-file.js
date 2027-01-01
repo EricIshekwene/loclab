@@ -12,7 +12,7 @@ import {checkEvents} from './hair/events.js'
 import {resting} from './scalp/hang.js'
 import {on as grown} from './hair/grown.js'
 import {checkNames, gridAt} from './hair/parting.js'
-import {completedHair, hairBase, hasHair, switchKey, wrongHair} from './hair/settings.js'
+import {completedHair, hairBase, hasHair, nowCalled, switchKey, wrongHair} from './hair/settings.js'
 import {completed, hasScalp, scalpKeys, wrongIn} from './scalp/settings.js'
 import {base, bounds, lockable, olderFileDefaults, specs} from './settings.js'
 
@@ -74,7 +74,7 @@ export function checkedCase(record, legacy = false) {
     for (const [key, n] of Object.entries(values))
       check(Object.hasOwn(fields, key) && Number.isFinite(n) && n >= fields[key][0] && n <= fields[key][1])
   }
-  const {locks, pair} = record
+  const {pair} = record, locks = Array.isArray(record.locks) ? record.locks.map(k => nowCalled[k] ?? k) : record.locks
   check(Array.isArray(locks) && new Set(locks).size === locks.length && locks.every(k => lockable.includes(k)))
   // What is done to the head on certain days. Its own sentences say what is wrong with it. Locs of the older kind carry it along.
   const events = record.events === undefined ? undefined : checkEvents(record.events)

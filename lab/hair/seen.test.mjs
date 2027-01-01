@@ -5,9 +5,9 @@ import {loadEngine} from '../engine.js'
 import {Simulation} from '../simulation.js'
 import {cuffs} from './beads.js'
 import {hairGrams} from './bending.js'
-import {fillOf} from './drawing.js'
+import {fillOf,lookOf} from './drawing.js'
 import {insideFor} from './inside.js'
-import {carrying,firstHolds} from './root-hairs.js'
+import {carrying} from './root-hairs.js'
 import {hairBase,valuesOf} from './settings.js'
 import {hairsOf,looseTips} from './shape.js'
 import {books,checkTangles,head,usual} from './test-tools.mjs'
@@ -97,4 +97,18 @@ test('a hand can take a tuft that nothing holds yet and lets it go again, but no
   const {pullN,hairs}=sim.living.scalp.readings;assert.ok(pullN>0&&pullN<3&&hairs>.4*stand,`${what}: ${pullN} N at ${hairs} hairs`);sim.letGo();for(let i=0;i<270&&sim.playing;i++)sim.integrate();assert.ok(h.line.flat().every(Number.isFinite)&&sim.living.lost().length<9,`${what}: ${sim.living.lost().length} hairs came out`)
  }
  for(const day of [60,65]){const {sim,start}=await take({},day,[act('shave',60,{leftMm:1})]);assert.equal(start,null,'stubble was held');assert.match(sim.takeNotices().map(x=>x.text).join(),/long enough to hold/);for(let i=0;i<90;i++)sim.integrate();assert.ok(sim.playing)}
+})
+test('people get older: their hair grows slower, and a loc turns white from the root',()=>{
+ const seen=(age,day=1461)=>{
+  const {loc,shape,rows}=head([],{'hair.age':age})(one,day),near=[0,0],far=[0,0],values=loc.values;let standing=0,white=0
+  hairsOf(shape,{block,every:2},x=>{
+   const is=lookOf(x,loc,rows,usual,values).colour[0]>100,z=i=>x.points[3*i+2],mm=(z(0)+z(x.count-1))/2,part=mm<.25*shape.length?near:mm>.75*shape.length?far:null;if(part){part[0]+=is;part[1]++}
+   if(x.standing){standing++;white+=is}
+  })
+  return {long:loc.counts().length,near:near[0]/near[1],far:far[0]/far[1],white:white/standing}
+ }
+ const [young,middle,old]=[30,60,90].map(a=>seen(a)),start=seen(60,0)
+ assert.equal(young.white,0);assert.equal(old.white,1);assert.ok(old.long<.97*young.long&&old.long>.8*young.long,`locs of four years: ${young.long} mm at 30, ${old.long} mm at 90`)
+ // Hair turns white when it is born, so the end of a loc keeps the colour of its time.
+ assert.ok(start.white>.3&&start.white<.6,`${start.white} of the hair is white at 60`);assert.ok(middle.white>start.white+.05,`${middle.white} at 64, ${start.white} at 60`);assert.ok(middle.near>middle.far+.05,`${middle.near} near the skin, ${middle.far} at the end`)
 })
