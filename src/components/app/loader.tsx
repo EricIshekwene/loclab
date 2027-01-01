@@ -1,0 +1,51 @@
+// While hair is made, the last picture lies blurred behind a card that says what is being done. The new hair
+// comes on screen when it is complete, never in pieces.
+import {useEffect, useState} from 'react'
+import {Button} from '@/components/ui/button'
+import {Progress} from '@/components/ui/progress'
+import {Spinner} from '@/components/ui/spinner'
+import {lab, useCase, useLab} from '@/state/lab'
+
+// True once something has lasted long enough to be worth a word.
+export function useLasting(on: boolean, after: number) {
+  const [lasting, setLasting] = useState(false)
+  useEffect(() => {
+    if (!on) { setLasting(false); return }
+    const timer = setTimeout(() => setLasting(true), after)
+    return () => clearTimeout(timer)
+  }, [on, after])
+  return on && (lasting || !after)
+}
+// Most changes of a loc take no longer than a blink. At the very start there is nothing else to look at.
+export function useLoading() {
+  const opened = !!useCase(c => c.kind), making = useLab(s => !!s.making && !s.broken)
+  return useLasting(making, opened ? 220 : 0)
+}
+
+export function Loader() {
+  const making = useLab(s => s.making), rising = useLab(s => s.rising), hairs = useLab(s => s.hairs), locs = useLab(s => s.shown?.locs), workspace = useLab(s => s.workspace)
+  const plot = useCase(c => c.plot?.hairs), opened = !!useCase(c => c.kind), [most, setMost] = useState(0)
+  // Growing takes most of the time where locs have to grow. Nothing tells beforehand how long it takes.
+  const {step = 'work', grown = false, text = ''} = making ?? {}, before = grown ? .7 : .05
+  const now = step === 'light' ? .97 : step === 'hair' ? before + (.95 - before) * hairs : rising ? .7 * (rising.day - rising.from) / Math.max(1, rising.to - rising.from) : 0
+  const share = Math.max(most, now)
+  useEffect(() => { if (now > most) setMost(now) }, [now, most])
+  // It lies over the middle of the model.
+  const {x, y} = lab.viewer?.rig.centre ?? {x: 0, y: 0}
+  const of = workspace === 'scalp' ? plot ? `${plot.toLocaleString('en')} single hairs` : 'the single hairs' : workspace === 'pair' ? 'the hair of both locs' : `the hair of ${locs ?? 'all'} locs`
+  const doing = step === 'light' ? 'Adding light and shadow' : step === 'hair' ? `Drawing ${of}`
+    : rising ? `Growing every hair: day ${rising.day.toLocaleString('en')} of ${rising.to.toLocaleString('en')}` : opened ? 'Working out how the hair lies' : 'Starting the simulator'
+  return (
+    <div className="pointer-events-none absolute top-1/2 left-1/2" style={{translate: `calc(-50% + ${Math.round(x)}px) calc(-50% + ${Math.round(y)}px)`}}>
+      <div className="floating pointer-events-auto grid w-72 animate-in gap-2.5 rounded-3xl px-4 pt-3.5 pb-4 duration-300 fade-in-0 zoom-in-95">
+        <div className="flex min-h-7 items-center gap-2.5">
+          <Spinner className="size-4 shrink-0 text-primary" aria-hidden role="presentation" />
+          <p role="status" className="min-w-0 flex-1 truncate text-sm font-medium">{text}</p>
+          {rising && <Button size="xs" variant="ghost" className="-mr-2" onClick={() => lab.stopHere()}>Stop</Button>}
+        </div>
+        <Progress value={100 * share} aria-label={text} getAriaValueText={() => doing} className="*:data-[slot=progress-track]:h-1" />
+        <p aria-hidden className="tabular flex justify-between gap-3 text-xs text-muted-foreground"><span>{doing}</span><span>{Math.floor(100 * share)}%</span></p>
+      </div>
+    </div>
+  )
+}

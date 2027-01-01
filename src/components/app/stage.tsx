@@ -4,19 +4,22 @@ import {Button} from '@/components/ui/button'
 import {saveCase} from '@/state/files'
 import {lab, useCase, useLab} from '@/state/lab'
 import type {Start} from '@/state/links'
+import {Loader, useLoading} from './loader'
 
 export function Stage({workspace, change, trials, ready}: Start & {ready(): void}) {
-  const canvas = useRef<HTMLCanvasElement>(null)
+  const canvas = useRef<HTMLCanvasElement>(null), loading = useLoading()
   const locs = useCase(c => c.sections.length), crop = useCase(c => !!c.settings.patch), day = useCase(c => c.settings.ageDays), plot = useCase(c => c.plot)
   useEffect(() => {
     if (!lab.start(canvas.current!, workspace, change)) return
     ready()
     if (trials) void lab.call('setScope', 'growth').then(() => lab.act('Making twelve trials', 'buildPlan', 'growth'))
   }, [])
+  useEffect(() => lab.viewer?.blur(loading), [loading])
   return (
     <div className="absolute inset-0">
-      <canvas ref={canvas} tabIndex={0} role="img" className="size-full touch-none outline-none focus-visible:shadow-[inset_0_0_0_3px_var(--ring)]"
+      <canvas ref={canvas} tabIndex={0} role="img" aria-busy={loading} className="size-full touch-none outline-none focus-visible:shadow-[inset_0_0_0_3px_var(--ring)]"
         aria-label={`3D view of ${plot ? `${plot.sideMm} by ${plot.sideMm} mm of scalp with ${plot.hairs} single hairs` : crop ? 'two locs' : `a head with ${locs ?? ''} locs`} on day ${day ?? 0}. Arrow keys turn it, plus and minus zoom.`} />
+      {loading && <Loader />}
     </div>
   )
 }

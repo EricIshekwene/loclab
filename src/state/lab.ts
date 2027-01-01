@@ -5,7 +5,7 @@ import {tell, untell, warn, type Action} from './tell'
 import {relations} from '#lab/scalp/evidence.js'
 import {setting} from '#lab/settings.js'
 import {SimClient} from '@/sim/client'
-import type {CaseState, HairKind, Opened, Settings, Strands, Workspace} from '@/sim/protocol'
+import {motionKeys, remakes, type CaseState, type HairKind, type Opened, type Settings, type Strands, type Workspace} from '@/sim/protocol'
 import {wordsFor} from '@/sim/words'
 import type {Direction, Insets, View} from '@/viewer/camera'
 import type {Layer} from '@/viewer/hair'
@@ -16,13 +16,16 @@ import {eventsOf, kindsOf, openKinds, planOf, type CareEvent} from './events'
 import {keepLight, keepWhole, lightOf, markOf, markTrying, readLast, readOwn, type Kept} from './kept'
 import {makeStore, useStore} from './store'
 import {lastDay, spanFor, widerSpan} from './time'
-import {canPull, layerIn, viewOf} from './views'
+import {canPull, layerIn, moves, viewOf} from './views'
 
 // `loc` belongs to the chosen loc and `show` to the 3D view. The others are in
 // the rail.
 export type PanelName = 'hair' | 'head' | 'growth' | 'tools' | 'tests' | 'loc' | 'show'
 // `share` says how much is done. `stop` is there when it can be stopped.
 export interface Task { text: string; since: number; share?: number; stop?(): void }
+// Hair that is being made, from the request until its picture is on the page: first the simulator works, then
+// the hairs are drawn, and light and shadow come last. `grown`: locs had to grow for it, which takes longest.
+export interface Making { text: string; step: 'work' | 'hair' | 'light'; grown: boolean }
 
 export interface AppState {
   workspace: Workspace
@@ -32,6 +35,7 @@ export interface AppState {
   // Collect changes and apply them in one go.
   together: boolean
   task: Task | null
+  making: Making | null
   // Shares of the locs that have a shape, and that have all their hairs.
   shapes: number
   hairs: number
@@ -45,6 +49,9 @@ export interface AppState {
   plan: CareEvent | {kind: ''; day?: number} | null
   menu: boolean
   dialog: '' | 'new' | 'help' | 'about' | 'finest' | 'locks'
+  // Real physics is on, or on its way: time runs, and the hand can pull the hair and turn the head. Off, the hair hangs still
+  // and every drag turns the view.
+  physics: boolean
   tool: Tool
   // Where the chosen loc was clicked, as a place along its guide.
   held: number
@@ -80,8 +87,8 @@ export interface AppState {
 }
 
 const store = makeStore<AppState>({
-  workspace: 'head', cases: {}, draft: {}, together: false, task: null, shapes: 0, hairs: 0, broken: '', panel: null, page: '', spotlight: '', plan: null,
-  menu: false, dialog: '', tool: 'look', held: 0, layer: 'hair', light: 'studio', alone: false, felt: true, shadows: true, grid: false, flat: false, finest: false,
+  workspace: 'head', cases: {}, draft: {}, together: false, task: null, making: null, shapes: 0, hairs: 0, broken: '', panel: null, page: '', spotlight: '', plan: null,
+  menu: false, dialog: '', physics: false, tool: 'look', held: 0, layer: 'hair', light: 'studio', alone: false, felt: true, shadows: true, grid: false, flat: false, finest: false,
   probes: false, trace: false, facing: 'threeQuarter', away: false, under: null, shown: null, speed: 1, span: 365, growing: false, rising: null, dropped: 0, trial: null,
 })
 export const useLab = <R,>(pick: (state: AppState) => R) => useStore(store, pick)
@@ -101,14 +108,14 @@ function shareOf(line: number[][], index: number) {
 
 const growthKeys = new Set(['ageDays', 'rate', 'serviceDay', 'capture', 'separationDay', 'cohesion', 'wearDays', 'mixMm', 'idlePct', 'hairSpreadPct',
   'fibreDensity', 'projection', 'rateSpread', 'productionKey', 'naturalLocking', 'joinRoots', 'cycling', 'fieldGrowth', 'coherentRoots', 'organicShaft'])
-// These act on motion only. They need no new hair.
-const motionKeys = new Set(['gravity', 'stiffness', 'damping', 'density'])
-
 // These change the skin and the roots, but no hair is made again.
 const ofScalp = (key: string) => key.startsWith('scalp.')
 const skinOf = (settings: Settings) => Object.entries(settings).filter(([key]) => ofScalp(key)).join()
 const doing = (change: Settings) => Object.keys(change).every(ofScalp) ? 'Changing the scalp' : 'ageDays' in change ? `Growing to day ${Number(change.ageDays).toLocaleString('en')}`
   : 'square.u' in change || 'square.v' in change ? 'Moving the square' : 'count' in change || 'pattern' in change ? 'Parting the scalp again' : 'seed' in change ? 'Making another head' : 'Updating the hair'
+
+// Other values, other locs, or another place under the square of scalp.
+const makes = (method: string) => remakes.has(method) || method === 'choose' || method === 'moveTo'
 
 // Some settings can't be larger than another one. Then the smaller one gives
 // way, and the person is told why.
@@ -164,13 +171,13 @@ class Lab {
       store.set({broken: 'This browser can’t draw in 3D right now. LocLab needs WebGL 2. Turn on hardware acceleration in the settings of the browser, or open LocLab in another one.'})
       return false
     }
-    const {viewer} = this, {first} = viewOf(workspace)
-    viewer.setTool(first); store.set({tool: first})
+    const {viewer} = this
     this.client = new SimClient({
       strands: message => {
         // Somebody has moved the camera by hand. Hair that was in the picture as a whole stays in it when it gets longer.
         const whole = this.state.away && viewer.sees(), {rows} = message
         store.set({shown: rows.length && !rows[0].plot ? {locs: rows.length, longMm: rows.reduce((sum, row) => sum + row.length, 0) / rows.length} : null})
+        if (message.preview && !rows[0]?.plot) { viewer.setStrands(message); this.follow(); return }
         const fresh = viewer.setStrands(this.onstrands(message)), scene = message.workspace + (message.settings.patch && message.workspace !== 'scalp' ? ':pair' : '')
         if (fresh) {
           // Each scene keeps its own view. Where nobody has zoomed, all of it is in the middle again.
@@ -179,10 +186,11 @@ class Lab {
           this.scene = scene
           if (!known) this.face('threeQuarter', true); else { viewer.fly(known.view, true); if (!known.away) viewer.fit(true); this.look() }
         } else if (message.workspace === 'scalp' && this.under !== placeOf(message.settings)) this.face('threeQuarter', true)
-        else if (whole && !viewer.sees()) this.fit()
+        else if (whole && !viewer.sees()) this.fit(); else this.follow()
         // The square of scalp stays where it is on the screen, and the head moves below it.
         if (message.workspace === 'scalp') this.under = placeOf(message.settings)
         viewer.choose(this.case?.selected ?? '')
+        this.tally()
       },
       pose: pose => {
         viewer.setPose(pose)
@@ -196,13 +204,11 @@ class Lab {
       section: (key, level, section) => {
         const before = viewer.hair.complete
         viewer.add(key, level, section)
-        const {first, done} = viewer.hair.progress, {complete} = viewer.hair
-        store.set({shapes: first, hairs: complete ? 1 : Math.min(.99, done)})
         // Only the drawn hair tells how wide roots have become that nobody separates.
-        if (complete && !before) this.follow()
+        if (this.tally() && !before) this.follow()
       },
       progress: at => {
-        store.set({rising: at})
+        store.set(s => ({rising: at, making: at && s.making && !s.making.grown ? {...s.making, grown: true} : s.making}))
         // A newer change takes the place of the one that is still growing.
         if (at && this.queue.length) this.client.stopGrowing(true)
       },
@@ -213,9 +219,9 @@ class Lab {
     if (workspace === 'head') this.fetchHead()
     this.front = workspace
     // The simulator takes this as soon as it can. The page's own thread is busy with the first picture then.
-    this.begun = this.run('Starting the simulator', () => this.begin(own, change)
+    this.begun = this.run(viewOf(workspace).opening, () => this.begin(own, change)
       .then(() => { if (found === 'broke') warn('Your case could not be opened again, so this is a new one. The old one waits in the menu.') })
-      .catch(error => store.set({broken: wordsFor(error)})))
+      .catch(error => store.set({broken: wordsFor(error)})), true)
     addEventListener('pagehide', () => { this.keep(); if (!this.state.broken) markTrying(false) })
     document.addEventListener('visibilitychange', () => { if (document.hidden) this.keep() })
     return true
@@ -251,7 +257,7 @@ class Lab {
   async openLast() {
     const {last} = this
     if (!last) return
-    await this.run('Opening your last case', async () => { if (await this.reopen(last)) this.offerUndo('Your last case is open.'); else throw Error('Your last case can’t be opened any more.') })
+    await this.run('Opening your last case', async () => { if (await this.reopen(last)) this.offerUndo('Your last case is open.'); else throw Error('Your last case can’t be opened any more.') }, true)
   }
 
   // ---- Keeping the case ---------------------------------------------------------
@@ -299,10 +305,11 @@ class Lab {
       hover: (_hit, aim) => { if (this.state.tool === 'hair') void this.point(aim) },
       view: () => this.look(),
       frame: () => {
-        const {first, done} = viewer.hair.progress, hairs = viewer.hair.complete ? 1 : Math.min(.99, done), then = [...this.watchers].map(watcher => watcher())
-        return () => { store.set({shapes: first, hairs}); for (const put of then) put?.() }
+        const then = [...this.watchers].map(watcher => watcher())
+        return () => { this.tally(); for (const put of then) put?.() }
       },
       shown: () => { if (viewer.hair.progress.first === 1) for (const go of this.shownWaiters.splice(0)) go() },
+      veil: on => { if (on) { if (!this.state.making) store.set({making: {text: 'Updating the hair', step: 'hair', grown: false}}); this.step('hair') } else this.made() },
       // The simulator still works, so the whole case is kept for the next page.
       trouble: message => { store.set({broken: message}); void this.keepAll() },
       missing: what => this.missing(what),
@@ -315,13 +322,17 @@ class Lab {
     store.set({cases: {...cases, [state.workspace]: state}})
     if (state.workspace !== workspace) return
     if (this.offered?.steps !== state.steps) this.endOffer()
-    if (!canPull(this.state.tool, state.workspace, state.settings)) this.setTool('look')
+    if (!canPull(this.state.tool, state.workspace, state.settings)) this.take('look')
+    // Some actions switch physics on or off by themselves.
+    if (!this.switching && state.playing !== this.state.physics) this.switched(state.playing)
     // A changed scalp comes without new hair, so the viewer hears about it here.
     if (before && skinOf(before) !== skinOf(state.settings)) this.viewer.dress(state.settings)
     this.viewer.choose(state.selected)
-    this.viewer.extras.chosenHair = state.hair
-    this.viewer.extras.refresh()
-    this.viewer.invalidate()
+    if (!before || this.viewer.extras.chosenHair !== state.hair) {
+      this.viewer.extras.chosenHair = state.hair
+      this.viewer.extras.refresh()
+      this.viewer.invalidate()
+    }
     if (day > span * .985 || span > spanFor(day) * 2.1) store.set({span: spanFor(day)})
     if (cases[state.workspace] && cases[state.workspace]!.steps !== state.steps) this.follow()
     // The details card is about a loc, or about a hair of the square.
@@ -330,15 +341,31 @@ class Lab {
 
   // ---- Asking the simulator ---------------------------------------------------------
 
-  // Run something and show what is being done if it takes a while.
-  async run<T>(text: string, job: (tell: (news: Partial<Task>) => void) => Promise<T>): Promise<T | undefined> {
+  // Run something and show what is being done if it takes a while. With `making` the locs get other hairs by it.
+  async run<T>(text: string, job: (tell: (news: Partial<Task>) => void) => Promise<T>, making = false): Promise<T | undefined> {
     let task: Task = {text, since: performance.now()}
     this.tasks.push(task); store.set({task: this.tasks[0]})
+    if (making) { this.makers++; store.set({making: {text, step: 'work', grown: false}}) }
     const tell = (news: Partial<Task>) => { const next = {...task, ...news}; this.tasks[this.tasks.indexOf(task)] = next; task = next; store.set({task: this.tasks[0]}) }
     try { return await job(tell) }
     catch (error) { warn(wordsFor(error)); return undefined }
-    finally { this.tasks.splice(this.tasks.indexOf(task), 1); store.set({task: this.tasks[0] ?? null}) }
+    finally {
+      this.tasks.splice(this.tasks.indexOf(task), 1); store.set({task: this.tasks[0] ?? null})
+      if (making) { this.makers--; if (!this.viewer.veiled) this.made() }
+    }
   }
+  // How much of the hair is there. Says whether all of it is.
+  private tally() {
+    const {hair: {progress: {first, done}, complete}, veiled} = this.viewer
+    store.set({shapes: first, hairs: complete ? 1 : Math.min(.99, done)})
+    if (veiled) this.step(complete ? 'light' : 'hair')
+    return complete
+  }
+  // How many requests for other hair are on their way. The newest one tells what is being made.
+  private makers = 0
+  private step(step: Making['step']) { const {making} = this.state; if (making && making.step !== step) store.set({making: {...making, step}}) }
+  // The picture of the hair is on the page. It can still be that of an older request.
+  private made() { if (this.makers) this.step('work'); else store.set({making: null}) }
   // A quick action without a progress line. A failure still tells why.
   async call(method: string, ...args: unknown[]): Promise<any> {
     await this.begun
@@ -348,7 +375,7 @@ class Lab {
   // Like call, but the one who asks deals with a failure.
   async ask(method: string, ...args: unknown[]): Promise<any> { await this.begun; return this.client.call(this.state.workspace, method, ...args) }
   act(text: string, method: string, ...args: unknown[]) {
-    return this.run(text, async () => { await this.begun; return this.client.call(this.state.workspace, method, ...args) })
+    return this.run(text, async () => { await this.begun; return this.client.call(this.state.workspace, method, ...args) }, makes(method))
   }
 
   // ---- Settings -------------------------------------------------------------------------
@@ -433,7 +460,7 @@ class Lab {
   // False when the simulator has refused it. The message has told why.
   private async change(text: string, method: string, ...args: unknown[]) {
     let done = false
-    await this.run(text, async () => { await this.begun; await this.client.call(this.state.workspace, method, ...args); done = true })
+    await this.run(text, async () => { await this.begun; await this.client.call(this.state.workspace, method, ...args); done = true }, makes(method))
     return done
   }
   private kindOf(event: CareEvent) { return kindsOf(this.case?.settings ?? empty, this.state.workspace === 'scalp').find(k => k.kind === event.kind)! }
@@ -477,20 +504,43 @@ class Lab {
     this.stopGrowing()
     const waiting = this.queue.pop()
     if (waiting) { this.dropped.push(waiting); store.set({draft: Object.assign({}, this.underway, ...this.queue), dropped: this.dropped.length }); return }
-    if (this.case?.canUndo || this.applying) void this.step('Going back', 'undo')
+    if (this.case?.canUndo || this.applying) void this.travel('Going back', 'undo')
   }
   redo() {
     this.stopGrowing()
     const waiting = this.dropped.pop()
     if (waiting) { this.queue.push(waiting); store.set(s => ({draft: {...s.draft, ...waiting}, dropped: this.dropped.length})); void this.flush(); return }
-    if (this.case?.canRedo) void this.step('Going forward', 'redo')
+    if (this.case?.canRedo) void this.travel('Going forward', 'redo')
   }
   // What can only be seen in another view brings that view to the front.
-  private async step(text: string, method: 'undo' | 'redo') {
+  private async travel(text: string, method: 'undo' | 'redo') {
     const {workspace} = this.state
     await this.act(text, method)
     if (this.state.workspace !== workspace && this.state.workspace === this.front) tell(`That step was made in the view “${viewOf(this.front).name}”.`)
   }
+
+  // ---- Real physics ----------------------------------------------------------------------
+
+  // The button shows at once what was asked for. The simulator first lets the hairs of the two locs meet, if they still have to.
+  private switching = 0
+  async physics(on = !this.state.physics, tool?: Tool) {
+    const {workspace, physics} = this.state
+    if (on === physics) { if (tool) this.take(tool); return }
+    this.switched(on, tool)
+    this.switching++
+    await this.call(on ? 'play' : 'pause')
+    if (--this.switching || this.state.workspace !== workspace) return
+    const playing = !!this.case?.playing
+    if (playing !== this.state.physics) this.switched(playing)
+  }
+  private switched(on: boolean, tool?: Tool) {
+    const {workspace, tool: now} = this.state
+    store.set({physics: on})
+    if (on) this.take(tool ?? (moves(now) ? now : viewOf(workspace).tools[0])); else if (moves(now)) this.take('look')
+  }
+  private take(tool: Tool) { this.viewer.setTool(tool); if (tool !== 'hair') void this.point(null); store.set({tool}) }
+  // What moves the hair or the head needs physics, so that goes on with it. Without a tool a drag turns the view.
+  setTool(tool: Tool) { if (moves(tool)) void this.physics(true, tool); else this.take(tool) }
 
   // ---- Time -----------------------------------------------------------------------------
 
@@ -553,7 +603,9 @@ class Lab {
     const kept = !together ? growing && 'ageDays' in draft ? {ageDays: draft.ageDays} : empty : workspace === 'scalp' ? draft : without(draft, 'square.')
     this.cameFrom = null
     store.set(s => ({workspace, draft: kept, page: '', plan: null, under: null, panel: s.panel === 'loc' || (s.panel && s.panel !== 'show' && !view.panels.includes(s.panel)) ? null : s.panel}))
-    this.setTool(view.first)
+    // Another view starts with hair that hangs still.
+    store.set({physics: false})
+    this.take('look')
     this.setLayer(this.state.layer)
     if (workspace === 'head' && !this.viewer.headLoaded) this.fetchHead()
     showAddress(workspace, back)
@@ -565,7 +617,7 @@ class Lab {
     // The first request takes the view that is asked for when it is sent.
     if (!this.sent) { await this.begun; return }
     this.openings++
-    const opened = this.run(viewOf(workspace).opening, () => this.client.open(workspace, change).then(() => true))
+    const opened = this.run(viewOf(workspace).opening, () => this.client.open(workspace, change).then(() => true), true)
     // Every view shows the same head, on the day that it has reached.
     void this.stopGrowing()
     const done = await opened
@@ -610,7 +662,6 @@ class Lab {
     viewer.openSkin(place); viewer.lookUnder()
   }
   private cameFrom: {view: View; away: boolean} | null = null
-  setTool(tool: Tool) { this.viewer.setTool(tool); if (tool !== 'hair') void this.point(null); store.set({tool}) }
   setLayer(layer: Layer) { this.viewer.setLayer(layerIn(this.state.workspace, layer)); store.set({layer}) }
   setView(change: Partial<Pick<AppState, 'light' | 'felt' | 'shadows' | 'grid' | 'flat' | 'finest' | 'probes' | 'trace'>>, sure = false) {
     const {viewer} = this
@@ -638,6 +689,7 @@ class Lab {
   private tap(hit: Hit | null, aim: Aim) {
     if (this.state.alone) { this.hide(false); return }
     if (this.state.tool === 'hair') { void this.pickHair(aim); return }
+    if (this.state.workspace === 'scalp') { if (hit) tell('Switch real physics on to pull hairs.', {id: 'pull', action: {label: 'Switch on', onClick: () => void this.physics(true)}}); return }
     if (hit?.kind === 'loc') this.choose(hit.id, hit.at)
     else if (this.case?.selected) this.leave()
   }

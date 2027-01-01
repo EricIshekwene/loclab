@@ -79,6 +79,8 @@ export class CameraRig {
   get busy() { return !!this.flight || abs(this.wheel.left) > 1e-3 || abs(this.glide.yaw) + abs(this.glide.pitch) > 1e-4 || this.shifting }
   // How far the middle of the view lies from the middle of the canvas, in pixels of the page.
   get offset() { return this.shift }
+  // Where the middle of the model comes to rest.
+  get centre() { return this.goal }
   private get shifting() { const g = this.goal; return abs(g.x - this.shift.x) + abs(g.y - this.shift.y) > .5 }
 
   get flying() { return !!this.flight }

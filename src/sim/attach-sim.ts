@@ -1,5 +1,6 @@
 // Runs the simulator behind a message port: normally in its own worker, or on
 // the page when a browser does not allow workers for local files.
+import {Quaternion} from 'three'
 import {checkedCase, checkedStudy} from '../../lab/case-file.js'
 import {loadEngine} from '../../lab/engine.js'
 import {Simulation} from '../../lab/simulation.js'
@@ -8,10 +9,9 @@ import {hairBase, switchKey} from '../../lab/hair/settings.js'
 import {summaryOf} from '../../lab/hair/summary.js'
 import {caseFormat as squareFormat, readyHair, regions, Square} from '../../lab/scalp/square.js'
 import {heights, widerOf} from '../../lab/square-drawing.js'
-import {appearanceOf, sectionKey} from '../../lab/section-key.js'
 import {Crew, type Watch} from './growing'
 import {headOf, History, type Case, type Head, type Sim} from './history'
-import {lightFormat} from './protocol'
+import {lightFormat, motionKeys, remakes} from './protocol'
 import {wordsFor} from './words'
 import type {Bare, Care, CaseState, FromSim, Grown, HairPath, Helper, Light, Lost, Opened, Plot, Pose, Readings, Row, Settings, Stop, Strands, ToSim, Workspace} from './protocol'
 
@@ -30,10 +30,11 @@ const actions = new Set(['set', 'setTogether', 'grow', 'toggleLock', 'lockAll', 
 const ahead = new Set(['set', 'setTogether', 'grow', 'toggleLock', 'lockAll', 'loadPreset', 'adjust', 'redrawLengths', 'randomize', 'setScope', 'buildPlan',
   'trialWarnings', 'openTrial', 'deselect', 'pause', 'letGo', 'setHairMaterial', 'setGrip', 'growthOf', 'growthReport', 'growthSummary', 'hairsOf', 'tanglesOf', 'setEvents', 'addEvent', 'removeEvent', 'matched', 'matchedFile',
   'undo', 'redo', 'motionRecord'])
-// What makes the hair anew. It does not wait until the locs of an older change have grown.
-const remakes = new Set(['set', 'setTogether', 'grow', 'adjust', 'redrawLengths', 'randomize', 'loadPreset', 'setEvents', 'addEvent', 'removeEvent', 'undo', 'redo', 'swapBaseline'])
 // What a hand wants to take. It lets go of that when the case changes.
 const grips = new Set(['hold', 'hairAt', 'pullHair', 'takeHair', 'pickHair'])
+// After these the hair has to stay as they have put it, so physics goes off.
+const placing = new Set(['loadPreset', 'openTrial', 'spread'])
+const unturned = new Quaternion()
 
 async function headData(address: string | null) {
   if (!address) return null
@@ -46,7 +47,10 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
   const post = (message: FromSim, transfer: Transferable[] = []) => port.postMessage(message, transfer)
   const sims = new Map<Workspace, Sim>(), history = new History()
   let engine: unknown, builders: MessagePort[] = [], build = 0, sent = {state: -1, pose: -1, lost: null as Lost[] | null, bare: null as Bare[] | null}, showing: Sim | null = null
-  let looking = false, running = false, speed = 1
+  let looking = false, running = false, speed = 1, anew = true
+  // Real physics. Once somebody has switched it on, time runs on through every change, until they switch it off. Otherwise the hair
+  // hangs still. `leaving`: it was switched off, and the head is still on its way back.
+  let alive = false, leaving: Sim | null = null
   // Locs grow side by side in the workers that draw the hairs.
   let crew = new Crew([]), stopping = false, skipping = false
   const watch = (sim: Sim, ticket: number, stale = () => false): Watch => {
@@ -87,22 +91,22 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
 
   function show(sim: Sim, strands: any[], settings: Settings, preview: boolean) {
     build++
-    const appearance = appearanceOf(settings)
-    const keys: string[] = strands.map((h, i) => h.plot ? h.key : preview ? sectionKey(h, settings, appearance) : sim.sections[i].key)
+    // For a look at other values the hairs on screen are laid along the new guides. Only a square of scalp is drawn for it.
+    const plot = strands.some(h => h.plot), keys: string[] = strands.map((h, i) => h.plot ? h.key : preview ? '' : sim.sections[i].key)
     const rows: Row[] = strands.map((h, i) => ({
       id: h.id, key: keys[i], joints: h.line.length, length: h.L, radius: h.r, root: h.p, normal: h.n, box: h.box, ...(h.plot && {plot: widerOf(h, settings)}),
     }))
     // Each worker gets the inputs of its own sections before the page asks for them.
-    builders.forEach((target, w) => {
+    if (!preview || plot) builders.forEach((target, w) => {
       const items = strands.flatMap((h, i) => i % builders.length === w ? [{key: keys[i], h: plain(h)}] : [])
       if (items.length) target.postMessage({kind: 'sources', settings, items})
     })
     const {lines, starts} = flat(strands), pose = {...poseOf(sim, false, true), skin: null}
-    const message: Strands = {kind: 'strands', workspace: sim.workspace as Workspace, build, preview, settings: {...settings}, pair: sim.pair.slice(), rows, lines, starts, pose}
+    const message: Strands = {kind: 'strands', workspace: sim.workspace as Workspace, build, preview, anew, settings: {...settings}, pair: sim.pair.slice(), rows, lines, starts, pose}
     post(message, [lines.buffer, starts.buffer])
     sent.pose = sim.revision.pose
-    // The hairs are made for roots at rest. Where the skin has moved, they follow it from the first picture on.
-    if (!preview && sim.living?.scalp?.moved) postPose(poseOf(sim, true, true))
+    // The hairs are made for locs in their places. Where the skin or a loc has moved, they follow it from the first picture on.
+    if (!preview && sim.living && (sim.living.scalp?.moved || sim.changed || !sim.staticPose)) postPose(poseOf(sim, true, true))
   }
   // The guides that the hairs on show are made for.
   const shown = (sim: Sim) => sim instanceof Square ? [squareAt(sim.stand, sim.settings as Settings)] : sim.living ? sim.drawnFrom : sim.strands
@@ -160,7 +164,7 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
     return {
       kind: 'state', workspace: sim.workspace as Workspace, settings: {...s}, locks: [...sim.locks] as string[], edits: sim.edits, pair: sim.pair.slice(),
       selected: sim.selected, neighbours: plot ? [] : sim.neighbours(), sections: sim.cells.map((h: any) => h.id), plot,
-      staticPose: sim.staticPose, playing: sim.playing && !sim.resting, changed: sim.changed, ticks: sim.ticks, steps: history.steps, canUndo: sim.canUndo, canRedo: sim.canRedo,
+      staticPose: sim.staticPose, playing: alive, changed: sim.changed, ticks: sim.ticks, steps: history.steps, canUndo: sim.canUndo, canRedo: sim.canRedo,
       held: sim.grip?.kind ?? '', info: sim.info, peaks: sim.peaks,
       carried: sim.carried && {...sim.carried, residuals: undefined}, settling: !!sim.awaiting,
       growth: own || plot ? [] : sim.pair.map((id: string) => sim.growthOf(id)), grown: own && !early ? sim.pair.map((id: string) => grownOf(sim, id)) : [], events: sim.events as Care[], traits: plot ? {} : sim.traitsOf(),
@@ -227,7 +231,7 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
   async function present(workspace: Workspace, ticket: number, change?: Settings) {
     if (workspace === 'scalp') await loadLoose()
     const last = showing && showing.workspace !== workspace ? showing : null, known = sims.get(workspace), sim = known ?? make(workspace)
-    last?.pause()
+    if (last) park(last)
     if (!known) { sim.open(change, last && headOf(last) as unknown as Sim); sims.set(workspace, sim) }
     else if (last) history.over(sim, headOf(last))
     if (!known || last || looking) front(sim)
@@ -267,6 +271,7 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
     const known = sims.get(view), sim = known ?? make(view), head = light ? checkedHead(record) : null
     const next = head ? {settings: sim.dressed({...head.settings, patch: sim.settings.patch}) as Settings, edits: head.edits, pair: head.pair, events: head.care} : coming(sim, 'restore', [record])
     if (!await crew.before(sim, next, watch(sim, ticket))) { (last ?? sim).notice('Stopped. The case is as it was.'); return null }
+    if (last) park(last)
     const opened = history.open(last, sim, () => !head ? sim.restore(record) : known ? sim.adopt(head as Sim) : sim.open({}, head as Sim)) as Partial<Opened>
     sims.set(view, sim)
     if (sim !== last) front(sim)
@@ -280,6 +285,7 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
     if (!next) return
     const to = next.here ? sim : sims.get(next.view) ?? make(next.view)
     for (const of of history.needs(sim, to, back)) if (!await crew.before(to, of, watch(to, ticket))) { sim.notice('Stopped. The case is as it was.'); return }
+    if (to !== sim) park(sim)
     history.go(sim, to, back)
     if (to === sim) return
     sims.set(next.view, to)
@@ -313,6 +319,7 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
     try {
       // What comes after the opening can ask for single hairs.
       if (!solved && wantsGrown(message)) await (opens(message) ? loadGuides() : loadSolved())
+      anew = message.kind !== 'call' || remakes.has(message.method)
       if (message.kind === 'open' || message.kind === 'file') {
         answer(message.kind === 'file' ? await openFile(message.record, message.ticket) : void await present(message.workspace, message.ticket, message.change))
         if (early && showing) { early = false; await breathe(); sent.state = -1; report(showing) }
@@ -341,13 +348,20 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
       // A preview that is not applied leaves the case as it was.
       const before = build, wasLooking = looking, {steps} = history
       let value: unknown
-      if (back || method === 'redo') await travel(sim, back, ticket)
+      if (method === 'play') { alive = true; leaving = null }
+      if (method === 'pause') rest(sim)
+      else if (back || method === 'redo') await travel(sim, back, ticket)
       else {
         if (!await crew.before(sim, coming(sim, method, args), watch(sim, ticket))) { sim.notice('Stopped. The case is as it was.'); answer(null); return }
+        // The first hand or another gravity starts time, when it waits for something else.
+        if (method === 'pullHair' || method === 'hold' && (args[0] as {kind: string}).kind !== 'crossing' || method === 'set' && motionKeys.has(args[0] as string)) live(sim)
         // A newer date takes the place of one whose hairs are still meeting.
         value = history.act(sim, () => (sim as any)[method](...args, ...(method === 'grow' ? [true] : [])))
       }
       const now = showing!
+      if (placing.has(method)) alive = false
+      // Some actions start it themselves.
+      else if (now.playing && !now.resting && leaving !== now) alive = true
       try {
         // Something newer waits. It shows what this one has changed as well.
         if (!await crew.after(now, watch(now, ticket))) { reportValues(now); answer(value); return }
@@ -379,6 +393,7 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
   // The same while nothing else is asked for. The new date is on screen before.
   async function goOn() {
     // When the newer request came to nothing, what it had stopped is finished now.
+    anew = !!showing?.due
     if (showing?.due && !looking && !queue.length) {
       const sim = showing
       try { if (await crew.after(sim, watch(sim, 0))) { history.fresh = null; report(sim) } }
@@ -388,6 +403,7 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
         report(sim); post({kind: 'notices', workspace: sim.workspace as Workspace, notices: sim.takeNotices()})
       }
     }
+    anew = false
     while (showing?.awaiting && !looking && !queue.length) {
       await breathe()
       if (!queue.length && showing.settleGrowth(24)) { report(showing); void getReady() }
@@ -404,34 +420,81 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
       if (!solved && grows(showing?.settings) && !await loadSolved().then(() => true, () => false)) return
       do await breathe()
       while (!queue.length && !crew.busy && showing && !showing.playing && !looking && showing.prepareNext())
-    } finally { ready = false }
+    } finally {
+      ready = false
+      if (showing && !queue.length && !looking && !showing.due && !showing.awaiting && !showing.grip) live(showing)
+    }
   }
 
-  // Requests run one after another. Of several previews or pointer positions
-  // in a row only the newest counts.
+  // Requests run one after another. Of several previews or pointer positions in a row only the newest counts, and a
+  // preview that still waits is left out once the case itself changes.
   const queue: ToSim[] = []
   port.onmessage = ({data}: MessageEvent<ToSim | Stop | Helper>) => {
     if (data.kind === 'stop') { if (data.skip) skipping = true; else stopping = true; return }
     if (data.kind === 'helper') {
       builders[data.index]?.close(); builders[data.index] = data.port; crew.replace(data.index, data.port)
       // It needs the guides of its locs. Those that are growing come when they are done.
-      if (showing && !showing.due) { looking = false; show(showing, shown(showing), showing.settings, false) }
+      if (showing && !showing.due) { looking = false; anew = true; show(showing, shown(showing), showing.settings, false) }
       return
     }
     const last = queue.at(-1)
     if (last && last.kind === data.kind && data.kind === 'drag') queue[queue.length - 1] = data
-    else if (last?.kind === 'look' && data.kind === 'look') {
+    else if (last?.kind === 'look' && (data.kind === 'look' || data.kind === 'call' && remakes.has(data.method))) {
       post({kind: 'answer', ticket: last.ticket, notices: []})
       queue[queue.length - 1] = data
     } else queue.push(data)
     // This request comes right after the start, so the file is here as soon as the head.
     if (opens(data) && wantsGrown(data)) void loadGuides()
-    work = work.then(async () => { const next = queue.shift(); if (next) await handle(next); await goOn() })
+    // What has come meanwhile gets into the queue first. Otherwise every step of a slider would be worked out, one after another.
+    work = work.then(breathe).then(async () => { const next = queue.shift(); if (next) await handle(next); await goOn() })
       // Nothing that goes wrong may keep the next request from being answered.
       .catch(error => { if (showing) post({kind: 'notices', workspace: showing.workspace as Workspace, notices: [{kind: 'warning', text: wordsFor(error)}]}) })
   }
 
   // ---- Time -------------------------------------------------------------------
+
+  // While physics is on, time runs. After a change of the hair it starts again once the scalp has worked out what the next pull needs.
+  function live(sim: Sim) {
+    if (!alive || sim.playing && !sim.resting) return
+    leaving = null
+    sim.play()
+    void run()
+  }
+  // Physics goes off: the head turns back upright into the middle, the hair swings back to where it hangs, and time stops once all of it is there.
+  function rest(sim: Sim) {
+    alive = false
+    if (!sim.playing || sim.resting) return
+    if (!sim.living) { sim.pause(); return }
+    sim.letGo()
+    sim.targetPosition.set(0, 0, 0); sim.targetRotation.identity()
+    leaving = sim
+  }
+  function home(sim: Sim) {
+    if (leaving !== sim || sim.position.lengthSq() || sim.rotation.angleTo(unturned) > 1e-6) return
+    leaving = null
+    sim.resting = true
+    sim.runOut(); sim.touch('state')
+  }
+  // The same at once, for a view that goes out of sight.
+  function park(sim: Sim) {
+    const moves = sim.playing && !sim.resting && !!sim.living
+    alive = false; leaving = null
+    if (moves) sim.resting = true
+    sim.pause()
+    if (!moves) return
+    sim.targetPosition.set(0, 0, 0); sim.targetRotation.identity()
+    sim.carryStill()
+  }
+  // Nothing moves: no loc, no skin, no single hair, not the head, and nothing is in the hand. Then there is nothing to tell and nothing to draw.
+  let lines: number[][][] = []
+  function asleep(sim: Sim) {
+    const {living, solver, pulled, position, rotation} = sim
+    if (!living || !solver || sim.grip || !solver.quiet || !living.scalp!.quiet || living.pieces.length || pulled.busy || position.distanceToSquared(sim.targetPosition) || rotation.angleTo(sim.targetRotation) > 1e-6) return false
+    const now = [...sim.hairLines(), ...sim.probes].map((h: any) => h.line as number[][])
+    if (now.length === lines.length && now.every((line, i) => line.length === lines[i].length && line.every((p, k) => p.every((x, c) => Math.abs(x - lines[i][k][c]) < .002)))) return true
+    lines = now.map(line => line.map(p => p.slice()))
+    return false
+  }
 
   // Real time as long as the solver keeps up. When it does not, motion slows
   // down evenly and the page shows by how much.
@@ -439,7 +502,7 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
     if (running) return
     running = true
     try {
-      let clock = performance.now(), owed = 0
+      let clock = performance.now(), owed = 0, slept = false
       const recent: number[] = []
       while (showing?.playing) {
         const sim: Sim = showing, now = performance.now(), passed = Math.min(.1, (now - clock) / 1000)
@@ -448,24 +511,28 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
         let steps = 0
         // A clock that runs for a hand stops by itself, also between two steps.
         while (sim.playing && owed >= 1 / 90 && steps < 3) {
-          sim.integrate(); owed -= 1 / 90; steps++
+          sim.integrate(); home(sim); owed -= 1 / 90; steps++
           if (performance.now() - now > 28) { owed = Math.min(owed, 1 / 90); break }
         }
         if (steps) {
           recent.push(steps / 90 / Math.max(passed, 1e-3))
           if (recent.length > 20) recent.shift()
           speed = Math.min(1, recent.reduce((a, b) => a + b, 0) / recent.length)
-          report(sim)
+          const sleeps = sim.playing && asleep(sim)
+          if (!sleeps || !slept) report(sim)
+          slept = sleeps
           // What gives way while time runs has no request that it could answer.
           const notices = sim.takeNotices()
           if (notices.length) post({kind: 'notices', workspace: sim.workspace as Workspace, notices})
         }
         await work
-        await breathe()
+        // Until the next step is due, the processor has a rest as well.
+        if (owed < 1 / 90) await new Promise(resolve => setTimeout(resolve, slept ? 25 : 1000 * (1 / 90 - owed))); else await breathe()
       }
     } catch (error) {
       // Time stands still then, and somebody is told why.
       if (!showing) return
+      alive = false; leaving = null
       showing.pause(); report(showing)
       post({kind: 'notices', workspace: showing.workspace as Workspace, notices: [{kind: 'warning', text: wordsFor(error, 'The hair stopped moving, because something in the calculation went wrong. “Back to rest” in the card Tools brings it back.')}]})
     } finally {

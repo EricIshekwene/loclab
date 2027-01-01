@@ -1,6 +1,6 @@
 // Type a time in any unit. The case stores whole days.
 import {useState} from 'react'
-import {CalendarPlus} from 'lucide-react'
+import {CalendarPlus, Sprout} from 'lucide-react'
 import {durationAmount, resolveDuration} from '#lab/duration.js'
 import {Button} from '@/components/ui/button'
 import {NumberField} from '@/components/ui/number-field'
@@ -43,6 +43,7 @@ export function ExactTime() {
           </Button>
         ))}
       </div>
+      <PopoverClose render={<Button type="button" variant="secondary" size="sm" onClick={() => void lab.grow()}><Sprout className="text-primary" />Watch the hair grow</Button>} />
       {cared && <PopoverClose render={<Button type="button" variant="secondary" size="sm" disabled={days === undefined} onClick={() => lab.plan('', days)}><CalendarPlus className="text-primary" />Add care on this day…</Button>} />}
       {now > 0 && <p className="text-xs text-muted-foreground">Locking and shared roots are estimates of the model. Long times have not been checked against real hair.</p>}
     </form>

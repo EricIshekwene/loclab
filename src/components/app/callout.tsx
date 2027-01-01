@@ -1,7 +1,7 @@
 // The chosen loc or hair says what it is, right where it is. In the hand it
 // tells how hard it is pulled.
 import {useEffect, useRef} from 'react'
-import {ChevronRight, CornerDownLeft, Layers2, X, ZoomIn} from 'lucide-react'
+import {ChevronRight, CornerDownLeft, Hand, Layers2, X, ZoomIn} from 'lucide-react'
 import {cn} from 'cn'
 import {Button} from '@/components/ui/button'
 import {lab, useCase, useLab} from '@/state/lab'
@@ -24,13 +24,15 @@ function alongLoc(id: string) {
 export function Callout({small}: {small: boolean}) {
   const chosen = useCase(c => c.selected) ?? '', open = useLab(s => s.panel === 'loc'), beside = useLab(s => !!s.panel), growth = useCase(c => c.growth.find(g => g.id === c.selected)), grown = useCase(c => c.grown.find(g => g.id === c.selected)), settings = useCase(c => c.settings)
   // With the hair tool it is about the hair in the hand, not about its loc.
-  const whole = useWhole(), square = useLab(s => s.workspace === 'scalp'), byHair = useLab(s => s.tool === 'hair'), hair = useCase(c => c.released.find(r => r.id === c.hair)), grip = useCase(c => c.gripPercent) ?? 100
+  const whole = useWhole(), square = useLab(s => s.workspace === 'scalp'), byHair = useLab(s => s.tool === 'hair' || s.workspace === 'scalp'), pulls = useLab(s => s.tool === 'pull' || s.tool === 'hair'), hair = useCase(c => c.released.find(r => r.id === c.hair)), grip = useCase(c => c.gripPercent) ?? 100
   const id = byHair ? hair?.id ?? '' : chosen, share = useRef(1)
   share.current = grip / 100
   // How hard it is pulled now, and how hard it was pulled last.
   const readings = useCase(c => c.readings)
   // A hair that has snapped or come out is no longer pulled, though a piece of it is still in the hand.
   const held = readings?.kind === (byHair ? 'hair' : 'loc') ? readings : null, pull = held && !(held.pullN < .0005 && held.peakN > .02) ? held : null
+  // A loc that is lifted hangs on the hand long before its root is pulled.
+  const carried = !!pull && !byHair && pull.pullN < .0005 && pull.handN >= .0005
   const peak = !pull && readings?.of?.id === id && readings.peakN >= .005 ? `highest pull ${grams(readings.peakN)}` : ''
   // While the scalp is open under it, the names of the layers stand there.
   const hushed = useLab(s => s.under !== null && s.workspace === 'head') && !pull
@@ -66,7 +68,7 @@ export function Callout({small}: {small: boolean}) {
   }, [id, byHair, small, beside, open, hushed])
   if (!id || hushed) return null
   const name = byHair ? hairName(hair!) : `Loc ${id}`, long = grown?.length ?? growth?.length, free = grown?.fresh ?? growth?.loose
-  const brief = peak || (beside ? '' : byHair ? 'drag it' : long ? `${Math.round(long)} mm` : ''), told = brief && <span className="ml-1.5 text-xs font-normal text-muted-foreground">{brief}</span>
+  const brief = peak || (beside ? '' : byHair ? pulls ? 'drag it' : '' : long ? `${Math.round(long)} mm` : ''), told = brief && <span className="ml-1.5 text-xs font-normal text-muted-foreground">{brief}</span>
   const leave = !byHair && <Button variant="ghost" size="icon-sm" className="rounded-full" onClick={() => lab.leave()} aria-label="Let go of this loc"><X /></Button>
   const back = byHair && <Hint text={square ? 'Put it back among the others' : 'Put it back into its loc'} side="top"><Button variant="ghost" size="icon-sm" className="rounded-full" onClick={() => void lab.call('putHairBack', id)} aria-label="Put the hair back"><CornerDownLeft /></Button></Hint>
   return (
@@ -81,13 +83,14 @@ export function Callout({small}: {small: boolean}) {
         </div>
       ) : <div ref={card} role="group" aria-label={name} className={cn('floating absolute top-0 left-0 flex items-center gap-1 rounded-[22px] py-1.5 pr-1.5 pl-4', !pull && 'pointer-events-auto')}>
         <div className={cn('mr-1 grid', pull && 'min-w-32')}>
-          <span className="tabular text-sm leading-5 font-semibold whitespace-nowrap">{pull ? force(pull.pullN) : name}</span>
+          <span className="tabular text-sm leading-5 font-semibold whitespace-nowrap">{pull ? force(carried ? pull.handN : pull.pullN) : name}</span>
           <span className="tabular text-xs leading-4 whitespace-nowrap text-muted-foreground">
-            {pull ? `${name} · skin rises ${Math.max(0, pull.liftMm).toFixed(1)} mm` : byHair ? `${square ? 'Single hair' : `of loc ${hair!.owner}`} · ${peak || 'drag it'}`
-              : [long && `${Math.round(long)} mm`, peak || (settings && Number(settings.ageDays) > 0 && free !== undefined ? `${free.toFixed(1)} mm loose` : 'drag it to pull')].filter(Boolean).join(' · ')}
+            {carried ? `${name} · its weight in your hand` : pull ? `${name} · skin rises ${Math.max(0, pull.liftMm).toFixed(1)} mm` : byHair ? [square ? 'Single hair' : `of loc ${hair!.owner}`, peak || pulls && 'drag it'].filter(Boolean).join(' · ')
+              : [long && `${Math.round(long)} mm`, peak || (settings && Number(settings.ageDays) > 0 && free !== undefined ? `${free.toFixed(1)} mm loose` : pulls && 'drag it to pull')].filter(Boolean).join(' · ')}
           </span>
         </div>
-        {!pull && <>{back || <Hint text="Closer to its root" side="top"><Button variant="ghost" size="icon-sm" className="rounded-full" onClick={() => lab.viewer.focus(id, true)} aria-label="Zoom to the root"><ZoomIn /></Button></Hint>}
+        {!pull && <>{!byHair && !pulls && <Hint text="Pull it. That switches real physics on." keys="P" side="top"><Button variant="ghost" size="icon-sm" className="-mr-1 rounded-full" onClick={() => lab.setTool('pull')} aria-label="Pull this loc"><Hand /></Button></Hint>}
+        {back || <Hint text="Closer to its root" side="top"><Button variant="ghost" size="icon-sm" className="rounded-full" onClick={() => lab.viewer.focus(id, true)} aria-label="Zoom to the root"><ZoomIn /></Button></Hint>}
         {!byHair && whole && <Hint text="Look under the skin at its root" side="top"><Button variant="ghost" size="icon-sm" className="-ml-1 rounded-full" onClick={() => lab.lookUnder(id)} aria-label="Look under the skin"><Layers2 /></Button></Hint>}
         <Button variant="secondary" size="sm" className="rounded-full pr-2" aria-expanded={open} onClick={() => lab.show(open ? null : 'loc')}>Details<ChevronRight /></Button>
         {leave}</>}

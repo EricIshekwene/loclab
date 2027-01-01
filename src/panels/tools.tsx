@@ -4,9 +4,9 @@ import {Hand, Move3d, Rotate3d, Spline, type LucideProps} from 'lucide-react'
 import {cn} from 'cn'
 import {Card, closePanel, Folds, More} from '@/components/app/panel'
 import {SettingRow} from '@/components/app/setting-row'
+import {SwitchRow} from '@/components/app/switch-row'
 import {force, mm, Note, Readings, Title, whole, type Reading} from '@/components/app/stats'
 import {Button} from '@/components/ui/button'
-import {ToggleGroup, ToggleGroupItem} from '@/components/ui/toggle-group'
 import {lab, useCase, useLab, useSettings} from '@/state/lab'
 import {saveMotion} from '@/state/files'
 import {hairName} from '@/state/names'
@@ -47,7 +47,7 @@ export const ToolsPanel = ({className}: {className?: string}) => useSquare() ? <
 // What the hand can take hold of, and how to undo it.
 function Pulls({of}: {of: ToolItem[]}) {
   const tool = useLab(s => s.tool), workspace = useLab(s => s.workspace), settings = useSettings(), changed = useCase(c => c.changed || !c.staticPose)
-  const free = workspace === 'scalp' ? 'A drag turns the view now.' : 'You can also click a loc and drag it, without a tool.'
+  const free = 'A drag turns the view now. To pull switches real physics on.'
   return <>
     <Tiles of={of} label="Pull" />
     <Note className="mt-1.5">{of.find(t => t.tool === tool)?.help ?? free}{of.some(t => !canPull(t.tool, workspace, settings)) && ' ' + tied}</Note>
@@ -59,14 +59,12 @@ function Pulls({of}: {of: ToolItem[]}) {
   </>
 }
 
-function Motion() {
-  const playing = useCase(c => c.playing), speed = useLab(s => s.speed)
+// The same switch as the round button beside the time track.
+function Physics() {
+  const on = useLab(s => s.physics), speed = useLab(s => s.speed)
+  const told = !on ? 'The hair hangs still. Switch it on to pull hair and to turn the head.' : speed < .97 ? `The hair moves. This computer runs it at ${Math.max(1, Math.round(speed * 100))}% of real speed.` : 'The hair moves, in real time.'
   return <>
-    <ToggleGroup value={[playing ? 'moving' : 'still']} onValueChange={([value]) => { if (value) void lab.call(value === 'moving' ? 'play' : 'pause') }} className="w-full gap-1 rounded-full bg-muted p-1" aria-label="Motion">
-      <ToggleGroupItem value="still" className="h-9 flex-1 rounded-full text-muted-foreground aria-pressed:bg-accent aria-pressed:text-accent-foreground">Still</ToggleGroupItem>
-      <ToggleGroupItem value="moving" className="h-9 flex-1 rounded-full text-muted-foreground aria-pressed:bg-accent aria-pressed:text-accent-foreground">Moving</ToggleGroupItem>
-    </ToggleGroup>
-    <Note className="mt-1.5 mb-1">{playing ? speed < .97 ? `The hair moves. This computer runs it at ${Math.max(1, Math.round(speed * 100))}% of real speed.` : 'The hair moves, in real time.' : 'The hair holds its shape. Pulling still works.'}</Note>
+    <SwitchRow name="Real physics" help={told} on={on} set={value => void lab.physics(value)} />
     <SettingRow name="gravity" />
     <Button variant="secondary" size="sm" className="w-full" onClick={() => void lab.call('earth')}>Let the hair hang</Button>
   </>
@@ -88,9 +86,9 @@ function SquareTools({className}: {className?: string}) {
       <Pulls of={tools.filter(t => viewOf('scalp').tools.includes(t.tool))} />
       <Title>What the pull does</Title>
       <PullReadings />
-      <Folds holds={{Motion: ['gravity'], [handScalp.title]: keysOf(handScalp)}}>
+      <Folds holds={{'Real physics': ['gravity'], [handScalp.title]: keysOf(handScalp)}}>
         <More title="One single hair"><OneHair /></More>
-        <More title="Motion"><Motion /><Note className="mt-2">Hairs that stand in the skin keep their shape. Gravity acts on the hair in your hand and on hairs that are out.</Note></More>
+        <More title="Real physics"><Physics /><Note className="mt-2">Hairs that stand in the skin keep their shape. Gravity acts on the hair in your hand and on hairs that are out.</Note></More>
         {living && <More title={handScalp.title}><ScalpGroups fold={handScalp} /></More>}
         <More title="Recording"><Recording /></More>
       </Folds>
@@ -105,8 +103,8 @@ function LocTools({className}: {className?: string}) {
   return (
     <Card title="Tools" onClose={closePanel} className={className}>
       <Pulls of={pulls} />
-      <Title>Motion</Title>
-      <Motion />
+      <Title>Real physics</Title>
+      <Physics />
 
       <Folds holds={{[locScalp.title]: ['stiffness', 'damping', 'density', ...keysOf(locScalp)], [handScalp.title]: keysOf(handScalp)}}>
         <More title="What the pull does"><PullReadings /></More>
@@ -168,6 +166,7 @@ function PullReadings() {
   const hair = r.kind === 'hair' || (r.kind === 'none' && byHair), held = r.kind !== 'none', now = (text: string) => held ? text : '–'
   const rows: Reading[] = [
     ['Pull now', now(force(r.pullN))],
+    ...(hair ? [] : [['Force of the hand', now(force(r.handN)), held ? 'with the weight of the loc' : undefined] as Reading]),
     ['Highest pull', r.of && r.peakN > 0 ? force(r.peakN) : '–', r.of && !held ? r.of.kind ? hairName(r.of as Parameters<typeof hairName>[0]) : r.of.id : undefined],
     ['Skin rises', now(mm(r.liftMm, 2))],
     ['Skin slides', now(mm(r.slideMm, 2))],

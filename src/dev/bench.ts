@@ -15,7 +15,7 @@ let asked: string[] = [], pictures = 0
 const costs: Record<string, Record<string, number>> = {}
 const viewer = new Viewer(canvas, {
   want: jobs => client.build(jobs), tap: hit => { if (hit?.kind === 'loc') viewer.choose(hit.id) }, hold: grip => client.call(workspace, 'hold', grip),
-  drag: target => client.drag(workspace, target), drop: () => client.call(workspace, 'letGo'), hover() {}, view() {}, trouble: console.error, missing: console.error,
+  drag: target => client.drag(workspace, target), drop: () => client.call(workspace, 'letGo'), hover() {}, view() {}, veil() {}, trouble: console.error, missing: console.error,
   frame() { const p = viewer.hair.progress; asked = [...(viewer.headLoaded ? ['head on screen'] : []), ...(p.first === 1 ? ['complete'] : []), ...(p.done === 1 ? ['finished'] : []), ...(viewer.settled ? ['smooth'] : [])] },
   shown() { pictures++; for (const name of asked) mark(name) },
 })

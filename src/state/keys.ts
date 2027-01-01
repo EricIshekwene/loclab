@@ -7,9 +7,9 @@ import {canPull, tied, viewOf} from './views'
 
 const sides: Record<string, Direction> = {'1': 'front', '2': 'crown', '3': 'back', '4': 'left', '5': 'right', '0': 'threeQuarter'}
 export const keys: [string, string][] = [
-  ['Space', 'Let the hair grow, or stop'], ['1 2 3 4 5', 'Front, crown, back, left side, right side'], ['0', 'Three-quarter view'], ['F', 'Bring everything back into view'],
+  ['Space', 'Switch real physics on, or off'], ['1 2 3 4 5', 'Front, crown, back, left side, right side'], ['0', 'Three-quarter view'], ['F', 'Bring everything back into view'],
   ['P H', 'Pull a loc, pull a hair'], ['V', 'What to show'], ['M', 'Hide all panels, or bring them back'],
-  ['+ −', 'Zoom'], ['Arrow keys', 'Turn the view'], ['R', 'Stand the head upright'], ['?', 'This help'], ['Esc', 'Close the skin, put the tool down, let go of the loc, close the card'],
+  ['+ −', 'Zoom'], ['Arrow keys', 'Turn the view'], ['R', 'Stand the head upright'], ['?', 'This help'], ['Esc', 'Close the skin, switch physics off, let go of the loc, close the card'],
 ]
 
 // A control that was clicked keeps the focus. Space only belongs to it when the keyboard has brought it there.
@@ -30,13 +30,13 @@ export function useKeys() {
       if (key === 'escape') {
         if (state.alone) lab.hide(false); else if (state.growing || state.rising) lab.stopHere()
         else if (state.under !== null) lab.lookUnder(null)
-        // The tool that a view starts with belongs to it. It stays in the hand.
-        else if (state.tool !== 'look' && state.tool !== viewOf(state.workspace).first) lab.setTool('look')
+        else if (state.physics) void lab.physics(false)
+        else if (state.tool !== 'look') lab.setTool('look')
         else if (lab.case?.selected) lab.leave(); else if (state.panel) lab.show(null)
         return
       }
       const control = at.closest<HTMLElement>(controls)
-      if (key === ' ' && (!control || control === clicked)) { control?.blur(); if (state.growing || state.rising) lab.stopHere(); else void lab.grow() }
+      if (key === ' ' && (!control || control === clicked)) { control?.blur(); if (state.growing || state.rising) lab.stopHere(); else void lab.physics() }
       else if (key === '?') lab.store.set({dialog: 'help'})
       else if (sides[key]) lab.face(sides[key])
       else if (key === 'p' || key === 'h') {

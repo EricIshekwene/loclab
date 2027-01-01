@@ -20,7 +20,7 @@ export async function saveCase() {
 }
 export async function saveMotion() {
   const record = await lab.call('motionRecord')
-  if (record) saveJson('Motion-' + record.start.settings.seed, record); else tell('Nothing has moved yet. Pull something, or press Moving in the Tools card.')
+  if (record) saveJson('Motion-' + record.start.settings.seed, record); else tell('Nothing has moved yet. Switch real physics on and pull something first.')
 }
 // A saved picture always has every point of every hair, also of those that are
 // drawn more simply on screen because they are far away.
@@ -59,7 +59,7 @@ export async function openFile(file: File) {
     lab.setView({trace: !!view.trace, probes: !!view.showProbes})
     lab.offerUndo(`${file.name} is open.`)
     if (trial) { lab.store.set({trial: {amplitudeMm: c.amplitudeMm, friction: c.friction, steps: c.steps, compare: c.compare}}); lab.show('tests', 'roots'); tell('The contact test is ready to run again with the same press.') }
-  })
+  }, true)
 }
 export function chooseFile() {
   const input = document.createElement('input')

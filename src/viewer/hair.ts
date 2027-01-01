@@ -101,7 +101,6 @@ export class HairLayer {
   private fatesKey = ''
   private layer: Layer = 'hair'
   private chosen = ''
-  private preview = false
   private clock = 0
   build = 0
   // For a picture in full detail: the locs that are drawn now, and whether their
@@ -121,6 +120,8 @@ export class HairLayer {
   // Single hairs wait until the shapes of all locs have been on screen once,
   // so that the first picture gets the whole processor.
   private hold = true
+  // Nobody sees the hair before it is complete. So nothing is made for a first look.
+  unseen = false
   private jobsKey = ''
   onshade: (() => void) | null = null
   onopenings: (() => void) | null = null
@@ -138,7 +139,7 @@ export class HairLayer {
     if (!this.locs.length) this.hold = true
     this.plot = rows.some(r => r.plot)
     this.grown = !!message.settings['hair.on'] && !this.plot
-    this.build = message.build; this.preview = message.preview
+    this.build = message.build
     const {hairWide, hairThin} = {...defaults(), ...scalpOf(message.settings)} as Record<string, number>
     this.stuff = {long: hairWide / 1000, thin: hairThin / 1000, share: Number(message.settings.density ?? 230) / 1000 / (constantsOf() as Record<string, number>).fibreDensity}
     const line = (i: number) => lines.subarray(3 * starts[i], 3 * starts[i + 1])
@@ -193,6 +194,22 @@ export class HairLayer {
   // The middle lines and the thickness of all locs, as far as they are there.
   bodies() { return {lines: this.locs.map(l => this.there(l, l.live)), radii: this.locs.map(l => l.info.radius)} }
 
+  // A look ahead: lays the hairs on screen along the guides of other values, such as those of a later day. They are
+  // stretched for that or pushed together. False when there are other locs then.
+  lead({rows, lines, starts}: Strands) {
+    if (rows.length !== this.locs.length || rows.some((row, i) => row.id !== this.locs[i].id)) return false
+    const out = new Float32Array(3 * this.locs.reduce((sum, l) => sum + l.info.joints, 0))
+    let to = 0
+    this.locs.forEach(({info: {joints}}, row) => {
+      const from = 3 * starts[row], last = starts[row + 1] - starts[row] - 1
+      for (let j = 0; j < joints; j++) {
+        const at = j / (joints - 1) * last, i = Math.min(Math.floor(at), last - 1), f = at - i, k = from + 3 * i
+        for (let c = 0; c < 3; c++) out[to++] = lines[k + c] * (1 - f) + lines[k + 3 + c] * f
+      }
+    })
+    this.setPose(out)
+    return true
+  }
   // A new pose of the same guides.
   setPose(lines: Float32Array) {
     let at = 0
@@ -550,7 +567,7 @@ export class HairLayer {
     // A drawing of the current hairs is better than an older one, except that
     // the old close-up of a loc that only lies differently stays until the new
     // one is there.
-    const close = closeUp(loc.wish) && detail && (detail.key === key || (detail === shown && this.follows(loc)))
+    const close = closeUp(loc.wish) && detail && (detail.key === key || (detail === shown && this.follows(loc, loc.info)))
     const next = close ? detail : base?.key === key ? base : detail?.key === key ? detail : shown && (shown === base || shown === detail) ? shown : base ?? detail
     if (next === loc.shown) return
     loc.shown = next
@@ -749,8 +766,15 @@ export class HairLayer {
 
   // A loc that only lies differently keeps its hairs: they follow it to the new
   // place, and the new ones replace them when they are finished.
-  private follows({shown, info}: Loc) {
-    return !this.preview && !!shown && shown.level !== 'draft' && shown.rest.length === 3 * info.joints && shown.radius === info.radius && Math.abs(shown.length - info.length) < 1e-6
+  private follows({shown}: Loc, {joints, radius, length, plot}: Row) {
+    return !plot && !!shown && shown.level !== 'draft' && shown.rest.length === 3 * joints && shown.radius === radius && Math.abs(shown.length - length) < 1e-6
+  }
+  // Would one see hair that is not ready? That is so when a loc has none of its own yet, and, where all of the hair
+  // is made anew (`all`), when more than one loc still shows the hairs of before.
+  unready(all: boolean) {
+    let old = 0
+    for (const l of this.locs) if (l.shown?.key !== l.key && !l.failed.size) { if (!this.follows(l, l.info)) return true; old++ }
+    return all && old > 1
   }
   // Which drawings are missing, most useful first. Returns null when the last
   // answer still holds.
@@ -762,8 +786,8 @@ export class HairLayer {
       const has = base?.key === key ? plain[base.level]! : 0
       const add = (level: Level, rank: number) => { if (!failed.has(level)) jobs.push({id, key, level, stock, order: rank * 1e5 + place}) }
       if (loc.info.plot) { if (!has) add('far', 0); continue }
-      if (!has && detail?.key !== key && !this.follows(loc)) add('draft', inView ? 0 : 1)
-      if (this.preview || this.hold) continue
+      if (!has && detail?.key !== key && !this.unseen && !this.follows(loc, loc.info)) add('draft', inView ? 0 : 1)
+      if (this.hold) continue
       if (close && inView && !(detail?.key === key && detail.level === wish)) add(wish, 2)
       if (has < plain[stock]!) add(stock, inView ? (close ? 5 : has === plain.far ? 3.5 : 3) : 4)
     }
@@ -777,19 +801,22 @@ export class HairLayer {
   release() { if (!this.hold) return false; this.hold = false; this.jobsKey = ''; return true }
   // Everything that is in view is there at the level that fits.
   get complete() {
-    return this.locs.length > 0 && this.locs.every(l => l.failed.size > 0 || (this.preview ? l.shown?.key === l.key
-      : l.base?.key === l.key && plain[l.base.level]! >= (l.inView && l.wish === 'near' ? 3 : 2) && (!l.inView || !closeUp(l.wish) || (l.detail?.key === l.key && l.detail.level === l.wish))))
+    return this.locs.length > 0 && this.locs.every(l => l.failed.size > 0
+      || l.base?.key === l.key && plain[l.base.level]! >= (l.inView && l.wish === 'near' ? 3 : 2) && (!l.inView || !closeUp(l.wish) || (l.detail?.key === l.key && l.detail.level === l.wish)))
   }
   // There are locs, but nothing of them can be shown yet.
   get blank() { return this.locs.length > 0 && this.locs.every(l => !l.shown) }
   get progress() {
     if (!this.locs.length) return {first: 0, done: 0}
-    let first = 0, done = 0
+    let first = 0, done = 0, all = 0
     for (const l of this.locs) {
-      if (l.shown?.key === l.key || this.follows(l)) first++
+      if (l.shown?.key === l.key || this.follows(l, l.info)) first++
+      all++
       if (l.base?.key === l.key && l.base.level !== 'draft') done++
+      // A close-up takes longest, and it has a drawing of its own.
+      if (l.inView && closeUp(l.wish)) { all++; if (l.detail?.key === l.key && l.detail.level === l.wish) done++ }
     }
-    return {first: first / this.locs.length, done: done / this.locs.length}
+    return {first: first / this.locs.length, done: done / all}
   }
   // Where the root hairs of each loc come out of the skin, and a name for that list.
   openings() {

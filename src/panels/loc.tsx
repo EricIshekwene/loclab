@@ -114,7 +114,7 @@ const models: [string, string][] = [['illustrative', 'A flexible hair'], ['switc
 export function OneHair() {
   // On a square of scalp the hairs belong to the square, not to a loc.
   const square = useSquare(), selected = useCase(c => c.plot ? c.plot.id : c.selected) ?? '', hair = useCase(c => c.hair) ?? '', released = useCase(c => c.released) ?? [], grip = useCase(c => c.gripPercent) ?? 100, material = useCase(c => c.material) ?? 'illustrative'
-  const day = useCase(c => c.settings.ageDays), playing = useCase(c => c.playing), build = useCase(c => c.settings)
+  const day = useCase(c => c.settings.ageDays), physics = useLab(s => s.physics), build = useCase(c => c.settings)
   // The numbers here are those of the hairs that come from the scalp.
   const current = released.find(r => r.id === hair && r.owner === selected && r.kind === 'root'), [number, setNumber] = useState(1), [read, setRead] = useState<Record<string, any> | null>(null)
   const mine = released.filter(r => r.owner === selected && r.kind === 'root'), [said, say] = useState('')
@@ -150,7 +150,7 @@ export function OneHair() {
           <Slider value={grip} min={1} max={100} step={1} aria-label="Place of the grip" onValueChange={v => void lab.call('setGrip', v)} />
         </div>
         <Material material={material} />
-        <Button variant="secondary" size="sm" onClick={() => void lab.call(playing ? 'pause' : 'play')}>{playing ? 'Stop the motion' : 'Let go and watch it fall'}</Button>
+        <Button variant="secondary" size="sm" onClick={() => void lab.physics()}>{physics ? 'Switch real physics off' : 'Let go and watch it fall'}</Button>
         <Button variant="secondary" size="sm" onClick={() => void lab.call('hairRecord').then(r => { if (r) saveJson(`LocLab-${read!.id.replace('/', '-')}`, r) })}>Save this hair</Button>
       </>}
       {read && <Readings label={'Hair ' + read.id} rows={[

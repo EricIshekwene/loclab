@@ -8,7 +8,7 @@ const size = 32, {abs, ceil, hypot, max, min, sqrt} = Math
 
 export class Hull {
   private readonly reach = new Float32Array(6 * size * size)
-  private readonly x: number; private readonly y: number; private readonly z: number
+  readonly x: number; readonly y: number; readonly z: number
   // Its greatest reach. The samples on a triangle lie closer together than its cells are wide.
   private far = 0
   private readonly apart: number

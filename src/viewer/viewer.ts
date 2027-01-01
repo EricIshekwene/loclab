@@ -49,6 +49,9 @@ export interface Events {
   frame(): (() => void) | void
   // The last picture is finished, not only asked for.
   shown?(): void
+  // The picture is not the one of the present hair, and stays as it is until all of that hair is there. Then it is
+  // off again. It is on from the start.
+  veil(on: boolean): void
   view(): void
   trouble(message: string): void
   // A part of the picture can't be had, and the rest goes on without it.
@@ -117,6 +120,11 @@ export class Viewer {
   private opened = ''
   private size = {width: 1, height: 1}
   private disposed = false
+  // Hair that is only there in part is not shown. From the moment that locs need other hairs until all of those are
+  // there, nothing is drawn: the last picture stays. `veiled` lasts until the picture of the new hair is on the page.
+  private covered = false
+  veiled = true
+  private whole = 0
   private readonly gone = new AbortController()
   private sheltered = false
   // Pictures that the graphics card is still working on, and whether hair has
@@ -223,6 +231,8 @@ export class Viewer {
   // ---- Showing the simulation -----------------------------------------------------
 
   setStrands(message: Strands) {
+    // While a slider moves, the hairs on screen follow it as well as they can. The true ones are made when it has stopped.
+    if (message.preview && !message.rows.some(r => r.plot)) { this.lookAt(message); return false }
     const first = !this.strands, other = this.strands?.workspace !== message.workspace || this.strands?.settings.patch !== message.settings.patch
     this.strands = message
     this.settings = message.settings
@@ -236,8 +246,37 @@ export class Viewer {
     this.showScalp(message.pose)
     // Single hairs need a shadow picture that fits closely around them.
     if (first || other || this.plot) this.frameLights()
+    if (this.covered || !first && this.layer !== 'guides' && !message.preview && this.hair.unready(message.anew)) this.cover()
     this.invalidate()
     return first || other
+  }
+  private lookAt(message: Strands) {
+    if (this.covered || !this.hair.lead(message)) return
+    // The head can become wider or deeper on the way.
+    this.settings = message.settings
+    this.arrange()
+    this.sheltered = false
+    this.touch()
+  }
+  private cover() {
+    this.covered = this.hair.unseen = true; this.whole = 0
+    this.hair.release()
+    this.veil(true)
+  }
+  private veil(on: boolean) { if (on !== this.veiled) { this.veiled = on; this.events.veil(on) } }
+  // Is all of the new hair there? The camera is at once where it goes to, so that the hair is made for that view.
+  private uncover(now: number) {
+    const {rig} = this
+    rig.tick(now, .1); rig.apply()
+    this.hair.update(rig.camera, this.size.height * this.ratio, this.model.matrixWorld, 1, this.fixedLevel)
+    this.ask()
+    if (this.filling) { this.whole = 0; return false }
+    // The skin gets its shade and its openings a moment after the last hair.
+    const left = (this.whole ||= now) + 1500 - now
+    if (!this.dressed && left > 0) { clearTimeout(this.restTimer); this.restTimer = window.setTimeout(() => this.next(), left); return false }
+    this.covered = this.hair.unseen = false
+    this.touched = 0; this.waits = this.whole
+    return true
   }
   // The square of scalp on show, when there is one instead of locs.
   private get plot() { return this.strands?.rows.find(r => r.plot) ?? null }
@@ -267,7 +306,7 @@ export class Viewer {
     const before = this.hair.progress.first
     if (!this.hair.add(key, level, section) || this.taking) return
     // The first complete head and the finished one are shown at once.
-    if (this.hair.complete || (before < 1 && this.hair.progress.first === 1)) this.invalidate()
+    if (this.covered || this.hair.complete || (before < 1 && this.hair.progress.first === 1)) this.invalidate()
     else this.arrived()
   }
   private arrange() {
@@ -481,6 +520,7 @@ export class Viewer {
   }
   fly(view: Partial<View>, now = false) {
     const time = performance.now()
+    now ||= this.covered
     this.rig.fly(view, time, now ? 1 : 420)
     if (now) this.rig.tick(time + 2, .1)
     this.touch(); this.events.view()
@@ -500,13 +540,13 @@ export class Viewer {
   setLight(name: LightName) { this.lights.use(name); this.invalidate() }
   setFlat(flat: boolean) { this.fly({lens: flat ? lens.flat : lens.normal}) }
   // One step around the subject, for the arrow keys.
-  nudge(x: number, y: number) { this.rig.hold(this.front); this.rig.turn(x * .12, y * .12); this.touch(); this.events.view() }
-  zoom(factor: number) { this.rig.scroll(Math.log(factor), this.front()); this.touch() }
+  nudge(x: number, y: number) { if (this.covered) return; this.rig.hold(this.front); this.rig.turn(x * .12, y * .12); this.touch(); this.events.view() }
+  zoom(factor: number) { if (!this.covered) this.rig.scroll(Math.log(factor), this.front()); this.touch() }
   // Turning from outside of the picture, as the axes at the edge of the screen do. The ball that is held follows the pointer.
   readonly orbit = {
     start: () => { this.rig.hold(this.front); this.dragging = true },
-    move: (dx: number, dy: number, time: number) => { this.rig.drag(dx, dy, time, 1 / 40); this.touch(); this.events.view() },
-    end: (time: number) => { this.rig.release(time); this.dragging = false; this.touch() },
+    move: (dx: number, dy: number, time: number) => { if (this.covered) return; this.rig.drag(dx, dy, time, 1 / 40); this.touch(); this.events.view() },
+    end: (time: number) => { if (!this.covered) this.rig.release(time); this.dragging = false; this.touch() },
   }
   setLayer(layer: Layer) { this.layer = layer; this.hair.setLayer(layer); this.reshade(); this.invalidate() }
   // The chosen loc is lit up, unless the hand works on single hairs.
@@ -583,6 +623,8 @@ export class Viewer {
     }
     canvas.addEventListener('pointerdown', e => {
       canvas.focus({preventScroll: true})
+      // The picture is an old one, so nothing in it can be touched.
+      if (this.covered) return
       canvas.setPointerCapture(e.pointerId)
       const p = at(e)
       pointers.set(e.pointerId, p)
@@ -595,10 +637,7 @@ export class Viewer {
         pinch = {...m, spot, depth: depthOf(spot)}
         return
       }
-      const sideways = e.button === 1 || e.button === 2 || e.shiftKey
-      // The chosen loc can be pulled without a tool. Everything else turns the view.
-      const under = !sideways && this.tool === 'look' && this.chosen ? this.pick(p.x, p.y) : null
-      const tool = sideways ? 'look' : under?.kind === 'loc' && under.id === this.chosen ? 'pull' : this.tool, view = tool === 'look'
+      const sideways = e.button === 1 || e.button === 2 || e.shiftKey, tool = sideways ? 'look' : this.tool, view = tool === 'look'
       drag = {kind: sideways ? 'pan' : view ? 'turn-view' : 'held', ...p, from: p, depth: rig.distance, started: false, tool, hit: null, start: null, waiting: false}
       if (drag.kind === 'held' && (tool === 'pull' || tool === 'hair')) drag.hit = this.pick(p.x, p.y)
       drag.touch = e.pointerType !== 'mouse'
@@ -607,6 +646,7 @@ export class Viewer {
       const p = at(e)
       if (!pointers.has(e.pointerId)) { if (e.pointerType === 'mouse') this.hoverAt(p.x, p.y); return }
       pointers.set(e.pointerId, p)
+      if (this.covered) { if (drag) { drag.x = p.x; drag.y = p.y } return }
       if (pinch && pointers.size === 2) {
         const m = measure()
         rig.pan(m.x - pinch.x, m.y - pinch.y, pinch.depth)
@@ -625,7 +665,7 @@ export class Viewer {
         if (drag.kind === 'pan') { drag.depth = depthOf(grab(drag.from.x, drag.from.y)); rig.hold(this.front) }
       }
       // A hand that found nothing to hold turns the view.
-      if (drag.kind === 'turn-view' && !drag.turns) { drag.turns = true; rig.hold(this.front) }
+      if (drag.kind === 'turn-view' && !drag.turns) { drag.turns = true; rig.hold(this.front); canvas.style.cursor = 'grabbing' }
       const dx = p.x - drag.x, dy = p.y - drag.y
       drag.x = p.x; drag.y = p.y
       if (drag.kind === 'turn-view') rig.drag(dx, dy, e.timeStamp)
@@ -641,6 +681,7 @@ export class Viewer {
       drag = null
       this.dragging = this.holdsLoc = false
       if (!d) return
+      if (d.turns) canvas.style.cursor = 'default'
       if (d.started) {
         if (d.kind === 'turn-view') rig.release(e.timeStamp)
         if (d.kind === 'held') this.letGo(d)
@@ -668,6 +709,7 @@ export class Viewer {
     let wheelSpot: THREE.Vector3 | null = null, wheelTime = 0
     canvas.addEventListener('wheel', e => {
       e.preventDefault()
+      if (this.covered) return
       const p = at(e)
       // One gesture keeps its spot, also when the hair moves under the pointer.
       if (!wheelSpot || e.timeStamp - wheelTime > 220) wheelSpot = grab(p.x, p.y)
@@ -727,7 +769,11 @@ export class Viewer {
     if (drag.tool === 'turn') {
       const k = this.rig.grain
       const q = drag.quaternion.clone().premultiply(turnA.setFromAxisAngle(b.set(1, 0, 0).applyQuaternion(camera.quaternion), dy * k)).premultiply(turnA.setFromAxisAngle(b.set(0, 0, 1), dx * k))
-      this.events.drag({quaternion: q.toArray()})
+      // A cut piece of scalp turns about its own middle, so that it stays where it is on the screen.
+      const own = this.settings.patch ? this.patch.hull : null
+      if (!own) { this.events.drag({quaternion: q.toArray()}); return }
+      a.set(own.x, own.y, own.z).sub(middle)
+      this.events.drag({quaternion: q.toArray(), position: a.clone().applyQuaternion(drag.quaternion).add(drag.position).sub(a.applyQuaternion(q)).toArray()})
       return
     }
     const mm = 1 / this.rig.density(drag.depth), move = new THREE.Vector3(dx * mm, -dy * mm, 0).applyQuaternion(camera.quaternion)
@@ -739,11 +785,11 @@ export class Viewer {
   private hoverTime = 0
   private hoverAt(x: number, y: number) {
     const now = performance.now()
-    if (now - this.hoverTime < 40 && x >= 0) return
+    if (x >= 0 && (this.covered || now - this.hoverTime < 40)) return
     this.hoverTime = now
-    const hit = x < 0 ? null : this.pick(x, y, 3), sure = hit?.kind === 'loc' && (this.tool === 'pull' || (this.tool === 'look' && hit.id === this.chosen))
+    const hit = x < 0 ? null : this.pick(x, y, 3)
     // Whether a single hair is there is known a moment later, see `point`.
-    if (this.tool !== 'hair') this.canvas.style.cursor = sure ? 'grab' : hit?.kind === 'loc' ? 'pointer' : 'default'
+    if (this.tool !== 'hair') this.canvas.style.cursor = hit?.kind !== 'loc' ? 'default' : this.tool === 'pull' ? 'grab' : 'pointer'
     this.events.hover(hit, x < 0 ? null : this.aimAt(x, y, false, hit))
   }
 
@@ -819,7 +865,8 @@ export class Viewer {
     const now = performance.now()
     this.restUntil = now + 8 * (now - from)
     this.events.shown?.()
-    if (hairs && this.hair.release()) this.ask()
+    // The shapes of all locs have been on screen. What comes next is the finished picture.
+    if (hairs && this.hair.waits) { this.cover(); this.invalidate() }
   }
   // Asks for the drawings that are missing.
   private ask() { const jobs = this.hair.wanted(); if (jobs) this.events.want(jobs) }
@@ -886,6 +933,7 @@ export class Viewer {
     if (this.disposed || this.taking) return
     if (this.aside) { this.again = true; return }
     if (this.fresh) { this.fresh = false; this.next(); return }
+    if (this.covered && !this.uncover(now)) return
     const passed = now - this.last, dt = Math.min(.1, Math.max(.001, passed / 1000)), continuous = this.wasMoving && passed < 5000
     this.last = now
     const flying = this.rig.tick(now, dt)
@@ -1068,8 +1116,33 @@ export class Viewer {
   private show(still: boolean) {
     const {renderer, canvas, ratio, size: {width, height}} = this
     if (canvas.width !== Math.floor(width * ratio) || canvas.height !== Math.floor(height * ratio)) renderer.setSize(width * ratio, height * ratio, false)
-    this.finish.present(renderer, (still ? this.sumTarget : this.frameTarget).texture, null, width / height)
+    this.page = still ? this.sumTarget : this.frameTarget
+    this.finish.soften(renderer, this.page.texture, width, height)
+    this.put()
+    if (!this.covered && !this.filling) this.veil(false)
+  }
+  private page: THREE.WebGLRenderTarget | null = null
+  private put() {
+    const {size: {width, height}} = this
+    this.finish.present(this.renderer, this.page!.texture, null, width / height, this.haze.share)
     this.fresh = this.patient
+  }
+  // The picture goes out of focus while other hair is made, and comes back into focus. Without a graphics card, or
+  // while the next picture is being drawn, that happens at once.
+  private readonly haze = {on: false, share: 0, from: 0, since: 0, raf: 0}
+  blur(on: boolean) {
+    const {haze} = this
+    if (on === haze.on) return
+    Object.assign(haze, {on, from: haze.share, since: performance.now()})
+    cancelAnimationFrame(haze.raf)
+    this.fade()
+  }
+  private readonly fade = () => {
+    const {haze} = this, to = Number(haze.on), part = this.slow || this.drawing || this.rig.reducedMotion ? 1 : Math.min(1, (performance.now() - haze.since) / 260)
+    haze.share = haze.from + (to - haze.from) * part * (2 - part)
+    if (this.disposed) return
+    if (this.page && !this.taking) this.put()
+    if (part < 1) haze.raf = requestAnimationFrame(this.fade)
   }
 
   get settled() { return this.gathered >= this.frames && !this.aside && (this.bare || this.hair.complete) && this.dressed && (!!this.head || !!this.settings.patch) }
@@ -1176,7 +1249,7 @@ export class Viewer {
   dispose() {
     this.disposed = true; this.gone.abort()
     cancelAnimationFrame(this.raf); clearTimeout(this.restTimer); this.shading.stop(); this.opening.stop()
-    this.watch.disconnect(); this.hair.dispose(); this.shade.dispose(); this.skins.dispose(); this.frameTarget.dispose(); this.sumTarget.dispose(); this.renderer.dispose()
+    this.watch.disconnect(); this.hair.dispose(); this.shade.dispose(); this.skins.dispose(); this.finish.dispose(); this.frameTarget.dispose(); this.sumTarget.dispose(); this.renderer.dispose()
   }
 }
 

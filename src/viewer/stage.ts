@@ -86,14 +86,29 @@ export class Finish {
     vertexShader: 'out vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }',
     fragmentShader: 'in vec2 vUv; uniform sampler2D uPicture; layout(location = 0) out vec4 colour; void main() { colour = texture(uPicture, vUv); }',
   })
+  // The picture without its details, as it lies behind the veil: small, and then smoothed along each side. The
+  // page could blur the canvas as well, but without a graphics card that takes all of the processor's time.
+  private readonly blur = new THREE.ShaderMaterial({
+    glslVersion: THREE.GLSL3, uniforms: {uPicture: {value: null as THREE.Texture | null}, uStep: {value: new THREE.Vector2()}, uLess: {value: true}}, depthTest: false, depthWrite: false,
+    vertexShader: 'out vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }',
+    fragmentShader: /* glsl */`
+in vec2 vUv; uniform sampler2D uPicture; uniform vec2 uStep; uniform bool uLess; layout(location = 0) out vec4 colour;
+void main() {
+  vec4 sum = vec4(0.); float all = 0.;
+  if (uLess) { for (int i = 0; i < 4; i++) for (int j = 0; j < 4; j++) sum += texture(uPicture, vUv + (vec2(i, j) / 4. - .375) * uStep); all = 16.; }
+  else for (int i = -6; i <= 6; i++) { float w = exp(-.5 * float(i * i) / 5.); sum += w * texture(uPicture, vUv + float(i) * uStep); all += w; }
+  colour = sum / all;
+}`,
+  })
+  private readonly soft = [0, 1].map(() => new THREE.WebGLRenderTarget(4, 4, {type: THREE.HalfFloatType, depthBuffer: false, generateMipmaps: false}))
   readonly show = new THREE.ShaderMaterial({
     glslVersion: THREE.GLSL3, depthTest: false, depthWrite: false,
-    uniforms: {uPicture: {value: null as THREE.Texture | null}, uTop: {value: new THREE.Color(0xffffff)}, uBottom: {value: new THREE.Color(0xf3ece3)}, uGlow: {value: new THREE.Color(0xffffff)},
+    uniforms: {uPicture: {value: null as THREE.Texture | null}, uSoft: {value: null as THREE.Texture | null}, uVeil: {value: 0}, uTop: {value: new THREE.Color(0xffffff)}, uBottom: {value: new THREE.Color(0xf3ece3)}, uGlow: {value: new THREE.Color(0xffffff)},
       uAspect: {value: 1}, uCentre: {value: new THREE.Vector2(.5, .56)}, uClear: {value: false}, uExposure: {value: 1}},
     vertexShader: 'out vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }',
     fragmentShader: /* glsl */`
 in vec2 vUv;
-uniform sampler2D uPicture; uniform vec3 uTop, uBottom, uGlow; uniform float uAspect, uExposure; uniform vec2 uCentre; uniform bool uClear;
+uniform sampler2D uPicture, uSoft; uniform vec3 uTop, uBottom, uGlow; uniform float uAspect, uExposure, uVeil; uniform vec2 uCentre; uniform bool uClear;
 layout(location = 0) out vec4 colour;
 // Keeps the colours of skin and hair as they are. Only the brightest parts are
 // compressed, as in the Khronos neutral tone mapping, without its darkening of
@@ -108,7 +123,8 @@ vec3 neutral(vec3 c) {
 }
 vec3 encode(vec3 c) { return mix(1.055 * pow(max(c, 0.), vec3(1. / 2.4)) - .055, c * 12.92, vec3(lessThanEqual(c, vec3(.0031308)))); }
 void main() {
-  vec4 s = texture(uPicture, vUv);
+  vec4 s = uVeil < 1. ? texture(uPicture, vUv) : vec4(0.);
+  if (uVeil > 0.) s = mix(s, texture(uSoft, vUv) * .8, uVeil);
   float a = clamp(s.a, 0., 1.);
   vec3 c = a > 1e-4 ? neutral(s.rgb / s.a * uExposure) : vec3(0.);
   if (uClear) { colour = vec4(encode(c) * a, a); return; }
@@ -133,9 +149,22 @@ void main() {
     this.quad.material = this.add
     renderer.setRenderTarget(into); renderer.render(this.scene, this.camera)
   }
-  present(renderer: THREE.WebGLRenderer, from: THREE.Texture, into: THREE.WebGLRenderTarget | null, aspect: number) {
+  // Keeps the blurred copy of a picture of this size on the page, for `present` with a veil.
+  soften(renderer: THREE.WebGLRenderer, from: THREE.Texture, width: number, height: number) {
+    const [a, b] = this.soft, {blur} = this, w = Math.max(8, Math.round(width / 6)), h = Math.max(8, Math.round(height / 6))
+    this.quad.material = blur
+    for (const [source, into, x, y, less] of [[from, a, 1 / w, 1 / h, true], [a.texture, b, 1 / w, 0, false], [b.texture, a, 0, 1 / h, false]] as const) {
+      into.setSize(w, h)
+      blur.uniforms.uPicture.value = source; blur.uniforms.uStep.value.set(x, y); blur.uniforms.uLess.value = less
+      renderer.setRenderTarget(into); renderer.render(this.scene, this.camera)
+    }
+  }
+  // `veil`: how far only the blurred copy is shown, from 0 to 1.
+  present(renderer: THREE.WebGLRenderer, from: THREE.Texture, into: THREE.WebGLRenderTarget | null, aspect: number, veil = 0) {
     this.show.uniforms.uPicture.value = from; this.show.uniforms.uAspect.value = aspect
+    this.show.uniforms.uSoft.value = this.soft[0].texture; this.show.uniforms.uVeil.value = veil
     this.quad.material = this.show
     renderer.setRenderTarget(into); renderer.render(this.scene, this.camera)
   }
+  dispose() { for (const target of this.soft) target.dispose() }
 }

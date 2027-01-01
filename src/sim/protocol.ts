@@ -4,6 +4,10 @@ import type {Section} from '@/viewer/section'
 export type Workspace = 'head' | 'pair' | 'scalp'
 export type Settings = Record<string, number | boolean>
 export type Level = 'draft' | 'far' | 'near' | 'mid' | 'full' | 'core'
+// What makes the hair anew. It does not wait until the locs of an older change have grown.
+export const remakes = new Set(['set', 'setTogether', 'grow', 'adjust', 'redrawLengths', 'randomize', 'loadPreset', 'setEvents', 'addEvent', 'removeEvent', 'undo', 'redo', 'swapBaseline'])
+// These settings act on motion only. They need no new hair.
+export const motionKeys = new Set(['gravity', 'stiffness', 'damping', 'density'])
 
 // One loc as the viewer needs it. `key` names its exact hairs.
 export interface Row {
@@ -45,7 +49,8 @@ export interface Readings {
   // Names of what is in the hand.
   loc: string; hair: string
   // Pull of the hand now, and the largest since it took hold.
-  pullN: number; peakN: number
+  // The pull along the loc or hair at its root, and what the hand feels: the same together with the weight that it carries.
+  pullN: number; handN: number; peakN: number
   // How the skin rises and slides, how the root of the loc turns.
   liftMm: number; slideMm: number; turnDeg: number
   // Hairs that hold, hairs that are tight, share of the hardest tenth, largest pull in one hair.
@@ -66,7 +71,10 @@ export interface Strands {
   kind: 'strands'
   workspace: Workspace
   build: number
+  // A look at other values. No hair is made for it.
   preview: boolean
+  // All of the hair is made anew, not only that of a loc in the hand.
+  anew: boolean
   settings: Settings
   pair: string[]
   rows: Row[]

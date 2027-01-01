@@ -1,6 +1,6 @@
-// Time is the main control. Drag through it, type an exact time or let it run.
-// The track has no last day: it gets longer when you reach its end. Everything
-// that happens to the hair on a certain day sits on the same track.
+// Time is the main control. Drag through it or type an exact time. The track has no last day: it gets longer when you
+// reach its end. Everything that happens to the hair on a certain day sits on the same track.
+// The round button before it is for real physics. The hair hangs still until somebody switches that on.
 import {useEffect, useRef, useState, type ReactNode} from 'react'
 import {Slider} from '@base-ui/react/slider'
 import {ChevronsRight, Pause, Play} from 'lucide-react'
@@ -16,12 +16,33 @@ import {ExactTime} from './exact-time'
 import {Hint} from './hint'
 import {Retwists} from './retwists'
 
+// Switches real physics on and off, and says which of both it is.
+function Physics({named}: {named: boolean}) {
+  const on = useLab(s => s.physics), Icon = on ? Pause : Play
+  return (
+    <Hint text={on ? 'Switch real physics off. The hair swings back and hangs still.' : 'Switch real physics on. Then you can pull the hair and turn the head, and the hair swings and falls by its own weight.'} keys="Space" side="top">
+      <button type="button" aria-pressed={on} aria-label="Real physics" onClick={() => void lab.physics()}
+        className={cn('group/physics flex shrink-0 items-center rounded-full text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50', named && '-my-1 -ml-1 gap-2.5 py-1 pr-3 pl-1 hover:bg-muted')}>
+        <span className={cn('grid size-10 place-items-center rounded-full transition-colors', on ? 'bg-accent text-primary ring-1 ring-primary/50' : 'bg-primary text-primary-foreground group-hover/physics:bg-primary/85')}>
+          <Icon className={cn('size-5 fill-current', !on && 'translate-x-px')} strokeWidth={0} aria-hidden />
+        </span>
+        {named && (
+          <span aria-hidden className="grid w-12">
+            <span className="text-[13px] leading-5 font-semibold tracking-tight">Physics</span>
+            <span className={cn('text-[11px] leading-4', on ? 'font-medium text-primary' : 'text-muted-foreground')}>{on ? 'On' : 'Off'}</span>
+          </span>
+        )}
+      </button>
+    </Hint>
+  )
+}
+
 // `beside` puts other controls into the card. The track lies next to the date, in a
 // row of its own, or nowhere while a card needs the room.
 export function TimeCard({beside, track: where = 'beside'}: {beside?: ReactNode; track?: 'beside' | 'below' | 'none'}) {
   const small = !!beside
   const shown = Number(useSetting('ageDays') ?? 0), settings = useSettings(), applied = Number(settings.ageDays ?? 0)
-  const square = useSquare(), grown = useGrown() || square, span = useLab(s => s.span), growing = useLab(s => s.growing), last = lastDay(settings)
+  const square = useSquare(), grown = useGrown() || square, span = useLab(s => s.span), last = lastDay(settings)
   const [room, setRoom] = useState(500), box = useRef<HTMLDivElement>(null), dragging = useRef(false), stretch = useRef<ReturnType<typeof setInterval>>(undefined)
   useEffect(() => {
     if (!box.current) return
@@ -80,11 +101,7 @@ export function TimeCard({beside, track: where = 'beside'}: {beside?: ReactNode;
   return (
     <section aria-label="Time" className={cn('floating pointer-events-auto w-full rounded-[28px]', !small ? 'px-4 pt-3 pb-2.5' : where === 'below' ? 'px-2.5 pt-2.5 pb-2' : 'p-1.5 pr-2.5')}>
       <div className="flex items-center gap-3">
-        <Hint text={growing ? 'Stop here' : 'Let the hair grow along the track'} keys="Space" side="top">
-          <Button size="icon-lg" className="rounded-full" onClick={() => growing ? lab.stopGrowing() : void lab.grow()} aria-label={growing ? 'Stop' : 'Grow'}>
-            {growing ? <Pause className="size-5 fill-current" strokeWidth={0} /> : <Play className="size-5 translate-x-px fill-current" strokeWidth={0} />}
-          </Button>
-        </Hint>
+        <Physics named={!small} />
         <Popover>
           <PopoverTrigger render={
             <button type="button" className={cn('group -mx-1 grid rounded-2xl px-2 py-1 text-left outline-none hover:bg-muted focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-expanded:bg-accent', where === 'none' ? 'min-w-0 flex-1' : 'w-29 shrink-0')} aria-label={`Day ${shown}. Type an exact time.`}>

@@ -83,7 +83,7 @@ export function App({start}: {start: Start}) {
             {/* On a small screen the tool in the hand stands beside the hair, not on top of it. */}
             {small && (
               <div className={cn('absolute top-16 grid justify-items-start gap-2', phone ? 'left-3' : Panel ? 'left-[calc(var(--side)+5.75rem)]' : 'left-21')}>
-                <Guard><ToolPill /></Guard>{phone && <ScaleBar className="visible" />}
+                <Guard><ToolPill small /></Guard>{phone && <ScaleBar className="visible" />}
               </div>
             )}
             {!phone && (
@@ -103,7 +103,7 @@ export function App({start}: {start: Start}) {
                   {phone && <div className="floating pointer-events-auto rounded-[24px] p-1"><Rail flat /></div>}
                 </div>
               ) : (
-                <div className="grid grid-cols-[1fr_minmax(0,40rem)_1fr] items-end gap-4">
+                <div className="grid grid-cols-[1fr_minmax(0,44rem)_1fr] items-end gap-4">
                   <div><ScaleBar className="visible" /></div>
                   <Guard><TimeCard /></Guard>
                   <div className="flex justify-end"><Chance /></div>
