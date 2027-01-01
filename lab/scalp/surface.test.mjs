@@ -2,6 +2,7 @@
 // Run: node lab/scalp/surface.test.mjs
 import assert from 'node:assert/strict'
 import '../../sim-engine.js'
+import {shaftOf} from '../hair-geometry.js'
 import {buildSection} from '../section.js'
 import {Simulation} from '../simulation.js'
 import {along,movement} from './drawn.js'
@@ -12,6 +13,14 @@ const {PI,abs,acos,cos,exp,hypot,max,min,sin,sqrt}=Math,began=performance.now(),
 const near=(a,b,eps,what)=>assert.ok(abs(a-b)<=eps,`${what}: ${a} is not within ${eps} of ${b}`)
 const sim=new Simulation(globalThis.LabEngine,'pair').open(),settings=scalpOf(sim.settings),at=(list,k)=>[list[3*k],list[3*k+1],list[3*k+2]]
 const files=new Map(sim.owners().map(h=>{const guide=sim.drawnFrom.find(b=>b.id===h.id);return [h.id,{h,guide,surface:surfaceOf(guide,sim.settings)}]}))
+
+// 0. A loc starts as thin as the bundle of root hairs that runs into it, and gets thicker without a step. Once it began at full thickness, like a plug.
+for(const {h,guide} of files.values()){
+ const {frames}=shaftOf(guide,sim.settings),{growth}=sim.settings,share=x=>frames.reduce((a,f)=>abs(f.x-x)<abs(a.x-x)?f:a).r/h.r
+ assert.ok(share(growth+1.5)<.73,`${h.id} begins with ${share(growth+1.5)} of its thickness, its root hairs fill at most .73`)
+ assert.ok(share(growth+5*h.r)>.85,`${h.id} has only ${share(growth+5*h.r)} of its thickness further on`)
+ for(let f=1;f<frames.length&&frames[f].x<growth+5*h.r;f++)if(frames[f-1].x>growth+1.5)assert.ok(abs(frames[f].r-frames[f-1].r)<.3*(frames[f].x-frames[f-1].x),`${h.id}: a step at ${frames[f].x} mm`)
+}
 
 // 1. Every point is a point of the drawing, with the same place along the loc, and the drawing shows no others. A hair can have points without width, which nobody sees.
 for(const {h,guide,surface:f} of files.values()){
