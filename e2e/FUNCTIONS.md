@@ -160,7 +160,7 @@ another view, says so.
 | Small phones, phones on their side, tablets and laptops | The bars, the cards and the view arrange themselves | sizes: every button can be reached |
 | Find everything by name | Menu under "LocLab", Ctrl or ⌘ K. It opens with a short list, everything else comes by typing | start: help |
 | A word while LocLab loads, and no floor before the head is there | The page itself | start: the first moments |
-| Messages that never cover the head or a card | Lower right, on small screens above the bars | start: messages |
+| Messages that never cover the head or a card | Lower right, on small screens over the row with the views | start: messages |
 | Numbers with a decimal comma or with their unit, and a sentence when a number lies beyond a limit | Every number field | numbers: typing |
 | Each typed number is one step of undo, arrow keys and Page keys change it | Every number field | numbers: one undo for each |
 | A card that scrolls under a finger without moving a slider | Every slider on a touch screen | numbers: a finger that scrolls |
@@ -168,6 +168,8 @@ another view, says so.
 | Mean length of the hair on the day shown | Line under the logo, also while time is dragged or runs | growth: the length of today |
 | Hair that gets longer stays in the picture | By itself, unless one spot is looked at closely | view: longer hair stays in the picture |
 | The highest pull of the last try | Label of the loc or hair that was pulled, until the next step | tools: the highest pull |
+| A loc that is drawn over the head lies over the skin, right under the pointer | By itself | full: a loc from the side goes over the face |
+| One short sentence says what something does, the rest waits behind "More" | Every tooltip, setting, switch and kind of care | hints: every setting, access: an explanation |
 | A saved picture with the head in the middle while a card is open | Menu "Save a picture" | files: picture beside a card |
 | Locs of nothing but their own hairs, grown day by day | Card "Hair": "Real hairs only" | grown: switch |
 | Their settings for the person, the hair, growth and care | Cards "Hair", "Head" and "Growth" | grown: every setting has a place |
@@ -176,7 +178,7 @@ another view, says so.
 | Their retwist days | Track of the time card | grown: retwists on the time track |
 | Something done on a certain day, 42 kinds: washing, products, life, care, changes, hair and body | Card "Growth", "Care on a certain day", "Add". The six usual ones come first, the others lie in folds | care: every kind |
 | Again and again, for ever or a number of times | Switch "Repeat" in the form. Small rings on the track of the time card | care: again and again |
-| What is known about it, and who says so | Button "What is known" in the form | care: what is known about it |
+| What is known about it, and who says so | Button "More" under the sentence of each kind | care: what is known about it |
 | Two locs become one | "Combine locs", with the loc beside it | care: two locs become one |
 | How many locs the head has on the day shown, when new parts have changed that | Card "Hair", below the number of locs | full: new parts change how many locs there are |
 | A loc gets caught on something | "Snag", for the loc that is chosen | care: every kind |

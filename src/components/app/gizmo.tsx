@@ -77,6 +77,8 @@ export function Gizmo() {
     const near = Object.values(balls.current).filter(ball => !!ball).map(ball => { const {left, top, width, height} = ball.getBoundingClientRect(); return {ball, far: Math.hypot(e.clientX - left - width / 2, e.clientY - top - height / 2)} }).sort((a, b) => a.far - b.far)[0]
     if (near && near.far < 24) near.ball.click()
   }
+  // Left and right could also be those of the person. Here they never are, so the hint says it.
+  const told = (side: Direction, name: string) => [side === 'left' || side === 'right' ? `${name}, as you see the face` : name, ...facing === side && opposite[side] ? [`Click again for ${nameOf(opposite[side])!.toLowerCase()}`] : []].join('. ')
   // The hints stand beside the whole figure. Right beside a ball they would cover the next one.
   return (
     <div
@@ -92,7 +94,7 @@ export function Gizmo() {
         {sides.map(([side]) => <line key={side} ref={line => { lines.current[side] = line }} x1="0" y1="0" stroke="var(--edge)" strokeWidth="1.5" strokeOpacity=".55" />)}
       </svg>
       {sides.map(([side, letter, name, , key]) => (
-        <Hint key={side} text={facing === side && opposite[side] ? `${name}. Click again for ${nameOf(opposite[side])!.toLowerCase()}` : name} keys={key} side="left" beside={figure} off={turning}>
+        <Hint key={side} text={told(side, name)} keys={key} side="left" beside={figure} off={turning}>
           <button
             type="button" ref={ball => { balls.current[side] = ball }} aria-label={name} aria-pressed={facing === side}
             onClick={() => lab.face(facing === side && opposite[side] || side)}

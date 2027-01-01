@@ -44,7 +44,7 @@ export function Loader() {
         <div className="flex min-h-7 items-center gap-2.5">
           <Spinner className="size-4 shrink-0 text-primary" aria-hidden role="presentation" />
           <p role="status" className="min-w-0 flex-1 truncate text-sm font-medium">{text}</p>
-          {rising && <Button size="xs" variant="ghost" className="-mr-2" onClick={() => lab.stopHere()} hint="The hair stays on the day that it has reached">Stop</Button>}
+          {rising && <Button size="xs" variant="ghost" className="-mr-2" onClick={() => lab.stopHere()} hint="The hair stays on the day it reached">Stop</Button>}
         </div>
         <Progress value={100 * share} aria-label={text} getAriaValueText={() => doing} className="*:data-[slot=progress-track]:h-1" />
         <p aria-hidden className="tabular flex justify-between gap-3 text-xs text-muted-foreground"><span>{doing}</span><span>{Math.floor(100 * share)}%</span></p>

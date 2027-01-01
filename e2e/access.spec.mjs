@@ -57,6 +57,26 @@ test('access: dialogs', async ({app}) => {
   await faults(app, 'exact time')
 })
 
+// What a setting means: one short sentence, and "More" opens the rest right there, by mouse as well as by finger.
+test('access: an explanation', async ({app}) => {
+  const {page} = app, about = page.locator('[data-slot=popover-content][data-open]'), press = part => app.phone ? part.tap() : part.click()
+  await app.openCard('Hair'); const name = app.row('length').getByRole('button', {name: 'Length', exact: true})
+  await press(name); await expect(about.locator('[data-main]')).toHaveText('Usual length of a loc on day 0.'); await expect(about).not.toContainText('Length differences')
+  await faults(app, 'an explanation')
+  await press(about.getByRole('button', {name: 'More about length'})); await expect(about).toContainText('“Length differences” makes some longer and some shorter.')
+  await faults(app, 'an explanation with all there is to know')
+  // All of it lies on the screen.
+  const {x, y, width, height} = await about.boundingBox(), screen = page.viewportSize()
+  expect(x).toBeGreaterThanOrEqual(0); expect(y).toBeGreaterThanOrEqual(0); expect(x + width).toBeLessThanOrEqual(screen.width); expect(y + height).toBeLessThanOrEqual(screen.height)
+  await press(about.getByRole('button', {name: 'Less about length'})); await expect(about).not.toContainText('Length differences')
+  await page.keyboard.press('Escape'); await expect(about).toHaveCount(0); await expect(app.card).toBeVisible()
+  // A switch says it in its own row, and a kind of care in its form.
+  await app.openCard('Growth'); await app.look(() => lab.plan('retwist')); const form = app.card.getByRole('form', {name: 'Add: retwist'})
+  await press(form.getByRole('button', {name: 'More about retwist'})); await expect(form.getByRole('button', {name: 'Less about retwist'})).toBeVisible()
+  await faults(app, 'a kind of care with all there is to know')
+  await app.look(() => lab.store.set({plan: null}))
+})
+
 test('access: keyboard only', async ({app}) => {
   test.skip(app.phone, 'a phone has no keyboard')
   const {page} = app, focused = () => page.evaluate(() => { const e = document.activeElement; return e === document.body ? '' : e.getAttribute('aria-label') || e.textContent.trim() })

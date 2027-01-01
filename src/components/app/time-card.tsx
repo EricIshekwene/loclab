@@ -22,7 +22,7 @@ import {Retwists} from './retwists'
 function Physics({named}: {named: boolean}) {
   const on = useLab(s => s.physics), Icon = on ? Pause : Play
   return (
-    <Hint text={on ? 'Switch real physics off. The hair swings back and hangs still.' : 'Switch real physics on. Then you can pull the hair and turn the head, and the hair swings and falls by its own weight.'} keys="Space" side="top">
+    <Hint text={on ? 'Switch real physics off, so the hair hangs still' : 'Switch real physics on, then pull the hair'} keys="Space" side="top">
       <button type="button" aria-pressed={on} aria-label="Real physics" onClick={() => void lab.physics()}
         className={cn('group/physics flex shrink-0 items-center rounded-full text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50', named && '-my-1 -ml-1 gap-2.5 py-1 pr-3 pl-1 hover:bg-muted')}>
         <span className={cn('grid size-10 place-items-center rounded-full transition-colors', on ? 'bg-accent text-primary ring-1 ring-primary/50' : 'bg-primary text-primary-foreground group-hover/physics:bg-primary/85')}>
@@ -46,7 +46,7 @@ function DayUnder({span, last, children}: {span: number; last: number; children:
     // It is about the place under the mouse, so it says nothing to somebody who uses the keys.
     <Tooltip trackCursorAxis="x" open={open} onOpenChange={(next, {reason}) => setOpen(next && reason === 'trigger-hover' && pointed(patience))}>
       <TooltipTrigger data-hint="" render={children} onPointerMove={follow} onKeyDownCapture={() => setOpen(false)} />
-      <TooltipContent side="top" sideOffset={14} className="max-w-64"><span><b className="tabular font-semibold">Day {day.toLocaleString('en')}</b> · {about(day)}. Press to let the hair grow to this day, or drag.</span></TooltipContent>
+      <TooltipContent side="top" sideOffset={14} className="max-w-64"><span data-main=""><b className="tabular font-semibold">Day {day.toLocaleString('en')}</b> · {about(day)}</span></TooltipContent>
     </Tooltip>
   )
 }
@@ -117,7 +117,7 @@ export function TimeCard({beside, track: where = 'beside'}: {beside?: ReactNode;
       <div className="flex items-center gap-3">
         <Physics named={!small} />
         <Popover>
-          <Hint text="Type an exact time, go to a usual day, or watch the hair grow" side="top"><PopoverTrigger render={
+          <Hint text="Type an exact day, or watch the hair grow" side="top"><PopoverTrigger render={
             <button type="button" className={cn('group -mx-1 grid rounded-2xl px-2 py-1 text-left outline-none hover:bg-muted focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-expanded:bg-accent', where === 'none' ? 'min-w-0 flex-1' : 'w-29 shrink-0')} aria-label={`Day ${shown}. Type an exact time.`}>
               <span className="tabular truncate text-[17px] leading-5 font-semibold tracking-tight">Day {shown.toLocaleString('en')}</span>
               <span className="tabular truncate text-[11px] leading-4 text-muted-foreground group-aria-expanded:text-accent-foreground">{about(shown)}</span>
@@ -128,7 +128,7 @@ export function TimeCard({beside, track: where = 'beside'}: {beside?: ReactNode;
         {small && <div className="ml-auto">{beside}</div>}
         {/* Its place stays free at the start, so the track never moves under the hand. */}
         {!small && (
-          <Hint text="A longer track, so that you can go on to later years" side="top">
+          <Hint text="A longer track, for later years" side="top">
             <Button variant="ghost" size="icon-sm" className={cn('-mr-2 -ml-1 rounded-full text-muted-foreground', !(span < last && shown > 0) && 'invisible')} onClick={() => lab.widen()} aria-label="Longer track"><ChevronsRight /></Button>
           </Hint>
         )}

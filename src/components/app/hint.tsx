@@ -1,14 +1,16 @@
-// A name or a short explanation for a control, on hover and on focus. `data-hint` marks every control that has one, and
-// with "beside" those whose explanation stands next to them, so that a test can find the ones that say nothing.
+// A name or a short explanation for a control, on hover and on focus. The first sentence says it in fewer than ten words,
+// and what follows stands below it in a quieter tone. `data-hint` holds these words, or "beside" where the explanation stands
+// next to the control, so that a test can find the controls that say nothing and those that say too much.
 // `beyond` = this many pixels further away, where another control stands right beside this one: a hint stays as long as
 // the pointer is on it, so it would bar the way there. `beside` = what it stands next to, when that is not the control
 // itself but the group that it belongs to.
 // On a touch screen a finger that stays on a control for half a second opens it, and the control does nothing then.
-import {useEffect, useRef, useState, type MouseEvent, type PointerEvent, type ReactElement, type ReactNode, type RefObject} from 'react'
+import {useEffect, useRef, useState, type MouseEvent, type PointerEvent, type ReactElement, type RefObject} from 'react'
 import {cn} from 'cn'
 import {Kbd} from '@/components/ui/kbd'
 import {Tooltip, TooltipContent, TooltipTrigger} from '@/components/ui/tooltip'
 import {asked} from '@/state/pointer'
+import {split} from '@/state/short'
 
 /** How long the mouse has to rest on something before its name appears [ms]. */
 export const patience = 450
@@ -19,6 +21,11 @@ function passOn(e: MouseEvent<HTMLElement>) {
   words.style.pointerEvents = 'none'
   const control = below?.closest<HTMLElement>('button, a[href], label, input, [role=tab]')
   control?.focus({preventScroll: true}); control?.click()
+}
+
+export function Words({text}: {text: string}) {
+  const {main, rest} = split(text)
+  return rest ? <span className="grid gap-0.5"><span data-main="">{main}</span><span className="text-background/75">{rest}</span></span> : <span data-main="">{main}</span>
 }
 
 // A finger that stays where it is.
@@ -40,12 +47,12 @@ function useHeld(open: () => void, close: () => void) {
   }
 }
 
-export function Hint({text, keys, side = 'bottom', beyond = 0, beside, off, children}: {text: ReactNode; keys?: string; side?: 'top' | 'bottom' | 'left' | 'right'; beyond?: number; beside?: RefObject<Element | null>; off?: boolean; children: ReactElement}) {
+export function Hint({text, keys, side = 'bottom', beyond = 0, beside, off, children}: {text: string; keys?: string; side?: 'top' | 'bottom' | 'left' | 'right'; beyond?: number; beside?: RefObject<Element | null>; off?: boolean; children: ReactElement}) {
   const [open, setOpen] = useState(false), held = useHeld(() => setOpen(true), () => setOpen(false))
   return (
     <Tooltip disabled={off} open={open && !off} onOpenChange={(next, {reason}) => { if (!next || asked(reason, patience)) setOpen(next) }}>
-      <TooltipTrigger data-hint={off ? undefined : ''} render={children} {...held} />
-      <TooltipContent side={side} sideOffset={8 + beyond} anchor={beside} onClick={passOn} className={cn('max-w-64', beyond > 0 && '*:data-[slot=tooltip-arrow]:hidden')}>{text}{keys && <Kbd className="ml-1.5">{keys}</Kbd>}</TooltipContent>
+      <TooltipTrigger data-hint={off ? undefined : text} render={children} {...held} />
+      <TooltipContent side={side} sideOffset={8 + beyond} anchor={beside} onClick={passOn} className={cn('max-w-80 text-balance', beyond > 0 && '*:data-[slot=tooltip-arrow]:hidden')}><Words text={text} />{keys && <Kbd className="ml-1.5">{keys}</Kbd>}</TooltipContent>
     </Tooltip>
   )
 }

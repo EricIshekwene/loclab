@@ -50,9 +50,9 @@ function GrownGrowth({className}: {className?: string}) {
   return (
     <Card title="Growth" onClose={closePanel} className={className}>
       <div className="grid grid-cols-3 gap-1.5">
-        <Stat label="New growth" value={loc ? loc.since.toFixed(1) : '–'} unit="mm" note={loc && sinceRetwist(loc)} hint="Hair that grew since the last retwist, measured as if it were pulled straight. In the loc it lies in coils, so the loc gets longer by less." />
-        <Stat label="Length" value={loc ? loc.length.toFixed(0) : '–'} unit="mm" note={loc && `${loc.width.toFixed(1)} mm wide`} hint="From the skin to its end, as the loc hangs" />
-        <Stat label="Locked" value={loc ? Math.round(100 * loc.locked) : '–'} unit="%" note={loc && `${Math.round(100 * loc.half)}% half locked`} hint="The part of the loc where hairs are held by others every 4 mm or closer. Half locked is 4 to 10 mm." />
+        <Stat label="New growth" value={loc ? loc.since.toFixed(1) : '–'} unit="mm" note={loc && sinceRetwist(loc)} hint="Hair grown since the last retwist, pulled straight" />
+        <Stat label="Length" value={loc ? loc.length.toFixed(0) : '–'} unit="mm" note={loc && `${loc.width.toFixed(1)} mm wide`} hint="From the skin to its end, hanging" />
+        <Stat label="Locked" value={loc ? Math.round(100 * loc.locked) : '–'} unit="%" note={loc && `${Math.round(100 * loc.half)}% half locked`} hint="Part of the loc whose hairs hold each other. Locked: every 4 mm or closer. Half locked: every 4 to 10 mm." />
       </div>
       <Note className="mt-1.5">{loc ? `Loc ${loc.id} on day ${day.toLocaleString('en')}. New growth counts as if it were pulled straight.` : 'Its hairs are being counted.'}{!selected && ' Choose another loc to see its growth.'}</Note>
 
@@ -65,7 +65,7 @@ function GrownGrowth({className}: {className?: string}) {
 
       <Folds holds={grownFolds('growth')}>
         <GrownMore on="growth" />
-        <More title="What has grown" about="Everything that was counted in this loc, hair by hair">{loc && <Readings label={'Growth of loc ' + loc.id} rows={countsOf(loc)} />}</More>
+        <More title="What has grown" about="All numbers of this loc, hair by hair">{loc && <Readings label={'Growth of loc ' + loc.id} rows={countsOf(loc)} />}</More>
       </Folds>
       <Note className="mt-3 border-t border-line pt-3">{day > 0 ? `${about(day)[0].toUpperCase() + about(day).slice(1)} after the start. ` : ''}How fast hairs lock is an estimate of the model. It has not been measured on real locs.</Note>
     </Card>
@@ -82,9 +82,9 @@ function ShapedGrowth({className}: {className?: string}) {
   return (
     <Card title="Growth" onClose={closePanel} className={className}>
       <div className="grid grid-cols-3 gap-1.5">
-        <Stat label="Loose hair" value={row ? row.loose.toFixed(1) : '–'} unit="mm" note={row && day > 0 ? `${row.startLoose.toFixed(1)} at start` : 'at the start'} hint="Between the skin and the firm part of the loc" />
-        <Stat label="New growth" value={(history.produced ?? 0).toFixed(1)} unit="mm" note={row ? `${row.rate.toFixed(3)} mm/day` : ''} hint="Hair that came out of the skin since day 0" />
-        <Stat label="Locked in" value={locked.toFixed(1)} unit="mm" note={history.bound ? `${history.bound.toFixed(1)} by retwist` : 'by itself'} hint="How much of the new growth has become firm loc" />
+        <Stat label="Loose hair" value={row ? row.loose.toFixed(1) : '–'} unit="mm" note={row && day > 0 ? `${row.startLoose.toFixed(1)} at start` : 'at the start'} hint="Between the skin and the firm loc" />
+        <Stat label="New growth" value={(history.produced ?? 0).toFixed(1)} unit="mm" note={row ? `${row.rate.toFixed(3)} mm/day` : ''} hint="Hair that grew since day 0" />
+        <Stat label="Locked in" value={locked.toFixed(1)} unit="mm" note={history.bound ? `${history.bound.toFixed(1)} by retwist` : 'by itself'} hint="New growth that has become firm loc" />
       </div>
       <Note className="mt-1.5">Loc {row?.id} on day {day.toLocaleString('en')}.{!selected && ' Choose another loc to see its growth.'}</Note>
 
@@ -117,9 +117,9 @@ function ShapedGrowth({className}: {className?: string}) {
           <SettingRow name="hairSpreadPct" disabled={!on('arealRoots')} />
           <SettingRow name="rateSpread" />
           <SettingRow name="projection" />
-          <Button variant="secondary" size="sm" className="mt-1 w-full" disabled={!on('arealRoots')} onClick={() => void nextGrowth(settings)} hint="Other hairs rest and others grow faster. Day 0 stays the same." why={noHairs}>Let the same head grow differently</Button>
+          <Button variant="secondary" size="sm" className="mt-1 w-full" disabled={!on('arealRoots')} onClick={() => void nextGrowth(settings)} hint="The same head on day 0, then other growth" why={noHairs}>Let the same head grow differently</Button>
         </More>
-        <More title="What has grown" about="Lengths and numbers of hairs of this loc, now and at the start">
+        <More title="What has grown" about="This loc now, and at the start">
           {row && day > 0 && trend.length > 1 && <LoosePlot points={trend} events={events} />}
           {row && <Readings label={'Growth of loc ' + row.id} rows={[
             ['Length of the loc', mm(row.length), `${row.startLength.toFixed(1)} at start`],
@@ -133,12 +133,12 @@ function ShapedGrowth({className}: {className?: string}) {
             ...(summary ? [[summary.locs === 2 ? 'Root hairs in both locs' : 'Root hairs on the head', whole(summary.hairTotals.hairs), summary.hairTotals.densityPerCm2 ? `${whole(summary.hairTotals.densityPerCm2)} per cm²` : undefined] as [string, string, string | undefined]] : []),
           ]} />}
           <CarriedOn />
-          <Button variant="secondary" size="sm" className="mt-2 w-full" hint="A file with what each single hair has grown up to this day" onClick={() => void lab.run('Counting every hair', async () => {
+          <Button variant="secondary" size="sm" className="mt-2 w-full" hint="A file with the growth of every hair" onClick={() => void lab.run('Counting every hair', async () => {
             const report = await lab.call('growthReport', true)
             if (report) saveJson(`LocLab-growth-${settings.seed}-day-${day}`, report)
           })}>Save the growth of every hair</Button>
         </More>
-        <More title="Compare with studies" about="How fast this head grows beside the people in published studies">
+        <More title="Compare with studies" about="This head beside people in published studies">
           {summary && <table className="tabular w-full text-right text-xs">
             <thead className="text-muted-foreground"><tr className="border-b border-line"><th scope="col" className="py-1.5 text-left font-normal">Group</th><th scope="col" className="font-normal">Study<br />mm/day</th><th scope="col" className="font-normal">This head<br />mm/day</th>{day > 0 && <th scope="col" className="font-normal">By day {day.toLocaleString('en')}<br />mm</th>}</tr></thead>
             <tbody>{summary.comparison.studies.map(s => (
@@ -183,7 +183,7 @@ function Holding({holding}: {holding: Summary['holding']}) {
         <Hint text="Neighbours whose root hairs hold each other. The number says how firmly, from 0 to 1." side="top"><SelectTrigger size="sm" className="min-w-0 flex-1 text-xs" aria-label="Pairs that hold each other"><SelectValue /></SelectTrigger></Hint>
         <SelectContent>{holding.slice(0, 200).map(h => <SelectItem key={h.pair.join()} value={h.pair.join()}>{h.pair.join(' and ')}<span className="tabular ml-auto pl-3 text-muted-foreground">{h.weight.toFixed(2)}</span></SelectItem>)}</SelectContent>
       </Select>
-      <Button size="sm" variant="secondary" onClick={() => void lab.lookAtPair(value.split(',') as [string, string], !pair)} hint="Chooses these two locs and goes close to their roots">Look at it</Button>
+      <Button size="sm" variant="secondary" onClick={() => void lab.lookAtPair(value.split(',') as [string, string], !pair)} hint="Goes close to the roots of both">Look at it</Button>
     </div>
   )
 }

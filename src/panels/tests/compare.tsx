@@ -51,7 +51,7 @@ export function ComparePage() {
       </table>
       <Note className="mt-2">{found.growing.toLocaleString('en')} of its {found.hairs.toLocaleString('en')} hairs are growing, at {found.rate.toFixed(3)} mm a day{found.inactive ? '. All of them rest' : ''}. Each hair has made {found.meanNewMm.toFixed(1)} mm on average. “As on screen” uses the care on your time track.</Note>
     </div>}
-    <Button variant="secondary" size="sm" className="mt-3 w-full" disabled={!rooted || old || !found} onClick={() => void table()} hint="A table with these numbers for all locs, to open in a spreadsheet" why={rooted ? `The numbers of day ${whole(day)} are still being worked out` : 'This older case has no single hairs'}>Save this table for every loc</Button>
+    <Button variant="secondary" size="sm" className="mt-3 w-full" disabled={!rooted || old || !found} onClick={() => void table()} hint="These numbers for all locs, as a table" why={rooted ? `Day ${whole(day)} is still being worked out` : 'This older case has no single hairs'}>Save this table for every loc</Button>
 
     <Title>Same head, other growth</Title>
     <Note className="mb-2">Which hairs rest and how fast each one grows is chance. A number stands for one outcome. The head and day 0 never change with it.</Note>

@@ -48,8 +48,8 @@ export function PartPage() {
     {report?.note && <Note className="mb-2">{report.note}</Note>}
     {report?.problem ? <>
       <Note className="mb-2">{report.problem}</Note>
-      {changed && <Button size="sm" className="w-full" onClick={() => void lab.act('Settling the hair', 'standStill')} hint="The locs hang still again. Then they can be scanned.">Back to rest</Button>}
-    </> : <Button className="w-full" variant={found ? 'secondary' : 'default'} disabled={grows} onClick={() => void scan()} hint="Looks for every root hair of one loc that touches one of the other" why="The hair still grows to this day">{found ? 'Scan again' : 'Scan this day'}</Button>}
+      {changed && <Button size="sm" className="w-full" onClick={() => void lab.act('Settling the hair', 'standStill')} hint="The locs hang still, ready to be scanned">Back to rest</Button>}
+    </> : <Button className="w-full" variant={found ? 'secondary' : 'default'} disabled={grows} onClick={() => void scan()} hint="Finds root hairs of both locs that touch" why="The hair still grows to this day">{found ? 'Scan again' : 'Scan this day'}</Button>}
     {!found && !report?.problem && <Note className="mt-2">{last === undefined ? 'Finds every root hair of one loc that touches a root hair of the other. Then let the hair grow and scan again: LocLab follows the same places along the same hairs.'
       : `Last scan on day ${whole(last)}, with ${whole(report!.places)} places followed. Scan this day to see what became of them.`}</Note>}
 
@@ -74,7 +74,7 @@ export function PartPage() {
         </More>
       </Folds>
       <div className="mt-3 grid grid-cols-2 gap-1.5">
-        <Button variant="secondary" size="sm" onClick={() => void save()} hint="A file with all places and what became of them">Save this test</Button>
+        <Button variant="secondary" size="sm" onClick={() => void save()} hint="A file with everything that was followed">Save this test</Button>
         <Button variant="secondary" size="sm" onClick={() => { mark('part', null); void part('clear').then(refresh) }} hint="Forgets all places that were followed">Start over</Button>
       </div>
     </>}
@@ -112,9 +112,9 @@ function TwoHairs({count, done}: {count: number; done(): void}) {
       <Note>{pair.overlapMm < 5e-5 ? 'They just touch.' : `They overlap by ${um(pair.overlapMm)}.`}{pair.scans > 1 ? ` They touched in ${pair.scans} scans in a row, since day ${whole(pair.firstDay)}.` : ''}</Note>
       <Choice label="Hair to pull" value={side} set={v => { setSide(v); setPulled(null); setPose('start'); mark('part', pair, Number(v)) }} options={[0, 1].map(i => ({value: String(i) as '0' | '1', name: names[i], hint: `Pulls ${names[i]}, and ${names[1 - i]} is its neighbour`}))} />
       <Note className="flex items-center gap-1.5"><Dot side={0} /> pulled <Dot side={1} /> its neighbour</Note>
-      <Dial name="Pull" value={load} set={v => { setLoad(v); change() }} max={.2} step={.005} digits={3} hint="How hard the hair is pulled, on a made-up scale from 0 to 0.2" />
-      <Dial name="The grip holds up to" value={limit} set={v => { setLimit(v); change() }} max={.2} step={.005} digits={3} help={'Both are on a made-up scale from 0 to 0.2. At 0 the hairs don’t hold each other. ' + shared} />
-      <div className="grid grid-cols-2 gap-1.5"><Button size="sm" onClick={() => void pull()} hint="Pulls the chosen hair and shows whether the grip holds">Pull</Button><Button size="sm" variant="secondary" onClick={() => { mark('part', pulled?.poses[pose] ?? pair, Number(side)); lookAt(pulled?.poses[pose] ? {...pulled.poses[pose]!, owner: pulled.owner} : pair) }} hint="Goes close to the two hairs">Show them</Button></div>
+      <Dial name="Pull" value={load} set={v => { setLoad(v); change() }} max={.2} step={.005} digits={3} hint="How hard the hair is pulled. The scale from 0 to 0.2 is made up." />
+      <Dial name="The grip holds up to" value={limit} set={v => { setLimit(v); change() }} max={.2} step={.005} digits={3} help={'At 0 the hairs don’t hold each other. Both values are on a made-up scale from 0 to 0.2. ' + shared} />
+      <div className="grid grid-cols-2 gap-1.5"><Button size="sm" onClick={() => void pull()} hint="Pulls it and shows whether the grip holds">Pull</Button><Button size="sm" variant="secondary" onClick={() => { mark('part', pulled?.poses[pose] ?? pair, Number(side)); lookAt(pulled?.poses[pose] ? {...pulled.poses[pose]!, owner: pulled.owner} : pair) }} hint="Goes close to the two hairs">Show them</Button></div>
       {pulled && <div ref={result} className="grid gap-2" role="status">
         <p className="text-sm">{texts[pulled.outcome]}</p>
         <table className="tabular w-full text-right text-[13px]">
@@ -184,13 +184,13 @@ function Stuck({bundle, pairs, done}: {bundle: Bundle | null; pairs: number; don
       <p className="text-sm" role="status"><b className="tabular font-semibold">{whole(bundle.remaining)} of {whole(bundle.initial)}</b> grips from day {whole(bundle.since)} still hold.{bundle.slipped + bundle.shed + bundle.outside > 0 && ` In the last step ${whole(bundle.slipped)} slipped, ${whole(bundle.shed)} went with a shed hair and ${whole(bundle.outside)} grew out of the root.`}</p>
       {bundle.hairs.length > 0 && <>
         <Select items={items} value={chosen} onValueChange={v => { setHair(String(v)); void show(String(v), '', false) }}>
-          <Hint text="The hair that is pulled, and how many grips it has" side="top"><SelectTrigger size="sm" className="w-full" aria-label="Hair to pull"><SelectValue /></SelectTrigger></Hint>
+          <Hint text="Which hair is pulled" side="top"><SelectTrigger size="sm" className="w-full" aria-label="Hair to pull"><SelectValue /></SelectTrigger></Hint>
           <SelectContent>{items.slice(0, 300).map(i => <SelectItem key={i.value} value={i.value}>{i.label}</SelectItem>)}</SelectContent>
         </Select>
-        <Dial name="Pull" value={load} set={setLoad} max={.2} step={.005} digits={3} hint="How hard the hair is pulled, on a made-up scale from 0 to 0.2" />
-        <Dial name="Each grip holds up to" value={limit} set={setLimit} max={.2} step={.005} digits={3} hint={'Above this load a grip slips. At 0 every grip slips that carries any load. ' + shared} />
+        <Dial name="Pull" value={load} set={setLoad} max={.2} step={.005} digits={3} hint="How hard the hair is pulled. The scale from 0 to 0.2 is made up." />
+        <Dial name="Each grip holds up to" value={limit} set={setLimit} max={.2} step={.005} digits={3} help={'Above this load a grip slips. At 0 every grip slips that carries any load. ' + shared} />
         <div className="grid grid-cols-2 gap-1.5">
-          <Button size="sm" onClick={() => void act('pull', true)} hint="Pulls it, and all hairs that hang on it come along">Pull this hair</Button>
+          <Button size="sm" onClick={() => void act('pull', true)} hint="Pulls it, with all hairs that hold it">Pull this hair</Button>
           <Button size="sm" variant="secondary" onClick={() => void act('relax')} hint="Stops pulling. Grips that still hold stay.">Take the load off</Button>
         </div>
         {motion}
@@ -201,7 +201,7 @@ function Stuck({bundle, pairs, done}: {bundle: Bundle | null; pairs: number; don
           </Select>
           <Button size="sm" variant="secondary" onClick={() => void act('release')} hint="Takes this one grip away">Release this grip</Button>
         </div>}
-        <Button size="sm" variant="secondary" disabled={!bundle.solved} onClick={() => void show(chosen, held, true)} hint="Goes close to this hair and all that hang on it" why="Pull a hair first">Show the bundle</Button>
+        <Button size="sm" variant="secondary" disabled={!bundle.solved} onClick={() => void show(chosen, held, true)} hint="Goes close to this hair and its bundle" why="Pull a hair first">Show the bundle</Button>
         <Note className="flex items-center gap-1.5"><Dot side={0} /> this hair <Dot side={1} /> hairs that hang on it</Note>
       </>}
       {!bundle.hairs.length && <>{motion}<Note>No grip is left. That does not prove that the part is free.</Note></>}

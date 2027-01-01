@@ -818,7 +818,9 @@ export class Viewer {
     const mm = 1 / this.rig.density(drag.depth), move = new THREE.Vector3(dx * mm, -dy * mm, 0).applyQuaternion(camera.quaternion)
     if (drag.tool === 'move') { this.events.drag({position: move.add(drag.position).toArray()}); return }
     move.applyQuaternion(turnA.copy(this.model.quaternion).invert())
-    this.events.drag(move.add(b.fromArray(drag.start)).toArray())
+    const point = move.add(b.fromArray(drag.start)).toArray()
+    // What is drawn over the head stays in front of it, so the simulator has to know from where one looks.
+    this.events.drag(drag.tool === 'pull' || drag.tool === 'hair' ? {point, eye: a.copy(camera.position).applyMatrix4(inverse.copy(this.model.matrixWorld).invert()).toArray()} : point)
   }
   private hoverTime = 0
   private hoverAt(x: number, y: number) {

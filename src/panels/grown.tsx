@@ -102,8 +102,8 @@ export function GrownSwitch() {
   return (
     <div className="mb-2 border-b border-line pb-2">
       <SwitchRow setting={switchKey} name="Real hairs only" on={on} set={value => void lab.apply({[switchKey]: value})}
-        help={on ? 'Every hair grows from its own hole, day by day, and the loc is nothing but these hairs. So its length and thickness follow from them. Single hairs can’t be pulled here yet.'
-          : 'Grow each loc hair by hair from day 0. Without it, a loc is a solid body with hairs on its surface.'} />
+        help={on ? 'Each loc is made of its single hairs only. Every hair grows from its own hole, day by day, so length and thickness follow from them. Single hairs can’t be pulled here yet.'
+          : 'Grows each loc hair by hair from day 0. Without it, a loc is a solid body with hairs on its surface.'} />
     </div>
   )
 }

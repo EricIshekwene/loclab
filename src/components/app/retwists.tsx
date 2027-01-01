@@ -28,7 +28,7 @@ function Mark({day, left}: {day: number; left: string}) {
   const now = useDay()
   return (
     <Popover>
-      <Hint text={`Usual retwist on day ${day.toLocaleString('en')}. Click to change how often.`} side="top"><PopoverTrigger render={
+      <Hint text={`Usual retwist on day ${day.toLocaleString('en')}`} side="top"><PopoverTrigger render={
         <button type="button" style={{left}} aria-label={`Usual retwist on day ${day}`}
           className="absolute -top-1.5 z-10 grid size-5 -translate-x-1/2 place-items-center rounded-full border border-edge/60 bg-card text-primary outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-expanded:border-primary aria-expanded:bg-accent">
           <Tornado className="size-3" aria-hidden />

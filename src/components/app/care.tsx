@@ -24,6 +24,7 @@ import {reveal} from './reveal'
 import {Said, SettingRow, ValueLine} from './setting-row'
 import {Note, Title, whole} from './stats'
 import {SwitchRow} from './switch-row'
+import {Told} from './told'
 
 export const useEvents = () => { const settings = useSettings(), square = useSquare(), list = useCase(c => c.events) as CareEvent[] | undefined; return eventsOf(settings, list, square) }
 function useKind(kind: string) { const settings = useSettings(), square = useSquare(); return kindsOf(settings, square).find(k => k.kind === kind) }
@@ -46,22 +47,15 @@ const levels: Record<Fact['evidence'], string> = {
 }
 function Known({fact: {text, evidence, who = '', source = '', url}}: {fact: Fact}) {
   const unknown = evidence === 'assumption', from = who && who[0].toUpperCase() + who.slice(1)
-  return (
-    <Popover>
-      <PopoverTrigger data-hint="" openOnHover delay={320} closeDelay={140} render={
-        <button type="button" className="rounded-sm text-primary underline decoration-dotted underline-offset-3 outline-none hover:decoration-solid focus-visible:ring-[3px] focus-visible:ring-ring/50 pointer-coarse:py-1">What is known</button>} />
-      <PopoverContent side="right" sideOffset={14} className="w-72 gap-1.5 rounded-2xl p-3 text-xs leading-relaxed">
-        <PopoverTitle className="text-xs font-semibold">{levels[evidence]}</PopoverTitle>
-        <p>{text}</p>
-        {!unknown && <p className="text-muted-foreground">{from && from + '. '}{url ? <a href={url} target="_blank" rel="noreferrer" className="text-primary underline underline-offset-2">{source}</a> : !/^(own |diary$)/.test(source) && source}</p>}
-      </PopoverContent>
-    </Popover>
-  )
+  return <>
+    <p>{levels[evidence] && <b className="font-semibold text-foreground">{levels[evidence]}. </b>}{text}</p>
+    {!unknown && <p>{from && from + '. '}{url ? <a href={url} target="_blank" rel="noreferrer" className="text-primary underline underline-offset-2">{source}</a> : !/^(own |diary$)/.test(source) && source}</p>}
+  </>
 }
 
 const Badge = ({kind: {icon: Icon}}: {kind: EventKind}) => <span className="grid size-9 shrink-0 place-items-center rounded-full bg-accent text-primary"><Icon className="size-4.5" aria-hidden /></span>
 const Heading = ({kind, children}: {kind: EventKind; children: ReactNode}) => (
-  <div className="flex items-start gap-3"><Badge kind={kind} /><div className="grid flex-1 gap-0.5">{children}<p className="text-xs leading-relaxed text-muted-foreground">{kind.help}{kind.fact && <> <Known fact={kind.fact} /></>}</p></div></div>
+  <div className="flex items-start gap-3"><Badge kind={kind} /><div className="grid flex-1 gap-0.5">{children}<Told text={kind.help} about={kind.name.toLowerCase()} className="text-muted-foreground">{kind.fact && <Known fact={kind.fact} />}</Told></div></div>
 )
 
 // ---- Where ----------------------------------------------------------------------
@@ -100,7 +94,7 @@ function Place({kind, where, set}: {kind: EventKind; where: Where | undefined; s
       <div className="flex h-9 items-center gap-2 pointer-coarse:h-11">
         <span className="flex-1 text-sm font-medium">Where</span>
         <Select items={items} value={keyOf(where)} onValueChange={key => set(whereOf(key as string))}>
-          <Hint text="The whole head, one part of it, or only one loc" side="top"><SelectTrigger size="sm" className="h-7 max-w-48 text-xs pointer-coarse:h-10" aria-label="Where"><SelectValue /></SelectTrigger></Hint>
+          <Hint text="Which locs it is done to. Left and right are as you see the face." side="top"><SelectTrigger size="sm" className="h-7 max-w-48 text-xs pointer-coarse:h-10" aria-label="Where"><SelectValue /></SelectTrigger></Hint>
           <SelectContent align="end">{items.map(i => <SelectItem key={i.value} value={i.value}>{i.label}</SelectItem>)}</SelectContent>
         </Select>
       </div>
@@ -120,8 +114,8 @@ function Fields({kind, event, set, remove}: {kind: EventKind; event: CareEvent; 
     <div className="grid gap-1">
       <div className="flex h-9 items-center gap-2 pointer-coarse:h-11">
         <span className="flex-1 text-sm font-medium">On day</span>
-        <NumberField hint="Days after the start. It gets its mark on the time bar there." value={event.day} min={kind.first} grid={1} typing={setTyped} say={say} set={next => { setTyped(null); set({day: next!}) }} aria-label="On day" className="h-8 w-24 text-right pointer-coarse:h-10" />
-        {remove && <Button variant="ghost" size="icon-sm" className="-mr-1.5 rounded-full" onClick={remove} aria-label={`Remove ${kind.name.toLowerCase()} on day ${event.day}`} hint="Takes it away, as if it had never been done"><Trash2 /></Button>}
+        <NumberField hint="The day on which it is done" value={event.day} min={kind.first} grid={1} typing={setTyped} say={say} set={next => { setTyped(null); set({day: next!}) }} aria-label="On day" className="h-8 w-24 text-right pointer-coarse:h-10" />
+        {remove && <Button variant="ghost" size="icon-sm" className="-mr-1.5 rounded-full" onClick={remove} aria-label={`Remove ${kind.name.toLowerCase()} on day ${event.day}`} hint="Removes it, as if it was never done"><Trash2 /></Button>}
       </div>
       <Said text={said} />
       <p className="tabular text-xs text-muted-foreground">
@@ -130,7 +124,7 @@ function Fields({kind, event, set, remove}: {kind: EventKind; event: CareEvent; 
       {kind.where !== 'head' && (kind.kind === 'combine' ? <Together where={event.where} set={where => set({where})} /> : <Place kind={kind} where={event.where} set={where => set({where})} />)}
       {kind.options.map(item => <ValueLine key={item.key} name={`${kind.kind}.${item.key}`} item={item} value={Number(event[item.key] ?? item.value)} usual={item.value} set={value => set({[item.key]: value})} />)}
       {kind.settings?.map(key => <SettingRow key={key} name={key} />)}
-      {kind.again.length > 0 && <SwitchRow name="Repeat" help="It is done again and again from this day on" on={repeated(event)} set={on => set({every: on ? usually : 0, times: 0})} />}
+      {kind.again.length > 0 && <SwitchRow name="Repeat" help="From this day on, again and again" on={repeated(event)} set={on => set({every: on ? usually : 0, times: 0})} />}
       {repeated(event) && kind.again.map(item => item.key === 'every' ? {...item, min: 1, value: usually} : item).map(item =>
         <ValueLine key={item.key} name={`${kind.kind}.${item.key}`} item={item} value={Number(event[item.key])} usual={item.value} set={value => set({[item.key]: value})} />)}
     </div>
@@ -224,7 +218,7 @@ function Plan() {
         if (next.where === undefined) delete next.where
         lab.store.set({plan: next})
       }} />
-      <div className="grid grid-cols-2 gap-1.5"><Button type="submit" size="sm" disabled={!placed(kind, event)} hint="Puts it on the time bar and makes the hair anew" why="Choose the loc first">Add</Button><Button type="button" variant="secondary" size="sm" onClick={close} hint="Nothing is added">Cancel</Button></div>
+      <div className="grid grid-cols-2 gap-1.5"><Button type="submit" size="sm" disabled={!placed(kind, event)} hint="Adds it on this day" why="Choose the loc first">Add</Button><Button type="button" variant="secondary" size="sm" onClick={close} hint="Nothing is added">Cancel</Button></div>
     </form>
   )
 }
@@ -241,7 +235,7 @@ export function Care() {
   }, [!plan, events.length])
   if (!kindsOf(settings, square).length) return null
   return <>
-    <Title action={!plan && openKinds(settings, square).length > 0 && <Button ref={add} variant="secondary" size="xs" onClick={() => lab.plan()} aria-label="Add care on a certain day" hint="A wash, a cut, a retwist or something else on a day that you choose"><Plus />Add</Button>}>Care on a certain day</Title>
+    <Title action={!plan && openKinds(settings, square).length > 0 && <Button ref={add} variant="secondary" size="xs" onClick={() => lab.plan()} aria-label="Add care on a certain day" hint="Add a wash, a cut, a retwist or more"><Plus />Add</Button>}>Care on a certain day</Title>
     {plan && <div className={cn(events.length > 0 && 'mb-1.5')}><Plan /></div>}
     {events.length > 0 && <ul className="grid gap-1.5">{events.map(event => <CareRow key={event.id} event={event} fresh={event.id === fresh} />)}</ul>}
     {!events.length && !plan && <Note>{square ? 'Nothing so far. Loose hair can be cut, or much of it can fall at once.' : grown ? 'Nothing besides the habits below. Add a single wash, a retwist, rain or a cut.' : 'Nothing is done to the hair. Add a retwist or a separation and it appears on the time track.'}</Note>}
@@ -281,7 +275,7 @@ function Mark({group, left}: {group: CareEvent[]; left: string}) {
   const {icon: Icon} = kind
   return (
     <Popover>
-      <Hint text={one ? `${kind.name} on day ${whole(event.day)}. Click to change it.` : 'Click to see what is done on these days'} side="top"><PopoverTrigger render={
+      <Hint text={one ? `${kind.name} on day ${whole(event.day)}` : 'Click to see what is done on these days'} side="top"><PopoverTrigger render={
         <button type="button" style={{left}} aria-label={one ? `${kind.name} on day ${event.day}` : `${group.length} things ${last === event.day ? `on day ${last}` : `from day ${event.day} to ${last}`}`}
           className={cn('tabular absolute -top-2 z-20 grid size-6 -translate-x-1/2 place-items-center rounded-full border border-edge/60 bg-card text-[11px] font-semibold text-primary outline-none',
             'after:absolute after:-inset-1.5 hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-expanded:border-primary aria-expanded:bg-accent')}>

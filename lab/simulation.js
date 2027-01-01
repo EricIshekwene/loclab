@@ -1855,6 +1855,7 @@ export class Simulation {
   drag(target) {
     const {grip} = this
     if (!grip) return
+    if (!this.living && target.point) target = target.point
     if (grip.kind === 'turn' || grip.kind === 'move') {
       if (target.quaternion) this.targetRotation.fromArray(target.quaternion).normalize()
       if (target.position) this.targetPosition.fromArray(target.position).clampLength(0, 240)
@@ -1897,7 +1898,27 @@ export class Simulation {
       if (point) grip.uv = living.placeUnder(point)
       if (target.forceN >= 0) grip.forceN = target.forceN
     } else if (Array.isArray(target)) grip.target = target.slice()
+    else if (target?.eye) grip.target = this.inSight(target)
     else if (Number.isFinite(target?.angle)) grip.wanted = target.angle
+  }
+  /** Where a hand with a loc goes that follows a pointer: as deep in the picture as the place where it took hold, but never behind skin. There it goes over the skin, still right under the pointer.
+   * @param {object} aim - what the pointer asks for
+   * @param {number[]} aim.point - its place at that depth [mm]
+   * @param {number[]} aim.eye - where the picture is seen from [mm]
+   * @returns {number[]} place for the point in the hand [mm]
+   * @equation the last place on the way from the eye to `point` where the loc fits beside the head, looked for every 2 mm within 300 mm; it comes forward by at most 3 times the way of the pointer, so that nobody pulls hard with a small move at the edge of the head
+   * @source geometry; who draws a loc over a face wants to see it in front of the face
+   * @limits none
+   */
+  inSight({point, eye}) {
+    const {grip, solver} = this
+    if (grip.kind !== 'loc' && grip.kind !== 'twist') return point.slice()
+    const way = point.map((x, k) => x - eye[k]), far = hypot(...way), at = t => eye.map((x, k) => x + t / far * way[k])
+    // The skin answers only to what touches it, and not to what is deep in the head. So this comes from outside.
+    const touches = t => { const place = at(t), free = solver.outside(grip.id, grip.index, place); return hypot(...free.map((x, k) => x - place[k])) > .1 }
+    let near = max(0, far - 300)
+    while (near < far && !touches(near + 2)) near += 2
+    return near < far ? at(max(near, far - 3 * hypot(...point.map((x, k) => x - grip.start[k])))) : point.slice()
   }
 
   /** Opens the hand.

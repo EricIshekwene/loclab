@@ -103,7 +103,7 @@ export function Callout({small}: {small: boolean}) {
         {!pull && <>{!byHair && !pulls && <Hint text="Pull it. That switches real physics on." keys="P" side="top"><Button variant="ghost" size="icon-sm" className="-mr-1 rounded-full" onClick={() => lab.setTool('pull')} aria-label="Pull this loc"><Hand /></Button></Hint>}
         {back || <Hint text="Closer to its root" side="top"><Button variant="ghost" size="icon-sm" className="rounded-full" onClick={() => lab.viewer.focus(id, true)} aria-label="Zoom to the root"><ZoomIn /></Button></Hint>}
         {!byHair && whole && <Hint text="Look under the skin at its root" side="top"><Button variant="ghost" size="icon-sm" className="-ml-1 rounded-full" onClick={() => lab.lookUnder(id)} aria-label="Look under the skin"><Layers2 /></Button></Hint>}
-        <Button variant="secondary" size="sm" className="rounded-full pr-2" aria-expanded={open} onClick={details} hint={byHair ? 'Its length and thickness, and what you can do with it' : 'Its numbers, its neighbours, and values of its own'}>Details<ChevronRight /></Button>
+        <Button variant="secondary" size="sm" className="rounded-full pr-2" aria-expanded={open} onClick={details} hint={byHair ? 'Its numbers, and what you can do with it' : 'Its numbers, its neighbours, and values of its own'}>Details<ChevronRight /></Button>
         {leave}</>}
       </div>}
     </div>

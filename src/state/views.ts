@@ -24,9 +24,9 @@ export interface ViewInfo {
 }
 const panels: PanelName[] = ['hair', 'head', 'growth', 'tools', 'tests']
 export const views: ViewInfo[] = [
-  {view: 'head', name: 'Full head', about: 'Every loc on the head', hint: 'The whole head with all its locs. With physics on you can pull a loc and turn the head.', words: 'whole all locs', opening: 'Opening the full head', path: '/', tools: ['pull', 'turn', 'move'], panels},
-  {view: 'pair', name: 'Two locs', about: 'Two neighbours with all their hairs', hint: 'Two locs side by side on their piece of scalp. Here you can pull a loc or one single hair.', words: 'pair close strand crop', opening: 'Opening two locs', path: '/two-locs', tools: ['pull', 'hair', 'turn', 'move'], panels},
-  {view: 'scalp', name: 'Scalp', about: 'A square of skin with single hairs', hint: 'A small square cut out of the scalp, with every single hair and the layers down to the bone. Here you can pull a hair.', words: 'square skin root follicle single hair strand close', opening: 'Opening the scalp', path: '/scalp', tools: ['hair'], panels: ['hair', 'head', 'growth', 'tools']},
+  {view: 'head', name: 'Full head', about: 'Every loc on the head', hint: 'The whole head with all its locs', words: 'whole all locs', opening: 'Opening the full head', path: '/', tools: ['pull', 'turn', 'move'], panels},
+  {view: 'pair', name: 'Two locs', about: 'Two neighbours with all their hairs', hint: 'Two locs side by side, down to single hairs', words: 'pair close strand crop', opening: 'Opening two locs', path: '/two-locs', tools: ['pull', 'hair', 'turn', 'move'], panels},
+  {view: 'scalp', name: 'Scalp', about: 'A square of skin with single hairs', hint: 'A small square of scalp with every single hair', words: 'square skin root follicle single hair strand close', opening: 'Opening the scalp', path: '/scalp', tools: ['hair'], panels: ['hair', 'head', 'growth', 'tools']},
 ]
 export const viewOf = (view: View) => views.find(v => v.view === view)!
 // On a square of scalp there are no guides. Who looks at them in another view sees the hairs there.

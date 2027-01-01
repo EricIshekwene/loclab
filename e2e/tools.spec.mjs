@@ -19,15 +19,15 @@ const beside = (app, id, [x, y]) => app.look(([id, x, y]) => {
 // tight: `more` times as far from its root as it is long up to the hand, on the
 // side where the screen has more room. Where a narrow screen ends before that,
 // it is grabbed nearer to its root.
-async function tight(app, id, share, more = 1.06) {
+async function tight(app, id, share, more = 1.04) {
   const from = await app.on(id, share)
   const [to, fits] = await app.look(([id, [x, y], more]) => {
-    const {viewer} = lab, {live} = viewer.hair.find(id), hit = viewer.pick(x, y), root = viewer.locate(live.subarray(0, 3))
+    const {viewer} = lab, {live} = viewer.hair.find(id), hit = viewer.pick(x, y), at = 3 * Math.round(hit.index), root = viewer.locate(live.subarray(0, 3)), held = viewer.locate(live.subarray(at, at + 3))
     let long = 0
     for (let i = 3; i <= 3 * hit.index; i += 3) long += Math.hypot(live[i] - live[i - 3], live[i + 1] - live[i - 2], live[i + 2] - live[i - 1])
-    const across = root.x + long * more * viewer.rig.density(root.depth) * (root.x < innerWidth / 2 ? 1 : -1)
-    // And 15 mm lower than the root.
-    return [[Math.max(16, Math.min(innerWidth - 16, across)), root.y + 15 * viewer.rig.density(root.depth)], across >= 16 && across <= innerWidth - 16]
+    // 15 mm lower than the root, and as deep in the picture as the place that is held.
+    const wide = Math.sqrt(Math.max(0, (long * more) ** 2 - 15 ** 2 - (held.depth - root.depth) ** 2)), across = root.x + wide * viewer.rig.density(held.depth) * (root.x < innerWidth / 2 ? 1 : -1)
+    return [[Math.max(16, Math.min(innerWidth - 16, across)), root.y + 15 * viewer.rig.density(held.depth)], across >= 16 && across <= innerWidth - 16]
   }, [id, from, more])
   if (!fits && share > .2) return tight(app, id, share - .05, more)
   expect(fits, 'the screen has room for a tight loc').toBe(true)
@@ -177,14 +177,14 @@ test('tools: a hair that snaps', async ({app}) => {
       const p = viewer.locate(live.subarray(3 * i, 3 * i + 3)), x = p.x + beside * info.radius * viewer.rig.density(p.depth), {y} = p
       if (!p.inside || document.elementFromPoint(x, y) !== canvas) continue
       const aim = viewer.aimAt(x, y, false, viewer.pick(x, y)), found = await lab.ask('hairAt', aim.ray, aim.tolerance, aim.pixel, aim.skin)
-      if (/^S/.test(found?.id.split('/')[1])) return [x, y]
+      if (/^S/.test(found?.id.split('/')[1])) { const root = viewer.locate(live.subarray(0, 3)); return [x, y, root.x, root.y] }
     }
     return null
   })
   expect(spot, 'a hair of the surface').not.toBeNull()
   const label = page.getByRole('group', {name: /^(Surface|Loose) hair/}), lost = () => app.look(() => lab.case.readings?.lost.break ?? 0), {width, height} = page.viewportSize()
-  // As far as the screen allows.
-  const far = ([x, y]) => Math.hypot(x - spot[0], y - spot[1]), to = [[20, 20], [width - 20, 20], [20, height - 20], [width - 20, height - 20]].sort((a, b) => far(b) - far(a))[0]
+  // As far from the root of its loc as the screen allows.
+  const far = ([x, y]) => Math.hypot(x - spot[2], y - spot[3]), to = [[20, 20], [width - 20, 20], [20, height - 20], [width - 20, height - 20]].sort((a, b) => far(b) - far(a))[0]
   await app.drag(spot, to, {steps: 24, wait: 40}, async () => { await expect.poll(lost, {timeout: 40_000}).toBeGreaterThan(0); await expect(label).toContainText('snapped'); await expect(label).not.toContainText('drag it') })
   await app.openCard('Tools'); await expect(app.card).toContainText(/Hairs lost: [\d, a-z]*\d+ snapped/)
   await app.press('Put back'); expect(await lost()).toBe(0)
@@ -205,7 +205,7 @@ test('tools: a label beside the axis figure', async ({app}) => {
 test('tools: hairs everywhere on a loc', async ({app}) => {
   // Wherever one sees a loc there is a hair to take, also where it hangs behind the head: this view draws only two pieces of the scalp.
   let hidden = null
-  const from = side => app.look(side => { if (side === 'below') { const {viewer} = lab; viewer.fly(viewer.rig.whole(-.6, -.3), true); viewer.invalidate() } else lab.face(side, true) }, side)
+  const from = side => app.look(side => { if (side === 'below') { const {viewer} = lab; viewer.fly(viewer.rig.whole(.9, -.3), true); viewer.invalidate() } else lab.face(side, true) }, side)
   for (const side of ['threeQuarter', 'front', 'left', 'back', 'right', 'below']) {
     await from(side); await app.still()
     const {asked, none, behind} = await app.look(async () => {
@@ -252,7 +252,7 @@ test('tools: real physics', async ({app}) => {
   await app.openCard('Tools'); await app.use('gravity')
   const flip = app.card.getByRole('switch', {name: 'Real physics'})
   await app.type('gravity', 3); await expect.poll(on).toBe(true); await expect(flip).toBeChecked()
-  await expect.poll(away).toBeGreaterThan(1); await expect(app.card).toContainText(/The hair moves/)
+  await expect.poll(away).toBeGreaterThan(1); await expect(app.card).toContainText(/The hair moves|of real speed/)
   await flip.click(); await expect.poll(on).toBe(false)
   await app.press('Let the hair hang')
   await expect.poll(() => app.value('gravity')).toBeCloseTo(9.81, 1); await expect.poll(on).toBe(true)
@@ -336,6 +336,6 @@ test('tools: readings', async ({app}) => {
   await expect.poll(() => app.look(() => lab.case.recorded)).toBeGreaterThan(20)
   await app.card.getByRole('switch', {name: 'Real physics'}).click(); await expect.poll(() => app.look(() => lab.case.playing)).toBe(false)
   const {name, json} = await app.file(() => all.getByRole('button', {name: 'Save the last motion'}).click())
-  expect(name).toBe(`Motion-${await app.value('seed')}.json`)
+  expect(name).toBe(`LocLab-${await app.value('seed')}-two-locs-day-0-motion.json`)
   expect(json.format).toBe('LocLab.Motion.5')
 })

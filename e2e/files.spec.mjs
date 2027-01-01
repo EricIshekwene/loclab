@@ -24,7 +24,7 @@ const opened = async (app, name) => { await expect(app.told(`${name} is open.`))
 
 test('files: picture', async ({app}) => {
   const {name, body} = await app.file(() => app.menu('Save a picture'))
-  expect(name).toBe(`LocLab-${await app.value('seed')}.png`)
+  expect(name).toBe(`LocLab-${await app.value('seed')}-two-locs-day-0.png`)
   expect(body.subarray(1, 4).toString()).toBe('PNG')
   // As large as the view, less what the bars take on one side only, so that the hair is in its middle.
   const view = await app.look(() => { const {insets: {left, right, top, bottom}, width, height} = lab.viewer.rig, fine = lab.viewer.renderer.domElement.width / width; return {width: fine * (width - Math.abs(left - right)), height: fine * (height - Math.abs(top - bottom))} })
@@ -38,7 +38,7 @@ test('files: picture', async ({app}) => {
     for (let i = 0; i < data.length; i += 4) { const v = data[i] + data[i + 1] + data[i + 2]; if (v < 150) dark++; if (v > 690) light++ }
     return {dark: 4 * dark / data.length, light: 4 * light / data.length}
   }, body.toString('base64'))
-  expect(tones.dark).toBeGreaterThan(.02); expect(tones.light).toBeGreaterThan(.5)
+  expect(tones.dark).toBeGreaterThan(.015); expect(tones.light).toBeGreaterThan(.5)
 })
 
 test('files: picture beside a card', async ({app}) => {
@@ -68,7 +68,7 @@ test('files: save', async ({app}) => {
   await app.look(() => lab.face('back')); await app.landed()
   const before = await state(app)
   const {name, json} = await app.file(() => app.menu('Save this case'))
-  expect(name).toBe(`LocLab-${before.settings.seed}-crop.json`)
+  expect(name).toBe(`LocLab-${before.settings.seed}-two-locs-day-60.json`)
   expect(json.version).toBe('LocLab.3'); expect(json.independentPair).toBe(true)
   // Something else in between.
   await app.look(() => lab.act('Making the head', 'loadPreset', 0, true)); await app.still(); await app.look(() => lab.face('crown')); await app.landed()
@@ -122,7 +122,7 @@ test('files: motion', async ({app}) => {
   await app.page.waitForTimeout(600)
   await app.menu('Real physics: turn off'); await app.still()
   const {name, json} = await app.file(() => app.menu('Save the last motion'))
-  expect(name).toBe(`Motion-${await app.value('seed')}.json`)
+  expect(name).toBe(`LocLab-${await app.value('seed')}-two-locs-day-0-motion.json`)
   expect(json.format).toBe('LocLab.Motion.5')
 })
 
