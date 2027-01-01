@@ -41,16 +41,16 @@ const pictures = {
   'under-the-skin': async name => { const page = await open('/', {size: [1440, 900], alone: false, set: 'await new Promise(r => setTimeout(r, 1500)); lab.lookUnder("L04.08")'}); await page.waitForFunction(() => lab.viewer.layerNames.length > 6); await shot(page, name) },
   'year-with-care': async name => shot(await open('/', {settings: {...hairs, ageDays: 365}}), name),
   'year-without-care': async name => shot(await open('/', {settings: {...hairs, ...without, ageDays: 365}}), name),
-  // The same pair at nine dates, in one view that fits the last of them.
+  // The same pair at nine dates. The view follows the hair, so the piece of scalp tells the scale.
   'loc-over-time': async name => {
-    const days = [0, 25, 52, 90, 180, 270, 365, 548, 730], page = await open('/two-locs', {size: [420, 620], scale: 1.5, settings: {...hairs, ageDays: days.at(-1)}}), frames = []
+    const days = [0, 25, 52, 90, 180, 270, 365, 548, 730], page = await open('/two-locs', {size: [640, 560], scale: 1.1, settings: {...hairs, ageDays: days.at(-1)}}), frames = []
     for (const day of days) {
-      await page.evaluate(day => { lab.state.away = true; return lab.apply({ageDays: day}) }, day); await ready(page)
+      await page.evaluate(day => lab.apply({ageDays: day}), day); await ready(page)
       frames.push((await page.screenshot({type: 'png'})).toString('base64'))
     }
     await page.close()
-    const sheet = await browser.newPage({viewport: {width: 2100, height: 1380}, deviceScaleFactor: 1}), word = day => day < 365 ? `Day ${day}` : day === 365 ? 'One year' : day === 730 ? 'Two years' : '18 months'
-    await sheet.setContent(`<style>body {margin: 0; background: #faf9f5; font: 600 26px system-ui, sans-serif; color: #1d1b16} main {display: grid; grid-template-columns: repeat(5, 420px)} figure {margin: 0; text-align: center} img {display: block; width: 420px} figcaption {padding: 4px 0 26px}</style>
+    const sheet = await browser.newPage({viewport: {width: 1920, height: 1860}, deviceScaleFactor: 1}), word = day => day < 365 ? `Day ${day}` : day === 365 ? 'One year' : day === 730 ? 'Two years' : '18 months'
+    await sheet.setContent(`<style>body {margin: 0; background: #faf9f5; font: 600 26px system-ui, sans-serif; color: #1d1b16} main {display: grid; grid-template-columns: repeat(3, 640px)} figure {margin: 0; text-align: center} img {display: block; width: 640px} figcaption {padding: 4px 0 26px}</style>
       <main>${frames.map((f, i) => `<figure><img src="data:image/png;base64,${f}"><figcaption>${word(days[i])}</figcaption></figure>`).join('')}</main>`)
     await sheet.waitForFunction(() => [...document.images].every(i => i.complete)); writeFileSync(new URL(name + '.jpg', media), await sheet.screenshot({type: 'jpeg', quality: 88, fullPage: true})); await sheet.close()
   },
