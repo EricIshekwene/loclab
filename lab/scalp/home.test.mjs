@@ -68,9 +68,9 @@ test('a loc that recoils from the hardest pull unwinds again',()=>{
 })
 
 test('a loc that is carried over to the other side of its root finds its way back',()=>{
- // The second one is led so far round that its neck stands past half a turn when the hand opens.
- for(const [id,angle,least] of [['L01.06',240,90],['R01.06',300,180]]){
-  const sim=new Simulation(engine,'pair').open(),{scalp}=sim.living,first=shape(sim,id),at=sim.hold({kind:'loc',id,index:round(.6*(first.length-1))}),{n}=sim.find(id),o=Array.from(scalp.locs.get(id).origin)
+ // The first two hang as in files from before. The second one is led so far round that its neck stands past half a turn when the hand opens.
+ for(const [id,angle,least,settings] of [['L01.06',240,90,{hangs:false}],['R01.06',300,180,{hangs:false}],['L01.06',270,90,{}],['R01.06',240,60,{}]]){
+  const sim=new Simulation(engine,'pair').open(settings),{scalp}=sim.living,first=shape(sim,id),at=sim.hold({kind:'loc',id,index:round(.6*(first.length-1))}),{n}=sim.find(id),o=Array.from(scalp.locs.get(id).origin)
   // The hand goes round the root, over the top, about an axis that lies in the skin.
   const arm=at.map((x,k)=>x-o[k]),axis=unit(cross(arm,n)),side=cross(axis,arm),total=angle*PI/180,steps=round(Math.abs(total)*hypot(...arm)/6.7)
   for(let i=1;i<=steps;i++){const t=total*i/steps;sim.drag(arm.map((x,k)=>o[k]+x*cos(t)+side[k]*sin(t)+axis[k]*dot(axis,arm)*(1-cos(t))));sim.integrate()}

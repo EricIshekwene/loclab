@@ -67,6 +67,30 @@ test('groups of up to 24 places: every force fits the way that all forces togeth
  assert.ok(most<=own.rounds)
 })
 
+test('the give of a group can come as one matrix or loc by loc, the forces are the same',()=>{
+ const r=dice(23)
+ let worst=0,places=0
+ for(let k=0;k<120;k++){
+  // Some locs, each place between two of them or between one and something that is not in the group.
+  const many=2+Math.floor(7*r()),count=1+Math.floor(20*r()),size=3*count,list=[],own=Array.from({length:many},()=>[]),M=new Float64Array(size*size)
+  for(let c=0;c<count;c++){
+   const n=[r()-.5,r()-.5,r()-.5],l=hypot(...n),dent=1.5*r()-.3,a=Math.floor(many*r()),b=(a+1+Math.floor((many-1)*r()))%many
+   list.push(placeAt({c,x:n[0]/l,y:n[1]/l,z:n[2]/l,at:n.map(v=>v/l*(8-dent)),free:[0,0,0].map(()=>.3*(r()-.5)),...(k%5===4&&c%3===0?{stiff:.4*r(),ref:n}:{})}))
+   own[a].push(c);if(c%4)own[b].push(c)
+  }
+  const blocks=own.filter(l=>l.length).map(own=>{
+   // A loc gives way as J J^T with a random J: a proper give, whatever the places.
+   const n=3*own.length,wide=n+2,J=Float64Array.from({length:n*wide},()=>.6*(r()-.5)),block=new Float64Array(n*n)
+   for(let p=0;p<n;p++)for(let q=0;q<n;q++){let sum=0;for(let i=0;i<wide;i++)sum+=J[p*wide+i]*J[q*wide+i];block[p*n+q]=sum;M[(3*own[Math.floor(p/3)]+p%3)*size+3*own[Math.floor(q/3)]+q%3]+=sum}
+   return {own,block}
+  })
+  const turns=balance(list,blocks,law),forces=list.map(one=>one.force.slice());for(const one of list)one.force=[0,0,0]
+  assert.equal(balance(list,M,law),turns);places+=count
+  worst=max(worst,...list.flatMap((one,c)=>one.force.map((x,i)=>abs(x-forces[c][i]))))
+ }
+ assert.ok(places>900&&worst<1e-9,`a force differs by ${worst} N`)
+})
+
 test('two pieces touch where their surfaces lie deepest in each other',()=>{
  const r=dice(5),out=[0,0,0,0,0,0,0],lerp=(x,c,s)=>x[c]+s*(x[3+c]-x[c])
  let worst=0,inside=0
@@ -107,8 +131,8 @@ test('a loc gives way to a push as `give` says, with its root fixed and with a f
  const rods=sim.solver.rods;assert.ok(rods[0].neck&&!rods[1].neck,'the first loc moves its own neck now, the other does not')
  for(const rod of rods){
   rod.gather(1/180,.035);rod.work()
-  const {stem,n}=rod,list=[[stem-1,.3],[stem+1,.6],[stem+4,0],[stem+4,.5],[n,1]].map(([i,s],c)=>({A:rod,i,s,B:null,j:0,u:0,c,force:[0,0,0]})),size=3*list.length,M=new Float64Array(size*size)
-  rod.give(list.slice(),M,size)
+  const {stem,n}=rod,list=[[stem-1,.3],[stem+1,.6],[stem+4,0],[stem+4,.5],[n,1]].map(([i,s],c)=>({A:rod,i,s,B:null,j:0,u:0,c,force:[0,0,0]})),size=3*list.length,{own,block:M}=rod.give(list.slice())
+  assert.deepEqual(own,[0,1,2,3,4],'the places come from the root to the tip')
   let worst=0,largest=0
   const where=()=>list.flatMap(one=>{const out=[0,0,0];rod.wayOf(one,out);return out})
   for(let q=0;q<size;q++){

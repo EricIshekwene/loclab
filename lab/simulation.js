@@ -38,6 +38,7 @@ import {fixedBelow} from './hair/root-hairs.js'
 import {hairBase} from './hair/settings.js'
 import {summaryOf} from './hair/summary.js'
 import {neighboursOf} from './hair/ties.js'
+import {hang, hangKeys, resting} from './scalp/hang.js'
 import {choices as scalpChoices} from './scalp/index.js'
 import {choices as rodChoices, firmness, Rods, stiffPart} from './scalp/rods.js'
 import {hasScalp, scalpBase, scalpKeys, scalpOf, withoutScalp} from './scalp/settings.js'
@@ -147,6 +148,10 @@ export class Simulation {
     this.generatedAt = 9.81
     // Stiffness and weight with which the drawn locs are in balance.
     this.formedWith = {stiffness: base.stiffness, density: base.density}
+    // Resting lines that came with a file and differ from the ones found here (Map of id → points), or null.
+    this.rests = null
+    // The guides that a preview showed last, until the case itself is laid anew.
+    this.glanced = null
     this.ticks = 0
     this.solver = null
     this.grip = null
@@ -349,26 +354,73 @@ export class Simulation {
 
   // Guides are a pure function of the case, so the last few sets are kept.
   // Going back to one, by undo or by hand, returns it at once.
-  drawn(settings, edits, pair, older = false, events = []) {
+  // A glance is quicker: locs that hang start from the shape that was seen last. It is not kept.
+  drawn(settings, edits, pair, older = false, events = [], glance = false) {
     // The scalp moves the guides of a case. It does not change how they are made.
     const used = withoutScalp(settings)
     for (const key of ['patch', 'cross', 'slack', 'damping']) delete used[key]
-    // Only the free-hanging pair is settled with its own weight and stiffness.
-    if (!this.independent) for (const key of ['stiffness', 'density']) delete used[key]
+    // Only locs that hang are laid with their own weight and stiffness, and the pair of older cases.
+    if (!this.independent && !settings.hangs) for (const key of ['stiffness', 'density']) delete used[key]
+    if (settings.hangs) for (const key of hangKeys) if (key in settings) used[key] = settings[key]
     // What comes later than today changes nothing yet.
     const done = grown(settings) ? until(events, settings.ageDays) : []
     const key = JSON.stringify([used, edits, this.independent ? pair : null, older, ...(done.length ? [done] : [])])
     let inventory = this.generated.get(key)
     if (inventory) this.generated.delete(key)
     else {
+      const brief = glance && settings.hangs, own = Object.keys(edits).length > 0, lay = brief ? this.glance() : own ? this.among(pair, older, events) : this.lay
       inventory = this.independent
-        ? makePairInventory(this.engine, settings, edits, pair, older, done)
-        : makeInventory(this.engine, settings, edits, older, done)
+        ? makePairInventory(this.engine, settings, edits, pair, older, done, lay)
+        : makeInventory(this.engine, settings, edits, older, done, lay)
+      if (brief) return this.glanced = inventory
       while (this.generated.size >= keptInventories) this.generated.delete(this.generated.keys().next().value)
     }
     this.generated.set(key, inventory)
     return inventory
   }
+  /** Lets fresh guides hang down to rest. Given to the generator, which calls it once all locs are drawn.
+   * @param {object[]} locs - all guides of a case, as drawn; they get new lines [mm]
+   * @param {object} settings - settings of that case [as in lab/settings.js]
+   * @param {object} [from] - where to begin: {seen} or {among}, guides by name, see `hang` [mm]
+   * @returns {undefined} changes the lines
+   * @equation see `hang` in lab/scalp/hang.js
+   * @source this file
+   * @limits none
+   */
+  lay = (locs, settings, from = {}) => { hang(locs, {engine: this.engine, settings, scalp: {...scalpOf(scalpBase), ...scalpOf(settings)}, stemOf: h => this.stemMm(h, settings), ...from}) }
+  /** The same for a head in which single locs have their own values. The others lie as they do without these values, so only what has changed moves, and only that has to be drawn again.
+   * @param {(string[]|null)} pair - as in `drawn` [none]
+   * @param {boolean} older - as in `drawn` [none]
+   * @param {object[]} events - as in `drawn` [none]
+   * @returns {Function} like `lay`. The head without own values comes from `drawn`, which keeps the last ones [none]
+   * @equation see `hang` in lab/scalp/hang.js
+   * @source this file
+   * @limits hang-own
+   */
+  among(pair, older, events) {
+    return (locs, settings) => this.lay(locs, settings, {among: new Map(this.drawn(settings, {}, pair, older, events).map(h => [h.id, h]))})
+  }
+  /** The same for a preview, which has to come quickly.
+   * @returns {Function} like `lay`; it lays the locs of the case itself. The ones of the first day, which the generator hands over after them, keep their drawn lines: a preview shows no hairs that are measured by them [none]
+   * @equation see `hang` in lab/scalp/hang.js
+   * @source this file
+   * @limits hang-brief
+   */
+  glance() {
+    let laid = false
+    return (locs, settings) => {
+      if (!laid) this.lay(locs, settings, {seen: new Map((this.glanced ?? this.inventory).map(h => [h.id, h]))})
+      laid = true
+    }
+  }
+  /** Does a scalp setting decide how stiff the locs are, and so how they hang at rest?
+   * @param {string} key - full name of the setting [none]
+   * @returns {boolean} true when the locs have to be laid again after a change of it
+   * @equation none, bookkeeping
+   * @source `hangKeys` in lab/scalp/hang.js
+   * @limits none
+   */
+  shapes(key) { return this.settings.hangs && hangKeys.includes(key) }
   // The same guides, back in the pose that they were generated in.
   guides(settings, edits, pair, older, events) {
     const inventory = this.drawn(settings, edits, pair, older, events)
@@ -445,6 +497,7 @@ export class Simulation {
     this.formedWith = {stiffness: this.settings.stiffness, density: this.settings.density}
     if (this.independent) this.settings.patch = true
     this.older = false
+    this.rests = this.glanced = null
     this.inventory = this.guides(this.settings, this.edits, resetSections ? crownPair : this.pair, false, this.events)
     this.archive.clear()
     if (resetSections) { this.pair = crownPair.slice(); this.selected = '' }
@@ -612,15 +665,13 @@ export class Simulation {
   }
   /** Length of the first part of a loc, which moves with its neck as one body.
    * @param {object} h - guide of the loc [mm]
+   * @param {object} [s] - settings of the case that the guide belongs to; those of this case without it [as in lab/settings.js]
    * @returns {number} length along the loc [mm]
    * @equation outgrowth of the first day + `stem` of lab/scalp/rods.js; of a loc made of its own hairs the part in which 95 % of its root hairs end
    * @source lab/scalp/rods.js, lab/hair/root-hairs.js
    * @limits rod-stem
    */
-  stemMm(h) {
-    const {settings: s} = this
-    return grown(s) ? fixedBelow(h, s, scalpChoices.reach) : s.growth + rodChoices.stem
-  }
+  stemMm(h, s = this.settings) { return grown(s) ? fixedBelow(h, s, scalpChoices.reach) : s.growth + rodChoices.stem }
   /** The lowest joint of a loc at which a hand can hold the loc itself.
    * @param {object} h - guide of the loc [mm]
    * @returns {number} number of the joint [none]
@@ -799,7 +850,7 @@ export class Simulation {
       return
     }
     this.halt(); this.mark()
-    if (scalpKeys.includes(key)) { this.settings[key] = value; this.reskin(); return }
+    if (scalpKeys.includes(key) && !this.shapes(key)) { this.settings[key] = value; this.reskin(); return }
     if (key === 'stage') {
       if (!this.locks.has('length')) this.settings.length = stageLengths[value]
       else this.notice('Length is locked, so it stays at ' + this.settings.length + ' mm.')
@@ -823,7 +874,7 @@ export class Simulation {
     if (sameValue(next, this.settings)) return
     const regrid = next.count !== this.settings.count || next.pattern !== this.settings.pattern
     this.halt(); this.mark()
-    const bare = sameValue(withoutScalp(next), withoutScalp(this.settings))
+    const bare = sameValue(withoutScalp(next), withoutScalp(this.settings)) && !scalpKeys.some(key => next[key] !== this.settings[key] && this.shapes(key))
     if (!bare) this.keepCare(next)
     if (next.seed !== this.settings.seed) this.regroupAll()
     this.settings = next
@@ -869,7 +920,7 @@ export class Simulation {
   }
   // What the guides would look like at other settings, without changing the case.
   look(partial) {
-    const {settings, edits, pair, events} = this.lookedAt(partial), {patch} = settings, inventory = this.drawn(settings, edits, pair, false, events)
+    const {settings, edits, pair, events} = this.lookedAt(partial), {patch} = settings, inventory = this.drawn(settings, edits, pair, false, events, true)
     const shown = patch ? pair.map(id => inventory.find(h => h.id === id)) : inventory
     const boxes = patch ? {patchBoxes: shown.map(h => h.box)} : null
     // Copies in the generated pose. The guides on screen can be these same ones.
@@ -2405,7 +2456,7 @@ export class Simulation {
       staticPose: this.staticPose, settling: this.resting, generatedAt: this.generatedAt, formedWith: {...this.formedWith}, changed: this.changed, ticks: this.ticks, shift: this.shift.slice(),
       peaks: {...this.peaks}, head: this.head(), scope: this.scope, inventory: this.inventory, pose, carried: this.carried,
       probes: structuredClone(this.probesAtHome()), archive: structuredClone([...this.archive]), released: structuredClone(this.released),
-      hair: this.hair, gripPercent: this.gripPercent, material: this.material, older: this.older,
+      hair: this.hair, gripPercent: this.gripPercent, material: this.material, older: this.older, rests: this.rests,
       scalp: this.living?.scalp ? this.living.snapshot() : null, pulled: this.pulled.snapshot(), awaiting: this.awaiting,
     }
   }
@@ -2453,7 +2504,11 @@ export class Simulation {
     }
     this.awaiting = e.awaiting
     this.events = e.events ?? []
-    const inventory = e.inventory ?? this.guides({...e.settings, gravity: e.generatedAt, ...e.formedWith}, e.edits, e.pair, e.older, this.events)
+    let {inventory} = e
+    if (!inventory) {
+      inventory = this.guides({...e.settings, gravity: e.generatedAt, ...e.formedWith}, e.edits, e.pair, e.older, this.events)
+      if (e.rests) inventory = resting(inventory, e.rests)
+    }
     for (const h of inventory) {
       const saved = e.pose.get(h.id)
       for (let i = 0; i < h.line.length; i++) h.line[i] = [saved.line[3 * i], saved.line[3 * i + 1], saved.line[3 * i + 2]]
@@ -2464,7 +2519,7 @@ export class Simulation {
       inventory, settings: {...e.settings}, locks: new Set(e.locks), edits: e.edits, pair: e.pair.slice(), selected: e.selected,
       staticPose: e.staticPose, generatedAt: e.generatedAt, formedWith: {...e.formedWith}, changed: e.changed, ticks: e.ticks, shift: e.shift.slice(), peaks: {...e.peaks},
       scope: e.scope, carried: e.carried, probes: structuredClone(e.probes), archive: new Map(structuredClone(e.archive)),
-      released: structuredClone(e.released), hair: e.hair, gripPercent: e.gripPercent, material: e.material, older: e.older,
+      released: structuredClone(e.released), hair: e.hair, gripPercent: e.gripPercent, material: e.material, older: e.older, rests: e.rests, glanced: null,
     })
     this.position.fromArray(e.head.position); this.rotation.fromArray(e.head.quaternion)
     this.targetPosition.copy(this.position); this.targetRotation.copy(this.rotation)
@@ -2533,7 +2588,7 @@ export class Simulation {
     this.halt()
     this.awaiting = this.due = null
     Object.assign(this, {
-      older: c.older, inventory: c.inventory, settings, locks: new Set(plain ? [...c.locks, ...scalpKeys] : c.locks), edits: c.edits, pair: c.pair.slice(), selected: record.selected || '',
+      older: c.older, rests: c.rests, glanced: null, inventory: c.inventory, settings, locks: new Set(plain ? [...c.locks, ...scalpKeys] : c.locks), edits: c.edits, pair: c.pair.slice(), selected: record.selected || '',
       events: c.events,
       staticPose: record.staticPose ?? (!record.changed && record.ticks === 0 && settings.gravity === 9.81),
       generatedAt: c.gravity, formedWith: c.formedWith, changed: legacy ? true : !!record.changed, ticks: record.ticks, shift: record.shift.slice(),

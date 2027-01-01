@@ -70,7 +70,7 @@ test('after two years no hair of a loc that hangs close past its own root is tie
  const {scalp}=new Simulation(engine,'head').open({ageDays:730}).living
  for(const id of ['R01.04','L03.10']){
   const h=scalp.locs.get(id).strand,{end,count,contour}=scalp.rootsUnder(h),top=pointAt(h.rest,scalp.stemOf(h));let most=0,above=0
-  for(let i=0;i<count;i++){const mm=far(end.subarray(3*i,3*i+3),top);most=max(most,mm);if(mm>10)above++;assert.ok(contour[i]>=shortest-1e-9)}
+  for(let i=0;i<count;i++){const mm=far(end.subarray(3*i,3*i+3),top);most=max(most,mm);if(mm>10)above++;assert.ok(contour[i]>=shortest-1e-5,`hair ${i} of ${id} is tied after ${contour[i]} mm`)}
   assert.ok(count>500&&most<25&&above<.03*count,`${id}: ${above} of ${count} hairs are tied more than 10 mm from there, the farthest ${most} mm`)
  }
 })

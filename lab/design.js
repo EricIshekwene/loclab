@@ -98,13 +98,14 @@ export function describe(s,local={},cells,events=[],body=guideFor){
    return {_mat:record.active,id:cell.id,growthLength,history:tracked?history:undefined,seed:cell.seed,...onHead,box:cell.box,traits,offset,local:edit}
  })
 }
-export function makeInventory(E,s,edits,legacyRest=false,events=[]){
- return buildInventory(E,s,edits,legacyRest,undefined,events)
+// `lay` lets the locs hang to rest, see `hang` in lab/scalp/hang.js. Without it, and in cases from before, they keep the lines that the generator drew.
+export function makeInventory(E,s,edits,legacyRest=false,events=[],lay=null){
+ return buildInventory(E,s,edits,legacyRest,undefined,events,lay)
 }
 // The section grid supplies addresses and seeded traits. Only these two
 // sections enter either the current or the day-zero mechanical solve.
-export function makePairInventory(E,s,edits,ids=['L01.06','R01.06'],legacyRest=false,events=[]){
- return buildInventory(E,{...s,patch:true},edits,legacyRest,cellsOf(s,ids,events),events)
+export function makePairInventory(E,s,edits,ids=['L01.06','R01.06'],legacyRest=false,events=[],lay=null){
+ return buildInventory(E,{...s,patch:true},edits,legacyRest,cellsOf(s,ids,events),events,lay)
 }
 function cellsOf(s,ids,events=[]){
  if(!Array.isArray(ids)||ids.length!==2)throw Error('Select two neighbouring sections.')
@@ -126,7 +127,7 @@ export function ungrown(s,edits={},ids=null,events=[]){
 export function sectionsOf(s,edits={},events=[],cells=undefined){
  const all=[];describe(s,edits,cells,events,h=>{all.push({h,get count(){return footprint(h,s).hairs}});return null});return all
 }
-function buildInventory(E,s,edits,legacyRest,cells,events=[]){
+function buildInventory(E,s,edits,legacyRest,cells,events=[],lay=null){
  const options=cells?{...s,patchBoxes:cells.map(c=>c.box.slice())}:{...s,patch:false}
  const slots=describe(s,edits,cells,events)
  const inv=E.generate(slots,options)
@@ -152,6 +153,8 @@ function buildInventory(E,s,edits,legacyRest,cells,events=[]){
    }
  }
  if(s.arealRoots&&!legacyRest)relaxExtremes(inv,E,s)
+ // So far the locs have drawn shapes. Now each of them hangs down from its root by its own weight and stiffness, over the head and the other locs.
+ if(s.hangs&&lay&&!legacyRest)lay(inv,options)
  // Locs that somebody combined hang as one body. That comes last, because everything above keeps locs apart.
  if(grown(s))E.unite(inv,slots,options)
  for(let h of inv)h.rest=h.line.map(p=>p.slice())
@@ -161,7 +164,7 @@ function buildInventory(E,s,edits,legacyRest,cells,events=[]){
  // Day-zero contours use the same support, active sections and edits.
  // Omit the temporary geometry from the serialized case.
  if(s.arealRoots&&!grown(s)&&(s.ageDays>0||s.serviceDay===0)){
-   const start=buildInventory(E,{...s,ageDays:0,serviceDay:-1,separationDay:-1},edits,legacyRest,cells)
+   const start=buildInventory(E,{...s,ageDays:0,serviceDay:-1,separationDay:-1},edits,legacyRest,cells,[],lay)
    inv.forEach((h,i)=>Object.defineProperty(h,'_start',{value:start[i]}))
  }
  return inv

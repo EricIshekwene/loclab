@@ -29,6 +29,7 @@ import {Loc,startsOf} from './loc.js'
 import {holesOf,speedsOf} from './loose.js'
 import {sortedTo} from './newparts.js'
 import {regroup} from './regroup.js'
+import {fixedIn} from './root-hairs.js'
 import {opensTo,plotOf,slide,tools} from './roots.js'
 import {valuesOf} from './settings.js'
 import {guideOf,hairsOf,runs,shapeOf} from './shape.js'
@@ -242,11 +243,11 @@ export const isTold=name=>told.has(name)
 /** Puts a guide away that `guideFor` gives out from now on, wherever it was made. */
 export function tell(name,guide){told.delete(name);while(told.size>=mostTold)told.delete(told.keys().next().value);told.set(name,guide)}
 export function forgetTold(){told.clear()}
-/** Number of holes, length of the loc, mean half width, the locs that it has grown together with, and at every joint of the motion engine half width, hair in the cut, packing, holds, weight and stiffness, see `guideOf` in shape.js. */
+/** Number of holes, length of the loc, mean half width, the locs that it has grown together with, how far up its root hairs are fixed (`fixed`, see `fixedIn` in root-hairs.js), and at every joint of the motion engine half width, hair in the cut, packing, holds, weight and stiffness, see `guideOf` in shape.js. */
 export function guideFor(h,s,count){
  const name=nameOf(h,s);let g=told.get(name)
  if(!g){
-  const S=grownTo(h,s,count),{shape}=S,long=max(2,shape.length),wide=shape.wide.reduce((a,w)=>max(a,w),0)/2,n=max(3,min(mostJoints,ceil(long/jointMm(wide))));g=guideOf(shape,n,hairOf(s));g={...g,holes:S.records.count,length:long,half:mean(g.radii),touched:touchedIn(S.loc)}
+  const S=grownTo(h,s,count),{shape}=S,long=max(2,shape.length),wide=shape.wide.reduce((a,w)=>max(a,w),0)/2,n=max(3,min(mostJoints,ceil(long/jointMm(wide))));g=guideOf(shape,n,hairOf(s));g={...g,holes:S.records.count,length:long,half:mean(g.radii),touched:touchedIn(S.loc),fixed:fixedIn(S)}
  }
  tell(name,g);know(placeOn(h,s),g.holes);return copied(g)
 }

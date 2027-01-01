@@ -27,6 +27,8 @@ export const base = {
   ...extra, ...rootDefaults,
   balancedOverhang: true, naturalLocking: true, joinRoots: true, cohesion: 1, cycling: true, productionKey: 0,
   fieldGrowth: true, coherentRoots: true, organicShaft: true, refinePose: true, taperRoot: true, arealRoots: true,
+  // Every loc hangs down to rest by its own weight (lab/scalp/hang.js). Cases from before keep the lines that were drawn.
+  hangs: true,
   idlePct: 12, hairSpreadPct: 24, count: 134, stage: 3, diameter: 8, length: 151, growth: 9,
   gravity: 9.81, seed: 2026, variation: .75, part: .35, bend: .5, patch: false, width: 1, depth: 1, frizz: .65,
   cross: false, finish: .7, curl: .3, tip: .45, pattern: 0, lengthSpread: .75, diameterSpread: .75,
@@ -40,7 +42,7 @@ export const base = {
 export const olderFileDefaults = {
   ...draws, balancedOverhang: false, naturalLocking: false, joinRoots: true, cohesion: 1, cycling: false,
   wearDays: 7, mixMm: 6, productionKey: 0, fieldGrowth: false, coherentRoots: false, organicShaft: false,
-  refinePose: false, taperRoot: false, arealRoots: false,
+  refinePose: false, taperRoot: false, arealRoots: false, hangs: false,
 }
 
 export const stock = (stage, patch = false) => ({
@@ -97,7 +99,7 @@ const drawn = [
   {key: 'damping', group: 'material', label: 'Damping', min: 0, max: 1, step: .01, evidence: assumption,
     help: 'How quickly a swing dies out. Not calibrated on real locs.', live: true},
   {key: 'density', group: 'material', label: 'Density', unit: 'kg/m³', min: 40, max: 300, step: 1, evidence: assumption,
-    help: 'Mass of a dry loc for its size, with the air in it. It follows from what one seller of locs writes. Nobody has published a weighed loc.', live: true},
+    help: 'Mass of a dry loc for its size, with the air in it. It follows from what one seller of locs writes. Nobody has published a weighed loc. A loc made of real hairs weighs what its hairs weigh.', live: true},
 ]
 
 const loussouarn = 'Loussouarn et al. 2016, DOI 10.1684/ejd.2015.2726'

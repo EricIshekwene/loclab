@@ -9,6 +9,7 @@ import {sameLinks} from './felting.js'
 import {checkRecords, geometryFor} from './individual.js'
 import {validateProbes} from './probes.js'
 import {checkEvents} from './hair/events.js'
+import {resting} from './scalp/hang.js'
 import {on as grown} from './hair/grown.js'
 import {checkNames, gridAt} from './hair/parting.js'
 import {completedHair, hairBase, hasHair, switchKey, wrongHair} from './hair/settings.js'
@@ -162,11 +163,23 @@ export function checkedPose(o, independent, guides) {
   const equal = (a, b) => Array.isArray(a) && a.length === b.length && a.every((x, k) => same(x, b[k]))
   // Older scenes can contain a sharp bend that is no longer generated. Accept
   // the older geometry only if the complete set of guides matches it.
-  const older = settings.arealRoots && !legacy && inventory.some(h => {
+  const differs = settings.arealRoots && !legacy && inventory.some(h => {
     const rest = saved.get(h.id)?.rest
     return Array.isArray(rest) && h.rest.some((p, i) => !equal(p, rest[i]))
-  })
+  }), older = differs && !settings.hangs
   if (older) inventory = guides({...settings, gravity, ...formedWith}, edits, pair, true, events)
+  // Where the locs hang to rest is searched, and another version or another browser can end a little beside it.
+  // Then the pose of the file counts. Every loc still has to keep its root and the length of each of its pieces.
+  const rests = differs && settings.hangs ? new Map([...saved].map(([id, h]) => [id, h.rest])) : null
+  if (rests) {
+    for (const h of inventory) {
+      const rest = rests.get(h.id), long = (l, i) => vec(l[i]).distanceTo(vec(l[i - 1]))
+      check(Array.isArray(rest) && rest.length === h.rest.length && equal(rest[0], h.rest[0]))
+      for (const p of rest) vector(p, 3, max(3000, h.L + 700))
+      for (let i = 1; i < rest.length; i++) check(abs(long(rest, i) - long(h.rest, i)) < 1e-5)
+    }
+    inventory = resting(inventory, rests)
+  }
 
   const lines = new Map(), velocities = new Map(), rolls = new Map(), feeds = new Map()
   for (const h of inventory) {
@@ -201,7 +214,7 @@ export function checkedPose(o, independent, guides) {
     }
     lines.set(h.id, a.line)
   }
-  return {legacy, older, settings, edits, locks, pair, events, camera, gravity, formedWith, inventory, lines, velocities, rolls, feeds}
+  return {legacy, older, rests, settings, edits, locks, pair, events, camera, gravity, formedWith, inventory, lines, velocities, rolls, feeds}
 }
 
 // The parts of a case that hang on the posed guides. Call after the lines are in place.
