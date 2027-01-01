@@ -23,13 +23,17 @@ import {Clock,phases} from './clock.js'
 import {Life} from './life.js'
 import {Loc} from './loc.js'
 import {holesOf,speedsOf} from './loose.js'
-import {plotOf} from './roots.js'
+import {plotOf,slide} from './roots.js'
 import {valuesOf} from './settings.js'
 import {guideOf,hairsOf,runs,shapeOf} from './shape.js'
 import {across,cross} from './vectors.js'
 import {bent} from './way.js'
 const {PI,ceil,floor,max,min,round,sqrt}=Math
 
+/** Bending stiffness of the mean hair of a case, about its flat side, when it is dry [N mm2]. @equation E pi/4 a b^3, a and b = half of its width and of its thickness */
+export const bendOf=s=>{const {hairModulus:E,hairWide:w,hairThin:t}=scalpOf(s);return 1000*E*PI/4*(w/2000)*(t/2000)**3}
+/** How wet the hair of a case is today: 0 = dry, 1 = soaked. */
+export const dampOf=s=>scalpOf(s).wetness
 /** Is this a case of the growth engine? */
 export const on=s=>s['hair.on']===true
 /** Day of the case. */
@@ -65,7 +69,7 @@ const pulled=v=>v.start===5&&!v.retwistEvery?.3:1
 const lives=new Map(),kept=new Map()
 const lifeOf=(seed,v,care)=>{const own=care.filter(e=>e.head),key=seed+JSON.stringify([v,own]);if(!lives.has(key)){while(lives.size>=8)lives.delete(lives.keys().next().value);lives.set(key,new Life({seed,values:v,care:own}))}return lives.get(key)}
 
-const keyOf=(h,s)=>{const scalp=scalpOf(s);return JSON.stringify([s.seed,h.id,h.box,h.p,h.n,s.width,s.depth,s.count,s.pattern,refined(s),valuesOf(s),scalp.unitDensity,scalp.hairWide,scalp.hairThin,scalp.hairSpread,scalp.follicleTurn])},refined=s=>!!(s.coherentRoots&&s.wearDays>0)
+const keyOf=(h,s)=>{const scalp=scalpOf(s);return JSON.stringify([s.seed,h.id,h.box,h.p,h.n,s.width,s.depth,s.count,s.pattern,refined(s),valuesOf(s),scalp.unitDensity,scalp.hairWide,scalp.hairThin,scalp.hairSpread,scalp.hairModulus,scalp.follicleTurn])},refined=s=>!!(s.coherentRoots&&s.wearDays>0)
 /** How many sections are kept with their holes, their locs and the marks of these: 2 to 4 MB each. */
 let room=300
 /** Keeps fewer or more sections from now on, for a worker that knows how many it works on. */
@@ -82,7 +86,7 @@ export function sectionOf(h,s,expected){
  const n=h.n,a=across([1,0,0],n)??across([0,1,0],n),b=cross(n,a),at=new Float64Array(2*count),rise=new Float64Array(count)
  for(let k=0;k<count;k++){let x=0,y=0,z=0;for(let c=0;c<3;c++){const d=records.position[3*k+c]-h.p[c];x+=d*a[c];y+=d*b[c];z+=d*n[c]}at[2*k]=x;at[2*k+1]=y;rise[k]=z}
  let area=0;for(let k=0;k<count;k++)area+=PI/4*records.wide[k]*records.thin[k]/1e6/count
- const given={seed:s.seed,id:number(h.id),values:v,count,who:holesOf(records),wide:records.wide,thin:records.thin,run:runs(at,count,usualHalf(count,area),pulled(v)),...speedsOf(records,scalp,v,s.seed),plot:plotOf(records,h.box,around(h,s)),normal:n,life:lifeOf(s.seed,v,[])}
+ const given={seed:s.seed,id:number(h.id),values:v,count,who:holesOf(records),wide:records.wide,thin:records.thin,run:runs(at,count,usualHalf(count,area),pulled(v)),...speedsOf(records,scalp,v,s.seed),plot:plotOf(records,h.box,around(h,s)),stiff:bendOf(s)/slide.bend,normal:n,life:lifeOf(s.seed,v,[])}
  S={records,given,at,axes:{side:a,along:b,out:n},dip:bowl(at,rise,count),first:new Loc(given),locs:[],marks:[],every:firstMarks,loc:null,shape:null}
  while(kept.size>=room)kept.delete(kept.keys().next().value);kept.set(key,S);return S
 }

@@ -60,11 +60,13 @@ test('a place along the loc is found again',async()=>{
 test('free stretches lie outside the body, in order from the root, and what they say about the hair adds up',async()=>{
  for(const day of days){
   const {s,h}=await locOn(day),F=surfaceOfGrown(h,s),m=F.from.length,step=k=>F.long[F.hair[k]]/(F.starts[F.hair[k]+1]-F.starts[F.hair[k]]-1);assert.ok(m>20,`day ${day}: only ${m} stretches`) // a fresh coil shows few, a loc of a year thousands
-  for(const list of [F.to,F.hair,F.open,F.fromRoot,F.middle])assert.equal(list.length,m);for(const list of [F.numbers,F.hole,F.generation,F.width,F.rooted,F.long])assert.equal(list.length,F.kinds.length);assert.equal(F.starts.length,F.kinds.length+1);assert.equal(F.points.length,3*F.joint.length)
+  for(const list of [F.to,F.hair,F.open,F.fromRoot,F.middle])assert.equal(list.length,m);for(const list of [F.buried,F.held,F.force,F.give])assert.equal(list.length,2*m);for(const list of [F.numbers,F.hole,F.generation,F.width,F.rooted,F.long])assert.equal(list.length,F.kinds.length);assert.equal(F.starts.length,F.kinds.length+1);assert.equal(F.points.length,3*F.joint.length)
   for(let k=0;k<m;k++){
    const id=F.hair[k];assert.ok(F.from[k]>=F.starts[id]&&F.to[k]<F.starts[id+1]&&F.to[k]>F.from[k]);assert.ok(Math.abs(F.fromRoot[k]-(F.from[k]-F.starts[id])*step(k))<1e-3)
    if(k&&F.hair[k-1]===id)assert.ok(F.from[k]>=F.to[k-1]-1,'stretches of a hair overlap');assert.ok(F.buried[2*k]>=0&&F.buried[2*k+1]>=0&&F.fromRoot[k]+(F.to[k]-F.from[k])*step(k)+F.buried[2*k+1]<=F.long[id]+1e-3)
    if(F.rooted[id])assert.equal(F.numbers[id],F.hole[id]);assert.equal(F.kinds[id],F.rooted[id]?1:2)
+   // A hair that stands in the skin does not come out with its root end. The nearer a stretch is to an end, the less holds that end.
+   assert.equal(F.force[2*k]===Infinity&&F.rooted[id]===1,F.rooted[id]===1);if(k&&F.hair[k-1]===id)assert.ok(F.force[2*k]>=F.force[2*k-2]*(1-1e-6)&&F.force[2*k+1]<=F.force[2*k-1]*(1+1e-6));for(let side=0;side<2;side++)assert.ok(F.force[2*k+side]>=0&&F.give[2*k+side]>=0&&F.give[2*k+side]<=F.long[id])
    for(let i=F.from[k];i<=F.to[k];i++){const p=[0,1,2].map(c=>F.points[3*i+c]),b=F.ball.subarray(4*k,4*k+4);assert.ok(Math.hypot(p[0]-b[0],p[1]-b[1],p[2]-b[2])<=b[3]+1e-3)}
   }
  }

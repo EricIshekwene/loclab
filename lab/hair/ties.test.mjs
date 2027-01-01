@@ -17,6 +17,8 @@ const {abs,hypot,min}=Math
 await insideAll();const engine=await loadEngine(),neglected={'hair.retwistEvery':0,'hair.separateBy':0},made=new Map()
 const open=(day,more={})=>{const key=day+JSON.stringify(more);if(!made.has(key))made.set(key,new Simulation(engine,'pair').open({...hairBase,'hair.on':true,ageDays:day,...more}));return made.get(key)}
 const named=(id,x)=>`${id}/${x.hole}/${x.generation}/${x.part}`
+/** Numbers that a hair with this name has in the lists of its loc. */
+const numbersOf=(loc,x)=>Array.from({length:loc.count+loc.fallenCount},(_,n)=>n).filter(n=>{const a=loc.hairAt(n);return a.k===x.hole&&a.gen===x.generation&&a.part===x.part&&(n>=loc.count||loc.lengthOf(n)>0)})
 
 test('a hair between two locs has one end in each, seen from either side',()=>{
  const sim=open(365,neglected),s=sim.settings,[h,g]=sim.strands,mine=tiesOf(h,g,s),theirs=tiesOf(g,h,s),S=grownTo(h,s,footprint(h,s).hairs),T=grownTo(g,s,footprint(g,s).hairs)
@@ -32,6 +34,24 @@ test('a hair between two locs has one end in each, seen from either side',()=>{
    const o=(x.rooted===h.id?S:T).records.position,d=[0,1,2].map(c=>o[3*x.hole+c]-own.p[c]),a=L.axes,u=d[0]*a.side[0]+d[1]*a.side[1]+d[2]*a.side[2],v=d[0]*a.along[0]+d[1]*a.along[1]+d[2]*a.along[2];assert.ok((u*e.x+v*e.y)/hypot(u,v)/half>.999)
   })
  }
+})
+test('both ends of a crossing hair name the hair that it is tangled with there, and say how far it gives before it slides',()=>{
+ const sim=open(365,neglected),s=sim.settings,pair=sim.strands,[h,g]=pair,{hairs}=tiesOf(h,g,s),of=new Map(pair.map(x=>[x.id,grownTo(x,s,footprint(x,s).hairs)])),place=(id,k)=>Array.from(of.get(id).records.position.subarray(3*k,3*k+3)),across=[],own=[];let third=0
+ for(const x of hairs)x.ends.forEach((e,i)=>{
+  if(e.skin){assert.equal(e.with,null);assert.equal(e.give,0);return}
+  const w=e.with;if(w.hole===null){third++;assert.ok(!of.has(w.id)&&of.get(pair[i].id).loc.plot.ids.includes(w.id),'a third loc beside it');return}
+  // In the other loc it has gone round a hair of that loc. In its own, a hair of the other loc may have gone round it.
+  const {loc}=of.get(w.id);if(pair[i].id!==x.rooted)assert.equal(w.id,pair[i].id);assert.notEqual(named(w.id,w),named(x.rooted,x))
+  const numbers=numbersOf(loc,w);assert.equal(numbers.length,1,`${named(w.id,w)} is one hair of this loc`)
+  // On its own side the two are in the books of one loc, so the other hair says the same.
+  if(w.id===x.rooted&&pair[i].id===w.id){const me=numbersOf(loc,x);assert.equal(me.length,1);assert.ok(loc.tanglesOn(numbers[0]).some(t=>t.a===me[0]||t.b===me[0]),'both know of the tangle')}
+  const d=hypot(...place(x.rooted,x.hole).map((v,c)=>v-place(w.id,w.hole)[c]));(w.id===x.rooted?own:across).push(d);assert.ok(e.give>=0&&e.give<=e.hidden)
+ })
+ const middle=l=>l.sort((a,b)=>a-b)[l.length>>1];assert.ok(across.length>=20&&own.length>=20&&third<.3*own.length,`${across.length} across, ${own.length} in one loc, ${third} with a third one`);assert.ok(middle(across)<5&&middle(own)<4,`holes of two tangled hairs stand ${middle(across).toFixed(1)} mm apart across the part, ${middle(own).toFixed(1)} mm in one loc`)
+})
+test('wet hair slides more easily and breaks more easily',()=>{
+ const dry=open(365,neglected),wet=open(365,{...neglected,'scalp.wetness':1}),half=open(365,{...neglected,'scalp.wetness':.5}),[a,b,c]=[dry,wet,half].map(x=>tiesOf(...x.strands,x.settings).hairs);assert.equal(a.length,b.length)
+ a.forEach((x,i)=>{const y=b[i],z=c[i];assert.ok(abs(y.strength/x.strength-.79)<1e-9);x.ends.forEach((e,j)=>{const f=y.ends[j].force;if(e.force===Infinity)assert.equal(f,Infinity);else{assert.ok(abs(f/e.force-.54)<1e-9);assert.ok(abs(z.ends[j].force/e.force-.77)<1e-9);assert.ok(e.hidden<1||y.ends[j].give>=.99*e.give,'its coils are softer, too')}})})
 })
 test('a hair that has slid holds as much less as there is less of it inside',()=>{
  for(const force of [.001,.02,.3]){

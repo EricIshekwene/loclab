@@ -314,6 +314,16 @@ static number weakest(int h,word to,int rest,int act){
 }
 /** A hand draws hair h out of what holds it in the neighbour `to`, on the weakest way. @returns what it took, as in `weakest`; 1e300 = it does not come out */
 number export(release)(int h,int to){holding();return weakest(h,(word)to,0,1);}
+/** What it takes to draw a part of hair h out of everything that holds it: what lies beyond the place x, as far as its tip, or with `rootEnd` as far as its root end. That end slides through its tangles, and the drag of the whole part counts; where it is easier, the other hairs slide off it instead, from some tangle on. `ready` goes before.
+ *  @returns tangles of the strongest pull on the weakest way, 1e300 when it does not come out: there is a knot on the way, or its root end stands in the skin */
+number export(gripOf)(int h,number x,int rootEnd){
+ if(rootEnd&&h<count)return 1e300;
+ const number tip=tipAt(h),root=rootAt(h),part=rootEnd?carried(root)-carried(most(x,tip)):carried(least(x,root))-carried(tip);const int m=numberOf[h];upTo((unsigned long)((word *)(T+used)+m+1));word *on=(word *)(T+used);int n=0,windings=0,knot=0;number best=0;
+ for(word j=headOf[h];j!=nothing;j=*nextOf(T+j,h))if(rootEnd?T[j].x>=x:T[j].x<=x)on[n++]=j;
+ each(p,n){const tangle *t=T+on[rootEnd?n-1-p:p];knot|=isKnot(t);windings+=kindOfTangle(t)!=HOOK;best=least(most(best,easier(t)),knot?1e300:most(1,windings)+part);}
+ return most(best,part);
+}
+void export(ready)(void){holding();}
 /** One row for every hair and every neighbour whose hairs it is wound round: hair; neighbour + 1; what gets it out there, and out of everything else (see `weakest`; 1e300 for what stands in the skin); windings with that neighbour; other tangles; place of the last one before the two sides part, as seen from the skin, in the neighbour and here (NaN = nothing holds it here, it comes straight from the skin); place of the knot in the neighbour that comes first from here, NaN when there is none; hooks with that neighbour.
  *  They lie at `where(10)` behind everything else. @returns how many */
 enum {OFHAIR,TO,THERE,HERE,TURNS,OTHERS,CROSSES,STAYS,KNOT,HOOKS,ROW};

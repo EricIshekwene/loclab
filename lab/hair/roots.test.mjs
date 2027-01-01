@@ -7,7 +7,8 @@ import {checkEvents} from './events.js'
 import {laws} from './laws.js'
 import {Life} from './life.js'
 import {Loc} from './loc.js'
-import {between,crossing,gripsOf,plotOf,reach,tools} from './roots.js'
+import {wetSnapShare} from '../scalp/strand.js'
+import {between,breaks,crossing,giveOf,gripsOf,plotOf,reach,slide,slides,tools} from './roots.js'
 import {books,checkTangles,sameLoc} from './test-tools.mjs'
 import {usual} from './variables.js'
 const {abs,floor,hypot,max,min}=Math
@@ -88,6 +89,21 @@ test('after a hand has opened a part, nothing holds the two there, and it closes
   const o={seed,events:[{day:400,kind:'separate',force:40,tool:2,liftMm:0}]},before=pair({seed},400),after=pair(o,400),later=pair(o,580);assert.ok(before.root>1,`seed ${seed}: ${before.root} N before`);assert.equal(after.hairs.length,0,`seed ${seed}`);assert.ok(after.most<.05,`${after.most} N right after`)
   assert.ok(later.root>after.root);const top=max(...later.grips.slice(0,4)),far=max(0,...later.grips.slice(later.grips.length>>1));assert.ok(top>far,`seed ${seed}: ${top} N near the skin, ${far} N further out`)
  }
+})
+test('how a hair holds follows the single hairs that were drawn out in strand physics',()=>{
+ const loc={values:{friction:1},stiff:1},force=(mm,turns,packing,damp=0)=>1000*slides(turns+mm*slide.drag*(packing/slide.at)**slide.power,loc,damp),near=(x,want,share,what)=>assert.ok(abs(x/want-1)<share,`${what}: ${x.toFixed(2)} instead of ${want}`)
+ // Means of 95 single 4C hairs, tangled wet and drawn dry: root loose 9.8 mN, tip loose 7.8, held at the other end 8.1, with 11 to 19 mm inside and 1.5 to 4 windings round hairs they have to pass.
+ near(force(13.6,4.5,.022),9.8,.15,'root end loose');near(force(14.4,2.5,.022),7.8,.15,'tip loose')
+ // The same hairs wet, with half and with twice the friction.
+ near(force(14,3,.022,1)/force(14,3,.022),.54,.01,'wet against dry');loc.values.friction=2;near(force(14,3,.022)/(loc.values.friction=1,force(14,3,.022)),2,.01,'twice the friction: 2.25 in the solved pulls')
+ // How far the pulled end moves until the force is half of its largest, and nine tenths of it.
+ const at=(share,mm,F,curvature)=>{const f=F/mm,k=slide.straight*slide.bend*curvature**2;return (1-1/2.6)/f*(share*F-k*Math.log(1+share*F/k))};near(at(.5,14,.0088,.914),2.13,.1,'4C, half');near(at(.9,14,.0088,.914),4.96,.1,'4C, nine tenths');near(at(1,14,.0088,.914),giveOf(14,.0088,{curvature:.914,contour:2.6}),.001,'4C, all of it')
+ near(giveOf(14,.0088,{curvature:.914,contour:2.6})/giveOf(14,.0088,{curvature:.914,contour:2.6,packing:.05}),2.4,.1,'loose hair against hair of .05')
+ assert.equal(breaks.damp,wetSnapShare,'a wet hair breaks at the same force in the loc and on the scalp')
+})
+test('the same hand opens damp roots further than dry ones',()=>{
+ let dry=0,damp=0;for(const seed of [5,6,7]){const open=wet=>{const l=make(1,{seed,events:[{day:300,kind:'separate',force:2,damp:wet}]}).to(300);books(l);return l},a=open(0),b=open(1);assert.ok(a.parted.slid<=b.parted.slid&&crossing(b).length<=crossing(a).length,`seed ${seed}`);dry+=crossing(a).length;damp+=crossing(b).length}
+ assert.ok(damp<.5*dry,`${damp} hairs still cross after damp roots were opened, ${dry} after dry ones`)
 })
 test('a hand that is too weak leaves the locs joined, and says so',()=>{
  for(let seed=1;seed<=4;seed++){const l=make(1,{seed}).to(600),had=crossing(l).length,{slid,broke,left}=l.copy()&&make(1,{seed}).to(600).separate({force:.05});assert.equal(slid.length+broke.length+left.length,had);assert.ok(left.length>.5*had,`${left.length} of ${had} left`)}

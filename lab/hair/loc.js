@@ -59,8 +59,8 @@ const fieldOf=Object.freeze(Object.fromEntries(fallen.map((name,i)=>[name,i])))
 const conditioned=.71
 /** Hair between two places [mm] of a hair that grew `speed` mm per mm of the average hair. What stood on the head on day 0 (below `run`) is counted as it is. @param {boolean} old - it stood on the head on day 0 */
 export const mmBetween=(tip,root,speed,old,run)=>old?max(0,min(run,root)-tip)+speed*max(0,root-max(tip,run)):speed*(root-tip)
-/** Before a retwist the roots are opened strand by strand, and afterwards every hair is turned to its own loc. */
-const forTwist={over:tools[1].over,gathered:true}
+/** Before a retwist the roots are opened strand by strand, and afterwards every hair is turned to its own loc. The hair is damp then, as it is after a wash. @source 06-RTS-P01 to P04, S11, S16 */
+const forTwist={over:tools[1].over,damp:1,gathered:true}
 const twists=e=>e.kind==='retwist'||e.kind==='interlock'
 const at=Object.freeze(Object.fromEntries(settings.map((name,i)=>[name,i]))),settingRoom=96,strokeSize=6,dayStart=3,daySize=dayStart+4*strokeSize
 
@@ -76,14 +76,14 @@ export class Loc{
   * @param {number} o.count - holes in the section @param {ArrayLike<number>} [o.who] - their numbers on the head @param {ArrayLike<number>} [o.wide] @param {ArrayLike<number>} [o.thin] - width and thickness of their hair [um]
   * @param {ArrayLike<number>} [o.run] - way of every hair over the scalp to its loc [mm] @param {ArrayLike<number>} [o.area] - speed of its place and colour @param {ArrayLike<number>} [o.thick] - thickness of its hair @param {ArrayLike<number>} [o.time] - growing time at its place, all against the mean of the head, see `speedsOf` in loose.js; without `thick` the mean of these holes counts
   * @param {object} [o.plot] - where its holes stand and which neighbour lies behind which border, `plotOf` in roots.js; without it they are strewn over a square, and there is no neighbour
-  * @param {number[]} [o.normal] - direction out of the skin @param {Life} [o.life] - habits, shared by all locs of a head @param {object[]} [o.care] - what happens to this loc on certain days, see care.js @param {object} [o.laws] - other free numbers @param {object} [o.growth] - growth of the average hair, shared by all locs
+  * @param {number} [o.stiff] - bending stiffness of its hair against that of the studied hair, `slide.bend` in roots.js @param {number[]} [o.normal] - direction out of the skin @param {Life} [o.life] - habits, shared by all locs of a head @param {object[]} [o.care] - what happens to this loc on certain days, see care.js @param {object} [o.laws] - other free numbers @param {object} [o.growth] - growth of the average hair, shared by all locs
   * @param {Loc} [o.same] - the same section on day 0, made before without any care: its hairs are copied instead of being drawn again (for other habits or other laws)
   * @param {Loc} [o.from] - the same loc on a later day: everything is copied as it is. What both lists of care have up to that day must be the same
   * @param {object} [o.state] - `state` of the same loc, grown somewhere else; what holds for `from` holds here too
   */
  constructor(o){
-  const {seed,id=0,values,count,who,wide,thin,run,area,thick,time,plot,normal=[0,0,1],life,care=[],laws={},growth,same,from:past,state=past?.state}=o
-  this.seed=seed;this.id=id;this.values=values;this.count=count;this.normal=normal;this.care=care;this.laws={...usualLaws,...laws};this.life=life??new Life({seed,values,care:care.filter(e=>e.head)});this.start=starts[values.start]??starts[0];this.#given={...o,from:undefined,state:undefined}
+  const {seed,id=0,values,count,who,wide,thin,run,area,thick,time,plot,stiff=1,normal=[0,0,1],life,care=[],laws={},growth,same,from:past,state=past?.state}=o
+  this.seed=seed;this.id=id;this.values=values;this.count=count;this.stiff=stiff;this.normal=normal;this.care=care;this.laws={...usualLaws,...laws};this.life=life??new Life({seed,values,care:care.filter(e=>e.head)});this.start=starts[values.start]??starts[0];this.#given={...o,from:undefined,state:undefined}
   for(const e of care)if(e.kind==='sleep')this.#nights.set(e.day,e);else if(e.kind!=='habits'){if(!this.#acts.has(e.day))this.#acts.set(e.day,[]);this.#acts.get(e.day).push(e)}
   this.who=who??Int32Array.from({length:count},(_,k)=>k);const w=k=>(wide?wide[k]:98)/1000,t=k=>(thin?thin[k]:58)/1000,section=Float64Array.from({length:count},(_,k)=>PI/4*w(k)*t(k));let mean=0;for(const a of section)mean+=a/count
   this.clock=new Clock({seed,values,count,who:this.who,area,thick:thick??Float64Array.from(section,a=>sqrt(a/mean)),time,growth,same:(state??same)?.clock})
@@ -188,7 +188,7 @@ export class Loc{
     if(r!==1)throw new Error('The loc has outgrown its pieces')
     c.to(this.day+1,k=>{x.last(k);this.#new.push(k)});for(const k of this.#new)this.#hole(k);this.#new.length=0;done=1
    }
-   if(full)this.#fit(this.#room,2*this.#goneRoom);else{if(parts&&this.life.partedAfter(this.day))this.separate();this.#today()}
+   if(full)this.#fit(this.#room,2*this.#goneRoom);else{if(parts&&this.life.partedAfter(this.day))this.separate({damp:this.life.washed(this.day-1)?1:0});this.#today()}
   }
  }
  /** What was asked for on the present day. */
@@ -202,9 +202,9 @@ export class Loc{
    this.act({wet:1,strokes:washing(v,e)})
    // Conditioner is worked through the length after the shampoo: once more the squeezing, with hair that slides.
    if(e.product===2)this.act({wet:1,slick:conditioned,strokes:washing(v,e).slice(1)})
-   if(v.separateBy>1)this.separate()
+   if(v.separateBy>1)this.separate({damp:1})
   }else if(e.kind==='rain')this.act({wet:1-exp(-e.minutes/soaked),strokes:[]})
-  else if(e.kind==='separate'){if(!e.after||v.separateBy>(e.after==='wash'?1:0))this.separate({force:e.force,lift:e.liftMm,over:tools[e.tool??0].over,from:e.from})}
+  else if(e.kind==='separate'){if(!e.after||v.separateBy>(e.after==='wash'?1:0))this.separate({force:e.force,lift:e.liftMm,over:tools[e.tool??0].over,damp:e.damp??0,from:e.from})}
   else if(twists(e)){if(v.separateBy>0)this.separate(forTwist);this.#with(x=>{this.#s[at.since]=this.day;x.retwist(e.kind==='interlock'?2:[0,1,3][e.how??0])})}
   else if(e.kind==='cut')this.cut(e.fromTipMm)
   else if(e.kind==='pluck'||e.kind==='shed'||e.kind==='childbirth'){
@@ -221,7 +221,7 @@ export class Loc{
   const x=this.placeFromTip(mm),g=this.clock.growth;this.#with(p=>{this.#s[at.g0]=this.day;this.#g[0]=g.at(this.day);p.cut(x)});return this
  }
  /** A hand separates this loc from its neighbours, today: see `drawApart` in roots.js. A hair of this loc that breaks leaves a stub, and what came off stays with the neighbour.
-  * @param {{force?:number,lift?:number,over?:number,from?:string[],gathered?:boolean}} [o] @returns {{slid:object[],broke:object[],left:object[]}} what became of every hair that crossed
+  * @param {{force?:number,lift?:number,over?:number,damp?:number,from?:string[],gathered?:boolean}} [o] @returns {{slid:object[],broke:object[],left:object[]}} what became of every hair that crossed
   */
  separate(o){
   if(!this.plot.ids.length)return {slid:[],broke:[],left:[]}
@@ -272,8 +272,8 @@ export class Loc{
  #old(k){const c=this.clock;return c.generation[k]===0&&this.first[k]>0&&c.born[k]<0}
  /** Length of the hair that stands in hole k today [mm], 0 for an empty hole. */
  lengthOf(k){const c=this.clock;return this.out[k]||c.generation[k]<0||c.born[k]>this.day?0:mmBetween(this.tipOf(k),this.rootOf(k),c.speed[k],this.#old(k),this.run[k])}
- /** Place on the hair of hole k that lies so far from the skin [mm along the hair]. */
- placeOn(k,mm){const s=this.clock.speed[k],top=this.rootOf(k),x=top-mm/s,r=this.run[k];return max(this.tipOf(k),this.#old(k)&&x<r?r-(mm-s*max(0,top-r)):x)}
+ /** Place on hair h that lies so far from its root end, or from the skin where it stands in one [mm along the hair]. */
+ placeOn(h,mm){const {k,tip,root,speed,old}=this.hairAt(h),x=root-mm/speed,r=this.run[k];return max(tip,old&&x<r?min(root,r)-(mm-speed*max(0,root-r)):x)}
  /** Place where piece i begins, tip side [mm]. */
  at(i){return (this.#s[at.from]+i)*piece}
  /** Hairs that came out of the skin and are still in the loc: hole, generation, places of tip and root end, speed; `old` = it stood on the head on day 0; `age` = days for which nothing holds it; `broken` = only its outer part, the rest still stands. */
@@ -292,6 +292,9 @@ export class Loc{
  crossers(){
   return this.#with(x=>{const n=x.crossers(),row=this.#there(10,10*n);return Array.from({length:n},(_,i)=>{const [hair,to,there,here,turns,others,crosses,stays,knot,hooks]=row.subarray(10*i,10*i+10);return {hair,to,there,here,turns,others,crosses,stays,knot,hooks}})},true)
  }
+ /** What draws parts of hairs out of everything that holds them here, counted in tangles: `slides` in roots.js makes a force of it.
+  * @param {number[][]} list - hair, place on it, and 0 for what lies from there to its tip, 1 for what lies from there to its root end @returns {Float64Array} Infinity where it does not come out: a knot, or the root in the skin */
+ grips(list){return this.#with(x=>{x.ready();return Float64Array.from(list,([h,place,end])=>{const r=x.gripOf(h,place,end);return r>=1e300?Infinity:r})},true)}
  /** How many tangles hold the hairs of this loc to each other and to the neighbours. */
  get tangles(){return this.#own[5].length/words}
  /** Tangles of every hair in the order from its tip to its root: those of hair h stand in `list` from `start[h]` to `start[h + 1]` - 1, as numbers for `tangle`. */

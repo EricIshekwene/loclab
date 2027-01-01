@@ -15,7 +15,7 @@
 // skin, plus the way of its hair over the scalp. `left` = the first part alone, so it says when it left the skin. Near a part hair stands up
 // beside its hole, so its height there follows from `left`.
 import {draw,purposes as P} from './random.js'
-import {exp,pow} from './mathx.js'
+import {log} from './mathx.js'
 const {PI,abs,floor,hypot,max,min,round,sqrt}=Math
 
 /** How fast the partners of a hair get fewer with the distance d of their holes: exp(-d / reach) [mm]. `tips` and `roots` = ends that wind, `hooks` = what a hair held at both ends touches.
@@ -24,10 +24,13 @@ export const reach={tips:.84,roots:1.4,hooks:.7}
 /** How strongly a hair holds that is drawn out slowly: `tangle` [N] for each winding that it has to slide through, and as much again for every 1/`drag` mm of its hair on the way, at the packing `at`; with denser hair `drag` grows as (packing / at)^`power`.
  * @source solved hair by hair: single hairs drawn out of the patch of the study "hold" (4C, tangled wet, drawn dry at 20 mm/s), and out of dense blocks of the study "inside"; see strands/studies/draw.md. The force depends on the length inside and on the windings, not on the direction of the scales, and a weight on the far end is passed on about one to one:
  *   so it is a drag that adds up along the hair, not a rope round a post, whose force would grow as a power of the number of windings
+ * `damp` = the same pull in soaked hair against dry hair. Solved for 20 hairs, each once dry and once wet. Wet hair rubs 1.45 times as much, but it is less than half as stiff, and what presses hair on hair is the stiffness of coils that are bent out of their shape: .54 / 1.45 = .37, between the share that is left of the stiffness in twisting (.246) and in bending (.45). With half of the friction the same hairs took .55 of the force, with twice as much 2.25 times: so force goes with friction x stiffness
+ * `bend` = stiffness of the hair of the study [N mm2]: 4 GPa x pi/4 x 49 x 29^3 um4. Other hair holds more or less in the same measure; that follows from the law above, not from a run
+ * `straight` = pull that takes half of the coil out of a hair, against stiffness x curvature^2. Fitted to how far 93 hairs of the study gave before they slid, see `giveOf`; a free spring of this hair needs .65 for its first small stretch
  * `friction`: `young` with the scales .18, `fallen` against them .38 (03-FRI, middle of clean dry hair). It counts while hair is moved to and fro: then a tip slips with the scales, and a root end against them (days.c, `slipTables`). `wet` = friction of wet hair against dry hair (03-FRI-032) */
-export const slide={tangle:.9e-3,drag:.44,at:.022,power:1.5,friction:{young:.18,fallen:.38},wet:1.45}
-/** Force that breaks a hair with the mean cross section [N]. @source 03 and 08: 0.35 to 0.64 N for hair of people of African descent; a knot takes about a third of it (assumption) */
-export const breaks={hair:.5,knot:.35}
+export const slide={tangle:.9e-3,drag:.44,at:.022,power:1.5,damp:.54,bend:4000*PI/4*.049*.029*.029*.029,straight:.57,friction:{young:.18,fallen:.38},wet:1.45}
+/** Force that breaks a hair with the mean cross section [N]. @source 03 and 08: 0.35 to 0.64 N for hair of people of African descent; a knot takes about a third of it (assumption). `damp` = soaked hair against dry hair, measured on tightly curled hair; a second study of one man found .97 (the same number as `wetSnapShare` in lab/scalp/strand.js) */
+export const breaks={hair:.5,knot:.35,damp:.79}
 /** What roots are separated with: loc along which the hairs are loaded together [mm]. A finger hooks a whole stretch, the tail of a comb opens it strand by strand, a hook takes a few hairs at a time.
  * @source assumption: width of a finger and the slack of the hairs; "a strand of 5-8 hairs is too thick to break cleanly", so thicker ones are split first (06-S05) */
 export const tools=[{name:'Fingers',over:25},{name:'Steel comb tail',over:5},{name:'Hook',over:2}]
@@ -75,7 +78,7 @@ export function cellsOf(x,y,width,depth){
 }
 
 /** Heights over the skin [mm along the loc] for the places of a loc, and the way back. */
-function rulerOf(loc){
+export function rulerOf(loc){
  const n=loc.size,top=loc.skin,first=loc.at(0),step=loc.at(1)-first,height=new Float64Array(n+1);for(let i=n-1;i>=0;i--)height[i]=height[i+1]+max(0,min(step,top-loc.at(i)))/loc.contour[i]
  return {piece:x=>max(0,min(n-1,floor((x-first)/step+1e-9))),height:x=>{const q=max(0,min(n,(x-first)/step)),i=min(n-1,floor(q));return height[i]+(q-i)*(height[i+1]-height[i])},
   /** Place at a height over the skin. */
@@ -83,32 +86,43 @@ function rulerOf(loc){
 }
 /** A hair with a knot breaks where it goes into the knot [mm of place beside it], so the knot stays with the outer part. */
 const besideKnot=1e-3
-/** Force that draws a hair through so many tangles [N], see `weakest` in days.c. */
-const slides=(tangles,friction)=>tangles>=1e300?Infinity:slide.tangle*friction*tangles
+/** Force that draws a hair of this loc through so many tangles [N], see `weakest` and `gripOf` in days.c. @param {number} tangles @param {object} loc @param {number} [damp] - how wet the hair is, 0 = dry, 1 = soaked; between them a straight line (assumption) */
+export const slides=(tangles,loc,damp=0)=>tangles>=1e300?Infinity:slide.tangle*(loc.values.friction??1)*loc.stiff*(1+(slide.damp-1)*damp)*tangles
+/** How far a hair gives before it slides [mm]: its coils are drawn straight, most where the hand pulls, less and less further in, because every mm of hair on the way takes its part of the force.
+ * @param {number} mm - hair that lies inside [mm] @param {number} force - force at which it slides [N], Infinity when it does not @param {{curvature:number,contour:number,packing?:number,bend?:number,damp?:number}} o - curl of the hair [1/mm]; hair per mm of loc and packing where it goes in; stiffness of the hair when dry [N mm2]; how wet it is
+ * @equation x = mm (1 - 1/contour) (1 - ln(1 + r)/r) x least(1, `at` / packing), r = force / k, k = `straight` x stiffness x curvature^2
+ * @source form: a coil under the pull F gives (1 - 1/contour) F / (F + k) of its length, and F falls evenly along the hair. Fitted to 93 single 4C hairs, which gave 2.1 mm up to half of the force and 5.0 up to nine tenths of it (the formula: 1.02 and 1.04 times as far), each of them anything from half to twice as far.
+ *  Not fitted to them: the same hairs wet, 2.2 and 4.8 mm, and 38 of 3C hair, 3.7 and 7.0 mm; there the formula goes about a quarter too far. In 14 pulls out of hair of packing .05 it gave 2.4 times less than in loose hair of .022: nothing else is known about dense hair, so further on it is taken to fall as 1 / packing
+ */
+export function giveOf(mm,force,{curvature,contour,packing=slide.at,bend=slide.bend,damp=0}){
+ if(!(mm>0&&force>0))return 0;const k=slide.straight*bend*(1+(softer-1)*damp)*curvature*curvature,r=force/k;return mm*(1-1/max(1,contour))*min(1,slide.at/packing)*(force===Infinity||!(k>0)?1:r<1e-3?r/2:1-log(1+r)/r)
+}
+/** Stiffness of soaked hair against dry hair for a coil that is bent and twisted [share]. @source 04-FIB rows as in strands/studies/hold.mjs: .45 when it is bent, .246 when it is twisted; .37 = what the pulls in wet hair came to, `slide.damp` / 1.45 */
+const softer=.37
 /** Force at which a hair slides on after a part of it came out of a loc [N]. Its tangles and its length are spread evenly over the hair that lies inside, so the force falls with that length.
  * @param {number} force - force at which it began to slide [N]; Infinity (it stands in the skin or has a knot) stays so @param {number} share - hair that is still inside, against the hair that was inside then, 0 to 1 */
 export const slidesOn=(force,share)=>force===Infinity?Infinity:force*max(0,min(1,share))
 
 /** Every hair of this loc that ties it to a neighbour today: here something holds it, and there it is wound round hairs of the other loc.
- * @param {object} loc - see loc.js @param {object} [R] - result of `rulerOf`, when it is there already @param {boolean} [all] - also hairs that came out and that nothing holds here any more: they lie in the neighbour and tie nothing
- * @returns {{hair:number,hole:number,who:number,generation:number,part:number,kind:'young'|'fallen'|'over'|'hooked',to:number,q:number,skin:boolean,height:number,here:number,there:number,between:number,hidden:number,own:number,turns:number,hooks:number,outward:boolean,force:number,ownForce:number,strength:number,knot:boolean,tip:number,held:number,at:number}[]}
+ * @param {object} loc - see loc.js @param {object} [R] - result of `rulerOf`, when it is there already @param {boolean} [all] - also hairs that came out and that nothing holds here any more: they lie in the neighbour and tie nothing @param {number} [damp] - how wet the hair is, 0 = dry, 1 = soaked
+ * @returns {{hair:number,hole:number,who:number,generation:number,part:number,kind:'young'|'fallen'|'over'|'hooked',to:number,q:number,skin:boolean,height:number,here:number,there:number,between:number,hidden:number,own:number,turns:number,hooks:number,outward:boolean,force:number,ownForce:number,strength:number,knot:boolean,tip:number,crosses:number,held:number,at:number}[]}
  *  kind: `young` = stands in the skin here, its tip or a coil of it is tangled with hairs of the neighbour; `fallen` = came out of the skin and lies in this loc, but its root end has wound round hairs of the neighbour;
  *   `over` = came out of the skin and lies in the neighbour, into which it had grown, but its root end is tangled here; `hooked` = none of its ends has wound round hairs of the neighbour, only coils of both hook into each other: they come apart when the locs are drawn apart
  *  hair = its number in the lists of the loc; to = number of the neighbour in `plot.ids`; q = its number in the list of fallen hairs, -1 for a young one; skin = nothing of its own loc holds it between the skin and the neighbour
  *  here, there = heights over the skin at which this loc and the neighbour hold it, here = 0 for the skin; height = where a finger that comes from the skin meets it [mm along the loc]
  *  between = hair from the one to the other; hidden, own = hair that lies in the neighbour and in this loc [mm]; turns, hooks = windings and hooks with the neighbour; outward = the part with its tip is the one that lies there
- *  force, ownForce = what draws it out of the neighbour and out of this loc [N], Infinity with a knot or for a hair in the skin; strength = what breaks it [N]; tip = place of its tip; held = place up to which this loc holds it, for a hair that comes straight from the skin the skin; at = place where it parts when it breaks: between the two locs, and with a knot just before the knot. What is left of it between the knot and the part then slides out
+ *  force, ownForce = what draws it out of the neighbour and out of this loc [N], Infinity with a knot or for a hair in the skin; strength = what breaks it [N]; tip = place of its tip; crosses = place of its last tangle with the neighbour before the two sides part; held = place up to which this loc holds it, for a hair that comes straight from the skin the skin; at = place where it parts when it breaks: between the two locs, and with a knot just before the knot. What is left of it between the knot and the part then slides out
  * @source the list of tangles of the loc; `slide`, `breaks`
  * @limits a hair that is tangled with two neighbours comes once for each. What one of them does to it is not known to the other
  */
-export function crossing(loc,R=rulerOf(loc),all=false){
- const out=[],friction=loc.values.friction??1;let mean=0;for(const a of loc.area)mean+=a/loc.count
+export function crossing(loc,R=rulerOf(loc),all=false,damp=0){
+ const out=[],dry=1+(breaks.damp-1)*damp;let mean=0;for(const a of loc.area)mean+=a/loc.count
  for(const x of loc.crossers()){
   const q=x.hair-loc.count,stands=q<0,lone=!stands&&!x.others;if(lone&&!all)continue
   const {k,gen,part,tip,root}=loc.hairAt(x.hair),run=loc.run[k],mm=(a,b)=>loc.mmOn(x.hair,a,b),skin=stands&&Number.isNaN(x.stays),holds=Number.isNaN(x.stays)?root:x.stays,outward=stands||lone||x.crosses<x.stays // the side of its tip lies in the neighbour
   const there=R.height(x.crosses-run),here=skin?0:R.height(holds-run),knot=!Number.isNaN(x.knot),by=draw(loc.seed,P.cross,loc.who[k],gen,32*loc.day+x.to)
   out.push({hair:x.hair,hole:k,who:loc.who[k],generation:gen,part,kind:!x.turns?'hooked':stands?'young':outward?'over':'fallen',outward,to:x.to-1,q:stands?-1:q,skin,height:stands?there:min(here,there),here,there,between:lone?0:mm(min(x.crosses,holds),max(x.crosses,holds)),hidden:lone?mm(tip,root):outward?mm(tip,x.crosses):mm(x.crosses,root),own:lone||skin?0:outward?mm(holds,root):mm(tip,holds),
-   turns:x.turns,hooks:x.hooks,force:slides(x.there,friction),ownForce:slides(x.here,friction),strength:(knot?breaks.knot:breaks.hair)*loc.area[k]/mean,knot,tip,held:holds,at:knot?x.knot+(outward?besideKnot:-besideKnot):holds+by*(x.crosses-holds)})
+   turns:x.turns,hooks:x.hooks,force:slides(x.there,loc,damp),ownForce:slides(x.here,loc,damp),strength:(knot?breaks.knot:breaks.hair)*dry*loc.area[k]/mean,knot,tip,crosses:x.crosses,held:holds,at:knot?x.knot+(outward?besideKnot:-besideKnot):holds+by*(x.crosses-holds)})
  }
  return out
 }
@@ -123,12 +137,12 @@ export function gripsOf(loc,R=rulerOf(loc),list=crossing(loc,R)){
 
 /** A hand goes along the parts of this loc, from the skin outward, and draws apart what crosses. Each hair slides out of the side that holds it less, or breaks if both hold it better than it is strong. Where the hairs that are loaded together carry more than the hand pulls, it stops: from there on the locs stay joined.
  * @param {object} loc - see loc.js; what has to be done to it comes back, `separate` there does it
- * @param {{force?:number,lift?:number,over?:number,from?:string[],gathered?:boolean}} [o] - pull [N]; height over the skin at which the finger goes in [mm]: what crosses below stays; `over` = see `tools`; `from` = only from these neighbours; `gathered` = afterwards the hair is turned to its own loc, so its ends do not come near the part again
+ * @param {{force?:number,lift?:number,over?:number,damp?:number,from?:string[],gathered?:boolean}} [o] - pull [N]; height over the skin at which the finger goes in [mm]: what crosses below stays; `over` = see `tools`; `damp` = how wet the hair is, 0 to 1: it slides more easily, and breaks more easily too; `from` = only from these neighbours; `gathered` = afterwards the hair is turned to its own loc, so its ends do not come near the part again
  * @returns {{slid:object[],broke:object[],left:object[],closed:number[][]}} what becomes of every crossing hair; closed = neighbour, first and last piece of the hair that is turned to its own loc
  * @equation this loc knows only its own half of the hairs between two locs, so half of the pull counts against it
  */
-export function drawApart(loc,{force=hand.force,lift=hand.lift,over=loaded,from,gathered=false}={}){
- const step=min(5,over),R=rulerOf(loc),list=crossing(loc,R,true),slid=[],broke=[],left=[],closed=[]
+export function drawApart(loc,{force=hand.force,lift=hand.lift,over=loaded,damp=0,from,gathered=false}={}){
+ const step=min(5,over),R=rulerOf(loc),list=crossing(loc,R,true,damp),slid=[],broke=[],left=[],closed=[]
  loc.plot.ids.forEach((id,to)=>{
   const mine=list.filter(x=>x.to===to);if(from&&!from.includes(id)){left.push(...mine);return}
   const far=highest(mine);let z=lift,stopped=false;for(;z<=far&&!stopped;){let f=0;for(const x of mine)if(x.height>=z&&x.height<z+over)f+=carries(x);if(f>force/2)stopped=true;else z+=step}
@@ -140,11 +154,11 @@ export function drawApart(loc,{force=hand.force,lift=hand.lift,over=loaded,from,
 }
 
 /** Both halves of a pair: every hair that crosses between two locs, and how much they hold together.
- * @param {object} A @param {object} B - locs of neighbouring sections @param {string} a @param {string} b - their names
+ * @param {object} A @param {object} B - locs of neighbouring sections @param {string} a @param {string} b - their names @param {number} [damp] - how wet the hair is, 0 to 1
  * @returns {{hairs:object[],hooks:number,grips:number[],most:number,root:number,joinedMm:number}} hairs = those that are wound round hairs of the other loc, with `rooted` = name of the loc they come from; hooks = hairs that only hook into the other loc with a coil; grips = force within `loaded` mm for every 5 mm of height; root = the first of them, most = the largest; joinedMm = length over which it is at least `joined.touching`
  */
-export function between(A,B,a,b){
- const half=(loc,own,other)=>{const to=loc.plot.ids.indexOf(other);if(to<0)return {hairs:[],hooks:0,grips:[],far:0};const R=rulerOf(loc),list=crossing(loc,R),mine=list.filter(x=>x.to===to);return {far:max(0,highest(mine)),hairs:mine.filter(x=>x.turns).map(x=>({...x,rooted:own,other})),hooks:mine.filter(x=>!x.turns).length,grips:gripsOf(loc,R,list)[to]}}
+export function between(A,B,a,b,damp=0){
+ const half=(loc,own,other)=>{const to=loc.plot.ids.indexOf(other);if(to<0)return {hairs:[],hooks:0,grips:[],far:0};const R=rulerOf(loc),list=crossing(loc,R,false,damp),mine=list.filter(x=>x.to===to);return {far:max(0,highest(mine)),hairs:mine.filter(x=>x.turns).map(x=>({...x,rooted:own,other})),hooks:mine.filter(x=>!x.turns).length,grips:gripsOf(loc,R,list)[to]}}
  const x=half(A,a,b),y=half(B,b,a),n=max(x.grips.length,y.grips.length),grips=Array.from({length:n},(_,i)=>(x.grips[i]??0)+(y.grips[i]??0)),close=grips.filter(f=>f>=joined.touching).length
  return {hairs:[...x.hairs,...y.hairs].sort((p,q)=>p.height-q.height),hooks:x.hooks+y.hooks,grips,root:grips[0]??0,most:max(0,...grips),joinedMm:close?min(5*(close-1)+loaded,max(x.far,y.far)):0}
 }
