@@ -136,6 +136,7 @@ Vercel builds from `main` with [vercel.json](vercel.json). `/`, `/head`, `/two-l
 
 - Locs of real hairs: pointed tips, short locs that arch instead of hanging, and no pulling of single hairs, as said above.
 - In the view Two locs a loc that is dragged below the small piece of skin can get stuck at its edge. **Undo all pulls** in the card Tools frees it.
+- A loc of real hairs stays stiff next to the skin, up to about 28 mm after a year. In a hard pull it bends sharply there instead of straightening, and the dark body inside it can show.
 - The skin above the upper lip has a crumpled spot.
 - Two locs take a few seconds longer to open than before, see [Speed](#speed).
 
