@@ -5,6 +5,8 @@ import {mkdirSync, readFileSync, writeFileSync} from 'node:fs'
 import {gunzipSync, gzipSync} from 'node:zlib'
 import data from './data.js'
 import fuzz from './fuzz.js'
+import {guidesAsText} from './guides.js'
+import {switchKey} from './hair/settings.js'
 import {packSight, sightOf} from './scalp/sight.js'
 import {pack, unpack} from './volume.js'
 
@@ -58,4 +60,8 @@ write('face.bin', Buffer.from(fuzz.raw, 'base64'))
   sim.open()
   const {velocity, ...h} = sim.strands[60]
   write('sample.json', Buffer.from(JSON.stringify({h, settings: sim.settings})))
+
+  // The same head with locs that are made of their own hairs: how long and how wide each of them is.
+  // With that they can stand before they have grown in the browser.
+  write('guides.json', Buffer.from(guidesAsText({...sim.settings, [switchKey]: true})))
 }

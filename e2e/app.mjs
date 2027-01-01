@@ -18,7 +18,7 @@ const {relations} = load('../lab/scalp/evidence.js'), limitedBy = Object.fromEnt
 
 const quiet = () => {
   const {lab} = window
-  return !!lab?.case && !lab.state.task && !lab.case.settling && !Object.keys(lab.state.together ? {} : lab.state.draft).length && lab.viewer.hair.complete
+  return !!lab?.case && !lab.state.task && !lab.client.waiting.size && !lab.case.settling && !Object.keys(lab.state.together ? {} : lab.state.draft).length && lab.viewer.hair.complete
 }
 
 export class Studio {

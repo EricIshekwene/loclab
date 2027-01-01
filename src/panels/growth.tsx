@@ -52,7 +52,7 @@ function GrownGrowth({className}: {className?: string}) {
         <Stat label="Length" value={loc ? loc.length.toFixed(0) : '–'} unit="mm" note={loc && `${loc.width.toFixed(1)} mm wide`} />
         <Stat label="Locked" value={loc ? Math.round(100 * loc.locked) : '–'} unit="%" note={loc && `${Math.round(100 * loc.half)}% half locked`} />
       </div>
-      <Note className="mt-1.5">Loc {loc?.id} on day {day.toLocaleString('en')}.{!selected && ' Click another loc to see its growth.'}</Note>
+      <Note className="mt-1.5">{loc ? `Loc ${loc.id} on day ${day.toLocaleString('en')}.` : 'Its hairs are being counted.'}{!selected && ' Click another loc to see its growth.'}</Note>
 
       <Care />
 

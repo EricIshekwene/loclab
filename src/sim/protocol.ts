@@ -210,7 +210,7 @@ export interface Opened { view: Workspace; study: boolean; camera?: any; display
 
 export type ToSim =
   // `scalp` is the address of the head's data. Without it locs have nothing to lie on.
-  | {kind: 'start'; scalp: string | null; ports: MessagePort[]}
+  | {kind: 'start'; scalp: string | null; guides: string | null; ports: MessagePort[]}
   // All views show one head, so a view takes over the head of the one before it.
   | {kind: 'open'; workspace: Workspace; change?: Settings; ticket: number}
   // A saved case, the light part of one, or a trial plan. It opens in the view that it belongs to. When something in it is wrong, nothing changes.

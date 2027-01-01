@@ -82,6 +82,23 @@ test('growth: let it run', async ({app}) => {
 })
 
 // Older locs know one retwist and one separation. Grown ones: care.spec.mjs.
+// After a long way the hairs of both locs are laid around each other. That takes seconds, and it
+// is done in short parts, so LocLab answers meanwhile, and a newer day does not wait for it.
+test('growth: hairs that meet', async ({app}) => {
+  const {page} = app, grow = days => app.look(days => { void lab.apply({ageDays: days}) }, days), meet = days => page.waitForFunction(days => lab.case.settings.ageDays === days && lab.case.settling, days, {polling: 20, timeout: 40_000})
+  await grow(730); await meet(730)
+  const {waits, settling} = await app.look(async () => {
+    const waits = []
+    while (waits.length < 5) { const asked = performance.now(); await lab.ask('growthOf', lab.case.pair[0]); waits.push(performance.now() - asked) }
+    return {waits, settling: lab.case.settling}
+  })
+  expect(settling, 'the hairs still meet').toBe(true); expect(Math.max(...waits), waits.map(Math.round).join(' ')).toBeLessThan(600)
+  const asked = Date.now()
+  await grow(30); await expect.poll(() => day(app)).toBe(30)
+  expect(Date.now() - asked).toBeLessThan(4000)
+  await app.still()
+})
+
 test('growth: care', async ({app}) => {
   const {page} = app, plan = async name => {
     await app.button('Add care on a certain day').click()

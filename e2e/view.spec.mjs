@@ -142,6 +142,19 @@ test('view: longer hair stays in the picture', async ({app}) => {
   expect((await app.camera()).tall).toBeCloseTo(near.tall, 3); await expect(fit).toBeVisible()
 })
 
+// Roots that nobody separates grow into a mat beside the locs. How wide it is shows only when
+// its hairs are drawn, and then the view makes room for it.
+test('view: a mat is in the picture too', async ({app}) => {
+  test.slow()
+  await app.given({'hair.on': true, ageDays: 365}); await app.landed()
+  const wide = () => app.look(() => { const points = lab.viewer.points('roots'), x = [], y = []; for (let i = 0; i < points.length; i += 3) { x.push(points[i]); y.push(points[i + 1]) } return Math.hypot(Math.max(...x) - Math.min(...x), Math.max(...y) - Math.min(...y)) })
+  const kept = await wide()
+  await app.given({'hair.retwistEvery': 0, 'hair.separateBy': 0}, 80_000)
+  expect(await wide(), 'wider than with retwists').toBeGreaterThan(kept * 1.05)
+  const {inside, fills} = await app.framed()
+  expect(inside).toBe(1); expect(fills).toBeGreaterThan(.7)
+})
+
 test('view: switches', async ({app}) => {
   await show(app)
   const {page} = app, flip = name => app.card.getByRole('switch', {name}), scale = page.getByRole('img', {name: /^Scale: the line is \d+ mm long/})

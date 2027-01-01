@@ -213,7 +213,8 @@ class Lab {
     this.client.onbroken = message => store.set({broken: message})
     if (workspace === 'head') this.fetchHead()
     this.front = workspace
-    this.begun = this.run('Starting the simulator', () => this.client.ready.then(() => this.begin(own, change))
+    // The simulator takes this as soon as it can. The page's own thread is busy with the first picture then.
+    this.begun = this.run('Starting the simulator', () => this.begin(own, change)
       .then(() => { if (found === 'broke') warn('Your case could not be opened again, so this is a new one. The old one waits in the menu.') })
       .catch(error => store.set({broken: wordsFor(error)})))
     addEventListener('pagehide', () => { this.keep(); if (!this.state.broken) markTrying(false) })

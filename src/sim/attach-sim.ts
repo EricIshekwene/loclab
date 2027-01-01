@@ -4,7 +4,7 @@ import {checkedCase, checkedStudy} from '../../lab/case-file.js'
 import {loadEngine} from '../../lab/engine.js'
 import {Simulation} from '../../lab/simulation.js'
 import {insideAll} from '../../lab/hair/inside.js'
-import {switchKey} from '../../lab/hair/settings.js'
+import {hairBase, switchKey} from '../../lab/hair/settings.js'
 import {summaryOf} from '../../lab/hair/summary.js'
 import {caseFormat as squareFormat, readyHair, regions, Square} from '../../lab/scalp/square.js'
 import {heights, widerOf} from '../../lab/square-drawing.js'
@@ -153,6 +153,8 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
     const last = pulls.get(sim)
     return {...now, lost, of: last?.steps === history.steps ? last.of : null}
   }
+  // What a loc holds is counted hair by hair. At the very first opening that comes right after the head is there.
+  let early = true
   function stateOf(sim: Sim): CaseState {
     const {settings: s} = sim, plot = sim instanceof Square ? plotOf(sim) : null, own = s[switchKey] === true && !plot
     return {
@@ -161,7 +163,7 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
       staticPose: sim.staticPose, playing: sim.playing && !sim.resting, changed: sim.changed, ticks: sim.ticks, steps: history.steps, canUndo: sim.canUndo, canRedo: sim.canRedo,
       held: sim.grip?.kind ?? '', info: sim.info, peaks: sim.peaks,
       carried: sim.carried && {...sim.carried, residuals: undefined}, settling: !!sim.awaiting,
-      growth: own || plot ? [] : sim.pair.map((id: string) => sim.growthOf(id)), grown: own ? sim.pair.map((id: string) => grownOf(sim, id)) : [], events: sim.events as Care[], traits: plot ? {} : sim.traitsOf(),
+      growth: own || plot ? [] : sim.pair.map((id: string) => sim.growthOf(id)), grown: own && !early ? sim.pair.map((id: string) => grownOf(sim, id)) : [], events: sim.events as Care[], traits: plot ? {} : sim.traitsOf(),
       released: sim.freed as CaseState['released'],
       hair: sim.chosenHair, gripPercent: sim.gripPercent, material: sim.material, scope: sim.scope, baseline: !!sim.baseline,
       plan: plot ? null : sim.planState(), recorded: sim.recording?.frames.length ?? 0, readings: readingsOf(sim),
@@ -184,12 +186,22 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
   // are loaded beside everything else, so that only a case with such locs waits for them.
   let solved = false
   const loadSolved = () => insideAll().then(() => { solved = true }, () => { throw Error('The hairs of grown locs could not be loaded. Check the connection, then try again.') })
+  // The locs of the opening head come with LocLab, so nothing has to grow before they stand. Without this file they grow here, and are the same.
+  let guides: {address: string | null; here?: Promise<unknown>} = {address: null}
+  function loadGuides() {
+    const {address} = guides
+    if (!address) return
+    const file = () => fetch(address).then(answer => answer.ok ? answer.json() : {}).then(known => { crew.known = known }, () => {})
+    return guides.here ??= Promise.race([file(), new Promise(resolve => setTimeout(resolve, 1500))])
+  }
+  // The head that LocLab opens with. To stand, its locs only need their guides.
+  const opens = (message: ToSim | Stop | Helper) => message.kind === 'open' && !showing && message.workspace !== 'scalp'
   // Only the square of scalp needs the solved patches of loose hair.
   const loadLoose = () => readyHair().catch(() => { throw Error('The hairs of the scalp could not be loaded. Check the connection, then try again.') })
   const grows = (settings: any) => settings?.[switchKey] === true
   function wantsGrown(message: ToSim) {
     if (grows(showing?.settings)) return true
-    if (message.kind === 'open') return grows(message.change)
+    if (message.kind === 'open') return grows(showing ? message.change : {...hairBase, ...message.change})
     if (message.kind === 'look') return grows(message.change)
     if (message.kind === 'file') { const record = message.record as any; return grows(record?.settings) || grows(record?.input) }
     if (message.kind !== 'call') return false
@@ -279,7 +291,7 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
     if (message.kind === 'start') {
       builders = message.ports
       crew = new Crew(builders)
-      void loadSolved().catch(() => {})
+      guides = {address: message.guides}
       try {
         engine = await headData(message.scalp).then(loadEngine)
         post({kind: 'ready'})
@@ -299,9 +311,13 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
     const answer = (value?: unknown, error?: string) =>
       post({kind: 'answer', ticket: message.ticket, value, error, notices: showing?.takeNotices() ?? []})
     try {
-      if (!solved && wantsGrown(message)) await loadSolved()
+      // What comes after the opening can ask for single hairs.
+      if (!solved && wantsGrown(message)) await (opens(message) ? loadGuides() : loadSolved())
       if (message.kind === 'open' || message.kind === 'file') {
         answer(message.kind === 'file' ? await openFile(message.record, message.ticket) : void await present(message.workspace, message.ticket, message.change))
+        if (early && showing) { early = false; await breathe(); sent.state = -1; report(showing) }
+        // These 4 MB would hold up the head, so they come after it.
+        void loadSolved().catch(() => {})
         void getReady()
         return
       }
@@ -384,6 +400,8 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
     if (ready) return
     ready = true
     try {
+      // Without the solved blocks there is nothing to prepare yet. What needs them later says so.
+      if (!solved && grows(showing?.settings) && !await loadSolved().then(() => true, () => false)) return
       do await breathe()
       while (!queue.length && !crew.busy && showing && !showing.playing && !looking && showing.prepareNext())
     } finally { ready = false }
@@ -406,6 +424,8 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
       post({kind: 'answer', ticket: last.ticket, notices: []})
       queue[queue.length - 1] = data
     } else queue.push(data)
+    // This request comes right after the start, so the file is here as soon as the head.
+    if (opens(data) && wantsGrown(data)) void loadGuides()
     work = work.then(async () => { const next = queue.shift(); if (next) await handle(next); await goOn() })
       // Nothing that goes wrong may keep the next request from being answered.
       .catch(error => { if (showing) post({kind: 'notices', workspace: showing.workspace as Workspace, notices: [{kind: 'warning', text: wordsFor(error)}]}) })

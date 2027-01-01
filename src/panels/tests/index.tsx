@@ -2,28 +2,38 @@
 // The card starts as a short list. Each test has a page of its own.
 import type {ComponentType} from 'react'
 import {ChevronRight, Columns3, Dices, Minimize2, Route, Unlink, type LucideProps} from 'lucide-react'
+import {switchKey} from '#lab/hair/settings.js'
 import {Card, closePanel} from '@/components/app/panel'
 import {Note} from '@/components/app/stats'
+import {Button} from '@/components/ui/button'
 import {lab, useLab} from '@/state/lab'
+import {useGrown} from '../grown'
 import {ComparePage} from './compare'
 import {CrossingPage} from './crossing'
 import {PartPage} from './part'
 import {PlanPage} from './plan'
 import {RootsPage} from './roots'
 
-export interface Test { page: string; name: string; about: string; words: string; icon: ComponentType<LucideProps>; Page: ComponentType }
+// `older`: it counts the strands of the older kind of locs.
+export interface Test { page: string; name: string; about: string; words: string; icon: ComponentType<LucideProps>; Page: ComponentType; older?: boolean }
 export const pages: Test[] = [
   {page: 'plan', name: 'Try many heads', about: 'Twelve trials at once, six of them kept for the final check', words: 'trial plan study seeds batch development evaluation reserved baseline', icon: Dices, Page: PlanPage},
-  {page: 'compare', name: 'With and without care', about: 'The same hairs, untouched and retwisted, side by side', words: 'matched growth retwist table csv draw production', icon: Columns3, Page: ComparePage},
-  {page: 'roots', name: 'Press two roots together', about: 'Which hairs touch before, during and after a press', words: 'contact trial press release friction overlap field root', icon: Minimize2, Page: RootsPage},
-  {page: 'part', name: 'Hairs that touch over time', about: 'Follow every touch between two locs while they grow, and pull hairs apart', words: 'parting scan stuck bundle grip pull contact bridge slip', icon: Unlink, Page: PartPage},
+  {page: 'compare', name: 'With and without care', about: 'The same hairs, untouched and retwisted, side by side', words: 'matched growth retwist table csv draw production', icon: Columns3, Page: ComparePage, older: true},
+  {page: 'roots', name: 'Press two roots together', about: 'Which hairs touch before, during and after a press', words: 'contact trial press release friction overlap field root', icon: Minimize2, Page: RootsPage, older: true},
+  {page: 'part', name: 'Hairs that touch over time', about: 'Follow every touch between two locs while they grow, and pull hairs apart', words: 'parting scan stuck bundle grip pull contact bridge slip', icon: Unlink, Page: PartPage, older: true},
   {page: 'crossing', name: 'Hairs that cross over', about: 'Every hair that reaches the other loc, and test strands to pull', words: 'crossings excursion x01 probe f01 f02 test hairs neighbour', icon: Route, Page: CrossingPage},
 ]
 
+// What stands in place of a test that does not know the locs on screen.
+const NotYet = () => <>
+  <Note>This test works with the older kind of locs only, not with real hairs yet.</Note>
+  <Button variant="secondary" size="sm" className="mt-3 w-full" onClick={() => void lab.offer('These are the older locs.', lab.apply({[switchKey]: false}))}>Change to the older locs</Button>
+</>
+
 export function TestsPanel({className}: {className?: string}) {
-  const page = useLab(s => s.page), test = pages.find(t => t.page === page)
+  const page = useLab(s => s.page), grown = useGrown(), test = pages.find(t => t.page === page)
   if (test) {
-    const {Page} = test
+    const Page = test.older && grown ? NotYet : test.Page
     return <Card key={page} title={test.name} note={test.about + '.'} back={() => lab.show('tests')} onClose={closePanel} className={className}><Page /></Card>
   }
   return (

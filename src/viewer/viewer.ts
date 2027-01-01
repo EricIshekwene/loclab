@@ -857,7 +857,8 @@ export class Viewer {
     const flying = this.rig.tick(now, dt)
     if (flying) this.events.view()
     if (this.lightUp() || flying) { this.touched = performance.now(); this.gathered = 0 }
-    const from = performance.now(), moving = flying || this.dragging || from - this.touched < 140, filling = !moving && this.filling
+    // Before the first complete picture, what arrives is no motion that has to look smooth.
+    const from = performance.now(), filled = !(this.filling && this.hair.waits), moving = flying || this.dragging || (filled && from - this.touched < 140), filling = !moving && this.filling
     this.adapt(moving, continuous, passed)
     this.wasMoving = moving
     // Some pictures would be out of date before they are finished: one of new locs without any

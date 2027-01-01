@@ -24,6 +24,7 @@
 // `stats.hairs` counts what the loc has, `stats.shown` what is drawn, and
 // `stats.metres` is the length of all its hairs in a row.
 import {openingsOf} from '../scalp/openings.js'
+import {scalpOf} from '../scalp/settings.js'
 import {Hairs, packHairs, root, wound} from '../strands.js'
 import {thickness} from './fibre.js'
 import {grownTo, hairsAlong} from './grown.js'
@@ -42,7 +43,7 @@ const {PI, ceil, floor, hypot, max, min, round, sqrt} = Math
 // lies deeper gives less than exp(-2 x seen) of the light of a hair on top,
 // because the light has to go in and out again.
 export const levels = {
-  draft: {shape: true, sides: 28, rings: .8},
+  draft: {shape: true, sides: 14, rings: .8},
   far: {every: .6, slack: .09, share: .5, seen: 1.6, sides: 14, rings: .8},
   near: {every: .5, slack: .05, share: 1, seen: 2, crossing: true, sides: 21, rings: .6},
   mid: {every: .4, slack: .02, share: 1, seen: 3, crossing: true, split: true, sides: 21, rings: .5},
@@ -113,7 +114,7 @@ export function drawGrown(h, s, level, {block, count, shade}) {
   hairs.clear()
   const guests = []
   let generated = 0, all = 0, shown = 0, longest = 0, freeEnds = 0, held = 0, length = 0
-  const drawn = !plan.shape && !plan.bare, share = drawn ? (plan.share < 1 ? plan.share * min(1, max(.12, usualLength / h.L)) : 1) : 0
+  const drawn = !plan.bare, share = drawn ? (plan.share < 1 ? plan.share * min(1, max(.12, usualLength / h.L)) : 1) : 0
   if (drawn) {
     const mark = performance.now(), low = S.height + foot, A = new Float64Array(12)
     let outs = new Float32Array(1024), deeps = new Float32Array(1024)
@@ -218,6 +219,29 @@ export function drawGrown(h, s, level, {block, count, shade}) {
     // A first look at the shape of the loc has no hairs, so it cannot tell where they stand in the skin.
     openings: drawn ? openedBy(openingsOf({points: roots, stride: 3, steps, count, normals, widths, lengths, width: s.width, depth: s.depth}), records, k => clock.phase(k)) : null,
     stats: {time, ms: performance.now() - started, hairs: all, shown, metres: drawn ? length / 1000 : undefined, generated, drawn: strands.points - strands.hairs, freeEnds, longest, day: loc.day},
+  }
+}
+
+/** A first look at the shape of a grown loc, from its guide alone. The loc itself doesn't have to be grown here for it, so a whole head can stand at once.
+ * It is round and as wide as all its hair drawn in. The next level has its true outline.
+ * @param {object} h - guide of the loc @param {object} s - settings of the case
+ */
+export function sketchGrown(h, s) {
+  const started = performance.now(), plan = levels.draft, joints = h.radii.length - 1, n = max(3, ceil(h.L / plan.rings)), heights = new Float64Array(n + 1), wide = new Float64Array(n), even = new Float64Array(n + 1)
+  for (let i = 0; i <= n; i++) heights[i] = h.L * (1 - i / n)
+  for (let i = 0; i < n; i++) {
+    // Up to its first joint the guide is thin, because it turns there. The hair that comes together there is not.
+    const q = max(1, (n - i - .5) / n * joints), a = min(joints - 1, floor(q))
+    wide[i] = 2 * (h.radii[a] + (q - a) * (h.radii[a + 1] - h.radii[a]))
+  }
+  const S = {n, s: heights, wide, ord: even, height: 0, styleAt: () => plan}, {hairWide, hairThin} = scalpOf(s), dark = Float32Array.from({length: joints + 1}, (_, q) => dimming(h.inside?.packing[q] ?? .3, sqrt(hairWide * hairThin) / 1000))
+  const body = {wide: Float32Array.from(h.radii), dark, ahead: Float32Array.from(h.radii, (_, q) => h.L * (1 - q / joints)), full: dark.map(x => min(1, x)), mat: 0, closed: 0, flat: hairThin / hairWide}
+  const [x, y, z] = h.n, across = Math.abs(z) < .9 ? [y, -x, 0] : [0, z, -y], l = hypot(...across)
+  const core = tube(h, S, bent(h.line, h.L, across.map(a => a / l), h.n), plan, at => min(joints - .0001, max(0, at / h.L * joints)), 0)
+  hairs.clear()
+  return {
+    id: h.id, level: 'draft', strands: {...packHairs(hairs, joints, {batches: 1, flattened: true}), share: 1, layers: 1}, core, body, guests: [], picture: null, shade: null, openings: null,
+    stats: {time: {}, ms: performance.now() - started, hairs: 0, shown: 0, metres: undefined, generated: 0, drawn: 0, freeEnds: 0, longest: 0, day: s.ageDays ?? 0},
   }
 }
 

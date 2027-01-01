@@ -3,6 +3,7 @@
 import type {CaseState, Exact, FromBuilder, FromSim, Helper, Level, Notice, Opened, Pose, Settings, Stop, Strands, ToBuilder, ToSim, Workspace} from './protocol'
 import type {Section} from '@/viewer/section'
 import {Hired} from './hire'
+import guidesUrl from '@/generated/guides.json?url'
 import scalpUrl from '@/generated/scalp.bin?url'
 import SimWorker from './sim.worker?worker'
 import BuilderWorker from './builder.worker?worker'
@@ -73,7 +74,7 @@ export class SimClient {
       gone: () => this.broken('A part of LocLab could not be loaded. Check the connection, then reload the page.'),
     }))
     // It loads the head by itself, because the page's own thread is busy at the start.
-    this.send({kind: 'start', scalp: new URL(scalpUrl, location.href).href, ports}, ports)
+    this.send({kind: 'start', scalp: new URL(scalpUrl, location.href).href, guides: new URL(guidesUrl, location.href).href, ports}, ports)
   }
 
   private failure: string | null = null

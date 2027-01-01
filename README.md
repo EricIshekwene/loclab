@@ -101,7 +101,7 @@ Measure it on your own machine with `node e2e/measure.mjs`.
 
 ## Save, open and share
 
-**Save case** writes a small file with every setting, lock, planned care and lost hair. Open it again in any view, or drop it on the window. Cases and studies from earlier versions still open. Pictures, motion files and tables can be saved from the same menu.
+**Save this case** in the menu writes a small file with every setting, lock, planned care and lost hair. Open it again in any view, or drop it on the window. Cases and studies from earlier versions still open. Pictures, motion files and tables can be saved from the same menu.
 
 Links to a day work in every view, such as [two locs after 90 days](https://loclab-iota.vercel.app/two-locs#growth-90) or [a full head after two years](https://loclab-iota.vercel.app/#growth-730).
 
