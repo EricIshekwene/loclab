@@ -118,8 +118,10 @@ export function sectionKey(h, settings, appearance = appearanceOf(settings)) {
   if (h.care?.length) hash.text(JSON.stringify(h.care))
   // The locs that it was made of, when the head was parted in another way since.
   if (h.was) hash.text(h.was.key)
+  // Which share of a body it is that it forms with others.
+  if (h.part) hash.text(JSON.stringify(h.part))
   // The locs beside it, because hairs cross between them.
-  for (const g of h._beside ?? []) { hash.text(JSON.stringify([g.id, g.care ?? null, ...(g.was ? [g.was.key] : [])])); numbers(hash, [g.box, g.p, g.n, g.line, [g.L]]) }
+  for (const g of h._beside ?? []) { hash.text(JSON.stringify([g.id, g.care ?? null, ...(g.was ? [g.was.key] : []), ...(g.part ? [g.part] : [])])); numbers(hash, [g.box, g.p, g.n, g.line, [g.L]]) }
   // A carried growth step only shows on the pose that it was solved for.
   if (h.feed && isStill(h)) hash.text(feedName(h.feed))
   return hash.end()

@@ -51,6 +51,10 @@ function pairGap(a,b) {
   return min(boundary,norm(d)-(a.r+s*a.dr+b.r+t*b.dr))
 }
 
+// Locs that somebody combined lie in each other on purpose where they are one
+// body (`part`, see `unite` in sim-engine.js), and on the last way to it.
+const oneBody = (a,b) => a.one && b.one && a.guide.part.with.includes(b.guide.id)
+
 // Hash collisions can only add candidates. Every segment fits within
 // its midpoint ball of radius cover. Two balls within band must occupy
 // the same or neighbouring cells on all three axes.
@@ -60,12 +64,12 @@ export function clearance(ss) {
   let strain = 0, largest = 0, best = Infinity, ids = []
   const segments = []
   for (const guide of ss) {
-    const {line,radii,r,L} = guide, rest = L/(line.length-1)
+    const {line,radii,r,L,part} = guide, rest = L/(line.length-1)
     for (let i=1;i<line.length;i++) {
       const p = line[i-1], q = line[i], d = sub(q,p), dd = dot(d,d), length = sqrt(dd)
       const start = radii?.[i-1] ?? r, end = radii?.[i] ?? r
       const mid = scale(add(p,q),.5), cover = length*.5+max(start,end)
-      segments.push({guide,p,q,d,dd,length,r:start,end,dr:end-start,mid,cover,next:null})
+      segments.push({guide,p,q,d,dd,length,r:start,end,dr:end-start,mid,cover,one:!!part && i*rest>part.from-3*max(start,end),next:null})
       largest = max(largest,cover)
       strain = max(strain,abs(length/rest-1))
     }
@@ -75,7 +79,7 @@ export function clearance(ss) {
     const X = floor(a.mid[0]/size), Y = floor(a.mid[1]/size), Z = floor(a.mid[2]/size)
     for (let z=Z-1;z<=Z+1;z++) for (let y=Y-1;y<=Y+1;y++) for (let x=X-1;x<=X+1;x++) {
       for (let b=cells[hash(x,y,z)];b;b=b.next) {
-        if (a.guide===b.guide) continue
+        if (a.guide===b.guide || oneBody(a,b)) continue
         const cutoff = min(band,best)+1e-10, range = a.cover+b.cover+cutoff
         const dx = a.mid[0]-b.mid[0], dy = a.mid[1]-b.mid[1], dz = a.mid[2]-b.mid[2]
         const squared = dx*dx+dy*dy+dz*dz

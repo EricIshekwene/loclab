@@ -261,5 +261,5 @@ export function hairsAlong(h,s,count,{block,every,want,stubs,ties},take){
 /** How a loc hangs over its section: axes along its guide, and the skin under it, as `hairsOf` and `middles` in shape.js take them. @param {object} h - guide: line, L, p @param {object} S - its section, see `grownTo` */
 export function poseOf(h,{axes:{side,along,out},dip}){
  const [A,B,C]=dip,p=h.p,above=(x,y,z)=>{const a=x-p[0],b=y-p[1],c=z-p[2],q=a*side[0]+b*side[1]+c*side[2],r=a*along[0]+b*along[1]+c*along[2];return a*out[0]+b*out[1]+c*out[2]-(A*q*q+B*q*r+C*r*r)}
- return {way:bent(h.line,h.L,side,out),ground:{side,along,out,dip,above}}
+ return {way:bent(h.line,h.L,side,out),ground:{side,along,out,dip,above},part:h.part??null}
 }

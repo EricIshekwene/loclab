@@ -152,10 +152,12 @@ function buildInventory(E,s,edits,legacyRest,cells,events=[]){
    }
  }
  if(s.arealRoots&&!legacyRest)relaxExtremes(inv,E,s)
+ // Locs that somebody combined hang as one body. That comes last, because everything above keeps locs apart.
+ if(grown(s))E.unite(inv,slots,options)
  for(let h of inv)h.rest=h.line.map(p=>p.slice())
  neighbours(inv,E.jointStats?.(inv,s))
  // Hairs grow from one loc into the next, so the drawing of a loc has to know the locs beside it.
- if(grown(s))for(const h of inv)Object.defineProperty(h,'_beside',{value:inv.filter(g=>g!==h&&adjacent(h,g)).map(({id,box,p,n,care,near,was,rest,L})=>({id,box,p,n,...(care&&{care}),...(was&&{near,was}),line:rest,L}))})
+ if(grown(s))for(const h of inv)Object.defineProperty(h,'_beside',{value:inv.filter(g=>g!==h&&adjacent(h,g)).map(({id,box,p,n,care,near,was,part,rest,L})=>({id,box,p,n,...(care&&{care}),...(was&&{near,was}),...(part&&{part}),line:rest,L}))})
  // Day-zero contours use the same support, active sections and edits.
  // Omit the temporary geometry from the serialized case.
  if(s.arealRoots&&!grown(s)&&(s.ageDays>0||s.serviceDay===0)){

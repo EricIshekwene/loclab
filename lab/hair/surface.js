@@ -13,7 +13,7 @@ import {angle} from './mathx.js'
 import {giveOf,slides} from './roots.js'
 import {valuesOf} from './settings.js'
 import {piece} from './loc.js'
-import {outline,pieceAt} from './shape.js'
+import {outline,pieceAt,reachOf} from './shape.js'
 import {bent} from './way.js'
 const {floor,hypot,max,min,sqrt}=Math
 
@@ -38,7 +38,7 @@ const stands=1,fell=2
  * @limits a hair that is held on the outside by another one still counts as one stretch; `held` only counts the holds inside
  */
 export function surfaceOfGrown(h,s,{count=footprint(h,s).hairs,block=loadedInside(valuesOf(s))}={}){
- const {shape:S,loc,rows,axes}=grownTo(h,s,count),way=bent(h.line,h.L,axes.side,axes.out),last=h.line.length-1,joints=h.radii.length-1,A=new Float64Array(12),half=z=>{const q=min(joints-1e-6,max(0,z/h.L*joints)),i=floor(q);return h.radii[i]+(q-i)*(h.radii[i+1]-h.radii[i])}
+ const {shape:S,loc,rows,axes}=grownTo(h,s,count),way=bent(h.line,h.L,axes.side,axes.out),last=h.line.length-1,joints=h.radii.length-1,A=new Float64Array(12),half=z=>{const q=min(joints-1e-6,max(0,z/h.L*joints)),i=floor(q);return (h.radii[i]+(q-i)*(h.radii[i+1]-h.radii[i]))*reach(z)},reach=reachOf(h)
  let room=1<<16,points=new Float32Array(3*room),joint=new Float32Array(room),total=0,deep=new Float32Array(4096)
  const starts=[0],kinds=[],numbers=[],hole=[],generation=[],width=[],rooted=[],long=[],from=[],to=[],hair=[],open=[],fromRoot=[],buried=[],held=[],ends=[];let out=0
  hairsAlong(h,s,count,{block,every},x=>{
