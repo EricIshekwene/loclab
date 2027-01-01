@@ -3,6 +3,7 @@
 // the workers.
 import {tell, untell, warn, type Action} from './tell'
 import {relations} from '#lab/scalp/evidence.js'
+import {squareUses} from '#lab/scalp/square-settings.js'
 import {setting} from '#lab/settings.js'
 import {SimClient} from '@/sim/client'
 import {motionKeys, remakes, type CaseState, type HairKind, type Opened, type Settings, type Strands, type Workspace} from '@/sim/protocol'
@@ -13,6 +14,7 @@ import type {LightName} from '@/viewer/light'
 import {Viewer, type Aim, type Hit, type Tool} from '@/viewer/viewer'
 import {followAddress, showAddress} from './address'
 import {eventsOf, kindsOf, openKinds, planOf, type CareEvent} from './events'
+import {reading, type Item} from './reading'
 import {keepLight, keepWhole, lightOf, markOf, markTrying, readLast, readOwn, sameStep, type Kept} from './kept'
 import {makeStore, useStore} from './store'
 import {lastDay, spanFor, widerSpan} from './time'
@@ -43,6 +45,8 @@ export interface AppState {
   hairs: number
   broken: string
   panel: PanelName | null
+  /** On a phone: the open card takes all the room that there is. */
+  tall: boolean
   // A page inside a panel, such as one of the tests.
   page: string
   // A setting that was looked up and should stand out for a moment.
@@ -89,7 +93,7 @@ export interface AppState {
 }
 
 const store = makeStore<AppState>({
-  workspace: 'head', cases: {}, draft: {}, together: false, task: null, making: null, meeting: null, shapes: 0, hairs: 0, broken: '', panel: null, page: '', spotlight: '', plan: null,
+  workspace: 'head', cases: {}, draft: {}, together: false, task: null, making: null, meeting: null, shapes: 0, hairs: 0, broken: '', panel: null, tall: false, page: '', spotlight: '', plan: null,
   menu: false, dialog: '', physics: false, tool: 'look', held: 0, layer: 'hair', light: 'studio', alone: false, felt: true, shadows: true, grid: false, flat: false, finest: false,
   probes: false, trace: false, facing: 'threeQuarter', away: false, under: null, shown: null, speed: 1, span: 365, growing: false, rising: null, dropped: 0, trial: null,
 })
@@ -136,6 +140,13 @@ function inOrder(change: Settings, now: Settings) {
 // The place and the size of the square only count in the Scalp view.
 const without = (settings: Settings, start: string) => Object.fromEntries(Object.entries(settings).filter(([key]) => !key.startsWith(start)))
 const placeOf = (settings: Settings) => [settings['square.u'], settings['square.v']].join()
+
+// Does a square of scalp show anything of what lies between two cases? Much of a head concerns only its locs.
+const squareKeys = new Set<string>([...squareUses, 'ageDays', 'gravity'])
+function seenOnSquare(a: CaseState, b: CaseState) {
+  const keys = Object.keys(b.settings).filter(key => a.settings[key] !== b.settings[key]), care = ({settings, events}: CaseState, square: boolean) => JSON.stringify(eventsOf(settings, events as CareEvent[], square))
+  return keys.some(key => squareKeys.has(key) || /^(scalp|square)\./.test(key)) || care(a, true) !== care(b, true) || (!keys.length && care(a, false) === care(b, false))
+}
 
 class Lab {
   readonly store = store
@@ -187,8 +198,11 @@ class Lab {
           const known = this.views.get(scene)
           this.scene = scene
           if (!known) this.face('threeQuarter', true); else { viewer.fly(known.view, true); if (!known.away) viewer.fit(true); this.look() }
-        } else if (message.workspace === 'scalp' && this.under !== placeOf(message.settings)) this.face('threeQuarter', true)
-        else if (whole && !viewer.sees()) this.fit(); else this.follow()
+        } else if (message.workspace === 'scalp' && this.under !== placeOf(message.settings)) {
+          this.face('threeQuarter', true)
+          // Whoever looks at the cut side sees that of the new place, and comes back to the outside of it.
+          if (this.state.under !== null) { this.cameFrom = null; this.lookUnder('') }
+        } else if (whole && !viewer.sees()) this.fit(); else this.follow()
         // The square of scalp stays where it is on the screen, and the head moves below it.
         if (message.workspace === 'scalp') this.under = placeOf(message.settings)
         viewer.choose(this.case?.selected ?? '')
@@ -325,6 +339,7 @@ class Lab {
       hover: (_hit, aim) => { if (this.state.tool === 'hair') void this.point(aim) },
       view: () => this.look(),
       frame: () => {
+        if (this.late && !viewer.dragging && !viewer.rig.coasts) this.follow()
         const then = [...this.watchers].map(watcher => watcher())
         return () => { this.tally(); for (const put of then) put?.() }
       },
@@ -463,6 +478,7 @@ class Lab {
     if (Object.keys(draft).length) void this.apply(draft).then(() => store.set({together: true})); else store.set({together: true})
   }
   lock(key: string, on: boolean) { void this.call('toggleLock', key, on) }
+  changeOver() { return this.offer('The kept case is on screen now. The one that was there is kept instead.', this.act('Changing over', 'swapBaseline')) }
   async keepBaseline() { await this.call('holdBaseline'); tell('This case is kept. Change something, then change over from the menu to compare.') }
 
   // ---- What is done on a certain day ---------------------------------------------------
@@ -536,9 +552,14 @@ class Lab {
   }
   // What can only be seen in another view brings that view to the front.
   private async travel(text: string, method: 'undo' | 'redo') {
-    const {workspace} = this.state
+    const {workspace} = this.state, before = this.case
     await this.act(text, method)
-    if (this.state.workspace !== workspace && this.state.workspace === this.front) tell(`That step was made in the view “${viewOf(this.front).name}”.`)
+    const after = this.case
+    if (this.state.workspace !== workspace) { if (this.state.workspace === this.front) tell(`That step was made in the view “${viewOf(this.front).name}”.`) }
+    else if (workspace === 'scalp' && before && after && !seenOnSquare(before, after)) {
+      const keys = Object.keys(after.settings).filter(key => after.settings[key] !== before.settings[key]), item = keys.length === 1 ? (setting as unknown as Record<string, Item | undefined>)[keys[0]] : undefined, value = Number(after.settings[keys[0]])
+      tell(item ? `${item.label} is ${item.options?.[value] ?? reading(item).text(value)} again. The locs show it, this square of scalp doesn’t.` : 'That step was about the locs. Full head and Two locs show it, this square of scalp doesn’t.')
+    }
   }
 
   // ---- Real physics ----------------------------------------------------------------------
@@ -663,12 +684,19 @@ class Lab {
   // The camera moved by hand. Turning keeps the whole model in the middle. Zooming and moving the picture do not, and then there is a way back.
   private look() { const {rig} = this.viewer; if (!rig.flying) store.set({facing: rig.facing(), away: rig.moved}) }
   setInsets(insets: Insets, now = false) { this.viewer?.setInsets(insets, now); if (this.viewer && !this.state.away) this.viewer.reframe() }
-  // Longer, shorter or wider hair stays in view, unless somebody has moved the camera.
-  private follow() { if (!this.state.away && !this.viewer.rig.busy && !this.viewer.holds()) this.viewer.reframe() }
-  // Under the skin: the head is cut open under a loc, or in the middle of the view. Two locs and a square
-  // stand on a cut piece of scalp already. Null closes it, and the camera goes back to where it was.
+  // Longer, shorter or wider hair stays in view, unless somebody has moved the camera. A flight gets its new goal at once.
+  // A hand on the model, or a turn that still runs out, goes first. The picture after it asks again.
+  private follow() {
+    const {viewer} = this
+    this.late = !this.state.away && (viewer.dragging || viewer.rig.coasts)
+    if (!this.late && !this.state.away && !viewer.holds()) viewer.reframe()
+  }
+  private late = false
+  // Under the skin: the head is cut open under a loc, without a name under the one that is nearest to the middle of the view.
+  // Two locs and a square stand on a cut piece of scalp already. Null closes it, and the camera goes back to where it was.
+  private get whole() { return this.state.workspace === 'head' && !this.case?.settings.patch }
   lookUnder(id: string | null) {
-    const {viewer} = this, {under} = this.state, whole = this.state.workspace === 'head' && !this.case?.settings.patch
+    const {viewer, whole} = this, {under} = this.state
     if (id === null) {
       if (under === null) return
       const back = this.cameFrom
@@ -678,6 +706,7 @@ class Lab {
       if (back) viewer.fly(back.view)
       return
     }
+    if (whole) id ||= viewer.nearest()
     const place = whole ? viewer.placeUnder(id) : null
     if (whole && !place) { tell('The middle of the picture shows no scalp. Turn the head first, or click a loc.'); return }
     this.cameFrom ??= {view: viewer.rig.destination.to, away: this.state.away}
@@ -686,7 +715,7 @@ class Lab {
     viewer.openSkin(place); viewer.lookUnder()
   }
   private cameFrom: {view: View; away: boolean} | null = null
-  setLayer(layer: Layer) { this.viewer.setLayer(layerIn(this.state.workspace, layer)); store.set({layer}) }
+  setLayer(layer: Layer) { this.viewer.setLayer(layerIn(this.state.workspace, layer)); store.set({layer}); this.follow() }
   setView(change: Partial<Pick<AppState, 'light' | 'felt' | 'shadows' | 'grid' | 'flat' | 'finest' | 'probes' | 'trace'>>, sure = false) {
     const {viewer} = this
     // Very much hair in full detail needs a yes first.
@@ -714,10 +743,16 @@ class Lab {
     if (this.state.alone) { this.hide(false); return }
     if (this.state.tool === 'hair') { void this.pickHair(aim); return }
     if (this.state.workspace === 'scalp') { if (hit) tell('Switch real physics on to pull hairs.', {id: 'pull', action: {label: 'Switch on', onClick: () => void this.physics(true)}}); return }
-    if (hit?.kind === 'loc') this.choose(hit.id, hit.at)
+    if (hit?.kind === 'loc') {
+      this.choose(hit.id, hit.at)
+      // The opening goes along to the other loc.
+      if (this.state.under !== null && this.whole) this.lookUnder(hit.id)
+    }
     else if (this.case?.selected) this.leave()
   }
   choose(id: string, at = 0) {
+    // A hair that was pointed out belongs to the loc that is left.
+    if (id !== this.case?.selected) this.viewer.extras.find(null)
     this.viewer.choose(id)
     store.set({held: at})
     void this.call('choose', id)
@@ -760,6 +795,8 @@ class Lab {
     this.grip = {id: found.id, index: Math.max(1, found.index)}
     await this.call('setGrip', shareOf(found.line, this.grip.index))
   }
+  // The place of the dot on a hair that is out, as a share of its length. Whoever drags the dot holds the hair there.
+  holdAt(percent: number) { this.grip = {id: '', index: -1}; void this.call('setGrip', percent) }
   // A drag takes the hair under the pointer right where it is touched.
   private async holdHair(aim: Aim) {
     void this.point(null)
@@ -776,6 +813,12 @@ class Lab {
     viewer.extras.find(found.free ? null : found.line)
     viewer.inspect(found.line, this.case?.selected || this.case?.pair[0])
     this.away()
+  }
+  // The same without going there, for the next hair. Where none stands, and with null, the mark goes away.
+  async markHair(serial: number | null) {
+    const found = serial === null ? null : await this.ask('showHair', serial).catch(() => null) as {line: number[][]; free: boolean} | null
+    this.viewer.extras.find(found && !found.free ? found.line : null)
+    this.viewer.invalidate()
   }
   // Another place of the head comes under the square of scalp.
   moveSquare(place: string) { return this.act('Moving the square', 'moveTo', place) }
@@ -794,7 +837,13 @@ class Lab {
   async goToLoc(id: string) {
     // In a view with two locs it may have to be made first.
     if (this.viewer.hair.find(id)) this.choose(id); else await this.act('Opening loc ' + id, 'choose', id)
-    this.viewer.focus(id); this.away()
+    // Two locs are seen beside each other, whole, with the chosen one marked.
+    if (!this.whole) { this.face('threeQuarter'); return }
+    const view = this.viewer.near(id)
+    if (!view) return
+    // With an open skin it is opened there, and closing it leads to that loc.
+    if (this.state.under !== null && this.whole) { this.cameFrom = {view, away: true}; this.lookUnder(id) } else this.viewer.fly(view)
+    this.away()
   }
   // The view that was saved with a case.
   lookLike(camera: {yaw: number; pitch: number; height: number; center: number[]; lens?: number}) {

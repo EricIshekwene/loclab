@@ -72,7 +72,7 @@ function NumberField({
   }
   function press(event: KeyboardEvent<HTMLInputElement>) {
     onKeyDown?.(event)
-    const field = event.currentTarget, way = keys[event.key]
+    const field = event.currentTarget, way = keys[event.key], undo = (event.ctrlKey || event.metaKey) && !event.altKey ? event.key.toLowerCase() : ""
     if (way && !event.altKey && !event.metaKey && !event.ctrlKey) {
       event.preventDefault()
       const from = (typed.current === null ? null : readNumber(typed.current, limits)) ?? value ?? min ?? 0
@@ -81,6 +81,13 @@ function NumberField({
     } else if (event.key === "Escape" && typed.current !== null && readNumber(typed.current, limits) !== value) {
       // The first press only takes back what was typed.
       event.stopPropagation()
+      write(null); say?.(""); typing?.(value)
+    } else if (typed.current !== null && (undo === "z" || undo === "y")) {
+      // The browser would bring back what stood here several numbers ago, and then go on in another field. One press takes
+      // the typing back, and every one after it is for LocLab's own steps.
+      event.preventDefault()
+      if (undo === "y" || event.shiftKey) return event.stopPropagation()
+      if (readNumber(typed.current, limits) !== value) event.stopPropagation()
       write(null); say?.(""); typing?.(value)
     } else if (event.key === "Enter") {
       // A form is only sent with what was really typed.

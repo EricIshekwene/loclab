@@ -96,7 +96,7 @@
 @layer base {
   * { @apply border-border outline-ring/50; }
   html { @apply font-sans; -webkit-tap-highlight-color: transparent; }
-  body { @apply bg-background text-foreground; overflow: hidden; overscroll-behavior: none; }
+  body { @apply bg-background text-foreground; overflow: clip; overscroll-behavior: none; }
   button, [role="button"], label { cursor: pointer; }
   /* Numbers that change must not make the text jump. */
   .tabular { font-variant-numeric: tabular-nums; }

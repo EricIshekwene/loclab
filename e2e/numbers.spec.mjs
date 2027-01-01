@@ -13,7 +13,7 @@ test('numbers: typing', async ({app}) => {
     if (why) await expect(said(app, key)).toHaveText(why); else await expect(said(app, key)).toHaveCount(0)
   }
   // A decimal comma, a unit behind the number, and spaces.
-  for (const [key, typed, value] of [['length', '120', 120], ['length', '131,0', 131], ['length', ' 97 mm ', 97], ['diameter', '6,5', 6.5], ['diameter', '7.25', 7.3]]) {
+  for (const [key, typed, value] of [['length', '120', 120], ['length', '131,0', 131], ['length', ' 97 mm ', 97], ['length', '12 cm', 120], ['diameter', '6,5', 6.5], ['diameter', '7.25', 7.3]]) {
     await type(app, key, typed)
     await is(key, value, typed === '7.25' ? 'It goes in steps of 0.1 mm.' : '')
   }
@@ -33,6 +33,8 @@ test('numbers: typing', async ({app}) => {
   await field(app, 'length').focus()
   for (const [key, value] of [['ArrowUp', 141], ['ArrowDown', 140], ['Shift+ArrowUp', 150], ['PageDown', 140]]) { await app.page.keyboard.press(key); await is('length', value) }
   await type(app, 'length', '155', 'Tab'); await is('length', 155)
+  // In a field that nobody types in, Esc does what it does everywhere.
+  await field(app, 'length').focus(); await app.page.keyboard.press('Escape'); await expect(app.card).toHaveCount(0); expect(await app.value('length')).toBe(155)
 })
 
 test('numbers: the next click counts', async ({app}) => {
@@ -59,8 +61,11 @@ test('numbers: one undo for each', async ({app}) => {
   expect(await steps()).toBe(before)
   await type(app, 'length', '133'); await app.still(); expect(await steps()).toBe(before + 1)
   // Ctrl Z in a field takes back the letters while someone types, and else the last step.
-  await field(app, 'length').focus(); await app.page.keyboard.press('Control+z'); await app.still()
-  expect(await app.value('length')).toBe(120)
+  const undo = async () => { await app.page.keyboard.press('Control+z'); await app.still() }, shows = async value => { await expect(field(app, 'length')).toHaveValue(String(value)); expect(await app.value('length')).toBe(value) }
+  await field(app, 'length').fill('77'); await undo(); await shows(133); expect(await steps()).toBe(before + 1)
+  // From there on every press is one step of the case, also while the field has the keyboard.
+  await undo(); await shows(120); await undo(); await app.still(); expect(await app.value('length')).not.toBe(77); expect([120, 133]).not.toContain(await app.value('length'))
+  await app.page.keyboard.press('Control+Shift+z'); await app.still(); await shows(120)
 })
 
 test('numbers: a finger that scrolls', async ({app}) => {

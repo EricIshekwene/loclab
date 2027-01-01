@@ -12,7 +12,7 @@ import {Dialogs} from '@/components/app/dialogs'
 import {DropZone} from '@/components/app/drop-zone'
 import {Gizmo} from '@/components/app/gizmo'
 import {Guard} from '@/components/app/guard'
-import {Hint} from '@/components/app/hint'
+import {Hint, patience} from '@/components/app/hint'
 import {useLoading} from '@/components/app/loader'
 import {Layers} from '@/components/app/layers'
 import {ProgressPill} from '@/components/app/progress-pill'
@@ -37,7 +37,7 @@ export function App({start}: {start: Start}) {
   // The names of the layers under the skin. A card on a small screen takes their place for a while.
   const named = useLab(s => s.under !== null) && !(small && panel)
   const [ready, setReady] = useState(false), first = useRef(true), loading = useLoading()
-  const Panel = panel && panelOf[panel]
+  const Panel = panel && panelOf[panel], tall = useLab(s => s.tall) && phone && !!Panel
   useKeys()
   // Tell the camera which part of the screen is free. On a small one that depends on
   // how high the bars at the bottom are. A card on a phone takes a bit more than half
@@ -48,10 +48,10 @@ export function App({start}: {start: Start}) {
     const measure = () => {
       const high = innerHeight, top = small ? bars.current?.getBoundingClientRect().top ?? high : high, taken = high - top + 8
       const sheet = Math.round(Math.min(.42 * high, .55 * (top - 64))), card = low ? Math.round(Math.min(320, .44 * innerWidth)) : 352
-      // Messages stand over Randomize, or over everything that is at the bottom of a small screen.
-      const over = small ? taken + (phone && panel ? sheet + 8 : 0) + 44 : innerWidth < 1432 ? 124 : 76
+      // Messages stand over Randomize, or over the time card where both would meet.
+      const over = innerWidth < 1480 ? 124 : 76
       setRoom(now => now.sheet === sheet && now.card === card && now.over === over && now.bottom === taken ? now : {sheet, card, over, bottom: taken})
-      lab.setInsets(alone ? {left: 24, right: 24, top: 24, bottom: 24} : phone ? {left: 0, right: named ? 160 : panel ? 72 : 0, top: tooled ? 108 : 64, bottom: panel ? taken + 8 + sheet : taken}
+      lab.setInsets(alone ? {left: 24, right: 24, top: 24, bottom: 24} : phone ? {left: 0, right: named ? 160 : panel ? 72 : 0, top: tooled ? 124 : 64, bottom: panel ? taken + 8 + sheet : taken}
         : low ? {left: panel ? 80 + card : 72, right: named ? 168 : panel ? 108 : 0, top: 60, bottom: taken} : {left: panel ? 456 : 96, right: named ? 272 : innerWidth < 1100 ? 24 : 96, top: 64, bottom: 116}, first.current)
       first.current = false
     }
@@ -65,29 +65,29 @@ export function App({start}: {start: Start}) {
   // Next to a card the days step aside on a small screen. They stay for the card about growth when there is room.
   const track = !small ? 'beside' : Panel && (low || panel !== 'growth' || innerHeight < 620) ? 'none' : low ? 'beside' : 'below'
   return (
-    <TooltipProvider delay={450}>
-      <main className="fixed inset-0 overflow-hidden bg-background" style={{'--sheet': sheet + 'px', '--side': card + 'px', '--bars': bottom + 'px'} as CSSProperties}>
+    <TooltipProvider delay={patience}>
+      <main className="fixed inset-0 overflow-clip bg-background" style={{'--sheet': sheet + 'px', '--side': card + 'px', '--bars': bottom + 'px'} as CSSProperties}>
         <h1 className="sr-only">LocLab</h1>
         <Stage {...start} loading={loading} ready={() => setReady(true)} />
         {ready && <>
           {/* A label points at something in the picture. While that lies blurred behind the loader it points at nothing. */}
           {!alone && <div className="group/labels" data-loading={loading || undefined}>
-            <Guard className="absolute bottom-40 left-1/2 -translate-x-1/2"><Callout small={small} />{named && <Layers screen={screen} />}</Guard>
+            <Guard className="absolute bottom-40 left-1/2 -translate-x-1/2">{named && <Layers screen={screen} />}<Callout small={small} /></Guard>
           </div>}
           <div inert={alone} className={cn('pointer-events-none absolute inset-0 flex flex-col', small ? 'p-3 pb-[max(.75rem,env(safe-area-inset-bottom))]' : 'p-5', low && 'pl-[max(.75rem,env(safe-area-inset-left))]', alone && 'invisible')}>
             <header className={cn('grid items-start', small ? 'grid-cols-[2.75rem_1fr] gap-2' : 'grid-cols-[1fr_auto_1fr] gap-3')}>
               <MenuButton small={small} />
               <div className={cn('grid justify-items-center gap-2', low && Panel && 'ml-[calc(var(--side)+1rem)]')}><Views />{!small && <Guard><ToolPill /></Guard>}</div>
             </header>
-            {/* On a small screen the names of the layers stand where the small axes are. */}
-            <div className={cn('absolute flex flex-col items-end gap-2', small ? 'top-16 right-2' : 'top-5 right-5', small && named && 'invisible')}>
+            {/* On a small screen the names of the layers stand where the small axes are, and the loader and a tall card need the room. */}
+            <div className={cn('absolute flex flex-col items-end gap-2', small ? 'top-16 right-2' : 'top-5 right-5', small && (named || loading || tall) && 'invisible')}>
               <Gizmo />
               {away && <Hint text="Bring the whole model back into the middle" keys="F" side="left"><Button variant="ghost" className="floating pointer-events-auto h-10 animate-in rounded-full bg-card px-3.5 fade-in-0" onClick={() => lab.fit()}><Focus className="text-primary" />Fit</Button></Hint>}
             </div>
             {/* On a small screen the tool in the hand stands beside the hair, not on top of it. */}
             {small && (
-              <div className={cn('absolute top-16 grid justify-items-start gap-2', phone ? 'left-3' : Panel ? 'left-[calc(var(--side)+5.75rem)]' : 'left-21')}>
-                <Guard><ToolPill small /></Guard>{phone && <ScaleBar className="visible" />}
+              <div className={cn('absolute top-16 grid justify-items-start gap-2', (loading || tall) && 'invisible', phone ? 'left-3' : Panel ? 'left-[calc(var(--side)+5.75rem)]' : 'left-21')}>
+                <Guard><ToolPill small /></Guard>{phone && !tall && <ScaleBar className="visible" />}
               </div>
             )}
             {!phone && (
@@ -100,7 +100,7 @@ export function App({start}: {start: Start}) {
               {low && <ScaleBar className="visible" />}
               <ProgressPill />
               <Guard><CollectPill /></Guard>
-              {phone && Panel && <Guard key={panel}><Panel className="max-h-(--sheet) slide-in-from-bottom-4" /></Guard>}
+              {phone && Panel && <Guard key={panel}><Panel className={cn('slide-in-from-bottom-4', tall ? 'max-h-[calc(100dvh-var(--bars)-7.25rem)]' : 'max-h-(--sheet)')} /></Guard>}
               {small ? (
                 <div ref={bars} className="grid gap-2">
                   <Guard><TimeCard beside={<Chance small />} track={track} /></Guard>
@@ -119,7 +119,9 @@ export function App({start}: {start: Start}) {
         <Trouble />
       </main>
       {ready && <Guard className="fixed top-24 left-1/2 -translate-x-1/2"><CommandMenu /><Dialogs /><DropZone /></Guard>}
-      <Toaster position={small ? 'bottom-center' : 'bottom-right'} offset={{bottom: over, right: 20}} mobileOffset={{bottom: over, left: 12, right: 12}} />
+      {/* On a small screen a message lies over the row with the views for a moment, as in Klarna and Uber Eats. Everywhere else it would hide hair or a card. */}
+      <Toaster position={small ? low ? 'top-right' : 'top-center' : 'bottom-right'} offset={low ? {top: 8, right: 12} : {bottom: over, right: 20}} mobileOffset={{top: 'max(.5rem, env(safe-area-inset-top))', left: 12, right: 12}}
+        style={{'--width': low ? `min(356px, 100vw - ${Panel ? card + 100 : 84}px)` : '356px'} as CSSProperties} />
     </TooltipProvider>
   )
 }

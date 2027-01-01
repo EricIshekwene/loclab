@@ -37,7 +37,7 @@ export function Views() {
     <Tabs value={workspace} onValueChange={value => void lab.open(value as View)} className="pointer-events-auto">
       <TabsList className="floating h-11! rounded-full bg-card p-1" aria-label="View">
         {views.map(({view, name, hint}) => (
-          <Hint key={view} text={hint} beyond={bar ? 42 : 0}><TabsTrigger value={view} className="rounded-full px-4 text-muted-foreground data-active:bg-accent data-active:text-accent-foreground max-md:px-3 max-[23rem]:px-2">{name}</TabsTrigger></Hint>
+          <Hint key={view} text={hint} beyond={bar ? 42 : 0}><TabsTrigger value={view} className="rounded-full px-4 before:absolute before:inset-x-0 before:-inset-y-1 text-muted-foreground data-active:bg-accent data-active:text-accent-foreground max-md:px-3 max-[23rem]:px-2">{name}</TabsTrigger></Hint>
         ))}
       </TabsList>
     </Tabs>

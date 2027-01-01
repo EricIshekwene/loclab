@@ -8,7 +8,7 @@ import {switchKey} from '#lab/hair/settings.js'
 import {hairSettings, scalpSettings, settings, squareSettings, switches} from '#lab/settings.js'
 import {Command, CommandDialog, CommandGroup, CommandInput, CommandItem, CommandList, CommandShortcut} from '@/components/ui/command'
 import * as grown from '@/panels/grown'
-import {cardOf, useLiving} from '@/panels/scalp'
+import {cardOf, keysOf, locScalp, useLiving} from '@/panels/scalp'
 import {flagsOf, layersOf, lights} from '@/panels/show'
 import {squareCard} from '@/panels/square'
 import {pages} from '@/panels/tests'
@@ -16,42 +16,48 @@ import {tools} from '@/panels/tools'
 import {chooseFile, saveCase, saveMotion, savePicture} from '@/state/files'
 import {lab, useCase, useLab, useSettings, type PanelName} from '@/state/lab'
 import type {Direction} from '@/viewer/camera'
-import {grownKinds, kindsOf, openKinds} from '@/state/events'
+import {eventsOf, grownKinds, kindsOf, openKinds} from '@/state/events'
 import {canPull, viewOf, views} from '@/state/views'
 import {panels} from './rail'
 import type {Item} from '@/state/reading'
+import {nearly} from '@/state/typed'
 import {command} from './top-bar'
+import {useScreen} from './use-screen'
 
 const homes: Record<string, [PanelName, string?]> = {hair: ['hair'], vary: ['hair'], head: ['head'], motion: ['tools'], material: ['tools'], growth: ['growth'], crossing: ['tests', 'crossing']}
 const sides: [Direction, string, string][] = [['front', 'Front', '1'], ['crown', 'Crown', '2'], ['back', 'Back', '3'], ['left', 'Left side', '4'], ['right', 'Right side', '5'], ['threeQuarter', 'Three-quarter view', '0']]
 // The settings of the growth engine call their group "hair", like the older ones for the look of a loc.
 const grownGroup = 'grown', grownRows = (hairSettings as unknown as Item[]).map(s => ({...s, group: grownGroup}))
-// Retwist and separation days are set where they happen, on the time track.
-const careDays = new Set(['serviceDay', 'separationDay', 'capture'])
+// What is done on a day has its values in the form for it, or in its line on the list as soon as it is planned.
+const careDays = new Map([['serviceDay', 'retwist'], ['capture', 'retwist'], ['separationDay', 'separate']])
 
 // On a square of scalp a setting has another card, or none when it only concerns locs.
-const onSquare = (key: string, group: string): PanelName | null => group === 'scalp' ? cardOf(key) : key === 'gravity' ? 'tools' : squareCard(key)
+const ofLocs = new Set(keysOf(locScalp))
+const onSquare = (key: string, group: string): PanelName | null => ofLocs.has(key) ? null : group === 'scalp' ? cardOf(key) : key === 'gravity' ? 'tools' : squareCard(key)
 const homeOf = (key: string, group: string): [PanelName, string?] => lab.state.workspace === 'scalp' ? [onSquare(key, group) ?? 'hair'] : careDays.has(key) ? ['growth'] : group === 'scalp' ? [cardOf(key)] : group === grownGroup ? [grown.cardOf(key)] : homes[group] ?? ['hair']
 export function goToSetting(key: string, group: string) {
-  const [panel, page = ''] = homeOf(key, group)
-  if (careDays.has(key)) lab.show(panel, page); else lab.showSetting(key, panel, page)
+  const [panel, page = ''] = homeOf(key, group), care = careDays.get(key)
+  if (care && !eventsOf(lab.case?.settings ?? {}).some(e => e.kind === care)) lab.plan(care); else lab.showSetting(key, panel, page)
 }
 
 // Only a few entries stand there from the start. All others come when somebody types.
-interface Entry {name: string; icon: ReactNode; run(): void; keys?: string; words?: string; card?: string; first?: boolean}
+// `off` says why an entry can't be used right now.
+interface Entry {name: string; icon: ReactNode; run(): void; keys?: string; words?: string; card?: string; first?: boolean; off?: string}
 // How well an entry fits what was typed. What it is called comes before the
 // words that describe it, and those have to begin with what was typed.
 const plain = (text: string) => ' ' + text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ')
 function fit({name, words = ''}: Entry, search: string) {
-  const own = defaultFilter(name, search), about = plain(words), typed = plain(search === '?' ? 'help' : search).trim()
-  return Math.max(own > .08 ? own : 0, typed && typed.split(' ').every(word => about.includes(' ' + word)) ? .4 : 0)
+  const own = defaultFilter(name, search), about = plain(words), typed = plain(search === '?' ? 'help' : search).trim(), called = plain(name).trim().split(' ')
+  if (!typed) return own > .08 ? own : 0
+  const near = typed.split(' ').every(word => called.some(w => w.startsWith(word) || nearly(word, w)))
+  return Math.max(own > .08 ? own : 0, near ? .8 - .3 * (1 - Math.min(1, typed.length / name.length)) : 0, typed.split(' ').every(word => about.includes(' ' + word)) ? .4 : 0)
 }
 
-function Act({entry: {name, icon, keys, card, run}, group, found = false}: {entry: Entry; group: string; found?: boolean}) {
+function Act({entry: {name, icon, keys, card, run, off}, group, found = false}: {entry: Entry; group: string; found?: boolean}) {
   return (
-    <CommandItem value={[group, card, name].join(' ')} onSelect={() => { lab.store.set({menu: false}); run() }}>
+    <CommandItem value={[group, card, name].join(' ')} disabled={!!off} onSelect={() => { lab.store.set({menu: false}); run() }}>
       {icon}<span className="truncate">{name}</span>
-      {keys ? <CommandShortcut>{keys}</CommandShortcut> : (card || found) && <CommandShortcut className="tracking-normal">{card ?? group}</CommandShortcut>}
+      {keys && !off ? <CommandShortcut>{keys}</CommandShortcut> : (off || card || found) && <CommandShortcut className="tracking-normal">{off ?? card ?? group}</CommandShortcut>}
     </CommandItem>
   )
 }
@@ -66,6 +72,7 @@ export function CommandMenu() {
 }
 // Only there while the menu is open.
 function Everything() {
+  const small = useScreen() !== 'wide'
   const growing = useLab(s => s.growing), physics = useLab(s => s.physics), undo = useCase(c => c.canUndo), redo = useCase(c => c.canRedo) || lab.state.dropped > 0, {last} = lab, baseline = useCase(c => c.baseline), sections = useCase(c => c.sections) ?? [], living = useLiving()
   const now = useSettings(), ownHairs = now[switchKey] === true, growable = now[switchKey] !== undefined, square = useLab(s => s.workspace === 'scalp')
   const together = useLab(s => s.together), state = useLab(s => s), here = viewOf(state.workspace), {tool, layer: shown} = state
@@ -84,16 +91,16 @@ function Everything() {
       {name: 'Save the last motion', icon: <Clapperboard />, words: 'recording replay', run: () => void saveMotion()},
       {name: 'Randomize', icon: <Dices />, words: 'random shuffle chance seed', run: () => lab.randomize()},
       {name: 'Locked settings…', first: true, icon: <Lock />, words: 'lock unlock keep fixed randomize', run: () => lab.store.set({dialog: 'locks'})},
-      undo && {name: 'Undo', icon: <CornerUpLeft />, keys: command + 'Z', run: () => lab.undo()},
-      redo && {name: 'Redo', icon: <CornerUpRight />, keys: command + '⇧Z', run: () => lab.redo()},
+      {name: 'Undo', icon: <CornerUpLeft />, keys: command + 'Z', words: 'back take revert', off: undo ? undefined : 'nothing to take back', run: () => lab.undo()},
+      {name: 'Redo', icon: <CornerUpRight />, keys: command + '⇧Z', words: 'again forward', off: redo ? undefined : 'nothing was taken back', run: () => lab.redo()},
       {name: 'Keep this case to compare with', first: true, icon: <GitCompareArrows />, words: 'baseline compare a b', run: () => void lab.keepBaseline()},
-      baseline && {name: 'Change over to the kept case', first: true, icon: <Replace />, words: 'baseline swap a b', run: () => void lab.act('Changing over', 'swapBaseline')},
+      baseline && {name: 'Change over to the kept case', first: true, icon: <Replace />, words: 'baseline swap a b', run: () => void lab.changeOver()},
       {name: together ? 'Apply each change at once' : 'Apply changes together', icon: scale, words: 'edit batch several', run: () => { lab.collect(!together); lab.show('hair') }},
     ]],
     ['View', [
       ...views.filter(v => v.view !== here.view).map(({view, name, about, words}) => ({name, icon: <ScanFace />, words: about + ' ' + words, run: () => void lab.open(view)})),
       {name: 'What to show…', first: true, icon: <Eye />, keys: 'V', words: 'eye display options layers shadows grid light', run: () => lab.show('show')},
-      {name: state.under !== null ? 'Close the skin again' : 'Look under the skin', icon: <Layers2 />, words: 'under skin layers bone skull fat dermis cut open anatomy roots window scalp inside', run: () => lab.lookUnder(state.under !== null ? null : lab.case?.selected ?? '')},
+      {name: state.under !== null ? 'Close the skin again' : 'Look under the skin', icon: <Layers2 />, words: 'look under the skin layers bone skull fat dermis cut open anatomy roots window scalp inside', run: () => { lab.lookUnder(state.under !== null ? null : lab.case?.selected ?? ''); if (small) lab.show(null) }},
       {name: 'Hide all panels', first: true, icon: <EyeOff />, keys: 'M', words: 'clean only model full screen interface', run: () => lab.hide(true)},
     ]],
     ['Do', [
@@ -117,14 +124,15 @@ function Everything() {
     ]],
     ['Cards', [
       ...panels.filter(p => here.panels.includes(p.name)).map(({name, label, icon: Icon, about}) => ({name: label, icon: <Icon />, words: about, run: () => lab.show(name)})),
-      ...(here.panels.includes('tests') ? pages : []).map(({page, name, about, words}) => ({name, icon: <FlaskConical />, card: 'Tests', words: about + ' ' + words, run: () => lab.show('tests', page)})),
+      // The tests are about locs. From a square of scalp they lead to the two locs.
+      ...pages.map(({page, name, about, words}) => ({name, icon: <FlaskConical />, card: square ? 'Tests of two locs' : 'Tests', words: about + ' ' + words, run: async () => { if (square) await lab.open('pair'); lab.show('tests', page) }})),
     ]],
     ['Settings', [
       growable && !square && {name: `Real hairs only: turn ${ownHairs ? 'off' : 'on'}`, icon: scale, card: 'Hair', words: 'grow engine every hair hole day by day realistic', run: () => { lab.show('hair'); void lab.apply({[switchKey]: !ownHairs}) }},
       !ownHairs && !square && {name: 'Stage', icon: scale, card: 'Hair', words: 'starter budding teen mature rooted age', run: () => lab.show('hair')},
       !square && {name: 'Parting pattern', icon: scale, card: 'Hair', words: 'grid aligned staggered uneven parting', run: () => goToSetting('pattern', 'hair')},
       ...[...settings as Item[], ...living ? scalpSettings as Item[] : [], ...ownHairs || square ? grownRows : [], ...square ? squareSettings as Item[] : []]
-        .filter(s => s.key !== 'ageDays' && (square ? !!onSquare(s.key, s.group) : !(ownHairs && grown.without(s.key, s.group)))).map(({key, label, group, help}) => ({name: label, icon: scale, card: labelOf(homeOf(key, group)[0]), words: help, run: () => goToSetting(key, group)})),
+        .filter(s => s.key !== 'ageDays' && !(s.key === 'count' && here.view === 'pair') && (square ? !!onSquare(s.key, s.group) : !(ownHairs && grown.without(s.key, s.group)))).map(({key, label, group, help}) => ({name: label, icon: scale, card: labelOf(homeOf(key, group)[0]), words: help, run: () => goToSetting(key, group)})),
       ...(ownHairs || square ? [] : switches as {key: string; label: string; help: string}[]).map(({key, label, help}) => {
         const panel: PanelName = key === 'organicShaft' ? 'hair' : 'growth'
         return {name: label, icon: scale, card: labelOf(panel), words: help, run: () => lab.showSetting(key, panel)}
@@ -144,7 +152,7 @@ function Everything() {
       <CommandList ref={list} className="scroller max-h-[min(74dvh,36rem)]">
         {typed ? <CommandGroup>{found.map(({group, entry}) => <Act key={group + entry.card + entry.name} entry={entry} group={group} found />)}</CommandGroup>
           : groups.map(({group, all}) => all.some(e => e.first) && <CommandGroup key={group} heading={group}>{all.filter(e => e.first).map(entry => <Act key={group + entry.card + entry.name} entry={entry} group={group} />)}</CommandGroup>)}
-        {typed && !found.length && <p role="status" className="py-6 text-center text-sm">Nothing with that name.</p>}
+        {typed && !found.length && <p role="status" className="px-4 py-6 text-center text-sm">Nothing with that name{square ? ' here. Locs and what belongs to them are in the views Full head and Two locs' : ''}.</p>}
       </CommandList>
       {!typed && <p className="border-t border-line px-4 pt-2.5 pb-2 text-xs text-muted-foreground">Type to find any setting, loc, view or test.</p>}
     </Command>

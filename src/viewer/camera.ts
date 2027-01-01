@@ -76,7 +76,9 @@ export class CameraRig {
   private get opening() { return this.camera.fov / 180 * PI }
   // Pixels per millimetre at a distance in front of the camera.
   density(distance = this.distance) { return this.height / (2 * distance * tan(this.opening / 2)) }
-  get busy() { return !!this.flight || abs(this.wheel.left) > 1e-3 || abs(this.glide.yaw) + abs(this.glide.pitch) > 1e-4 || this.shifting }
+  get busy() { return !!this.flight || this.coasts || this.shifting }
+  // Does a turn or a zoom by hand still run out?
+  get coasts() { return abs(this.wheel.left) > 1e-3 || abs(this.glide.yaw) + abs(this.glide.pitch) > 1e-4 }
   // How far the middle of the view lies from the middle of the canvas, in pixels of the page.
   get offset() { return this.shift }
   // Where the middle of the model comes to rest.

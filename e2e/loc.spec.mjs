@@ -97,6 +97,29 @@ test('loc: own values', async ({app}) => {
   expect(await length()).toBeCloseTo(before, 1)
 })
 
+// The holes in the scalp have numbers, a hair from the surface of a loc has none of them. The card once showed the numbers of hair 1 beside it.
+test('loc: a hair from the surface', async ({app}) => {
+  const {page} = app
+  await page.keyboard.press('h'); await app.still()
+  const spot = await app.look(async () => {
+    const {viewer} = lab, canvas = viewer.renderer.domElement
+    for (const {live, info} of viewer.hair.locs) for (let i = live.length / 3 - 4; i > live.length / 6; i--) for (const beside of [0, .4, -.4]) {
+      const p = viewer.locate(live.subarray(3 * i, 3 * i + 3)), x = p.x + beside * info.radius * viewer.rig.density(p.depth), {y} = p
+      if (!p.inside || document.elementFromPoint(x, y) !== canvas) continue
+      const aim = viewer.aimAt(x, y, false, viewer.pick(x, y)), found = await lab.ask('hairAt', aim.ray, aim.tolerance, aim.pixel, aim.skin)
+      if (/^S/.test(found?.id.split('/')[1])) return [x, y]
+    }
+    return null
+  })
+  expect(spot, 'a hair of the surface').not.toBeNull()
+  await app.tap(spot); const label = page.getByRole('group', {name: /^(Surface|Loose) hair/}); await expect(label).toBeVisible()
+  const name = await label.getAttribute('aria-label') + ' is out'
+  await label.getByRole('button', {name: /details/i}).click()
+  await expect(app.card.getByText(name)).toBeVisible(); await expect(app.card.getByText('Which hole it grows from isn’t known')).toBeVisible()
+  await app.card.getByRole('button', {name: 'Put it back into the loc'}).click(); await expect(app.card.getByText(name)).toHaveCount(0)
+  expect(await app.look(() => lab.case.released.length)).toBe(0)
+})
+
 test('loc: one hair', async ({app}) => {
   const {page} = app, id = await details(app), released = () => app.look(() => lab.case.released.map(r => r.serial))
   const fold = await app.unfold('One single hair'), number = fold.getByRole('spinbutton', {name: /^Hair number/})
@@ -130,8 +153,11 @@ test('loc: one hair', async ({app}) => {
   // It is in the hand of somebody, so physics is on. From here it goes off and on again as well.
   const playing = () => app.look(() => lab.case.playing); await expect(app.hand).toBeVisible()
   await fold.getByRole('button', {name: 'Switch real physics off'}).click(); await expect.poll(playing).toBe(false)
-  await fold.getByRole('button', {name: 'Watch it fall'}).click(); await expect.poll(playing).toBe(true)
+  await fold.getByRole('button', {name: 'Switch real physics on'}).click(); await expect.poll(playing).toBe(true); expect(await app.look(() => lab.state.tool)).toBe('hair')
   await fold.getByRole('button', {name: 'Switch real physics off'}).click(); await expect.poll(playing).toBe(false)
+  // The place of the grip belongs to the hair in the hand, not to the one whose number stands here.
+  await fold.getByRole('button', {name: 'Next hair'}).click(); await expect(number).toHaveValue('13'); await expect(grip).toHaveCount(0)
+  await fold.getByRole('button', {name: 'Previous hair'}).click(); await expect(number).toHaveValue('12'); await expect(grip).toHaveCount(1)
   const {name, json} = await app.file(() => fold.getByRole('button', {name: 'Save this hair'}).click())
   expect(name).toMatch(new RegExp(`^LocLab-${id}-.*\\.json$`)); expect(json.version).toBe('LocLab.Fibre.1')
 
@@ -143,7 +169,8 @@ test('loc: one hair', async ({app}) => {
 
 test('loc: pluck or cut one hair', async ({app}) => {
   await details(app)
-  const fold = await app.unfold('One single hair'), number = fold.getByRole('spinbutton', {name: /^Hair number/}), lost = () => app.look(() => lab.case.readings.lost)
+  const {page} = app, fold = await app.unfold('One single hair'), number = fold.getByRole('spinbutton', {name: /^Hair number/}), lost = () => app.look(() => lab.case.readings.lost)
+  const marked = () => app.look(() => lab.viewer.extras.found.mesh.visible)
   const long = serial => app.look(async serial => { const {line} = await lab.ask('showHair', serial); return line.slice(1).reduce((sum, p, i) => sum + Math.hypot(...p.map((v, k) => v - line[i][k])), 0) }, serial)
   await number.fill('30'); await number.press('Enter')
   const before = await long(29), stays = fold.getByRole('spinbutton', {name: 'Length that stays on the head, mm'})
@@ -155,10 +182,18 @@ test('loc: pluck or cut one hair', async ({app}) => {
   await stays.fill('900'); await stays.press('Enter'); await fold.getByRole('button', {name: 'Cut it to'}).click()
   await expect(app.told(/This hair is [\d.]+ mm long/)).toBeVisible()
   await fold.getByRole('button', {name: 'Next hair'}).click(); await expect(number).toHaveValue('31')
+  // The mark of "Show it" goes along with the number, and away with the hair.
+  await fold.getByRole('button', {name: 'Show it'}).click(); await expect.poll(marked).toBe(true); await app.landed()
   await fold.getByRole('button', {name: 'Pluck it'}).click()
   await expect(app.told(/ (came out by its root|snapped .* mm above the skin) at /)).toBeVisible(); await app.still()
   const {release, break: snapped, cut} = await lost()
   expect(cut).toBe(1); expect(release + snapped).toBe(1)
+  await expect(number, 'the card stays at this hair').toHaveValue('31'); await expect.poll(marked).toBe(false)
+  // Each of the two is one step back and one forward.
+  const undo = async () => { await page.keyboard.press('Control+z'); await app.still() }, redo = async () => { await page.keyboard.press('Control+Shift+z'); await app.still() }
+  await undo(); expect(await lost()).toMatchObject({release: 0, break: 0, cut: 1}); await expect(number).toHaveValue('31')
+  await undo(); expect(await lost()).toMatchObject({release: 0, break: 0, cut: 0}); expect(await long(29)).toBeCloseTo(before, 0)
+  await redo(); expect(await lost()).toMatchObject({release: 0, break: 0, cut: 1}); await redo(); expect(await lost()).toMatchObject({release, break: snapped, cut: 1})
   await app.openCard('Tools'); await app.press('Put back'); await app.still()
   expect(await lost()).toMatchObject({release: 0, break: 0, cut: 0}); expect(await long(29)).toBeCloseTo(before, 0)
 })

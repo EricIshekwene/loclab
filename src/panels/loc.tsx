@@ -1,5 +1,5 @@
 // Everything about the loc that was clicked.
-import {useEffect, useState} from 'react'
+import {useEffect, useRef, useState} from 'react'
 import {ArrowLeft, ArrowRight} from 'lucide-react'
 import {tell} from '@/state/tell'
 import {fields} from '#lab/design.js'
@@ -8,6 +8,7 @@ import {useWhole} from '@/components/app/layers'
 import {Card, closePanel, Folds, More} from '@/components/app/panel'
 import {Line, Said} from '@/components/app/setting-row'
 import {force, mm, Note, Readings, Stat, whole} from '@/components/app/stats'
+import {useSpotlight} from '@/components/app/spotlight'
 import {useScreen} from '@/components/app/use-screen'
 import {Button} from '@/components/ui/button'
 import {NumberField} from '@/components/ui/number-field'
@@ -15,6 +16,7 @@ import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from '@/c
 import {Slider} from '@/components/ui/slider'
 import {saveJson} from '@/state/files'
 import {lab, useCase, useLab, useSettings} from '@/state/lab'
+import {hairName} from '@/state/names'
 import {viewOf} from '@/state/views'
 import {countsOf, sinceRetwist} from './grown'
 import {useSquare} from './square'
@@ -73,7 +75,7 @@ function LocDetails({className}: {className?: string}) {
       {!two && <Button variant="secondary" size="sm" className="mt-1.5 w-full" onClick={() => void lab.call('isolate', !crop)} hint={crop ? 'The whole head comes back' : 'Only the two stay. They are worked out much faster.'}>{crop ? 'Show all locs again' : `Hide all locs but ${id} and ${other}`}</Button>}
 
       {grown && <Ties id={id} />}
-      <Folds>
+      <Folds holds={parts}>
         {grown && <More title="All its numbers" about="Everything that was counted in this loc, hair by hair"><Readings label={'Numbers of loc ' + id} rows={countsOf(grown)} /></More>}
         <More title="Values of this loc only" about="Make this one loc longer, thicker or faster than the others">
           <Own id={id} values={values} now={now} only={grown ? places : undefined} />
@@ -84,6 +86,8 @@ function LocDetails({className}: {className?: string}) {
   )
 }
 
+// The label of a single hair leads to this part.
+const parts = {'One single hair': ['one hair']}
 const none: Record<string, number> = {}
 // A loc that grows hair by hair can only be given another place. All else follows from its hairs.
 const places = ['u', 'v']
@@ -121,14 +125,25 @@ export function OneHair() {
   // The numbers here are those of the hairs that come from the scalp.
   const current = released.find(r => r.id === hair && r.owner === selected && r.kind === 'root'), [number, setNumber] = useState(1), [read, setRead] = useState<Record<string, any> | null>(null)
   const mine = released.filter(r => r.owner === selected && r.kind === 'root'), [said, say] = useState('')
-  useEffect(() => { if (current) setNumber(current.serial + 1) }, [current?.id])
+  const wound = released.find(r => r.id === hair && r.owner === selected && r.kind !== 'root'), {row} = useSpotlight('one hair')
+  // The card goes along with the hand. But when the hair in the hand is gone or back in its place, it stays at its number.
+  const before = useRef(current?.id)
+  useEffect(() => {
+    const left = before.current && !released.some(r => r.id === before.current)
+    before.current = current?.id
+    if (current && !left) setNumber(current.serial + 1)
+  }, [current?.id])
+  // What "Show it" has marked goes along with the number.
+  const marks = useRef(false), unmark = () => { marks.current = false; lab.markHair(null) }
+  useEffect(() => { if (marks.current) lab.markHair(number - 1) }, [number])
   useEffect(() => { let live = true; void lab.call('hairReadings', number - 1).then(r => { if (live) setRead(r ?? null) }); return () => { live = false } }, [number, selected, hair, day, grip, material, released, build])
   const total: number | undefined = read?.total
   // Somebody may be faster than the count of the hairs.
   const step = async (by: number) => { const all = total ?? (await lab.call('hairReadings', 0))?.total; if (all) setNumber(n => (n - 1 + by + all) % all + 1) }
-  const show = () => void lab.showHair(number - 1), free = read?.free, empty = read?.phase === 'empty' && !free
+  const show = () => { marks.current = true; void lab.showHair(number - 1) }, free = read?.free, fate = read?.fate as {state: string; stubMm: number | null} | null | undefined, lost = fate?.state === 'out', empty = (lost || read?.phase === 'empty') && !free
   return (
-    <div className="grid gap-2">
+    <div ref={row} className="grid gap-2">
+      {wound && <Surface id={wound.id} name={hairName(wound)} />}
       <div className="flex items-center gap-1.5">
         <span className="flex-1 text-sm">Hair</span>
         <Button variant="ghost" size="icon-sm" className="rounded-full" onClick={() => void step(-1)} aria-label="Previous hair" hint="The hair before this one"><ArrowLeft /></Button>
@@ -143,22 +158,24 @@ export function OneHair() {
         {free ? <>
           <Button size="sm" onClick={() => { void lab.call('selectHair', read!.id); lab.setTool('hair') }} hint="Puts it into your hand. Then drag it in the picture.">Pull it</Button>
           <Button variant="secondary" size="sm" onClick={() => { void lab.call('putHairBack', read!.id); lab.setTool('look') }} hint="Back to its place among the others">Put it back</Button>
-        </> : <Button size="sm" className="col-span-2" disabled={empty} onClick={() => void lab.takeHair(number - 1)} hint="Frees it from the other hairs, so that you can drag it. Its root stays in the scalp." why="No hair stands in this hole today">Take it out and pull it</Button>}
+        </> : <Button size="sm" className="col-span-2" disabled={empty} onClick={() => { marks.current = false; void lab.takeHair(number - 1) }} hint="Frees it from the other hairs, so that you can drag it. Its root stays in the scalp." why="No hair stands in this hole today">Take it out and pull it</Button>}
       </div>
-      {!empty && <Lose serial={number - 1} />}
-      {empty && <Note>No hair stands in this hole today. Its next one comes when time goes on.</Note>}
+      {!empty && <Lose serial={number - 1} done={unmark} />}
+      {empty && <Note>{lost ? 'This hair came out by its root. The next one grows from its hole when time goes on.' : 'No hair stands in this hole today. Its next one comes when time goes on.'}</Note>}
       {free && <>
-        <div className="grid gap-1">
+        {current?.serial === number - 1 && <div className="grid gap-1">
           <div className="flex items-baseline text-sm"><span className="flex-1">Hold it at</span><span className="tabular font-medium">{grip}%</span><span className="ml-1 text-xs text-muted-foreground">of its length{read?.gripMm ? `, ${read.gripMm.toFixed(1)} mm` : ''}</span></div>
-          <Slider value={grip} min={1} max={100} step={1} aria-label="Place of the grip" onValueChange={v => void lab.call('setGrip', v)} />
-        </div>
+          <Slider value={grip} min={1} max={100} step={1} aria-label="Place of the grip" onValueChange={v => lab.holdAt(v as number)} />
+          <Note>The dot on the hair marks this place. Drag it there.</Note>
+        </div>}
         <Material material={material} />
-        <Button variant="secondary" size="sm" onClick={() => void lab.physics()} hint={physics ? 'The hair hangs still again' : 'Switches real physics on'} keys="Space">{physics ? 'Switch real physics off' : 'Watch it fall'}</Button>
+        <Button variant="secondary" size="sm" onClick={() => void lab.physics(!physics, physics ? undefined : 'hair')} hint={physics ? 'The hair hangs still again' : 'Then you can drag this hair, and it swings home when you let go'} keys="Space">{physics ? 'Switch real physics off' : 'Switch real physics on'}</Button>
         <Button variant="secondary" size="sm" onClick={() => void lab.call('hairRecord').then(r => { if (r) saveJson(`LocLab-${read!.id.replace('/', '-')}`, r) })} hint="A file with its shape and its numbers">Save this hair</Button>
       </>}
       {read && <Readings label={'Hair ' + read.id} rows={[
         ['Name', read.id],
-        ['Grows', read.paused ? 'not now' : `${Number(read.rate).toFixed(3)} mm/day`, read.phase ? phases[read.phase] : undefined],
+        ['Grows', read.paused || empty ? 'not now' : `${Number(read.rate).toFixed(3)} mm/day`, lost ? 'came out' : read.phase ? phases[read.phase] : undefined],
+        ...(fate && !lost && fate.stubMm !== null ? [['Left on the head', mm(fate.stubMm, 1), fate.state === 'cut' ? 'cut' : 'snapped'] as [string, string, string]] : []),
         ['New since the start', mm(read.produced, 2)],
         ...(read.shed ? [['Shed', mm(read.shed, 2), `${read.generation} times`] as [string, string, string]] : []),
         ...(free ? [['Length', mm(read.length, 1)] as [string, string], ['Thickness', `${(read.diameterMm * 1000).toFixed(0)} µm`] as [string, string]] : []),
@@ -168,13 +185,27 @@ export function OneHair() {
   )
 }
 
+// A piece of hair from the surface of a loc. The numbers below are those of the holes in the scalp, and it has none of them.
+function Surface({id, name}: {id: string; name: string}) {
+  const [read, setRead] = useState<{length: number; diameterMm: number} | null>(null)
+  useEffect(() => { let live = true; void lab.call('hairReadings', id).then(r => { if (live) setRead(r ?? null) }); return () => { live = false } }, [id])
+  return (
+    <div className="grid gap-2 rounded-2xl bg-muted p-3">
+      <p className="text-sm font-medium">{name} is out</p>
+      {read && <Readings label={name} rows={[['Free length', mm(read.length, 1)], ['Thickness', `${(read.diameterMm * 1000).toFixed(0)} µm`]]} />}
+      <Note>It lay on the surface of this loc. Which hole it grows from isn’t known, so the numbers below are about other hairs.</Note>
+      <Button variant="outline" size="sm" onClick={() => void lab.call('putHairBack', id)} hint="Back to its place in the loc">Put it back into the loc</Button>
+    </div>
+  )
+}
+
 // Two ways to lose a hair without a hand on it: pulled along its own direction until something gives, or cut.
-function Lose({serial}: {serial: number}) {
+function Lose({serial, done}: {serial: number; done(): void}) {
   const [stays, setStays] = useState(5), [said, say] = useState('')
-  const cut = () => void lab.call('cutHair', {serial, arcMm: stays}).then((r: {forceN: number; arcMm: number} | undefined) => { if (r) tell(`Hair ${serial + 1} is cut. ${r.arcMm.toFixed(1)} mm of it stay on the head. The blade pressed with ${force(r.forceN)}.`) })
+  const cut = () => void lab.call('cutHair', {serial, arcMm: stays}).then((r: {forceN: number; arcMm: number} | undefined) => { if (!r) return; done(); tell(`Hair ${serial + 1} is cut. ${r.arcMm.toFixed(1)} mm of it stay on the head. The blade pressed with ${force(r.forceN)}.`) })
   return <>
     <div className="flex items-center gap-1.5">
-      <Button variant="secondary" size="sm" className="flex-1" onClick={() => void lab.call('pluck', serial)} hint="Pulls it straight out, until its root lets go or the hair snaps">Pluck it</Button>
+      <Button variant="secondary" size="sm" className="flex-1" onClick={() => { done(); void lab.call('pluck', serial) }} hint="Pulls it straight out, until its root lets go or the hair snaps">Pluck it</Button>
       <Button variant="secondary" size="sm" className="flex-1" onClick={cut} hint="Cuts it with scissors, so that the length beside this button stays">Cut it to</Button>
       <NumberField value={stays} min={.1} max={1000} step={.5} digits={1} unit="mm" set={typed => setStays(typed!)} say={say} className="h-8 w-16 text-right pointer-coarse:h-10" aria-label="Length that stays on the head, mm" hint="How much of the hair stays on the head, counted from the skin" />
       <span className="text-xs text-muted-foreground">mm</span>

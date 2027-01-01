@@ -159,6 +159,8 @@ export class Studio {
   async slide(key, share) {
     const slider = this.row(key).locator('[data-slot="slider-track"]')
     await this.row(key).scrollIntoViewIfNeeded()
+    // Playwright's clicks leave a mouse on the phone. Where it rests on a setting, an explanation opens, and a finger would meet that instead.
+    if (this.phone) { await this.page.mouse.move(2, 2); await expect(this.page.locator('[data-slot="popover-content"][data-open]')).toHaveCount(0) }
     const thumb = await this.row(key).locator('[data-slot="slider-thumb"]').boundingBox(), track = await slider.boundingBox()
     const y = track.y + track.height / 2
     await this.drag([thumb.x + thumb.width / 2, y], [track.x + share * track.width, y], {steps: 5, wait: 8})

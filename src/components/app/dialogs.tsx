@@ -10,6 +10,7 @@ import {Ask} from './ask'
 import {StageMark} from './marks'
 import {itemOf, LockButton} from './setting-row'
 import {Note} from './stats'
+import {byFinger} from './use-screen'
 
 const close = () => lab.store.set({dialog: ''})
 // An offline file carries the licences inside.
@@ -21,9 +22,10 @@ function Box({name, title, text, wide = false, children}: {name: string; title: 
   const open = useLab(s => s.dialog === name)
   return (
     <Dialog open={open} onOpenChange={on => { if (!on) close() }}>
-      <DialogContent className={(wide ? 'sm:max-w-xl' : 'sm:max-w-lg') + ' max-h-[88dvh] overflow-y-auto'}>
-        <DialogHeader><DialogTitle className="text-lg">{title}</DialogTitle><DialogDescription>{text}</DialogDescription></DialogHeader>
-        {children}
+      {/* The title and the cross stay while the text below them scrolls. */}
+      <DialogContent className={(wide ? 'sm:max-w-xl' : 'sm:max-w-lg') + ' max-h-[88dvh] grid-rows-[auto_minmax(0,1fr)]'}>
+        <DialogHeader className="pr-8"><DialogTitle className="text-lg">{title}</DialogTitle><DialogDescription>{text}</DialogDescription></DialogHeader>
+        <div className="scroller -mx-6 -mb-6 grid gap-6 overflow-y-auto overscroll-contain px-6 pb-6">{children}</div>
       </DialogContent>
     </Dialog>
   )
@@ -59,6 +61,7 @@ function Locks() {
 }
 
 export function Dialogs() {
+  const finger = byFinger()
   const begin = (stage: number, everything = false) => { close(); void lab.offer('A new head. Your old case is one undo away.', lab.act('Making the head', 'loadPreset', stage, everything).then(() => lab.face('threeQuarter'))) }
   return <>
     <Finest />
@@ -77,19 +80,20 @@ export function Dialogs() {
     </Box>
     <Box name="help" title="How LocLab works" text="The head is always in the middle. Everything you change shows on it.">
       <ul className="grid gap-2 leading-relaxed">
-        <li><b className="font-semibold">Look around.</b> Drag to turn, scroll or pinch to zoom, drag with the right button or two fingers to shift. The model turns around its middle, and close up around the spot in front of you. You can also drag the small axes at the top right, or click one of them. Double-click to go closer to a spot.</li>
-        <li><b className="font-semibold">Work on a loc.</b> Click it to see its name and size.</li>
+        <li><b className="font-semibold">Look around.</b> {finger ? 'Turn with one finger. Zoom and shift with two.' : 'Drag to turn, scroll or pinch to zoom, drag with the right button or two fingers to shift.'} The model turns around its middle, and close up around the spot in front of you. You can also drag the small axes at the top right, or {finger ? 'tap' : 'click'} one of them. {finger ? 'Tap twice' : 'Double-click'} to go closer to a spot.</li>
+        <li><b className="font-semibold">Work on a loc.</b> {finger ? 'Tap' : 'Click'} it to see its name and size.</li>
+        <li><b className="font-semibold">Ask what something does.</b> {finger ? 'Keep a finger on a button for a moment. For a setting, tap its name.' : 'Rest the mouse on a button or on the name of a setting.'}</li>
         <li><b className="font-semibold">Switch real physics on.</b> The hair hangs still until you press the round play button. Then drag a loc to pull it, or choose “Turn the head”, and the hair swings along. In Two locs and Scalp you can pull single hairs too.</li>
-        <li><b className="font-semibold">Let it grow.</b> Drag along the time track, or click the day to type a time or to watch the hair grow.</li>
+        <li><b className="font-semibold">Let it grow.</b> Drag along the time track, or {finger ? 'tap' : 'click'} the day to type a time or to watch the hair grow.</li>
         <li><b className="font-semibold">Make another head by chance.</b> Lock what should stay the same, then press Randomize.</li>
         <li><b className="font-semibold">Keep your case.</b> A case is the head with everything that you have set and done. This browser remembers the last one. “Save this case” in the menu puts it into a file.</li>
         <li><b className="font-semibold">Names of the locs.</b> L and R are the left and the right side as you see the face. The first number counts from the middle outward, the second from the forehead back.</li>
       </ul>
-      <dl className="grid gap-1.5 border-t border-line pt-4">
-        {[[lab.keyName + 'K', 'Search everything'], [lab.keyName + 'Z', 'Undo'], ...keys].map(([key, what]) => (
-          <div key={what} className="flex items-center gap-3"><dt className="flex w-28 gap-1">{key.split(' ').length > 1 && key.length < 12 ? key.split(' ').map(k => <Kbd key={k}>{k}</Kbd>) : <Kbd>{key}</Kbd>}</dt><dd className="text-muted-foreground">{what}</dd></div>
+      {!finger && <dl className="grid gap-1.5 border-t border-line pt-4">
+        {[[lab.keyName + 'K', 'Search everything'], [lab.keyName + 'Z', 'Undo'], [lab.keyName + 'Y', 'Redo'], ...keys].map(([key, what]) => (
+          <div key={what} className="flex items-center gap-3"><dt className="flex w-28 shrink-0 gap-1">{key.split(' ').length > 1 && key.length < 12 ? key.split(' ').map(k => <Kbd key={k}>{k}</Kbd>) : <Kbd>{key}</Kbd>}</dt><dd className="text-muted-foreground">{what}</dd></div>
         ))}
-      </dl>
+      </dl>}
     </Box>
     <Box name="about" title="What the model can and can’t tell you" text="LocLab simulates locs on a head, so that ideas for their care can be tried on many kinds of locs before they reach a person.">
       <div className="grid gap-3 leading-relaxed text-muted-foreground">

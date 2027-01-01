@@ -1,9 +1,10 @@
 // Which root hairs of two locs touch, how that changes while they grow, and
 // what it takes to pull them apart.
-import {useCallback, useEffect, useState} from 'react'
+import {useCallback, useEffect, useRef, useState} from 'react'
 import {Folds, More} from '@/components/app/panel'
 import {Choice, Dial, Dot, Turner} from '@/components/app/dial'
 import {Hint} from '@/components/app/hint'
+import {reveal} from '@/components/app/reveal'
 import {Note, Stat, Title, um, whole} from '@/components/app/stats'
 import {Button} from '@/components/ui/button'
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from '@/components/ui/select'
@@ -22,13 +23,16 @@ interface Report {
 }
 interface Pair extends Marked { index: number; a: string; b: string; place: number; overlapMm: number; scans: number; firstDay: number }
 interface Pulled {
-  outcome: 'held' | 'slipped' | 'off' | 'idle'; side: number; heldLoad: number; heldNeighbourMm: number; resistanceMm: number
+  outcome: 'held' | 'slipped' | 'off' | 'idle'; side: number; load: number; heldLoad: number; gripLoad: number; heldNeighbourMm: number; resistanceMm: number
   free: {along: number; neighbour: number}; trial: {along: number; neighbour: number}; poses: Record<'start' | 'isolated' | 'held' | 'end', Marked | null>; owner: string
 }
 interface Place extends Marked { id: number; since: number; day: number; a: string; b: string; state: Outcome; gapMm: number | null; from: number[]; now: {state: string; arcMm: number | null}[] }
 
 const part = <T,>(action: string, ...args: unknown[]) => lab.call('part', action, ...args) as Promise<T | undefined>
-const outcomes: Record<Outcome, string> = {touching: 'Still touching', apart: 'Moved apart', outside: 'Grown out of the root', shed: 'Hair was shed'}
+const outcomes: Record<Outcome, string> = {touching: 'Touching today', apart: 'Moved apart', outside: 'Grown out of the root', shed: 'Hair was shed'}
+// What was typed here stays while the hair grows and while the page is closed.
+const hand = {load: .04, limit: .05, side: '0' as '0' | '1'}, all = {load: .04, limit: .05}
+const shared = 'The pulled hair holds back too, because it stands in the skin. So only a part of a pull reaches the grip, about half of it when both hairs are alike.'
 
 export function PartPage() {
   const settings = useSettings(), pair = useCase(c => c.pair) ?? [], released = useCase(c => c.released), changed = useCase(c => c.changed), playing = useCase(c => c.playing), day = Number(settings.ageDays ?? 0)
@@ -37,14 +41,15 @@ export function PartPage() {
   useEffect(() => () => mark('part', null), [])
   const scan = async () => { mark('part', null); const r = await lab.act('Checking where hairs touch', 'part', 'scan') as Report | undefined; if (r) setReport(r); else refresh() }
   const save = async () => { const r = await part<{settings: Record<string, unknown>}>('record'); if (r) saveJson(`LocLab-Parting-${r.settings.seed}-day${day}`, r) }
-  const found = report?.scan, last = report?.scannedDays?.at(-1)
+  // While the hair still grows, the report on screen is about another day.
+  const grows = report?.day !== undefined && report.day !== day, found = grows ? null : report?.scan, last = report?.scannedDays?.at(-1)
   return <>
     <Title>{pair.join(' and ')}, day {whole(day)}</Title>
     {report?.note && <Note className="mb-2">{report.note}</Note>}
     {report?.problem ? <>
       <Note className="mb-2">{report.problem}</Note>
       {changed && <Button size="sm" className="w-full" onClick={() => void lab.act('Settling the hair', 'standStill')} hint="The locs hang still again. Then they can be scanned.">Back to rest</Button>}
-    </> : <Button className="w-full" variant={found ? 'secondary' : 'default'} onClick={() => void scan()} hint="Looks for every root hair of one loc that touches one of the other">{found ? 'Scan again' : 'Scan this day'}</Button>}
+    </> : <Button className="w-full" variant={found ? 'secondary' : 'default'} disabled={grows} onClick={() => void scan()} hint="Looks for every root hair of one loc that touches one of the other" why="The hair still grows to this day">{found ? 'Scan again' : 'Scan this day'}</Button>}
     {!found && !report?.problem && <Note className="mt-2">{last === undefined ? 'Finds every root hair of one loc that touches a root hair of the other. Then let the hair grow and scan again: LocLab follows the same places along the same hairs.'
       : `Last scan on day ${whole(last)}, with ${whole(report!.places)} places followed. Scan this day to see what became of them.`}</Note>}
 
@@ -77,8 +82,10 @@ export function PartPage() {
 }
 
 function TwoHairs({count, done}: {count: number; done(): void}) {
-  const [pair, setPair] = useState<Pair | null>(null), [side, setSide] = useState<'0' | '1'>('0'), [load, setLoad] = useState(.04), [limit, setLimit] = useState(.05)
-  const [pulled, setPulled] = useState<Pulled | null>(null), [pose, setPose] = useState<keyof Pulled['poses']>('start')
+  const [pair, setPair] = useState<Pair | null>(null), [side, setSide] = useState(hand.side), [load, setLoad] = useState(hand.load), [limit, setLimit] = useState(hand.limit)
+  const [pulled, setPulled] = useState<Pulled | null>(null), [pose, setPose] = useState<keyof Pulled['poses']>('start'), result = useRef<HTMLDivElement>(null)
+  useEffect(() => { Object.assign(hand, {side, load, limit}) }, [side, load, limit])
+  useEffect(() => { if (pulled) reveal(result.current) }, [pulled])
   const show = async (index: number, look: boolean) => {
     const mine = look ? turn('part') : null, next = await part<Pair>('pairAt', index)
     if (!next) return
@@ -95,8 +102,8 @@ function TwoHairs({count, done}: {count: number; done(): void}) {
   }
   if (!pair) return null
   const names = [pair.a, pair.b], texts = {
-    held: `The grip held. The pulled hair moved ${pulled ? um(pulled.resistanceMm) : ''} less than it would alone.`,
-    slipped: `The grip slipped at a load of ${pulled?.heldLoad.toFixed(3)}. Until then the other hair had moved ${pulled ? um(pulled.heldNeighbourMm) : ''}, then it sprang back.`,
+    held: `The grip held. It carried ${pulled?.gripLoad.toFixed(3)} of the pull of ${pulled?.load.toFixed(3)}, and the pulled hair moved ${pulled ? um(pulled.resistanceMm) : ''} less than it would alone.`,
+    slipped: `The grip slipped when the pull reached ${pulled?.heldLoad.toFixed(3)}. By then it carried ${pulled?.gripLoad.toFixed(3)}, as much as it holds. The other hair had moved ${pulled ? um(pulled.heldNeighbourMm) : ''}, then it sprang back.`,
     off: 'No grip, so the pulled hair moved as it would alone.', idle: 'No load, so nothing moved.',
   }
   return (
@@ -106,15 +113,15 @@ function TwoHairs({count, done}: {count: number; done(): void}) {
       <Choice label="Hair to pull" value={side} set={v => { setSide(v); setPulled(null); setPose('start'); mark('part', pair, Number(v)) }} options={[0, 1].map(i => ({value: String(i) as '0' | '1', name: names[i], hint: `Pulls ${names[i]}, and ${names[1 - i]} is its neighbour`}))} />
       <Note className="flex items-center gap-1.5"><Dot side={0} /> pulled <Dot side={1} /> its neighbour</Note>
       <Dial name="Pull" value={load} set={v => { setLoad(v); change() }} max={.2} step={.005} digits={3} hint="How hard the hair is pulled, on a made-up scale from 0 to 0.2" />
-      <Dial name="The grip holds up to" value={limit} set={v => { setLimit(v); change() }} max={.2} step={.005} digits={3} help="Both are on a made-up scale from 0 to 0.2. At 0 the hairs don’t hold each other." />
+      <Dial name="The grip holds up to" value={limit} set={v => { setLimit(v); change() }} max={.2} step={.005} digits={3} help={'Both are on a made-up scale from 0 to 0.2. At 0 the hairs don’t hold each other. ' + shared} />
       <div className="grid grid-cols-2 gap-1.5"><Button size="sm" onClick={() => void pull()} hint="Pulls the chosen hair and shows whether the grip holds">Pull</Button><Button size="sm" variant="secondary" onClick={() => { mark('part', pulled?.poses[pose] ?? pair, Number(side)); lookAt(pulled?.poses[pose] ? {...pulled.poses[pose]!, owner: pulled.owner} : pair) }} hint="Goes close to the two hairs">Show them</Button></div>
-      {pulled && <div className="grid gap-2" role="status">
+      {pulled && <div ref={result} className="grid gap-2" role="status">
         <p className="text-sm">{texts[pulled.outcome]}</p>
         <table className="tabular w-full text-right text-[13px]">
-          <thead className="text-xs text-muted-foreground"><tr className="border-b border-line"><th scope="col" className="py-1.5 text-left font-normal">Moved, µm</th><th scope="col" className="font-normal">Alone</th><th scope="col" className="font-normal">Together</th></tr></thead>
+          <thead className="text-xs text-muted-foreground"><tr className="border-b border-line"><th scope="col" className="py-1.5 text-left font-normal">Moved</th><th scope="col" className="font-normal">Alone</th><th scope="col" className="font-normal">Together</th></tr></thead>
           <tbody>
-            <tr className="border-b border-line"><th scope="row" className="py-1.5 text-left font-medium">Pulled hair</th><td>{(pulled.free.along * 1000).toFixed(1)}</td><td>{(pulled.trial.along * 1000).toFixed(1)}</td></tr>
-            <tr><th scope="row" className="py-1.5 text-left font-medium">Neighbour</th><td>{(pulled.free.neighbour * 1000).toFixed(1)}</td><td>{(pulled.trial.neighbour * 1000).toFixed(1)}</td></tr>
+            <tr className="border-b border-line"><th scope="row" className="py-1.5 text-left font-medium">Pulled hair</th><td>{um(pulled.free.along)}</td><td>{um(pulled.trial.along)}</td></tr>
+            <tr><th scope="row" className="py-1.5 text-left font-medium">Neighbour</th><td>{um(pulled.free.neighbour)}</td><td>{um(pulled.trial.neighbour)}</td></tr>
           </tbody>
         </table>
         <Choice<keyof Pulled['poses']> label="Moment to show" value={pose} set={setPose} options={[{value: 'start', name: 'Start', hint: 'Before the pull'}, {value: 'isolated', name: 'Alone', hint: 'Where the hair would go without its neighbour'}, ...(pulled.poses.held ? [{value: 'held' as const, name: 'Before', hint: 'Just before the grip slips'}] : []), {value: 'end', name: 'End', hint: 'After the pull'}]} />
@@ -151,11 +158,16 @@ function Places({total, counts}: {total: number; counts: Record<Outcome, number>
 }
 
 function Stuck({bundle, pairs, done}: {bundle: Bundle | null; pairs: number; done(): void}) {
-  const [hair, setHair] = useState(''), [grips, setGrips] = useState<{id: string; other: string}[]>([]), [grip, setGrip] = useState(''), [load, setLoad] = useState(.04), [limit, setLimit] = useState(.05)
+  const [hair, setHair] = useState(''), [grips, setGrips] = useState<{id: string; other: string}[]>([]), [grip, setGrip] = useState(''), [load, setLoad] = useState(all.load), [limit, setLimit] = useState(all.limit), moved = useRef<HTMLDivElement>(null)
+  useEffect(() => { Object.assign(all, {load, limit}) }, [load, limit])
+  // The answer to a pull stands below the button, maybe under the edge of the card.
+  useEffect(() => { if (bundle?.motion) reveal(moved.current) }, [bundle?.motion])
   const chosen = bundle?.hairs.some(h => h.id === hair) ? hair : bundle?.hairs[0]?.id ?? '', held = grips.some(g => g.id === grip) ? grip : grips[0]?.id ?? ''
   useEffect(() => { if (!chosen) { setGrips([]); return } let live = true; void part<typeof grips>('gripsOf', chosen).then(g => { if (live && g) setGrips(g) }); return () => { live = false } }, [chosen, bundle])
   const show = async (id: string, link: string, look: boolean) => { const mine = turn('part'), g = await part<Marked | null>('group', id, link); if (g && mine()) { mark('part', g); if (look) lookAt(g) } }
   const act = async (action: string, look = false) => {
+    // The list is sorted by grips. Whoever has not picked a hair keeps the one on screen, also when it has fewer grips now.
+    if (chosen) setHair(chosen)
     const r = await lab.act('Working out the bundle', 'part', 'bundle', action, {hair: chosen, grip: held, load, limit}) as Bundle | undefined
     if (r) { done(); if (r.hairs.length || action === 'pull') await show(action === 'pull' ? chosen : r.hairs.some(h => h.id === chosen) ? chosen : r.hairs[0]?.id ?? '', held, look) }
   }
@@ -166,6 +178,7 @@ function Stuck({bundle, pairs, done}: {bundle: Bundle | null; pairs: number; don
     </div>
   )
   const items = bundle.hairs.map(h => ({value: h.id, label: `${h.id}, ${h.grips} ${h.grips === 1 ? 'grip' : 'grips'}`}))
+  const motion = bundle.motion && <div ref={moved} role="status"><Note>The tip of {bundle.motion.hair} moved {um(bundle.motion.tipMm)}. {bundle.motion.others ? `Of the ${whole(bundle.motion.others)} hairs that hung on it, the tip that moved most went ${um(bundle.motion.othersMm)}.` : 'No other hair hung on it.'} Both include what growth had already tensed.{!bundle.hairs.some(h => h.id === bundle.motion!.hair) && ' None of its grips is left.'}</Note></div>
   return (
     <div className="grid gap-2">
       <p className="text-sm" role="status"><b className="tabular font-semibold">{whole(bundle.remaining)} of {whole(bundle.initial)}</b> grips from day {whole(bundle.since)} still hold.{bundle.slipped + bundle.shed + bundle.outside > 0 && ` In the last step ${whole(bundle.slipped)} slipped, ${whole(bundle.shed)} went with a shed hair and ${whole(bundle.outside)} grew out of the root.`}</p>
@@ -175,12 +188,12 @@ function Stuck({bundle, pairs, done}: {bundle: Bundle | null; pairs: number; don
           <SelectContent>{items.slice(0, 300).map(i => <SelectItem key={i.value} value={i.value}>{i.label}</SelectItem>)}</SelectContent>
         </Select>
         <Dial name="Pull" value={load} set={setLoad} max={.2} step={.005} digits={3} hint="How hard the hair is pulled, on a made-up scale from 0 to 0.2" />
-        <Dial name="Each grip holds up to" value={limit} set={setLimit} max={.2} step={.005} digits={3} hint="Above this load a grip slips. At 0 the hairs don’t hold each other." />
+        <Dial name="Each grip holds up to" value={limit} set={setLimit} max={.2} step={.005} digits={3} hint={'Above this load a grip slips. At 0 every grip slips that carries any load. ' + shared} />
         <div className="grid grid-cols-2 gap-1.5">
           <Button size="sm" onClick={() => void act('pull', true)} hint="Pulls it, and all hairs that hang on it come along">Pull this hair</Button>
           <Button size="sm" variant="secondary" onClick={() => void act('relax')} hint="Stops pulling. Grips that still hold stay.">Take the load off</Button>
         </div>
-        {bundle.motion && <Note>The tip of {bundle.motion.hair} moved {um(bundle.motion.tipMm)}. Of the {whole(bundle.motion.others)} hairs that hang on it, the tip that moved most went {um(bundle.motion.othersMm)}. Both include what growth had already tensed.</Note>}
+        {motion}
         {grips.length > 0 && <div className="flex items-center gap-1.5">
           <Select items={grips.map(g => ({value: g.id, label: g.other}))} value={held} onValueChange={v => { setGrip(String(v)); void show(chosen, String(v), false) }}>
             <Hint text="The other hair of a grip" side="top"><SelectTrigger size="sm" className="min-w-0 flex-1" aria-label="Grip to release"><SelectValue /></SelectTrigger></Hint>
@@ -191,7 +204,7 @@ function Stuck({bundle, pairs, done}: {bundle: Bundle | null; pairs: number; don
         <Button size="sm" variant="secondary" disabled={!bundle.solved} onClick={() => void show(chosen, held, true)} hint="Goes close to this hair and all that hang on it" why="Pull a hair first">Show the bundle</Button>
         <Note className="flex items-center gap-1.5"><Dot side={0} /> this hair <Dot side={1} /> hairs that hang on it</Note>
       </>}
-      {!bundle.hairs.length && <Note>No grip is left. That does not prove that the part is free.</Note>}
+      {!bundle.hairs.length && <>{motion}<Note>No grip is left. That does not prove that the part is free.</Note></>}
       <Button size="sm" variant="secondary" onClick={() => { mark('part', null); void part('dropGrips').then(done) }} hint="No hair holds another one any more">Remove all grips</Button>
     </div>
   )

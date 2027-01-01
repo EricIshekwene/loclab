@@ -20,6 +20,7 @@ import {about} from '@/state/time'
 import {reading} from '@/state/reading'
 import {Hint} from './hint'
 import {More, OneOf} from './panel'
+import {reveal} from './reveal'
 import {Said, SettingRow, ValueLine} from './setting-row'
 import {Note, Title, whole} from './stats'
 import {SwitchRow} from './switch-row'
@@ -151,7 +152,9 @@ function Editor({kind, event}: {kind: EventKind; event: CareEvent}) {
 // ---- The list in the card -----------------------------------------------------------
 
 function CareRow({event}: {event: CareEvent}) {
-  const kind = useKind(event.kind), [open, setOpen] = useState(false)
+  const kind = useKind(event.kind), [open, setOpen] = useState(false), wanted = useLab(s => s.spotlight)
+  // Somebody searched for one of its values.
+  useEffect(() => { if (wanted && (kind?.single === wanted || kind?.settings?.includes(wanted))) setOpen(true) }, [wanted])
   if (!kind) return null
   // The whole head is the usual place, so it is only named where nothing else can be said.
   const {icon: Icon} = kind, values = inShort(kind, event), where = kind.where === 'head' || (!event.where && values) ? '' : inPlace(event.where)
@@ -177,11 +180,10 @@ function Plan() {
   // The keyboard goes on inside the form, and the card shows it from its top when it does not fit below.
   const place = useRef<HTMLElement | null>(null), enter = (el: HTMLElement | null) => { place.current = el }
   useEffect(() => {
-    const el = place.current, card = el?.closest('.scroller')
-    if (!el || !card) return
+    const el = place.current
+    if (!el) return
     if (!el.contains(document.activeElement)) el.focus({preventScroll: true})
-    const own = el.getBoundingClientRect(), room = card.getBoundingClientRect()
-    if (own.top < room.top || own.bottom > room.bottom - 28) card.scrollTo({top: card.scrollTop + own.top - room.top - 4, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'})
+    reveal(el)
   }, [plan.kind])
   // What is done to single locs follows the loc that is clicked while the form is open.
   const selected = useCase(c => c.selected)

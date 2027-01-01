@@ -89,7 +89,10 @@ test('scalp: pull a hair', async ({app}) => {
     // The hair goes home by itself, and it can be pulled again.
     await expect.poll(() => app.look(() => lab.case.readings.pullN), {timeout: 60_000}).toBeLessThan(.001)
     expect(await out(app)).toEqual([spot.id])
-    if (!again) { await expect(label(app, spot.serial)).toContainText(/(highest pull|drag it)/); spot = await over(app, spot.serial) }
+    if (again) break
+    await expect(label(app, spot.serial)).toContainText(/(highest pull|drag it)/)
+    // While it still swings home, the pointer would find another hair at the place where this one was a moment ago.
+    await rest(app); spot = await over(app, spot.serial)
   }
   expect(peak).toBeGreaterThan(0)
   await label(app, spot.serial).getByRole('button', {name: 'Put the hair back'}).click()
@@ -306,11 +309,16 @@ test('scalp: menu', async ({app}) => {
   const {page} = app, field = page.getByPlaceholder('What do you want to do?')
   await page.getByRole('button', {name: /^LocLab/}).click()
   // Settings and actions of locs have no effect here, so they are not offered.
-  for (const [typed, none] of [['Retwist', /Retwist/], ['parting', /Parting|Part pattern/], ['many heads', /Try many heads/]]) {
+  for (const [typed, none] of [['Retwist', /Retwist/], ['parting', /Parting|Part pattern/]]) {
     await field.fill(typed); await expect(page.getByRole('option', {name: none})).toHaveCount(0)
   }
+  // Somebody who looks for a loc is told where the locs are.
+  await field.fill('L01.06'); await expect(page.getByText('Locs and what belongs to them are in the views Full head and Two locs.')).toBeVisible()
   await field.fill(setting['square.hairMm'].label); await page.getByRole('option', {name: setting['square.hairMm'].label}).first().click()
   await expect(app.card).toHaveAttribute('aria-label', 'Hair'); await expect(app.row('square.hairMm')).toBeVisible()
+  // The tests are about two locs, and lead there.
+  await app.menu(/^Try many heads.*Tests of two locs/, 'many heads')
+  await expect.poll(() => app.look(() => lab.state.workspace)).toBe('pair'); await expect(app.card).toHaveAttribute('aria-label', 'Try many heads')
 })
 
 test('scalp: what is left out', async ({app}) => {

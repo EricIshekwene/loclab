@@ -9,7 +9,12 @@ const silent = app => app.look(() => {
   return [...new Set([...document.querySelectorAll('button, a[href], input, [role=tab], [role=switch], [role=slider], [role=radio], [role=combobox]')].filter(e => shown(e) && !e.closest('[data-hint], [data-sonner-toaster], [role=dialog][aria-modal=true], [cmdk-root]'))
     .map(e => `${e.getAttribute('role') ?? e.tagName.toLowerCase()} "${(e.getAttribute('aria-label') || e.textContent || e.placeholder || '').trim().replace(/\s+/g, ' ').slice(0, 60)}"`))]
 })
-const unfold = async app => { const folds = app.card.locator('button[aria-expanded="false"][aria-controls]:not([role=combobox])'); for (let i = 0; i < 14 && await folds.count(); i++) { await folds.first().click(); await app.page.waitForTimeout(60) } await app.page.waitForTimeout(260) }
+// What lies in closed folds is not in the page, and a closed fold names nothing that it opens.
+const unfold = async app => {
+  const folds = app.card.locator('h3 > button[aria-expanded="false"], button[aria-expanded="false"][aria-controls]:not([role=combobox])')
+  for (let i = 0; i < 24 && await folds.count(); i++) { await folds.first().click(); await app.page.waitForTimeout(60) }
+  await expect(folds).toHaveCount(0); await app.page.waitForTimeout(260)
+}
 
 for (const [view, cards] of [['pair', ['Hair', 'Head', 'Growth', 'Tools', 'Tests']], ['scalp', ['Hair', 'Head', 'Growth', 'Tools']]]) test(`hints: every control of ${view === 'pair' ? 'Two locs' : 'the Scalp'}`, async ({app}) => {
   await app.look(view => lab.open(view), view); await app.still()
@@ -66,4 +71,26 @@ test('hints: they come and go', async ({app}) => {
   // What is in the hand of somebody with a keyboard says the same.
   await page.keyboard.press('Tab'); await page.keyboard.press('Shift+Tab')
   await app.look(() => document.querySelector('[role=tab][aria-selected=true]').focus()); await page.keyboard.press('ArrowRight'); await expect(tip).toBeVisible()
+})
+
+// A tooltip stays while the pointer is on it, so that it can be read at leisure. What lies under it still has to be reached.
+test('hints: none is in the way', async ({app}) => {
+  const {page} = app, tip = page.locator('[data-slot=tooltip-content][data-open]')
+  // What a closed part holds stands beside the card, not over the next part.
+  for (const name of ['Hair', 'Growth', 'Tools']) {
+    await app.openCard(name); await app.landed(); const card = await app.card.boundingBox(), folds = app.card.locator('h3 > button')
+    for (let i = 0; i < await folds.count(); i++) {
+      await page.mouse.move(700, 420); await folds.nth(i).scrollIntoViewIfNeeded(); await folds.nth(i).hover()
+      await page.waitForTimeout(700); if (!await tip.count()) continue
+      const box = await tip.boundingBox(); expect(box.x, `${name}: ${await folds.nth(i).textContent()}`).toBeGreaterThanOrEqual(card.x + card.width - 1)
+    }
+  }
+  // Where a tooltip still lies over another control, a press there reaches that control.
+  await app.openCard('Hair'); await app.landed()
+  const teen = app.button('Teen'); await expect(teen).toHaveAttribute('aria-pressed', 'false')
+  await page.mouse.move(700, 420); await app.button('Lock length').hover(); await expect(tip).toBeVisible()
+  const a = await tip.boundingBox(), b = await teen.boundingBox(), left = Math.max(a.x, b.x), right = Math.min(a.x + a.width, b.x + b.width), top = Math.max(a.y, b.y), bottom = Math.min(a.y + a.height, b.y + b.height)
+  expect(Math.min(right - left, bottom - top), 'the tooltip lies over the button below').toBeGreaterThan(3)
+  await page.mouse.move((left + right) / 2, (top + bottom) / 2, {steps: 4}); await expect(tip).toBeVisible(); await page.mouse.down(); await page.mouse.up()
+  await expect(teen).toHaveAttribute('aria-pressed', 'true'); await app.still()
 })

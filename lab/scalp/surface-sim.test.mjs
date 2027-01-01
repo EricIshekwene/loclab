@@ -82,11 +82,11 @@ sim.putHairBack(got.id);assert.equal(sim.pulled.find(got.id),null);sim.undo();as
 
 // 8b. A click without a drag only takes the hair out to look at it. That stands in the way of nothing.
 {const other=new Simulation(globalThis.LabEngine,'pair').open(),one=other.takeHair('R01.06/S0100');assert.equal(one.serial,99);assert.equal(other.chosenHair,'R01.06/S0100');assert.equal(other.selected,'R01.06');assert.equal(other.pulled.altered,false);assert.equal(other.pulled.bare.length,1);assert.deepEqual(plain(other.hairLines().find(l=>l.id===one.id).line),plain(one.line))
-other.takeHair('L01.06/S0200');assert.equal(other.chosenHair,'L01.06/S0200');assert.equal(other.canCarry({ageDays:1}),true);other.undo();assert.equal(other.chosenHair,'R01.06/S0100');other.undo();assert.equal(other.chosenHair,'');assert.equal(other.pulled.records.length,0)
+other.takeHair('L01.06/S0200');assert.equal(other.chosenHair,'L01.06/S0200');other.undo();assert.equal(other.chosenHair,'R01.06/S0100');other.undo();assert.equal(other.chosenHair,'');assert.equal(other.pulled.records.length,0)
 for(const wrong of ['R01.06/S99999','L09.99/S0001','L01.06'])assert.throws(()=>other.takeHair(wrong),Error)}
 
 // 9. The skin can get other numbers without that. A new day makes the loc anew, so the hairs go back, with a word about it.
-sim.takeNotices();sim.set('scalp.locHold',40);assert.ok(sim.pulled.find(got.id));assert.equal(sim.canCarry({ageDays:sim.settings.ageDays+1}),false)
+sim.takeNotices();sim.set('scalp.locHold',40);assert.ok(sim.pulled.find(got.id))
 sim.grow({ageDays:sim.settings.ageDays+1});assert.equal(sim.pulled.records.length,0);assert.ok(sim.takeNotices().some(n=>/went back into it/.test(n.text)))
 sim.undo();assert.ok(sim.pulled.find(got.id));sim.putAllBack();assert.equal(sim.pulled.records.length,0);assert.equal(sim.freed.length,0)
 

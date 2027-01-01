@@ -33,7 +33,9 @@ export function useKeys() {
       if (mod && key === 'k') { e.preventDefault(); lab.store.set({menu: !state.menu}); return }
       if (mod && key === 'z' && back) { e.preventDefault(); if (e.shiftKey) lab.redo(); else lab.undo(); return }
       if (mod && key === 'y' && back) { e.preventDefault(); lab.redo(); return }
-      if (typing || mod || e.altKey || all(windows).some(e => !passing(e))) return
+      // A number field takes the first Esc for what was typed. The next one does what it does everywhere.
+      const left = key === 'escape' && at.dataset.slot === 'number-field'
+      if (typing && !left || mod || e.altKey || all(windows).some(e => !passing(e))) return
       if (key === 'escape') {
         if (state.alone) lab.hide(false); else if (lab.stoppable) lab.stopHere()
         else if (state.under !== null) lab.lookUnder(null)

@@ -15,7 +15,7 @@ import {Quaternion, Ray, Vector3} from 'three'
 import {capacity, resolution} from './capacity.js'
 import {clearance} from './clearance.js'
 import {checkedAttachments, checkedPose, checkedSettings, checkedStudy, sameValue} from './case-file.js'
-import {followCrossing, layCrossing} from './crossing.js'
+import {followCrossing, layCrossing, pullCrossing} from './crossing.js'
 import {eventsFor, makeInventory, makePairInventory, plan, sectionsOf, shuffleSeed, ungrown, unusedRound, varied} from './design.js'
 import {drawPlan, firstUnused, trialKey} from './draw-study.js'
 import {filamentFlexure, poseFilament, resetFilament} from './filament.js'
@@ -53,10 +53,13 @@ const {abs, ceil, hypot, max, min, round} = Math
 const centre = new Vector3(0, 8, 53), upright = new Quaternion()
 const vec = a => new Vector3(...a)
 const partActions = new Set(['scan', 'report', 'clear', 'placeAt', 'nextPlace', 'pairAt', 'indexOf', 'pull', 'bundle', 'dropGrips', 'gripsOf', 'group', 'record'])
-const step = 1 / 90, recordLimit = 2700, runDown = [.5, 40], undoLimit = 40, keptInventories = 8, freeHairLimit = 32, keptShapes = 6, keptSurfaces = 4
+const step = 1 / 90, recordLimit = 2700, runDown = [.5, 40], undoLimit = 40, keptInventories = 8, freeHairLimit = 32, keptShapes = 6, keptSurfaces = 4, keptMeetings = 12
 const holds = ['loc', 'twist', 'hair', 'press', 'piece']
 // Kinds of hair, by their numbers in lab/strands.js.
 const kindNames = ['root', 'wound', 'loose']
+
+// The older locs are made one by one, so after day 0 the hairs of two neighbours run through each other until they have met.
+const meets = s => !grown(s) && !!(s.cycling && s.arealRoots && s.coherentRoots) && s.ageDays > 0
 
 /** Everything that this file cuts, freezes or assumes about hands and the living scalp.
  * @returns {object[]} entries {id, where, what, why, effect, evidence} [none]
@@ -166,6 +169,8 @@ export class Simulation {
     this.info = null
     this.carried = null
     this.awaiting = null
+    this.meetings = new Map()
+    this.beginning = null
 
     this.study = null
     this.scope = 'unlocked'
@@ -424,7 +429,7 @@ export class Simulation {
     if (due.play) this.play()
   }
 
-  generate({resetSections = false, before = null} = {}) {
+  generate({resetSections = false} = {}) {
     // What an older change still had to do is done with this one.
     resetSections ||= !!this.due?.resetSections
     this.due = null
@@ -435,9 +440,10 @@ export class Simulation {
     }
     // Hairs are known by the number of their hole in a loc. In a loc that was made of others the same number means another hole.
     const made = new Map(this.inventory.map(h => [h.id, h.was?.key]))
-    if (this.waits && this.ungrown({settings: this.settings, edits: this.edits, pair: resetSections ? crownPair : this.pair, events: this.events}).length) { this.due = {resetSections, before}; return }
+    if (this.waits && this.ungrown({settings: this.settings, edits: this.edits, pair: resetSections ? crownPair : this.pair, events: this.events}).length) { this.due = {resetSections}; return }
     this.carried = null
-    this.awaiting = before
+    // A square of scalp has no locs that could meet.
+    this.awaiting = meets(this.settings) && this.owners().length ? {} : null
     if (this.settings.gravity !== 9.81) this.staticPose = false
     this.halt()
     this.ticks = 0; this.shift = [0, 0, 0]; this.peaks = {}; this.changed = false
@@ -453,6 +459,7 @@ export class Simulation {
     this.replant(resetSections, id => made.has(id) && made.get(id) !== this.find(id)?.was?.key)
     this.probes = makeProbes(this.owners())
     anchor(this.probes, this.owners(), this.head())
+    this.recall()
     this.publish()
     this.measure()
     this.touch('state')
@@ -744,24 +751,58 @@ export class Simulation {
    */
   get met() { return this.awaiting ? this.meet?.share ?? 0 : 1 }
 
-  /** Follows the hairs of the selected pair from the last finished date to this one, one contact step per date.
+  /** Whether the hairs of the selected pair still run through each other, because each loc was made for itself and nobody has led them past each other yet.
+   * @returns {boolean} true in an older case after day 0 that stands still and waits for nothing [none]
+   * @equation none, bookkeeping
+   * @source this file
+   * @limits a case that was moved by hand keeps its hairs as they are
+   */
+  get unmet() { return !this.awaiting && meets(this.settings) && !this.older && !this.changed && !this.playing && this.owners().some(h => !h.feed) }
+  /** For everything that counts hairs that touch: lets the selected pair meet where it has not done so yet.
+   * @returns {undefined} sets `awaiting`; `settleGrowth` does the work
+   * @equation none, bookkeeping
+   * @source this file
+   * @limits as `unmet`
+   */
+  askToMeet() { if (this.unmet) this.awaiting = {} }
+
+  // The selected pair on day 0 of this case, each loc made for itself. The frames of its hairs are kept until another case asks.
+  atStart() {
+    const {settings, strands} = this.look({ageDays: 0}), pair = this.pair.map(id => strands.find(h => h.id === id)), name = pair.map(h => sectionKey(h, settings)).join()
+    if (this.beginning?.name !== name) this.beginning = {name, settings, pair, frames: []}
+    return this.beginning
+  }
+  // What the meeting of a pair depends on: both locs on day 0 and now.
+  meetingName() { return [this.atStart().name, ...this.owners().map(h => this.keyOf({...this.basisOf(h), feed: undefined}))].join() }
+  // A pair that has met on this day before lies there as it did then.
+  recall() {
+    const known = this.awaiting && this.meetings.size && this.meetings.get(this.meetingName())
+    if (!known) return
+    this.awaiting = this.meet = null
+    this.owners().forEach((h, k) => { h.feed = known.feeds[k] })
+    this.carried = known.stats
+  }
+
+  /** Follows the hairs of the selected pair from day 0 to this day, past each other, in one contact step.
    * @param {number} ms - time after which it stops [ms], to go on where it was when it is called again [Infinity]
    * @returns {boolean} true when it finished the step now
    * @equation none, `meeting` in lab/transport.js
    * @source this file
-   * @limits the result does not depend on where it stopped
+   * @limits the result depends neither on where it stopped nor on the days that were shown before; real hairs pass through every day between, here they take one step
    */
   settleGrowth(ms = Infinity) {
     if (!this.awaiting) return false
     const until = performance.now() + ms, pair = this.owners(), keys = pair.map(h => this.keyOf(this.basisOf(h))).join()
-    if (this.meet?.before !== this.awaiting || this.meet.settings !== this.settings || this.meet.keys !== keys) this.meet = {before: this.awaiting, settings: this.settings, keys, hairs: [], share: 0}
-    const {meet} = this, {hairs} = meet
-    // First the hair of each of them, then their hairs past each other.
-    while (hairs.length < pair.length) {
-      hairs.push(this.hairOf(pair[hairs.length])); meet.share += .1
+    if (this.meet?.of !== this.awaiting || this.meet.settings !== this.settings || this.meet.keys !== keys) this.meet = {of: this.awaiting, settings: this.settings, keys, name: this.meetingName(), start: this.atStart(), hairs: [], share: 0}
+    const {meet} = this, {hairs, start} = meet, {frames} = start
+    // First the hair of each of them on day 0 and today, then their hairs past each other.
+    while (frames.length < pair.length || hairs.length < pair.length) {
+      if (frames.length < pair.length) { const h = start.pair[frames.length]; frames.push(frame(h, start.settings, geometryFor(h, start.settings, start.settings.patch))) }
+      else hairs.push(this.hairOf(pair[hairs.length]))
+      meet.share += .05
       if (performance.now() >= until) return false
     }
-    meet.steps ??= meeting(this.awaiting, pair.map((h, k) => frame(h, this.settings, hairs[k], true)))
+    meet.steps ??= meeting(frames, pair.map((h, k) => frame(h, this.settings, hairs[k], true)))
     let step
     do {
       step = meet.steps.next()
@@ -770,7 +811,7 @@ export class Simulation {
       if (deep) { meet.first ??= deep; meet.share = max(meet.share, .2 + .8 * min(1, Math.log(meet.first / deep) / max(1, Math.log(meet.first / 1e-4)))) }
     } while (!step.done && performance.now() < until)
     if (!step.done) return false
-    const {positions, stats} = step.value
+    const {positions, stats} = step.value, {name} = meet
     this.awaiting = this.meet = null
     stats.errorMm = 0
     this.hairs.clear()
@@ -779,6 +820,8 @@ export class Simulation {
       h.feed = {version: 1, from: stats.from, day: stats.day, xyz: encode(positions[k])}
     })
     this.carried = stats
+    while (this.meetings.size >= keptMeetings) this.meetings.delete(this.meetings.keys().next().value)
+    this.meetings.set(name, {stats, feeds: pair.map(h => h.feed)})
     this.publish()
     pair.forEach((h, k) => this.hairs.set(this.keyOf(this.basisOf(h)), hairs[k]))
     this.touch('state')
@@ -831,25 +874,15 @@ export class Simulation {
     this.generate({resetSections: regrid})
   }
 
-  // Time, growth and care. A still pose is carried forward hair by hair when
-  // only time moves on. `skip` leaves out a date whose contact step has not
-  // finished: the hairs then go from the last finished date to the new one.
-  grow(partial, skip = false) {
+  // Time, growth and care.
+  grow(partial) {
     const next = {...this.settings, ...partial}
     if (sameValue(this.settings, next)) return
     const checked = this.checked(next)
-    const carry = this.canCarry(partial)
-    if (!skip) this.settleGrowth()
-    const before = carry ? this.awaiting ?? this.owners().map(h => frame(h, this.settings, this.hairOf(h))) : null
     this.halt(); this.mark()
     this.keepCare(checked)
     Object.assign(this, this.chosenThen(checked, this.events), {settings: checked})
-    this.generate({before})
-  }
-  canCarry(partial) {
-    const s = this.settings
-    return !!(!grown(s) && s.cycling && s.arealRoots && s.coherentRoots && !this.changed && !this.playing && !this.released.length && !this.pulled.altered &&
-      Object.keys(partial).length === 1 && partial.ageDays > s.ageDays)
+    this.generate()
   }
 
   /** The case with other settings.
@@ -1146,7 +1179,9 @@ export class Simulation {
   swapBaseline() {
     if (!this.baseline) return
     this.halt()
-    const now = this.entry('Baseline')
+    const now = this.entry('Baseline'), same = ['settings', 'edits', 'events', 'pair', 'released', 'pulled', 'shift', 'changed'].every(key => sameValue(now[key], this.baseline[key]))
+    // What a hand did can't be compared, so only cases that nobody touched count as the same.
+    if (same && !now.changed) { this.notice('The kept case is the same as the one on screen.'); return }
     this.mark()
     this.bringBack(this.baseline)
     this.baseline = now
@@ -1639,7 +1674,8 @@ export class Simulation {
     } else if (kind === 'crossing') {
       if (!this.link) return null
       this.pause(); this.mark()
-      this.grip = {kind, start: this.shift.slice()}
+      const {line} = this.crossing
+      this.grip = {kind, start: line[line.length >> 1].slice()}
     } else if (kind === 'turn' || kind === 'move') {
       this.mark()
       if (!this.staticPose && !this.playing) this.play()
@@ -1764,7 +1800,8 @@ export class Simulation {
     }
     if (grip.kind === 'crossing') {
       this.changed = true
-      this.shift = vec(target).clampLength(0, 60).toArray()
+      // The strand keeps its length, so its middle follows the hand only as far as it reaches.
+      this.shift = pullCrossing(this.owners(), this.settings, target)
       this.relink()
       return
     }
@@ -1923,6 +1960,14 @@ export class Simulation {
     this.touch('state', 'pose')
     return {id: f.id, serial, line: f.state.line}
   }
+  /** Makes what is done to a hair a step of its own to undo, also when the hair was out of its loc before.
+   * @param {number} steps - number of steps before the hair was taken [none]
+   * @returns {undefined} keeps the case as it is now
+   * @equation none, bookkeeping
+   * @source this file
+   * @limits none
+   */
+  stepSince(steps) { if (this.steps === steps) this.mark() }
   /** Takes a hair of the surface of a loc out of the drawing without pulling it.
    * @param {string} id - its name [none]
    * @returns {object} as `takeHair`
@@ -2153,7 +2198,8 @@ export class Simulation {
   pluck(serial) {
     const {living} = this
     if (!living) throw Error('This head does not give way. Single hairs are pulled on the living scalp.')
-    this.takeHair(serial)
+    const {steps} = this
+    this.takeHair(serial); this.stepSince(steps)
     const f = this.currentHair(), hand = living.grab(f, f.state.line.length - 1)
     living.begin()
     const {event, curve} = living.scalp.pluck(this.bearing, hand)
@@ -2178,9 +2224,11 @@ export class Simulation {
   cutHair({serial, arcMm}) {
     const {living} = this
     if (!living) throw Error('This head does not give way. Hairs are cut on the living scalp.')
+    const {steps} = this
     this.takeHair(serial)
     const f = this.currentHair(), long = materialLength(f)
     if (!(arcMm > 0 && arcMm < long)) throw Error('This hair is ' + long.toFixed(1) + ' mm long.')
+    this.stepSince(steps)
     const {forceN} = living.scalp.cut({kind: 'hair', loc: f.owner, serial, arcMm})
     this.afterHand(living.take(this.released))
     this.changed = true
@@ -2247,8 +2295,20 @@ export class Simulation {
   }
   setGrip(percent) { this.gripPercent = percent; this.touch('state', 'pose') }
 
+  /** What is known about a hair from the surface of a loc that is out of it.
+   * @param {string} id - its name, see `surfaceId` in lab/scalp/surface.js [none]
+   * @returns {(object|null)} {id, serial, kind, free, length, diameterMm}: name, number, wound or loose, always true, length of the piece that is out, width [none, mm]; null when it is not out
+   * @equation length = sum of the distances of its points
+   * @source `lines` in lab/scalp/surface-pull.js
+   * @limits as there
+   */
+  surfaceReadings(id) {
+    const l = this.pulled.lines(this.strands).find(l => l.id === id)
+    return l ? {id, serial: l.serial, kind: kindNames[l.kind], free: true, length: l.line.reduce((sum, p, i) => i ? sum + hypot(...p.map((x, k) => x - l.line[i - 1][k])) : 0, 0), diameterMm: l.diameterMm} : null
+  }
   // Everything known about one hair of the active loc.
   hairReadings(serial) {
+    if (typeof serial === 'string') return this.surfaceReadings(serial)
     const h = this.find(this.active), total = footprint(h, this.settings).hairs
     const k = min(total - 1, max(0, serial)), p = production(this.settings, h, k), f = this.released.find(r => r.id === hairId(h, k))
     const out = {id: hairId(h, k), serial: k, total, paused: p.paused, rate: p.rate, produced: p.produced, active: p.activeMm ?? p.produced,
@@ -2268,7 +2328,7 @@ export class Simulation {
   // ---- Hairs that cross the part ---------------------------------------------
 
   crossings() {
-    this.settleGrowth()
+    this.askToMeet(); this.settleGrowth()
     return this.owners().flatMap((h, i, both) => trace(h, this.hairOf(h), both[1 - i], this.released, this.settings))
   }
   crossingRecord() {
@@ -2289,7 +2349,7 @@ export class Simulation {
   part(action, ...args) {
     this.olderOnly('The trial at the part')
     if (!partActions.has(action)) throw Error('Unknown action ' + action)
-    if (action === 'scan') this.settleGrowth()
+    if (action === 'scan') { this.askToMeet(); this.settleGrowth() }
     return this.parting[action](...args)
   }
   // Everything that a trial of root contact starts from. It runs in a worker of
@@ -2301,7 +2361,7 @@ export class Simulation {
     const {settings: s} = this
     if (this.visibleHairs().length || this.pulled.altered) throw Error('Put the hairs that were taken out back first. Their shape has changed.')
     if (!s.arealRoots || !s.coherentRoots) throw Error('This test needs roots that loosen over time. Turn that on in the Growth card.')
-    this.pause(); this.settleGrowth()
+    this.pause(); this.askToMeet(); this.settleGrowth()
     if (this.strands.some((h, i) => sectionKey(h, s) !== this.sections[i].key)) this.publish()
     if (capacity(this.strands, s).points > 42000000) throw Error('This head has more hair than the test can hold. Show only the two chosen locs and run it again.')
     const [a, b] = this.owners()
@@ -2389,7 +2449,7 @@ export class Simulation {
     // Locs that still have to grow have no shape that could be kept. Then the case is enough, and they are laid when somebody comes back to it.
     if (this.due) {
       const {due, settings, locks, edits, pair, selected, events, scope, gripPercent, material} = this
-      return {label, due: {resetSections: due.resetSections, before: null}, settings: {...settings}, locks: [...locks], edits, pair: pair.slice(), selected, events, scope, gripPercent, material, generatedAt: settings.gravity, inventory: null}
+      return {label, due: {resetSections: due.resetSections}, settings: {...settings}, locks: [...locks], edits, pair: pair.slice(), selected, events, scope, gripPercent, material, generatedAt: settings.gravity, inventory: null}
     }
     this.pin()
     const pose = new Map()
@@ -2470,6 +2530,7 @@ export class Simulation {
     this.crop()
     this.pulled.restore(e.pulled ?? [])
     this.plant(e.scalp)
+    this.recall()
     this.publish(); this.measure(); this.touch('state')
     // The skin was on its way back when this state was kept. It goes on from there.
     if (e.settling) { this.stir(); this.runOut() }

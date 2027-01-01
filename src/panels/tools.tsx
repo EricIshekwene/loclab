@@ -17,15 +17,16 @@ import {OneHair} from './loc'
 import {handScalp, keysOf, locScalp, ScalpGroups, useLiving} from './scalp'
 import {useSquare} from './square'
 
-export interface ToolItem { tool: Tool; name: string; help: string; key?: string; icon: ComponentType<LucideProps> }
+// `word` stands under the icon where there is no room for the name.
+export interface ToolItem { tool: Tool; name: string; word: string; help: string; key?: string; icon: ComponentType<LucideProps> }
 export const tools: ToolItem[] = [
-  {tool: 'pull', name: 'Pull a loc', help: 'Drag any loc. Beside the hair, dragging turns the view.', key: 'P', icon: Hand},
-  {tool: 'hair', name: 'Pull a hair', help: 'Press on one hair and drag it. Beside the hair, dragging turns the view.', key: 'H', icon: Spline},
-  {tool: 'turn', name: 'Turn the head', help: 'Drag to nod or shake the head. The hair follows.', icon: Rotate3d},
-  {tool: 'move', name: 'Move the head', help: 'Drag to move the head through the room.', icon: Move3d},
+  {tool: 'pull', name: 'Pull a loc', word: 'Pull loc', help: 'Drag any loc. Beside the hair, dragging turns the view.', key: 'P', icon: Hand},
+  {tool: 'hair', name: 'Pull a hair', word: 'Pull hair', help: 'Press on one hair and drag it. Beside the hair, dragging turns the view.', key: 'H', icon: Spline},
+  {tool: 'turn', name: 'Turn the head', word: 'Turn head', help: 'Drag to nod or shake the head. The hair follows.', icon: Rotate3d},
+  {tool: 'move', name: 'Move the head', word: 'Move head', help: 'Drag to move the head through the room.', icon: Move3d},
   // These two are offered by the test with crossing hairs.
-  {tool: 'probe', name: 'Pull a test hair', help: 'Drag anywhere to move its tip.', icon: Spline},
-  {tool: 'crossing', name: 'Pull the test strand', help: 'Drag anywhere to move its middle.', icon: Spline},
+  {tool: 'probe', name: 'Pull a test hair', word: 'Pull hair', help: 'Drag anywhere to move its tip.', icon: Spline},
+  {tool: 'crossing', name: 'Pull the test strand', word: 'Pull strand', help: 'Drag anywhere to move its middle.', icon: Spline},
 ]
 const byHand = new Set<Tool>(['turn', 'move'])
 
@@ -47,8 +48,8 @@ export const ToolsPanel = ({className}: {className?: string}) => useSquare() ? <
 
 // What the hand can take hold of, and how to undo it.
 function Pulls({of}: {of: ToolItem[]}) {
-  const tool = useLab(s => s.tool), workspace = useLab(s => s.workspace), settings = useSettings(), changed = useCase(c => c.changed || !c.staticPose)
-  const free = 'A drag turns the view now. To pull switches real physics on.'
+  const tool = useLab(s => s.tool), workspace = useLab(s => s.workspace), settings = useSettings(), changed = useCase(c => c.changed || !c.staticPose), physics = useLab(s => s.physics)
+  const free = 'A drag turns the view now. ' + (physics ? 'Choose above what the hand takes.' : 'To pull switches real physics on.')
   return <>
     <Tiles of={of} label="Pull" />
     <Note className="mt-1.5">{of.find(t => t.tool === tool)?.help ?? free}{of.some(t => !canPull(t.tool, workspace, settings)) && ' ' + tied}</Note>

@@ -48,11 +48,15 @@ export function Callout({small}: {small: boolean}) {
       // On the side away from the middle of the model, where it hides no other hair, else on the other side, else below or
       // above. While the model turns it changes sides only once the spot has clearly passed the middle.
       const free = {left: insets.left + 12, right: width - insets.right - 12, top: insets.top + (pillShown(lab.state) && !small ? 52 : 8), bottom: height - insets.bottom - 8}, seen = spot.inside
-      const off = spot.x - width / 2 - lab.viewer.rig.centre.x, room = (side: number) => side > 0 ? spot.x + gap + w < free.right : spot.x - gap - w > free.left
+      // Close up a hair is longer than the gap beside it, so its label stands beyond its root and its tip.
+      const ownEnds = byHair ? lab.viewer.extras.ends(id).map(p => lab.viewer.locate(p).x) : [], from = Math.max(spot.x - 90, Math.min(spot.x, ...ownEnds)) - gap, till = Math.min(spot.x + 90, Math.max(spot.x, ...ownEnds)) + gap
+      // It moves a little closer before it changes sides.
+      const off = spot.x - width / 2 - lab.viewer.rig.centre.x, room = (side: number) => side > 0 ? till + w < free.right + 20 : from - w > free.left - 20
       if (!outward || Math.abs(off) > 40) outward = off < 0 ? -1 : 1
       const side = room(outward) ? outward : room(-outward) ? -outward : 0, under = spot.y + gap + h < free.bottom
       const inside = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value))
-      let x = side ? spot.x + side * gap - (side < 0 ? w : 0) : inside(spot.x - w / 2, free.left, free.right - w)
+      // Never below a card, also where the spot itself lies there.
+      let x = inside(side ? side > 0 ? till : from - w : spot.x - w / 2, free.left, free.right - w)
       let y = side ? inside(spot.y - h / 2, free.top, free.bottom - h) : under ? spot.y + gap : Math.max(free.top, spot.y - gap - h)
       // On a small screen the axis figure lies within the free part, in its upper right corner.
       if (small && x + w > width - 124 && y < 184) { if (184 + h < free.bottom) y = 184; else x = Math.max(free.left, width - 124 - w) }
@@ -68,8 +72,10 @@ export function Callout({small}: {small: boolean}) {
     place()?.()
     const stop = lab.onFrame(place)
     return () => { over = true; stop() }
-  }, [id, byHair, small, beside, open, hushed])
+  }, [id, byHair, small, beside, open, hushed, grip])
   if (!id || hushed) return null
+  // The card of a loc has a part about single hairs. On the square of scalp the whole card is about the hair.
+  const details = () => byHair && !square ? lab.showSetting('one hair', 'loc') : lab.show(open && !small ? null : 'loc')
   const name = byHair ? hairName(hair!) : `Loc ${id}`, long = grown?.length ?? growth?.length, free = grown?.fresh ?? growth?.loose
   const brief = peak || (beside ? '' : byHair ? pulls ? 'drag it' : '' : long ? `${Math.round(long)} mm` : ''), told = brief && <span className="ml-1.5 text-xs font-normal text-muted-foreground">{brief}</span>
   const leave = !byHair && <Button variant="ghost" size="icon-sm" className="rounded-full" onClick={() => lab.leave()} aria-label="Let go of this loc" hint="Let go of this loc" keys="Esc"><X /></Button>
@@ -81,7 +87,7 @@ export function Callout({small}: {small: boolean}) {
       {small && !pull ? (
         <div ref={card} role="group" aria-label={name} className="floating pointer-events-auto absolute top-0 left-0 flex items-center rounded-full p-0.5">
           {open ? <span className="tabular block py-1 pl-3 text-[13px] font-semibold whitespace-nowrap">{name}{told}</span>
-            : <Button variant="ghost" size="sm" className="tabular rounded-full pr-2 font-semibold" onClick={() => lab.show('loc')} aria-label={name + ', details'}>{name}{told}<ChevronRight /></Button>}
+            : <Button variant="ghost" size="sm" className="tabular rounded-full pr-2 font-semibold" onClick={details} aria-label={name + ', details'}>{name}{told}<ChevronRight /></Button>}
           {back}{leave}
         </div>
       ) : <div ref={card} role="group" aria-label={name} className={cn('floating absolute top-0 left-0 flex items-center gap-1 rounded-[22px] py-1.5 pr-1.5 pl-4', !pull && 'pointer-events-auto')}>
@@ -95,7 +101,7 @@ export function Callout({small}: {small: boolean}) {
         {!pull && <>{!byHair && !pulls && <Hint text="Pull it. That switches real physics on." keys="P" side="top"><Button variant="ghost" size="icon-sm" className="-mr-1 rounded-full" onClick={() => lab.setTool('pull')} aria-label="Pull this loc"><Hand /></Button></Hint>}
         {back || <Hint text="Closer to its root" side="top"><Button variant="ghost" size="icon-sm" className="rounded-full" onClick={() => lab.viewer.focus(id, true)} aria-label="Zoom to the root"><ZoomIn /></Button></Hint>}
         {!byHair && whole && <Hint text="Look under the skin at its root" side="top"><Button variant="ghost" size="icon-sm" className="-ml-1 rounded-full" onClick={() => lab.lookUnder(id)} aria-label="Look under the skin"><Layers2 /></Button></Hint>}
-        <Button variant="secondary" size="sm" className="rounded-full pr-2" aria-expanded={open} onClick={() => lab.show(open ? null : 'loc')} hint={byHair ? 'Its length and thickness, and what you can do with it' : 'Its numbers, its neighbours, and values of its own'}>Details<ChevronRight /></Button>
+        <Button variant="secondary" size="sm" className="rounded-full pr-2" aria-expanded={open} onClick={details} hint={byHair ? 'Its length and thickness, and what you can do with it' : 'Its numbers, its neighbours, and values of its own'}>Details<ChevronRight /></Button>
         {leave}</>}
       </div>}
     </div>

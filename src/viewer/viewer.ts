@@ -13,9 +13,9 @@ import {frameUniforms} from './hair-materials'
 import {loadHead, shelterHead} from './head'
 import {Pieces} from './piece'
 import {Lights, lightUniforms, type LightName} from './light'
-import {setHeadSize, setSkin} from './scalp'
+import {layerNow, setHeadSize, setSkin} from './scalp'
 import {ScalpShade} from './scalp-shade'
-import {Turns} from './turns'
+import {sideBySide, Turns} from './turns'
 import {Skins} from './skin'
 import type {Section} from './section'
 import {ScalpWindow} from './window'
@@ -276,6 +276,8 @@ export class Viewer {
     this.hair.update(rig.camera, this.size.height * this.ratio, this.model.matrixWorld, 1, this.fixedLevel)
     this.ask()
     if (this.filling) { this.whole = 0; return false }
+    // Hair never stands in the air: it waits for the head, or for the piece of scalp under it.
+    if (!this.grounded) return false
     // The skin gets its shade and its openings a moment after the last hair.
     const left = (this.whole ||= now) + 1500 - now
     if (!this.dressed && left > 0) { clearTimeout(this.restTimer); this.restTimer = window.setTimeout(() => this.next(), left); return false }
@@ -283,6 +285,7 @@ export class Viewer {
     this.touched = 0; this.waits = this.whole
     return true
   }
+  private get grounded() { return this.settings.patch ? !this.patch.waits || this.skins.missing : this.headLoaded }
   // The square of scalp on show, when there is one instead of locs.
   private get plot() { return this.strands?.rows.find(r => r.plot) ?? null }
   setPose(pose: Pose) {
@@ -316,7 +319,8 @@ export class Viewer {
   }
   private arrange() {
     const crop = !!this.settings.patch, wide = Number(this.settings.width ?? 1), deep = Number(this.settings.depth ?? 1)
-    if (this.head) this.head.visible = !crop
+    // Without its locs nobody knows yet how large the head will be in the picture.
+    if (this.head) this.head.visible = !crop && !!this.strands
     this.patch.group.visible = crop
     this.shape.scale.set(wide, deep, 1); this.shape.position.y = 8 * (1 - deep)
     setHeadSize(wide, deep)
@@ -363,7 +367,7 @@ export class Viewer {
   // Flies to where one sees the layers best: into the window of the head as soon as it is there, from half way between above
   // and the side that it opens to, or at the cut face of the scalp that two locs or a square stand on.
   lookUnder(now = false) {
-    const {waits, open} = this.window, side = waits ? null : this.cutSide
+    const {open} = this.window, side = this.window.waits || this.settings.patch && this.patch.waits ? null : this.cutSide
     // The shape of the cut is still on its way.
     this.peeks = !side
     if (!side) return
@@ -381,6 +385,8 @@ export class Viewer {
     const {labels} = this.patch, [first = none, second] = labels
     return second?.length && (!first.length || this.locate(second[0].point).x > this.locate(first[0].point).x) ? second : first
   }
+  // Where each of them is on screen. A pull takes the layers along.
+  layerSpots(list = this.layerNames) { return list.map(label => this.locate(layerNow(label, list, p => this.onScalp(b.fromArray(p))))) }
   // The cut face: a point at its upper edge, the way out of it, and the way out of the skin there.
   private get cutSide() {
     const {view} = this.window, at = new THREE.Vector3(), out = new THREE.Vector3(), up = new THREE.Vector3()
@@ -396,6 +402,16 @@ export class Viewer {
   }
   // Is it turned to the eye?
   facesCut() { const side = this.cutSide; return !!side && this.model.worldToLocal(a.copy(this.rig.camera.position)).sub(side.at).dot(side.out) > 0 }
+  // The loc whose root lies nearest to the middle of the picture, of those on the side that one sees.
+  nearest() {
+    const {rig} = this, eye = this.toModel(rig.camera.position), x = rig.width / 2 + rig.offset.x, y = rig.height / 2 + rig.offset.y
+    let least = Infinity, found = ''
+    for (const {id, live, info} of this.hair.locs) {
+      const spot = this.locate(live), facing = a.copy(eye).sub(b.fromArray(live)).normalize().dot(b.fromArray(info.normal)), off = Math.hypot(spot.x - x, spot.y - y) / rig.height + .3 * (1 - facing)
+      if (!info.plot && spot.inside && facing > .2 && off < least) { least = off; found = id }
+    }
+    return found
+  }
   // The place on the scalp under a loc, and the side that it does not hang to. Without a loc:
   // where the middle of the view meets the head.
   placeUnder(id = ''): {u: number; v: number; toward?: number[]; id?: string} | null {
@@ -425,18 +441,19 @@ export class Viewer {
 
   // ---- Camera ------------------------------------------------------------------------
 
-  // Points around everything that should be in view, in the room.
-  points(what: 'all' | 'roots' = 'all', now = true) {
+  // Points around everything that should be in view, in the room. `short`: of the locs only as much as their root hairs can reach.
+  points(what: 'all' | 'roots' | 'short' = 'all', now = true) {
     const out: number[] = [], p = new THREE.Vector3(), rows: Row[] = this.strands?.rows ?? [], at = now ? this.model.matrixWorld : upright
     const put = (x: number, y: number, z: number) => { p.set(x, y, z).applyMatrix4(at); out.push(p.x, p.y, p.z) }
     for (const loc of this.hair.locs) {
       if (loc.info.plot) continue
-      const line = now ? loc.live : loc.rest, end = what === 'roots' ? 3 : line.length
+      const line = now ? loc.live : loc.rest, {settings} = this, reach = 30 + Number(settings['hair.on'] ? .3 : settings.rate ?? .3) * Number(settings.ageDays ?? 0)
+      const end = what === 'roots' ? 3 : what === 'short' ? Math.ceil(line.length / 3 * Math.min(1, reach / loc.info.length)) * 3 : line.length
       for (let i = 0; i < end; i += 9) around(loc, i, 5, put, line)
     }
-    if (!this.settings.patch && what === 'all') for (const q of [[0, -12, -147], [0, -86, -61], [0, 118, -146], [66, 107, -146], [-66, 107, -146], [89, 75, -132], [-89, 75, -132], [0, -108, 0], [0, 110, 40], [0, 8, 160], [84, 0, 0], [-84, 0, 0]]) put(q[0], q[1], q[2])
+    if (!this.settings.patch && what !== 'roots') for (const q of [[0, -12, -147], [0, -86, -61], [0, 118, -146], [66, 107, -146], [-66, 107, -146], [89, 75, -132], [-89, 75, -132], [0, -108, 0], [0, 110, 40], [0, 8, 160], [84, 0, 0], [-84, 0, 0]]) put(q[0], q[1], q[2])
     // The pieces of scalp down to their lower corners.
-    else if (this.settings.patch && what === 'all') {
+    else if (this.settings.patch && what !== 'roots') {
       const wide = Number(this.settings.width ?? 1), long = Number(this.settings.depth ?? 1)
       for (const {root: [x, y, z], box: [u, v, w, h], plot, length} of rows) {
         const outer = Math.hypot(x / wide, (y - 8) / long, z - 53)
@@ -457,7 +474,7 @@ export class Viewer {
   // What the view is about by now. A whole head turns around its own upright axis, everything else around the
   // middle of its box. Hair that swings or is pulled counts where it hangs at rest, so the view stays as it is.
   private survey(now = performance.now() - this.posed > 400) {
-    const points = this.points('all', now), box = new THREE.Box3().setFromArray(points), middle = box.getCenter(new THREE.Vector3()), half = box.getSize(new THREE.Vector3()).multiplyScalar(.5)
+    const points = this.points(this.layer === 'roots' ? 'short' : 'all', now), box = new THREE.Box3().setFromArray(points), middle = box.getCenter(new THREE.Vector3()), half = box.getSize(new THREE.Vector3()).multiplyScalar(.5)
     if (!this.settings.patch && (!now || Math.abs(this.model.quaternion.w) > .9999)) middle.x = now ? this.model.position.x : 0
     // From far below one only sees where the neck or the piece of scalp was cut.
     this.rig.lowest = this.settings.patch ? -1.2 : -.4
@@ -490,10 +507,15 @@ export class Viewer {
     const out = new THREE.Vector3()
     for (const loc of this.hair.locs) out.add(new THREE.Vector3(...loc.info.normal as [number, number, number]))
     out.applyQuaternion(this.model.quaternion).normalize()
-    const flat = Math.hypot(out.x, out.y), side = flat > .5 ? Math.atan2(out.x, -out.y) : 0
+    const flat = Math.hypot(out.x, out.y), side = this.clearest((flat > .5 ? Math.atan2(out.x, -out.y) : 0) + yaw, .34) - yaw
     // Single hairs are looked at from obliquely above, wherever on the head they stand.
     if (this.plot) { const up = Math.atan2(out.z, flat); this.fly(rig.whole(side + yaw, up > 1.05 ? .72 : Math.max(.1, Math.min(1.2, up + .6))), now); return }
     this.fly(rig.whole(side + yaw, .34), now)
+  }
+  // Two locs are best seen from where they hang beside each other.
+  private clearest(usual: number, pitch: number) {
+    const [one, two] = this.hair.locs
+    return two && this.hair.locs.length === 2 && !this.plot ? sideBySide(one.rest, two.rest, one.info.radius + two.info.radius, usual, pitch) : usual
   }
   // Brings everything back into view, from the side that the camera looks from now. Also a loc that is being pulled.
   fit(now = false) { const {to} = this.rig.destination; this.fly(this.survey(true).whole(to.yaw, to.pitch), now) }
@@ -502,13 +524,14 @@ export class Viewer {
   // Does the view still hold what is on show in its middle, without much empty space around it?
   holds() { return !this.survey().strays(.97, 1.15, .004) }
   // Closer to one loc, or to its root.
-  focus(id: string, root = false) {
+  focus(id: string, root = false) { const view = this.near(id, root); if (view) this.fly(view) }
+  near(id: string, root = false): View | null {
     const loc = this.hair.find(id)
-    if (!loc) return
+    if (!loc) return null
     const points: number[] = [], p = new THREE.Vector3(), {live} = loc, end = root ? Math.min(live.length, 12) : live.length
     for (let i = 0; i < end; i += 3) around(loc, i, root ? 4 : 6, (x, y, z) => { p.set(x, y, z).applyMatrix4(this.model.matrixWorld); points.push(p.x, p.y, p.z) })
     const {yaw, pitch} = this.outside(loc.info.normal, root ? .85 : .45)
-    this.fly(this.rig.frame(new Float32Array(points), yaw, pitch, root ? 1.2 : 1.12))
+    return this.rig.frame(new Float32Array(points), yaw, pitch, root ? 1.2 : 1.12)
   }
   // Looking at a place on the head from outside of it.
   private outside(normal: ArrayLike<number>, lift: number) {
@@ -758,7 +781,7 @@ export class Viewer {
       if (!start) { drag.kind = drag.over ? '' : 'turn-view'; return }
       drag.start = start
       if (!drag.over) this.canvas.style.cursor = 'grabbing'
-      if (Array.isArray(start) && tool !== 'crossing') {
+      if (Array.isArray(start)) {
         const spot = new THREE.Vector3(...start as [number, number, number]).applyMatrix4(this.model.matrixWorld)
         drag.depth = this.rig.project(spot).depth
       }
@@ -788,7 +811,6 @@ export class Viewer {
     const mm = 1 / this.rig.density(drag.depth), move = new THREE.Vector3(dx * mm, -dy * mm, 0).applyQuaternion(camera.quaternion)
     if (drag.tool === 'move') { this.events.drag({position: move.add(drag.position).toArray()}); return }
     move.applyQuaternion(turnA.copy(this.model.quaternion).invert())
-    if (drag.tool === 'crossing') move.multiplyScalar(2)
     this.events.drag(move.add(b.fromArray(drag.start)).toArray())
   }
   private hoverTime = 0
@@ -1130,7 +1152,8 @@ export class Viewer {
     this.page = still ? this.sumTarget : this.frameTarget
     this.finish.soften(renderer, this.page.texture, width, height)
     this.put()
-    if (!this.covered && !this.filling) this.veil(false)
+    // The first shapes of the locs are no result yet, and neither is hair without the scalp under it.
+    if (!this.covered && !this.filling && this.grounded && (this.bare || !this.hair.waits)) this.veil(false)
   }
   private page: THREE.WebGLRenderTarget | null = null
   private put() {

@@ -1,5 +1,5 @@
 // While hair is made, the last picture stays and a card says what is being done. Hair that is only there in part is never shown.
-import {expect, test} from './app.mjs'
+import {alone, expect, test} from './app.mjs'
 
 // Writes down, picture by picture, what somebody sees from here on.
 const watch = app => app.look(() => {
@@ -81,4 +81,43 @@ test('loader: an open card asks once', async ({app}) => {
     expect(asked.length, `${card}: ${asked.join(' ')}`).toBeLessThan(8)
   }
   await app.look(() => { delete lab.client.ask })
+})
+
+// More than fifty words about the progress can arrive in one heap. Each of them once left a change behind, and the page broke.
+test('loader: many steps at once', async ({app}) => {
+  await app.look(() => lab.store.set({making: {text: 'A test', step: 'hair', grown: false}, hairs: 0})); await expect(app.loader).toBeVisible()
+  const bar = app.loader.getByRole('progressbar')
+  await app.look(() => new Promise(done => {
+    const {port1, port2} = new MessageChannel(); let n = 0
+    port1.onmessage = ({data}) => { lab.store.set({hairs: data / 200}); if (++n === 200) done() }
+    for (let i = 1; i <= 200; i++) port2.postMessage(i)
+  }))
+  await expect.poll(async () => Number(await bar.getAttribute('aria-valuenow'))).toBeGreaterThan(80)
+  await app.look(() => lab.store.set({making: null})); await expect(app.loader).toHaveCount(0)
+})
+
+// The locs once hung in the air for seconds, without the scalp under them.
+test('loader: a page that is loaded again', async ({browser}, {project}) => {
+  const app = await alone(browser, project, '/two-locs'), {page} = app
+  await app.still(); await app.fine(.4); await app.given({length: 120}); await app.landed()
+  // The case is kept a moment after the last change.
+  await page.waitForTimeout(1500)
+  await page.addInitScript(() => {
+    const seen = window.seen = {bare: 0, covered: 0, shown: 0, texts: []}
+    const look = () => {
+      const {viewer, state} = window.lab ?? {}
+      if (viewer?.hair.locs.length) {
+        if (viewer.veiled) { seen.covered++; if (seen.now === false) seen.shown++; seen.now = true } else { if (!viewer.hair.complete || viewer.hair.waits || !viewer.patch.hull) seen.bare++; seen.now = false }
+        if (state.making && !seen.texts.includes(state.making.text)) seen.texts.push(state.making.text)
+      }
+      requestAnimationFrame(look)
+    }
+    look()
+  })
+  await page.reload(); await page.waitForFunction(() => window.lab?.case && !lab.state.task, null, {timeout: 60_000}); await app.still(); await page.waitForTimeout(1500)
+  const seen = await app.look(() => window.seen)
+  expect(await app.value('length')).toBe(120)
+  expect(seen.covered).toBeGreaterThan(0); expect(seen.bare, 'pictures of locs without their scalp or their hairs').toBe(0); expect(seen.shown, 'how often the loader came back').toBe(0); expect(seen.texts).toEqual(['Opening two locs'])
+  expect(app.trouble).toEqual([])
+  await app.context.close()
 })

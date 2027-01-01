@@ -140,7 +140,7 @@ export class Parting {
       heldLoad: held.load, heldReaction: held.reactionMagnitude, heldNeighbourMm: held.neighbourMotionMm,
       isolatedMm: isolated.driverAlongPullMm, alongPullMm: end.driverAlongPullMm, neighbourMm: end.neighbourMotionMm})
     const pose = frame => ({lines: frame.hairs.map((h, i) => ({side: i, points: h.points})), marks: frame.hairs.map((h, i) => ({side: i, at: h.mark}))})
-    return {outcome, side, heldLoad: held.load, heldNeighbourMm: held.neighbourMotionMm, resistanceMm,
+    return {outcome, side, load, heldLoad: held.load, gripLoad: held.reactionMagnitude, heldNeighbourMm: held.neighbourMotionMm, resistanceMm,
       free: {along: isolated.driverAlongPullMm, neighbour: isolated.neighbourMotionMm}, trial: {along: end.driverAlongPullMm, neighbour: end.neighbourMotionMm},
       poses: {start: drawn(input), isolated: pose(isolated), held: outcome === 'slipped' ? pose(held) : null, end: pose(end)}, owner: input[side].owner}
   }
