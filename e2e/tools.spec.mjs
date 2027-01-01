@@ -103,9 +103,9 @@ test('tools: hairs lost', async ({app}) => {
   await app.drag(from, to, {steps: 14, wait: 40}, () => expect.poll(lost).toBeGreaterThan(0))
   await app.openCard('Tools')
   await expect(app.card).toContainText(/Hairs lost: [\d,]+/)
-  // At rest again they are still gone.
+  // At rest again they are still gone. More may have come out while the loc fell back.
   const gone = await lost()
-  await app.press('Back to rest'); expect(await lost()).toBe(gone); await expect(app.card).toContainText(/Hairs lost: [\d,]+/)
+  await app.press('Back to rest'); expect(await lost()).toBeGreaterThanOrEqual(gone); await expect(app.card).toContainText(/Hairs lost: [\d,]+/)
   await app.press('Put back')
   expect(await lost()).toBe(0)
   await expect(app.card).not.toContainText('Hairs lost')

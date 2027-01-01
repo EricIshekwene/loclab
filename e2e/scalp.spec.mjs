@@ -1,7 +1,7 @@
 // The Scalp view: a square of skin with single hairs. Here only single hairs can be pulled.
 import {createRequire} from 'node:module'
 import {faults} from './faults.mjs'
-import {expect, setting, test} from './app.mjs'
+import {alone, expect, setting, test} from './app.mjs'
 
 const {limits} = createRequire(import.meta.url)('../lab/scalp/square.js'), {regions, squareUses} = createRequire(import.meta.url)('../lab/scalp/square-settings.js')
 test.use({workspace: 'scalp'})
@@ -44,7 +44,11 @@ const label = (app, serial) => app.page.getByRole('group', {name: `Hair ${serial
 // Time stands again: nothing moves by itself. The skin sinks back slowly, after a long pull for up to 40 s.
 const rest = app => expect.poll(async () => { const a = await app.look(() => lab.case.ticks); await app.page.waitForTimeout(250); return await app.look(() => lab.case.ticks) - a }, {timeout: 60_000}).toBe(0)
 
-test('scalp: first look', async ({app}) => {
+// What someone sees who opens it for the first time, without the steps of other tests.
+test('scalp: first look', async ({browser}, {project}) => {
+  const app = await alone(browser, project, '/scalp')
+  await app.page.waitForFunction(() => window.lab?.case && !lab.state.task, null, {timeout: 60_000})
+  await app.still()
   const {page} = app, {hairs, holes, sideMm, areaMm2} = await plot(app)
   await expect(page.getByRole('tab', {name: 'Scalp'})).toHaveAttribute('aria-selected', 'true')
   await app.opening()
@@ -55,6 +59,8 @@ test('scalp: first look', async ({app}) => {
   expect(await page.getByRole('navigation', {name: 'Settings'}).getByRole('button').allInnerTexts()).toEqual(['Hair', 'Head', 'Growth', 'Tools'])
   expect(await app.look(() => lab.state.tool)).toBe('hair')
   await expect(page.getByRole('button', {name: /retwist on day/i})).toHaveCount(0)
+  expect(app.trouble).toEqual([])
+  await app.context.close()
 })
 
 test('scalp: pull a hair', async ({app}) => {

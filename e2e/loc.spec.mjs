@@ -82,7 +82,9 @@ test('loc: one hair', async ({app}) => {
   const {page} = app, id = await details(app), released = () => app.look(() => lab.case.released.map(r => r.serial))
   const fold = await app.unfold('One single hair'), number = fold.getByRole('spinbutton', {name: /^Hair number/})
   await expect(number).toHaveValue('1')
+  // Also faster than the hairs are counted.
   await fold.getByRole('button', {name: 'Next hair'}).click(); await expect(number).toHaveValue('2')
+  await expect(number).toHaveAttribute('aria-label', /^Hair number, 1 to \d+$/)
   await fold.getByRole('button', {name: 'Previous hair'}).click(); await fold.getByRole('button', {name: 'Previous hair'}).click()
   const total = Number((await number.getAttribute('aria-label')).split(' to ')[1])
   await expect(number).toHaveValue(total.toLocaleString('en'))

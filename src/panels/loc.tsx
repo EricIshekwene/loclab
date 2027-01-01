@@ -117,16 +117,18 @@ export function OneHair() {
   const mine = released.filter(r => r.owner === selected && r.kind === 'root'), [said, say] = useState('')
   useEffect(() => { if (current) setNumber(current.serial + 1) }, [current?.id])
   useEffect(() => { let live = true; void lab.call('hairReadings', number - 1).then(r => { if (live) setRead(r ?? null) }); return () => { live = false } }, [number, selected, hair, day, grip, material, released, build])
-  const total = read?.total ?? 1, step = (by: number) => setNumber(n => (n - 1 + by + total) % total + 1)
+  const total: number | undefined = read?.total
+  // Somebody may be faster than the count of the hairs.
+  const step = async (by: number) => { const all = total ?? (await lab.call('hairReadings', 0))?.total; if (all) setNumber(n => (n - 1 + by + all) % all + 1) }
   const show = () => void lab.showHair(number - 1), free = read?.free, empty = read?.phase === 'empty' && !free
   return (
     <div className="grid gap-2">
       <div className="flex items-center gap-1.5">
         <span className="flex-1 text-sm">Hair</span>
-        <Button variant="ghost" size="icon-sm" className="rounded-full" onClick={() => step(-1)} aria-label="Previous hair"><ArrowLeft /></Button>
-        <NumberField value={number} min={1} max={total} grid={1} set={typed => setNumber(typed!)} say={say} className="h-8 w-18 text-right pointer-coarse:h-10" aria-label={`Hair number, 1 to ${total}`} />
-        <Button variant="ghost" size="icon-sm" className="rounded-full" onClick={() => step(1)} aria-label="Next hair"><ArrowRight /></Button>
-        <span className="tabular text-xs text-muted-foreground">of {whole(total)}</span>
+        <Button variant="ghost" size="icon-sm" className="rounded-full" onClick={() => void step(-1)} aria-label="Previous hair"><ArrowLeft /></Button>
+        <NumberField value={number} min={1} max={total} grid={1} set={typed => setNumber(typed!)} say={say} className="h-8 w-18 text-right pointer-coarse:h-10" aria-label={`Hair number${total ? `, 1 to ${total}` : ''}`} />
+        <Button variant="ghost" size="icon-sm" className="rounded-full" onClick={() => void step(1)} aria-label="Next hair"><ArrowRight /></Button>
+        <span className="tabular text-xs text-muted-foreground">{total && `of ${whole(total)}`}</span>
       </div>
       <Said text={said} />
       <div className="grid grid-cols-2 gap-1.5">
