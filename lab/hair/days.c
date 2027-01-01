@@ -17,10 +17,10 @@ extern unsigned char __heap_base;
 
 // Same order as the lists in lists.js.
 enum {DAY,SIZE,FROM,FALLEN,LOST,LOSTMM,CUTMM,FARTHEST,G0,NIGHT,OWN,WIDE,REST,NEWHAIR,WIND,WINDSHARE,LOOPS,LOSS,TAIL,STIR,SQUASH,PACK,PACKLOOSE,PACKCOIL,PACKLOCKED,PACKHOLD,STIFFEN,SHRINK,UNTWIST,DRAWIN,ENDFREE,HALF,
- SEED,LOC,BROAD,LONG,REACHTIPS,REACHROOTS,REACHHOOKS,SCALESWITH,SCALESAGAINST,FRICTION,WETTER,SKIN,SINCE,KNOTS,TWISTHOLDS,HOOKHOLDS,DRAG,DRAGAT,DRAGPOWER,HALVES=75,COMBED,WORNOFF,TORN,TEARS,OUTER=82,WEAROFF,WEARIN,BARE,LINTS,LINTOUT,CATCHES,CATCHAT,HOLDSWITH,BREAKSAT,TOGETHER,PULLS,HANGS,HANGAT,LOAD,SLIDEWET,SOFTER,AWAKE,OILS,FILMS,FILMAT,GELS,GELLASTS,FLATTENS,FLATAT,RINSES,STICKS,CURLDRAG,DAMP,DAMPSINCE,ONE,GREASE,GREASEAT,OILED,FLAKES,OILSTAYS=119,TEARAT=124,GATHERED,PULLED,CURLY,CURLLEAST,CURLTOUCH,CURLHOOKS,WAYS=140,SETTINGS=200};
+ SEED,LOC,BROAD,LONG,REACHTIPS,REACHROOTS,REACHHOOKS,SCALESWITH,SCALESAGAINST,FRICTION,WETTER,SKIN,SINCE,KNOTS,TWISTHOLDS,HOOKHOLDS,DRAG,DRAGAT,DRAGPOWER,HALVES=75,COMBED,WORNOFF,TORN,TEARS,OUTER=82,WEAROFF,WEARIN,BARE,LINTS,LINTOUT,CATCHES,CATCHAT,HOLDSWITH,BREAKSAT,TOGETHER,PULLS,HANGS,HANGAT,LOAD,SLIDEWET,SOFTER,AWAKE,OILS,FILMS,FILMAT,GELS,GELLASTS,FLATTENS,FLATAT,RINSES,STICKS,CURLDRAG,DAMP,DAMPSINCE,ONE,GREASE,GREASEAT,OILED,FLAKES,OILSTAYS=119,TEARAT=124,GATHERED,PULLED,CURLY,CURLLEAST,CURLTOUCH,CURLHOOKS,CURLLASTS,CURLSPRINGS,WAYS=140,SETTINGS=200};
 enum {RUN,AREA,FIRST,BORN,STOPS,FALLS,NEXT,SPEED,GEN,OUT,FULL,BORNAT,STOPAT,GONEMM,CUTOFF,CUTAT,NATURAL,BREAKS,NAME,ACROSS,ALONG,STRETCHX,STRETCHY,MOVED,RUNNEXT,LOSTHAIRS,ELSEWHERE,HOLES};
 enum {HAIRS,HAIR,VOLUME,HOLDS,ORD,PACKING,CONT,ADDED,STEADY,OPENS,OWNCOIL,STYLE,TURNED,LUCK,CLOSED,TANGLES,HOOKED,HOOKSUM,HOOKMADE,WORN,WORNIN,SOUND,SOUNDIN,LINT,FRAYED,FRAYS,LATER,LATERWET,LATERGAIN,ROUGH,OIL,GEL,RESIDUE,CURLED,FLAT,GAP,DARK,MOULD,HUNG,JOINS,TINT,PIECES};
-enum {FORCE=PIECES,WETFORCE,MESS,DEEP,KEEP,GAIN,OPEN,ROOM,RUBBED,STRONG,NIGHTS,RESTS,TIGHT,FREES,DAMPNIGHT,DAMPDAY,SOAKED,BYCURL,LASTS,TOUCHES,HOOKY,ALLPIECES}; // these last one day and are not kept
+enum {FORCE=PIECES,WETFORCE,MESS,DEEP,KEEP,GAIN,OPEN,ROOM,RUBBED,STRONG,NIGHTS,RESTS,TIGHT,FREES,DAMPNIGHT,DAMPDAY,SOAKED,BYCURL,LASTS,KEEPS,TOUCHES,HOOKY,ALLPIECES}; // these last one day and are not kept
 enum {WHO,GENERATION,TIP,ROOT,HAIRSPEED,BIRTH,OLD,PART,AGE,BROKEN,GONES};
 // Of every hair, for its tip and then for its root end: how far it is on the way to its next winding, windings it has made.
 enum {SUM,MADE,ENDS=4};
@@ -143,18 +143,19 @@ static void reachSkin(int k){
 }
 
 /** Hair of another curl than that of the study. `curl` = its curvature against the curvature of that hair, 1 = the same; `CURLED` is the share of it that a piece still has after heat or a relaxer. For every piece:
- *  `BYCURL`: what a winding and a mm of drag hold. A looser coil presses less against what it goes round; of straight hair the share `CURLLEAST` is left.
+ *  `BYCURL`: force that a winding and a mm of drag hold. A looser coil presses less against what it goes round; of straight hair the share `CURLLEAST` is left.
  *  `LASTS`: how well that stands up to strokes. They pull at a hair through the coils of its neighbours, and a coil is a spring whose stiffness goes with the square of its curvature, so what moves looser hair is weaker by more than what holds it.
+ *  `KEEPS`: how well it keeps a loc together against hair that springs open again: with the square of the curvature too, but the share `CURLSPRINGS` of that force is there in any hair that is bent. The holds for each mm of hair, which say how dense and how firm a piece gets and whether it is called loose or locked, are counted with it.
  *  `TOUCHES`: how many places of a hair touch others in hair of the same density. As long as there are coils it is the same number; straight hairs run side by side and touch the share `CURLTOUCH`.
  *  `HOOKY`: how often two coils hook into each other (exponent `CURLHOOKS`). */
-typedef struct {number holds,lasts,touches,hooks;} byCurl;
+typedef struct {number holds,lasts,keeps,touches,hooks;} byCurl;
 static byCurl curlOf(number q){
- if(q==1)return (byCurl){1,1,1,1};
- const number l=q>0?ln(q):0,holds=S[CURLLEAST]+(1-S[CURLLEAST])*(q>0?power(S[CURLDRAG]*l):0);return (byCurl){holds,holds/(S[CURLLEAST]+(1-S[CURLLEAST])*q*q),least(1,S[CURLTOUCH]+(1-S[CURLTOUCH])*2*q),q>0?power(S[CURLHOOKS]*l):0};
+ if(q==1)return (byCurl){1,1,1,1,1};
+ const number l=q>0?ln(q):0,holds=S[CURLLEAST]+(1-S[CURLLEAST])*(q>0?power(S[CURLDRAG]*l):0);return (byCurl){holds,holds/(S[CURLLEAST]+(1-S[CURLLEAST])*(q>0?power(S[CURLLASTS]*l):0)),holds/(S[CURLSPRINGS]+(1-S[CURLSPRINGS])*q*q),least(1,S[CURLTOUCH]+(1-S[CURLTOUCH])*2*q),q>0?power(S[CURLHOOKS]*l):0};
 }
 static void curls(int n){
- const number *curled=part(CURLED),own=S[CURLY];number *holds=part(BYCURL),*lasts=part(LASTS),*touches=part(TOUCHES),*hooky=part(HOOKY);const byCurl mine=curlOf(own);
- each(i,n){const byCurl c=curled[i]==1?mine:curlOf(own*curled[i]);holds[i]=c.holds;lasts[i]=c.lasts;touches[i]=c.touches;hooky[i]=c.hooks;}
+ const number *curled=part(CURLED),own=S[CURLY];number *holds=part(BYCURL),*lasts=part(LASTS),*keeps=part(KEEPS),*touches=part(TOUCHES),*hooky=part(HOOKY);const byCurl mine=curlOf(own);
+ each(i,n){const byCurl c=curled[i]==1?mine:curlOf(own*curled[i]);holds[i]=c.holds;lasts[i]=c.lasts;keeps[i]=c.keeps;touches[i]=c.touches;hooky[i]=c.hooks;}
 }
 
 /** What holds a hair back although nothing is wound round it, added up from the tip end of the loc to every piece and counted in tangles that would hold as well.
@@ -322,7 +323,7 @@ void export(relay)(void){
  number *inPiece=part(HAIRS),*hair=part(HAIR),*volume=part(VOLUME),*holds=part(HOLDS);each(i,room)inPiece[i]=hair[i]=volume[i]=0;
  each(k,count)if(!(hole(OUT)[k]>0)&&hole(GEN)[k]>=0&&hole(BORN)[k]<=S[DAY])between(k,tipOf(k),rootOf(k),hole(SPEED)[k],bornOf(k),kindOf(k),1);
  each(q,(int)S[FALLEN])between((int)fell(WHO)[q],fell(TIP)[q],fell(ROOT)[q],fell(HAIRSPEED)[q],fell(BIRTH)[q],(int)fell(OLD)[q],1);
- curls((int)S[SIZE]);each(i,(int)S[SIZE])holds[i]=hair[i]>0?2*part(TANGLES)[i]/hair[i]*part(BYCURL)[i]:0;
+ curls((int)S[SIZE]);each(i,(int)S[SIZE])holds[i]=hair[i]>0?2*part(TANGLES)[i]/hair[i]*part(KEEPS)[i]:0;
 }
 
 /** Takes hair h out of all its tangles from one place to another. */
@@ -800,7 +801,7 @@ const int first=(int)S[FROM];const word *tip=slipsTip[0],*root=slipsRoot[0],*wet
  }
  each(j,gone)untie(slipped[j]);
  // 5. Holds per mm of hair, counted.
- const number *curl=part(BYCURL);pieces2(i,n)holds[i]=hair[i]>0?2*many[i]/hair[i]*curl[i]:0;
+ const number *curl=part(KEEPS);pieces2(i,n)holds[i]=hair[i]>0?2*many[i]/hair[i]*curl[i]:0;
  // 6. Order goes, faster beside places where it is gone already, and with every wash that lets twisted hair go back into its own coil.
  // 7. Packing follows the holds. 8. So does the length.
  if(weekly)each(i,young)later[i]=laterWet[i]=laterGain[i]=0;
