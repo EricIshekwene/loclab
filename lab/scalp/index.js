@@ -50,12 +50,13 @@ export const limits=[
  {id:'scalp-asleep',where:'Scalp.balance, choices.calm',what:'With no hand on it, no load change above 0.0002 N and no root or skin that moves faster than 0.003 mm per second the scalp is not worked out any more. The time is added to the next step.',why:'Speed. In a case that stands still the clock can stop then.',effect:'Skin that still creeps back stops there and goes on when something moves again. After a pull of 0.16 N on one hair 0.03 mm are left when the hand held for a third of a second, 0.08 mm when it held for 13 seconds.',evidence:'derived'},
  {id:'scalp-own-weight',where:'Scalp.balance',what:'The weight of the scalp itself does not make it glide when the head tilts. The weight of the locs does.',why:'How far a scalp sinks under its own weight was not found.',effect:'The glide in a tilted head is a bit too small.',evidence:'assumption'},
  {id:'scalp-tilt',where:'Scalp.balance',what:'How easily the scalp starts to glide is a guess (slideResistance).',why:'Published tests tell how far it can go, not how little force starts it.',effect:'Tilting the head by 20 degrees changes the load of all locs by about 0.8 N and moves the crown by up to 5 mm. Nobody has measured whether that is right.',evidence:'assumption'},
- {id:'scalp-hand-place',where:'Scalp.holdLoc',what:'The pull takes hold of the root hairs at the height where 95 % of them have joined the loc, and the loc below it moves like a rigid piece.',why:'How a pull spreads from the loc to its hairs was never measured.',effect:'Hairs that join higher up get a little too much load.',evidence:'assumption'},
+ {id:'scalp-hand-place',where:'Scalp.holdLoc',what:'Up to the height where 95 % of its root hairs have joined it, a loc moves like a rigid piece. A hand further out pulls at the upper end of that piece, a hand on the piece itself at the place where its fingers are.',why:'How a pull spreads from the loc to its hairs was never measured.',effect:'Hairs that join higher up get a little too much load.',evidence:'assumption'},
  {id:'scalp-loc-thin',where:'Scalp.holdLoc',what:'A pulled loc gets longer by locPull. The drawn loc does not.',why:'The loc engine keeps every loc at its length.',effect:'At 10 N the hand is about 2.5 % of the free length further away than the drawn loc.',evidence:'assumption'},
  {id:'scalp-press-speed',where:'Scalp.press',what:'A fingertip moves at most 0.25 mm per balance, that is 7.5 mm per second.',why:'The skin solver needs small steps where a finger sticks and slides.',effect:'The finger follows a fast pointer with a delay.',evidence:'derived'},
  {id:'scalp-pluck',where:'Scalp.pluck',what:'A plucked hair is pulled along its own direction at 20 mm per second until something gives.',why:'Lab tests used 5 to 20 mm per second.',effect:'The hold of a root does not change with speed here.',evidence:'assumption'},
  {id:'scalp-take-over',where:'Scalp.takeOver',what:'When a hand takes hold of a loc, the weight below it passes from the root to the hand along the first 2 mm that the hand moves.',why:'A hand that only closes changes nothing, and a hand that has lifted the loc carries it. What happens in between was never measured.',effect:'Forces of up to the weight of the loc (about 0.016 N) change over those 2 mm.',evidence:'assumption'},
  {id:'scalp-still',where:'Scalp.still',what:'When a case is stopped, skin and roots go at once to where they would come to rest in the end. The balance is looked for in at most 12 rounds, until no root moves by more than 0.01 mm.',why:'The clock stands still from then on, and nothing may hang halfway. Each round takes the push of the standing hairs from the round before.',effect:'After a hard pull the skin sinks back at once instead of within half a minute.',evidence:'derived'},
+ {id:'scalp-neck-swing',where:'Scalp.takeOver',what:'When a hand holds a loc on the stiff piece where its root hairs join it, the swinging of the free loc pulls at the neck, but does not turn it. Its weight does both.',why:'Turned by a swing that is known only from the last three poses, neck and loc would shake each other.',effect:'While such a loc swings in the hand, its neck turns a little less than it should.',evidence:'assumption'},
  {id:'scalp-bow',where:'Scalp.grasp',what:'How a held loc bends is read from the direction of the 15 mm after its root hairs. From the moment the hand takes hold, the turning load on the root changes only by this bending and by the pull.',why:'The force of a hand on a slack loc is not known, but the shape of the loc is.',effect:'A loc that is bent sharply right at its root turns the root a bit too little.',evidence:'derived'},
  {id:'scalp-under',where:'Scalp.lift',what:'Which piece of skin now lies under a point is searched in at most 4 steps, until it changes by less than 0.01 mm.',why:'The movement is known for the places of the resting skin, not for the places where the skin has gone.',effect:'Below 0.05 mm where neighbouring places move by less than 60 % of their distance differently. Folded skin is not covered.',evidence:'derived'},
  {id:'scalp-back-home',where:'Scalp.blend',what:'A root that has come back to within 0.0001 mm counts as being home.',why:'An easing movement never ends in numbers.',effect:'None that can be seen.',evidence:'derived'},
@@ -223,7 +224,7 @@ export class Scalp{
   for(const place of this.sites.values())this.shelve(place)
   this.sites.clear();this.still0()
   if(this.parts)this.parts.cap.restore(this.parts.fresh)
-  for(const loc of this.locs.values()){loc.shift=[0,0,0];loc.turn=[1,0,0,0];turnMatrix(loc.turn,loc.matrix);loc.from=loc.to=null;loc.moved=false;loc.now=null;loc.before=null}
+  for(const loc of this.locs.values()){loc.shift=[0,0,0];loc.turn=[1,0,0,0];turnMatrix(loc.turn,loc.matrix);loc.from=loc.to=null;loc.moved=false;loc.now=loc.before=loc.stays=null}
  }
  /** Takes over from an older scalp what does not depend on its history: the map of the head, windows of skin, roots.
   * @param {Scalp} old - scalp of the case before [none]
@@ -347,8 +348,12 @@ export class Scalp{
    if(kind==='loc'){
     this.seat(place);this.thin(place)
     const loc=this.locs.get(place.id)
-    // Its neck goes on from where it lay.
-    if(loc.stays){place.site.body.shift.set(loc.stays.shift);place.site.body.turn.set(loc.stays.turn);loc.stays=null}
+    // Its neck goes on from where it lay, carried along by the gliding scalp.
+    if(loc.stays){
+     const {shift,turn,glide}=loc.stays,now=this.built.cap.slide(loc.uv[0],loc.uv[1],[0,0,0]),{body}=place.site
+     for(let k=0;k<3;k++)body.shift[k]=shift[k]+now[k]-glide[k]
+     body.turn.set(turn);loc.stays=null
+    }
    }
   }
   if(root&&!(place.id===hand.id&&place.site.hair?.alive&&place.site.hair.held)){
@@ -648,25 +653,27 @@ export class Scalp{
   * @param {number} hand.angle - turn of the loc about itself [rad]
   * @param {boolean} hand.noSlip - true for a clamp that never slips [none]
   * @param {(object|null)} hand.rope - {length, give, limitN} of the hairs between hand and loc when the hand holds only them: distance that they span without a pull [mm], how much longer they get [mm/N], pull at which one of them gives [N]; null for a hand on the loc itself
+  * @param {number} hand.stem - number of the last point of the guide that moves with the neck as one body in the loc engine [none]
   * @param {object} now - guide of the loc now [mm]
   * @param {number[]} g - weight per mass in head axes [m/s2]
   * @returns {object} {way, share, maxN} of the pull for the readings; way null when nothing is pulled
-  * @equation free length = length along the loc from the hair ends to the hand, plus the rope; 1 / stiffness = free length of the loc / (100 locPull) + give
+  * @equation free length = length along the loc from the hair ends to the hand, plus the rope; 1 / stiffness = free length of the loc / (100 locPull) + give; on the stiff piece, up to the hair ends or the end of the stem, the hand holds the neck itself, at the place where the fingers are
   * @source carry.js for the way round the head; locPull is an assumption
   * @limits scalp-hand-place, scalp-loc-thin, scalp-turn-hand, carry-way
   */
- holdLoc(place,{id,index=0,target=null,angle=0,noSlip=false,rope=null},now,g){
-  const {site,roots,top,topArc}=place,{strand:h}=this.locs.get(id),{settings}=this,{body}=site,{map}=this.built
-  const local=top.map((x,a)=>x-roots.neck[a])
+ holdLoc(place,{id,index=0,target=null,angle=0,noSlip=false,rope=null,stem=0},now,g){
+  const {site,roots,topArc}=place,{strand:h}=this.locs.get(id),{settings}=this,{body}=site,{map}=this.built
   let way=null,out={way,share:1,maxN:0}
   if(target){
-   const arc=index*h.L/(h.line.length-1),held=max(arc,topArc),free=held-topArc,near=[0,0,0] // not a limit: a hand below the hair ends holds the loc right there
+   const free=index*h.L/(h.line.length-1)-topArc,low=free<0||index<=stem,j=min(h.rest.length-2,floor(index)),near=[0,0,0] // not a limit: the last piece ends at the tip
+   const top=low?h.rest[j].map((x,a)=>x+(index-j)*(h.rest[j+1][a]-x)):place.top,local=top.map((x,a)=>x-roots.neck[a])
    site.sheet.bodyShift(0,local,near)
    way=pullWay(near.map((x,a)=>x+top[a]),target,map,h.r,settings.locFriction)
-   const stiffness=way.share/(max(free,10)/(100*settings.locPull)+(rope?.give??0)),maxN=(noSlip?Infinity:min(settings.gripLimit,rope?.limitN??Infinity))*way.share // not a limit: a held piece shorter than 10 mm is as stiff as 10 mm of loc; a hand that holds the loc itself has no hair in between
-   site.hold({local,point:way.first,length:free-way.beyond+(rope?.length??0),stiffness,maxN}) // not a limit: as above
+   const stiffness=way.share/(max(low?0:free,10)/(100*settings.locPull)+(rope?.give??0)),maxN=(noSlip?Infinity:min(settings.gripLimit,rope?.limitN??Infinity))*way.share // not a limit: a held piece shorter than 10 mm is as stiff as 10 mm of loc; a hand that holds the loc itself has no hair in between
+   site.hold({local,point:way.first,length:(low?0:free)-way.beyond+(rope?.length??0),stiffness,maxN}) // not a limit: a hand on the neck has no loc between itself and the neck; a hand on the loc has no hair in between
    out={way,share:way.share,maxN}
-   this.grasp(place,now,index,g)
+   // What lies beyond a hand on the neck hangs free, so it does not bend like a bow.
+   if(low)body.bow=place.took=null;else this.grasp(place,now,index,g)
   }else{site.hold(null);body.bow=null;place.took=null}
   if(angle){
    body.twist={angle,stiffness:choices.twist}
@@ -707,11 +714,15 @@ export class Scalp{
   * @param {number[]} g - weight per mass in head axes [m/s2]
   * @param {(Float64Array|null)} speed - acceleration of its points in head axes [mm/s2]
   * @returns {object} {force, moment} [N, N mm]; sets carried of the place: the weight that the hand has taken over [N]
-  * @equation force = mix of the free loc and the held loc, share of the held one = way of the hand (or, when it holds only a hair, of the loc) since it took hold / `choices.takeOver`; moment = the one at the moment of taking hold, what changes it since then is in the bow
+  * @equation force = mix of the free loc and the held loc, share of the held one = way of the hand (or, when it holds only a hair, of the loc) since it took hold / `choices.takeOver`; moment = the one at the moment of taking hold, what changes it since then is in the bow. A hand on the neck itself takes nothing over: the whole loc hangs from the neck, and the leash carries it
   * @source assumption
-  * @limits scalp-take-over, scalp-bow
+  * @limits scalp-take-over, scalp-bow, scalp-neck-swing
   */
  takeOver(place,loc,h,load,{index=0,target,rope=null},g,speed){
+  if(!place.took){
+   place.carried=[0,0,0]
+   return {force:load.force,moment:this.loadOf(loc,h.line,g,this.dense,null).moment}
+  }
   const {point,moment}=place.took,held=this.loadOf(loc,h.line,g,this.dense,speed,Math.round(index)),at=rope?h.line[min(h.line.length-1,Math.round(index))]:target,way=hypot(at[0]-point[0],at[1]-point[1],at[2]-point[2]),share=min(1,way/choices.takeOver) // not a limit: the hand cannot hold a point behind the tip
   place.carried=held.force.map((x,k)=>share*(load.force[k]-x))
   return {force:load.force.map((x,k)=>x-place.carried[k]),moment}
