@@ -120,6 +120,7 @@ export class Scalp{
   * @param {number} options.seed - seed of the head [none]
   * @param {number} options.day - day of the case [day]
   * @param {number} options.gravity - weight under which the locs came to rest [m/s2]
+  * @param {number} options.density - density of the dry locs when they came to rest, which also says how much hair is in them [kg/m3]
   * @param {Function} options.drawn - drawn(h) -> {points, stride, steps, lengths, loose, generation, phaseOf, holes}: hairs of a loc in the resting pose, see `rootsOf` in roots.js; `phaseOf` and `holes` see `recordsOf` [mm, none]
   * @param {(object|null)} options.ledger - diary of lost hairs, or null for an empty one [none]
   * @param {object} options.cuts - cut locs, {id: {arcMm, day}} [mm, day]
@@ -128,8 +129,8 @@ export class Scalp{
   * @source this folder
   * @limits scalp-one-loc
   */
- constructor({settings={},width=1,depth=1,seed=2026,day=0,gravity=9.81,drawn,ledger=null,cuts={}}){
-  this.settings=checkSettings(settings).settings;this.width=width;this.depth=depth;this.seed=seed;this.day=day;this.restGravity=gravity;this.drawn=drawn
+ constructor({settings={},width=1,depth=1,seed=2026,day=0,gravity=9.81,density=1000*fixed.locDensity,drawn,ledger=null,cuts={}}){
+  this.settings=checkSettings(settings).settings;this.width=width;this.depth=depth;this.seed=seed;this.day=day;this.restGravity=gravity;this.restDensity=this.dense=density;this.drawn=drawn
   this.ledger=ledger??createLedger();this.cuts={...cuts}
   /** Point of this head.
    * @param {number} u - side coordinate [rad]
@@ -239,7 +240,7 @@ export class Scalp{
   // Roots also depend on the seed and the day, and a place made for a loc on its resting weight.
   const sameRoots=old.seed===this.seed&&old.day===this.day
   if(sameRoots)this.records=old.records
-  if(!sameRoots||old.restGravity!==this.restGravity)this.ready=this.ready.filter(place=>place.kind==='hair')
+  if(!sameRoots||old.restGravity!==this.restGravity||old.restDensity!==this.restDensity)this.ready=this.ready.filter(place=>place.kind==='hair')
   return true
  }
  /** Works out the resting load of all locs, once.
@@ -253,13 +254,14 @@ export class Scalp{
   for(const loc of this.locs.values()){
    if(loc.rest)continue
    const uv=[0,0];map.placeOf(loc.root,uv);loc.uv=uv
-   loc.rest=this.loadOf(loc,loc.strand.rest,[0,0,-this.restGravity],null,0,[0,0,0])
+   loc.rest=this.loadOf(loc,loc.strand.rest,[0,0,-this.restGravity],this.restDensity,null,0,[0,0,0])
   }
  }
  /** Load of one loc on its root.
   * @param {object} loc - entry of `locs` [none]
   * @param {number[][]} line - its points now [mm]
   * @param {number[]} gravity - weight per mass in head axes [m/s2]
+  * @param {number} density - density of the dry loc [kg/m3]
   * @param {(Float64Array|null)} speeding - acceleration of its points in head axes [mm/s2]
   * @param {number} held - number of its point in a hand, 0 for none [none]
   * @param {number[]} shift - movement of the middle of its neck since rest [mm]
@@ -268,9 +270,9 @@ export class Scalp{
   * @source carry.js
   * @limits carry-touch, carry-other-locs
   */
- loadOf(loc,line,gravity,speeding,held=0,shift=loc.shift){
+ loadOf(loc,line,gravity,density,speeding,held=0,shift=loc.shift){
   const h=loc.strand,radii=h.radii??h.line.map(()=>h.r),neck=loc.origin.map((x,k)=>x+shift[k]) // not a limit: guides of old cases have one radius
-  return locLoad({line,radii,neck,gravity,density:wetDensity(this.settings.wetness),speeding,map:this.built.map,held})
+  return locLoad({line,radii,neck,gravity,density:wetDensity(this.settings.wetness,density/1000),speeding,map:this.built.map,held})
  }
  /** Places and forces that the last two balances saw, for the swing of the locs.
   * @param {object[]} strands - guides now [mm]
@@ -516,7 +518,7 @@ export class Scalp{
   if(!roots.count)throw RangeError('No hair of '+id+' holds it to the scalp')
   const topArc=reachOf(h.rest,roots.end,choices.reach),top=pointAt(h.rest,topArc),center=[0,0]
   this.built.map.placeOf(roots.neck,center)
-  const load=this.loadOf({strand:h,origin:roots.neck},h.rest,[0,0,-this.restGravity],null,0,[0,0,0])
+  const load=this.loadOf({strand:h,origin:roots.neck},h.rest,[0,0,-this.restGravity],this.restDensity,null,0,[0,0,0])
   const middle=[0,1].map(a=>{let sum=0;for(let i=0;i<roots.count;i++)sum+=roots.uv[2*i+a];return sum/roots.count})
   // The piece of the loc in which its root hairs end is stiff and moves with the neck.
   /** A place as seen from the middle of the neck.
@@ -689,10 +691,10 @@ export class Scalp{
   const a=pointAt(h.line,topArc),way=pointAt(h.line,topArc+long).map((x,k)=>x-a[k]),size=hypot(...way)
   for(let k=0;k<3;k++)way[k]/=size
   if(!place.took){
-   loc.before??=this.loadOf(loc,h.line,g,null) // not a limit: the first touch counts
+   loc.before??=this.loadOf(loc,h.line,g,this.dense,null) // not a limit: the first touch counts
    place.took={point:h.line[min(h.line.length-1,Math.round(index))].slice(),moment:loc.before.moment.slice(),turn:Array.from(body.turn),way,long} // not a limit: the hand cannot hold a point behind the tip
   }
-  body.bow={stiffness:2*this.firm*locStiffness({radius:h.r,square:hairSquare(this.settings)},this.settings)/long,turn:turnAfter(turnBetween(place.took.way,way),place.took.turn)}
+  body.bow={stiffness:2*this.firm*locStiffness({radius:h.r,square:hairSquare(this.settings),density:this.restDensity/1000},this.settings)/long,turn:turnAfter(turnBetween(place.took.way,way),place.took.turn)}
  }
  /** Load on the root of a loc that a hand holds.
   * @param {object} place - entry of `sites` [none]
@@ -711,7 +713,7 @@ export class Scalp{
   * @limits scalp-take-over, scalp-bow
   */
  takeOver(place,loc,h,load,{index=0,target,rope=null},g,speed){
-  const {point,moment}=place.took,held=this.loadOf(loc,h.line,g,speed,Math.round(index)),at=rope?h.line[min(h.line.length-1,Math.round(index))]:target,way=hypot(at[0]-point[0],at[1]-point[1],at[2]-point[2]),share=min(1,way/choices.takeOver) // not a limit: the hand cannot hold a point behind the tip
+  const {point,moment}=place.took,held=this.loadOf(loc,h.line,g,this.dense,speed,Math.round(index)),at=rope?h.line[min(h.line.length-1,Math.round(index))]:target,way=hypot(at[0]-point[0],at[1]-point[1],at[2]-point[2]),share=min(1,way/choices.takeOver) // not a limit: the hand cannot hold a point behind the tip
   place.carried=held.force.map((x,k)=>share*(load.force[k]-x))
   return {force:load.force.map((x,k)=>x-place.carried[k]),moment}
  }
@@ -720,6 +722,7 @@ export class Scalp{
   * @param {object[]} world.strands - guides now [mm]
   * @param {object} world.head - {position, quaternion} of the head in the room [mm, none]
   * @param {number} world.gravity - weight per mass [m/s2]
+  * @param {number} world.density - density of the dry locs now [kg/m3]
   * @param {string} id - name of the loc [none]
   * @param {number} index - number of the point of the guide [none]
   * @returns {number} force [N]
@@ -727,9 +730,9 @@ export class Scalp{
   * @source `locLoad` in carry.js
   * @limits without the push that a swinging loc gives
   */
- lifts({strands,head,gravity},id,index){
+ lifts({strands,head,gravity,density=this.restDensity},id,index){
   const loc=this.locs.get(id),{line}=strands.find(h=>h.id===id),[x,y,z,w]=head.quaternion,R=turnMatrix([w,x,y,z],new Float64Array(9)),g=[-gravity*R[6],-gravity*R[7],-gravity*R[8]]
-  const free=this.loadOf(loc,line,g,null),held=this.loadOf(loc,line,g,null,Math.round(index))
+  const free=this.loadOf(loc,line,g,density,null),held=this.loadOf(loc,line,g,density,null,Math.round(index))
   return hypot(...free.force.map((v,k)=>v-held.force[k]))
  }
  /** A clamp holds one single hair.
@@ -790,7 +793,7 @@ export class Scalp{
  // ---- Time ----------------------------------------------------------------
 
  /** Lets one step of the loc engine pass.
-  * @param {object} world - {strands, head: {position, quaternion}, gravity, firm, calm, hand}: guides now [mm]; head in the room [mm, none]; weight [m/s2]; firm = factor of the slider for the stiffness of the locs, see `firmness` in rods.js [ratio]; calm = true when no loc moves; hand = null or one of {kind: 'loc', id, index, target}, {kind: 'twist', id, angle, index, target}, {kind: 'hair', id, owner, serial, pore, end, contour, target}, {kind: 'press', at, forceN, width} [mm, rad, N]
+  * @param {object} world - {strands, head: {position, quaternion}, gravity, density, firm, calm, hand}: guides now [mm]; head in the room [mm, none]; weight [m/s2]; density of the dry locs now [kg/m3]; firm = factor of the slider for the stiffness of the locs, see `firmness` in rods.js [ratio]; calm = true when no loc moves; hand = null or one of {kind: 'loc', id, index, target}, {kind: 'twist', id, angle, index, target}, {kind: 'hair', id, owner, serial, pore, end, contour, target}, {kind: 'press', at, forceN, width} [mm, rad, N]
   * @returns {boolean} true when any root or the skin has moved since the last step
   * @equation a balance every third step, straight lines in between; every `choices.rest` steps while no loc moves and the skin only creeps back
   * @source this file
@@ -850,8 +853,8 @@ export class Scalp{
   * @limits scalp-one-loc, scalp-asleep, scalp-own-weight, scalp-tilt
   */
  balance(world,dt){
-  const {strands,head,gravity,hand=null,firm=1}=world // not a limit: without the slider a loc is as stiff as at its starting value
-  this.owed+=dt;this.solved++;this.firm=firm
+  const {strands,head,gravity,density=this.restDensity,hand=null,firm=1}=world // not a limit: without the sliders a loc is as stiff as at its starting value and as heavy as at rest
+  this.owed+=dt;this.solved++;this.firm=firm;this.dense=density
   // Direction of the weight in head axes.
   const [x,y,z,w]=head.quaternion,R=turnMatrix([w,x,y,z],new Float64Array(9)),g=[-gravity*R[6],-gravity*R[7],-gravity*R[8]]
   this.weigh()
@@ -880,7 +883,7 @@ export class Scalp{
    const mine=place?.kind==='loc'&&place.id===loc.id,held=mine&&!!hand,speed=speeding?.get(loc.id)??null // not a limit: without three poses nothing is known of the swing
    // A loc that a hand has left in the air of a paused case would fall. Until time runs, its root carries what it carried before.
    if(dt>0&&!held)loc.before=null
-   const load=!held&&loc.before?loc.before:this.loadOf(loc,h.line,g,speed)
+   const load=!held&&loc.before?loc.before:this.loadOf(loc,h.line,g,density,speed)
    loc.now=load.force
    if(mine){
     if(place.lead)continue
@@ -1052,7 +1055,7 @@ export class Scalp{
   for(const h of strands){
    const loc=this.locs.get(h.id)
    if(!loc)continue
-   const {force}=this.loadOf(loc,h.line,g,speeding?.get(h.id)??null),old=this.kept?.get(h.id)??loc.rest.force // not a limit: before the first balance the loc is at rest
+   const {force}=this.loadOf(loc,h.line,g,this.dense,speeding?.get(h.id)??null),old=this.kept?.get(h.id)??loc.rest.force // not a limit: before the first balance the loc is at rest
    if(abs(force[0]-old[0])+abs(force[1]-old[1])+abs(force[2]-old[2])>choices.wake)return true
   }
   return false
@@ -1510,7 +1513,7 @@ export class Scalp{
    const h=entry.strand
    if(arcMm>=h.L)throw RangeError(loc+' is only '+h.L.toFixed(1)+' mm long')
    const step=h.L/(h.line.length-1),r=h.radii?.[min(h.line.length-1,Math.round(arcMm/step))]??h.r // not a limit: guides of old cases have one radius
-   const area=Math.PI*r*r*fixed.locDensity/fixed.fibreDensity,forceN=fixed.bundleCutBase+fixed.bundleCutScale*area**fixed.bundleCutExponent
+   const area=Math.PI*r*r*this.restDensity/1000/fixed.fibreDensity,forceN=fixed.bundleCutBase+fixed.bundleCutScale*area**fixed.bundleCutExponent
    event={type:'cut',loc,serial:null,hair:null,forceN,arcMm,day:this.day}
    this.cuts={...this.cuts,[loc]:{arcMm,day:this.day}}
   }

@@ -571,7 +571,17 @@ export class Simulation {
     const census = JSON.stringify([s.seed, s.count, s.pattern, s.fibreDensity, s.arealRoots, ...(grown(s) ? countedBy(s) : [])])
     if (!saved && this.census && census !== this.census) living.forget()
     this.census = census
-    living.plant({strands: this.strands, settings: s, gravity: this.generatedAt, saved})
+    living.plant({strands: this.strands, settings: s, gravity: this.generatedAt, density: this.formedWith.density, saved})
+  }
+  /** What the scalp has to bear now: the locs on show, the head, and what the locs weigh.
+   * @returns {object} {strands, head, gravity, density, firm}, see `step` in lab/scalp/index.js [mm, none, m/s2, kg/m3, ratio]
+   * @equation none, bookkeeping
+   * @source this file
+   * @limits none
+   */
+  get bearing() {
+    const {gravity, density, stiffness} = this.settings
+    return {strands: this.strands, head: this.head(), gravity, density, firm: firmness(stiffness)}
   }
   /** Shows the pair on its pieces of scalp, or the whole head. The skin goes back to rest first when other locs come into view.
    * @returns {undefined} changes strands and living
@@ -1273,7 +1283,7 @@ export class Simulation {
     const {living, solver, released} = this
     solver.homeward()
     if (!living.scalp.quiet) {
-      living.still({strands: this.strands, head: this.head(), gravity: this.settings.gravity}, released)
+      living.still(this.bearing, released)
       solver.homeward()
       living.carry(released); this.resetHairFrames()
     }
@@ -1351,7 +1361,7 @@ export class Simulation {
     if (taken?.parts) pulled.put(taken.id, structuredClone(taken))
     else if (taken && !this.released.some(r => r.id === taken.id)) this.released = [...this.others(), structuredClone(taken)]
     if (snag?.first) living.begin()
-    const lost = living ? living.step({strands, head: before, gravity, hand, firm: firmness(this.settings.stiffness), calm: this.solver.quiet}, this.released) : []
+    const lost = living ? living.step({...this.bearing, hand, calm: this.solver.quiet}, this.released) : []
     this.position.fromArray(p); this.rotation.fromArray(q)
     const head = this.head()
     if (living) { this.solver.still = resting; this.solver.upright = resting && this.staticPose }
@@ -1549,9 +1559,8 @@ export class Simulation {
     const target = moveHand(grip.at, grip.target, dt, kind === 'hair' ? handed.hairSpeed : handed.speed).slice()
     if (grip.surface) {
       // The hand holds only a hair. Through it the hand pulls the loc along, and the loc pulls its root.
-      const record = this.pulled.find(id), h = this.strands.find(t => t.id === record?.owner), {strands} = this
+      const record = this.pulled.find(id), h = this.strands.find(t => t.id === record?.owner), world = this.bearing
       if (!h) return out
-      const world = {strands, head: this.head(), gravity: this.settings.gravity}
       Object.assign(out, this.pulled.plan(record, target, {h, settings: scalpOf(this.settings), lifts: at => living.scalp.lifts(world, h.id, at), readings: living.scalp.readings}))
       if (first) { out.snag.first = true; grip.first = false }
       return out
@@ -2012,7 +2021,7 @@ export class Simulation {
     this.takeHair(serial)
     const f = this.currentHair(), hand = living.grab(f, f.state.line.length - 1)
     living.begin()
-    const {event, curve} = living.scalp.pluck({strands: this.strands, head: this.head(), gravity: this.settings.gravity}, hand)
+    const {event, curve} = living.scalp.pluck(this.bearing, hand)
     this.afterHand(living.take(this.released))
     this.changed = true
     if (event) this.notice(event.type === 'release' ? called(event.hair) + ' came out by its root at ' + force(event.forceN) + '.' : called(event.hair) + ' snapped ' + event.arcMm.toFixed(1) + ' mm above the skin at ' + force(event.forceN) + '.')

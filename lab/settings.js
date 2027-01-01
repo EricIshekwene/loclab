@@ -29,7 +29,8 @@ export const base = {
   idlePct: 12, hairSpreadPct: 24, fibreDensity: 194, count: 134, stage: 3, diameter: 8, length: 151, growth: 9,
   gravity: 9.81, seed: 2026, variation: .75, part: .35, bend: .5, patch: false, width: 1, depth: 1, frizz: .65,
   cross: false, finish: .7, curl: .3, tip: .45, pattern: 0, lengthSpread: .75, diameterSpread: .75,
-  stiffness: .52, damping: .4, density: 130,
+  // Density of a dry loc with the air in it, as `locDensity` in lab/scalp/evidence.js. Cases from before 2027 were saved with 130.
+  stiffness: .52, damping: .4, density: 230,
 }
 
 // Files from before these options existed keep the behaviour they were saved with.
@@ -93,7 +94,7 @@ const drawn = [
   {key: 'damping', group: 'material', label: 'Damping', min: 0, max: 1, step: .01, evidence: assumption,
     help: 'How quickly a swing dies out. Not calibrated on real locs.', live: true},
   {key: 'density', group: 'material', label: 'Weight', unit: 'kg/m³', min: 40, max: 300, step: 1, evidence: assumption,
-    help: 'Mass of a loc for its size. Not calibrated on real locs.', live: true},
+    help: 'Mass of a dry loc for its size, with the air in it. It follows from what one seller of locs writes. Nobody has published a weighed loc.', live: true},
 ]
 
 const loussouarn = 'Loussouarn et al. 2016, DOI 10.1684/ejd.2015.2726'
