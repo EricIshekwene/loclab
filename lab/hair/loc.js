@@ -34,6 +34,8 @@ const young=4000,wetYoung=.45
 const alike=7
 /** Days that are handed to the fast program (days.c) at once. */
 const chunk=64
+/** Days after which the chance of every place along a loc is worked out anew, see `luckAt`. */
+const luckEvery=32
 /** Share of the hairs that still counts as a loc at its tip. @source assumption: about a dozen hairs still hold together as a thin strand */
 export const few=.02
 /** Scalp with hair on it [cm2], to share out what somebody puts on the whole head. @source 09, scalp of an adult */
@@ -44,11 +46,12 @@ export const hookedPerMm=.35
  * free coil of the same hair has: 1 = as in its own coil, 0 = pulled straight. `pulled` = the hair was pulled out of its own coil for it, so its order is a twist that
  * water works on. `steady` and `opens` as in `retwists`. Two-strand twists stay in place in the rain but get almost half as long (05-D17), so nothing keeps the shortening away and hardly anything opens; a braid and an interlock are looped through themselves, so water does not open them, and they hold a part of the length (assumption).
  * `above` = share of `startAbove` that stays loose between the skin and the new loc: a comb, a finger or a sponge begins to turn the hair some way out, a braid, a hook and a needle work right at the skin (assumption, read off photos of comb coils of 3, 14 and 20 days and of interlocked starts).
+ * `gel` = 1: usually done with gel (makers of locs name it for coils and twists, 05-T40; a hook, a comb that backcombs, a braid and a needle hold without it).
  * `mm` = hair per mm of loc for hair that is caught as it lies, for a hair whose free coil has `rest`. `perMm` = windings that a comb or a hook makes for each mm of hair. Each hair winds round another and is wound round, so it gets twice as many holds.
  * @source assumption, read off photos of fresh starts of 4C hair (free coil 2.59 mm of hair per mm): a comb coil has about 2.1, two-strand twists 1.6, braids 1.35, palm rolled 1.7, interlocked 1.3. Finger coils and sponge coils are less even than comb coils (assumption).
  *  Backcombing takes a quarter of the length of the hair that is combed straight (05-L01: 20 to 30 %), a hook 15 % (05-L03: 10 to 20 % of the straightened length, Afro hair). How many windings they make is not measured and was set by what comes after:
  *  a loc made with a hook has "maybe even shrunk a bit" after half a year (05-T34) and has lost about 40 % of the length of its hair after the first one (05-L07); a backcombed one goes on shrinking for months, down to half the length of its hair or less (05-L02, L04, L06) */
-export const starts=[{name:'Comb coils',order:.95,coil:.69,above:1},{name:'Two-strand twists',order:.9,coil:.377,above:.3,pulled:1,steady:0,opens:.2},{name:'Braids',order:.95,coil:.22,pulled:1,steady:.5,opens:0},{name:'Palm rolled',order:.8,coil:.44,above:.3,pulled:1,steady:0,opens:1},{name:'Interlocked',order:.8,coil:.19,pulled:1,steady:.8,opens:0},{name:'Left alone',order:0,coil:.88},{name:'Finger coils',order:.8,coil:.69,above:1},{name:'Sponge coils',order:.5,coil:.8,above:1},{name:'Backcombed',order:0,mm:()=>1/.75,perMm:.05},{name:'Crocheted',order:0,mm:()=>1/.85,perMm:hookedPerMm}]
+export const starts=[{name:'Comb coils',order:.95,coil:.69,above:1,gel:1},{name:'Two-strand twists',order:.9,coil:.377,above:.3,pulled:1,steady:0,opens:.2,gel:1},{name:'Braids',order:.95,coil:.22,pulled:1,steady:.5,opens:0},{name:'Palm rolled',order:.8,coil:.44,above:.3,pulled:1,steady:0,opens:1,gel:1},{name:'Interlocked',order:.8,coil:.19,pulled:1,steady:.8,opens:0},{name:'Left alone',order:0,coil:.88},{name:'Finger coils',order:.8,coil:.69,above:1,gel:1},{name:'Sponge coils',order:.5,coil:.8,above:1,gel:1},{name:'Backcombed',order:0,mm:()=>1/.75,perMm:.05},{name:'Crocheted',order:0,mm:()=>1/.85,perMm:hookedPerMm}]
 /** What a retwist makes of loose hair. `steady` = share of the shortening in a wash that it keeps away: an interlocked root is a knot, a rolled one is a single twist that nothing holds.
  * `opens` = share of the law `untwist` that acts on it: a wash opens a roll (06-P09), but the loops of an interlock only the way back through them opens; it stays neat 4 to 8 times longer (06-I11).
  * `reach` = loc below the new growth that is rolled with it [mm]: "the new growth plus about the first inch of mature loc" (06-P03, trade article); the comb is taken to do the same,
@@ -67,8 +70,8 @@ export const startsOf=({seed,values,count,who,long},clock)=>Float64Array.from({l
 /** Hair between the skin and a new loc that stays loose [mm], at most a third of the hair that there is. @param {object} start - one of `starts` @param {object} values */
 export const aboveOf=(start,values)=>piece*round((start.above??0)*min(values.startAbove,values.startMm/3)/piece)
 const twists=e=>e.kind==='retwist'||e.kind==='interlock'
-/** Gel on new growth: full hold at 10 g for the head, and what stays of it on the 40 mm of hair that get it, see agents.js. */
-const gelOf=(grams,density)=>{const p=products[0];return grams>0?{gel:p.gel*(1-exp(-3*grams/p.grams)),film:p.solid*p.stays*filmOf(grams,40,density)}:{}}
+/** Gel on hair: nearly the full hold at 10 g for the head when 40 mm of hair get it, as with a retwist, and so much more for longer hair. `film` = what stays of it, see agents.js. @param {number} grams - for the whole head @param {number} density - hairs per cm2 @param {number} [mm] - hair that gets it */
+const gelOf=(grams,density,mm=40)=>{const p=products[0];return grams>0?{gel:p.gel*(1-exp(-3*grams/(p.grams*mm/40))),film:p.solid*p.stays*filmOf(grams,mm,density)}:{}}
 /** An interlock: the tip of the loc goes through its root again and again until the tool no longer passes. The loose hair is taut then, so each pass takes up so much of its hair, and so much stays loose [mm]. With five weeks of growth that makes 4 passes, with seven 6 (06-I01, I02: 3 to 5, 4 to 6).
  * `split` = how far the root splits into strands when every pass goes the same way ("2-point"), and when the ways change. @source passes and slack 06-D03, I06, I12; that the same way twice splits the root: I05, how far is an assumption */
 const interlocking={perPass:2.4,slack:3.2,split:[.5,.05,.03]}
@@ -125,13 +128,14 @@ export class Loc{
   this.#fit(now.size,64)
   for(const name of settings)this.#s[at[name]]=now[name]??0
   retwists.forEach((r,i)=>this.#way(i,{...r,...this.#habit(i)}))
-  const wear={outer:outside.share,wearIn:outside.inside,wearOff:scales.perStroke,bare:scales.start-scales.bare,lints:lint.perStroke*(values.dust??1),lintOut:lint.washedOut,catches:combing.catches,catchAt:combing.at,holdsWith:slide.tangle*(values.friction??1)*stiff,breaksAt:breaks.hair,together:pulls.together,pulls:pulls.mean,hangs:hanging.share(values),hangAt:hanging.at,load:loadOf(values,mean,stiff)*(values.gravity??1),slideWet:L.bundleWet,softer:drying.soft,awake:drying.bed,grease:sebum.perDay,oiled:(values.oilWeekly??0)/7*this.plot.width*this.plot.depth/100/scalpArea/1.3e-3/products[1].at,oilStays:products[1].at*products[1].stays,greaseAt:sebum.reach,flakes:flaking*(values.flakes??0),...surface,curly:coil(values).curvature/coil(usual).curvature,...o.wear};for(const name in wear)this.#s[more[name]]=wear[name]
+  const wear={outer:outside.share,wearIn:outside.inside,wearOff:scales.perStroke,bare:scales.start-scales.bare,lints:lint.perStroke*(values.dust??1),lintOut:lint.washedOut,catches:combing.catches,catchAt:combing.at,holdsWith:slide.tangle*(values.friction??1)*stiff,breaksAt:breaks.hair,together:pulls.together,pulls:pulls.mean,hangs:hanging.share(values),hangAt:hanging.at,load:loadOf(values,mean,stiff)*(values.gravity??1),slideWet:L.bundleWet,kneads:L.knead,softer:drying.soft,awake:drying.bed,grease:sebum.perDay,oiled:(values.oilWeekly??0)/7*this.plot.width*this.plot.depth/100/scalpArea/1.3e-3/products[1].at,oilStays:products[1].at*products[1].stays,greaseAt:sebum.reach,flakes:flaking*(values.flakes??0),...surface,curly:coil(values).curvature/coil(usual).curvature,...o.wear};for(const name in wear)this.#s[more[name]]=wear[name]
   this.run.set(run??new Float64Array(count));this.runNext.set(this.run);this.area.set(section);this.first.set(first);this.named.set(this.who);this.sound.fill(1);this.soundIn.fill(1);this.rough.fill(1);this.curled.fill(1);this.dark.fill(1);this.across.set(this.plot.x);this.along.set(this.plot.y);if(this.plot.stretch){this.stretchX.set(this.plot.stretch[0]);this.stretchY.set(this.plot.stretch[1])}else{this.stretchX.fill(1);this.stretchY.fill(1)}this.cutAt.fill(-1e18);this.#lucky(0);for(let k=0;k<count;k++)this.#hole(k)
-  const above=aboveOf(this.start,values);this.#s[more.gathered]=this.start===starts[5]?-Infinity:-above
+  const above=aboveOf(this.start,values),laid=this.start.gel?gelOf(values.startGel??0,values.density,max(1,first.reduce((a,b)=>a+b,0)/count-above)):{};this.#s[more.gathered]=this.start===starts[5]?-Infinity:-above
   for(let i=0;i<now.size;i++){
    // Hair of day 0 that the start laid. What stays loose right over the skin lies in its own coil.
    const old=(from+i+1)*piece<=-above+1e-9,o=old?this.start.order:0,twisted=old&&this.start.pulled,own=old&&!twisted&&!this.start.mm?begun:rest;this.order[i]=o;this.packing[i]=L.packLoose+(L.packCoil-L.packLoose)*o;this.contour[i]=old?begun:rest;this.ownCoil[i]=own
    if(twisted){this.added[i]=o;this.steady[i]=this.start.steady;this.opens[i]=this.start.opens}
+   if(old&&laid.gel){this.gel[i]=laid.gel;this.residue[i]=laid.film}
   }
   if(values.before>0)treat(this,earlier[values.before](),0,max(0,min(now.size,floor(-values.beforeMm/piece)-from)))
   this.#with(x=>{for(let k=0;k<count;k++)if(first[k]>0)x.first(k,this.clock.made(k)>first[k]+1e-9?1:0)});if(this.start.perMm)this.hooks(0,this.at(0),this.skin,0,{perMm:this.start.perMm});this.#today()
@@ -201,9 +205,15 @@ export class Loc{
   this.#lent=this.#memory=this.#g=this.#d=null;this.#name(this.#own)
  }
  /** Chance of every place along the loc, from piece `i` on. */
- #lucky(i){for(;i<this.#room;i++)this.luck[i]=this.luckAt(this.at(i))}
- /** Chance of the piece of this loc that begins at the place x: how much more or less than the mean happens there. */
- luckAt(x){const L=this.laws,q=(x+1)/alike,a=floor(q),f=rise(q-a,0,1),z=((1-f)*bell(this.seed,P.place,this.id,a)+f*bell(this.seed,P.place,this.id,a+1))/sqrt((1-f)*(1-f)+f*f);return exp(L.luckPiece*z-L.luckPiece*L.luckPiece/2)}
+ #lucky(i){for(const known=new Map();i<this.#room;i++)this.luck[i]=this.luckAt(this.at(i),known)}
+ /** Chance of the piece of this loc that begins at the place x: how much more or less than the mean happens there. It does not stay so: another place lies in the fold of a pillow or under a hand some months
+  * later, so after `luckLasts` days the chance of a place is another one, with all steps between. It is a matter of place and day alone and is worked out anew every `luckEvery` days of the head.
+  * @param {Map<number,number>} known - what was drawn for other places of the same day */
+ luckAt(x,known=new Map()){
+  const L=this.laws,t=floor(this.day/luckEvery)*luckEvery/L.luckLasts,j=floor(t),g=rise(t-j,0,1),n=sqrt((1-g)*(1-g)+g*g),q=(x+1)/alike,a=floor(q),f=rise(q-a,0,1)
+  const at=c=>{let z=known.get(c);if(z===undefined){const of=i=>bell(this.seed,P.place,this.id,c,i&&1000+i);known.set(c,z=g?((1-g)*of(j)+g*of(j+1))/n:of(j))}return z}
+  return exp(L.luckPiece*((1-f)*at(a)+f*at(a+1))/sqrt((1-f)*(1-f)+f*f)-L.luckPiece*L.luckPiece/2)
+ }
  /** Hands the present hair of hole k to the fast program. `moved` = how far its places have gone along with the skin since it rests, see `hang` in days.c. */
  #hole(k){
   const c=this.clock,g=c.growth;if(this.generation[k]!==c.generation[k]||this.born[k]!==c.born[k])this.moved[k]=0;for(const name of ['born','stops','falls','next','speed','generation'])this[name][k]=c[name][k]
@@ -236,7 +246,8 @@ export class Loc{
   while(this.day<day){
    const c=this.clock,g=c.growth
    if(parts&&this.life.partedBefore(this.day))this.separate(forTwist)
-   const from=this.day,end=min(day,from+chunk,parts?this.life.nextParting(from):Infinity,this.life.nextStrain(from),this.life.nextHandWash(from),this.#acts.next(from)),need=ceil((g.at(end)+this.#s[at.farthest])/piece)+2-this.#s[at.from];if(need>this.#room)this.#fit(2*need,this.#goneRoom)
+   const from=this.day;if(from%luckEvery===0)this.#lucky(0)
+   const end=min(day,from+chunk,(floor(from/luckEvery)+1)*luckEvery,parts?this.life.nextParting(from):Infinity,this.life.nextStrain(from),this.life.nextHandWash(from),this.#acts.next(from)),need=ceil((g.at(end)+this.#s[at.farthest])/piece)+2-this.#s[at.from];if(need>this.#room)this.#fit(2*need,this.#goneRoom)
    this.#days(from,end);let full=false
    for(let done=0,r;(r=x.go(end,done));){
     if(r===2){full=true;break}
@@ -306,9 +317,9 @@ export class Loc{
  get lastEnd(){const {off}=this;if(!off)return null;const l=this.another({care:[],state:off.was});l.#spare(l.fallenCount);l.#with(p=>p.outer(off.at,off.torn?1:0,off.grip??-1e300));return l.relay()}
  /** Clippers: every hair that stands in the skin keeps so many mm, and what was a loc is gone. */
  shave(mm){this.off=null;this.#with(p=>p.cut(0,mm));return this}
- /** Loose hair is made into a loc, today, in one of the ways of `starts`: what is loose along all of its length, and the looser the more. What is locked stays as it is. */
- begin(way){
-  const s=starts[way];if(s.order>0)this.work(x=>{this.#way(begins,{order:s.order,coil:s.coil,steady:s.pulled?s.steady:0,opens:s.pulled?s.opens:0,reach:1e9,comb:1,round:0});x.retwist(begins,aboveOf(s,this.values))})
+ /** Loose hair is made into a loc, today, in one of the ways of `starts`: what is loose along all of its length, and the looser the more. What is locked stays as it is. @param {number} way @param {{gel?:number}} [o] - gel for the whole head [g], for the ways that take some */
+ begin(way,{gel=this.values.startGel??0}={}){
+  const s=starts[way],mm=max(1,this.hair.subarray(0,this.size).reduce((a,b)=>a+b,0)/this.holes);if(s.order>0)this.work(x=>{this.#way(begins,{order:s.order,coil:s.coil,steady:s.pulled?s.steady:0,opens:s.pulled?s.opens:0,reach:1e9,comb:1,round:0,...(s.gel?gelOf(gel,this.values.density,mm):{})});x.retwist(begins,aboveOf(s,this.values))})
   else if(way!==5)this.#s[more.gathered]=this.skin
   // Only the contour is laid by a hook or a comb that is pushed up through the hair; what that makes hold comes below.
   const c=s.mm?.(this.#s[at.rest]);for(let i=0;i<this.size;i++){if(s.order>0){if(this.style[i]===begins+1)this.style[i]=looks+way;continue}const h=this.holds[i]*this.half,open=1/(1+h*h);if(c)this.contour[i]+=(c-this.contour[i])*open;if(this.hair[i]>0&&open>.5)this.style[i]=looks+way}

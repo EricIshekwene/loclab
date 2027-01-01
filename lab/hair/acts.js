@@ -107,7 +107,7 @@ export const acts={
  combine(l,e){const to=e.upToMm>0?l.placeFromSkin(e.upToMm):l.at(0);l.join(e.with,to);if(e.how!==1)for(const id of e.with){const i=l.plot.ids.indexOf(id);l.hooks(hooked,to,l.skin,(e.id??0)+1000*(i+1),{side:i+1,perMm:hookedPerMm,loops:hookedLoops})}},
  /** Locs that were made one come apart where they met. A loc that was always one is torn through its middle instead: that makes two locs of it, see `remade` in grown.js. */
  split(l,e){const {over,cuts}=tools[e.tool];l.part(e.with,{force:e.force,damp:e.damp,over,cuts,upTo:e.upToMm||Infinity})},
- start(l,e){l.begin(e.how)},
+ start(l,e){l.begin(e.how,{gel:e.gel})},
  /** Beads, cuffs or rings hang on the hair where they were put, so they move away from the skin with it. Where they sit they rub. They come off again after `forDays`, see `Schedule` in care.js. */
  beads(l,e){
   const id=e.id??0,more=e.grams/1.3e-3,i=l.pieceAt(e.off?l.beads.get(id)??-1e9:l.placeFromTip(e.atMm));if(!e.off){l.beads.set(id,l.at(i)+1);l.hung[i]+=more;return}

@@ -14,7 +14,10 @@
 // has to grow all of them, the new locs are made where the old ones have grown, a region of the head in each hand, and go from there
 // to the hand that draws them.
 import {beginWith,beginningOf,dayOf,growOn,guideFor,handOver,hasBegun,keepAtMost,markAfter,nameOf,takeOver,tell} from './grown.js'
+import {insideFor} from './inside.js'
 import {standingOn} from './parting.js'
+import {valuesOf} from './settings.js'
+import {readLoc} from './summary.js'
 const {floor,max,min,round}=Math
 
 /** The locs that stand on the head on the day on which growing ends. When it was stopped before a day on which the head was parted anew, those are the older ones. */
@@ -28,11 +31,13 @@ const lotOn=(items,day)=>items.flatMap(({h,whole})=>standingOn(h,day).map(x=>({h
  *  {settings, begun: h[]}: which of these has it made or been given already? Answer {begun: boolean[]}
  *  {settings, make: h, keep}: makes a loc out of those that it has grown, and keeps it only when it grows on here too. Answer {state}
  *  {settings, given: {h, state}}: keeps one that another hand has made
+ *  {settings, read: h, days, frizz, room}: grows one loc and reads it on these days, for somebody who looks for a head (search.js). Answer {id, rows}, a promise when its frizz is asked for
  */
 export function helper(){
  let settings=null,items=[],until=Infinity
- return ({settings:next,items:list,room,until:end=Infinity,grow,day,last,begun,make,keep,given})=>{
+ return ({settings:next,items:list,room,until:end=Infinity,grow,day,last,begun,make,keep,given,read,days,frizz})=>{
   if(next)settings=next
+  if(read){keepAtMost(max(24,room));const ready=block=>({id:read.id,rows:readLoc(read,settings,days,{frizz,block})});return frizz?insideFor(valuesOf(settings)).then(ready):ready()}
   if(list){items=list;until=end;keepAtMost(room??max(24,2*list.length));return {}}
   if(begun)return {begun:begun.map(h=>hasBegun(h,settings))}
   if(make)return {state:beginningOf(make,settings,keep)}

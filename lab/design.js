@@ -5,12 +5,12 @@ import {relaxExtremes} from './guide-bend.js'
 import {production,footprint} from './follicles.js'
 import {clearance} from './clearance.js'
 import {timeDefaults,growthLedger} from './growth.js'
-import {adjacent,partition,surface} from './grid.js'
+import {adjacent,evenly,partition,sameLocs,surface,withShares} from './grid.js'
 import {Vector3 as V} from 'three'
 import {drawScalp,hasScalp} from './scalp/settings.js'
 import {until} from './hair/care.js'
 import {dayOf,guideFor,isTold,nameOf,on as grown} from './hair/grown.js'
-import {gridAt,stillRight,told} from './hair/parting.js'
+import {beside,gridAt,stillRight,told} from './hair/parting.js'
 import {contentKey} from './section-key.js'
 import {drawHair,hasHair} from './hair/settings.js'
 const clamp=(x,a=0,b=1)=>Math.min(b,Math.max(a,x))
@@ -18,7 +18,7 @@ const quant=(x,d)=>(Math.round(x/d)*d)
 export const presets=[42,72,109,151,206]
 export const draws={...timeDefaults,growthKey:0,lengthKey:0,freeHang:true}
 export const extra={...draws,scatter:0,texture:.72,growthSpread:0,slack:7}
-export const fields={diameter:[4,12],length:[30,250],growth:[3,21],rate:[0,.6],u:[-28,28],v:[-28,28]}
+export const fields={diameter:[4,12],length:[30,250],growth:[3,21],rate:[0,.6],u:[-28,28],v:[-28,28],share:[.25,4]}
 function generator(k){
  return ()=>{
    k=(k+0x6d2b79f5)|0
@@ -30,8 +30,10 @@ function generator(k){
 // `events` = what is done to the head on certain days (lab/hair/events.js). Only locs of the growth engine take notice of it. Some of them part the
 // head anew (lab/hair/parting.js): `cells` are sections of the day of the case, all of them when they are left out.
 export function describe(s,local={},cells,events=[],body=guideFor){
+ s=withShares(s,local)
  const care=grown(s)&&events.length?told(s,until(events,dayOf(s)),h=>footprint(h,s).hairs):null
- cells??=care?[...care.values()].map(x=>x.cell):partition(s)
+ let all=null;const grid=()=>all??=care?[...care.values()].map(x=>x.cell):partition(s)
+ cells??=grid()
  const global=generator(s.seed^0x6afe4a2)
  const phase=global()*6.2832, drift=global()*6.2832
  // Where a loc stands on the scalp, and the direction out of the skin there. Its own values belong to the section it had on day 0.
@@ -80,6 +82,8 @@ export function describe(s,local={},cells,events=[],body=guideFor){
      const slot={id:cell.id,seed:cell.seed,...onHead,box:cell.box,traits,offset,local:edit},known=care?.get(cell.id)
      if(known?.care.length)slot.care=known.care
      if(known?.was){slot.near=cell.near;slot.was=past(known.was)}
+     // In the even parting the borders of the neighbours can move while those of this loc stay.
+     else if(cell.even)slot.near=cell.near??beside(cell,grid())
      return {...slot,body:body(slot,s)}
    }
    let history=growthLedger(s,cell,traits.growth,edit)
@@ -104,7 +108,7 @@ export function makeInventory(E,s,edits,legacyRest=false,events=[]){
 // The section grid supplies addresses and seeded traits. Only these two
 // sections enter either the current or the day-zero mechanical solve.
 export function makePairInventory(E,s,edits,ids=['L01.06','R01.06'],legacyRest=false,events=[]){
- return buildInventory(E,{...s,patch:true},edits,legacyRest,cellsOf(s,ids,events),events)
+ return buildInventory(E,{...s,patch:true},edits,legacyRest,cellsOf(withShares(s,edits),ids,events),events)
 }
 function cellsOf(s,ids,events=[]){
  if(!Array.isArray(ids)||ids.length!==2)throw Error('Select two neighbouring sections.')
@@ -118,7 +122,7 @@ function cellsOf(s,ids,events=[]){
 // they have comes with the guide, so nobody has to search the scalp here.
 export function ungrown(s,edits={},ids=null,events=[]){
  if(!grown(s))return []
- return sectionsOf(s,edits,events,ids?cellsOf(s,ids,events):undefined).map(({h},place)=>({h,name:nameOf(h,s),place})).filter(({name})=>!isTold(name))
+ return sectionsOf(s,edits,events,ids?cellsOf(withShares(s,edits),ids,events):undefined).map(({h},place)=>({h,name:nameOf(h,s),place})).filter(({name})=>!isTold(name))
 }
 // Sections of a grown head as the growth engine gets them, each with what was
 // done to it up to today. Nothing is grown for it. `count` = number of its
@@ -127,6 +131,7 @@ export function sectionsOf(s,edits={},events=[],cells=undefined){
  const all=[];describe(s,edits,cells,events,h=>{all.push({h,get count(){return footprint(h,s).hairs}});return null});return all
 }
 function buildInventory(E,s,edits,legacyRest,cells,events=[]){
+ s=withShares(s,edits)
  const options=cells?{...s,patchBoxes:cells.map(c=>c.box.slice())}:{...s,patch:false}
  const slots=describe(s,edits,cells,events)
  const inv=E.generate(slots,options)
@@ -136,7 +141,8 @@ function buildInventory(E,s,edits,legacyRest,cells,events=[]){
    if(body?.touched)Object.defineProperty(h,'_touched',{value:body.touched})
    if(mat)Object.defineProperty(h,'_mat',{value:mat})
    if(care)h.care=care
-   if(was)Object.assign(h,{near,was})
+   if(near)h.near=near
+   if(was)h.was=was
  }
  if(!grown(s))bridges(inv,s)
  distribute(inv)
@@ -157,7 +163,7 @@ function buildInventory(E,s,edits,legacyRest,cells,events=[]){
  for(let h of inv)h.rest=h.line.map(p=>p.slice())
  neighbours(inv,E.jointStats?.(inv,s))
  // Hairs grow from one loc into the next, so the drawing of a loc has to know the locs beside it.
- if(grown(s))for(const h of inv)Object.defineProperty(h,'_beside',{value:inv.filter(g=>g!==h&&adjacent(h,g)).map(({id,box,p,n,care,near,was,part,rest,L})=>({id,box,p,n,...(care&&{care}),...(was&&{near,was}),...(part&&{part}),line:rest,L}))})
+ if(grown(s))for(const h of inv)Object.defineProperty(h,'_beside',{value:inv.filter(g=>g!==h&&adjacent(h,g)).map(({id,box,p,n,care,near,was,part,rest,L})=>({id,box,p,n,...(care&&{care}),...(near&&{near}),...(was&&{was}),...(part&&{part}),line:rest,L}))})
  // Day-zero contours use the same support, active sections and edits.
  // Omit the temporary geometry from the serialized case.
  if(s.arealRoots&&!grown(s)&&(s.ageDays>0||s.serviceDay===0)){
@@ -181,7 +187,8 @@ export const splitFor=seed=>seed%5===4?'evaluation':'development'
 export function varied(s,locks,specs,key,onlySeed=false){
  const rand=generator(key^0x4a51bef),r={...s,seed:key}
  if(onlySeed)return r
- const stage=Math.floor(rand()*5),pattern=Math.floor(rand()*3)
+ // The even parting came later, and a head of older locs stays the one that its seed has always made.
+ const stage=Math.floor(rand()*5),pattern=Math.floor(rand()*(grown(s)?evenly+1:evenly))
  if(!locks.has('stage'))r.stage=stage
  if(!locks.has('pattern'))r.pattern=pattern
  for(let [k,[a,b,d]] of Object.entries(specs)){
@@ -223,7 +230,7 @@ export function plan(s,locks,specs,onlySeed,ids,edits,round=0,events=[]){
  const care=other=>events.length?{events:structuredClone(other?eventsFor(events,s,other):events)}:{}
  const cases=seedRows(s.seed,round).map(({key,split})=>{
    const r=varied(s,locks,specs,key,onlySeed)
-   const same=r.count===s.count&&r.pattern===s.pattern
+   const same=sameLocs(s,r)
    return {split,settings:r,locks:[...locks],edits:same?structuredClone(edits):{},pair:same?ids.slice():['L01.06','R01.06'],...care(r)}
  })
  return {version:'LocLab.Study.1',...(round?{round}:{}),input:{...s},source:{locks:[...locks],pair:ids.slice(),edits:structuredClone(edits),...care()},scope:onlySeed?'seeds':'unlocked',cases}

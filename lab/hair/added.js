@@ -115,11 +115,12 @@ function strengthen(l,e,long){
  const lowest=lines.reduce((m,[[tip]])=>min(m,tip),Infinity),highest=lines.reduce((m,[[,root]])=>max(m,root),-Infinity);unite(l,bundle(l,hair,lines,first,at),first);if(way.perMm)l.hooks(0,lowest,highest,e.id??0,{perMm:way.perMm})
  note(l,e,{hairs:most,overlapMm:b-a,wideMm:wideBetween(l,low,high),atMm:mid})
 }
-/** The end that came off last lies beside the new end of the loc again and is worked in. It is moved towards the skin by whole pieces, so that both lie side by side over the overlap. */
+/** The end that came off last lies beside the new end of the loc again and is worked in. It is moved towards the skin by whole pieces, so that both lie side by side over the overlap: at most half of the end, or nothing would be won. */
 function putBack(l,e,long){
  const end=l.lastEnd;if(!end?.fallenCount){note(l,e,{why:'No end of this loc came off that could be put back.'});return}
- const {off}=l,over=min(e.overlapMm,long,end.tipTo(off.at)),top=l.placeFromTip(over),low=l.placeFromTip(0),shift=piece*round((top-off.at)/piece),first=firstName(l,e),way=starts[ways[e.how].start],state=end.copy(),n=end.fallenCount,g=state.goneRoom,[now,,ofPiece,gone,,tangles]=state.own
- now[S.from]+=shift/piece;for(let q=0;q<n;q++)for(const name of ['tip','root','born'])gone[F[name]*g+q]+=shift
+ const {off}=l,over=min(e.overlapMm,long,end.tipTo(off.at)/2),top=l.placeFromTip(over),low=l.placeFromTip(0),shift=piece*round((top-off.at)/piece),first=firstName(l,e),way=starts[ways[e.how].start],state=end.copy(),n=end.fallenCount,g=state.goneRoom,[now,,ofPiece,gone,,tangles]=state.own
+ now[S.from]+=shift/piece;for(const name of ['combed','wornOff','torn','tears','slid','broke'])now[M[name]]=0 // the loc has counted them already
+ for(let q=0;q<n;q++)for(const name of ['tip','root','born'])gone[F[name]*g+q]+=shift
  const places=new Float32Array(tangles.buffer,tangles.byteOffset,tangles.length);for(let i=3;i<tangles.length;i+=words)places[i]+=shift
  // What hung on the part that stayed is not on this end. A braid or a twist winds this end round the other one over the overlap.
  const set=(name,i,x)=>{ofPiece[Q[name]*state.room+i]=x};for(let i=0;i<end.size;i++){if(end.at(i)+1>off.at)set('hung',i,0);if(way.pulled&&end.at(i)+shift+1>low)for(const [name,x] of [['order',way.order],['added',way.order],['steady',way.steady],['opens',way.opens],['style',looks+ways[e.how].start]])set(name,i,x)}

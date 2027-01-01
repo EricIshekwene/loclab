@@ -15,7 +15,7 @@ import {lab, useCase, useLab, useSetting} from '@/state/lab'
 // What the names of the stages and the partings mean.
 const stageHints = ['Fresh locs that have not locked yet', 'The first knots form and the locs swell', 'Most of each loc has locked and they start to hang', 'Firm and locked from the root to the tip', 'Years old, long and heavy']
   .map((text, i) => `${text}. ${(stageLengths as number[])[i]} mm long, ${(stageDiameters as number[])[i]} mm thick.`)
-const patternHints = ['The lines across meet, like tiles.', 'Every second column is moved on, like bricks, so the lines across do not meet.', 'Sections of different size, as when hair is parted by eye.']
+const patternHints = ['The lines across meet, like tiles.', 'Every second column is moved on, like bricks, so the lines across do not meet.', 'Sections of different size, as when hair is parted by eye.', 'Every loc gets the same number of hairs, so its section is larger where the hair is thin.']
 const vary = (settings as Item[]).filter(s => s.group === 'vary').map(s => s.key)
 
 export const HairPanel = ({className}: {className?: string}) => useSquare() ? <SquareHair className={className} /> : <LocHair className={className} />

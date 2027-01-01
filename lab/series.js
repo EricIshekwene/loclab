@@ -6,7 +6,7 @@ import {wearState} from './wear.js'
 import {growthLedger} from './growth.js'
 import {sectionLedger} from './follicles.js'
 import {splitFor} from './design.js'
-import {partition} from './grid.js'
+import {partition,withShares} from './grid.js'
 export const limit=2147483646
 export const reserved=k=>k>0&&k%5===0
 export function nextDraw(k){
@@ -39,7 +39,7 @@ const header='revision,head_seed,seed_group,start_length_draw,start_loose_draw,p
 const lockColumns=',natural_locking,locking_active,cohesion,allow_shared_roots,mean_retained_shed_mm,modeled_link_count,modeled_link_ids,modeled_link_spans_mm,modeled_link_strengths'
 export function matchedRows(s,inventory,pins={}){
  const extended=s.naturalLocking!=null,active=feltEnabled(s)
- const rows=[header+(extended?lockColumns:'')],cells=new Map(partition(s).map(cell=>[cell.id,cell]))
+ const rows=[header+(extended?lockColumns:'')],cells=new Map(partition(withShares(s,pins)).map(cell=>[cell.id,cell]))
  const arms=new Map(),results=[]
  for(const h of inventory){
   const f=sectionLedger(h,s),clipped=f.samples.reduce((a,v)=>a+Number(v.clipped),0)

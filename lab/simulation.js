@@ -21,7 +21,7 @@ import {drawPlan, firstUnused, trialKey} from './draw-study.js'
 import {filamentFlexure, poseFilament, resetFilament} from './filament.js'
 import {advanceReleased, movedGuides, movedHead} from './filament-motion.js'
 import {footprint, hairId, production, sectionLedger} from './follicles.js'
-import {adjacent, partition} from './grid.js'
+import {adjacent, evenly, gridKey, partition, sameLocs, withShares} from './grid.js'
 import {closestHair, free, geometryFor, gripAt, materialLength, sample, trace} from './individual.js'
 import {advance as moveProbes, anchor, makeProbes, poseTip} from './probes.js'
 import {Parting} from './parting/session.js'
@@ -245,23 +245,24 @@ export class Simulation {
   // those two, but any two neighbours can be chosen there.
   get cells() { return this.independent ? this.gridOf() : this.inventory }
   /** The sections of a head on the day of the case. They are those of the settings until something that was done parts it anew: a loc that was split, or new parts.
-   * @param {object} [of] - settings and events of a case; this case without it [none]
+   * @param {object} [of] - settings, events and own values of single locs of a case; this case without it [none]
    * @returns {object[]} as `partition` in lab/grid.js gives them [rad, mm]
    * @equation none, `gridAt` in lab/hair/parting.js
    * @source this file
    * @limits locs of the older kind keep the parting of the settings
    */
-  gridOf({settings, events} = this) { return grown(settings) ? gridAt(settings, events, settings.ageDays) : partition(settings) }
+  gridOf({settings, events, edits} = this) { const s = withShares(settings, edits); return grown(s) ? gridAt(s, events, s.ageDays) : partition(s) }
   /** The chosen locs after this head has gone to another day, or after the list of what is done to it has changed. After new parts the same name can mean another place.
    * @param {object} settings - settings then [as in lab/settings.js]
    * @param {object[]} events - list then [none]
+   * @param {object} [edits] - own values of single locs then [none]
    * @returns {object} {pair, selected}: as they are when both locs of the pair still stand where they stood and share a border; otherwise the two locs at the crown, and none selected [none]
    * @equation a loc stands where it stood when the middle of its section lies within the old one of that name
    * @source this file
    * @limits when a loc is split, the half that keeps the name stays chosen
    */
-  chosenThen(settings, events) {
-    const {pair, selected} = this, old = this.gridOf(), now = this.gridOf({settings, events}), at = (grid, id) => grid.find(c => c.id === id)
+  chosenThen(settings, events, edits = this.edits) {
+    const {pair, selected} = this, old = this.gridOf(), now = this.gridOf({settings, events, edits}), at = (grid, id) => grid.find(c => c.id === id)
     const stays = id => {
       const a = at(old, id)?.box, b = at(now, id)?.box
       return !!b && (!a || abs(b[0] - a[0]) <= abs(a[2]) / 2 + 1e-9 && abs(b[1] - a[1]) <= a[3] / 2 + 1e-9)
@@ -605,7 +606,7 @@ export class Simulation {
   plant(saved = null) {
     const {living, settings: s} = this
     if (!living) return
-    const census = JSON.stringify([s.seed, s.count, s.pattern, s.fibreDensity, s.arealRoots, ...(grown(s) ? [...countedBy(s), until(this.events, s.ageDays).filter(changes)] : [])])
+    const census = JSON.stringify([s.seed, gridKey(withShares(s, this.edits)), s.fibreDensity, s.arealRoots, ...(grown(s) ? [...countedBy(s), until(this.events, s.ageDays).filter(changes)] : [])])
     if (!saved && this.census && census !== this.census) living.forget()
     this.census = census
     living.plant({strands: this.strands, settings: s, gravity: this.generatedAt, density: this.formedWith.density, saved, stemOf: h => stiffPart(h.rest, this.stemMm(h)).arc})
@@ -805,12 +806,12 @@ export class Simulation {
       else this.notice('Length is locked, so it stays at ' + this.settings.length + ' mm.')
       if (!this.locks.has('curl')) this.settings.curl = stageCurls[value]
     }
-    const regrid = key === 'count' || key === 'pattern'
-    if (key !== 'slack') this.keepCare({...this.settings, ...change})
+    const next = {...this.settings, ...change}, regrid = !sameLocs(next, this.settings)
+    if (key !== 'slack') this.keepCare(next)
     if (regrid) {
       this.edits = {}
       this.notice('The scalp was parted again. Undo brings the previous locs back.')
-    }
+    } else if (next.pattern === evenly) Object.assign(this, this.chosenThen(next, this.events))
     if (key === 'seed') this.regroupAll()
     Object.assign(this.settings, change)
     if (key === 'slack') { this.relink(); this.measure(); this.touch('state'); return }
@@ -821,11 +822,12 @@ export class Simulation {
   setTogether(patch) {
     const next = this.checked({...this.settings, ...withTwins(patch)})
     if (sameValue(next, this.settings)) return
-    const regrid = next.count !== this.settings.count || next.pattern !== this.settings.pattern
+    const regrid = !sameLocs(next, this.settings)
     this.halt(); this.mark()
     const bare = sameValue(withoutScalp(next), withoutScalp(this.settings))
     if (!bare) this.keepCare(next)
     if (next.seed !== this.settings.seed) this.regroupAll()
+    if (!regrid && next.pattern === evenly) Object.assign(this, this.chosenThen(next, this.events))
     this.settings = next
     if (bare) { this.reskin(); return }
     if (regrid) this.edits = {}
@@ -863,9 +865,9 @@ export class Simulation {
   lookedAt(partial) {
     const settings = this.checked({...this.settings, ...withTwins(partial)})
     // Another grid has other sections, so nothing that names one carries over.
-    const regrid = settings.count !== this.settings.count || settings.pattern !== this.settings.pattern
-    const events = eventsFor(this.care, this.settings, settings)
-    return {settings, edits: regrid ? {} : this.edits, pair: regrid ? crownPair : this.chosenThen(settings, events).pair, events}
+    const regrid = !sameLocs(settings, this.settings), edits = regrid ? {} : this.edits
+    const events = eventsFor(this.care, withShares(this.settings, this.edits), withShares(settings, edits))
+    return {settings, edits, pair: regrid ? crownPair : this.chosenThen(settings, events).pair, events}
   }
   // What the guides would look like at other settings, without changing the case.
   look(partial) {
@@ -906,15 +908,14 @@ export class Simulation {
     if (this.gridOf().find(c => c.id === id).cut) throw Error(id + ' came out of other locs on a later day. Own values belong to the locs that the head had on day 0.')
     this.halt(); this.mark()
     this.keepCare()
-    if (Object.keys(values).length) {
-      this.edits = {...this.edits, [id]: {...values}}
+    const {[id]: _, ...rest} = this.edits, own = Object.keys(values).length > 0, edits = own ? {...this.edits, [id]: {...values}} : rest
+    // More hair for one loc moves the borders of the others.
+    if (this.settings.pattern === evenly) Object.assign(this, this.chosenThen(this.settings, this.events, edits))
+    this.edits = edits
+    if (own) {
       this.locks.add('count'); this.locks.add('pattern')
       this.notice(id + ' keeps its own values. The number of locs and the part pattern are now locked.')
-    } else {
-      const {[id]: _, ...rest} = this.edits
-      this.edits = rest
-      this.notice(id + ' uses the generated values again.')
-    }
+    } else this.notice(id + ' uses the generated values again.')
     this.checked(this.settings)
     this.generate()
   }
@@ -960,7 +961,7 @@ export class Simulation {
    */
   keepCare(next = this.settings) {
     const {care} = this
-    this.listStays(care, eventsFor(care, this.settings, next))
+    this.listStays(care, eventsFor(care, withShares(this.settings, this.edits), withShares(next, sameLocs(next, this.settings) ? this.edits : {})))
   }
   // Takes over what stayed of a list, and says what is gone.
   listStays(list, kept) {
@@ -1078,8 +1079,8 @@ export class Simulation {
   // A new head from a new seed. Locked settings keep their values.
   randomize(onlySeed = this.scope === 'seeds') {
     const s = this.settings, next = varied(s, this.locks, specs, shuffleSeed(s.seed), onlySeed)
-    const same = s.count === next.count && s.pattern === next.pattern
-    this.applyTrial({settings: next, edits: same ? this.edits : {}, pair: same ? this.pair : crownPair, locks: [...this.locks], events: eventsFor(this.care, s, next)})
+    const same = sameLocs(s, next), edits = same ? this.edits : {}, events = eventsFor(this.care, withShares(s, this.edits), withShares(next, edits))
+    this.applyTrial({settings: next, edits, pair: !same ? crownPair : next.pattern === evenly ? this.chosenThen(next, events).pair : this.pair, locks: [...this.locks], events})
   }
 
   // ---- Trial plans ----------------------------------------------------------

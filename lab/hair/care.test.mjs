@@ -34,7 +34,10 @@ test('acts of one day are done in the order of the list',()=>{
  const none=root(make([{day,kind:'wash'}]).to(day)),[twistLast,washLast]=[['wash','retwist'],['retwist','wash']].map(kinds=>root(make(kinds.map(kind=>({day,kind}))).to(day)));assert.ok(twistLast>.65&&washLast-none<.5*(twistLast-none),`only washed ${none}, then twisted ${twistLast}, the other way round ${washLast}`)
 })
 test('an act takes the place of the same habit on that day, and the next one of the whole head is counted from it',()=>{
- const life=new Life({seed:5,values:usual}),first=life.before(400).washes[0],plain=make().to(first+1),asked=make([{day:first+1,kind:'wash',minutes:3,pressure:usual.washHand}]).to(first+1);assert.deepEqual(plain.past,asked.past);for(const [name,far] of [['holds',.04],['order',.02],['contour',.01],['packing',.01]])assert.ok(Math.abs(total(asked,name)/total(plain,name)-1)<far,`${name}: ${total(asked,name)} and ${total(plain,name)}`) // not the same to the last digit: the act comes after the other strokes of the day
+ const life=new Life({seed:5,values:usual}),first=life.before(400).washes[0],plain=make().to(first+1),asked=make([{day:first+1,kind:'wash',minutes:3,pressure:usual.washHand}]).to(first+1);assert.deepEqual(plain.past,asked.past);
+ // Not the same to the last digit: the act comes after the other strokes of the day, and which hairs meet is chance. So the sum over six locs counts.
+ const six=events=>[5,6,7,8,9,10].map(seed=>{const day=new Life({seed,values:usual}).before(400).washes[0]+1;return make(events(day),{seed}).to(day)}),a=six(()=>[]),b=six(day=>[{day,kind:'wash',minutes:3,pressure:usual.washHand}]),all=(list,name)=>list.reduce((s,l)=>s+total(l,name),0)
+ for(const [name,far] of [['holds',.04],['order',.02],['contour',.01],['packing',.01]])assert.ok(Math.abs(all(b,name)/all(a,name)-1)<far,`${name}: ${all(b,name)} and ${all(a,name)}`)
  const moved=make([{day:20,kind:'wash'}]).to(80).past.washes;assert.equal(moved[0],20);assert.ok(moved[1]>20+7&&moved[1]<20+25,`next wash on day ${moved[1]}`)
  // A single loc that is washed on its own does not move the day of the whole head.
  const own=make([{day:20,kind:'wash',where:{locs:['L01.06']}}]).to(80).past.washes;assert.deepEqual(own.filter(d=>d!==20),make().to(80).past.washes)

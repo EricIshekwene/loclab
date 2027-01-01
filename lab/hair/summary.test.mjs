@@ -5,6 +5,7 @@ import {Simulation} from '../simulation.js'
 import {hairBase} from '../settings.js'
 import {grownTo} from './grown.js'
 import {headOf,recordOf} from './record.js'
+import {stageNames,stageOf} from './stages.js'
 import {summaryOf} from './summary.js'
 
 const engine=await loadEngine(),caseOn=(day,more={})=>{const sim=new Simulation(engine,'pair').open({...hairBase,'hair.on':true,ageDays:day,...more});return {h:sim.strands[0],s:sim.settings}}
@@ -12,9 +13,8 @@ const engine=await loadEngine(),caseOn=(day,more={})=>{const sim=new Simulation(
 test('the numbers of a loc add up on every day',()=>{
  let before=null;for(const day of [0,1,60,400]){
   const {h,s}=caseOn(day),a=summaryOf(h,s),{loc}=grownTo(h,s,a.holes);assert.equal(a.day,day);assert.equal(a.standing,a.growing+a.resting);assert.equal(a.holes,a.standing+a.empty);assert.ok(Math.abs(a.loose+a.half+a.locked-1)<1e-9)
-  assert.ok(a.fresh>=0&&a.fresh<=a.grown+s['hair.startAbove']+2,`day ${day}: ${a.fresh} mm of loose hair at the root, ${a.grown} mm have grown`);assert.equal(a.lost,loc.lost);assert.equal(a.parts,loc.counts().parts);assert.ok(a.length>0&&a.width>0&&a.grams>0);if(before)assert.ok(a.lost>=before.lost&&a.washes>=before.washes&&a.grown>before.grown);before=a
+  assert.ok(a.fresh>=0&&a.fresh<=a.grown+s['hair.startAbove']+2,`day ${day}: ${a.fresh} mm of loose hair at the root, ${a.grown} mm have grown`);assert.equal(a.lost,loc.lost);assert.equal(a.parts,loc.counts().parts);assert.ok(a.length>0&&a.width>0&&a.grams>0);{const {name,stage:place,...reached}=stageOf(loc);assert.equal(a.stage,name);assert.equal(stageNames[place],name);assert.deepEqual(a.reached,reached)}if(before)assert.ok(a.lost>=before.lost&&a.washes>=before.washes&&a.grown>before.grown);before=a
  }
- assert.equal(before.stage,before.locked>=.5?'locked':before.locked+before.half>=.5?'half locked':'loose')
 })
 test('days since the last wash and retwist count from the day after it',()=>{
  const {h,s}=caseOn(0),life=grownTo(h,s,summaryOf(h,s).holes).loc.life,first=[...Array(200).keys()].find(d=>life.on(d).retwisted);assert.equal(summaryOf(h,s).sinceRetwist,null)
@@ -37,5 +37,5 @@ test('the list of hairs is the loc: every hair once, with its days, its length a
 })
 test('the numbers of a head are the sums over its locs',()=>{
  const sim=new Simulation(engine,'head').open({...hairBase,'hair.on':true,ageDays:70}),{locs,totals:t}=headOf(sim.inventory,sim.settings);assert.equal(locs.length,134);assert.equal(t.locs,134)
- for(const key of ['holes','standing','growing','resting','empty','held','lost'])assert.equal(t[key],locs.reduce((a,l)=>a+l[key],0),key);assert.ok(t.length.least<=t.length.middle&&t.length.middle<=t.length.most&&t.width.least>0);assert.equal(t.stages.loose+t.stages['half locked']+t.stages.locked,134);assert.ok(t.holes>80000&&t.holes<140000,`${t.holes} holes`)
+ for(const key of ['holes','standing','growing','resting','empty','held','lost'])assert.equal(t[key],locs.reduce((a,l)=>a+l[key],0),key);assert.ok(t.length.least<=t.length.middle&&t.length.middle<=t.length.most&&t.width.least>0);assert.deepEqual(Object.keys(t.stages),[...stageNames]);assert.equal(stageNames.reduce((a,name)=>a+t.stages[name],0),134);assert.equal(t.stages.Starter,locs.filter(l=>l.stage==='Starter').length);assert.ok(t.holes>80000&&t.holes<140000,`${t.holes} holes`)
 })

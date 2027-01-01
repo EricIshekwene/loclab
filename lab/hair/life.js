@@ -54,7 +54,8 @@ export function sleeping(v,{cover=v.nightCover,hours=7.5,luck=1}={}){return {kin
 export const leans=([,y])=>rise(y,.2,.8)
 /** Strokes of other things that happen to hair.
  * moving     sport or a walk: hanging locs swing with every step and knock against each other. Steps 07-M08, M10; pressure = weight of a loc of 2 g x acceleration (M09, M11) on 160 mm2 (assumption)
- * covered    a cap, a wool hat, a helmet or a scarf: it moves on the head with a part of the turns of the head (07-M04: 1,640 an hour at work, of which 2 % slip: assumption). Pressure: helmet 07-H01 (3 kPa), the others assumptions. It reaches what lies within 60 mm of the skin
+ * covered    a cap, a wool hat, a helmet or a scarf: it goes along with the head and drags over the hair when it is put on, pushed into place or taken off, and with a few of the turns of the head: 3 of 1,000 (07-M04: 1,640 an hour at work), which makes 5 an hour (assumption). Makers of locs name just these moments,
+ *            and say that hours under a snug hat rather slow the matting of new locs down. Pressure: helmet 07-H01 (3 kPa), the others assumptions. It reaches what lies within 60 mm of the skin
  * swimming   the water pulls hanging hair to and fro with every stroke of the arms, about 30 a minute (assumption); pressure between the locs: assumption
  * leaning    the back of the head against a headrest: as many small moves an hour as in bed (07-S06), and as many of them slip
  * scratching nails on the scalp: 10 rubs for each time (assumption), pressure of a hard hand (07-D14)
@@ -64,7 +65,7 @@ export const leans=([,y])=>rise(y,.2,.8)
  */
 export const strokesOf={
  moving:({minutes,what})=>{const [hz,g]=[[1.86,.3],[2.7,1.35],[2,.6]][what]??[1.86,.3];return [{kind:'move',rubs:minutes*60*hz,kPa:.12*g,reach:10,grip:grips.hair,wet:false,deep:Infinity}]},
- covered:({hours,what})=>{const [kPa,grip]=[[1,grips.cotton],[1.5,grips.wool],[3,grips.foam],[1,grips.satin],[1,grips.cotton]][what]??[1,grips.cotton];return [{kind:'cover',rubs:1640*.02*hours,kPa,reach:10,grip,wet:false,deep:60}]},
+ covered:({hours,what})=>{const [kPa,grip]=[[1,grips.cotton],[1.5,grips.wool],[3,grips.foam],[1,grips.satin],[1,grips.cotton]][what]??[1,grips.cotton];return [{kind:'cover',rubs:1640*.003*hours,kPa,reach:10,grip,wet:false,deep:60}]},
  swimming:({minutes})=>[{kind:'swim',rubs:30*minutes,kPa:.3,reach:20,grip:grips.hair,wet:true,deep:Infinity}],
  leaning:(hours,v)=>[{kind:'lean',rubs:v.nightMoves*v.nightSlip*hours/7.5,kPa:3,reach:13,grip:grips.cotton,wet:false,deep:Infinity,at:'back'}],
  scratching:times=>[{kind:'scratch',rubs:10*times,kPa:8.2,reach:10,grip:grips.hand,wet:false,deep:10}],

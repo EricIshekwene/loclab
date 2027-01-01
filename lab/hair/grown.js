@@ -17,10 +17,10 @@
 // What was done to a loc on certain days comes with its section or guide as `h.care` (care.js); without it only the habits count.
 // Where the head was parted anew on some day, it also brings `h.was`: the locs that this one was made of (parting.js). They are grown up
 // to that day first. `h.near` = its neighbours then.
-import {adjacent,partition} from '../grid.js'
+import {adjacent,evenly,gridKey,partition} from '../grid.js'
 import {scalpOf} from '../scalp/settings.js'
 import {countHoles,holeRecords,unitField,unitsInside} from '../scalp/follicle.js'
-import {emptyShare} from './areas.js'
+import {countedBy,headOf} from './holes.js'
 import {Schedule} from './care.js'
 import {Clock,phases} from './clock.js'
 import {Life} from './life.js'
@@ -36,6 +36,7 @@ import {across,cross} from './vectors.js'
 import {bent} from './way.js'
 const {PI,abs,ceil,floor,hypot,max,min,round,sqrt}=Math
 
+export {countedBy} from './holes.js'
 /** Bending stiffness of the mean hair of a case, about its flat side, when it is dry [N mm2]. @equation E pi/4 a b^3, a and b = half of its width and of its thickness */
 export const bendOf=s=>{const {hairModulus:E,hairWide:w,hairThin:t}=scalpOf(s);return 1000*E*PI/4*(w/2000)*(t/2000)**3}
 /** One dry hair of this head, as the stiffness of a loc needs it, see `guideOf` in shape.js. */
@@ -51,10 +52,6 @@ const jointMm=r=>min(5,max(3.5,1.35*r))
 /** Most joints of one loc in the motion engine. @source sim-engine.js; a loc of more than 1.7 m gets longer pieces, not fewer hairs */
 const mostJoints=480
 
-/** What decides which holes the head has and where: the same list, the same holes, whatever way the head is parted. `density` = holes per cm2 with those that are empty at the moment, mean of crown, back and temple.
- * @equation density = hairs per cm2 of the person / (1 - share of empty holes)
- */
-const headOf=s=>{const v=valuesOf(s);return {density:v.density/(1-emptyShare(v)),settings:scalpOf(s),width:s.width,depth:s.depth,seed:s.seed}}
 /** Every hole in a piece of scalp of this head, those with a hair and those that are empty at the moment, with the root of each. A section, the square of scalp and the scalp under a loc all take their holes from here, so one hole is the same in all of them.
  * @param {number[]} box - middle and size of the piece: u, v, width, height [rad] @param {object} s - settings of the case
  * @param {{day?:number,phaseOf?:Function,refine?:boolean}} [more] - see `holeRecords` in lab/scalp/follicle.js
@@ -68,8 +65,6 @@ const counts=new Map(),mostCounts=5400,know=(key,n)=>{while(counts.size>=mostCou
 /** A piece of scalp of one head, as a text. */
 const placeOn=(h,s)=>JSON.stringify([s.seed,countedBy(s),h.box])
 
-/** What decides how many holes a section has, and so which hair a number names: two cases of the same head with the same list count their hairs alike. */
-export const countedBy=s=>{const {density,settings,width,depth}=headOf(s);return [width,depth,density,settings.unitDensity]}
 
 /** Half width that a loc of so many hairs has where a hand has just gathered and twisted it [mm]; only used to say how far the hairs of a section run over the scalp before they stand up. @equation r^2 = hairs x section x 1.5 mm hair per mm of loc / `packCoil` / pi */
 const usualHalf=(count,section)=>sqrt(count*section*1.5/laws.packCoil/PI)
@@ -79,7 +74,7 @@ const pulled=v=>v.start===5&&!v.retwistEvery?.3:1
 const lives=new Map(),kept=new Map()
 const lifeOf=(seed,v,care)=>{const own=care.filter(e=>e.head),key=seed+JSON.stringify([v,own]);if(!lives.has(key)){while(lives.size>=8)lives.delete(lives.keys().next().value);lives.set(key,new Life({seed,values:v,care:own}))}return lives.get(key)}
 
-const keyOf=(h,s)=>{const scalp=scalpOf(s);return JSON.stringify([s.seed,h.id,h.box,h.p,h.n,s.width,s.depth,s.count,s.pattern,refined(s),valuesOf(s),scalp.unitDensity,scalp.hairWide,scalp.hairThin,scalp.hairSpread,scalp.hairModulus,scalp.follicleTurn,...(h.was?[h.was.key]:[])])},refined=s=>!!(s.coherentRoots&&s.wearDays>0)
+const keyOf=(h,s)=>{const scalp=scalpOf(s);return JSON.stringify([s.seed,h.id,h.box,h.p,h.n,s.width,s.depth,s.count,s.pattern,refined(s),valuesOf(s),scalp.unitDensity,scalp.hairWide,scalp.hairThin,scalp.hairSpread,scalp.hairModulus,scalp.follicleTurn,...(h.was?[h.was.key]:s.pattern===evenly&&h.near?[h.near.map(x=>x.box)]:[])])},refined=s=>!!(s.coherentRoots&&s.wearDays>0)
 /** How many sections are kept with their holes, their locs and the marks of these: 2 to 4 MB each. */
 let room=300
 /** Keeps fewer or more sections from now on, for a worker that knows how many it works on. */
@@ -117,7 +112,7 @@ const bowl=(at,rise,count)=>fit(count,k=>{const x=at[2*k],y=at[2*k+1];return [x*
 
 /** Sections that share a border with this one, see `adjacent` in lab/grid.js; none when the settings do not say how the head is parted. The parting of the last case is kept. */
 let parted={key:'',all:[]}
-function around(h,s){if(h.was)return h.near;if(!(s.count>0))return [];const key=s.count+' '+s.pattern;if(parted.key!==key)parted={key,all:partition(s)};return parted.all.filter(x=>adjacent(h,x))}
+function around(h,s){if(h.near)return h.near;if(!(s.count>0))return [];const key=gridKey(s);if(parted.key!==key)parted={key,all:partition(s)};return parted.all.filter(x=>adjacent(h,x))}
 
 const none=Object.freeze([])
 /** Goes on with a loc for which more was asked since. Only what is new on its present day has to be done now.

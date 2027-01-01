@@ -147,7 +147,12 @@ export interface Grown {
   half: number
   locked: number
   free: number
-  stage: 'loose' | 'half locked' | 'locked'
+  // New growth from the skin on: how long the loose stretch is, and the half locked one after it, along the loc.
+  root: {loose: number; half: number}
+  // How far it is, in the words of the trade, and what the rules in lab/hair/stages.js look at:
+  // shares of the loc, without the stretch next to the skin, with a hold at least every 10, 4 and 2 mm.
+  stage: 'Starter' | 'Budding' | 'Teen' | 'Mature' | 'Rooted'
+  reached: {bud: boolean; half: number; locked: number; firm: number; coil: number; closed: boolean}
   // The last hand that drew this loc from its neighbours, and how many hairs cross there still.
   opening: {day: number; slid: number; broke: number; left: number} | null
   // Hairs that broke under a comb, hairs that wore through, and what a strong pull tore off.

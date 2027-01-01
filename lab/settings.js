@@ -19,7 +19,7 @@ export const stages = ['Starter', 'Budding', 'Teen', 'Mature', 'Rooted']
 export const stageLengths = [42, 72, 109, 151, 206]
 export const stageCurls = [.8, .63, .46, .3, .21]
 export const stageDiameters = [6, 7, 7.5, 8, 9]
-export const patterns = ['Aligned', 'Staggered', 'Uneven']
+export const patterns = ['Aligned', 'Staggered', 'Uneven', 'Even']
 
 const {rate, fibreDensity} = withTwins({'hair.growthSpeed': hairBase['hair.growthSpeed'], 'hair.density': hairBase['hair.density']}), twinsOfPerson = {rate, fibreDensity}
 // The complete set of values a new case starts from.
@@ -156,7 +156,7 @@ export const startingLocks = ['gravity', 'density', 'damping', 'stiffness', 'wid
 export const liveKeys = drawn.filter(item => item.live).map(item => item.key)
 
 const plain = {
-  cohesion: [0, 2, .05], stage: [0, 4, 1], pattern: [0, 2, 1], seed: [1, 2147483646, 1],
+  cohesion: [0, 2, .05], stage: [0, 4, 1], pattern: [0, 3, 1], seed: [1, 2147483646, 1],
   lengthKey: [0, 2147483646, 1], growthKey: [0, 2147483646, 1], productionKey: [0, 2147483646, 1],
 }
 const ofScalp = Object.fromEntries([...scalpSettings, ...hairSettings].map(({key, min, max, step}) => [key, [min, max, step]]))

@@ -14,7 +14,7 @@ export const gramsOf=loc=>{let sum=0;for(let i=0;i<loc.size;i++)sum+=gramsAt(loc
 /** Stiffness of a loc against bending.
  * `loose` = hairs that slide on each other: each bends for itself, as the spring that it is. `felt` = hairs that hold each other: then the cut bends as one body of felt, whose own modulus is `felt` x E x packing^3.
  * @source springs: geometry and beam theory (Timoshenko). Yarns bend about as their single fibres do (.12 to .15 of the sum for wool yarn, 10-body BOD-035), so sliding hairs are the rule where nothing is felted. That a wad of fibres gets stiffer with the cube of its packing: van Wyk 1946 (04-FEL-025).
- *  How stiff a felted loc is was never measured. `felt` is an assumption between .003 and .05
+ *  How stiff a felted loc is was never measured. The pressure in such a wad is K E packing^3, so its modulus is 3 K E packing^3. Needled mats of polypropylene gave K = .0012 for fibres of 7.6 dtex to .0051 for 25.5 dtex (Alirezazadeh, Zarrebini and Ghane 2018, Indian Journal of Fibre & Textile Research 43, 31-35, https://core.ac.uk/download/297994214.pdf). So `felt` = 3 K lies between .0035 and .0153 there. That hair does the same is an assumption; it is coarser than all of them
  */
 export const felt=.01
 /** How stiff a hair in a coil is against the same hair stretched out, when the line on which it goes round is bent: 1 for a straight hair.
