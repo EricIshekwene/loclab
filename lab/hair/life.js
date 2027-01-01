@@ -33,6 +33,9 @@ export function nightShare([x,y],v,lying){
  return max(.02,share[0]*rise(-x,.2,.8)+share[1]*rise(x,.2,.8)+share[2]*rise(y,.2,.8)+share[3]*rise(-y,.2,.8))
 }
 
+/** The far part of a loc does not lie where it grows but where locs hang: at the sides and at the back. `share` = how much of a night it carries there, the mean of both sides and the back; `at` = way from the skin over which that changes [mm along the loc].
+ * @source calculated from the shares above; 60 mm is an assumption: about the way from the top of the head to where it turns steep */
+export const hanging={at:60,share:v=>(nightShare([1,0,0],v)+nightShare([-1,0,0],v)+nightShare([0,1,0],v))/3}
 /** Strokes of one wash at one place: the fingers rub the scalp, then the lather is squeezed through the length.
  * @param {object} v - values of the person @param {{minutes?:number,pressure?:number}} [o] - rubbing [min], force of each hand [N]
  * @equation rubs = rubs of the usual wash x minutes / 3; pressure = 4.7 kPa x (force / 5 N)^0.82, because a pressed fingertip gets wider

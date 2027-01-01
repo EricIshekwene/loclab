@@ -66,7 +66,7 @@ test('hairs that are pulled out leave empty holes, stay in the loc where somethi
 })
 test('a hair that breaks leaves the asked length on the scalp and grows on; what comes away is chosen, and nothing gets lost in the books',()=>{
  const at=400,plain=make().to(at),holes=[];for(let k=0;k<count&&holes.length<24;k++)if(plain.lengthOf(k)>30&&plain.clock.phase(k)===phases.growing&&plain.clock.stops[k]>at+40)holes.push(k)
- const leftMm=holes.map((_,i)=>i%4?1.5*i:0),snap=more=>make([{day:at,kind:'snap',holes,leftMm,where:{locs:['L01.06']},...more}]).to(at),pieces=l=>l.fallen.filter(f=>f.broken),before=holes.map(k=>plain.lengthOf(k))
+ const leftMm=holes.map((_,i)=>i%4?1.5*i:0),snap=more=>make([{day:at,kind:'snap',holes,leftMm,where:{locs:['L01.06']},...more}]).to(at),was=new Set(plain.fallen.filter(f=>f.broken).map(f=>[f.k,f.gen,f.part].join())),pieces=l=>l.fallen.filter(f=>f.broken&&!was.has([f.k,f.gen,f.part].join())),before=holes.map(k=>plain.lengthOf(k))
  for(const away of [0,1,2]){
   const l=snap({away}),long=k=>pieces(l).filter(f=>f.k===k).reduce((s,f)=>s+mmBetween(f.tip,f.root,f.speed,f.old,l.run[k]),0);holes.forEach((k,i)=>assert.ok(Math.abs(l.lengthOf(k)-leftMm[i])<1e-9,`hole ${k}: ${l.lengthOf(k)}, asked for ${leftMm[i]}`))
   assert.equal(l.counts().standing,plain.counts().standing);assert.equal(l.lost,plain.lost,'a broken end is no lost hair');for(let k=0;k<count;k++)if(!holes.includes(k))assert.equal(l.lengthOf(k),plain.lengthOf(k))

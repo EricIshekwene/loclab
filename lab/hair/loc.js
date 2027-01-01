@@ -13,10 +13,11 @@
 import {Clock} from './clock.js'
 import {module} from './days.js'
 import {laws as usualLaws,stagesOf} from './laws.js'
-import {Life,gate,nightShare,sleeping,washing} from './life.js'
+import {Life,gate,hanging,nightShare,sleeping,washing} from './life.js'
 import {exp,pow,rise} from './mathx.js'
 import {bell,draw,purposes as P} from './random.js'
-import {drawApart,reach,slide,strewn,tools} from './roots.js'
+import {breaks,drawApart,reach,slide,strewn,tools} from './roots.js'
+import {combing,lint,loadOf,outside,pulls,scales,sunOf,wearOf} from './wear.js'
 const {PI,ceil,floor,max,min,sqrt}=Math
 
 /** Hair in one piece, for a hair of average speed [mm]. */
@@ -39,16 +40,16 @@ export const starts=[{name:'Comb coils',order:.95,coil:.69},{name:'Two-strand tw
 /** What a retwist makes of loose hair. `steady` = share of the shortening in a wash that it keeps away: an interlocked root is a knot, a rolled one is a single twist that nothing holds.
  * `opens` = share of the law `untwist` that acts on it: a wash opens a roll (06-P09), but the loops of an interlock only the way back through them opens; it stays neat 4 to 8 times longer (06-I11).
  * `reach` = loc below the new growth that is rolled with it [mm]: "the new growth plus about the first inch of mature loc" (06-P03, trade article); the comb is taken to do the same,
- * an interlock pulls the loc through its base and turns only the new growth. The first three are the choices of `retwistBy`; fingers twist like a comb, because no difference was found.
+ * an interlock pulls the loc through its base and turns only the new growth. `comb` = combings that it equals for the loose hair: a comb twist is one, the others are parts of it (assumption). The first three are the choices of `retwistBy`; fingers twist like a comb, because no difference was found.
  * @source `order`, `coil` and `steady` are assumptions, read off photos of fresh retwists of 4C hair */
-export const retwists=[{name:'Palm roll',order:.9,coil:.19,steady:0,opens:1,reach:25},{name:'Comb twist',order:.9,coil:.25,steady:0,opens:1,reach:25},{name:'Interlock',order:.9,coil:.126,steady:.8,opens:0,reach:0},{name:'Finger twist',order:.9,coil:.25,steady:0,opens:1,reach:25}]
+export const retwists=[{name:'Palm roll',order:.9,coil:.19,steady:0,opens:1,reach:25,comb:.3},{name:'Comb twist',order:.9,coil:.25,steady:0,opens:1,reach:25,comb:1},{name:'Interlock',order:.9,coil:.126,steady:.8,opens:0,reach:0,comb:.5},{name:'Finger twist',order:.9,coil:.25,steady:0,opens:1,reach:25,comb:.3}]
 
 // Lists in the memory of days.c, in the same order as there.
 const settings=['day','size','from','fallen','lost','lostMm','cutMm','farthest','g0','night','own','wide','rest','newHair','wind','windShare','loops','loss','tail','stir','squash','pack','packLoose','packCoil','packLocked','packHold','stiffen','shrink','untwist','drawIn','endFree','half','seed','loc','broad','long','reachTips','reachRoots','reachHooks','scalesWith','scalesAgainst','friction','wetter','skin','since','knots','twistHolds','hookHolds','drag','dragAt','dragPower','ways']
-/** Counts that only this file keeps, behind the ways of twisting in the same list. */
-const tallies={slid:80,broke:81}
+/** More of the same list, behind the ways of twisting: what has happened so far, and the numbers of wear (wear.js). `slid` and `broke` are kept by this file alone. */
+const more=Object.fromEntries(['halves','combed','wornOff','torn','tears','slid','broke','outer','wearOff','wearIn','bare','lints','lintOut','catches','catchAt','holdsWith','breaksAt','together','pulls','hangs','hangAt','load'].map((name,i)=>[name,75+i]))
 const holes=['run','area','first','born','stops','falls','next','speed','generation','out','full','bornAt','stopAt','gone','cutOff','cutAt','natural','breaks','named','across','along','stretchX','stretchY']
-const pieces=['hairs','hair','volume','holds','order','packing','contour','added','steady','opens','ownCoil','style','turned','luck','closed','tangled','hooked','hookSum','hookMade']
+const pieces=['hairs','hair','volume','holds','order','packing','contour','added','steady','opens','ownCoil','style','turned','luck','closed','tangled','hooked','hookSum','hookMade','worn','wornIn','sound','soundIn','lint','frayed','frays','later','laterWet','laterGain']
 const fallen=['k','gen','tip','root','speed','born','old','part','age','broken']
 /** Of every hair, for its tip and then for its root end: how far it is on the way to its next winding, windings it has made. Hairs are numbered: first the one that stands in each hole, then the fallen ones. */
 const ends=4
@@ -62,7 +63,7 @@ export const mmBetween=(tip,root,speed,old,run)=>old?max(0,min(run,root)-tip)+sp
 /** Before a retwist the roots are opened strand by strand, and afterwards every hair is turned to its own loc. The hair is damp then, as it is after a wash. @source 06-RTS-P01 to P04, S11, S16 */
 const forTwist={over:tools[1].over,damp:1,gathered:true}
 const twists=e=>e.kind==='retwist'||e.kind==='interlock'
-const at=Object.freeze(Object.fromEntries(settings.map((name,i)=>[name,i]))),settingRoom=96,strokeSize=6,dayStart=3,daySize=dayStart+4*strokeSize
+const at=Object.freeze(Object.fromEntries(settings.map((name,i)=>[name,i]))),settingRoom=112,strokeSize=7,dayStart=4,daySize=dayStart+4*strokeSize,wayRoom=6
 
 /** The fast program, one for all locs of a page or a worker: a browser keeps gigabytes of addresses free for each and allows about a hundred.
  * A loc has lists of its own and lends them to the program while it works, see `#with`. */
@@ -96,8 +97,9 @@ export class Loc{
   const from=floor(low/piece)-1,L=this.laws,rest=max(1.02,1/values.coilRise),begun=1+(rest-1)*this.start.coil,now={day:0,size:ceil(high/piece)+1-from,from,farthest:high,night:nightShare(normal,values),own:exp(L.luckLoc*bell(seed,P.loc,id)),wide:2*sqrt(mean/PI),rest,newHair:values.newHairMm,half:stagesOf.halfLocked,seed,loc:id>>>0,broad:this.plot.width,long:this.plot.depth,reachTips:reach.tips,reachRoots:reach.roots,reachHooks:reach.hooks,scalesWith:slide.friction.young,scalesAgainst:slide.friction.fallen,drag:slide.drag,dragAt:slide.at,dragPower:slide.power,wetter:slide.wet,friction:values.friction??1,...L}
   this.#fit(now.size,64)
   for(const name of settings)this.#s[at[name]]=now[name]??0
-  retwists.forEach((r,i)=>{[r.order,1+(rest-1)*r.coil,r.steady,r.opens,r.reach].forEach((x,j)=>{this.#s[at.ways+5*i+j]=x})})
-  this.run.set(run??new Float64Array(count));this.area.set(section);this.first.set(first);this.named.set(this.who);this.across.set(this.plot.x);this.along.set(this.plot.y);if(this.plot.stretch){this.stretchX.set(this.plot.stretch[0]);this.stretchY.set(this.plot.stretch[1])}else{this.stretchX.fill(1);this.stretchY.fill(1)}this.cutAt.fill(-1e18);this.#lucky(0);for(let k=0;k<count;k++)this.#hole(k)
+  retwists.forEach((r,i)=>{[r.order,1+(rest-1)*r.coil,r.steady,r.opens,r.reach,r.comb].forEach((x,j)=>{this.#s[at.ways+wayRoom*i+j]=x})})
+  const wear={outer:outside.share,wearIn:outside.inside,wearOff:scales.perStroke,bare:scales.start-scales.bare,lints:lint.perStroke,lintOut:lint.washedOut,catches:combing.catches,catchAt:combing.at,holdsWith:slide.tangle*(values.friction??1)*stiff,breaksAt:breaks.hair,together:pulls.together,pulls:pulls.mean,hangs:hanging.share(values),hangAt:hanging.at,load:loadOf(values,mean,stiff),...o.wear};for(const name in wear)this.#s[more[name]]=wear[name]
+  this.run.set(run??new Float64Array(count));this.area.set(section);this.first.set(first);this.named.set(this.who);this.sound.fill(1);this.soundIn.fill(1);this.across.set(this.plot.x);this.along.set(this.plot.y);if(this.plot.stretch){this.stretchX.set(this.plot.stretch[0]);this.stretchY.set(this.plot.stretch[1])}else{this.stretchX.fill(1);this.stretchY.fill(1)}this.cutAt.fill(-1e18);this.#lucky(0);for(let k=0;k<count;k++)this.#hole(k)
   for(let i=0;i<now.size;i++){
    const old=from+i<0,o=old?this.start.order:0,twisted=old&&this.start.pulled;this.order[i]=o;this.packing[i]=L.packLoose+(L.packCoil-L.packLoose)*o;this.contour[i]=old?begun:rest;this.ownCoil[i]=old&&!twisted?begun:rest
    if(twisted){this.added[i]=o;this.steady[i]=this.start.steady;this.opens[i]=this.start.opens}
@@ -159,10 +161,10 @@ export class Loc{
   const c=this.clock,g=c.growth;for(const name of ['born','stops','falls','next','speed','generation'])this[name][k]=c[name][k]
   this.bornAt[k]=g.at(c.born[k]);this.stopAt[k]=g.at(c.stops[k]);this.full[k]=0
  }
- /** Writes one day for the fast program: water, twisting, friction against the usual one, and up to four kinds of strokes. */
- #write(q,{wet=0,twist=0,slick=1,strokes}){
-  const L=this.laws,d=this.#d;d.fill(0,q,q+daySize);d[q]=wet;d[q+1]=twist;d[q+2]=slick;q+=dayStart
-  for(const s of strokes){const rubs=s.rubs*gate(s.grip);if(!(rubs>0))continue;d[q]=rubs;d[q+1]=s.kPa/1000/(L.soft*.1*young*(s.wet?wetYoung:1));d[q+2]=s.wet?L.bundleWet:L.bundleDry;d[q+3]=s.deep===Infinity?0:s.deep;d[q+4]=s.kind==='night'?1:0;d[q+5]=s.wet?1:0;q+=strokeSize}
+ /** Writes one day for the fast program: water, twisting, friction against the usual one, sun, and up to four kinds of strokes. */
+ #write(q,{wet=0,twist=0,slick=1,sun=0,strokes}){
+  const L=this.laws,d=this.#d;d.fill(0,q,q+daySize);d[q]=wet;d[q+1]=twist;d[q+2]=slick;d[q+3]=sun;q+=dayStart
+  for(const s of strokes){const rubs=s.rubs*gate(s.grip);if(!(rubs>0))continue;d[q]=rubs;d[q+1]=s.kPa/1000/(L.soft*.1*young*(s.wet?wetYoung:1));d[q+2]=s.wet?L.bundleWet:L.bundleDry;d[q+3]=s.deep===Infinity?0:s.deep;d[q+4]=s.kind==='night'?1:0;d[q+5]=s.wet?1:0;d[q+6]=wearOf(s);q+=strokeSize}
  }
  /** Hands growth and strokes of these days to the fast program. An act on a certain day takes the place of the same habit on that day. */
  #days(from,end){
@@ -172,7 +174,7 @@ export class Loc{
    if(washed&&acts?.some(e=>e.kind==='wash')){washed=false;strokes=strokes.filter(s=>s.deep===Infinity&&s.kind!=='squeeze')}
    if(retwisted&&acts?.some(twists))retwisted=false
    if(night){const v=this.life.at(day),share=nightShare(this.normal,v,night.side);strokes=strokes.map(s=>s.kind==='night'?{...sleeping(v,{cover:night.cover,hours:night.hours,luck:this.life.luck(day)*share}),kind:'this night'}:s)}
-   this.#write(i*daySize,{wet:washed?1:0,twist:retwisted?by+1:0,strokes})
+   this.#write(i*daySize,{wet:washed?1:0,twist:retwisted?by+1:0,sun:sunOf(this.life.at(day).sunHours??0),strokes})
   }
  }
  /** Goes to a later day. What was asked for on a day is done at its end, in the order of the list. */
@@ -194,7 +196,9 @@ export class Loc{
  /** What was asked for on the present day. */
  #today(){for(const e of this.#acts.get(this.day)??[])this.happen(e)}
  /** Strokes now, on the present day. @param {{wet?:number,slick?:number,strokes:object[]}} o - how far the hair is wet, 0 to 1; friction of hair on hair against the usual one; strokes as in life.js */
- act(o){this.#with(x=>{this.#write(0,o);x.act()});return this}
+ act(o){this.#spare();this.#with(x=>{this.#write(0,o);x.act()});return this}
+ /** Room for hairs that break while something is done: one from each hole, as in `go` of days.c. */
+ #spare(n=0){const need=this.#s[at.fallen]+n+this.count+64;if(need>=this.#goneRoom)this.#fit(this.#room,2*need)}
  /** Does one act now, on the present day. @param {object} e - event as in events.js: kind and options; `hairs` counts the hairs of this loc, `holes` names them */
  happen(e){
   const c=this.clock,v=this.life.at(this.day);c.to(this.day)
@@ -205,13 +209,13 @@ export class Loc{
    if(v.separateBy>1)this.separate({damp:1})
   }else if(e.kind==='rain')this.act({wet:1-exp(-e.minutes/soaked),strokes:[]})
   else if(e.kind==='separate'){if(!e.after||v.separateBy>(e.after==='wash'?1:0))this.separate({force:e.force,lift:e.liftMm,over:tools[e.tool??0].over,damp:e.damp??0,from:e.from})}
-  else if(twists(e)){if(v.separateBy>0)this.separate(forTwist);this.#with(x=>{this.#s[at.since]=this.day;x.retwist(e.kind==='interlock'?2:[0,1,3][e.how??0])})}
+  else if(twists(e)){if(v.separateBy>0)this.separate(forTwist);this.#spare();this.#with(x=>{this.#s[at.since]=this.day;x.retwist(e.kind==='interlock'?2:[0,1,3][e.how??0])})}
   else if(e.kind==='cut')this.cut(e.fromTipMm)
   else if(e.kind==='pluck'||e.kind==='shed'||e.kind==='childbirth'){
-   const hit=c.happen(e);if(this.#s[at.fallen]+hit.length+1>=this.#goneRoom)this.#fit(this.#room,2*(this.#goneRoom+hit.length))
+   const hit=c.happen(e);this.#spare()
    for(const k of hit)this.#hole(k);if(e.kind==='pluck')this.#with(x=>{for(const k of hit)x.pluck(k,e.away??0)})
   }else if(e.kind==='snap'){
-   const left=k=>Array.isArray(e.leftMm)?e.leftMm[e.holes.indexOf(k)]:e.leftMm,hit=c.pick(e,k=>this.lengthOf(k)>left(k)+1e-6);if(this.#s[at.fallen]+hit.length+1>=this.#goneRoom)this.#fit(this.#room,2*(this.#goneRoom+hit.length))
+   const left=k=>Array.isArray(e.leftMm)?e.leftMm[e.holes.indexOf(k)]:e.leftMm,hit=c.pick(e,k=>this.lengthOf(k)>left(k)+1e-6);this.#spare()
    this.#with(x=>{for(const k of hit)x.snap(k,this.placeOn(k,left(k)),e.away??0)})
   }else throw new Error(`A loc does not know what "${e.kind}" is.`)
   return this
@@ -229,7 +233,7 @@ export class Loc{
    const all={slid:[],broke:[],left:[]}
    // Once more after hairs broke: one with a knot on either side of the neighbour's hairs has to break twice.
    for(let round=0;round<4;round++){
-    const {slid,broke,left,closed}=drawApart(this,o),n=this.#s[at.fallen];if(n+broke.length+1>=this.#goneRoom)this.#fit(this.#room,2*(this.#goneRoom+broke.length))
+    const {slid,broke,left,closed}=drawApart(this,o);this.#spare(broke.length)
     // A hair that is drawn out of the neighbour is this loc's own again, and that end of it is loose. One that is drawn out of this loc stays with the neighbour.
     // One that breaks leaves what lies beyond the break with the neighbour; one with a knot breaks at the knot, and the rest of it slides out.
     const gone=new Map(),goes=h=>h.q>=0&&h.ownForce<=h.force,take=(h,from,to)=>gone.set(h.q,[...gone.get(h.q)??[],[from,to,h.to+1]]);let parts=0
@@ -238,13 +242,17 @@ export class Loc{
     // From the end of their list on, because a fallen hair that goes gives its number to the last one.
     for(const [q,pieces] of [...gone].sort((a,b)=>b[0]-a[0]))for(const [from,to,into] of pieces){const was=x.clip(q,from,to);if(was===2)break;parts+=was;x.release(this.count+q,into)}
     for(const [to,low,high] of closed)for(let i=low;i<=high;i++)if(this.at(i)>=0)this.closed[i]=(this.closed[i]|1<<to)>>>0
-    this.#s[tallies.slid]+=slid.length;this.#s[tallies.broke]+=parts;all.slid.push(...slid);all.broke.push(...broke);all.left=left;if(!parts)break
+    this.#s[more.slid]+=slid.length;this.#s[more.broke]+=parts;all.slid.push(...slid);all.broke.push(...broke);all.left=left;if(!parts)break
    }
    return all
   })
  }
  /** Hairs that a hand drew out of a neighbour, and hairs that broke while it did, since day 0. */
- get parted(){return {slid:this.#s[tallies.slid],broke:this.#s[tallies.broke]}}
+ get parted(){return {slid:this.#s[more.slid],broke:this.#s[more.broke]}}
+ /** What years did so far: hairs that broke under a comb, hairs that wore through at the surface, how often the loc tore at a strong pull, and hair that went with the torn ends [mm], which is part of `cutMm`. */
+ get wear(){const s=this.#s;return {combed:s[more.combed],wornOff:s[more.wornOff],tears:s[more.tears],tornMm:s[more.torn]}}
+ /** Pull that the loc bears at every piece today [N], see `strength` in days.c. @returns {Float64Array} */
+ strength(){return this.#with(x=>{x.bears();return this.#there(11,this.size).slice()},true)}
  /** First piece of the loc: where at least a few hairs lie beside each other. What is longer stands alone. */
  get end(){let most=0,i=0;for(let j=0;j<this.size;j++)most=max(most,this.hairs[j]);while(i<this.size-1&&this.hairs[i]<max(4,few*most))i++;return i}
  /** Place that lies so far from the end of the loc [mm along the loc]. */
@@ -253,7 +261,7 @@ export class Loc{
   return top
  }
  /** The new growth is combed together, stretched and turned into the loc, today, in the usual way of this person. */
- retwist(){this.#with(x=>x.retwist(this.life.at(this.day).retwistBy));return this}
+ retwist(){this.#spare();this.#with(x=>{this.#s[at.since]=this.day;x.retwist(this.life.at(this.day).retwistBy)});return this}
  /** Ages of the head [days] at which this loc was washed and retwisted so far, by habit or because somebody asked for it. */
  get past(){
   const day=this.day,b=this.life.before(day,true),done=(list,is)=>{const asked=this.care.filter(e=>e.day<=day&&is(e)).map(e=>e.day);return [...list.map(d=>d+1).filter(d=>!asked.includes(d)),...asked].sort((x,y)=>x-y)}
@@ -317,12 +325,12 @@ export class Loc{
   const out=[],top=this.skin;for(let i=0;i<this.size;i++){const x=this.at(i),part=min(1,(top-x)/piece);if(!(this.hairs[i]>.5)||part<=0)continue;const long=piece*part/this.contour[i],wide=sqrt(4*this.volume[i]/(PI*this.packing[i]*piece/this.contour[i]));out.push({i,place:x,long,wide,free:1/max(1e-9,this.holds[i]),holds:this.holds[i],order:this.order[i],packing:this.packing[i],contour:this.contour[i],hairs:this.hairs[i]})}
   return out
  }
- /** Numbers of the loc, counted from its hairs. */
+ /** Numbers of the loc, counted from its hairs. `held` = hairs that came out of the skin and are still in the loc; `parts` = outer ends of hairs that broke, which lie in it too and are no hairs of their own. */
  counts(){
-  const b=this.body(),length=b.reduce((s,p)=>s+p.long,0),volume=this.volume.subarray(0,this.size).reduce((s,x)=>s+x,0),c=this.clock;let standing=0,growing=0
+  const b=this.body(),parts=this.#f.subarray(fieldOf.broken*this.#goneRoom,fieldOf.broken*this.#goneRoom+this.fallenCount).reduce((n,x)=>n+(x>0?1:0),0),held=this.fallenCount-parts,length=b.reduce((s,p)=>s+p.long,0),volume=this.volume.subarray(0,this.size).reduce((s,x)=>s+x,0),c=this.clock;let standing=0,growing=0
   for(let k=0;k<this.count;k++)if(!this.out[k]&&c.generation[k]>=0&&c.born[k]<=this.day){standing++;if(this.day<c.stops[k])growing++}
   const share=test=>b.reduce((s,p)=>s+(test(p)?p.long:0),0)/length
-  return {day:this.day,length,width:sqrt(4*b.reduce((s,p)=>s+p.wide*p.wide*PI/4*p.long,0)/PI/length),grams:1.3*volume/1000,hairs:standing+this.#s[at.fallen],standing,growing,held:this.#s[at.fallen],lost:this.lost,
+  return {day:this.day,length,width:sqrt(4*b.reduce((s,p)=>s+p.wide*p.wide*PI/4*p.long,0)/PI/length),grams:1.3*volume/1000,hairs:standing+held,standing,growing,held,parts,lost:this.lost,
    loose:share(p=>p.free>stagesOf.halfLocked),half:share(p=>p.free<=stagesOf.halfLocked&&p.free>stagesOf.locked),locked:share(p=>p.free<=stagesOf.locked)}
  }
 }

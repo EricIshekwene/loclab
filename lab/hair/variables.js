@@ -91,6 +91,8 @@ export const variables=Object.freeze([
  row('Life','nightSlip','Share of them that moves hair','share',.5,[0,1,.05],{spread:{law:'even',low:.1,high:.9},evidence:assumption,ids:'07-X03',...sources.nobody,help:'The rest only rolls the head with the pillow.'}),
  row('Life','sideShare','Night on the side','share',.54,[0,1,.01],{spread:{law:'bell',sd:.18},evidence:measured,ids:'07-S01 to S03',...sources.sleep,help:'Back 37 % and front 7 % on average; the back takes what the side leaves.'}),
  row('Life','touches','Touches an hour','',12.7,[0,200,.1],{spread:{law:'logbell',sd:.6},evidence:measured,ids:'07-T01',...sources.touch,help:'Hands in the hair, awake.'}),
+ row('Life','sunHours','Outdoors a day','h',1.8,[0,16,.1],{spread:{law:'logbell',sd:.6},evidence:measured,ids:'08-C13 for what it does',...sources.outdoors,
+  help:'Sun takes strength and dark colour from the hairs that lie outside. People in the United States spend 7.6 % of the day outdoors on average; how much that differs between people is an assumption.'}),
  // ------------------------------------------------------------ care
  row('Care','start','Started as','',0,[0,5,1],{common:true,options:['Comb coils','Two-strand twists','Braids','Palm rolled','Interlocked','Left alone'],spread:{law:'even',low:0,high:5},evidence:'input',...sources.choice,help:'How the first locs were made on day 0.'}),
  row('Care','retwistEvery','Retwisted every','weeks',5,[0,520,1],{common:true,spread:{law:'logbell',sd:.5},evidence:professional,ids:'06-P10, P12, P19',...sources.retwist,help:'0 = never. A retwist looks neat for about 10 days.'}),

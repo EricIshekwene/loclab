@@ -1,5 +1,5 @@
 // The days of one loc, one after the other: hair grows, falls and arrives, and every stroke of the day moves what is there.
-// loc.js fills the arrays, calls `enter`, then `go`, then `leave`, and reads them again. Here are the laws, step 1 to 8; what each
+// loc.js fills the arrays, calls `enter`, then `go`, then `leave`, and reads them again. Here are the laws, step 1 to 10; what each
 // number means, how sure it is and where it is to come from stands in laws.js, the reasons in docs/.
 //
 // Every tangle is an entry of its own: two hairs, the place where they are wound round each other, the day on which that happened,
@@ -17,17 +17,18 @@ extern unsigned char __heap_base;
 
 // Same order as `settings`, `holes`, `pieces`, `fallen`, `ends` in loc.js.
 enum {DAY,SIZE,FROM,FALLEN,LOST,LOSTMM,CUTMM,FARTHEST,G0,NIGHT,OWN,WIDE,REST,NEWHAIR,WIND,WINDSHARE,LOOPS,LOSS,TAIL,STIR,SQUASH,PACK,PACKLOOSE,PACKCOIL,PACKLOCKED,PACKHOLD,STIFFEN,SHRINK,UNTWIST,DRAWIN,ENDFREE,HALF,
- SEED,LOC,BROAD,LONG,REACHTIPS,REACHROOTS,REACHHOOKS,SCALESWITH,SCALESAGAINST,FRICTION,WETTER,SKIN,SINCE,KNOTS,TWISTHOLDS,HOOKHOLDS,DRAG,DRAGAT,DRAGPOWER,WAYS=51,SETTINGS=96};
+ SEED,LOC,BROAD,LONG,REACHTIPS,REACHROOTS,REACHHOOKS,SCALESWITH,SCALESAGAINST,FRICTION,WETTER,SKIN,SINCE,KNOTS,TWISTHOLDS,HOOKHOLDS,DRAG,DRAGAT,DRAGPOWER,WAYS=51,HALVES=75,COMBED,WORNOFF,TORN,TEARS,OUTER=82,WEAROFF,WEARIN,BARE,LINTS,LINTOUT,CATCHES,CATCHAT,HOLDSWITH,BREAKSAT,TOGETHER,PULLS,HANGS,HANGAT,LOAD,SETTINGS=112};
 enum {RUN,AREA,FIRST,BORN,STOPS,FALLS,NEXT,SPEED,GEN,OUT,FULL,BORNAT,STOPAT,GONEMM,CUTOFF,CUTAT,NATURAL,BREAKS,NAME,ACROSS,ALONG,STRETCHX,STRETCHY,HOLES};
-enum {HAIRS,HAIR,VOLUME,HOLDS,ORD,PACKING,CONT,ADDED,STEADY,OPENS,OWNCOIL,STYLE,TURNED,LUCK,CLOSED,TANGLES,HOOKED,HOOKSUM,HOOKMADE,PIECES};
-enum {FORCE=PIECES,WETFORCE,MESS,DEEP,KEEP,GAIN,OPEN,ROOM,ALLPIECES}; // these last one day and are not kept
+enum {HAIRS,HAIR,VOLUME,HOLDS,ORD,PACKING,CONT,ADDED,STEADY,OPENS,OWNCOIL,STYLE,TURNED,LUCK,CLOSED,TANGLES,HOOKED,HOOKSUM,HOOKMADE,WORN,WORNIN,SOUND,SOUNDIN,LINT,FRAYED,FRAYS,LATER,LATERWET,LATERGAIN,PIECES};
+enum {FORCE=PIECES,WETFORCE,MESS,DEEP,KEEP,GAIN,OPEN,ROOM,RUBBED,STRONG,NIGHTS,RESTS,ALLPIECES}; // these last one day and are not kept
 enum {WHO,GENERATION,TIP,ROOT,HAIRSPEED,BIRTH,OLD,PART,AGE,BROKEN,GONES};
 // Of every hair, for its tip and then for its root end: how far it is on the way to its next winding, windings it has made.
 enum {SUM,MADE,ENDS=4};
-// A day: how far its water wets the hair (0 to 1), how the hair is twisted at its end (0 = not, else number of the way + 1), friction of hair on hair against the usual one, strokes.
-enum {WET,TWIST,SLICK,STROKES,RUBS=0,PRESS,SLIDE,FADE,ATNIGHT,ISWET,STROKE,DAYSIZE=STROKES+4*STROKE};
-// A way of twisting: order, hair per mm of loc, share of the shortening in water that it keeps away, share of it that water opens, loc below the new growth that is twisted too [mm].
-enum {TOORDER,TOCOIL,TOSTEADY,TOOPENS,TOREACH,WAY};
+// A day: how far its water wets the hair (0 to 1), how the hair is twisted at its end (0 = not, else number of the way + 1), friction of hair on hair against the usual one, what the sun takes from hair that lies outside (as the exponent of e), strokes.
+// A stroke: how many, how hard, share of it that works in a coil, way along the hair over which it fades, is it one of the night, is the hair wet, and how much it wears the outside of a loc against one that rubs over cotton at night.
+enum {WET,TWIST,SLICK,SUN,STROKES,RUBS=0,PRESS,SLIDE,FADE,ATNIGHT,ISWET,WEARS,STROKE,DAYSIZE=STROKES+4*STROKE};
+// A way of twisting: order, hair per mm of loc, share of the shortening in water that it keeps away, share of it that water opens, loc below the new growth that is twisted too [mm], combings that it equals for the loose hair.
+enum {TOORDER,TOCOIL,TOSTEADY,TOOPENS,TOREACH,TOCOMB,WAY};
 /** One tangle. `a` = the hair that made it, with its kind (tip, root end, hook), the neighbouring loc it reaches into + 1, and in the last bit 1 when it is a knot; `b` = the hair it holds on to; `left` = how much more it stands before it slips; `x` = its place; `since` = age of the head at which it was there first.
  *  Only here: `na`, `nb` = the next tangle of each of the two hairs on the way to the skin; `rank` = how many tangles each of them has beyond this one, towards its tip and towards its loose root end (255 = that end is held); `piece`. */
 typedef struct {word a,b,left;float x,since;word na,nb,rank,piece;} tangle;
@@ -79,7 +80,7 @@ void export(place)(int c,int r,int g,int d,int b,int m,int n){
  freeTo=p;p+=2*hairs;limitOf=p;p+=2*hairs;headOf=(word *)p;numberOf=(int *)(headOf+hairs);lastOf=numberOf+hairs;olderOf=lastOf+c;strokes=(word *)(olderOf+g);carryOf=(int *)(strokes+2*r);carry=(number *)(((unsigned long)(carryOf+2*hairs)+15)&~15ul);twist=carry+r+1;drag=twist+r+1;T=(tangle *)(((unsigned long)(drag+r)+15)&~15ul);
  upTo((unsigned long)(T+n+1));
 }
-int export(where)(int list){void *a[]={S,H,P,F,E,B,C,G,D,T,packed};return (int)(unsigned long)a[list];}
+int export(where)(int list){void *a[]={S,H,P,F,E,B,C,G,D,T,packed,part(STRONG)};return (int)(unsigned long)a[list];}
 
 static int pieceOf(number x){const int i=whole(x/piece+1e-12)-(int)S[FROM],n=(int)S[SIZE];return i<0?0:i>=n?n-1:i;}
 /** Volume of the first `mm` of a hair against its full cross section [mm]. A hair is thin at the tip it was born with: thickness .4 + .6 smooth(mm / own), as in
@@ -137,8 +138,10 @@ static int holeOf(int h){return h<count?h:(int)fell(WHO)[h-count];}
 static number tipAt(int h){return h<count?tipOf(h):fell(TIP)[h-count];}
 static number rootAt(int h){return h<count?rootOf(h):fell(ROOT)[h-count];}
 static word nameOf(int h){return (word)(long long)hole(NAME)[holeOf(h)];}
+/** Parts of a hair that stands are numbered 0, 1, 2 and so on, as often as it breaks. When a fallen one breaks, its inner part gets a number from here on, a new one for each break in this loc. */
+enum {PARTS=1000};
 /** Which row of draws belongs to a loose end: generation of the hair, part that it is after it broke, tip or root end. */
-static word rowOf(int h,int which){const number g=h<count?hole(GEN)[h]:fell(GENERATION)[h-count],p=h<count?hole(BREAKS)[h]:fell(PART)[h-count];return (word)((int)g+1)*64u+(word)least(p,15)*4u+(word)which;}
+static word rowOf(int h,int which){const number g=h<count?hole(GEN)[h]:fell(GENERATION)[h-count],p=h<count?hole(BREAKS)[h]:fell(PART)[h-count];return (word)((int)g+1)*64u+(p<PARTS?(word)least(p,15)*4u:(word)(p-PARTS+1)*0x9e3779b1u)+(word)which;}
 static number firstLimit(int h,int which){return -ln(chance(nameOf(h),rowOf(h,which),(word)end(MADE,which)[h]*DRAWS));}
 /** A new loose end: it has no windings yet. */
 static void newEnd(int h,int which){end(SUM,which)[h]=end(MADE,which)[h]=0;limitOf[2*h+which]=firstLimit(h,which);}
@@ -220,18 +223,6 @@ void export(first)(int k,int cut){const number l=hole(FIRST)[k],r=hole(RUN)[k];h
 /** Last day of the hair of hole k before its hole gets the next one. */
 void export(last)(int k){const int d=(int)(S[DAY]-S[G0]);if(!(hole(OUT)[k]>0)&&hole(GEN)[k]>=0)falls(k);grow(k,G[d],G[d+1]);hole(FULL)[k]=hole(BREAKS)[k]=0;hole(CUTAT)[k]=-1e18;}
 
-/** Loose hair is combed together, stretched and turned into the loc: all new growth and, below it, the first `TOREACH` mm of the loc. What is locked
- *  already keeps its shape, and a coil or twist that is still in order is not stretched. Every piece remembers how much of its order comes from
- *  twisting, and in which ways it was twisted. */
-void export(retwist)(int way){
- const number *w=S+WAYS+way*WAY,*hairs=part(HAIRS),*hair=part(HAIR),*holds=part(HOLDS);number *order=part(ORD),*contour=part(CONT),*packing=part(PACKING),*added=part(ADDED),*steady=part(STEADY),*opens=part(OPENS),*style=part(STYLE),*turned=part(TURNED),below=0;
- for(int i=(int)S[SIZE]-1;i>=0;i--){
-  if(!(hairs[i]>0))continue;
-  const number h=holds[i]*S[HALF],open=1/(1+h*h),o=order[i];if(open*(1-o)<.5&&(below+=hair[i]/hairs[i]/contour[i])>w[TOREACH])break;
-  const number more=most(0,w[TOORDER]-o)*open,had=added[i],all=had+more;order[i]=o+more;contour[i]+=(w[TOCOIL]-contour[i])*more/w[TOORDER];if(packing[i]<S[PACKCOIL])packing[i]+=(S[PACKCOIL]-packing[i])*open;
-  if(more>0){steady[i]=(steady[i]*had+w[TOSTEADY]*more)/all;opens[i]=(opens[i]*had+w[TOOPENS]*more)/all;added[i]=all;turned[i]=S[SINCE];if(more>had)style[i]=way+1;}
- }
-}
 /** Takes hair h out of all its tangles from one place to another. */
 static void loosen(int h,number from,number to){
  for(word j=headOf[h];j!=nothing;){tangle *t=T+j;const word n=*nextOf(t,h);if(t->x>=from&&t->x<=to)untie(j);j=n;}
@@ -270,15 +261,43 @@ static void drop(int today){
 static void handled(int away){const int q=(int)S[FALLEN]-1;if(away==1)loosen(count+q,-1e300,1e300);if(away!=2)fell(AGE)[q]=1e300;drop(0);}
 /** The hair of hole k is pulled out of the skin now. */
 void export(pluck)(int k,int away){falls(k);handled(away);}
-/** The hair of hole k breaks at the place x, or is cut there. Its outer part is a loose hair from now on, with what holds it; what stands grows on, with a blunt end. @returns 0 when there is no hair at this place */
-int export(snap)(int k,number x,int away){
- const number tip=tipOf(k);if(hole(OUT)[k]>0||hole(GEN)[k]<0||!(tip<x))return 0;
- const int q=(int)S[FALLEN]++,h=count+q,old=kindOf(k);
- fell(WHO)[q]=k;fell(GENERATION)[q]=hole(GEN)[k];fell(TIP)[q]=tip;fell(ROOT)[q]=x;fell(HAIRSPEED)[q]=hole(SPEED)[k];fell(BIRTH)[q]=old?0:most(0,hole(BORNAT)[k]);fell(OLD)[q]=old;fell(PART)[q]=hole(BREAKS)[k];fell(AGE)[q]=0;fell(BROKEN)[q]=1;
- olderOf[q]=lastOf[k];lastOf[k]=q;const word first=headOf[k];word j=first,end=nothing;const int all=numberOf[k];int n=0;
- for(;j!=nothing&&T[j].x<x;n++){tangle *t=T+j;end=j;const word more=*nextOf(t,k);if(isFirst(t,k))t->a=(t->a&~hairBits)|(word)h;else t->b=(word)h;j=more;}
- headOf[h]=n?first:nothing;numberOf[h]=n;if(n)*nextOf(T+end,h)=nothing;headOf[k]=j;numberOf[k]=all-n;each(f,ENDS)E[f*hairs+h]=E[f*hairs+k];limitOf[2*h]=limitOf[2*k];
- hole(CUTAT)[k]=x;hole(BREAKS)[k]+=1;newEnd(h,1);newEnd(k,0);rank(h);rank(k);handled(away);return 1;
+/** Hair h breaks at the place x. Its outer part is a loose hair from now on, with what holds it; what stands grows on, with a blunt end. The inner part of a fallen hair keeps its number and gets another name, so its root end draws anew. @returns number of the outer part, -1 when there is no hair at this place */
+static int split(int h,number x){
+ const int stands=h<count,k=holeOf(h);const number tip=tipAt(h);if((stands&&(hole(OUT)[k]>0||hole(GEN)[k]<0))||!(tip<x)||!(x<=rootAt(h)))return -1;
+ const int q=(int)S[FALLEN]++,n=count+q,o=h-count,old=stands?kindOf(k):(int)fell(OLD)[o];
+ fell(WHO)[q]=k;fell(GENERATION)[q]=stands?hole(GEN)[k]:fell(GENERATION)[o];fell(TIP)[q]=tip;fell(ROOT)[q]=x;fell(HAIRSPEED)[q]=stands?hole(SPEED)[k]:fell(HAIRSPEED)[o];fell(BIRTH)[q]=stands?old?0:most(0,hole(BORNAT)[k]):fell(BIRTH)[o];fell(OLD)[q]=old;fell(PART)[q]=stands?hole(BREAKS)[k]:fell(PART)[o];fell(AGE)[q]=0;fell(BROKEN)[q]=1;
+ olderOf[q]=lastOf[k];lastOf[k]=q;const word first=headOf[h];word j=first,end=nothing;const int all=numberOf[h];int m=0;
+ for(;j!=nothing&&T[j].x<x;m++){tangle *t=T+j;end=j;const word more=*nextOf(t,h);if(isFirst(t,h))t->a=(t->a&~hairBits)|(word)n;else t->b=(word)n;j=more;}
+ headOf[n]=m?first:nothing;numberOf[n]=m;if(m)*nextOf(T+end,n)=nothing;headOf[h]=j;numberOf[h]=all-m;each(f,ENDS)E[f*hairs+n]=E[f*hairs+h];limitOf[2*n]=limitOf[2*h];
+ if(stands){hole(CUTAT)[k]=x;hole(BREAKS)[k]+=1;}else{fell(TIP)[o]=x;fell(PART)[o]=PARTS+S[HALVES];S[HALVES]+=1;fell(AGE)[o]=0;limitOf[2*h+1]=firstLimit(h,1);}
+ newEnd(n,1);newEnd(h,0);rank(n);rank(h);return n;
+}
+/** The hair of hole k breaks at the place x, or is cut there. @returns 0 when there is no hair at this place */
+int export(snap)(int k,number x,int away){if(split(k,x)<0)return 0;handled(away);return 1;}
+/** Strength of the hair of hole k at piece i against that of an average hair that nothing has weathered: its cross section, and what sun, bleach and heat have left. Part of it lies outside there, part inside. */
+static number strongAt(int k,int i){return hole(AREA)[k]/(.7853981633974483*S[WIDE]*S[WIDE])*(S[OUTER]*part(SOUND)[i]+(1-S[OUTER])*part(SOUNDIN)[i]);}
+/** Loose hair is combed, `times` times. The comb draws every hair along its loose part, from its last winding to the skin, and catches on the way. How hard it catches is spread like e^(-pull / CATCHAT), with the strength of an average hair as 1. A hair breaks when one of its catches, `CATCHES` for each 50 mm, is stronger than it is. What comes away with nothing to hold it is gone. */
+static void combs(number times){
+ if(!(times*S[CATCHES]>0))return;
+ each(k,count){
+  if(hole(OUT)[k]>0||hole(GEN)[k]<0||hole(BORN)[k]>S[SINCE])continue;
+  const number root=rootOf(k),from=most(tipOf(k),freeTo[2*k+1]),mm=(root-from)*hole(SPEED)[k];if(!(mm>0))continue;
+  const word who=nameOf(k),row=rowOf(k,0),c=0xf0000000u+2*(word)S[SINCE];
+  if(-ln(chance(who,row,c))<times*S[CATCHES]*mm/50*power(-strongAt(k,pieceOf((root+from)/2))/S[CATCHAT])&&split(k,from+(root-from)*chance(who,row,c+1))>=0){S[COMBED]+=1;handled(0);}
+ }
+}
+/** Loose hair is combed together, stretched and turned into the loc: all new growth and, below it, the first `TOREACH` mm of the loc. What is locked
+ *  already keeps its shape, and a coil or twist that is still in order is not stretched. Every piece remembers how much of its order comes from
+ *  twisting, and in which ways it was twisted. */
+void export(retwist)(int way){
+ combs(S[WAYS+way*WAY+TOCOMB]);
+ const number *w=S+WAYS+way*WAY,*hairs=part(HAIRS),*hair=part(HAIR),*holds=part(HOLDS);number *order=part(ORD),*contour=part(CONT),*packing=part(PACKING),*added=part(ADDED),*steady=part(STEADY),*opens=part(OPENS),*style=part(STYLE),*turned=part(TURNED),below=0;
+ for(int i=(int)S[SIZE]-1;i>=0;i--){
+  if(!(hairs[i]>0))continue;
+  const number h=holds[i]*S[HALF],open=1/(1+h*h),o=order[i];if(open*(1-o)<.5&&(below+=hair[i]/hairs[i]/contour[i])>w[TOREACH])break;
+  const number more=most(0,w[TOORDER]-o)*open,had=added[i],all=had+more;order[i]=o+more;contour[i]+=(w[TOCOIL]-contour[i])*more/w[TOORDER];if(packing[i]<S[PACKCOIL])packing[i]+=(S[PACKCOIL]-packing[i])*open;
+  if(more>0){steady[i]=(steady[i]*had+w[TOSTEADY]*more)/all;opens[i]=(opens[i]*had+w[TOOPENS]*more)/all;added[i]=all;turned[i]=S[SINCE];if(more>had)style[i]=way+1;}
+ }
 }
 /** A hand takes a part of the fallen hair q out of this loc: what lies between two places, one of them beyond an end of the hair. When both are, the whole hair is gone, and the last one of the list takes its number. @returns 0 = nothing, 1 = a part, 2 = the whole hair */
 int export(clip)(int q,number from,number to){
@@ -370,12 +389,14 @@ void export(cut)(number x){
  *  Order has two parts. What a coil brings along of its own hair stays through water. What a twist added (`ADDED`) is hair that was pulled straight for it: in water
  *  it goes back towards its own coil, and the twist is lost in the same measure, as far as its way of twisting lets it open (`OPENS`). `STEADY` = share of the
  *  shortening that a twist keeps away: two strands that lie round each other hold each other, one twisted strand does not.
- *  Hair that leaves a twist springs apart at once, as far as no holds keep it; the slow way to the final packing comes on top. */
+ *  Hair that leaves a twist springs apart at once, as far as no holds keep it; the slow way to the final packing comes on top.
+ *  Wet coils are soft, and the loc below hangs on them: they come to rest the longer, the heavier it is for each of its hairs (`RESTS`). A coil that stands s0 of its length high stands s0 + (1 - s0) x / (1 + x) high under a load, with x = load / load that opens it half of the way. */
 static void settle(int n,number wet){
- const number *hair=part(HAIR),*force=part(FORCE),*holds=part(HOLDS),*mess=part(MESS),*steady=part(STEADY),*opens=part(OPENS),*own=part(OWNCOIL);number *order=part(ORD),*packing=part(PACKING),*contour=part(CONT),*added=part(ADDED);
- const number stir=S[STIR],pack=S[PACK],loosely=S[PACKLOOSE],coiled=S[PACKCOIL],locked=S[PACKLOCKED],hold2=S[PACKHOLD]*S[PACKHOLD],stiffen=S[STIFFEN],rest=S[REST],draw=S[DRAWIN],shrink=wet*S[SHRINK],untwist=wet>0?S[UNTWIST]:0;
+ const number *hair=part(HAIR),*force=part(FORCE),*holds=part(HOLDS),*mess=part(MESS),*steady=part(STEADY),*opens=part(OPENS),*own=part(OWNCOIL),*inPiece=part(HAIRS),*volume=part(VOLUME);number *order=part(ORD),*packing=part(PACKING),*contour=part(CONT),*added=part(ADDED),*rests=part(RESTS);
+ const number stir=S[STIR],pack=S[PACK],loosely=S[PACKLOOSE],coiled=S[PACKCOIL],locked=S[PACKLOCKED],hold2=S[PACKHOLD]*S[PACKHOLD],stiffen=S[STIFFEN],rest=S[REST],draw=S[DRAWIN],high=1/rest,shrink=wet*S[SHRINK],untwist=wet>0?S[UNTWIST]:0;
+ {number heavy=0;each(i,n){const number x=wet>0&&inPiece[i]>0?S[LOAD]*heavy/inPiece[i]:0;rests[i]=1/(high+(1-high)*x/(1+x));heavy+=volume[i];}}
  pieces2(i,n){
-  const number f=force[i],h=holds[i],close=h*h/(h*h+hold2),stiff=h/stiffen,p=packing[i],c=contour[i],a=added[i],back=(rest-c)*shrink/(1+stiff*stiff)*(1-steady[i]*a),far=own[i]-c,way=far>.01?least(back,far)/far:wet,stay=power(-stir*f*(mess[i]+.02)),a1=a*stay*(1-untwist*opens[i]*way),o=most(0,order[i]-a)*stay+a1;
+  const number f=force[i],h=holds[i],close=h*h/(h*h+hold2),stiff=h/stiffen,p=packing[i],c=contour[i],a=added[i],back=(rests[i]-c)*shrink/(1+stiff*stiff)*(1-steady[i]*a),far=own[i]-c,way=far>.01?least(back,far)/far:wet,stay=power(-stir*f*(mess[i]+.02)),a1=a*stay*(1-untwist*opens[i]*way),o=most(0,order[i]-a)*stay+a1;
   const number puff=loosely+(coiled-loosely)*o,open=(coiled-loosely)*(order[i]-o)*(1-close),p0=p-open>loosely?p-open:p<loosely?p:loosely,c1=c+back;const int is=hair[i]>0;
   order[i]=is?o:order[i];added[i]=is?a1:a;packing[i]=is?p0+(puff+(locked-puff)*close-p0)*(1-power(-pack*f)):p;contour[i]=is?c1+(rest-c1)*(1-power(-draw*f))*h/(h+stiffen):c;
  }
@@ -388,8 +409,8 @@ static number gripAt(number sum){int a=0,b=(int)S[SIZE];while(b-a>1){const int m
 /** A loose end goes round over so much hair at most [mm]. */
 static const number swings=50;
 /** One day of a loose end, the tip (0) or the root end (1) of hair h at the place x; `far` = the other end of the hair. It is free up to its first winding, or up to where a twist grips it. Each place on this free part where it touches another hair becomes a winding with the same chance per stroke. What lies behind a winding is held from both sides and cannot go round anything any more, so the free part gets shorter with each of them: an end makes a few windings quickly and more of them only slowly. */
-static void winds(int h,int which,number x,number far,number speed){
- const number g=part(GAIN)[pieceOf(which?x-1e-9:x)];if(!(g>0))return;
+static void winds(int h,int which,number x,number far,number speed,number g){
+ if(!(g>0))return;
  number *sum=end(SUM,which)+h,*made=end(MADE,which)+h,before=0;
  for(;;){
   number a=which?most(far,most(freeTo[2*h+1],x-swings/speed)):x,b=which?x:least(far,least(freeTo[2*h],x+swings/speed));if(!(b>a))return;
@@ -414,39 +435,121 @@ static void hook(int i){
   if(a!=nothing)tie((int)a,HOOK,x,who,row,c);
  }
 }
-/** What the strokes of a day do. */
-static void live(const number *day){
- const int n=(int)S[SIZE];number *inPiece=part(HAIRS),*hair=part(HAIR),*holds=part(HOLDS),*order=part(ORD),*packing=part(PACKING),*contour=part(CONT),*luck=part(LUCK),*many=part(TANGLES),*hooks=part(HOOKED);
- number *force=part(FORCE),*wetForce=part(WETFORCE),*mess=part(MESS),*deep=part(DEEP),*keep=part(KEEP),*gain=part(GAIN),*open=part(OPEN),*space=part(ROOM);int anyWet=0;
+/** Smooth step from 0 at half of the way to bare hair to 1 at one and a half times of it: hairs differ in how long they last. */
+static number fray(number worn){number t=worn-.5;t=t<0?0:t>1?1:t;return t*t*(3-2*t);}
+/** 9. Wear. What lies outside rubs its scales off, and a hair without them frays and breaks. Every piece knows how many layers its outer hairs and its inner hairs have lost (`WORN`, `WORNIN`), and what share of their strength is left (`SOUND`, `SOUNDIN`).
+ *  Of 700 hairs the share OUTER lies outside; of fewer hairs more, because a thin strand has more outside for its size. When an outer hair breaks, the next one from inside takes its place, so the outer hairs of that piece are on average a little less worn again. */
+static void weather(const number *day){
+ const int n=(int)S[SIZE];const number *rubbed=part(RUBBED),*inPiece=part(HAIRS);number *worn=part(WORN),*wornIn=part(WORNIN),*sound=part(SOUND),*soundIn=part(SOUNDIN),*lint=part(LINT),*frayed=part(FRAYED),*made=part(FRAYS);
+ const number off=S[WEAROFF],in=S[WEARIN],bare=S[BARE],shade=power(-day[SUN]),washed=1-S[LINTOUT]*day[WET],lints=S[LINTS];
+ pieces2(i,n){const number r=rubbed[i]*off;const int is=inPiece[i]>0;worn[i]+=is?r:0;wornIn[i]+=is?in*r:0;sound[i]*=is?shade:1;lint[i]=is?lint[i]*washed+rubbed[i]*lints:lint[i];}
+ each(i,n){
+  if(!(worn[i]>.5*bare)||!(inPiece[i]>.5))continue;
+  const number h=inPiece[i],share=S[OUTER]*__builtin_sqrt(700/h),outer=h*(share<1?share:1),r=rubbed[i]*off/bare;frayed[i]+=r*(outer*fray(worn[i]/bare)/sound[i]+(h-outer)*in*fray(wornIn[i]/bare)/soundIn[i]);
+  const int at=(int)S[FROM]+i;const word who=~(word)(big)S[LOC],row=(word)at^0x80000000u;
+  for(int t=0;t<64;t++){
+   const word c=(word)made[i]*DRAWS;const number limit=-ln(chance(who,row,c+LIMIT));if(frayed[i]<limit)break;frayed[i]-=limit;made[i]+=1;
+   const number x=(at+chance(who,row,c+PLACE))*piece;word a=nothing;for(word u=WHOSE;u<DRAWS&&a==nothing;u++)a=hairAt((int)(drawn(who,row,c+u)%(word)count),x);
+   if(a==nothing||split((int)a,x)<0)continue;
+   S[WORNOFF]+=1;const number renew=outer>1?1/outer:1;worn[i]+=(wornIn[i]-worn[i])*renew;sound[i]+=(soundIn[i]-sound[i])*renew;
+  }
+ }
+}
+/** How much pull the loc bears at every piece [N]. Each hair that passes a place carries until it breaks, or until one of its two sides is drawn out of what holds it there, its windings and the drag of its coils; a root in the skin is not drawn out. Not all of them are taut at once, so they bear the share TOGETHER of the sum. */
+static void strength(void){
+ holding();const int n=(int)S[SIZE];number *strong=part(STRONG);each(i,n)strong[i]=0;
+ each(h,count+(int)S[FALLEN]){
+  const int k=holeOf(h);if(h<count&&(hole(OUT)[k]>0||hole(GEN)[k]<0||hole(BORN)[k]>S[DAY]+1))continue;
+  const number tip=tipAt(h),root=rootAt(h);if(!(root>tip))continue;
+  int all=0,m=0;for(word j=headOf[h];j!=nothing;j=*nextOf(T+j,h))all+=kindOfTangle(T+j)!=HOOK;
+  const number low=carried(tip),high=carried(root);word j=headOf[h];const int z=pieceOf(root-1e-9);
+  for(int i=pieceOf(tip);i<=z;i++){
+   const number from=((int)S[FROM]+i)*piece,x=.5*(most(from,tip)+least(from+piece,root)),here=carry[i]+drag[i]*(x-from);while(j!=nothing&&T[j].x<x){m+=kindOfTangle(T+j)!=HOOK;j=*nextOf(T+j,h);}
+   const number out=m+here-low,in=h<count?1e300:all-m+high-here;strong[i]+=least(least(out,in)*S[HOLDSWITH],S[BREAKSAT]*strongAt(k,i))*least(1,(least(from+piece,root)-most(from,tip))/piece);
+  }
+ }
+ each(i,n)strong[i]*=S[TOGETHER];
+}
+void export(bears)(void){strength();}
+/** The loc tears at the place x: what lies beyond it is pulled away. A fallen hair goes with the side that holds more of it. One that stands in the skin slides out of the end, or breaks at x when the hairs that go hold it with more than it bears. What stays keeps what it is tangled with. */
+static void tear(number x){
+ number goes=0,stays=0,mm=0;
+ for(int q=0;q<(int)S[FALLEN];q++){
+  const int h=count+q;const number tip=fell(TIP)[q],root=fell(ROOT)[q];fell(AGE)[q]=0;if(!(tip<x))continue;
+  int away=root<=x;if(!away){number out=carried(x)-carried(tip),in=carried(root)-carried(x);for(word j=headOf[h];j!=nothing;j=*nextOf(T+j,h))if(kindOfTangle(T+j)!=HOOK){if(T[j].x<x)out+=1;else in+=1;}away=out>in;}
+  if(away){fell(AGE)[q]=-1;goes+=1;}else stays+=1;
+ }
+ each(k,count)stays+=!(hole(OUT)[k]>0)&&hole(GEN)[k]>=0&&tipOf(k)<x&&rootOf(k)>x;
+ const number share=goes/most(1,goes+stays);
+ each(k,count){
+  if(hole(OUT)[k]>0||hole(GEN)[k]<0||!(tipOf(k)<x)||!(rootOf(k)>x))continue;
+  number held=share*(carried(x)-carried(tipOf(k)));for(word j=headOf[k];j!=nothing&&T[j].x<x;j=*nextOf(T+j,k)){const tangle *t=T+j;const int b=isFirst(t,k)?(int)t->b:(int)(t->a&hairBits);if(kindOfTangle(t)!=HOOK&&b>=count&&fell(AGE)[b-count]<0)held+=1;}
+  if(held*S[HOLDSWITH]>S[BREAKSAT]*strongAt(k,pieceOf(x))){const int h=split(k,x);if(h>=0)fell(AGE)[h-count]=-1;}
+ }
+ for(int q=0;q<(int)S[FALLEN];q++)if(fell(AGE)[q]<0){
+  const int k=(int)fell(WHO)[q];const number l=away(k,fell(TIP)[q],fell(ROOT)[q],fell(HAIRSPEED)[q],fell(BIRTH)[q],(int)fell(OLD)[q]);hole(CUTOFF)[k]+=l;mm+=l;S[LOST]+=!(fell(BROKEN)[q]>0);forget(q--);
+ }
+ S[CUTMM]+=mm;S[TORN]+=mm;S[TEARS]+=mm>0;
+}
+/** 10. Hands, collars and whatever a loc gets caught in pull at it. The strongest pull of a day is spread like e^(-pull / PULLS) and takes hold anywhere along the loc. Four times a year the program looks whether one of them was more than the loc bears between the skin and there. If so, it tears at the weakest place on that way.
+ *  What pulls takes hold of a stretch of `GRASP` mm, so nearer to the end than that only a part of the pull gets to a place. */
+enum {QUARTER=91,GRASP=15};
+static void pulls(void){
+ strength();const number *inPiece=part(HAIRS),*hair=part(HAIR),*contour=part(CONT),*strong=part(STRONG);number length=0,risk=0,weak=1e300;
+ const int all=whole(S[SKIN]/piece)-(int)S[FROM],n=all<(int)S[SIZE]?all:(int)S[SIZE]; // whole pieces that have left the skin
+ #define bearsAt(i) (strong[i]/least(1,(z+stretch(i)/2)/GRASP))
+ #define stretch(i) (inPiece[i]>.5?hair[i]/inPiece[i]/contour[i]:0)
+ each(i,n)length+=stretch(i);if(!(length>0))return;
+ number z=length;for(int i=n-1;i>=0;i--)if(inPiece[i]>.5){z-=stretch(i);weak=least(weak,bearsAt(i));risk+=stretch(i)*power(-weak/S[PULLS]);}
+ const word who=~(word)(big)S[LOC],row=0x40000000u,c=2*(word)S[SINCE];const number limit=-ln(chance(who,row,c))*length/QUARTER;if(!(limit<risk))return;
+ number left=chance(who,row,c+1)*risk;int at=-1;weak=1e300;z=length;
+ for(int i=n-1;i>=0;i--)if(inPiece[i]>.5){z-=stretch(i);const number b=bearsAt(i);if(b<weak){weak=b;at=i;}left-=stretch(i)*power(-weak/S[PULLS]);if(left<=0)break;}
+ if(at>=0)tear(((int)S[FROM]+at+.5)*piece);
+}
+/** Hair that left the skin more than `SETTLED` mm of growth ago, about a year, changes slowly: its tangles and its loose ends are looked at once in `WEEK` days, with all the strokes since the last time. */
+enum {SETTLED=110,WEEK=7};
+/** What the strokes of a day do. `weekly` = it is the day for the old part of the loc too. */
+static void live(const number *day,int weekly){
+ const int n=(int)S[SIZE],young=(int)least(n,most(0,whole((S[SKIN]-SETTLED)/piece)-(int)S[FROM]));number *later=part(LATER),*laterWet=part(LATERWET),*laterGain=part(LATERGAIN);
+ number *inPiece=part(HAIRS),*hair=part(HAIR),*holds=part(HOLDS),*order=part(ORD),*packing=part(PACKING),*contour=part(CONT),*luck=part(LUCK),*many=part(TANGLES),*hooks=part(HOOKED);
+ number *force=part(FORCE),*wetForce=part(WETFORCE),*mess=part(MESS),*deep=part(DEEP),*keep=part(KEEP),*gain=part(GAIN),*open=part(OPEN),*space=part(ROOM),*rubbed=part(RUBBED);int anyWet=0;
  // 1. Strokes that reach each piece: how far it gives way decides how much of a stroke works on its hairs. A free end goes along with what rubs it.
- number far=0;for(int i=n-1;i>=0;i--){const number l=inPiece[i]>0?hair[i]/inPiece[i]/contour[i]:0;deep[i]=far+l/2;far+=l;force[i]=wetForce[i]=0;}
+ number far=0;for(int i=n-1;i>=0;i--){const number l=inPiece[i]>0?hair[i]/inPiece[i]/contour[i]:0;deep[i]=far+l/2;far+=l;force[i]=wetForce[i]=rubbed[i]=0;}
+ // At night the root lies where it grows. The further out, the more a loc lies where locs hang, at the sides and the back.
+ number *night=part(NIGHTS);pieces2(i,n)night[i]=S[HANGS]+(S[NIGHT]-S[HANGS])*power(-deep[i]/S[HANGAT]);
  for(const number *s=day+STROKES;s<day+DAYSIZE&&s[RUBS]>0;s+=STROKE){
-  const number rubs=s[RUBS]*(s[ATNIGHT]>0?S[NIGHT]:1)*S[OWN],press=s[PRESS],slide=s[SLIDE],fade=s[FADE],q2=S[SQUASH]*S[SQUASH],wet=s[ISWET];anyWet|=wet>0;
+  const number rubs=s[RUBS]*S[OWN],rub=s[WEARS]*S[OWN],atNight=s[ATNIGHT]>0?1:0,press=s[PRESS],slide=s[SLIDE],fade=s[FADE],q2=S[SQUASH]*S[SQUASH],wet=s[ISWET];anyWet|=wet>0;
   if(fade>0)pieces2(i,n)keep[i]=power(-deep[i]/fade);else pieces2(i,n)keep[i]=1;
-  pieces2(i,n){const number p=packing[i],give=press/(p*p*p),g2=give*give,o=order[i],f=rubs*(g2/(g2+q2)*(1-o)+slide*o)*keep[i];force[i]+=f*(1-wet);wetForce[i]+=f*wet;}
+  pieces2(i,n){const number p=packing[i],give=press/(p*p*p),g2=give*give,o=order[i],share=keep[i]*(1+atNight*(night[i]-1)),f=rubs*(g2/(g2+q2)*(1-o)+slide*o)*share;force[i]+=f*(1-wet);wetForce[i]+=f*wet;rubbed[i]+=rub*share;}
  }
  const number end=S[ENDFREE];if(end>0)pieces2(i,n){const number e=1-power(-(far-deep[i])/end);force[i]*=e;wetForce[i]*=e;}
  // Dry and wet strokes of each piece in 1/4096, for step 4, then all of them together.
  each(i,n){const number a=force[i]*luck[i],b=wetForce[i]*luck[i];strokes[2*i]=(word)least(1073741824.,4096*a+.5);strokes[2*i+1]=(word)least(1073741824.,4096*b+.5);force[i]=a+b;}
+ each(i,young){later[i]+=strokes[2*i];laterWet[i]+=strokes[2*i+1];strokes[2*i]=(word)least(1073741824.,later[i]);strokes[2*i+1]=(word)least(1073741824.,laterWet[i]);}
  // 2. Order around a place: the mean over about one coil turn (3 pieces to both sides); beyond the end of the loc there is nothing.
  each(i,n){number m=0;const int from=i<3?-i:-3,to=i>n-4?n-1-i:3;for(int j=from;j<=to;j++)m+=(4-(j<0?-j:j))*(1-order[i+j]);mess[i]=m/16;}
  // 3. Loose ends wind round what they touch, and loops hook. `OPEN` = places per mm of hair that can still become a winding, hooked or not; in a coil or twist the hairs lie side by side and do not cross, so there are fewer. Two holds for each tangle, one on each hair.
  const number touch=S[WINDSHARE]/S[WIDE],wind=S[WIND];
  pieces2(i,n){const number l=hair[i],o=touch*packing[i]*(1-order[i])-(l>0?2*(many[i]-hooks[i])/l:0);const int is=l>0;open[i]=is&&o>0?o:0;gain[i]=1-power(-wind*force[i]*(1-order[i]));}
  number sum=0;each(i,n){space[i]=sum;sum+=open[i]*piece;}
+ each(i,young)laterGain[i]+=gain[i];
  holding();
- each(k,count)if(!(hole(OUT)[k]>0)&&hole(GEN)[k]>=0)winds(k,0,tipOf(k),rootOf(k),hole(SPEED)[k]);
- for(int q=0;q<(int)S[FALLEN];q++){const number tip=fell(TIP)[q],root=fell(ROOT)[q],speed=fell(HAIRSPEED)[q];winds(count+q,0,tip,root,speed);winds(count+q,1,root,tip,speed);}
+ #define gainAt(i) ((i)>=young?gain[i]:weekly?laterGain[i]:0)
+ each(k,count)if(!(hole(OUT)[k]>0)&&hole(GEN)[k]>=0){const number tip=tipOf(k);winds(k,0,tip,rootOf(k),hole(SPEED)[k],gainAt(pieceOf(tip)));}
+ for(int q=0;q<(int)S[FALLEN];q++){
+  const number tip=fell(TIP)[q],root=fell(ROOT)[q];const int a=pieceOf(tip),b=pieceOf(root-1e-9);if(b<young&&!weekly)continue;
+  winds(count+q,0,tip,root,fell(HAIRSPEED)[q],gainAt(a));winds(count+q,1,root,tip,fell(HAIRSPEED)[q],gainAt(b));
+ }
  each(i,n)hook(i);
  // 4. A winding slips open when the loose side of one of its two hairs is pulled through it. A hook opens when one of its two hairs is pulled aside. Each one has drawn once how much it stands.
- each(h,count+(int)S[FALLEN]){carryOf[2*h]=(int)(4*carried(tipAt(h)));carryOf[2*h+1]=(int)(4*carried(rootAt(h)));}
+ each(h,count+(int)S[FALLEN]){const number root=rootAt(h);if(weekly||pieceOf(root)>=young){carryOf[2*h]=(int)(4*carried(tipAt(h)));carryOf[2*h+1]=(int)(4*carried(root));}}
  #define beyond(n,more) ((n)+((more)>0?(more):0)<QUARTERS?(n)+((more)>0?(more):0):QUARTERS-1)
  slipTables(day[SLICK]);int gone=0;const int first=(int)S[FROM];const word *tip=slipsTip[0],*root=slipsRoot[0],*wetTip=slipsTip[1],*wetRoot=slipsRoot[1];
  each(j,used){
-  tangle *t=T+j;if(isKnot(t))continue;const word r=t->rank,i=t->piece;word a,b,c,d;
+  tangle *t=T+j;const word i=t->piece;if(isKnot(t)||((int)i<young&&!weekly))continue;const word r=t->rank;word a,b,c,d;
   if(kindOfTangle(t)==HOOK){a=c=(word)beyond((int)(4*(hookHolds(i)-1)+.5),0);b=d=QUARTERS-1;} // two coils come apart sideways
   else{const int x=(int)(4*(carry[i]+drag[i]*(t->x-(first+(int)i)*piece))),*f=carryOf+2*(t->a&hairBits),*s=carryOf+2*t->b;a=(r&255)*4;b=(r>>8&255)*4;c=(r>>16&255)*4;d=(r>>24)*4;a=(word)beyond((int)a,x-f[0]);b=(word)beyond((int)b,f[1]-x);c=(word)beyond((int)c,x-s[0]);d=(word)beyond((int)d,s[1]-x);}
-  big h=((big)tip[a]+root[b]+tip[c]+root[d])*strokes[2*i];if(anyWet)h+=((big)wetTip[a]+wetRoot[b]+wetTip[c]+wetRoot[d])*strokes[2*i+1];
+  big h=((big)tip[a]+root[b]+tip[c]+root[d])*strokes[2*i];if(anyWet||weekly)h+=((big)wetTip[a]+wetRoot[b]+wetTip[c]+wetRoot[d])*strokes[2*i+1];
   h>>=16;if(h>=t->left){t->left=0;gone++;}else t->left-=(word)h;
  }
  if(gone)each(j,used){const tangle *t=T+j;if(t->a!=nothing&&!t->left)untie((word)j);}
@@ -454,20 +557,23 @@ static void live(const number *day){
  pieces2(i,n)holds[i]=hair[i]>0?2*many[i]/hair[i]:0;
  // 6. Order goes, faster beside places where it is gone already, and with every wash that lets twisted hair go back into its own coil.
  // 7. Packing follows the holds. 8. So does the length.
+ if(weekly)each(i,young)later[i]=laterWet[i]=laterGain[i]=0;
  settle(n,day[WET]);
+ weather(day);
  if(day[TWIST]>0)retwist((int)day[TWIST]-1);
 }
 /** Strokes, water and twisting that somebody chose, on top of the day that is over. Nothing grows meanwhile. */
-void export(act)(void){live(D);drop(1);}
+void export(act)(void){live(D,0);drop(1);}
 /** Goes on until a day. Gives 0 when it is there, 1 when holes are due to get a new hair before the day `DAY`+1 is over, 2 when the list of fallen hairs is full, 3 when there are too few pieces. */
 int export(go)(number until,int hairsAreDone){
  number *born=hole(BORN),*stops=hole(STOPS),*fall=hole(FALLS),*next=hole(NEXT),*speed=hole(SPEED),*gen=hole(GEN),*out=hole(OUT),*full=hole(FULL),*run=hole(RUN),*area=hole(AREA),*inPiece=part(HAIRS),*hair=part(HAIR),*volume=part(VOLUME);
  while(S[DAY]<until){
   const number day=S[DAY];const int d=(int)(day-S[G0]);const number a=G[d],b=G[d+1];
   const int need=whole((b+S[FARTHEST])/piece)-(int)S[FROM]+1;if(need>room)return 3;
-  for(int i=(int)S[SIZE];i<need;i++){part(ORD)[i]=part(ADDED)[i]=part(STEADY)[i]=part(OPENS)[i]=part(STYLE)[i]=part(TURNED)[i]=part(CLOSED)[i]=part(TANGLES)[i]=part(HOOKED)[i]=part(HOOKSUM)[i]=part(HOOKMADE)[i]=0;part(PACKING)[i]=S[PACKLOOSE];part(CONT)[i]=part(OWNCOIL)[i]=S[REST];}
+  for(int i=(int)S[SIZE];i<need;i++){part(ORD)[i]=part(ADDED)[i]=part(STEADY)[i]=part(OPENS)[i]=part(STYLE)[i]=part(TURNED)[i]=part(CLOSED)[i]=part(TANGLES)[i]=part(HOOKED)[i]=part(HOOKSUM)[i]=part(HOOKMADE)[i]=0;part(WORN)[i]=part(WORNIN)[i]=part(LINT)[i]=part(FRAYED)[i]=part(FRAYS)[i]=part(LATER)[i]=part(LATERWET)[i]=part(LATERGAIN)[i]=0;part(SOUND)[i]=part(SOUNDIN)[i]=1;part(PACKING)[i]=S[PACKLOOSE];part(CONT)[i]=part(OWNCOIL)[i]=S[REST];}
   if(need>S[SIZE])S[SIZE]=need;
-  if(!hairsAreDone){int due=0,fallen=0;each(k,count){due|=next[k]<=day+1;fallen+=gen[k]>=0&&fall[k]<=day+1&&!(out[k]>0);}if((int)S[FALLEN]+fallen>=goneRoom)return 2;if(due)return 1;}
+  // On top of the hairs that fall a retwist or a day of rubbing can break some: room for one from each hole.
+  if(!hairsAreDone){int due=0,fallen=0;each(k,count){due|=next[k]<=day+1;fallen+=gen[k]>=0&&fall[k]<=day+1&&!(out[k]>0);}if((int)S[FALLEN]+fallen+count+64>=goneRoom)return 2;if(due)return 1;}
   hairsAreDone=0;S[SKIN]=b;S[SINCE]=day+1;
   each(k,count){
    if(stops[k]>day&&born[k]<day+1){
@@ -480,7 +586,7 @@ int export(go)(number until,int hairsAreDone){
    if(fall[k]<=day+1&&!(out[k]>0)&&gen[k]>=0)falls(k);
    if(born[k]>=day&&born[k]<day+1&&gen[k]>=0){out[k]=fall[k]<=day+1;newEnd(k,0);}
   }
-  live(D+DAYSIZE*d);drop(1);S[DAY]=day+1;
+  live(D+DAYSIZE*d,((int)day+1)%WEEK==0);drop(1);if(((int)day+1)%QUARTER==0)pulls();S[DAY]=day+1;
  }
  return 0;
 }

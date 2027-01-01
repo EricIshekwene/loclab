@@ -33,6 +33,7 @@ export const sources=Object.freeze({
  touch:from('39 students in an office in China, straight hair','Zhang et al. 2020','https://pmc.ncbi.nlm.nih.gov/articles/PMC7320184/'),
  retwist:from('two salons, and 14 readers who wrote how long theirs stayed neat','The Digital Loctician 2021 and salon pages','https://digitalloctician.com/how-long-should-a-retwist-last/'),
  separateHabit:from('advice from salons, after each wash or at least once a week, and a wearer of locs who did it for six months','RK Naturals; DreadlocKulture; Expanding Beauty 2011','https://www.rknaturals.com/education-and-faqs'),
+ outdoors:from('9,386 people in the United States who wrote down where they were all day','Klepeis et al. 2001','https://doi.org/10.1038/sj.jea.7500165'),
  // for events
  knots:from('three hairs of one European head, tied in knots','Chevalier 2017','http://nicochevalier.net/wp-content/uploads/2017/09/2017-NChevalier-Hair-on-Hair-Friction.pdf'),
  silk:from('80 strands of hair on silk and on cotton, tested for a seller of silk; satin was not tested','Mulberry Park Silks','https://ca.mulberryparksilks.com/blogs/mulberry/silk-pillowcases-lab-tested'),

@@ -19,7 +19,7 @@ test('no hair gets lost in the books: what grew stands, lies in the loc or has f
 test('the hair in the pieces is the hair of the hairs',()=>{
  for(const day of [0,90,700]){
   const l=make().to(day),c=l.clock,G=c.growth;let long=0,volume=0
-  const add=(k,mm)=>{long+=mm;volume+=mm*l.area[k]};for(let k=0;k<count;k++)if(!l.out[k]&&c.generation[k]>=0&&c.born[k]<=day){const old=c.generation[k]===0&&l.first[k]>0,grown=G.at(Math.min(day,Math.max(0,c.stops[k]))) ;add(k,old?l.first[k]+grown*l.speed[k]:(grown-G.at(c.born[k]))*l.speed[k])}
+  const add=(k,mm)=>{long+=mm;volume+=mm*l.area[k]};for(let k=0;k<count;k++)if(!l.out[k]&&c.generation[k]>=0&&c.born[k]<=day){if(l.breaks[k]){add(k,l.lengthOf(k));continue}const old=c.generation[k]===0&&l.first[k]>0,grown=G.at(Math.min(day,Math.max(0,c.stops[k]))) ;add(k,old?l.first[k]+grown*l.speed[k]:(grown-G.at(c.born[k]))*l.speed[k])}
   for(const f of l.fallen)add(f.k,(f.root-f.tip)*f.speed)
   let hair=0,sum=0;for(let i=0;i<l.size;i++){hair+=l.hair[i];sum+=l.volume[i]}
   // A tip that was never cut is thinner, so the volume may be a little less than length times full thickness.
