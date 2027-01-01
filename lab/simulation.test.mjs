@@ -11,8 +11,8 @@ import {Simulation} from './simulation.js'
 createRequire(import.meta.url)('../sim-engine.js')
 const engine = globalThis.LabEngine
 const recorded = JSON.parse(gunzipSync(readFileSync(new URL('./fixtures/before-split.json.gz', import.meta.url))))
-// Locs weighed 130 kg/m³ then. A new case starts from 230, which changes how they hang.
-const then = {density: 130}
+// Locs weighed 130 kg/m³ then, hair stood with 194 per cm² and grew .339 mm a day. A new case starts from other numbers, which changes how they hang and how long they get.
+const then = {density: 130, fibreDensity: 194, rate: .339}
 const run = (sim, steps) => { for (let i = 0; i < steps; i++) sim.integrate() }
 
 const scenarios = {

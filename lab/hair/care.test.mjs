@@ -31,7 +31,7 @@ test('day by day gives the same as one long step, also with ten acts on the way'
  const care=careOf(checkEvents(events),sections,()=>count).get('L01.06'),early=until(care,100),head=l=>l.filter(e=>e.head),half=new Loc({seed:5,id:1,values:usual,count,run,normal,care:early}).to(100),on=half.with({care,life:new Life({seed:5,values:usual,care:head(care)})});same(on.to(230),one,'gone on from day 100');assert.equal(half.day,100)
 })
 test('acts of one day are done in the order of the list',()=>{
- const twistLast=make([{day,kind:'wash'},{day,kind:'retwist'}]).to(day),washLast=make([{day,kind:'retwist'},{day,kind:'wash'}]).to(day);assert.ok(root(twistLast)>.65&&root(washLast)<.5*root(twistLast),`${root(twistLast)} and ${root(washLast)}`)
+ const none=root(make([{day,kind:'wash'}]).to(day)),[twistLast,washLast]=[['wash','retwist'],['retwist','wash']].map(kinds=>root(make(kinds.map(kind=>({day,kind}))).to(day)));assert.ok(twistLast>.65&&washLast-none<.5*(twistLast-none),`only washed ${none}, then twisted ${twistLast}, the other way round ${washLast}`)
 })
 test('an act takes the place of the same habit on that day, and the next one of the whole head is counted from it',()=>{
  const life=new Life({seed:5,values:usual}),first=life.before(400).washes[0],plain=make().to(first+1),asked=make([{day:first+1,kind:'wash',minutes:3,pressure:usual.washHand}]).to(first+1);assert.deepEqual(plain.past,asked.past);for(const [name,far] of [['holds',.04],['order',.02],['contour',.01],['packing',.01]])assert.ok(Math.abs(total(asked,name)/total(plain,name)-1)<far,`${name}: ${total(asked,name)} and ${total(plain,name)}`) // not the same to the last digit: the act comes after the other strokes of the day
@@ -47,7 +47,8 @@ test('a longer and harder wash moves more, conditioner lets more holds go, rain 
  assert.ok(Math.abs(holds(rain)/holds(none)-1)<1e-9);const twisted=make([{day,kind:'retwist'}]).to(day),wet=make([{day,kind:'retwist'},{day,kind:'rain',minutes:60}]).to(day),drizzle=make([{day,kind:'retwist'},{day,kind:'rain',minutes:2}]).to(day);assert.ok(root(wet)<.5*root(twisted)&&root(drizzle)<root(twisted)&&root(drizzle)>root(wet))
 })
 test('an interlock stays in the wash where a palm roll opens, on the same head',()=>{
- const kept=kind=>{const l=make([{day,kind},{day:day+1,kind:'wash'}],{values:{...usual,retwistEvery:0}}).to(day),a=root(l);l.to(day+1);return root(l)/a};assert.ok(kept('interlock')>.75,`interlock ${kept('interlock')}`);assert.ok(kept('retwist')<.5,`palm roll ${kept('retwist')}`)
+ // Judged where the hand brought the most order: hair that is half locked already takes little, and keeps it.
+ const kept=kind=>{const l=make([{day,kind},{day:day+1,kind:'wash'}],{values:{...usual,retwistEvery:0}}).to(day),near=l.body().filter(x=>x.place>l.skin-12&&x.place<l.skin-2),best=near.reduce((a,b)=>b.order>a.order?b:a);assert.ok(best.order>.6,`${kind} gives the order ${best.order}`);return l.to(day+1).body().find(x=>x.place===best.place).order/best.order};assert.ok(kept('interlock')>.75,`interlock ${kept('interlock')}`);assert.ok(kept('retwist')<.5,`palm roll ${kept('retwist')}`)
 })
 test('a night on cotton moves more than one in a bonnet; the side that is lain on gets most of it',()=>{
  const night=(cover,more={})=>total(make([...Array(30).keys()].map(i=>({day:day-i,kind:'sleep',cover,...more}))).to(day),'holds'),cotton=night(0),satin=night(1),bonnet=night(2);assert.ok(cotton>satin&&satin>bonnet,`${cotton} ${satin} ${bonnet}`);assert.ok(night(0,{hours:12})>cotton&&night(0,{hours:3})<cotton)

@@ -80,7 +80,7 @@ export const countsOf = (g: Grown): Reading[] => [
   ['Fell out and lost', whole(g.lost)],
   ['Grown since the start', mm(g.grown), 'average hair'],
   ['New since the last retwist', mm(g.since)],
-  ['Of that, not held by others', mm(g.fresh)],
+  ['Loose hair at the root', mm(g.fresh)],
   ['Free hair between two holds', mm(g.free)],
   ['Locked', share(g.locked), 'under 4 mm free'],
   ['Half locked', share(g.half), '4 to 10 mm'],

@@ -29,11 +29,14 @@ test('from some height on both guides run on one line; roots, lengths and the di
    for(const x of g.part.weight)assert.ok(x>=0&&x<=1);for(const x of g.part.share)assert.ok(x>=0&&x<=1)
   }
   assert.ok(engine.metrics(h).maxSkinIntrusion<.05);assert.equal(clearance(h).overlap,0,'locs that are one body do not count as locs that are in each other')
-  let common=0;a.part.along.forEach((y,i)=>{const p=a.part.weight[i]>.99&&beside(b,y);if(p&&b.part.along.some((v,j)=>Math.abs(v-y)<3&&b.part.weight[j]>.99)){common++;assert.ok(apart(a.line[i],p)<.6,`${apart(a.line[i],p)} mm beside each other at joint ${i}`);}})
-  assert.ok(common>=3,`only ${common} joints on one line`)
+  // Between two joints of the other one that both belong to the body: where its last free joint is near, its line still leads away.
+  let common=0;const whole=y=>{const v=b.part.along,j=v.findIndex((x,k)=>k<v.length-1&&x<=y&&v[k+1]>=y);return j>=0&&b.part.weight[j]>.99&&b.part.weight[j+1]>.99}
+  a.part.along.forEach((y,i)=>{if(!(a.part.weight[i]>.99&&whole(y)))return;common++;const p=beside(b,y);assert.ok(apart(a.line[i],p)<.6,`${apart(a.line[i],p)} mm beside each other at joint ${i}`)})
+  assert.ok(common>=2,`only ${common} joints on one line`)
   // Together they have all of the hair: the shares add up to one.
   a.part.along.forEach((y,i)=>{const v=b.part.along,j=v.findIndex((x,k)=>k<v.length-1&&x<=y&&v[k+1]>y);if(!(a.part.weight[i]>.99)||j<1||!(b.part.weight[j]>.99&&b.part.weight[j+1]>.99))return;const u=(y-v[j])/(v[j+1]-v[j]),s=a.part.share[i]+b.part.share[j]+u*(b.part.share[j+1]-b.part.share[j]);assert.ok(Math.abs(s-1)<.06,`shares add up to ${s}`)})
-  for(const g of h){const i=g.part.weight.findLastIndex(w=>w>.99),z=i*g.L/(g.line.length-1),want=1/Math.sqrt(g.part.share[i]),is=reachOf(g)(z);assert.ok(Math.abs(is-want)<.05&&is>1.02&&is<2.3,`${is} times as wide, ${want} expected`)}
+  // In the middle of the common stretch. Near the tips one of the two can be very thin, and its piece of the body is then many times as wide as it is alone.
+  for(const g of h){const all=g.part.weight.map((w,i)=>w>.99?i:-1).filter(i=>i>=0),i=all[all.length>>1],z=i*g.L/(g.line.length-1),want=1/Math.sqrt(g.part.share[i]),is=reachOf(g)(z);assert.ok(Math.abs(is-want)<.05&&is>1.02&&is<2.3,`${is} times as wide, ${want} expected`)}
   assert.equal(reachOf(a)(1),1);assert.equal(reachOf(before[0])(30),1)
  }
 })

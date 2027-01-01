@@ -34,11 +34,11 @@ function stretch(l,share){for(let i=0;i<l.size;i++){const h=l.holds[i]*l.half,op
 const blown=(l,way,share=1)=>{stretch(l,way.pulls*share);treat(l,hotAir(),0,l.size)}
 /** The roots of this loc are pulled: see `tension` in agents.js. @param {number} load - against a usual retwist */
 export function strain(l,load){if(!(load>0))return;l.clock.to(l.day);const now=l.get('tension')*exp(-(l.day-l.get('tensionAt'))/tension.fades)+load;l.set('tension',now);l.set('tensionAt',l.day);if(now>tension.least*(l.values.rootHold??1))l.clocked(l.clock.happen({kind:'tension',load:now}))}
-/** Something pulls at the loc at the place x. Where it bears less than that on the way to the skin it tears. Otherwise the roots take it: single hairs come out.
+/** Something pulls at the loc at the place x, and it has got hold of every hair that lies there. Where the loc bears less than that on the way to the skin it tears. Otherwise the roots take it: single hairs come out.
  * @equation hairs are not equally taut, so the pull on one is spread like e^(-pull n / force); it comes out when that is more than its root stands @source spread: assumption; roots: `rootPull` */
 function tug(l,force,x){
- const bears=l.strength(),top=l.skin;let at=-1,least=force;for(let i=l.pieceAt(x);i<l.size&&l.at(i)<top-2;i++)if(l.hairs[i]>.5&&bears[i]<least){least=bears[i];at=i}
- if(at>=0){l.rip(l.at(at)+1);return}
+ const bears=l.strength(x),top=l.skin;let at=-1,least=force;for(let i=l.pieceAt(x);i<l.size&&l.at(i)<top-2;i++)if(l.hairs[i]>.5&&bears[i]<least){least=bears[i];at=i}
+ if(at>=0){l.rip(l.at(at)+1,x);return}
  const c=l.clock,standing=[];for(let k=0;k<l.count;k++)if(l.lengthOf(k)>0)standing.push(k)
  const out=standing.filter(k=>draw(l.seed,P.break,l.who[k],c.generation[k],l.day)<exp(-(c.stops[k]>l.day?rootPull.growing:c.ready[k]>l.day?rootPull.resting:rootPull.ready)*standing.length/force));if(out.length)l.pluck(out,2)
 }

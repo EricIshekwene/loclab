@@ -23,8 +23,8 @@ export const lint={perStroke:7e-5,washedOut:.05}
 /** Combing: catches for each 50 mm of loose hair, and how hard they are (share of the strength of an average hair, spread like e^(-pull / at)).
  * @equation 5 x e^(-1 / at) = .0083 breaks for each hair and combing. That is .25 breaks a month (08-B06, calculated from the lengths at which combed hair of African descent settles) with one combing a day. Five catches are an assumption: it decides how much faster weakened hair breaks (a hair with .64 of its strength, as after strong bleach, ten times). `strokes` = strokes of a brush that go over every hair once (assumption) */
 export const combing={catches:5,at:.156,strokes:10}
-/** Strongest pull of a day on one loc [N], spread like e^(-pull / mean), and share of the strength of its hairs that it bears, because they are not all taut at once. @source both assumptions. A day with more than 10 N then comes once in 60 years for one loc, and twice a year on a head of 134 */
-export const pulls={mean:1,together:.6}
+/** Strongest pull of a day on one loc [N], spread like e^(-pull / mean), and share of the strength of its hairs that it bears, because they are not all taut at once. @source both assumptions. A day with more than 10 N then comes once in 60 years for one loc, and twice a year on a head of 134. `touches` = hands in the hair an hour for which that holds; somebody who touches it twice as often pulls twice as often (assumption), and a loc that nothing ever touches is never pulled at */
+export const pulls={mean:1,together:.6,touches:12.7}
 /** What sun takes from the outer hairs in one day, as the exponent of e. @param {number} hours - outdoors */
 export const sunOf=hours=>sun.perDose*sun.perHour*hours*sun.lit/10000
 /** Scale layers that are left, outside and inside, for a piece that has lost so many. */

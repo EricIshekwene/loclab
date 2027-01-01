@@ -17,7 +17,7 @@ function endOf(loc){const {off}=loc;if(!off)return null;if(!ends.has(off))ends.s
  *  lastEnd = {day, mm, torn, hairs} of the end that came off last and could still be put back: when, its length along the loc [mm], whether it tore off by itself, and its hairs; null without one
  *  worked = what came of every act that brought hair into the loc, {id, day, kind, hairs, overlapMm, wideMm, why}: id of the event, hairs that it brought, how far they lie beside the loc [mm], width of that part afterwards [mm]; why = the reason when nothing could be done, else null.
  *    Of a day on which the head was parted anew (`newpart`, or `start` with a number) it says {id, day, kind, locs, cut, leftMm} instead: names of the older locs that stand here since then, hairs of this section that were cut free of a loc that went elsewhere, and how much of each was left, their mean [mm]
- *  fresh = new growth at the scalp that no other hair holds yet [mm of hair]
+ *  fresh = loose hair next to the skin, which no hand has laid and no other hair holds yet [mm of hair]: new growth, and at first also what a new loc leaves loose under it (`startAbove`)
  *  washes, retwists = how many so far, by habit or because somebody asked for it; sinceWash, sinceRetwist = days since the last one, null when there was none
  *  since = growth of an average hair since the last retwist [mm], whether the loc holds it already or not; since day 0 when there was none
  *  loose, half, locked = shares of the length, by the free length of a hair between two holds: over 10 mm, 10 to 4 mm, under 4 mm
