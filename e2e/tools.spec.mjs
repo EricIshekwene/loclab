@@ -156,6 +156,29 @@ test('tools: hairs lost', async ({app}) => {
   await expect(app.card).not.toContainText('Hairs lost')
 })
 
+// Who looks for a tool by its name finds it in the menu too, with the reason when there is nothing to do for it.
+test('tools: by name', async ({app}) => {
+  const {page} = app, [id] = await pair(app), field = page.getByPlaceholder('What do you want to do?')
+  const option = async name => { if (!await field.isVisible()) await page.getByRole('button', {name: /^LocLab/}).click(); await field.fill(name); return page.getByRole('option', {name: new RegExp('^' + name)}) }
+  const run = async name => { const entry = await option(name); await expect(entry).not.toHaveAttribute('aria-disabled', 'true'); await entry.click(); await expect(field).toBeHidden() }
+  for (const [name, why] of [['Undo all pulls', 'nothing was pulled'], ['Back to rest', 'hangs at rest already'], ['Put lost hairs back', 'no hair is missing']]) {
+    const entry = await option(name); await expect(entry).toContainText(why); await expect(entry).toHaveAttribute('aria-disabled', 'true')
+  }
+  await page.keyboard.press('Escape'); await expect(field).toBeHidden()
+  const start = await line(app, id)
+  await page.keyboard.press('p'); await expect(app.hand).toBeVisible(); await app.landed()
+  const [from, to] = await tight(app, id, .5, .8)
+  await app.drag(from, to, {steps: 10, wait: 30})
+  await run('Undo all pulls'); await app.still()
+  expect(apart(await line(app, id), start)).toBeLessThan(2)
+  // A hair that was plucked is missing until it is put back.
+  const lost = () => app.look(() => { const l = lab.case.readings?.lost; return l ? l.release + l.break + l.cut : 0 })
+  await app.ask('pluck', 12); await app.still(); expect(await lost()).toBe(1)
+  await run('Put lost hairs back'); await app.still(); expect(await lost()).toBe(0)
+  await run('Let the hair hang'); await expect.poll(() => app.look(() => lab.state.physics)).toBe(true)
+  await run('Push locs apart where they overlap'); await app.still()
+})
+
 test('tools: pull a hair', async ({app}) => {
   const {page} = app, [id] = await pair(app)
   await page.keyboard.press('h')
@@ -315,7 +338,9 @@ test('tools: the head', async ({app}) => {
   expect((await app.camera()).yaw).toBe(camera.yaw)
   await fold.getByRole('button', {name: 'Head upright'}).click(); await expect.poll(turned).toBeLessThan(1e-6)
   // They come back to the same place. They once stood 116 pixels beside it.
-  await app.still(); const stand = await roots(); stood.forEach(([x, y], i) => expect(Math.hypot(stand[i][0] - x, stand[i][1] - y), 'root on the screen').toBeLessThan(2))
+  // The skin under a loc that swings takes a moment to come to rest.
+  const beside = async () => { const stand = await roots(); return Math.max(...stood.map(([x, y], i) => Math.hypot(stand[i][0] - x, stand[i][1] - y))) }
+  await app.still(); await expect.poll(beside, {message: 'roots on the screen'}).toBeLessThan(2)
   await fold.getByRole('button', {name: 'Move the head'}).click(); await expect(app.card).toContainText('A drag moves the head now.')
   await app.drag(from, [from[0] - 60, from[1] + 20])
   await expect.poll(moved).toBeGreaterThan(5)

@@ -186,6 +186,23 @@ test('full: one head in every view', async ({app}) => {
   expect(await app.value('length')).toBe(90)
 })
 
+// Two locs of real hairs are drawn already on the head, so they could be shown at once. The piece of scalp under them still has to be cut.
+test('full: two locs come together with their scalp', async ({app}) => {
+  await app.given({'hair.on': true, count: 30, ageDays: 24})
+  await app.look(() => {
+    window.seen = {pair: 0, bare: 0}
+    const one = () => {
+      const {viewer} = lab
+      if (viewer.hair.locs.length === 2 && !viewer.veiled) { seen.pair++; if (viewer.patch.waits || !viewer.patch.group.children.length) seen.bare++ }
+      if (!seen.enough) requestAnimationFrame(one)
+    }
+    one()
+  })
+  await app.page.getByRole('tab', {name: 'Two locs'}).click(); await app.still()
+  const {pair, bare} = await app.look(() => { seen.enough = true; return seen })
+  expect(pair).toBeGreaterThan(0); expect(bare, 'pictures of two locs without their scalp').toBe(0)
+})
+
 test('full: number of locs and parting', async ({app}) => {
   await app.openCard('Hair')
   const least = await app.look(() => lab.case.settings.count)

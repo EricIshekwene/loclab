@@ -28,7 +28,8 @@ export type PanelName = 'hair' | 'head' | 'growth' | 'tools' | 'tests' | 'loc' |
 export interface Task { text: string; since: number; share?: number; stop?(): void }
 // Hair that is being made, from the request until its picture is on the page: first the simulator works, then
 // the hairs are drawn, and light and shadow come last. `grown`: locs had to grow for it, which takes longest.
-export interface Making { text: string; step: 'work' | 'hair' | 'light'; grown: boolean; met?: boolean }
+// `back`: one step back takes it back. That is offered as soon as it takes `long`.
+export interface Making { text: string; step: 'work' | 'hair' | 'light'; grown: boolean; met?: boolean; back?: boolean; long?: boolean }
 
 export interface AppState {
   workspace: Workspace
@@ -146,6 +147,10 @@ const doing = (change: Settings) => Object.keys(change).every(ofScalp) ? 'Changi
   : 'square.u' in change || 'square.v' in change ? 'Moving the square' : 'count' in change || 'pattern' in change ? 'Parting the scalp again' : 'seed' in change ? 'Making another head' : 'Updating the hair'
 
 // Other values, other locs, or another place under the square of scalp.
+// What is one step to take back. Going back and forward are none.
+const steps = new Set(remakes); for (const method of ['undo', 'redo']) steps.delete(method)
+// So long a change may take until its loader offers to take it back, in ms.
+const patience = 4000
 const makes = (method: string) => remakes.has(method) || method === 'choose' || method === 'moveTo'
 
 // Some settings can't be larger than another one. Then the smaller one gives
@@ -421,10 +426,13 @@ class Lab {
   // ---- Asking the simulator ---------------------------------------------------------
 
   // Run something and show what is being done if it takes a while. With `making` the locs get other hairs by it.
-  async run<T>(text: string, job: (tell: (news: Partial<Task>) => void) => Promise<T>, making = false): Promise<T | undefined> {
+  async run<T>(text: string, job: (tell: (news: Partial<Task>) => void) => Promise<T>, making = false, back = false): Promise<T | undefined> {
     let task: Task = {text, since: performance.now()}
     this.tasks.push(task); store.set({task: this.tasks[0]})
-    if (making) { this.makers++; this.ending = false; store.set({making: {text, step: 'work', grown: false}}) }
+    if (making) {
+      this.makers++; this.ending = false; store.set({making: {text, step: 'work', grown: false, back}})
+      clearTimeout(this.longer); this.longer = window.setTimeout(() => { const {making} = this.state; if (making?.back) store.set({making: {...making, long: true}}) }, patience)
+    }
     let stopping = false
     const tell = (news: Partial<Task>) => {
       if (stopping) return
@@ -449,6 +457,7 @@ class Lab {
   }
   // How many requests for other hair are on their way. The newest one tells what is being made.
   private makers = 0
+  private longer = 0
   private step(step: Making['step']) { const {making} = this.state; if (making && making.step !== step) store.set({making: {...making, step}}) }
   // The picture of the hair is on the page. It can still be that of an older request.
   private made() { if (this.makers || this.state.meeting !== null) this.step('work'); else store.set({making: null}) }
@@ -462,7 +471,7 @@ class Lab {
   async ask(method: string, ...args: unknown[]): Promise<any> { await this.begun; return this.client.call(this.state.workspace, method, ...args) }
   act(text: string, method: string, ...args: unknown[]) { return this.send(makes(method), text, method, ...args) }
   private send(making: boolean, text: string, method: string, ...args: unknown[]) {
-    return this.run(text, async () => { await this.begun; return this.client.call(this.state.workspace, method, ...args) }, making)
+    return this.run(text, async () => { await this.begun; return this.client.call(this.state.workspace, method, ...args) }, making, steps.has(method))
   }
 
   // ---- Settings -------------------------------------------------------------------------
@@ -550,7 +559,7 @@ class Lab {
   // False when the simulator has refused it. The message has told why.
   private async change(text: string, method: string, ...args: unknown[]) {
     let done = false
-    await this.run(text, async () => { await this.begun; await this.client.call(this.state.workspace, method, ...args); done = true }, makes(method))
+    await this.run(text, async () => { await this.begun; await this.client.call(this.state.workspace, method, ...args); done = true }, makes(method), steps.has(method))
     return done
   }
   private kindOf(event: CareEvent) { return kindsOf(this.case?.settings ?? empty, this.state.workspace === 'scalp').find(k => k.kind === event.kind)! }

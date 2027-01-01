@@ -14,7 +14,7 @@ const ready = new Map()
 
 createServer(async (request, response) => {
   const asked = decodeURIComponent(new URL(request.url, 'http://localhost').pathname)
-  const name = rewrites.find(r => r.source === asked)?.destination ?? (asked.endsWith('/') ? asked + 'index.html' : asked), file = path.join(root, name)
+  const name = rewrites.find(r => new RegExp('^' + r.source + '$').test(asked))?.destination ?? (asked.endsWith('/') ? asked + 'index.html' : asked), file = path.join(root, name)
   if (!file.startsWith(root)) { response.writeHead(403).end(); return }
   try {
     // A new build replaces what is kept.

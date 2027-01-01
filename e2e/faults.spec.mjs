@@ -79,6 +79,20 @@ test('faults: one head', async ({browser}, {project}) => {
 })
 
 // Some browsers take nothing into their storage. A promise that the case comes back would be wrong there.
+// The computer can take the graphics card away from a page and give it back later. By then the shapes are no longer in the memory of the page.
+test('faults: the graphics card stops', async ({browser}, {project}) => {
+  const app = await alone(browser, project, '/two-locs')
+  await begun(app); await app.still()
+  await app.look(() => { window.card = lab.viewer.canvas.getContext('webgl2').getExtension('WEBGL_lose_context'); card.loseContext() })
+  await expect(app.page.getByRole('alert').filter({hasText: 'The graphics card of this device stopped'})).toBeVisible()
+  await app.look(() => card.restoreContext()); await app.page.waitForTimeout(800)
+  await app.look(() => { lab.viewer.invalidate(); void lab.apply({length: 90}) }); await app.page.waitForTimeout(1500)
+  expect(app.trouble).toEqual([])
+  // The case is kept, and there again on the page that is loaded anew.
+  await app.page.reload(); await begun(app); await app.still(); expect(await app.look(() => lab.state.broken)).toBe('')
+  await app.context.close()
+})
+
 test('faults: a browser that keeps nothing', async ({browser}, {project}) => {
   const app = await alone(browser, project, '/two-locs', context => context.addInitScript(() => { Storage.prototype.setItem = () => { throw new DOMException('The quota has been exceeded.', 'QuotaExceededError') } }))
   await begun(app); await app.fine(.4); await app.still()

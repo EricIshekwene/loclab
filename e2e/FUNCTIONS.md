@@ -229,6 +229,13 @@ another view, says so.
 | The neighbour of the chosen loc, lit up a little | The full head, while the card of a loc is open | full: neighbours |
 | The label of a hair that was let go keeps away from the hand | The label beside the hair | scalp: the label keeps away from the hand |
 | A loc without a single hair | Its card and the card "Growth" say that no hair is left | care: a loc without a single hair |
+| What the cards "Tools" and "Hair" can do, by its name | Menu: "Undo all pulls", "Back to rest", "Put lost hairs back", "Let the hair hang", "Push locs apart…". What can't be used right now says why | tools: by name |
+| A long change taken back while it is worked out | "Cancel" in the loader after 4 seconds, or Esc | loader: what takes long can be taken back |
+| Two locs of real hairs come together with their piece of scalp | By itself | full: two locs come together with their scalp |
+| The picture keeps its proportions while the window changes its size | By itself | picture: in proportion while the window changes |
+| A word when the graphics card stops, and no second error after it | A message | faults: the graphics card stops |
+| A mistyped address opens LocLab | By itself | start: a mistyped address |
+| A message on a touch screen goes by itself, also where the finger was last | By itself | sizes: a message goes by itself |
 | Take back and redo steps of every view in the order in which they were made | The same two buttons and keys. The view changes when the step can only be seen in another one | history: steps of all views |
 | A case stays when the page is loaded again, also with its pulled hairs | By itself. Back and Forward of the browser go through the views | history: reload and the browser’s Back |
 | The case of the visit before | Menu "Open your last case" | faults: a case that LocLab breaks on |

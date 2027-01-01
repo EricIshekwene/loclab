@@ -118,7 +118,7 @@ function Own({id, values = none, now, only}: {id: string; values?: Record<string
         </div>
       })}
       <div className="mt-2 grid grid-cols-2 gap-1.5">
-        <Button type="submit" size="sm" disabled={!changed} hint="Makes this loc again with the values above" why="Type a value first">Apply to {id}</Button>
+        <Button type="submit" size="sm" disabled={!changed} hint="Makes this loc again with the values above" why="No value above has changed yet">Apply to {id}</Button>
         <Button type="button" size="sm" variant="secondary" disabled={!Object.keys(values).length} onClick={() => void lab.act('Changing loc ' + id, 'adjust', id, {})} hint="Takes its own values away again" why="This loc has no values of its own">As generated</Button>
       </div>
       <Note className="mt-1">An empty field uses the generated value. Own values lock the number of locs and the parting.</Note>

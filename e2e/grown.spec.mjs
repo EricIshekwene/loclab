@@ -179,10 +179,14 @@ test('grown: found by its name', async ({app}) => {
     await app.menu(hairSettings.find(s => s.key === key).label)
     await expect(app.card).toHaveAttribute('aria-label', card); await expect(app.row(key)).toBeInViewport()
   }
-  // What changes nothing in a grown loc is not offered.
+  // What changes nothing in a grown loc is found all the same, and says so.
   await app.page.getByRole('button', {name: /^LocLab/}).click()
   const field = app.page.getByPlaceholder('What do you want to do?')
-  for (const gone of ['Flyaways', switches[0].label]) { await field.fill(gone); await expect(app.page.getByRole('option', {name: gone, exact: true})).toHaveCount(0) }
+  for (const older of ['Flyaways', 'Stage', ...switches.map(s => s.label)]) {
+    await field.fill(older)
+    const entry = app.page.getByRole('option', {name: new RegExp(`^${older}\\s*not for real hairs$`)})
+    await expect(entry, older).toBeVisible(); await expect(entry).toHaveAttribute('aria-disabled', 'true')
+  }
   await app.page.keyboard.press('Escape'); await app.page.keyboard.press('Escape')
 })
 

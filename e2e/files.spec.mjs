@@ -1,6 +1,6 @@
 // Pictures and files, also those that earlier versions saved.
 import {readFile} from 'node:fs/promises'
-import {expect, test} from './app.mjs'
+import {alone, expect, test} from './app.mjs'
 
 const read = path => readFile(new URL(path, import.meta.url), 'utf8')
 const state = app => app.look(() => {
@@ -142,7 +142,7 @@ test('files: open', async ({app}) => {
   ]) {
     await drop(app, name, text)
     const said = app.page.locator('[data-sonner-toast][data-type="warning"]').first()
-    await expect(said).toBeVisible(); if (words) await expect(said).toContainText(words)
+    await expect(said).toBeVisible(); await expect(said).toContainText(`Can’t open ${name}. ${words}`); await expect(said).toContainText('Nothing was changed.')
     await app.still()
     expect(await state(app), name).toEqual(before)
     await expect(said).toBeHidden()
@@ -151,9 +151,12 @@ test('files: open', async ({app}) => {
   expect(await app.value('ageDays')).toBe(730)
 })
 
-test('files: motion', async ({app}) => {
-  await app.menu('Save the last motion')
-  await expect(app.told('Nothing has moved yet')).toBeVisible()
+test('files: motion', async ({app, browser}, {project}) => {
+  // On a page of its own. In the one that all tests share something may have moved before.
+  const still = await alone(browser, project, '/two-locs'); await still.still()
+  await still.menu('Save the last motion')
+  await expect(still.told('Nothing has moved yet')).toBeVisible()
+  expect(still.trouble).toEqual([]); await still.context.close()
   await app.menu('Real physics: turn on')
   await app.page.waitForTimeout(600)
   await app.menu('Real physics: turn off'); await app.still()

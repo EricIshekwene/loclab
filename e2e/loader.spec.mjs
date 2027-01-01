@@ -61,6 +61,18 @@ test('loader: a newer change takes the place of an older one', async ({app}) => 
   await app.look(() => lab.open('pair')); await app.still()
 })
 
+// A long jump in time can take a while. After a few seconds the loader offers to take it back, by its button or by Esc.
+test('loader: what takes long can be taken back', async ({app}) => {
+  const cancel = app.loader.getByRole('button', {name: 'Cancel'}), long = () => app.look(() => lab.viewer.hair.locs.map(l => l.info.length)), before = await long()
+  for (const way of [() => cancel.click(), () => app.page.keyboard.press('Escape')]) {
+    await app.look(() => { void lab.apply({ageDays: 1400}) })
+    await expect(app.loader).toBeVisible(); await expect(cancel).toHaveCount(0)
+    await expect(cancel).toBeVisible(); await way()
+    await expect.poll(() => app.value('ageDays')).toBe(0); await app.still()
+    expect(await long()).toEqual(before)
+  }
+})
+
 test('loader: nothing can be done to hair that is not there yet', async ({app}) => {
   const before = await app.camera(), from = await app.beside()
   await goTo(app, 250); await expect(app.loader).toBeVisible()

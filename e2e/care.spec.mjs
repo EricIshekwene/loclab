@@ -121,10 +121,11 @@ test('care: nothing came of it', async ({app}) => {
   await app.given({...on, ageDays: 40}); await app.openCard('Growth')
   await plan(app, 'Repair a loc')
   // Two quick presses add it once. The form is gone with the first.
-  await form(app).getByRole('button', {name: 'Add', exact: true}).dblclick(); await app.still()
-  expect((await list(app)).map(e => e.kind)).toEqual(['repair'])
-  const why = await app.look(() => lab.case.grown[0].worked[0].why); expect(why).toMatch(/^[A-Z].*\.$/)
-  await expect(app.told(`Repair a loc on day 40 changed nothing. ${why}`)).toBeVisible()
+  await form(app).getByRole('button', {name: 'Add', exact: true}).dblclick()
+  // Read while it is there: the hair can take longer than a message stays.
+  const said = app.told('Repair a loc on day 40 changed nothing. '); await expect(said).toBeVisible(); const text = await said.innerText()
+  await app.still(); expect((await list(app)).map(e => e.kind)).toEqual(['repair'])
+  const why = await app.look(() => lab.case.grown[0].worked[0].why); expect(why).toMatch(/^[A-Z].*\.$/); expect(text.replace(/\s+/g, ' ')).toContain(why)
   await expect(line(app, 'Repair a loc', 40)).toContainText('No effect. ' + why); await expect(line(app, 'Repair a loc', 40)).toBeInViewport()
 })
 

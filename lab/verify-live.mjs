@@ -13,7 +13,8 @@ async function get(path, type) {
 const digest = bytes => createHash('sha256').update(bytes).digest('hex')
 const release = JSON.parse(await get('/release.json', 'application/json'))
 if (process.argv[2]) assert.equal(release.commit, process.argv[2])
-for (const path of ['/', '/head', '/two-locs', '/scalp', '/LocLab.html', '/TwoLocs.html']) {
+// A mistyped address opens LocLab too.
+for (const path of ['/', '/head', '/two-locs', '/scalp', '/LocLab.html', '/TwoLocs.html', '/no-such-page']) {
   assert.equal(digest(await get(path, 'text/html')), release.sha256['index.html'], 'Another page at ' + path)
   console.log(path, 'opens LocLab')
 }

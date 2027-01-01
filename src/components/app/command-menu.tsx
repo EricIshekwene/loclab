@@ -1,7 +1,7 @@
 // Everything in one place, by name. Opens from the LocLab button or a key.
 import {useEffect, useRef, useState, type ReactNode} from 'react'
 import {
-  CalendarPlus, Camera, Clapperboard, CornerUpLeft, CornerUpRight, Dices, Eye, EyeOff, FlaskConical, FolderOpen, Focus, GitCompareArrows, History, Info, Keyboard, Layers2, Lock, Pause, Play, Replace, RotateCcw, Save, ScanFace, SlidersHorizontal, Sprout, ZoomIn, ZoomOut, Lightbulb,
+  ArrowDown, CalendarPlus, Camera, Clapperboard, CornerUpLeft, CornerUpRight, Dices, Eye, EyeOff, FlaskConical, FolderOpen, Focus, GitCompareArrows, History, Info, Keyboard, Layers2, Lock, MoveHorizontal, Pause, Play, Replace, RotateCcw, Save, ScanFace, SlidersHorizontal, Sprout, ZoomIn, ZoomOut, Lightbulb,
 } from 'lucide-react'
 import {defaultFilter} from 'cmdk'
 import {switchKey} from '#lab/hair/settings.js'
@@ -41,7 +41,7 @@ export function goToSetting(key: string, group: string) {
 }
 
 // Only a few entries stand there from the start. All others come when somebody types.
-// `off` says why an entry can't be used right now.
+// `off` says why an entry can't be used right now. It is found all the same, behind others that fit as well.
 interface Entry {name: string; icon: ReactNode; run(): void; keys?: string; words?: string; card?: string; first?: boolean; off?: string}
 // How well an entry fits what was typed. What it is called comes before the
 // words that describe it, and those have to begin with what was typed.
@@ -74,6 +74,7 @@ export function CommandMenu() {
 function Everything() {
   const small = useScreen() !== 'wide'
   const growing = useLab(s => s.growing), physics = useLab(s => s.physics), undo = useCase(c => c.canUndo), redo = useCase(c => c.canRedo) || lab.state.dropped > 0, {last} = lab, baseline = useCase(c => c.baseline), sections = useCase(c => c.sections) ?? [], living = useLiving()
+  const pulled = useCase(c => c.changed || !c.staticPose), lost = useCase(c => c.readings?.lost), gone = !!lost && lost.release + lost.break + lost.cut > 0
   const now = useSettings(), ownHairs = now[switchKey] === true, growable = now[switchKey] !== undefined, square = useLab(s => s.workspace === 'scalp')
   const together = useLab(s => s.together), state = useLab(s => s), here = viewOf(state.workspace), {tool, layer: shown} = state
   const [search, setSearch] = useState(''), typed = search.trim(), list = useRef<HTMLDivElement>(null)
@@ -111,7 +112,12 @@ function Everything() {
       ...openKinds(now, square).map(({kind, name, help, icon: Icon}) => ({name: `${name} on a certain day…`, icon: <Icon />, words: 'care event plan ' + help, run: () => lab.plan(kind)})),
       // What only locs of real hairs know leads to the switch for them.
       ...(growable && !ownHairs && !square ? grownKinds.filter(k => !kindsOf(now).some(o => o.kind === k.kind)) : []).map(({name, help, icon: Icon}) => ({name: `${name} on a certain day`, icon: <Icon />, card: 'needs real hairs', words: 'care event plan ' + help, run: () => lab.showSetting(switchKey, 'hair')})),
+      {name: 'Undo all pulls', icon: <RotateCcw />, words: 'let go release reset back hang', off: pulled ? undefined : 'nothing was pulled', run: () => void lab.act('Letting go of all pulls', 'releasePulls')},
+      {name: 'Back to rest', icon: <RotateCcw />, words: 'hang still settle stop calm', off: pulled ? undefined : 'hangs at rest already', run: () => void lab.act('Settling the hair', 'standStill')},
+      {name: 'Put lost hairs back', icon: <RotateCcw />, words: 'came out snapped cut plucked', off: gone ? undefined : 'no hair is missing', run: () => void lab.act('Putting the hairs back', 'putAllBack')},
+      {name: 'Let the hair hang', icon: <ArrowDown />, words: 'earth normal gravity physics fall', run: () => void lab.call('earth')},
       {name: 'Head upright', icon: <RotateCcw />, keys: 'R', words: 'tilt turn straight', run: () => void lab.upright()},
+      !square && {name: 'Push locs apart where they overlap', icon: <MoveHorizontal />, words: 'contact touch room', run: () => void lab.makeRoom()},
     ]],
     ['Look', [
       ...sides.map(([side, name, key]) => ({name, icon: <Eye />, keys: key, words: 'view camera', run: () => lab.face(side)})),
@@ -129,13 +135,13 @@ function Everything() {
     ]],
     ['Settings', [
       growable && !square && {name: `Real hairs only: turn ${ownHairs ? 'off' : 'on'}`, icon: scale, card: 'Hair', words: 'grow engine every hair hole day by day realistic', run: () => { lab.show('hair'); void lab.realHairs(!ownHairs) }},
-      !ownHairs && !square && {name: 'Stage', icon: scale, card: 'Hair', words: 'starter budding teen mature rooted age', run: () => lab.show('hair')},
+      !square && {name: 'Stage', icon: scale, card: 'Hair', off: ownHairs ? 'not for real hairs' : undefined, words: 'starter budding teen mature rooted age', run: () => lab.show('hair')},
       !square && {name: 'Parting pattern', icon: scale, card: 'Hair', words: 'grid aligned staggered uneven even parting', run: () => goToSetting('pattern', 'hair')},
       ...[...settings as Item[], ...living ? scalpSettings as Item[] : [], ...ownHairs || square ? grownRows : [], ...square ? squareSettings as Item[] : []]
-        .filter(s => s.key !== 'ageDays' && !(s.key === 'count' && here.view === 'pair') && (square ? !!onSquare(s.key, s.group) : !(ownHairs && grown.without(s.key, s.group)))).map(({key, label, group, help}) => ({name: label, icon: scale, card: labelOf(homeOf(key, group)[0]), words: help, run: () => goToSetting(key, group)})),
-      ...(ownHairs || square ? [] : switches as {key: string; label: string; help: string}[]).map(({key, label, help}) => {
+        .filter(s => s.key !== 'ageDays' && !(s.key === 'count' && here.view === 'pair') && (!square || !!onSquare(s.key, s.group))).map(({key, label, group, help}) => ({name: label, icon: scale, off: ownHairs && !square && grown.without(key, group) ? 'not for real hairs' : undefined, card: labelOf(homeOf(key, group)[0]), words: help, run: () => goToSetting(key, group)})),
+      ...(square ? [] : switches as {key: string; label: string; help: string}[]).map(({key, label, help}) => {
         const panel: PanelName = key === 'organicShaft' ? 'hair' : 'growth'
-        return {name: label, icon: scale, card: labelOf(panel), words: help, run: () => lab.showSetting(key, panel)}
+        return {name: label, icon: scale, card: labelOf(panel), words: help, off: ownHairs ? 'not for real hairs' : undefined, run: () => lab.showSetting(key, panel)}
       }),
     ]],
     ['Go to a loc', sections.map(id => ({name: id, icon: <Focus />, words: 'loc section', run: () => void lab.goToLoc(id)}))],
@@ -145,7 +151,7 @@ function Everything() {
     ]],
   ]
   const groups = entries.map(([group, all]) => ({group, all: all.filter(e => !!e)}))
-  const found = groups.flatMap(({group, all}) => all.map(entry => ({group, entry, score: typed ? fit(entry, typed) : 0}))).filter(f => f.score).sort((a, b) => b.score - a.score)
+  const found = groups.flatMap(({group, all}) => all.map(entry => ({group, entry, score: typed ? fit(entry, typed) * (entry.off ? .7 : 1) : 0}))).filter(f => f.score).sort((a, b) => b.score - a.score)
   return (
     <Command loop shouldFilter={false}>
       <CommandInput placeholder="What do you want to do?" value={search} onValueChange={setSearch} />

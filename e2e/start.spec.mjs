@@ -167,6 +167,13 @@ test('start: what the menu finds', async ({app}) => {
   await search(setting.capture.label); await options.filter({hasText: setting.capture.label}).first().click(); await expect(app.row('capture')).toBeInViewport()
 })
 
+test('start: a mistyped address', async ({browser}, {project}) => {
+  const app = await alone(browser, project, '/fullhead')
+  await app.page.waitForFunction(() => window.lab?.case && !lab.state.task, null, {timeout: 60_000})
+  await expect(app.page.getByRole('tab', {name: 'Full head'})).toHaveAttribute('aria-selected', 'true'); expect(app.trouble).toEqual([])
+  await app.context.close()
+})
+
 // Addresses from earlier versions still open the same case.
 for (const [address, settings, panel] of [
   ['/two-locs', {ageDays: 0}, ''], ['/TwoLocs.html', {ageDays: 0}, ''], ['/?w=pair', {ageDays: 0}, ''],

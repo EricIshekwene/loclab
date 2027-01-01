@@ -1,6 +1,6 @@
 // The chosen loc or hair says what it is, right where it is. In the hand it
 // tells how hard it is pulled.
-import {useEffect, useRef} from 'react'
+import {useEffect, useLayoutEffect, useRef} from 'react'
 import {ChevronRight, CornerDownLeft, Hand, Layers2, X, ZoomIn} from 'lucide-react'
 import {cn} from 'cn'
 import {Button} from '@/components/ui/button'
@@ -38,8 +38,10 @@ export function Callout({small}: {small: boolean}) {
   const peak = gone ? {snapped: 'snapped', out: 'came out', cut: 'cut'}[gone] + (most && gone !== 'cut' ? ` at ${most}` : '') : most && `highest pull ${most}`
   // While the scalp is open under it, the names of the layers stand there.
   const hushed = useLab(s => s.under !== null && s.workspace === 'head') && !pull, inBar = small && !!pull
-  const card = useRef<HTMLDivElement>(null), line = useRef<SVGPolylineElement>(null), dot = useRef<HTMLSpanElement>(null), held = useRef(false)
+  const card = useRef<HTMLDivElement>(null), line = useRef<SVGPolylineElement>(null), dot = useRef<HTMLSpanElement>(null), held = useRef(false), settle = useRef<(() => void) | null>(null)
   held.current = !!pull
+  // With its buttons the label is larger than in the hand. It finds its place at once, not only with the next picture.
+  useLayoutEffect(() => settle.current?.())
   useEffect(() => {
     if (!id || hushed) return
     // On a small screen the bar of the hand tells how hard it is pulled, so that the hair stays in sight. Here only the dot is left.
@@ -52,56 +54,60 @@ export function Callout({small}: {small: boolean}) {
       return lab.onFrame(mark)
     }
     let over = false, outward = 0, dodged = '', last: {x: number; y: number; w: number; h: number} | null = null
+    // Where the hair is comes from the picture that is being drawn. How large the label is and where the hand is, it asks when
+    // that picture is on the page: a picture can take so long that the hair was let go in between.
     const place = () => {
-      const at = alongOf(id, byHair, share.current), box = card.current
-      if (!at || !box) return
-      const spot = lab.viewer.locate(at)
-      const {width, height} = lab.viewer.rig, {insets} = lab.viewer.rig, w = box.offsetWidth, h = box.offsetHeight, gap = 34
-      // On the side away from the middle of the model, where it hides no other hair, else on the other side, else below or
-      // above. While the model turns it changes sides only once the spot has clearly passed the middle.
-      const free = {left: insets.left + 12, right: width - insets.right - 12, top: insets.top + (pillShown(lab.state) && !small ? 52 : 8), bottom: height - insets.bottom - 8}, seen = spot.inside
+      const at = alongOf(id, byHair, share.current), {rig} = lab.viewer
+      if (!at) return
+      const spot = lab.viewer.locate(at), {width, height, insets} = rig, middle = width / 2 + rig.centre.x, view = `${rig.yaw.toFixed(2)} ${rig.pitch.toFixed(2)}`, gap = 34
       // Close up a hair is longer than the gap beside it, so its label stands beyond its root and its tip.
       const ownEnds = byHair ? lab.viewer.extras.ends(id).map(p => lab.viewer.locate(p).x) : [], from = Math.max(spot.x - 90, Math.min(spot.x, ...ownEnds)) - gap, till = Math.min(spot.x + 90, Math.max(spot.x, ...ownEnds)) + gap
-      // It moves a little closer before it changes sides.
-      const off = spot.x - width / 2 - lab.viewer.rig.centre.x, room = (side: number) => side > 0 ? till + w < free.right + 20 : from - w > free.left - 20, view = `${lab.viewer.rig.yaw.toFixed(2)} ${lab.viewer.rig.pitch.toFixed(2)}`
-      if (!outward || Math.abs(off) > 40 && dodged !== view) outward = off < 0 ? -1 : 1
-      const below = spot.y + gap + h < free.bottom, inside = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value))
-      const stand = (side: number, under = below) => {
-        // Never below a card, also where the spot itself lies there.
-        let x = inside(side ? side > 0 ? till : from - w : spot.x - w / 2, free.left, free.right - w)
-        let y = side ? inside(spot.y - h / 2, free.top, free.bottom - h) : under ? spot.y + gap : Math.max(free.top, spot.y - gap - h)
-        // Never under the axis figure in the upper right corner, and the button below it.
-        const wide = small ? 124 : 140, high = small ? 184 : lab.state.away ? 188 : 140
-        if (x + w > width - wide && y < high) { if (high + h < free.bottom) y = high; else x = Math.max(free.left, width - wide - w) }
-        return {side, x, y, w, h}
-      }
-      // What falls back from a hand takes its label along, and a model that was turned does too. The label must not come to
-      // lie under that hand: whoever goes on would press a button. It goes to another side, and stays there until the model is
-      // turned. A hand that comes to the label by itself finds it where it is, also while the hair still swings.
-      const meets = (b: {x: number; y: number; w: number; h: number}) => hand.x > b.x - 6 && hand.x < b.x + b.w + 6 && hand.y > b.y - 6 && hand.y < b.y + b.h + 6
-      const usual = stand(room(outward) ? outward : room(-outward) ? -outward : 0), fits = (b: {x: number; y: number}) => b.x >= free.left && b.x + w <= free.right && b.y >= free.top && b.y + h <= free.bottom
-      const busy = held.current || lab.viewer.dragging
-      let to = usual
-      if (busy) last = null
-      else if (last && meets(last) && fits(last)) to = {...usual, x: last.x, y: last.y}
-      else if (meets(usual)) {
-        const other = [...[outward, -outward].filter(room).map(side => stand(side)), stand(0), stand(0, !below)].find(b => fits(b) && !meets(b))
-        if (other) { to = other; dodged = view; outward = other.side || outward }
-      }
-      const {x, y} = to, side = Math.abs(spot.x - x - w / 2) > w / 2 + 8 ? Math.sign(x - spot.x) : 0
-      if (!busy) last = {x, y, w, h}
-      const ends = side ? [[x + (side < 0 ? w : 0) - side * 10, y + h / 2], [x + (side < 0 ? w : 0), y + h / 2]] : [[inside(spot.x, x + 14, x + w - 14), y > spot.y ? y : y + h]]
-      return () => {
-        if (over) return
+      const put = () => {
+        const box = card.current
+        if (over || !box) return
+        const w = box.offsetWidth, h = box.offsetHeight
+        // On the side away from the middle of the model, where it hides no other hair, else on the other side, else below or
+        // above. While the model turns it changes sides only once the spot has clearly passed the middle.
+        const free = {left: insets.left + 12, right: width - insets.right - 12, top: insets.top + (pillShown(lab.state) && !small ? 52 : 8), bottom: height - insets.bottom - 8}, seen = spot.inside
+        // It moves a little closer before it changes sides.
+        const off = spot.x - middle, room = (side: number) => side > 0 ? till + w < free.right + 20 : from - w > free.left - 20
+        if (!outward || Math.abs(off) > 40 && dodged !== view) outward = off < 0 ? -1 : 1
+        const below = spot.y + gap + h < free.bottom, inside = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value))
+        const stand = (side: number, under = below) => {
+          // Never below a card, also where the spot itself lies there.
+          let x = inside(side ? side > 0 ? till : from - w : spot.x - w / 2, free.left, free.right - w)
+          let y = side ? inside(spot.y - h / 2, free.top, free.bottom - h) : under ? spot.y + gap : Math.max(free.top, spot.y - gap - h)
+          // Never under the axis figure in the upper right corner, and the button below it.
+          const wide = small ? 124 : 140, high = small ? 184 : lab.state.away ? 188 : 140
+          if (x + w > width - wide && y < high) { if (high + h < free.bottom) y = high; else x = Math.max(free.left, width - wide - w) }
+          return {side, x, y, w, h}
+        }
+        // What falls back from a hand takes its label along, and a model that was turned does too. The label must not come to
+        // lie under that hand: whoever goes on would press a button. It goes to another side, and stays there until the model is
+        // turned. A hand that comes to the label by itself finds it where it is, also while the hair still swings.
+        const meets = (b: {x: number; y: number; w: number; h: number}) => hand.x > b.x - 6 && hand.x < b.x + b.w + 6 && hand.y > b.y - 6 && hand.y < b.y + b.h + 6
+        const usual = stand(room(outward) ? outward : room(-outward) ? -outward : 0), fits = (b: {x: number; y: number}) => b.x >= free.left && b.x + w <= free.right && b.y >= free.top && b.y + h <= free.bottom
+        const busy = held.current || lab.viewer.dragging
+        let to = usual
+        if (busy) last = null
+        else if (last && meets(last) && fits(last)) to = {...usual, x: last.x, y: last.y}
+        else if (meets(usual)) {
+          const other = [...[outward, -outward].filter(room).map(side => stand(side)), stand(0), stand(0, !below)].find(b => fits(b) && !meets(b))
+          if (other) { to = other; dodged = view; outward = other.side || outward }
+        }
+        const {x, y} = to, side = Math.abs(spot.x - x - w / 2) > w / 2 + 8 ? Math.sign(x - spot.x) : 0
+        if (!busy) last = {x, y, w, h}
+        const ends = side ? [[x + (side < 0 ? w : 0) - side * 10, y + h / 2], [x + (side < 0 ? w : 0), y + h / 2]] : [[inside(spot.x, x + 14, x + w - 14), y > spot.y ? y : y + h]]
         box.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`
         box.style.visibility = seen ? '' : 'hidden'
         line.current?.setAttribute('points', seen ? [[spot.x, spot.y], ...ends].map(p => p.map(v => v.toFixed(1)).join()).join(' ') : '')
         if (dot.current) { dot.current.style.transform = `translate(-50%, -50%) translate(${spot.x.toFixed(1)}px, ${spot.y.toFixed(1)}px)`; dot.current.style.visibility = seen ? '' : 'hidden' }
       }
+      return () => { settle.current = put; put() }
     }
     place()?.()
     const stop = lab.onFrame(place)
-    return () => { over = true; stop() }
+    return () => { over = true; settle.current = null; stop() }
   }, [id, byHair, small, beside, open, hushed, grip, inBar])
   if (!id || hushed) return null
   // The card of a loc has a part about single hairs. On the square of scalp the whole card is about the hair.

@@ -165,7 +165,7 @@ test('growth: care', async ({app}) => {
   await app.card.getByRole('form').getByRole('button', {name: 'Add', exact: true}).click()
   await expect.poll(() => app.value('serviceDay')).toBe(120)
   await app.button('Add care on a certain day').click()
-  await expect(app.card.getByRole('group', {name: 'What is done'}).getByRole('button')).toHaveText(['', 'Separate roots', 'Turn on “Real hairs only”'])
+  await expect(app.card.getByRole('group', {name: 'What is done'}).getByRole('button')).toHaveText(['', 'Separate roots', 'Change to real hairs'])
   await app.button('Add nothing').click()
   await app.told('Retwist on day 120. The day is on the time track.').getByRole('button', {name: 'Undo'}).click()
   await expect.poll(() => app.value('serviceDay')).toBeLessThan(0)
