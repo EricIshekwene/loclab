@@ -88,6 +88,22 @@ const asked=F=>{let low=0,high=40;while(high-low>1e-9){const s=(low+high)/2;sett
  for(let i=0;i<60;i++){assert(cap.solve([.002,.05,.004,.3][i%4]).converged);top=max(top,slide(cap))}
  assert(top<=start);under('left after 60 steps of mixed length, mm',slide(cap),1e-6)
 }
+// ---- the end of a step found once more, because a hair has failed in it: the same as one step under the smaller pull
+{
+ const dt=1/90,pulled=(cap,F)=>{cap.load.fill(0);cap.loadAt(0,0,[F,0,F/3])},twice=make(),once=make(),jump=make(),all=[twice,once,jump]
+ for(const cap of all)for(let i=1;i<=3;i++){pulled(cap,.2*i);assert(cap.solve(dt).converged)}
+ const before=slide(once)
+ pulled(twice,2);assert(twice.solve(dt).converged);pulled(twice,1.5);assert(twice.solve(dt,true).converged)
+ pulled(once,1.5);assert(once.solve(dt).converged);const went=slide(once)-before
+ const apart=()=>max(...['turn','speed','old','turnBefore','speedBefore'].flatMap(key=>[...once[key]].map((x,k)=>abs(x-twice[key][k])/(1e-3+abs(x)))))
+ under('a step found twice against one step, share',apart(),1e-9)
+ for(let i=0;i<30;i++)for(const cap of [twice,once])assert(cap.solve(dt).converged)
+ under('the same 30 steps later, share',apart(),1e-9)
+ // Without its mass the scalp would be where the pull holds it at rest, at once.
+ pulled(jump,2);jump.solve(dt);pulled(jump,1.5);jump.solve(0);const jumped=slide(jump)-before
+ found['glide in a step at 1.5 N, and when its end is found without mass, mm']=[+went.toFixed(2),+jumped.toFixed(2)]
+ assert(went>0&&jumped>3*went,`the comparison shows no jump: ${jumped} against ${went} mm`)
+}
 // ---- store and go back
 {
  const cap=make();cap.loadAt(0,0,[1,0,0]);cap.solve();cap.load.fill(0);for(let i=0;i<3;i++)cap.solve(.01)

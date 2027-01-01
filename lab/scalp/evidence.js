@@ -306,7 +306,7 @@ const settings={
   spread:evenLog(1,10,'1 to 10 times its loose hairs, an assumption'),
   who:'nobody: no loc was ever bent in a test',
   rows:['07-W04'],
-  note:'How much stiffer a loc is than the same hairs side by side when they slide freely. Glued solid it would be some hundred times. With 2, a loc 7 mm thick stands up by itself to about 10 cm and falls over when it is longer.'},
+  note:'How much stiffer a loc 7 mm thick is than the same hairs side by side when they slide freely. Glued solid it would be some hundred times. What comes on top of the loose hairs is the felt between them. It grows faster with the thickness than they do, so a thinner loc gets less of it and a thicker one more. With 2, a loc 7 mm thick stands up by itself to about 10 cm and falls over when it is longer.'},
  locFriction:{group:'The loc itself',title:'Friction of a loc on the scalp',unit:'ratio',value:.3,min:0,max:1,step:.05,kind:'assumption',
   spread:even(.2,.45,'0.2 to 0.45, an assumption'),
   who:'nobody for a loc. Nearest: helmet lining on the scalp of 5 cadaver heads',
@@ -427,7 +427,7 @@ const constants={
  // Weight, file 07
  locDensity:fixed('Density of a loc','g/cm3',.23,.18,.28,'assumption',['07-W04'],'From the order chart of one seller. Nobody weighed locs.'),
  fibreDensity:fixed('Density of hair','g/cm3',1.32,1.3,1.32,'measured',['07-W15'],'Used by the source to turn weight into width.'),
- wetWeight:fixed('Wet weight over dry weight','ratio',2.2,1.8,5.8,'derived',['07-W11'],'1.2 g of water per gram of loose type 4 hair. No loc was weighed wet; it may hold more.'),
+ wetWeight:fixed('Wet weight over dry weight','ratio',2.5,1.8,5.8,'assumption',['07-W17','07-W11'],'The locs of one record holder: 4 pounds dry and at least 10 wet, by a report that does not say how they were weighed. Loose type 4 hair after combing holds 1.2 g of water per gram, which would be 2.2. A magazine gives 4 to 6 times for the same head.'),
  // Tissue weight, file 01
  skinDensity:fixed('Density of skin','kg/m3',1109,1100,1125,'measured',['01-L155'],'Body skin.'),
  fatDensity:fixed('Density of fat','kg/m3',911,812,961,'measured',['01-L156'],'Body fat.'),
@@ -772,7 +772,8 @@ const papers=[
  ['Beatty et al., Viscoelastic Properties of Human Facial Skin and Comparisons with Facial Prosthetic Elastomers. Materials 16:2023 (2023)','https://pmc.ncbi.nlm.nih.gov/articles/PMC10004410/'],
  ['Warren PB, Ball RC, Goldstein RE. Why clothes do not fall apart: tension transmission in staple yarns. Phys Rev Lett 120:158001 (arXiv 1804.07606) (2018)','https://arxiv.org/pdf/1804.07606'],
  ['Schwartz AM, Knowles DC. Frictional effects in human hair. J Soc Cosmet Chem 14:455-463 (1963)','https://library.scconline.org/v014n09/29'],
- ['Scott GV, Robbins CR. Stiffness of human hair fibers. J Soc Cosmet Chem 29:469-485 (1978)','https://library.scconline.org/v029n08/30']
+ ['Scott GV, Robbins CR. Stiffness of human hair fibers. J Soc Cosmet Chem 29:469-485 (1978)','https://library.scconline.org/v029n08/30'],
+ ["Afrobella (blog), The World's Longest Locs, 20 July 2010",'https://www.afrobella.com/2010/07/20/the-worlds-longest-locs/']
 ]
 
 /** Research rows used above: what was measured, the numbers found, on whom and where, and the place of the paper in `papers`.
@@ -1039,6 +1040,7 @@ const rows={
  '07-L01':['Friction times turning angle at which staple fibres lock and carry any pull','7.3 (at least about 7)','model yarn, 1,000 to 10,000 computed samples, not hair',152],
  '07-W04':['Bulk density of locked hair implied by a hair-order estimate','0.18 to 0.28 g/cm3','loc extensions',120],
  '07-W11':['Water held by a wet type 4 hair tress after pre-combing','1.2 g water per g dry hair','virgin Walker type 4 hair, South African supplier, 0.5 g tresses about 12 cm long, loose hair tress',121],
+ '07-W17':['Weight of the locs of a record holder, dry and wet','4 pounds dry, at least 10 pounds wet','one head, very long locs, partly not grown; a report that does not say how they were weighed',155],
  '07-W15':['Density of hair fibre used in calculations','1.32 g/cm3','human scalp hair, hair fibre',122],
  '08-C01':['Scalp lightness L*, dark scalp without visible scales, US','37.2 (29.2 to 45.2) L* (CIELAB)','women 18 to 55 with Walker type 4 hair; mainly African-American (New Jersey) or Black (Cape Town), USA; about 24% of 39 had no visible scales, n = 9, scalp, three zones',123],
  '08-C02':['Scalp lightness L* between the scales, dark scalp with visible scales, US','26.7 (17.2 to 36.2) L* (CIELAB)','women 18 to 55 with Walker type 4 hair; mainly African-American (New Jersey) or Black (Cape Town), USA; about 76% of 39 had visible scales, n = 30, scalp, three zones',123],

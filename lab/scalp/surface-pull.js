@@ -41,7 +41,7 @@ export const choices={live:6,least:.002,outside:1.05,loose:.05,patience:4,settle
  */
 export const limits=[
  {id:'pull-straight',where:'PulledHairs.arms',what:'A tight hair goes straight to the hand, or round its own loc where that is in the way. A hand that gets into the loc counts as lying on it.',why:'The hair cannot cut through the loc. The hand would push the loc away, but it has no body here.',effect:'The loc comes along a little later than under a real finger.',evidence:'assumption'},
- {id:'pull-turn',where:'PulledHairs.plan',what:'The pull acts on the middle of the loc, moved by the place where the hair goes in. It does not roll the loc.',why:'The rods take the pull of a hand at their middle line only.',effect:'In truth the loc rolls until the place where the hair goes in faces the hand. With the stiffness of rods.js 0.1 N at 60 mm above the scalp would roll a loc of 3.7 mm radius by about 60 degrees.',evidence:'assumption'},
+ {id:'pull-turn',where:'PulledHairs.plan',what:'The pull acts on the middle of the loc next to the place where the hair goes in, with both sides of the hair as one thread. It does not roll the loc.',why:'The rods take the pull of a hand at their middle line only.',effect:'In truth the loc rolls until the place where the hair goes in faces the hand. With the stiffness of rods.js 0.1 N at 60 mm above the scalp would roll a loc of 3.7 mm radius by about 60 degrees.',evidence:'assumption'},
  {id:'pull-live',where:'PulledHairs.step',what:'The six newest pulled hairs swing and spring. Older ones keep their shape and only move with the loc.',why:'Speed.',effect:'An old loop stands still in a shaken loc.',evidence:'assumption'},
  {id:'pull-loose',where:'PulledHairs.plan',what:'A hair pulls when it takes more than 0.002 N to span the way to the hand. Below that the hand counts as empty.',why:'A curl opens with less than that. It is a tenth of the weight of a loc.',effect:'None that can be seen.',evidence:'derived'},
  {id:'pull-back',where:'PulledHairs.step',what:'A hair that was only drawn tight and let go lies exactly as before after one second.',why:'It has not moved in the loc.',effect:'In truth it may lie a little differently.',evidence:'assumption'},
@@ -594,25 +594,23 @@ export class PulledHairs{
   * @param {object} world.settings - scalp settings [as in evidence.js]
   * @param {Function} world.lifts - lifts(index): weight that a hand carries when it holds the loc at this point [N]
   * @param {object} world.readings - readings of the scalp after its last balance [N]
-  * @returns {object} {loc, hand, snag}: for the solver of the locs {id, index, target, ropes}, or null when the hair is too weak to carry the loc; for the scalp a hand of kind loc with a rope, or null when the hair hangs loose; for this file {id, target, slide}
-  * @equation the loc may be `straight - shift toward` from the hand, for each side; rope length = distance of the loc from the hand - shift - give x pull along the loc
+  * @returns {object} {loc, hand, snag}: for the solver of the locs {id, index, target, rope}, rope as in `springOf` of grip.js, or null when the hair is too weak to carry the loc; the same for the scalp as a hand of kind loc, or null when the hair hangs loose; for this file {id, target, slide}
+  * @equation the hair as a straight spring that is right at the pull of now: length of the rope = distance of the loc from the hand - shift - give x pull, so it carries just this pull when the loc has come `shift` towards the hand
   * @source this file
   * @limits pull-turn, pull-loose
   */
  plan(record,hand,{h,settings,lifts,readings}){
   const arms=this.arms(record,h,hand),last=h.line.length-1,joint=arms.reduce((sum,a)=>sum+a.end.joint,0)/arms.length,index=max(1,min(last,round(joint))),at=h.line[index] // not a limit: the root itself stays in the scalp
-  const weight=lifts(index),mine=readings.kind==='loc'&&readings.loc===h.id,pull=mine?max(readings.handN,choices.least):max(weight,choices.least),{shift,give,limitN,first,most}=this.share(record,arms,settings,pull) // not a limit: see pull-loose
+  const weight=lifts(index),mine=readings.kind==='loc'&&readings.loc===h.id,pull=max(choices.least,mine?readings.handN:weight),{shift,give,limitN,first,most}=this.share(record,arms,settings,pull) // not a limit: see pull-loose
   const snag={id:record.id,target:hand.slice()}
   // A hair that is not strong enough to carry the loc slides instead of lifting it.
   if(limitN<=weight){
    this.slack=0
    return {loc:null,hand:null,snag:most>0?{...snag,slide:[first,most*arms[first].along]}:snag}
   }
-  const loc={id:h.id,index,target:hand.slice(),ropes:arms.map(a=>({arm:less(a.at,at),within:max(0,a.straight-shift*a.toward)}))} // not a limit: a distance
+  const loc={id:h.id,index,target:hand.slice(),rope:{length:max(0,hypot(...less(hand,at))-shift-give*pull),give,limitN:max(1e-4,limitN)}} // not a limit: a length; no hair is weaker than a hundredth of a gram
   this.slack=shift<-choices.loose?this.slack+1:0
-  if(this.slack>choices.patience||shift<-choices.loose&&!mine)return {loc,hand:null,snag}
-  const taut=mine?readings.pullN:0,length=hypot(...less(hand,at))-shift-give*taut
-  return {loc,hand:{kind:'loc',id:h.id,index,target:hand.slice(),rope:{length,give,limitN:max(1e-4,limitN-(mine?max(0,readings.handN-readings.pullN):weight))}},snag} // not a limit: what is left for the pull beside the weight
+  return {loc,hand:this.slack>choices.patience||shift<-choices.loose&&!mine?null:{kind:'loc',...structuredClone(loc)},snag}
  }
  /** Reads the pull after the balance of the scalp, and lets the hair give: slide out of the loc, or snap.
   * @param {object} snag - {id, target, slide}, see `plan` [none, mm, mm]

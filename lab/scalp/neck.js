@@ -1,10 +1,12 @@
-// The neck of a loc that nobody holds, as the springy rods of the locs see it.
+// The neck of a loc, as the springy rods of the locs see it.
 //
 // A loc stands on several hundred root hairs. They are so soft and so light that loc and neck
 // have to be solved in one go: if each answered the other a moment later, the loc would swing
-// up by itself. So while a loc moves freely it leads its neck. rods.js asks here how hard root
-// hairs, standing hairs and skin push in a trial pose, moves loc and neck together, and says
-// where the neck has gone. Every 1/30 s index.js then lets the skin find its new shape there.
+// up by itself. So a loc leads its neck, also while a hand holds it. rods.js asks here how hard
+// root hairs, standing hairs and skin push in a trial pose, moves loc and neck together, and
+// says where the neck has gone. Every 1/30 s index.js then lets the skin find its new shape
+// there. While a hand holds the loc, skin, neck and loc find their balance together, because a
+// hard pull moves the skin as well (`follows` in index.js).
 //
 // Lengths in mm, forces in N, time in s, places in head axes.
 

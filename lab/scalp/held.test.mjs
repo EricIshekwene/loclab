@@ -1,0 +1,57 @@
+// A hand holds a loc and pulls hard. Is that moment kept in a file, in the undo list and in a recording, number for number?
+// And does everything come to rest when the physics are switched off?
+//
+//   node --test lab/scalp/held.test.mjs
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import '../../sim-engine.js'
+import {replay} from '../replay.mjs'
+import {Simulation} from '../simulation.js'
+
+const engine=globalThis.LabEngine,{hypot,max,min}=Math,plain=x=>JSON.parse(JSON.stringify(x))
+const view={camera:{center:[0,0,0],height:90,yaw:.3,pitch:.2}},same={guidesMm:0,speedMmS:0,hairsMm:0,surfaceMm:0,probesMm:0,scalp:true}
+const far=(a,b)=>max(...a.map((p,i)=>hypot(...p.map((v,k)=>v-b[i][k])))),lines=sim=>plain(sim.strands.map(h=>h.line)),off=(a,b)=>max(...a.map((line,i)=>far(line,b[i])))
+/** Everything that decides how a case goes on: places and speeds of the locs, skin and roots, hairs that came out. */
+const all=sim=>plain([sim.strands.map(h=>[h.line,h.velocity&&[...h.velocity],h.roll&&[...h.roll]]),sim.living.toJSON(),sim.released,sim.pulled.records])
+/** Takes a loc and jerks it aside within a tenth of a second. Returns the place where it was taken [mm]. */
+const jerk=(sim,id,index,mm,steps)=>{const at=sim.hold({kind:'loc',id,index}).slice();for(let i=1;i<=steps;i++){sim.drag(at.map((v,c)=>v+mm[c]*min(1,i/9)));sim.integrate()}return at}
+/** Lets time run until the clock stops by itself. Returns the steps. */
+const rest=sim=>{let n=0;while(sim.playing&&n<3700){sim.integrate();n++}assert.ok(!sim.playing,'the clock stops');return n}
+
+test('a moment in which a hand pulls a loc hard is saved, and the opened case goes on number for number',()=>{
+ // Before, the two parted in the last digits after six steps: the hairs that had come out were taken off a sum one by one, in the file in another order than in the hand.
+ const id='R01.06',sim=new Simulation(engine,'pair').open();sim.play()
+ jerk(sim,id,3,[28,8,15],16)
+ const pull=sim.living.scalp.readings.handN,lost=sim.living.lost().length,file=plain(sim.snapshot(view));assert.ok(pull>10&&lost>5,`${pull} N, ${lost} hairs lost`)
+ // A file knows no hand. So the hand opens here at the same moment.
+ sim.letGo()
+ const other=new Simulation(engine,'pair').open();other.restore(file);other.play()
+ for(let i=0;i<90;i++){sim.integrate();other.integrate()}
+ assert.deepEqual(all(other),all(sim));assert.ok(sim.playing&&other.playing)
+})
+
+test('a hard pull is undone and done again, and its recording ends the same when it is played again',()=>{
+ const id='R01.06',sim=new Simulation(engine,'pair').open(),places=()=>all(sim)[0],before=places()
+ const pull=()=>{const at=jerk(sim,id,3,[28,8,15],20);for(let i=19;i>=0;i--){sim.drag(at.map((v,c)=>v+[28,8,15][c]*i/20));sim.integrate()}}
+ pull()
+ // While the hand still holds the loc: a recording that ends here.
+ const held=plain(sim.motionRecord());assert.ok(held.frames.length===40&&held.frames.at(-1)[2],'the hand still holds the loc at the end')
+ assert.deepEqual({...replay(held),ticks:0},{ticks:0,...same})
+ const after=all(sim),lost=sim.living.lost();assert.ok(lost.length>5,lost.length+' hairs lost')
+ sim.undo();assert.deepEqual(places(),before);assert.equal(sim.living.lost().length,0);assert.equal(sim.living.scalp.moved,false)
+ sim.redo();assert.deepEqual(all(sim),after);assert.deepEqual(sim.living.lost(),lost)
+ // Undone for good: the same pull again takes out the same hairs and ends in the same place.
+ sim.undo();pull();sim.pause();assert.deepEqual(places(),after[0]);assert.deepEqual(sim.living.lost(),lost)
+})
+
+test('when the physics are switched off, the locs swing home and the clock stops by itself',()=>{
+ const sim=new Simulation(engine,'pair').open(),first=lines(sim);
+ // A case that stands still stays as it is.
+ sim.comeToRest();assert.ok(!sim.playing);assert.equal(off(lines(sim),first),0)
+ sim.play();jerk(sim,'R01.06',14,[40,0,12],30);assert.ok(sim.playing&&!sim.resting&&off(lines(sim),first)>30)
+ sim.comeToRest();assert.ok(sim.playing&&sim.resting&&!sim.grip,'the hand opens and time runs on for what it moved')
+ const steps=rest(sim),left=off(lines(sim),first);assert.ok(steps<1500&&left<.3,`${(steps/90).toFixed(1)} s, ${left} mm from home`);assert.equal(sim.resting,false)
+ const film=plain(sim.motionRecord());assert.ok(film.frames[0][12]!==true&&film.frames.at(-1)[12]===true,'the recording knows when the physics were switched off')
+ assert.deepEqual({...replay(film),ticks:0},{ticks:0,...same})
+ console.log(`comes to rest after ${(steps/90).toFixed(1)} s, ${left.toFixed(3)} mm from home`)
+})

@@ -32,9 +32,11 @@ test('a hand that only takes a loc moves nothing, wherever it takes it',async()=
 test('a loc that is pulled close to the skin follows the fingers, pulls back the harder the further it is drawn, steadily while they rest, and comes home',async()=>{
  const pairs=[[new Simulation(engine,'pair').open(),[1,2]],[await grown(),[2,4]]]
  for(const [sim,places] of pairs)for(const index of places){
-  const id='L01.06',h=sim.find(id),first=copy(h.line),at=sim.hold({kind:'loc',id,index}),pulls=[]
+  const id='L01.06',h=sim.find(id),first=copy(h.line),at=sim.hold({kind:'loc',id,index}),held=sim.grip.index,pulls=[]
+  // Closer to the skin than where its root hairs have joined there is no loc to hold: the fingers close on the first place where there is.
+  assert.ok(held>=index&&held<=5,`asked for point ${index}, held at ${held}`)
   for(let i=1;i<=60;i++){sim.drag(at.map((v,c)=>v+h.n[c]*4*min(1,i/45)));sim.integrate();if(i%15===0)pulls.push(sim.living.scalp.readings.handN)}
-  const gap=hypot(...sim.find(id).line[index].map((v,c)=>v-at[c]-4*h.n[c]))
+  assert.equal(sim.grip.index,held,'a gentle pull does not slip');const gap=hypot(...sim.find(id).line[held].map((v,c)=>v-at[c]-4*h.n[c]))
   assert.ok(gap<.06,`point ${index} is ${gap} mm away from the fingers`);assert.ok(pulls[0]>.001&&pulls[1]>1.2*pulls[0]&&pulls[2]>1.1*pulls[1]&&pulls[2]<1,`point ${index}: ${pulls} N`)
   // The force at a resting hand once swung between .21 and .30 N: root hairs that hold the neck one step late, slowed down by their rubbing.
   const rest=[];for(let i=0;i<60;i++){sim.integrate();if(i>=15)rest.push(sim.living.scalp.readings.handN)}
@@ -42,6 +44,42 @@ test('a loc that is pulled close to the skin follows the fingers, pulls back the
   const lost=sim.living.lost().length;sim.letGo();const step=settle(sim,id)
   assert.ok(step<9,`a step of ${step} mm on the way home`);assert.ok(far(sim.find(id).line,first)<.3,`${far(sim.find(id).line,first)} mm beside its place`);assert.equal(sim.living.lost().length,lost,'no hair is lost after the hand has let go')
  }
+})
+
+test('a loc that was pulled hard close to the skin comes to rest in a hand that stands still, and comes home when it is let go',()=>{
+ // From a recording of the screen: a loc was taken 15 mm from the skin, jerked aside until it slipped through the fingers, and led back. Then the hand stood still for six seconds, and the loc whipped round by 20 mm in every step.
+ // Loc and neck were solved one after the other while a hand held the loc, and threw each other to and fro.
+ const id='R01.06',sim=new Simulation(engine,'pair').open(),first=copy(sim.find(id).line),at=sim.hold({kind:'loc',id,index:3}).slice(),goal=[32,20,14]
+ let last=first,peak=0
+ const go=share=>{sim.drag(at.map((v,c)=>v+share*goal[c]));sim.integrate();const now=copy(sim.find(id).line),way=far(now,last);last=now;peak=max(peak,sim.living.scalp.readings.handN);return way}
+ for(let i=1;i<=9;i++)go(i/9)
+ for(let i=0;i<45;i++)go(1)
+ for(let i=71;i>=0;i--)go(i/72)
+ const ways=[0,0];for(let i=0;i<180;i++)ways[i/90|0]+=go(0)
+ const lost=sim.living.lost().length;assert.ok(peak>14&&lost>5&&sim.grip.index>4,`a hard pull: ${peak} N, ${lost} hairs lost, held at ${sim.grip.index}`)
+ // Before, its fastest point went 1702 and 2463 mm in these two seconds.
+ assert.ok(ways[0]<80&&ways[1]<15,`in the two seconds with a still hand the fastest point of the loc goes ${ways} mm`)
+ sim.letGo();const step=settle(sim,id)
+ assert.ok(step<12,`a step of ${step} mm on the way home`);assert.ok(far(sim.find(id).line,first)<.3,`${far(sim.find(id).line,first)} mm beside its place`);assert.equal(sim.living.lost().length,lost,'no hair is lost after the hand has let go')
+})
+
+test('a hard pull that begins right at the skin does not turn the root over',()=>{
+ // Before, this loc came to rest 55 mm beside its place, with its root upside down: held that close to the skin it was a strut between hand and root.
+ const id='R01.06',sim=new Simulation(engine,'pair').open(),first=copy(sim.find(id).line),at=sim.hold({kind:'loc',id,index:2}).slice(),goal=[26.8,0,13.4]
+ assert.equal(sim.grip.index,3)
+ for(let i=1;i<=9;i++){sim.drag(at.map((v,c)=>v+goal[c]*i/9));sim.integrate()}
+ for(let i=0;i<30;i++)sim.integrate()
+ const pull=sim.living.scalp.readings.handN;sim.letGo();settle(sim,id)
+ assert.ok(pull>10,`pulled with ${pull} N`);assert.ok(far(sim.find(id).line,first)<.3,`${far(sim.find(id).line,first)} mm beside its place`)
+})
+
+test('the scalp does not jump while hairs come out of it in a hard pull',()=>{
+ // After every hair that came out the balance was found again without time passing, and so without the mass of the scalp. It jumped to where the pull would hold it at rest, by up to 13 mm in a step, and threw other locs aside.
+ const id='L01.06',sim=new Simulation(engine,'head').open(),{n}=sim.find(id),at=sim.hold({kind:'loc',id,index:3}).slice(),others=['L03.04','R03.01','L01.04'],roots=()=>others.map(name=>sim.find(name).line[0].slice())
+ let last=roots(),most=0,peak=0
+ for(let i=1;i<=18;i++){sim.drag(at.map((v,c)=>v+n[c]*25*min(1,i/12)));sim.integrate();const now=roots();most=max(most,far(now,last));last=now;peak=max(peak,sim.living.scalp.readings.handN)}
+ const lost=sim.living.lost().length;assert.ok(peak>14&&lost>15,`a hard pull: ${peak} N, ${lost} hairs lost`)
+ assert.ok(most>.5&&most<2,`the roots of other locs glide by up to ${most} mm in a step`)
 })
 
 test('a loc whose place in the skin was given up while the scalp glides goes on from where the scalp has carried it',()=>{

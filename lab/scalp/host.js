@@ -121,6 +121,23 @@ export class Host{
     * @limits none
     */
    stirs:id=>host.scalp.stirs(id),
+   /** Tells how a hand pulls at a loc that leads its neck, after a step of the rods.
+    * @param {string} id - name of the loc [none]
+    * @param {object} pull - result of `pullOn` in rods.js [N, mm]
+    * @returns {undefined} passes it on, and counts how far the loc has slipped through the hand, or the held hair out of the loc [mm]
+    * @equation none, bookkeeping
+    * @source `pulls` in index.js
+    * @limits none
+    */
+   pulls:(id,pull)=>{host.scalp.pulls(id,pull);host.slipMm+=pull.slipMm},
+   /** May a loc slip through the hand in this step?
+    * @param {string} id - name of the loc [none]
+    * @returns {boolean} false keeps the fingers closed [none]
+    * @equation none, passes the question on
+    * @source `slips` in index.js
+    * @limits none
+    */
+   slips:id=>host.scalp.slips(id),
    /** Largest movement of the skin anywhere.
     * @returns {number} length of the longest movement [mm]
     * @equation none, passes the question on
@@ -148,13 +165,14 @@ export class Host{
   * @param {number} options.gravity - weight under which the locs came to rest [m/s2]
   * @param {number} options.density - density of the dry locs when they came to rest [kg/m3]
   * @param {(object|null)} options.saved - result of `snapshot`, or null for rest [none]
+  * @param {(Function|null)} options.stemOf - stemOf(h) -> length of the first piece of a loc that moves with its neck, see the constructor in index.js [mm]
   * @returns {undefined} fills scalp
   * @equation none, bookkeeping
   * @source index.js
   * @limits none
   */
- plant({strands,plots=[],settings,gravity,density=settings.density,saved=null}){
-  const old=this.scalp,scalp=createScalp({settings:scalpOf(settings),width:settings.width,depth:settings.depth,seed:settings.seed,day:settings.ageDays,gravity,density,drawn:this.hairs,ledger:old?.ledger,cuts:old?.cuts})
+ plant({strands,plots=[],settings,gravity,density=settings.density,saved=null,stemOf=null}){
+  const old=this.scalp,scalp=createScalp({settings:scalpOf(settings),width:settings.width,depth:settings.depth,seed:settings.seed,day:settings.ageDays,gravity,density,drawn:this.hairs,ledger:old?.ledger,cuts:old?.cuts,stemOf})
   if(old)scalp.inherit(old)
   scalp.plant(strands,plots)
   this.scalp=scalp;this.slipMm=0;this.revision++
