@@ -8,8 +8,10 @@ import {timeDefaults,growthLedger} from './growth.js'
 import {adjacent,partition,surface} from './grid.js'
 import {Vector3 as V} from 'three'
 import {drawScalp,hasScalp} from './scalp/settings.js'
-import {careOf,until} from './hair/care.js'
+import {until} from './hair/care.js'
 import {dayOf,guideFor,isTold,nameOf,on as grown} from './hair/grown.js'
+import {gridAt,stillRight,told} from './hair/parting.js'
+import {contentKey} from './section-key.js'
 import {drawHair,hasHair} from './hair/settings.js'
 const clamp=(x,a=0,b=1)=>Math.min(b,Math.max(a,x))
 const quant=(x,d)=>(Math.round(x/d)*d)
@@ -25,17 +27,20 @@ function generator(k){
    return ((n^n>>>14)>>>0)/4294967296
  }
 }
-// `events` = what is done to the head on certain days (lab/hair/events.js). Only locs of the growth engine take notice of it.
-export function describe(s,local={},cells=partition(s),events=[],body=guideFor){
- const care=grown(s)&&events.length?careOf(until(events,dayOf(s)),partition(s),h=>footprint(h,s).hairs):null
+// `events` = what is done to the head on certain days (lab/hair/events.js). Only locs of the growth engine take notice of it. Some of them part the
+// head anew (lab/hair/parting.js): `cells` are sections of the day of the case, all of them when they are left out.
+export function describe(s,local={},cells,events=[],body=guideFor){
+ const care=grown(s)&&events.length?told(s,until(events,dayOf(s)),h=>footprint(h,s).hairs):null
+ cells??=care?[...care.values()].map(x=>x.cell):partition(s)
  const global=generator(s.seed^0x6afe4a2)
  const phase=global()*6.2832, drift=global()*6.2832
- return cells.map(cell=>{
+ // Where a loc stands on the scalp, and the direction out of the skin there. Its own values belong to the section it had on day 0.
+ const standing=cell=>{
    let [x,y,w,b]=cell.box
-   const edit=local[cell.id]||{},draw=generator(s.seed^Math.imul(cell.seed,2654435761))
+   const edit=!cell.cut&&local[cell.id]||{},draw=generator(s.seed^Math.imul(cell.seed,2654435761))
    const noise=()=>draw()*2-1
    const field=.55*Math.sin(3*x+phase)*Math.cos(2.7*y+drift)+.45*Math.cos(1.4*x-3.5*y+phase)
-   const texture=s.texture||0,off=s.scatter||0
+   const off=s.scatter||0
    const dx=noise(),dy=noise()
    const offset=[edit.u??(off*23*(dx*.67+field*.33)),edit.v??(off*23*(dy*.67-field*.33))]
    let p=cell.p,n=cell.n
@@ -44,6 +49,19 @@ export function describe(s,local={},cells=partition(s),events=[],body=guideFor){
      p=surface(u,v).toArray()
      n=surface(u+.006,v).sub(surface(u-.006,v)).cross(surface(u,v+.006).sub(surface(u,v-.006))).normalize().toArray()
    }
+   return {edit,noise,field,offset,p,n,y,onHead:{p:[p[0]*s.width,(p[1]-8)*s.depth+8,p[2]],n:new V(n[0]/s.width,n[1]/s.depth,n[2]).normalize().toArray()}}
+ }
+ // The locs that one was made of, as they were on that day, and how it came about. Locs that came from the same ones share them.
+ // `key` = all of it as a short name.
+ const older=new Map(),past=({event:{order,where,...event},heard,from,parts})=>{
+   const was={day:event.day,event,heard,from:from.map(({cell,care,was,near})=>{
+     if(!older.has(cell))older.set(cell,{id:cell.id,...standing(cell).onHead,box:cell.box,near,...(care.length&&{care}),...(was&&{was:past(was)})})
+     return older.get(cell)
+   }),...(parts&&{parts:parts.map(c=>({id:c.id,...standing(c).onHead,box:c.box,near:c.near}))})}
+   return {...was,key:contentKey(JSON.stringify({...was,from:was.from.map(x=>({...x,was:x.was?.key}))}))}
+ }
+ return cells.map(cell=>{
+   const {edit,noise,field,offset,p,n,y,onHead}=standing(cell),texture=s.texture||0
    let loose=clamp(s.growth*(1+(s.growthSpread||0)*(.31*field+.23*noise())),3,21)
    // Counter-based draws leave the original random stream and every other trait alone.
    const growthNoise=key=>2*generator(s.seed^Math.imul(cell.seed,1597334677)^Math.imul(key,3812015801))()-1
@@ -57,11 +75,11 @@ export function describe(s,local={},cells=partition(s),events=[],body=guideFor){
     curl:vary(s.curl,tufts*.39+noise()*.23),
     tip:vary(s.tip,noise()*.46+tufts*.20),
     finish:vary(s.finish,-tufts*.42+noise()*.11)}
-   const normal=new V(n[0]/s.width,n[1]/s.depth,n[2]).normalize().toArray()
    // The growth engine makes the length and the width of a loc itself (lab/hair/grown.js).
    if(grown(s)){
-     const slot={id:cell.id,seed:cell.seed,p:[p[0]*s.width,(p[1]-8)*s.depth+8,p[2]],n:normal,box:cell.box,traits,offset,local:edit}
-     if(care?.has(cell.id))slot.care=care.get(cell.id)
+     const slot={id:cell.id,seed:cell.seed,...onHead,box:cell.box,traits,offset,local:edit},known=care?.get(cell.id)
+     if(known?.care.length)slot.care=known.care
+     if(known?.was){slot.near=cell.near;slot.was=past(known.was)}
      return {...slot,body:body(slot,s)}
    }
    let history=growthLedger(s,cell,traits.growth,edit)
@@ -77,7 +95,7 @@ export function describe(s,local={},cells=partition(s),events=[],body=guideFor){
    // Preserve the original day-zero guides byte for byte.
    const tracked=history.inactive||history.day>0||history.serviceDay>=0||s.rateSpread>0||
      (s.rate!=null&&s.rate!==timeDefaults.rate)||edit.rate!=null
-   return {_mat:record.active,id:cell.id,growthLength,history:tracked?history:undefined,seed:cell.seed,p:[p[0]*s.width,(p[1]-8)*s.depth+8,p[2]],n:normal,box:cell.box,traits,offset,local:edit}
+   return {_mat:record.active,id:cell.id,growthLength,history:tracked?history:undefined,seed:cell.seed,...onHead,box:cell.box,traits,offset,local:edit}
  })
 }
 export function makeInventory(E,s,edits,legacyRest=false,events=[]){
@@ -86,11 +104,11 @@ export function makeInventory(E,s,edits,legacyRest=false,events=[]){
 // The section grid supplies addresses and seeded traits. Only these two
 // sections enter either the current or the day-zero mechanical solve.
 export function makePairInventory(E,s,edits,ids=['L01.06','R01.06'],legacyRest=false,events=[]){
- return buildInventory(E,{...s,patch:true},edits,legacyRest,cellsOf(s,ids),events)
+ return buildInventory(E,{...s,patch:true},edits,legacyRest,cellsOf(s,ids,events),events)
 }
-function cellsOf(s,ids){
+function cellsOf(s,ids,events=[]){
  if(!Array.isArray(ids)||ids.length!==2)throw Error('Select two neighbouring sections.')
- const grid=partition(s),cells=ids.map(id=>grid.find(h=>h.id===id))
+ const grid=grown(s)?gridAt(s,events,dayOf(s)):partition(s),cells=ids.map(id=>grid.find(h=>h.id===id))
  if(!cells[0]||!cells[1]||!adjacent(...cells))throw Error('Select two neighbouring sections on the current grid.')
  return cells
 }
@@ -100,12 +118,12 @@ function cellsOf(s,ids){
 // they have comes with the guide, so nobody has to search the scalp here.
 export function ungrown(s,edits={},ids=null,events=[]){
  if(!grown(s))return []
- return sectionsOf(s,edits,events,ids?cellsOf(s,ids):undefined).map(({h},place)=>({h,name:nameOf(h,s),place})).filter(({name})=>!isTold(name))
+ return sectionsOf(s,edits,events,ids?cellsOf(s,ids,events):undefined).map(({h},place)=>({h,name:nameOf(h,s),place})).filter(({name})=>!isTold(name))
 }
 // Sections of a grown head as the growth engine gets them, each with what was
 // done to it up to today. Nothing is grown for it. `count` = number of its
 // holes, which are searched only when somebody asks.
-export function sectionsOf(s,edits={},events=[],cells=partition(s)){
+export function sectionsOf(s,edits={},events=[],cells=undefined){
  const all=[];describe(s,edits,cells,events,h=>{all.push({h,get count(){return footprint(h,s).hairs}});return null});return all
 }
 function buildInventory(E,s,edits,legacyRest,cells,events=[]){
@@ -113,9 +131,12 @@ function buildInventory(E,s,edits,legacyRest,cells,events=[]){
  const slots=describe(s,edits,cells,events)
  const inv=E.generate(slots,options)
  for(const h of inv){
-   const {_mat:mat,care}=slots.find(t=>t.id===h.id)??{}
+   const {_mat:mat,care,near,was,body}=slots.find(t=>t.id===h.id)??{}
+   // What befell the holes of a grown loc. It is no part of the saved case, because it follows from it.
+   if(body?.touched)Object.defineProperty(h,'_touched',{value:body.touched})
    if(mat)Object.defineProperty(h,'_mat',{value:mat})
    if(care)h.care=care
+   if(was)Object.assign(h,{near,was})
  }
  if(!grown(s))bridges(inv,s)
  distribute(inv)
@@ -134,7 +155,7 @@ function buildInventory(E,s,edits,legacyRest,cells,events=[]){
  for(let h of inv)h.rest=h.line.map(p=>p.slice())
  neighbours(inv,E.jointStats?.(inv,s))
  // Hairs grow from one loc into the next, so the drawing of a loc has to know the locs beside it.
- if(grown(s))for(const h of inv)Object.defineProperty(h,'_beside',{value:inv.filter(g=>g!==h&&adjacent(h,g)).map(({id,box,p,n,care,rest,L})=>({id,box,p,n,...(care&&{care}),line:rest,L}))})
+ if(grown(s))for(const h of inv)Object.defineProperty(h,'_beside',{value:inv.filter(g=>g!==h&&adjacent(h,g)).map(({id,box,p,n,care,near,was,rest,L})=>({id,box,p,n,...(care&&{care}),...(was&&{near,was}),line:rest,L}))})
  // Day-zero contours use the same support, active sections and edits.
  // Omit the temporary geometry from the serialized case.
  if(s.arealRoots&&!grown(s)&&(s.ageDays>0||s.serviceDay===0)){
@@ -143,14 +164,15 @@ function buildInventory(E,s,edits,legacyRest,cells,events=[]){
  }
  return inv
 }
-// What was done on certain days still counts on another head, but a loc is only
-// known within its parting and a single hair only on its own head. Locs of the
-// older kind keep the list without taking notice of it: the hair of the square
-// does, and so do the locs as soon as they are made of their own hairs.
-export function eventsFor(events,s,next){
- if(!events.length)return []
- const regrid=s.count!==next.count||s.pattern!==next.pattern,grid=regrid?null:partition(next),holes=(id,s)=>footprint(grid.find(h=>h.id===id),s).hairs
- return events.filter(({where,holes:named})=>!where?.locs||!regrid&&(!named||s.seed===next.seed&&grown(s)&&grown(next)&&holes(where.locs[0],s)===holes(where.locs[0],next)))
+// What was done on certain days still counts on another head. A loc is known there
+// as long as it stands on the same piece of scalp, and a single hair only on its
+// own head. Locs of the older kind keep the list without taking notice of it: the
+// hair of the square does, and so do the locs as soon as they are made of their
+// own hairs. `before` = the list as it was, when something on it has changed.
+export function eventsFor(events,s,next,before=events){
+ if(!events.some(e=>e.where?.locs))return events.slice()
+ const same=s.seed===next.seed&&grown(s)&&grown(next),holes=(box,s)=>footprint({box},s).hairs
+ return stillRight(events,next,s,before,box=>same&&holes(box,s)===holes(box,next))
 }
 // The same seed never switches between the evaluation pool and development.
 export const splitFor=seed=>seed%5===4?'evaluation':'development'

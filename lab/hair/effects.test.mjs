@@ -43,7 +43,7 @@ function goOn(name,list,days=30){
 }
 /** Where an option only matters under certain conditions: another loc, something done before it, or a value of its own. */
 const cases={
- combine:{on:'open',with:{with:['B']}},separate:{on:'open',with:{force:1.5}},'separate liftMm':{other:10},'separate speed':{on:'rough',with:{force:15},other:1},dry:{before:[{kind:'wash',minutes:3,pressure:5,product:1}],with:{how:2}},
+ combine:{on:'open',with:{with:['B']}},split:{on:'open',before:[{kind:'combine',how:0,upToMm:0,with:['B']}],with:{with:['B'],tool:0,force:40}},'split upToMm':{with:{force:80}},separate:{on:'open',with:{force:1.5}},'separate liftMm':{other:10},'separate speed':{on:'rough',with:{force:15},other:1},dry:{before:[{kind:'wash',minutes:3,pressure:5,product:1}],with:{how:2}},
  'dry minutes':{with:{how:2},other:20},'interlock passes':{on:'open',other:1},'combout minutes':{other:2},'fungus weeks':{other:2},'snag force':{other:1},'colour strength':{with:{what:0}}}
 const things=eventKinds.filter(k=>k.ready&&k.kind!=='cutloose')
 const ofKind=(k,o={})=>({kind:k.kind,...Object.fromEntries(k.options.map(x=>[x.key,x.value])),...(k.kind==='sleep'&&{day:starts.usual.day+1}),...o})

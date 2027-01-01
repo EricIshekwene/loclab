@@ -50,6 +50,7 @@ export const sources=Object.freeze({
  roots:from('a page about hair roots that names no study','hairfinder.com','https://www.hairfinder.com/hair5/hair-roots-strength.htm'),
  combing:from('a stylist who takes locs out','AOL, How to gently remove locs','https://www.aol.com/gently-remove-locs-according-natural-120000247.html'),
  joining:from('a salon that lists ways to combine thin locs','Detroit House of Locs','https://detroithouseoflocs.com/blogs/combining-thinning-locs-techniques.html'),
+ splitting:from('a page about freeform locs, and a maker of locs who describes how one is ripped into two','Curl Centric; DreadHeadHQ','https://www.curlcentric.com/how-to-get-congo-dreads/'),
  repairing:from('a loc expert in a magazine','Yahoo Life, How to repair damaged locs','https://www.yahoo.com/lifestyle/heres-repair-damaged-locs-162036276.html'),
  flatness:from('a licensed loctician','The Digital Loctician','https://digitalloctician.com/common-causes-flat-locs/'),
  band:from('a wearer of locs who writes about their care','Black Locs Don\'t Care 2019','https://blacklocsdontcare.blogspot.com/2019/12/thinning-locs-at-rootmiddle-and-end.html'),

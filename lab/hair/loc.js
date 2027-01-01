@@ -19,7 +19,7 @@ import {laws as usualLaws,stagesOf} from './laws.js'
 import {Life,byHand,gate,hanging,leans,mist,nightShare,pillow,sleeping,sweatMm} from './life.js'
 import {exp,pow,rise} from './mathx.js'
 import {bell,draw,purposes as P} from './random.js'
-import {breaks,drawApart,reach,slide,strewn} from './roots.js'
+import {breaks,drawApart,reach,rulerOf,slide,strewn} from './roots.js'
 import {combing,lint,loadOf,outside,pulls,scales,sunOf,wearOf} from './wear.js'
 const {PI,ceil,floor,max,min,sqrt}=Math
 
@@ -66,6 +66,10 @@ export const fields=Object.freeze({settings,more,holes,pieces,fallen,ends,words}
 const fieldOf=Object.freeze(Object.fromEntries(fallen.map((name,i)=>[name,i])))
 /** Hair between two places [mm] of a hair that grew `speed` mm per mm of the average hair. What stood on the head on day 0 (below `zero`) is counted as it is. @param {boolean} old - it stood on the head on day 0 @param {number} zero - where it left the skin on day 0, see `hairAt` */
 export const mmBetween=(tip,root,speed,old,zero)=>old?max(0,min(zero,root)-tip)+speed*max(0,root-max(tip,zero)):speed*(root-tip)
+/** How flat one half of a round loc is that was torn or cut through its middle: 1 - thickness / width. @equation half of a circle is as thick as its radius and as wide as its diameter */
+const halfRound=.5
+/** Length of the hair of every hole on day 0 [mm]: nothing is longer than `startMm`, many hairs are broken off below that, and a young hair is shorter still. @param {{seed:number,values:object,count:number,who:ArrayLike<number>}} o @param {Clock} clock - of these holes, on day 0 */
+export const startsOf=({seed,values,count,who},clock)=>Float64Array.from({length:count},(_,k)=>clock.phase(k)===4?0:min(values.startMm*pow(draw(seed,P.cut,who[k]),values.startUneven),clock.made(k)))
 const twists=e=>e.kind==='retwist'||e.kind==='interlock'
 /** Gel on new growth: full hold at 10 g for the head, and what stays of it on the 40 mm of hair that get it, see agents.js. */
 const gelOf=(grams,density)=>{const p=products[0];return grams>0?{gel:p.gel*(1-exp(-3*grams/p.grams)),film:p.solid*p.stays*filmOf(grams,40,density)}:{}}
@@ -108,8 +112,7 @@ export class Loc{
   /** Where the holes stand and which neighbours there are, see `plotOf` in roots.js. */
   this.plot=plot??same?.plot??past?.plot??strewn({count,seed,who:this.who,perCm2:values.density})
   if(state){this.#fit(state.room,state.goneRoom);state.own.forEach((l,i)=>{if(i<5)this.#own[i].set(l)});this.#own[5]=state.own[5].slice();return}
-  // Length of the hair of every hole on day 0: nothing is longer than `startMm`, many hairs are broken off below that, and a young hair is shorter still.
-  const first=same?same.first:Float64Array.from({length:count},(_,k)=>this.clock.phase(k)===4?0:min(values.startMm*pow(draw(seed,P.cut,this.who[k]),values.startUneven),this.clock.made(k)))
+  const first=same?same.first:startsOf(this,this.clock)
   let low=0,high=0;for(let k=0;k<count;k++){const r=run?run[k]:0;low=min(low,r-first[k]);high=max(high,r)}
   const from=floor(low/piece)-1,L=this.laws,rest=max(1.02,1/values.coilRise),begun=this.start.mm?.(rest)??1+(rest-1)*this.start.coil,now={day:0,size:ceil(high/piece)+1-from,from,farthest:high,night:nightShare(normal,values),own:exp(L.luckLoc*bell(seed,P.loc,id)),wide:2*sqrt(mean/PI),rest,newHair:values.newHairMm,half:stagesOf.halfLocked,seed,loc:id>>>0,broad:this.plot.width,long:this.plot.depth,reachTips:reach.tips,reachRoots:reach.roots,reachHooks:reach.hooks,scalesWith:slide.friction.young,scalesAgainst:slide.friction.fallen,drag:slide.drag,dragAt:slide.at,dragPower:slide.power,wetter:slide.wet,friction:values.friction??1,...L}
   this.#fit(now.size,64)
@@ -278,16 +281,16 @@ export class Loc{
  /** Names of the locs that are one body with this one. */
  get one(){const bits=this.get('one');return this.plot.ids.filter((_,i)=>bits>>>i&1)}
  /** A hand separates this loc from its neighbours, today: see `drawApart` in roots.js. A hair of this loc that breaks leaves a stub, and what came off stays with the neighbour.
-  * @param {{force?:number,lift?:number,over?:number,damp?:number,from?:string[],gathered?:boolean}} [o] @returns {{slid:object[],broke:object[],left:object[]}} what became of every hair that crossed
+  * @param {{force?:number,lift?:number,over?:number,damp?:number,from?:string[],gathered?:boolean}} [o] @returns {{slid:object[],broke:object[],left:object[],open:number[]}} what became of every hair that crossed, and how far from the skin it was opened towards each neighbour, see `drawApart`
   */
  separate(o){
   const one=this.one;if(one.length)o={...o,from:(o?.from??this.plot.ids).filter(id=>!one.includes(id)),leave:one} // nobody parts what was made one loc
-  if(!(o?.from??this.plot.ids).length)return {slid:[],broke:[],left:[]}
+  if(!(o?.from??this.plot.ids).length)return {slid:[],broke:[],left:[],open:[]}
   return this.#with(x=>{
-   const all={slid:[],broke:[],left:[]}
+   const all={slid:[],broke:[],left:[],open:[]}
    // Once more after hairs broke: one with a knot on either side of the neighbour's hairs has to break twice.
    for(let round=0;round<4;round++){
-    const {slid,broke,left,closed}=drawApart(this,o);this.#spare(broke.length)
+    const {slid,broke,left,closed,open}=drawApart(this,o);this.#spare(broke.length);all.open=open
     // A hair that is drawn out of the neighbour is this loc's own again, and that end of it is loose. One that is drawn out of this loc stays with the neighbour.
     // One that breaks leaves what lies beyond the break with the neighbour; one with a knot breaks at the knot, and the rest of it slides out.
     const gone=new Map(),goes=h=>h.q>=0&&h.ownForce<=h.force,take=(h,from,to)=>gone.set(h.q,[...gone.get(h.q)??[],[from,to,h.to+1]]);let parts=0
@@ -301,9 +304,15 @@ export class Loc{
    const s=this.#s,again=s[more.openAt]===this.day;s[more.openSlid]=all.slid.length+(again?s[more.openSlid]:0);s[more.openBroke]=all.broke.length+(again?s[more.openBroke]:0);s[more.openLeft]=all.left.length;s[more.openAt]=this.day;return all
   })
  }
+ /** This loc comes apart from neighbours that were one body with it, from the skin on and as far as the hand gets. Beyond that they stay one: a fork. @param {string[]} ids @param {object} [o] - hand as in `separate`; `torn` = it was one loc that is torn through its middle, so the side where it was torn is flat */
+ part(ids,{torn=false,...o}={}){
+  const bits=ids.reduce((b,id)=>(b|1<<this.plot.ids.indexOf(id))>>>0,0);this.set('one',(this.get('one')&~bits)>>>0);const {open}=this.separate({...o,from:ids,lift:0}),R=rulerOf(this)
+  for(const id of ids){const to=this.plot.ids.indexOf(id),far=open[to],low=far===Infinity?0:R.piece(R.at(far));if(!(far>0))continue;for(let i=low;i<this.size;i++){this.joins[i]=(this.joins[i]&~(1<<to))>>>0;if(torn)this.flat[i]=max(this.flat[i],halfRound)}}
+  return this
+ }
  /** Hairs that a hand drew out of a neighbour, and hairs that broke while it did, since day 0. */
  get parted(){return {slid:this.#s[more.slid],broke:this.#s[more.broke]}}
- /** What the last hand that separated this loc from its neighbours did: day, hairs that slid out whole, hairs that broke or were cut, and hairs that still cross to a neighbour. Nobody did so far: null. */
+ /** What the last hand that separated this loc from its neighbours did: day, hairs that slid out whole, hairs that broke or were cut, and hairs that still cross to those neighbours. Nobody did so far: null. */
  get opening(){const s=this.#s;return s[more.openAt]?{day:s[more.openAt],slid:s[more.openSlid],broke:s[more.openBroke],left:s[more.openLeft]}:null}
  /** What years did so far: hairs that broke under a comb, hairs that wore through at the surface, how often the loc tore at a strong pull, and hair that went with the torn ends [mm], which is part of `cutMm`. */
  get wear(){const s=this.#s;return {combed:s[more.combed],wornOff:s[more.wornOff],tears:s[more.tears],tornMm:s[more.torn]}}

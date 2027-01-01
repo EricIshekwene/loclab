@@ -6,7 +6,7 @@ import {hairBase} from '../settings.js'
 import {footprint} from '../follicles.js'
 import {checkEvents} from './events.js'
 import {careOf} from './care.js'
-import {growOn,grownTo,guideFor,hairsAlong,holesIn,sectionOf} from './grown.js'
+import {growOn,grownTo,guideFor,hairsAlong,holesIn,livesOf,sectionOf} from './grown.js'
 import {insideFor} from './inside.js'
 import {Life} from './life.js'
 import {Loc} from './loc.js'
@@ -64,4 +64,11 @@ test('an earlier day and another past come from the nearest mark, and are the sa
 })
 test('a loc that grows on is not lost when an older picture of it is still drawn',()=>{
  const s={...base,ageDays:3000},n=footprint(two,base).hairs,at=day=>on(day,[],two),grow=day=>growOn({...two},s,n,day);at(200);grow(900);const {loc}=at(200);assert.equal(loc.day,200);assert.equal(grow(901),901);assert.equal(at(200).loc,loc);assert.equal(grow(905),905);assert.equal(print(at(905)),print(anew(905,[],two)))
+})
+test('what befell a hole is part of its life, also where only the guide of the loc is known',()=>{
+ // Tight retwists every week close holes, a pulled-out hair comes back later, and a shock lets many fall at once. None of it is in the settings or in the list for a single hole.
+ const s={...base,ageDays:400,'hair.retwistEvery':7,'hair.retwistPull':3},care=careFor([{day:200,kind:'pluck',hairs:25,where:{locs:[one.id]}},{day:250,kind:'shed',share:40}],one),h={...one,care},g=guideFor(h,s,count),known={...one,care};Object.defineProperty(known,'_touched',{value:structuredClone(g.touched)})
+ const {loc}=grownTo(h,s,count),{clock}=loc,alone=livesOf(h,s,count),told=livesOf(known,s,count);let closed=0;assert.ok(g.touched.length>25)
+ for(let k=0;k<count;k++){const a=alone(k),b=told(k);assert.deepEqual(b,a,`hole ${k}`);assert.equal(a.generation,clock.generation[k]);assert.equal(a.stage,clock.phase(k));if(clock.next[k]===Infinity)closed++}
+ assert.ok(closed>0,'tight retwists closed some holes');assert.deepEqual(told(5,150),alone(5,150))
 })

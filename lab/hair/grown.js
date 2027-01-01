@@ -15,15 +15,19 @@
 //   countedBy(settings)                what the numbers of the holes depend on
 //
 // What was done to a loc on certain days comes with its section or guide as `h.care` (care.js); without it only the habits count.
+// Where the head was parted anew on some day, it also brings `h.was`: the locs that this one was made of (parting.js). They are grown up
+// to that day first. `h.near` = its neighbours then.
 import {adjacent,partition} from '../grid.js'
 import {scalpOf} from '../scalp/settings.js'
 import {countHoles,holeRecords} from '../scalp/follicle.js'
 import {emptyShare} from './areas.js'
+import {Schedule} from './care.js'
 import {Clock,phases} from './clock.js'
 import {Life} from './life.js'
-import {Loc} from './loc.js'
+import {Loc,startsOf} from './loc.js'
 import {holesOf,speedsOf} from './loose.js'
-import {plotOf,slide} from './roots.js'
+import {regroup} from './regroup.js'
+import {opensTo,plotOf,slide,tools} from './roots.js'
 import {valuesOf} from './settings.js'
 import {guideOf,hairsOf,runs,shapeOf} from './shape.js'
 import {across,cross} from './vectors.js'
@@ -69,17 +73,22 @@ const pulled=v=>v.start===5&&!v.retwistEvery?.3:1
 const lives=new Map(),kept=new Map()
 const lifeOf=(seed,v,care)=>{const own=care.filter(e=>e.head),key=seed+JSON.stringify([v,own]);if(!lives.has(key)){while(lives.size>=8)lives.delete(lives.keys().next().value);lives.set(key,new Life({seed,values:v,care:own}))}return lives.get(key)}
 
-const keyOf=(h,s)=>{const scalp=scalpOf(s);return JSON.stringify([s.seed,h.id,h.box,h.p,h.n,s.width,s.depth,s.count,s.pattern,refined(s),valuesOf(s),scalp.unitDensity,scalp.hairWide,scalp.hairThin,scalp.hairSpread,scalp.hairModulus,scalp.follicleTurn])},refined=s=>!!(s.coherentRoots&&s.wearDays>0)
+const keyOf=(h,s)=>{const scalp=scalpOf(s);return JSON.stringify([s.seed,h.id,h.box,h.p,h.n,s.width,s.depth,s.count,s.pattern,refined(s),valuesOf(s),scalp.unitDensity,scalp.hairWide,scalp.hairThin,scalp.hairSpread,scalp.hairModulus,scalp.follicleTurn,...(h.was?[h.was.key]:[])])},refined=s=>!!(s.coherentRoots&&s.wearDays>0)
 /** How many sections are kept with their holes, their locs and the marks of these: 2 to 4 MB each. */
 let room=300
 /** Keeps fewer or more sections from now on, for a worker that knows how many it works on. */
 export function keepAtMost(n){room=max(2,n);while(kept.size>room)kept.delete(kept.keys().next().value)}
-/** Everything about a section that does not change with the days: its holes, flat axes on the skin, and its loc on day 0. The last few hundred are kept.
+/** Everything about a section that does not change with the days: its holes, flat axes on the skin, and its loc on the day on which it begins. That is day 0, or a later one when it was made of other locs: then `first` is null. The last few hundred are kept.
  * @param {number} [expected] - number of its holes, where somebody has counted them already: a check that both mean the same hairs
  */
 export function sectionOf(h,s,expected){
  const key=keyOf(h,s);let S=kept.get(key)
  if(S){kept.delete(key);kept.set(key,S);return S}
+ S={...layOut(h,s,expected),first:null,begun:null,locs:[],marks:[],loc:null,shape:null};if(!h.was)S.first=new Loc(S.given)
+ while(kept.size>=room)kept.delete(kept.keys().next().value);kept.set(key,S);return S
+}
+/** Holes of a section, its axes, and all that `new Loc` asks for about it. */
+function layOut(h,s,expected){
  const v=valuesOf(s),scalp=scalpOf(s),fine=refined(s)
  const records=holesAt(h.box,s,{refine:fine}),{count}=records;if(expected!==undefined&&expected!==count||!count)throw RangeError(`${h.id} has ${count} holes, not ${expected}`)
  know(placeOn(h,s),count)
@@ -87,8 +96,7 @@ export function sectionOf(h,s,expected){
  for(let k=0;k<count;k++){let x=0,y=0,z=0;for(let c=0;c<3;c++){const d=records.position[3*k+c]-h.p[c];x+=d*a[c];y+=d*b[c];z+=d*n[c]}at[2*k]=x;at[2*k+1]=y;rise[k]=z}
  let area=0;for(let k=0;k<count;k++)area+=PI/4*records.wide[k]*records.thin[k]/1e6/count
  const given={seed:s.seed,id:number(h.id),values:v,count,who:holesOf(records),wide:records.wide,thin:records.thin,run:runs(at,count,usualHalf(count,area),pulled(v)),...speedsOf(records,scalp,v,s.seed),plot:plotOf(records,h.box,around(h,s)),stiff:bendOf(s)/slide.bend,normal:n,life:lifeOf(s.seed,v,[])}
- S={records,given,at,axes:{side:a,along:b,out:n},dip:bowl(at,rise,count),first:new Loc(given),locs:[],marks:[],loc:null,shape:null}
- while(kept.size>=room)kept.delete(kept.keys().next().value);kept.set(key,S);return S
+ return {records,given,at,axes:{side:a,along:b,out:n},dip:bowl(at,rise,count)}
 }
 /** Number of a section from its name (L01.06, R01.06 …), so that every loc has draws of its own on every parting. */
 const number=id=>{let n=0;for(const c of id)n=(Math.imul(n,31)+c.charCodeAt(0))>>>0;return n}
@@ -101,7 +109,7 @@ function bowl(at,rise,count){
 
 /** Sections that share a border with this one, see `adjacent` in lab/grid.js; none when the settings do not say how the head is parted. The parting of the last case is kept. */
 let parted={key:'',all:[]}
-function around(h,s){if(!(s.count>0))return [];const key=s.count+' '+s.pattern;if(parted.key!==key)parted={key,all:partition(s)};return parted.all.filter(x=>adjacent(h,x))}
+function around(h,s){if(h.was)return h.near;if(!(s.count>0))return [];const key=s.count+' '+s.pattern;if(parted.key!==key)parted={key,all:partition(s)};return parted.all.filter(x=>adjacent(h,x))}
 
 const none=Object.freeze([])
 /** Goes on with a loc for which more was asked since. Only what is new on its present day has to be done now.
@@ -141,14 +149,32 @@ function locOn(h,s,count,day,most=day){
   if(y.care===key)x=y;else{const loc=goOn(y.loc,life(),care);if(loc)x={loc,care:key,shape:null}}
  }
  for(const m of S.marks)if(m.day<=most&&m.day>(x?.loc.day??0)&&m.past===pastOf(care,m.day))x={loc:new Loc({...S.given,life:life(),care,state:m.state}),care:key,shape:null}
- x??={loc:new Loc({...S.given,life:life(),care,same:S.first}),care:key,shape:null}
+ x??={loc:h.was?begin(S,h,s,life(),care):new Loc({...S.given,life:life(),care,same:S.first}),care:key,shape:null}
  growTo(S,x,day);use(S,x);return S
+}
+/** A loc that was made of others, on the day on which that happened, with everything else that was done on it later that day. */
+function begin(S,h,s,life,care){
+ const {day,heard}=h.was;S.begun??=remade(S,h,s).copy();const loc=new Loc({...S.given,life,care,state:S.begun})
+ for(const e of new Schedule(care.slice(heard)).on(day))loc.happen(e);return loc
+}
+/** Makes the loc of a section out of those that were there before. All of them are grown up to that day, each with what was done to it until then. */
+function remade(S,h,s){
+ const {day,event:e,from,parts}=h.was,old=from.map(p=>{const {loc,records}=locOn(p,s,undefined,day);return {loc,records,id:p.id,box:p.box,near:p.near,body:true}}),given=T=>({...T.given,life:old[0].loc.life,care:[]})
+ if(!parts)return regroup({given:given(S),box:h.box,near:h.near,parents:old,takes:()=>true})
+ // Two halves of one loc. Each gets the hairs of its own holes, and the hand pulls them apart as far as it gets. Both are needed to see how far that is.
+ const [P]=old,sides=parts.map(x=>x.id===h.id?S:layOut({...x,was:h.was},s)),whose=sides.map(T=>new Set(T.given.who)),{over,cuts}=tools[e.tool]
+ const halves=parts.map((x,i)=>regroup({given:given(sides[i]),box:x.box,near:x.near,parents:[{...P,body:!i}],takes:(j,p)=>whose[i].has(p.loc.who[p.holeOf(j)]),split:true}))
+ const hand={force:e.force,damp:e.damp,over,cuts},upTo=Math.min(e.upToMm||Infinity,opensTo(halves,parts.map(x=>x.id),hand))
+ halves.forEach((l,i)=>l.part([parts[1-i].id],{...hand,force:Infinity,upTo,torn:true}));return halves[parts.findIndex(x=>x.id===h.id)]
 }
 function use(S,x){S.locs=[x,...S.locs.filter(y=>y!==x)].slice(0,2);S.loc=x.loc;S.shape=x.shape}
 /** The loc of a section on the day of the case, with its hairs laid. */
 export function grownTo(h,s,count){const S=locOn(h,s,count,dayOf(s));S.shape=S.locs[0].shape??=shapeOf(S.loc,{at:S.at});return S}
-/** Goes a part of the way to the day of the case. What is further already stays where it is. @returns {number} the day the loc has reached */
-export const growOn=(h,s,count,day)=>locOn(h,s,count,min(day,dayOf(s)),dayOf(s)).loc.day
+/** Goes a part of the way to the day of the case. What is further already stays where it is. Before the day on which a loc was made of others, those grow. @returns {number} the day the loc has reached */
+export function growOn(h,s,count,day,most=dayOf(s)){
+ const to=min(day,most);if(!h.was||to>=h.was.day)return locOn(h,s,count,to,most).loc.day
+ for(const p of h.was.from)growOn(p,s,undefined,to,h.was.day);return to
+}
 /** Everything a loc is on the day of the case, as plain lists: goes to `takeOver` in another worker. */
 export const handOver=(h,s,count)=>locOn(h,s,count,dayOf(s)).loc.state
 /** Takes a loc that was grown somewhere else. Section, settings and day must be those it was handed over with. */
@@ -156,7 +182,7 @@ export function takeOver(h,s,count,state){
  const S=sectionOf(h,s,count),care=h.care??none;use(S,{loc:new Loc({...S.given,life:lifeOf(s.seed,S.given.values,care),care,state}),care:care.length?JSON.stringify(care):'',shape:null})
 }
 const named=['anagen','catagen','telogen','telogen','empty'],lifeAt=new WeakMap()
-/** What the holes of a section do, for any day, with everything that was done to them up to that day.
+/** What the holes of a section do, for any day, with everything that was done to them up to that day. The guide of a loc tells what befell its holes (`_touched`); for a section without it the loc has to grow.
  * @param {object} h - section or guide with its `care` @param {object} s - settings @param {number} count - holes of the section
  * @returns {(k:number,day?:number)=>object} life of hole k on a day (that of the case when none is given), with the names of lab/follicles.js:
  *  generation = number of the hair, -1 while the hole has not had one yet; phase = anagen, catagen, telogen or empty; stage = the same as a number, see `phases`, with 3 for a hair that only waits to fall;
@@ -164,19 +190,16 @@ const named=['anagen','catagen','telogen','telogen','empty'],lifeAt=new WeakMap(
  */
 export function livesOf(h,s,count){
  const known=lifeAt.get(h);if(known?.s===s&&known.count===count)return known.life
- const S=sectionOf(h,s,count);count=S.given.count;const acts=(h.care??none).filter(e=>e.kind==='pluck'||e.kind==='shed'||e.kind==='childbirth'),{seed,values,who}=S.given,today=dayOf(s);let clock=null,done=0
- const on=day=>{
-  if(!clock||clock.day>day){clock=new Clock({seed,values,count,who,growth:S.first.clock.growth,same:S.first.clock});done=0}
-  if(clock.day===day&&!(done<acts.length&&acts[done].day<=day))return clock
-  for(;done<acts.length&&acts[done].day<=day;done++){clock.to(acts[done].day);clock.happen(acts[done])}
-  return clock.to(day)
- }
+ const S=sectionOf(h,s,count),touched=(h._touched??touchedIn(locOn(h,s,count,dayOf(s)).loc)).flatMap(([,list])=>list),{seed,values,who,area,thick,time}=S.given,today=dayOf(s);count=S.records.count
+ const clock=new Clock({seed,values,count,who:who.subarray(0,count),area,thick,time,touched}),first=startsOf(S.given,clock)
  const life=(k,day=today)=>{
-  const c=on(day),g=c.growth,stage=c.phase(k),speed=c.speed[k],made=c.generation[k]<0?0:speed*max(0,g.at(min(day,c.stops[k]))-g.at(max(0,c.born[k])))
-  return {generation:c.generation[k],phase:named[stage],stage,activeMm:stage===phases.empty?0:made,startMm:S.first.first[k],rate:stage===phases.growing?speed*(g.at(day+1)-g.at(day)):0}
+  const c=clock.day===day?clock:clock.to(day),g=c.growth,stage=c.phase(k),speed=c.speed[k],made=c.generation[k]<0?0:speed*max(0,g.at(min(day,c.stops[k]))-g.at(max(0,c.born[k])))
+  return {generation:c.generation[k],phase:named[stage],stage,activeMm:stage===phases.empty?0:made,startMm:first[k],rate:stage===phases.growing?speed*(g.at(day+1)-g.at(day)):0}
  }
  lifeAt.set(h,{s,count,life});return life
 }
+/** What befell the holes of a loc so far, for its guide. @returns {[number,object[]][]} number of the hole on the head, and the list as in clock.js */
+const touchedIn=loc=>loc.clock.state.touched
 /** Everything that decides what a loc is on the day of the case. Two cases with the same name have the same loc. What is planned for later days is not in it. */
 export function nameOf(h,s){const day=dayOf(s),care=(h.care??none).filter(e=>e.day<=day);return `${keyOf(h,s)} ${day} ${care.length?JSON.stringify(care):''}`}
 /** Guides by name: about 2 kB each, the last 40 heads. */
@@ -189,7 +212,7 @@ export function forgetTold(){told.clear()}
 export function guideFor(h,s,count){
  const name=nameOf(h,s);let g=told.get(name)
  if(!g){
-  const S=grownTo(h,s,count),{shape}=S,long=max(2,shape.length),wide=shape.wide.reduce((a,w)=>max(a,w),0)/2,n=max(3,min(mostJoints,ceil(long/jointMm(wide))));g=guideOf(shape,n);g={...g,holes:S.given.count,length:long,half:mean(g.radii)}
+  const S=grownTo(h,s,count),{shape}=S,long=max(2,shape.length),wide=shape.wide.reduce((a,w)=>max(a,w),0)/2,n=max(3,min(mostJoints,ceil(long/jointMm(wide))));g=guideOf(shape,n);g={...g,holes:S.records.count,length:long,half:mean(g.radii),touched:touchedIn(S.loc)}
  }
  tell(name,g);know(placeOn(h,s),g.holes);return copied(g)
 }
