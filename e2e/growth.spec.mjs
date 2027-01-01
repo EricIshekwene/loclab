@@ -64,20 +64,27 @@ test('growth: let it run', async ({app}) => {
   expect(await app.look(() => lab.state.span)).toBeGreaterThan(span)
 })
 
+// Older locs know one retwist and one separation. Grown ones: care.spec.mjs.
 test('growth: care', async ({app}) => {
-  const {page} = app
+  const {page} = app, plan = async name => {
+    await app.button('Add care on a certain day').click()
+    await app.card.getByRole('group', {name: 'What is done'}).getByRole('button', {name, exact: true}).click()
+    return app.card.getByRole('form', {name: 'Add: ' + name.toLowerCase()})
+  }
   await app.openCard('Growth')
-  for (const [name, key, text] of [['Retwist', 'serviceDay', 'Retwist'], ['Separate roots', 'separationDay', 'Separate roots']]) {
-    await app.button('Add').click()
-    await page.getByRole('menuitem', {name}).click()
+  for (const [name, key] of [['Retwist', 'serviceDay'], ['Separate roots', 'separationDay']]) {
+    await expect(app.card).toContainText('Nothing is done to the hair.')
+    const form = await plan(name)
+    // Nothing happens before it is added.
+    expect(await app.value(key)).toBeLessThan(0)
+    await form.getByRole('textbox', {name: 'On day'}).fill('30'); await page.keyboard.press('Enter')
     await expect.poll(() => app.value(key)).toBe(30)
     // In the list of the card.
-    const entry = app.card.getByRole('button', {name: new RegExp(`^${text}\\s*Day 30`)})
-    await entry.click()
+    await app.card.getByRole('button', {name: new RegExp(`^${name}\\s*Day 30`)}).click()
     const field = app.card.getByRole('textbox', {name: 'On day'})
     await field.fill('45'); await field.press('Enter')
     await expect.poll(() => app.value(key)).toBe(45)
-    await app.card.getByRole('button', {name: new RegExp(`^${text}\\s*Day 45`)}).click()
+    await app.card.getByRole('button', {name: new RegExp(`^${name}\\s*Day 45`)}).click()
     // And as a mark on the track.
     await card(app).getByRole('button', {name: `${name} on day 45`}).click()
     const box = page.getByRole('dialog', {name})
@@ -87,14 +94,19 @@ test('growth: care', async ({app}) => {
       await box.locator('[data-setting="capture"]').getByRole('textbox').fill('50'); await page.keyboard.press('Enter')
       await expect.poll(() => app.value('capture')).toBe(.5)
     }
-    await box.getByRole('button', {name: 'Remove ' + name.toLowerCase()}).click()
+    await box.getByRole('button', {name: `Remove ${name.toLowerCase()} on day 60`}).click()
     await expect.poll(() => app.value(key)).toBeLessThan(0)
     await expect(card(app).getByRole('button', {name: new RegExp(`^${name} on day`)})).toBeHidden()
   }
+  // On the day on screen, from the menu. Each of the two can be there once.
   await exactly(app, 120); await page.keyboard.press('Enter'); await at(app, 120); await app.still()
-  await app.menu('Retwist on this day')
+  await app.menu('Retwist on a certain day…', 'retwist')
+  await app.card.getByRole('form').getByRole('button', {name: 'Add', exact: true}).click()
   await expect.poll(() => app.value('serviceDay')).toBe(120)
-  await app.told('Retwisted on day 120').getByRole('button', {name: 'Undo'}).click()
+  await app.button('Add care on a certain day').click()
+  await expect(app.card.getByRole('group', {name: 'What is done'}).getByRole('button')).toHaveText(['', 'Separate roots'])
+  await app.button('Add nothing').click()
+  await app.told('Retwist on day 120. The day is on the time track.').getByRole('button', {name: 'Undo'}).click()
   await expect.poll(() => app.value('serviceDay')).toBeLessThan(0)
 })
 

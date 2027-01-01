@@ -129,6 +129,8 @@ export interface Grown {
   retwists: number
   sinceWash: number | null
   sinceRetwist: number | null
+  // Hairs that hands drew out of the locs beside it while they separated roots, and those that broke then.
+  parted: {slid: number; broke: number}
   loose: number
   half: number
   locked: number

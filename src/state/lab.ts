@@ -10,6 +10,7 @@ import type {Direction, Insets} from '@/viewer/camera'
 import type {Layer} from '@/viewer/hair'
 import type {LightName} from '@/viewer/light'
 import {Viewer, type Aim, type Hit, type Tool} from '@/viewer/viewer'
+import {eventsOf, kindsOf, openKinds, planOf, type CareEvent} from './events'
 import {makeStore, useStore} from './store'
 import {lastDay, spanFor, widerSpan} from './time'
 import {canPull, viewOf} from './views'
@@ -37,6 +38,8 @@ export interface AppState {
   page: string
   // A setting that was looked up and should stand out for a moment.
   spotlight: string
+  // Something for a certain day that is being filled in. Without a kind it has to be chosen first.
+  plan: CareEvent | {kind: ''; day?: number} | null
   menu: boolean
   dialog: '' | 'new' | 'help' | 'about' | 'finest'
   tool: Tool
@@ -67,7 +70,7 @@ export interface AppState {
 }
 
 const store = makeStore<AppState>({
-  workspace: 'head', cases: {}, draft: {}, together: false, task: null, shapes: 0, hairs: 0, broken: '', panel: null, page: '', spotlight: '',
+  workspace: 'head', cases: {}, draft: {}, together: false, task: null, shapes: 0, hairs: 0, broken: '', panel: null, page: '', spotlight: '', plan: null,
   menu: false, dialog: '', tool: 'look', held: 0, layer: 'hair', light: 'studio', alone: false, felt: true, shadows: true, grid: false, flat: false, finest: false,
   probes: false, trace: false, facing: 'threeQuarter', away: false, speed: 1, span: 365, growing: false, rising: null, trial: null,
 })
@@ -312,9 +315,39 @@ class Lab {
   }
   lock(key: string, on: boolean) { void this.call('toggleLock', key, on) }
   async keepBaseline() { await this.call('holdBaseline'); toast('This case is kept. Change something, then change over from the menu to compare.') }
-  retwistNow() {
-    const day = Number(this.case?.settings.ageDays ?? 0)
-    void this.apply({serviceDay: day}).then(() => this.offerUndo(`Retwisted on day ${day.toLocaleString('en')}. The day is on the time track.`))
+
+  // ---- What is done on a certain day ---------------------------------------------------
+
+  // Opens the form for it. Without a kind the card asks what it should be. The day is the one on screen, or one that was typed.
+  plan(kind = '', day = this.state.plan?.day) {
+    const {settings = empty, events = []} = this.case ?? {}, square = this.state.workspace === 'scalp', today = Math.round(day ?? Number(this.state.draft.ageDays ?? settings.ageDays ?? 0))
+    const found = openKinds(settings, square).find(k => k.kind === kind)
+    store.set({plan: found ? planOf(found, today, settings, events) : {kind: '', day}})
+    if (this.state.panel !== 'growth') this.show('growth')
+  }
+  // False when the simulator has refused it. The message has told why.
+  private async change(text: string, method: string, ...args: unknown[]) {
+    let done = false
+    await this.run(text, async () => { await this.begun; await this.client.call(this.state.workspace, method, ...args); done = true })
+    return done
+  }
+  private kindOf(event: CareEvent) { return kindsOf(this.case?.settings ?? empty, this.state.workspace === 'scalp').find(k => k.kind === event.kind)! }
+  async addCare(event: CareEvent) {
+    const {name, single} = this.kindOf(event), {day} = event, today = Number(this.case?.settings.ageDays ?? 0)
+    if (single) { await this.apply({[single]: day}); if (!eventsOf(this.case?.settings ?? empty).some(e => e.kind === event.kind)) return }
+    else if (!await this.change(day > today ? 'Planning it' : `Growing from day ${day.toLocaleString('en')} on`, 'addEvent', event)) return
+    store.set({plan: null})
+    this.offerUndo(`${name} on day ${day.toLocaleString('en')}. ${day > today ? 'It happens when time gets there.' : 'The day is on the time track.'}`)
+  }
+  changeCare(event: CareEvent) {
+    const {single} = this.kindOf(event)
+    if (single) return this.apply({[single]: event.day}).then(() => true)
+    return this.change('Growing with the change', 'setEvents', this.case!.events.map(e => e.id === event.id ? event : e))
+  }
+  async removeCare(event: CareEvent) {
+    const {name, single} = this.kindOf(event)
+    if (single) await this.apply({[single]: -1}); else if (!await this.change('Growing without it', 'removeEvent', event.id)) return
+    this.offerUndo(`${name} on day ${event.day.toLocaleString('en')} is taken off, as if it had never been done.`)
   }
 
   async randomize() {
@@ -376,7 +409,7 @@ class Lab {
     if (workspace === this.state.workspace && !change) return
     const view = viewOf(workspace)
     this.stopGrowing(); this.endOffer()
-    store.set(s => ({workspace, draft: empty, page: '', panel: s.panel === 'loc' || (s.panel && s.panel !== 'show' && !view.panels.includes(s.panel)) ? null : s.panel}))
+    store.set(s => ({workspace, draft: empty, page: '', plan: null, panel: s.panel === 'loc' || (s.panel && s.panel !== 'show' && !view.panels.includes(s.panel)) ? null : s.panel}))
     this.setTool(view.first)
     if (workspace === 'head' && !this.viewer.headLoaded) this.fetchHead()
     await this.run(view.opening, () => this.client.open(workspace, change, own))
@@ -528,6 +561,6 @@ class Lab {
     navigator.clipboard.writeText(text).then(() => toast(told), () => toast.warning('The browser did not allow copying. The text is: ' + text))
   }
 
-  show(panel: PanelName | null, page = '') { store.set({panel, page}) }
+  show(panel: PanelName | null, page = '') { store.set(s => ({panel, page, plan: panel === 'growth' ? s.plan : null})) }
 }
 export const lab = new Lab()

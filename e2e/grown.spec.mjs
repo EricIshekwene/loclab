@@ -103,12 +103,12 @@ test('grown: what a loc says about itself', async ({app}) => {
 
 test('grown: retwists on the time track', async ({app}) => {
   await app.given({...on, ageDays: 60})
-  const marks = app.page.getByRole('region', {name: 'Time'}).getByRole('button', {name: /^Retwist on day/}), days = await retwists(app, 366)
+  const marks = app.page.getByRole('region', {name: 'Time'}).getByRole('button', {name: /^Usual retwist on day/}), days = await retwists(app, 366)
   if (app.phone) return expect(await marks.count()).toBeLessThanOrEqual(days.length)
   await expect(marks).toHaveCount(days.length)
-  await expect(marks.first()).toHaveAccessibleName(`Retwist on day ${days[0]}`)
+  await expect(marks.first()).toHaveAccessibleName(`Usual retwist on day ${days[0]}`)
   await marks.first().click()
-  const about = app.page.getByRole('dialog', {name: `Retwist on day ${days[0]}`}), field = about.locator('[data-setting="hair.retwistEvery"]').getByRole('textbox')
+  const about = app.page.getByRole('dialog', {name: `Usual retwist on day ${days[0]}`}), field = about.locator('[data-setting="hair.retwistEvery"]').getByRole('textbox')
   await field.fill('8'); await field.press('Enter'); await app.still()
   expect(await app.value('hair.retwistEvery')).toBe(8)
   const later = await retwists(app, 366)

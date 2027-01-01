@@ -16,12 +16,13 @@ function NumberField({ className, ...props }: NumberFieldPrimitive.Root.Props) {
 
 // Base UI takes a typed number when the field is left. Enter means the same: on
 // a phone it also puts the keyboard away. Until something else is typed the
-// field is `done`: a step back then means the setting, not the typing.
+// field is `done`: a step back then means the setting, not the typing. In a
+// form Enter goes on to send it, with the number that was typed.
 function take(event: KeyboardEvent<HTMLInputElement>) {
   const field = event.currentTarget
-  if (event.key !== "Enter" || field.form) return
+  if (event.key !== "Enter") return
   field.blur()
-  if (matchMedia("(pointer: coarse)").matches) return
+  if (!field.form && matchMedia("(pointer: coarse)").matches) return
   field.focus()
   field.dataset.done = ""
 }

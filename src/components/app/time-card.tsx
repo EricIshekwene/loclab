@@ -7,12 +7,11 @@ import {ChevronsRight, Pause, Play} from 'lucide-react'
 import {cn} from 'cn'
 import {Button} from '@/components/ui/button'
 import {Popover, PopoverContent, PopoverTrigger} from '@/components/ui/popover'
-import {eventsOf} from '@/state/events'
 import {lab, useLab, useSetting, useSettings} from '@/state/lab'
 import {useGrown} from '@/panels/grown'
 import {useSquare} from '@/panels/square'
 import {about, lastDay, spanFor, ticksFor} from '@/state/time'
-import {EventEditor} from './event-editor'
+import {CareMarks} from './care'
 import {ExactTime} from './exact-time'
 import {Hint} from './hint'
 import {Retwists} from './retwists'
@@ -35,12 +34,13 @@ export function TimeCard({beside}: {beside?: ReactNode}) {
   }
   useEffect(() => () => clearInterval(stretch.current), [])
   const place = (day: number) => Math.min(100, day / span * 100) + '%'
-  const events = eventsOf(settings), ticks = ticksFor(span, room), future = Math.max(shown, applied) > applied
+  const ticks = ticksFor(span, room), future = Math.max(shown, applied) > applied
 
   const track = (
-    <div ref={box} className={cn('relative min-w-0 flex-1 pt-3 pb-4', small && 'mx-1.5 mt-1.5')}>
-      {/* Care acts on locs, not on the single hairs of a square of scalp. */}
-      {square ? null : grown ? <Retwists span={span} room={room} place={place} /> : events.map(event => <EventEditor key={event.id} event={event} left={place(event.day)} hidden={event.day > span} />)}
+    <div ref={box} className={cn('relative min-w-0 flex-1 pt-3 pb-4', small && 'mx-1.5 mt-2.5')}>
+      {/* Habits go by the clock. What is done on one certain day stands over them. */}
+      {grown && !square && <Retwists span={span} room={room} place={place} />}
+      <CareMarks span={span} room={room} place={place} />
       <Slider.Root
         value={Math.min(shown, span)} min={0} max={span} step={1} largeStep={Math.max(1, Math.round(span / 24))}
         onValueChange={(value, {reason}) => {

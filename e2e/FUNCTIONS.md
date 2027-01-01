@@ -157,6 +157,11 @@ another view, says so.
 | Their settings for the person, the hair, growth and care | Cards "Hair", "Head" and "Growth" | grown: every setting has a place |
 | What such a loc is made of | Card of the loc | grown: what a loc says about itself |
 | Their retwist days | Track of the time card | grown: retwists on the time track |
+| Something done on a certain day: retwist, interlock, separate, wash, rain, night, cut, cut loose hair, pull out or break single hairs, new habits, sudden shedding, birth of a child | Card "Growth", "Care on a certain day", "Add" | care: every kind |
+| Its day, its place on the head and its values | The form that opens there | care: a day, a place and its values |
+| Change it, take it off | Its line in the card, or its mark on the track of the time card | care: change it and take it off |
+| The same for a day that was typed, or by its name | "Add care on this day…" in the exact time, menu | care: from the menu and from a typed time |
+| What of it reaches a square of scalp | The same card in the view "Scalp" | care: on a square of scalp |
 | Settings of the skin, the hair roots and the hand | Cards "Head" and "Tools" | head: every setting says where it comes from |
 | Drag any hair that the pointer lies on | Tool "Pull a hair" in Two locs | tools: pull a hair |
 | Hairs that came out or broke | Card "Tools" | tools: hairs lost |

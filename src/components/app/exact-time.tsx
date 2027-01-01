@@ -1,11 +1,14 @@
 // Type a time in any unit. The case stores whole days.
 import {useState} from 'react'
+import {CalendarPlus} from 'lucide-react'
 import {durationAmount, resolveDuration} from '#lab/duration.js'
 import {Button} from '@/components/ui/button'
 import {NumberField, NumberFieldInput} from '@/components/ui/number-field'
 import {PopoverClose, PopoverTitle} from '@/components/ui/popover'
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from '@/components/ui/select'
-import {lab, useSetting} from '@/state/lab'
+import {useSquare} from '@/panels/square'
+import {openKinds} from '@/state/events'
+import {lab, useSetting, useSettings} from '@/state/lab'
 import {about, checkpoints, inWords, spanFor} from '@/state/time'
 
 type Unit = 'days' | 'weeks' | 'months' | 'years'
@@ -13,7 +16,7 @@ const units: {value: Unit; label: string}[] = [{value: 'days', label: 'days'}, {
 export const goTo = (days: number) => { lab.stopGrowing(); if (days > lab.state.span * .985) lab.setSpan(spanFor(days)); void lab.apply({ageDays: days}) }
 
 export function ExactTime() {
-  const now = Number(useSetting('ageDays') ?? 0)
+  const now = Number(useSetting('ageDays') ?? 0), cared = openKinds(useSettings(), useSquare()).length > 0
   const [unit, setUnit] = useState<Unit>('days'), [typed, setTyped] = useState<number | null>(null)
   const amount = typed ?? durationAmount(now, unit), {days, error} = resolveDuration(amount, unit)
   const go = (n: number) => { setTyped(null); goTo(n) }
@@ -40,6 +43,7 @@ export function ExactTime() {
           </Button>
         ))}
       </div>
+      {cared && <PopoverClose render={<Button type="button" variant="secondary" size="sm" disabled={days === undefined} onClick={() => lab.plan('', days)}><CalendarPlus className="text-primary" />Add care on this day…</Button>} />}
       {now > 0 && <p className="text-xs text-muted-foreground">Locking and shared roots are estimates of the model. Long times have not been checked against real hair.</p>}
     </form>
   )
