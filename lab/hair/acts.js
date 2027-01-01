@@ -99,7 +99,7 @@ export const acts={
  },
  /** Scissors go along the loc and take what stands out from it, of every loose tip all but the last mm before its first tangle. They see what the drawing shows, see `tipsOf`. New growth is left alone. */
  trimfuzz(l,e){
-  const to=l.placeFromSkin(fresh/2),far=looseTips(shapeOf(l,{at:spotsOf(l.plot)})).filter(t=>t.tip<to&&(t.shows||t.over>0&&!t.turns))
+  const to=l.placeFromSkin(fresh/2),far=l.aside(()=>looseTips(shapeOf(l,{at:spotsOf(l.plot)}))).filter(t=>t.tip<to&&(t.shows||t.over>0&&!t.turns))
   l.work(p=>{for(const {h,tip,held,speed,mm} of far){const off=min(held,mm)-e.mm;if(off>0)p.snip(h,tip+off/speed)}})
  },
  closetip(l,e){closed(l,e.id??0)},

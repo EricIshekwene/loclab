@@ -35,7 +35,7 @@ test('every value of a person changes what becomes of a loc',()=>{
 })
 
 /** A loc that has grown for a while, as a beginning for everything that is tried on it. `open` was never separated from its neighbours, `rough` neither, and there some of its hairs hold on until they break. */
-const starts={usual:{day:200,values:{}},open:{day:700,values:{separateBy:0,retwistEvery:0}},rough:{day:1100,values:{separateBy:0,retwistEvery:0,friction:3}}},begun=Object.fromEntries(Object.entries(starts).map(([name,{day,values}])=>[name,made(values).to(day).copy()]))
+const starts={usual:{day:200,values:{}},open:{day:700,values:{separateBy:0,retwistEvery:0}},rough:{day:1800,values:{separateBy:0,retwistEvery:0,friction:3}}},begun=Object.fromEntries(Object.entries(starts).map(([name,{day,values}])=>[name,made(values).to(day).copy()]))
 /** Goes on with one of them: what happens today, and what comes of it after some days. */
 function goOn(name,list,days=30){
  const {day,values}=starts[name],care=list.map(e=>({day,...e})),l=made(values,care,{state:structuredClone(begun[name])});for(const e of l.care)if(e.day===day&&e.kind!=='habits')l.happen(e)
@@ -43,7 +43,7 @@ function goOn(name,list,days=30){
 }
 /** Where an option only matters under certain conditions: another loc, something done before it, or a value of its own. `tries` = several such values: a hand that is far too weak or far too strong does the same either way, so the option has to matter for one of them. */
 const cases={
- combine:{on:'open',with:{with:['B']}},addhair:{on:'open'},repair:{on:'open',with:{atMm:60}},'repair atMm':{other:90},'repair what':{before:[{kind:'cut',fromTipMm:40}]},'repair overlapMm':{with:{what:1},before:[{kind:'cut',fromTipMm:40}]},'bald backMonths':{with:{months:1},other:1},split:{on:'open',before:[{kind:'combine',how:0,upToMm:0,with:['B']}],with:{with:['B'],tool:0,force:80}},'split upToMm':{with:{force:160}},separate:{on:'open',with:{force:1.5}},'separate liftMm':{other:10},'separate speed':{on:'rough',tries:[1,2,4,8,15,30].map(force=>({force})),other:300},'separate damp':{on:'rough',tries:[1,2,4,8,15,30].map(force=>({force}))},'snag atMm':{tries:[5,15,40,80,150].map(force=>({force}))},dry:{before:[{kind:'wash',minutes:3,pressure:5,product:1}],with:{how:2}},
+ combine:{on:'open',with:{with:['B']}},addhair:{on:'open'},repair:{on:'open',with:{atMm:60}},'repair atMm':{other:90},'repair what':{before:[{kind:'cut',fromTipMm:40}]},'repair overlapMm':{with:{what:1},before:[{kind:'cut',fromTipMm:40}],other:10},'bald backMonths':{with:{months:1},other:1},split:{on:'open',before:[{kind:'combine',how:0,upToMm:0,with:['B']}],with:{with:['B'],tool:0,force:80}},'split upToMm':{with:{force:160}},separate:{on:'open',with:{force:1.5}},'separate liftMm':{other:10},'separate speed':{on:'rough',tries:[1,2,4,8,15,30].map(force=>({force})),other:300},'separate damp':{on:'rough',tries:[1,2,4,8,15,30].map(force=>({force}))},'snag atMm':{tries:[5,15,40,80,150].map(force=>({force}))},dry:{before:[{kind:'wash',minutes:3,pressure:5,product:1}],with:{how:2}},
  'dry minutes':{with:{how:2},other:20},'interlock passes':{on:'open',other:1},'combout minutes':{other:2},'fungus weeks':{other:2},'snag force':{other:1},'colour strength':{with:{what:0}}}
 /** New parts concern the whole head and no loc by itself, and so does a start with another number of locs: see newparts.test.mjs. */
 const things=eventKinds.filter(k=>k.ready&&!['cutloose','newpart'].includes(k.kind)),ofHead=['start count']

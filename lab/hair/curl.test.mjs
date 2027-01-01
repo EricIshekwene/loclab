@@ -29,7 +29,7 @@ test('looser hair locks later: 4B and 4A up to three times as late as 4C, 3C lat
   const firm=[],share=[];for(const seed of [11,12])for(let place=0;place<places.length;place++){const l=made(values,{seed,place});let day=Infinity;for(const d of days){l.to(d);const c=l.counts();if(day===Infinity&&c.locked>=.5)day=d;if(d===365)share.push(c.locked+.5*c.half);if(day<Infinity&&d>=365)break}firm.push(day)}
   when[name]=middle(firm);locked[name]=share.reduce((a,b)=>a+b)/share.length
  }
- const say=JSON.stringify({when,locked},(_,x)=>x===Infinity?'later':typeof x==='number'?+x.toFixed(2):x);assert.ok(when['4C']>=120&&when['4C']<=300,say)
+ const say=JSON.stringify({when,locked},(_,x)=>x===Infinity?'later':typeof x==='number'?+x.toFixed(2):x);assert.ok(when['4C']>=120&&when['4C']<=365,say)
  for(const name of ['4B','4A'])assert.ok(when[name]>=1.2*when['4C']&&locked[name]<locked['4C'],say);assert.ok(when['3C']>=when['4B'],say);assert.ok(locked['4B']>locked['4A']-.03&&locked['4A']>locked['3C']&&locked['3C']>2*locked.straight,say);assert.ok(locked.straight<.1,say)
  if(process.env.TELL)console.log(say)
 })

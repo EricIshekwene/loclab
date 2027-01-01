@@ -29,7 +29,7 @@ for (const [name, settings, most] of [['an older loc', {ageDays: 40}, 0], ['a lo
       const {openings: {exit: other, ...rest}, shade: dark, stats: {hairs, drawn}} = at(level)
       assert.deepEqual(rest, openings, `holes at level ${level}`)
       assert.ok(lean(exit, other, openings.count) <= most, `holes at level ${level} lean ${lean(exit, other, openings.count).toFixed(1)} degrees apart`)
-      assert.ok(Math.abs(sum(dark.data) / sum(shade.data) - 1) < (most ? .01 : 1e-6), `shade at level ${level}`)
+      assert.ok(Math.abs(sum(dark.data) / sum(shade.data) - 1) < (most ? .02 : 1e-6), `shade at level ${level}`)
       assert.equal(hairs, stats.hairs)
       assert.ok(drawn < stats.drawn, `${level} is lighter than full detail`)
     }

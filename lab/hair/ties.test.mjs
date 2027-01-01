@@ -60,7 +60,7 @@ test('a hair that has slid holds as much less as there is less of it inside',()=
  assert.equal(slidesOn(Infinity,.5),Infinity)
 })
 test('every hair is drawn once: where it has grown to, from its own hole',()=>{
- const sim=open(365,neglected),s=sim.settings,block=loadedInside(valuesOf(s)),seen=new Map();const outside=[];let guests=0,led=0,parted=0
+ const sim=open(365,neglected),s=sim.settings,block=loadedInside(valuesOf(s)),seen=new Map();const outside=[];let guests=0,led=0,parted=0,drawn=0,whole=0
  for(const h of sim.strands){
   const count=footprint(h,s).hairs,ties=crossersOf(h,s,count),{loc}=grownTo(h,s,count),other=sim.strands.find(g=>g!==h),alone=new Map();hairsAlong(h,s,count,{block,every:.5},x=>{alone.set(named(h.id,x),Float32Array.from(x.points.subarray(0,3*x.count)))})
   led+=[...ties.led.values()].filter(Boolean).length
@@ -68,7 +68,8 @@ test('every hair is drawn once: where it has grown to, from its own hole',()=>{
    const id=x.guest?x.guest.id:h.id,outer=x.guest?.kind==='young'&&!x.standing,name=named(id,x)+(outer?' outer':'');assert.ok(!seen.has(name),name+' is drawn twice');seen.set(name,h.id);if(outer)outside.push(named(id,x))
    let long=0;for(let i=1;i<x.count;i++){const d=hypot(x.points[3*i]-x.points[3*i-3],x.points[3*i+1]-x.points[3*i-2],x.points[3*i+2]-x.points[3*i-1]);assert.ok(d<1.5*x.step,`${name}: a step of ${d} mm`);long+=d}
    if(x.guest){
-    guests++;assert.equal(id,other.id);assert.ok(abs(long-x.mm)<.1*x.mm+.5,`${name}: ${long} mm drawn, ${x.mm} mm long`)
+    // An end of two or three mm has no room for a whole wave, so it can come out up to one mm short. All of them together are as long as they should be.
+    guests++;drawn+=long;whole+=x.mm;assert.equal(id,other.id);assert.ok(abs(long-x.mm)<.1*x.mm+1,`${name}: ${long} mm drawn, ${x.mm} mm long`)
     if(x.standing){const hole=grownTo(other,s,footprint(other,s).hairs).records.position;assert.ok(hypot(...[0,1,2].map(c=>x.points[c]-hole[3*x.hole+c]))<1e-3,name+' does not begin at its hole')}
    }else if(x.standing){
     // The hairs of the loc itself stay as they are. One that goes over further out is drawn here up to there.
@@ -77,7 +78,7 @@ test('every hair is drawn once: where it has grown to, from its own hole',()=>{
   })
   for(const name of alone.keys())if(!seen.has(name)){const k=+name.split('/')[1];assert.ok(ties.gone.has(k)||loc.fallen.some((f,q)=>f.k===k&&ties.led.get(q)===null),name+' got lost')}
  }
- assert.ok(guests>=10&&led>=5,`${guests} guests, ${led} led over`)
+ assert.ok(guests>=10&&led>=5,`${guests} guests, ${led} led over`);assert.ok(abs(drawn/whole-1)<.03,`${drawn} of ${whole} mm of them are drawn`)
  // A hair that its own loc holds before it goes over is drawn in two parts: up to there at home, and from there on in the neighbour.
  assert.ok(outside.length>0&&parted>=outside.length);for(const name of outside)assert.ok(seen.has(name),name+' has no beginning')
  const all=new Set();for(const h of sim.strands){const count=footprint(h,s).hairs;hairsAlong(h,s,count,{block,every:2},x=>all.add(named(h.id,x)))}assert.deepEqual([...seen.keys()].filter(x=>!x.endsWith('outer')).sort(),[...all].sort())

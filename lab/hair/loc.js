@@ -434,16 +434,18 @@ export class Loc{
   * @param {number[][]} list - hair, place on it, and 0 for what lies from there to its tip, 1 for what lies from there to its root end @returns {Float64Array} Infinity where it does not come out: a knot, or the root in the skin */
  grips(list){return this.#with(x=>{x.ready();return Float64Array.from(list,([h,place,end])=>{const r=x.gripOf(h,place,end);return r>=1e300?Infinity:r})},true)}
  /** How many tangles hold the hairs of this loc to each other and to the neighbours. */
- get tangles(){return this.#own[5].length/words}
+ get tangles(){return this.#tied.length/words}
+ /** The list of tangles. While the fast program has the lists, in the middle of an act, the own one is as old as the last time they came home: who needs it then has to ask `aside`. */
+ get #tied(){if(this.#lent)throw new Error('The list of tangles is with the fast program: read it in aside().');return this.#own[5]}
  /** Tangles of every hair in the order from its tip to its root: those of hair h stand in `list` from `start[h]` to `start[h + 1]` - 1, as numbers for `tangle`. */
  get #lists(){
-  const w=this.#own[5];if(this.#known?.of===w)return this.#known
+  const w=this.#tied;if(this.#known?.of===w)return this.#known
   const n=w.length/words,start=new Int32Array(this.count+this.fallenCount+2);for(let j=0;j<n;j++){start[(w[words*j]&0xffffff)+2]++;start[w[words*j+1]+2]++}
   for(let h=2;h<start.length;h++)start[h]+=start[h-1];const list=new Int32Array(2*n);for(let j=0;j<n;j++){list[start[(w[words*j]&0xffffff)+1]++]=j;list[start[w[words*j+1]+1]++]=j}
   return this.#known={of:w,start,list,places:new Float32Array(w.buffer,w.byteOffset,w.length)}
  }
  /** One tangle. @returns {{a:number,b:number,kind:'tip'|'root'|'hook',to:number,knot:boolean,place:number,since:number}} a = number of the hair that made it, with its tip, its root end or a coil; b = hair it holds on to; to = number of the neighbour in `plot.ids` that it reaches into, -1 = none: then b stands for a hair of that neighbour; since = age of the head when it was there first [days] */
- tangle(j){const w=this.#own[5],i=words*j,a=w[i],{places}=this.#lists;return {a:a&0xffffff,b:w[i+1],kind:kinds[a>>>24&3],to:(a>>>26&31)-1,knot:a>>>31>0,place:places[i+3],since:places[i+4]}}
+ tangle(j){const w=this.#tied,i=words*j,a=w[i],{places}=this.#lists;return {a:a&0xffffff,b:w[i+1],kind:kinds[a>>>24&3],to:(a>>>26&31)-1,knot:a>>>31>0,place:places[i+3],since:places[i+4]}}
  /** All tangles of hair h in the order from its tip to its root. */
  tanglesOn(h){const {start,list}=this.#lists;return Array.from(list.subarray(start[h],start[h+1]),j=>this.tangle(j))}
  /** Place of the first tangle of hair h as seen from its tip, Infinity when it has none: up to there its tip is free. */

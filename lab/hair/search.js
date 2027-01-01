@@ -34,12 +34,12 @@ const {abs,ceil,floor,max,min,round,sqrt}=Math
 
 /** Results that can be locked. `every` = each loc of the head has to come out so, otherwise the mean of the head; `within` = how far beside it is still right, from the value; `line` = its name in slopes.js; `times` = it is counted in how many times larger it is */
 export const results=Object.freeze([
- {key:'stage',label:'Stage',options:stageNames,value:3,every:true,within:()=>0,help:'How far every loc is, read off from its hairs. Mature also takes locs that are rooted.'},
- {key:'width',label:'Width',unit:'mm',value:8,min:1,max:60,step:.1,every:true,within:()=>.5,line:'width',times:true,help:'Mean width of a loc, counted from the hairs in it.'},
+ {key:'stage',label:'Stage',options:stageNames,value:3,every:true,within:()=>0,help:'How far every loc is, counted from its hairs. Mature also takes locs that are rooted.'},
+ {key:'width',label:'Width',unit:'mm',value:8,min:1,max:60,step:.1,every:true,within:()=>.5,line:'width',times:true,help:'Mean width of a loc. It is counted from the hairs in it.'},
  {key:'length',label:'Length',unit:'mm',value:200,min:10,max:3000,step:1,every:false,within:x=>max(5,.05*x),line:'length',times:true,help:'From the skin to the end.'},
- {key:'root',label:'Loose at the root',unit:'mm',value:15,min:0,max:300,step:1,every:false,within:()=>2,line:'root',times:false,help:'New growth next to the skin in which the hairs have no hold within 10 mm.'},
- {key:'since',label:'Since the last retwist',unit:'days',value:30,min:0,max:3650,step:1,every:true,within:()=>0,help:'For a longer time than this person waits, the retwists end on the day of the last one.'},
- {key:'frizz',label:'Frizz',unit:'mm per mm',value:8,min:0,max:60,step:.5,every:false,within:x=>max(.5,.1*x),line:'frizz',times:true,help:'Length of the hair that stands more than 1 mm off a loc, for each mm of the loc.'},
+ {key:'root',label:'Loose at the root',unit:'mm',value:15,min:0,max:300,step:1,every:false,within:()=>2,line:'root',times:false,help:'New growth at the skin without any hold. Nothing holds its hairs within 10 mm.'},
+ {key:'since',label:'Since the last retwist',unit:'days',value:30,min:0,max:3650,step:1,every:true,within:()=>0,help:'Days since the whole head was last retwisted. When this person would not wait that long, the retwists end on the day of the last one.'},
+ {key:'frizz',label:'Frizz',unit:'mm per mm',value:8,min:0,max:60,step:.5,every:false,within:x=>max(.5,.1*x),line:'frizz',times:true,help:'Hair that stands off from the locs. Its length more than 1 mm outside a loc, for each mm of the loc.'},
 ])
 export const result=Object.freeze(Object.fromEntries(results.map(r=>[r.key,r])))
 /** Farthest move of one value, and of all together [standard deviations]. Beyond the second one in three million people would have it: that is called impossible here (assumption). */
