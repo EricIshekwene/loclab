@@ -55,6 +55,40 @@ test('care: a day, a place and its values', async ({app}) => {
   await expect(app.card).toContainText('Nothing besides the habits below.')
 })
 
+// Nobody saw that a repair had found nothing to do. It stood in the list and on the time track like everything else.
+test('care: nothing came of it', async ({app}) => {
+  await app.given({...on, ageDays: 40}); await app.openCard('Growth')
+  await plan(app, 'Repair a loc')
+  // Two quick presses add it once. The form is gone with the first.
+  await form(app).getByRole('button', {name: 'Add', exact: true}).dblclick(); await app.still()
+  expect((await list(app)).map(e => e.kind)).toEqual(['repair'])
+  const why = await app.look(() => lab.case.grown[0].worked[0].why); expect(why).toMatch(/^[A-Z].*\.$/)
+  await expect(app.told(`Repair a loc on day 40 changed nothing. ${why}`)).toBeVisible()
+  await expect(line(app, 'Repair a loc', 40)).toContainText('No effect. ' + why); await expect(line(app, 'Repair a loc', 40)).toBeInViewport()
+})
+
+test('care: added hair and both halves of a loc', async ({app}) => {
+  await app.given({...on, ageDays: 40}); await app.openCard('Growth')
+  await plan(app, 'Add hair'); await onDay(form(app), 30); await done(app)
+  const {id, added} = await loc(app); expect(added).toBeGreaterThan(100)
+  await expect(line(app, 'Add hair', 30)).not.toContainText('No effect')
+  await app.look(async id => { await lab.goToLoc(id); lab.show('loc') }, id); await expect(app.card).toContainText(`Worked in by hand${added.toLocaleString('en')}hairs`)
+  await app.look(() => lab.undo()); await app.still(); expect((await loc(app, id)).added).toBe(0)
+  // Two locs has room for one half only. The message says where the other one is, and shows both.
+  await app.openCard('Growth'); await plan(app, 'Split a loc'); await done(app)
+  await app.told(`Split a loc on day 40. The other half of ${id} is ${id}b.`).getByRole('button', {name: 'Show both halves'}).click(); await app.still()
+  expect(await app.look(() => lab.case.pair)).toEqual([id, id + 'b'])
+  await app.look(() => lab.show('loc')); await expect(app.card).toContainText(`This loc was split. The other half is ${id}b.`)
+})
+
+test('care: new parts', async ({app}) => {
+  await app.given({...on, count: 30, ageDays: 20}); await app.openCard('Growth')
+  await plan(app, 'New parts')
+  // As many as the head has now. A name that needs no explanation opens none, where there was an empty white bar.
+  await expect(app.row('newpart.count').getByRole('spinbutton')).toHaveValue(String(await app.look(() => lab.case.sections.length)))
+  await expect(form(app).getByText('Number of locs')).toBeVisible(); await expect(form(app).getByRole('button', {name: 'Number of locs', exact: true})).toHaveCount(0)
+})
+
 test('care: every kind', async ({app}) => {
   test.slow()
   await app.given({...on, ageDays: 40}); await app.openCard('Growth')

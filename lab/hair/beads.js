@@ -5,7 +5,7 @@ const {PI,ceil,max,min,sqrt}=Math
 /** Brass [g/mm3]. @source tables of materials give 8.4 to 8.7 g/cm3 */
 const brass=8.5e-3
 /** Wall of a cuff [mm], its greatest length along the loc [mm], way between two of them [mm], and the share of its own half width to which the loc is pressed inside. @source assumptions, looks only */
-const walls=[1,3],longest=10,between=.5,pressed=.95
+const walls=[1,3],longest=10,between=3,pressed=.95
 /** Cuffs that weigh so much together and sit around a loc.
  * @param {number} grams @param {number} half - half width of the loc there [mm] @returns {{count:number,inner:number,outer:number,long:number}} their number, half widths inside and outside, and the length of each [mm]
  * @equation weight = brass x pi x (outer^2 - inner^2) x length x number */

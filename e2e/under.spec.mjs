@@ -50,14 +50,14 @@ test('under: every way in and out', async ({app}) => {
   const {page} = app, start = await app.camera(), back = async () => { await closed(app); await app.landed(); near(await app.camera(), start) }
   // By the switch among the things to show. A small screen needs the room of that card.
   await page.keyboard.press('v'); const flip = app.card.getByRole('switch', {name: 'Look under the skin'})
-  await expect(flip).toHaveAttribute('aria-checked', 'false'); await flip.click(); await open(app, 'In the middle of the view')
+  await expect(flip).toHaveAttribute('aria-checked', 'false'); await flip.click(); await open(app, 'At the root of loc')
   if (wide(app)) await expect(flip).toHaveAttribute('aria-checked', 'true'); else await expect(app.card).toHaveCount(0)
   expect((await app.camera()).tall, 'the camera comes close').toBeLessThan(.5 * start.tall)
   if (wide(app)) await page.keyboard.press('v')
   // By its cross, and the camera goes back to where it was.
   await named(app).getByRole('button', {name: 'Close the look under the skin'}).click(); await back()
   // By the menu.
-  await app.menu('Look under the skin'); await open(app, 'In the middle of the view')
+  await app.menu('Look under the skin'); await open(app, 'At the root of loc')
   await app.menu('Close the skin again'); await back()
   // At the root of a loc, by its label. Esc closes this look first and leaves the loc chosen.
   const id = 'R03.04'
@@ -110,6 +110,30 @@ test('under: it stays while the hair changes, and goes with the view', async ({a
   await app.given({length: 90}); await open(app); await leads(app); near(await app.camera(), close)
   await app.page.getByRole('tab', {name: 'Two locs'}).click(); await app.still(); await closed(app)
   await app.page.getByRole('tab', {name: 'Full head'}).click(); await app.still(); await closed(app)
+})
+
+// Without a chosen loc the skin opens under the one in the middle of the picture. Where no loc stood, nothing was to be seen but skin.
+test('under: the loc in front, and then another one', async ({app}) => {
+  const {page} = app, at = () => app.look(() => lab.state.under), root = id => app.look(id => { const {u, v} = lab.viewer.openedSkin, {box} = lab.viewer.hair.find(id).info; return Math.hypot(u - box[0], v - box[1]) }, id)
+  for (const side of ['front', 'back', 'crown']) {
+    await app.look(side => lab.face(side), side); await app.landed()
+    await app.look(() => lab.lookUnder('')); await open(app, 'At the root of loc')
+    const id = await at(); expect(id, side).toMatch(/^[LR]\d\d\.\d\d/); expect(await root(id)).toBeLessThan(.01); await leads(app)
+    await page.keyboard.press('Escape'); await closed(app); await app.landed()
+  }
+  // Another loc that is chosen takes the opening along.
+  await app.look(() => lab.lookUnder('L01.06')); await open(app, 'At the root of loc L01.06')
+  await app.menu('R03.04'); await open(app, 'At the root of loc R03.04'); expect(await root('R03.04')).toBeLessThan(.01); await leads(app)
+  expect(await app.look(() => [lab.state.under, lab.case.selected])).toEqual(['R03.04', 'R03.04'])
+})
+
+// The names follow the layers when the piece of scalp moves, and when a pull moves the skin.
+test('under: what moves takes its names along', async ({app}) => {
+  const {page} = app
+  await page.getByRole('tab', {name: 'Scalp'}).click(); await app.still(); await app.landed()
+  await app.look(() => lab.lookUnder('')); await open(app); await leads(app)
+  await app.given({'square.side': 34}); await app.landed(); await leads(app)
+  await app.given({'square.u': (await app.value('square.u')) + 12}); await app.landed(); await leads(app)
 })
 
 for (const [view, tab] of [['pair', 'Two locs'], ['scalp', 'Scalp']])

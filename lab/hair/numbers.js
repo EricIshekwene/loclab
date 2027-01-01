@@ -281,7 +281,7 @@ within('search.js',[
 ])
 of('beads.js',[
  ['const brass=«8.5e-3»','Density of brass','g/mm³',[8.4e-3,8.7e-3],measured,'','tables of materials'],['const walls=[«1»,3]','Wall of a light cuff','mm',[.3,2],assumption],['walls=[1,«3»]','and of a heavy one','mm',[2,5],assumption],['longest=«10»','Greatest length of one cuff','mm',[4,25],assumption],
- ['between=«.5»','Way between two cuffs','mm',[0,3],assumption],['pressed=«.95»','Inside of a cuff against the loc that it sits on','share',[.6,1],assumption]
+ ['between=«3»','Way between two cuffs, so that the loc can bend there','mm',[0,20],assumption],['pressed=«.95»','Inside of a cuff against the loc that it sits on','share',[.6,1],assumption]
 ])
 within('beads.js',[['','',1,'Rounding',computing]])
 of('shape.js',[
@@ -356,9 +356,9 @@ of('drawing.js',[
  ['return [«255», 240, 218]','Colour of a white hair: red, of 255','',[200,255],assumption],['return [255, «240», 218]','green','',[190,255],assumption],['return [255, 240, «218»]','blue','',[160,250],assumption],
  ['l = «2.8» + 5.4','Lightness of the darkest hair, of 255','',[1,8],assumption,'','shades that were matched to photos of 4C hair'],['2.8 + «5.4» * a','how much lighter single hairs are','',[0,15],assumption],['+ «4.8» * b * b','the same, for few','',[0,15],assumption],['[«1.04» * l, .84','Share of red','',[1,1.2],assumption],['l, «.84» * l','of green','',[.7,1],assumption],['«.73» * l]','of blue','',[.5,1],assumption],
  ['const open = «.85»','How much less dark a plait is inside, because every strand comes to the surface again and again','share',[.5,1],assumption],['strands > 1 ? «.35» : .5','Half width of the dark inside of a loc made of strands, against its own','share',[.2,.5],assumption],
- ['light = «.86» + .28','Lightness of a hair changes along it: at least this share','share',[.5,1],assumption],['.86 + «.28» * draw(seed','and at most so much more','share',[0,1],assumption]
+ ['m) => «.86» + .28','Lightness of a hair changes along it: at least this share','share',[.5,1],assumption],['.86 + «.28» * draw(seed','and at most so much more','share',[0,1],assumption]
 ])
-within('drawing.js',[['','',109,'How finely a loc is drawn from which distance, how dark the unseen inside is, sizes of lists, rounding: the picture only',computing]])
+within('drawing.js',[['','',111,'How finely a loc is drawn from which distance, how dark the unseen inside is, sizes of lists, rounding: the picture only',computing]])
 within('crew.js',[['','',4,'Room in lists',computing]])
 within('crowd.js',[['','',24,'File of a solved patch: step, unit, letters at its head, distance between two hairs by which the nearest patch is chosen',computing]])
 within('inside.js',[['','',25,'File of a solved block: step, unit, letters at its head, distance by which the nearest block is chosen',computing]])

@@ -111,6 +111,7 @@ export class Skins {
   onwindow: ((window: Window) => void) | null = null
   // The skin stays plain, because the worker can't be had.
   onmissing: (() => void) | null = null
+  missing = false
 
   constructor() {
     for (const look of [this.piece]) this.shade(look)
@@ -121,7 +122,7 @@ export class Skins {
         worker.onmessage = e => this.receive(e)
         for (const [kind, message] of this.asked) if (kind === 'patterns' ? !this.tiles : this.done[kind] !== this.ticket[kind]) worker.postMessage(message)
       },
-      gone: () => { this.tiles ??= plainTiles(); this.done = {...this.ticket}; this.onmissing?.(); this.onchange?.() },
+      gone: () => { this.missing = true; this.tiles ??= plainTiles(); this.done = {...this.ticket}; this.onmissing?.(); this.onchange?.() },
     })
   }
   private receive({data}: MessageEvent) {

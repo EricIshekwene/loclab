@@ -72,6 +72,11 @@ export function Gizmo() {
   }
   // The click that comes at the end of a drag is none. One from the keyboard always counts.
   const click = (e: MouseEvent) => { if (dragged.current && e.detail) e.stopPropagation() }
+  // A finger is wider than a ball, so a press close to one means the nearest. The one in front counts first.
+  const beside = (e: MouseEvent) => {
+    const near = Object.values(balls.current).filter(ball => !!ball).map(ball => { const {left, top, width, height} = ball.getBoundingClientRect(); return {ball, far: Math.hypot(e.clientX - left - width / 2, e.clientY - top - height / 2)} }).sort((a, b) => a.far - b.far)[0]
+    if (near && near.far < 24) near.ball.click()
+  }
   // The hints stand beside the whole figure. Right beside a ball they would cover the next one.
   return (
     <div
@@ -79,7 +84,7 @@ export function Gizmo() {
       className="pointer-events-auto relative size-28 cursor-grab touch-none rounded-full select-none data-[turning=true]:cursor-grabbing"
     >
       <Hint text="Drag to turn the model. Click a letter to look from there" side="left" beside={figure} off={turning}>
-        <div className="floating absolute inset-0 rounded-full" />
+        <div className="floating absolute inset-0 rounded-full" onClick={beside} />
       </Hint>
       <svg viewBox="-56 -56 112 112" className="pointer-events-none absolute inset-0 size-full" aria-hidden>
         {/* The turntable that the model stands on, seen as the camera sees it. */}

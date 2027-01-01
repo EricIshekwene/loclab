@@ -8,7 +8,7 @@ import {PopoverClose, PopoverTitle} from '@/components/ui/popover'
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from '@/components/ui/select'
 import {useSquare} from '@/panels/square'
 import {openKinds} from '@/state/events'
-import {lab, useSetting, useSettings} from '@/state/lab'
+import {lab, useDay, useSettings} from '@/state/lab'
 import {about, checkpoints, inWords, spanFor} from '@/state/time'
 import {Hint} from './hint'
 import {Said} from './setting-row'
@@ -18,7 +18,7 @@ const units: {value: Unit; label: string}[] = [{value: 'days', label: 'days'}, {
 export const goTo = (days: number) => { lab.stopGrowing(false); if (days > lab.state.span * .985) lab.setSpan(spanFor(days)); void lab.apply({ageDays: days}) }
 
 export function ExactTime() {
-  const now = Number(useSetting('ageDays') ?? 0), cared = openKinds(useSettings(), useSquare()).length > 0
+  const now = useDay(), cared = openKinds(useSettings(), useSquare()).length > 0
   const [unit, setUnit] = useState<Unit>('days'), [typed, setTyped] = useState<number | null>(null), [said, say] = useState('')
   const amount = typed ?? durationAmount(now, unit), {days, error} = resolveDuration(amount, unit)
   const go = (n: number) => { setTyped(null); say(''); goTo(n) }
@@ -26,7 +26,7 @@ export function ExactTime() {
     <form className="grid gap-3" onSubmit={e => { e.preventDefault(); if (days !== undefined) go(days) }}>
       <PopoverTitle className="font-semibold">Go to an exact time</PopoverTitle>
       <div className="flex gap-2">
-        <NumberField value={amount} min={0} step={unit === 'days' ? 1 : .5} digits={3} typing={setTyped} set={setTyped} say={say} className="flex-1 rounded-4xl" aria-label="Time" aria-invalid={!!error} hint="How long the locs have grown. Choose the unit beside it." autoFocus />
+        <NumberField value={amount} min={0} step={unit === 'days' ? 1 : .5} digits={3} typing={setTyped} set={setTyped} say={say} className="flex-1 rounded-4xl" aria-label="Time" aria-invalid={!!error} data-hint="beside" autoFocus />
         <Select items={units} value={unit} onValueChange={value => setUnit(value as Unit)}>
           <Hint text="Days, weeks, months or years" side="top"><SelectTrigger className="w-28" aria-label="Unit"><SelectValue /></SelectTrigger></Hint>
           <SelectContent>{units.map(u => <SelectItem key={u.value} value={u.value}>{u.label}</SelectItem>)}</SelectContent>
@@ -39,9 +39,9 @@ export function ExactTime() {
       </p>
       <div className="flex flex-wrap gap-1.5">
         {[0, ...checkpoints].map(day => (
-          <Button key={day} type="button" size="xs" variant="secondary" aria-pressed={day === now} className="aria-pressed:bg-accent aria-pressed:text-accent-foreground" onClick={() => go(day)} hint={day === 0 ? 'Day 0, before anything has grown' : `Day ${day.toLocaleString('en')}`}>
+          <PopoverClose key={day} render={<Button type="button" size="xs" variant="secondary" aria-pressed={day === now} className="aria-pressed:bg-accent aria-pressed:text-accent-foreground" onClick={() => go(day)} hint={day === 0 ? 'Day 0, before anything has grown' : `Day ${day.toLocaleString('en')}`}>
             {day === 0 ? 'Start' : inWords(day)}
-          </Button>
+          </Button>} />
         ))}
       </div>
       <PopoverClose render={<Button type="button" variant="secondary" size="sm" onClick={() => void lab.grow()} hint="Time runs on from this day, until you stop it"><Sprout className="text-primary" />Watch the hair grow</Button>} />

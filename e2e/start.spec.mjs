@@ -1,6 +1,6 @@
 // What a person meets first: the opening view, cards, help, old links, and what
 // LocLab says when something is missing.
-import {alone, expect, test} from './app.mjs'
+import {alone, expect, setting, test} from './app.mjs'
 
 // What someone sees who opens LocLab for the first time.
 test('start: first look', async ({browser}, {project}) => {
@@ -29,7 +29,7 @@ test('start: cards', async ({app}) => {
 
 test('start: help', async ({app}) => {
   const {page} = app
-  for (const [entry, title, words] of [['How LocLab works', 'How LocLab works', 'Drag to turn'], ['What the model can', 'What the model can and can’t tell you', 'not proof that something is safe on a person'], ['New head', 'New head', 'Mature']]) {
+  for (const [entry, title, words] of [['How LocLab works', 'How LocLab works', app.phone ? 'Turn with one finger' : 'Drag to turn'], ['What the model can', 'What the model can and can’t tell you', 'not proof that something is safe on a person'], ['New head', 'New head', 'Mature']]) {
     await app.menu(new RegExp('^' + entry), entry)
     const box = page.getByRole('dialog', {name: title})
     await expect(box).toBeVisible(); await expect(box).toContainText(words)
@@ -90,10 +90,11 @@ test('start: the first moments', async ({browser}, {project}) => {
   await page.waitForFunction(() => window.lab?.viewer, null, {timeout: 30_000})
   const grounds = await app.look(async () => {
     const seen = new Set(), {viewer} = lab
-    for (let i = 0; i < 400 && !(viewer.headLoaded && viewer.floor.group.visible); i++) { seen.add(`${viewer.headLoaded}:${viewer.floor.group.visible}`); await new Promise(r => setTimeout(r, 25)) }
-    return {seen: [...seen], end: viewer.headLoaded && viewer.floor.group.visible}
+    let bald = 0
+    for (let i = 0; i < 400 && !(viewer.headLoaded && viewer.floor.group.visible); i++) { seen.add(`${viewer.headLoaded}:${viewer.floor.group.visible}`); if (viewer.headLoaded && viewer.head.visible && !viewer.hair.locs.length) bald++; await new Promise(r => setTimeout(r, 25)) }
+    return {seen: [...seen], end: viewer.headLoaded && viewer.floor.group.visible, bald}
   })
-  expect(grounds.seen).not.toContain('false:true'); expect(grounds.end).toBe(true)
+  expect(grounds.seen).not.toContain('false:true'); expect(grounds.end).toBe(true); expect(grounds.bald, 'looks at a head whose locs are not known yet').toBe(0)
   await app.still(); expect(app.trouble).toEqual([])
   await app.context.close()
 })
@@ -138,6 +139,27 @@ test('start: locs of real hairs', async ({browser}, {project}) => {
   expect(heads[0]).toHaveLength(134); expect(heads[1].map(words)).toEqual(heads[0].map(words))
   const [a, b] = heads.map(head => head.flatMap(numbers))
   expect(a.length).toBe(b.length); expect(Math.max(...a.map((x, i) => Math.abs(x - b[i])))).toBeLessThan(1e-5)
+})
+
+// Every entry leads to what it names, and one that can't be used says why.
+test('start: what the menu finds', async ({app}) => {
+  const {page} = app, field = page.getByPlaceholder('What do you want to do?'), options = page.getByRole('option'), search = async typed => { if (!await field.isVisible()) await page.keyboard.press('Control+k'); await field.fill(typed) }, close = async () => { await page.keyboard.press('Escape'); await expect(field).toBeHidden() }
+  // A slip of the finger is no reason to find nothing.
+  for (const [typed, name] of [['lenght', 'Length'], ['gravty', 'Gravity'], ['thicknes', /hick/], ['randomise', 'Randomize']]) { await search(typed); await expect(options.first(), typed).toContainText(name) }
+  // Nothing to take back: it is found, and says so.
+  while (await app.look(() => lab.case.canUndo)) { await app.look(() => lab.undo()); await app.still() }
+  await search('undo'); await expect(options.first()).toHaveText(/Undo\s*nothing to take back/); await expect(options.first()).toHaveAttribute('aria-disabled', 'true')
+  await close(); await app.given({length: 120})
+  await search('undo'); await expect(options.first()).toContainText('Undo'); await expect(options.first()).not.toHaveAttribute('aria-disabled', 'true'); await options.first().click(); await app.still(); expect(await app.value('length')).not.toBe(120)
+  await search('redo'); await expect(options.first()).not.toHaveAttribute('aria-disabled', 'true'); await close()
+  // Two locs are always two.
+  await search('number of locs'); await expect(options.filter({hasText: 'Number of locs'})).toHaveCount(0)
+  // The day of a retwist is set in the form for it, and on the list as soon as it is planned.
+  await search(setting.serviceDay.label); await options.filter({hasText: setting.serviceDay.label}).first().click()
+  const form = page.getByRole('form', {name: /^Add: retwist/i})
+  await expect(app.card).toHaveAttribute('aria-label', 'Growth'); await expect(form).toBeVisible()
+  await app.given({serviceDay: 30})
+  await search(setting.capture.label); await options.filter({hasText: setting.capture.label}).first().click(); await expect(app.row('capture')).toBeInViewport()
 })
 
 // Addresses from earlier versions still open the same case.

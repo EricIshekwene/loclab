@@ -122,6 +122,8 @@ export class Extras {
     }
     return line[0]
   }
+  // Root and tip of a free hair.
+  ends(id: string) { const line = this.pose?.hairs.find(h => h.id === id)?.line; return line ? [line[0], line[line.length - 1]] : [] }
   // One of the two loose test hairs, F01 or F02.
   probe(id: string) { return this.pose?.probes.find(p => p.id === id)?.line ?? null }
   // Show where a hair runs, without releasing it.

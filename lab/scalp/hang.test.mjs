@@ -115,6 +115,8 @@ test('undo, a file, and a file of another version bring back the shape that was 
  const pair=open('pair',{ageDays:100}),file=fileOf(pair),again=new Simulation(engine,'pair');again.restore(structuredClone(file));assert.equal(apart(linesOf(pair),linesOf(again)),0);assert.equal(again.rests,null)
  // Another version has found another shape: every loc turned a little about the end of its stem.
  const turned=structuredClone(file)
+ // The hairs of both locs have met in the shape that was there, so these places go. They meet again in the other one.
+ delete turned.feedStats;for(const h of turned.strands)delete h.feed
  for(const h of [...turned.strands,...turned.background]){const o=h.rest[4],c=Math.cos(.02),s=Math.sin(.02),turn=l=>l.map(([x,y,z],j)=>j<5?[x,y,z]:[o[0]+c*(x-o[0])-s*(y-o[1]),o[1]+s*(x-o[0])+c*(y-o[1]),z]);h.rest=turn(h.rest);h.line=turn(h.line)}
  const other=new Simulation(engine,'pair');other.restore(structuredClone(turned));const own=turned.strands.map(h=>h.rest)
  assert.ok(other.rests&&apart(own,linesOf(other))<1e-9&&apart(own,linesOf(pair))>.5)

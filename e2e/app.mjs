@@ -53,6 +53,8 @@ export class Studio {
     await this.page.evaluate(async workspace => {
       const {lab} = window
       lab.stopGrowing(); lab.store.set({menu: false, dialog: ''}); lab.collect(false); lab.show(null)
+      // Randomize picks any head by chance. Here every run gets the same one.
+      lab.anyHead = () => lab.case.settings.seed
       await lab.open(workspace)
       await lab.physics(false)
       lab.setLayer('hair'); lab.leave(); lab.setTool('look')
@@ -159,6 +161,8 @@ export class Studio {
   async slide(key, share) {
     const slider = this.row(key).locator('[data-slot="slider-track"]')
     await this.row(key).scrollIntoViewIfNeeded()
+    // Playwright's clicks leave a mouse on the phone. Where it rests on a setting, an explanation opens, and a finger would meet that instead.
+    if (this.phone) { await this.page.mouse.move(2, 2); await expect(this.page.locator('[data-slot="popover-content"][data-open]')).toHaveCount(0) }
     const thumb = await this.row(key).locator('[data-slot="slider-thumb"]').boundingBox(), track = await slider.boundingBox()
     const y = track.y + track.height / 2
     await this.drag([thumb.x + thumb.width / 2, y], [track.x + share * track.width, y], {steps: 5, wait: 8})
@@ -222,7 +226,9 @@ export class Studio {
   }
   async pinch(centre, from, to) {
     const session = await (this.session ??= this.context.newCDPSession(this.page)), [x, y] = centre
-    const send = (type, half) => session.send('Input.dispatchTouchEvent', {type, touchPoints: half ? [{x: x - half, y, id: 1}, {x: x + half, y, id: 2}] : []})
+    // Near the edge of the glass the fingers lie one above the other, because one beside it would not count.
+    const most = Math.max(from, to) + 2, [a, b] = x > most && x < this.page.viewportSize().width - most ? [1, 0] : [0, 1]
+    const send = (type, half) => session.send('Input.dispatchTouchEvent', {type, touchPoints: half ? [{x: x - a * half, y: y - b * half, id: 1}, {x: x + a * half, y: y + b * half, id: 2}] : []})
     await send('touchStart', from)
     for (let i = 1; i <= 12; i++) { await send('touchMove', from + (to - from) * i / 12); await this.page.waitForTimeout(16) }
     await send('touchEnd')

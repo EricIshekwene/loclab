@@ -26,7 +26,8 @@ async function tight(app, id, share, more = 1.06) {
     let long = 0
     for (let i = 3; i <= 3 * hit.index; i += 3) long += Math.hypot(live[i] - live[i - 3], live[i + 1] - live[i - 2], live[i + 2] - live[i - 1])
     const across = root.x + long * more * viewer.rig.density(root.depth) * (root.x < innerWidth / 2 ? 1 : -1)
-    return [[Math.max(16, Math.min(innerWidth - 16, across)), root.y + 40], across >= 16 && across <= innerWidth - 16]
+    // And 15 mm lower than the root.
+    return [[Math.max(16, Math.min(innerWidth - 16, across)), root.y + 15 * viewer.rig.density(root.depth)], across >= 16 && across <= innerWidth - 16]
   }, [id, from, more])
   if (!fits && share > .2) return tight(app, id, share - .05, more)
   expect(fits, 'the screen has room for a tight loc').toBe(true)
@@ -50,8 +51,8 @@ test('tools: pull a loc', async ({app}) => {
     await expect(label).toContainText(/^(?!0 g)[\d.]+ k?g · [\d.]+ N/)
     await expect(label).toContainText(/skin rises \d/)
     await expect.poll(away).toBeGreaterThan(8)
-    // Tight over its neighbour it does not reach the hand any more, but it points at it.
-    await expect.poll(() => beside(app, id, to)).toBeLessThan(1.5)
+    // Tight over its neighbour it does not reach the hand any more and slips through the fingers, but it points at the hand.
+    await expect.poll(() => beside(app, id, to)).toBeLessThan(4)
   })
   await pull()
   // Nothing holds it any more, so it falls and swings. Without physics it goes home, and then time stands still.
@@ -166,6 +167,41 @@ test('tools: pull a hair', async ({app}) => {
   expect(await tool(app)).toBe('look'); await expect(app.hand).toHaveCount(0)
 })
 
+// A short hair from the surface of a loc, drawn until it breaks. It was missing in the list of lost hairs, and its label still asked to drag it.
+test('tools: a hair that snaps', async ({app}) => {
+  const {page} = app
+  await page.keyboard.press('h'); await app.still()
+  const spot = await app.look(async () => {
+    const {viewer} = lab, canvas = viewer.renderer.domElement
+    for (const {live, info} of viewer.hair.locs) for (let i = live.length / 3 - 4; i > live.length / 6; i--) for (const beside of [0, .4, -.4]) {
+      const p = viewer.locate(live.subarray(3 * i, 3 * i + 3)), x = p.x + beside * info.radius * viewer.rig.density(p.depth), {y} = p
+      if (!p.inside || document.elementFromPoint(x, y) !== canvas) continue
+      const aim = viewer.aimAt(x, y, false, viewer.pick(x, y)), found = await lab.ask('hairAt', aim.ray, aim.tolerance, aim.pixel, aim.skin)
+      if (/^S/.test(found?.id.split('/')[1])) return [x, y]
+    }
+    return null
+  })
+  expect(spot, 'a hair of the surface').not.toBeNull()
+  const label = page.getByRole('group', {name: /^(Surface|Loose) hair/}), lost = () => app.look(() => lab.case.readings?.lost.break ?? 0), {width, height} = page.viewportSize()
+  // As far as the screen allows.
+  const far = ([x, y]) => Math.hypot(x - spot[0], y - spot[1]), to = [[20, 20], [width - 20, 20], [20, height - 20], [width - 20, height - 20]].sort((a, b) => far(b) - far(a))[0]
+  await app.drag(spot, to, {steps: 24, wait: 40}, async () => { await expect.poll(lost, {timeout: 40_000}).toBeGreaterThan(0); await expect(label).toContainText('snapped'); await expect(label).not.toContainText('drag it') })
+  await app.openCard('Tools'); await expect(app.card).toContainText(/Hairs lost: [\d, a-z]*\d+ snapped/)
+  await app.press('Put back'); expect(await lost()).toBe(0)
+})
+
+// A loc that is drawn into the upper right corner takes its label along, but not under the axis figure.
+test('tools: a label beside the axis figure', async ({app}) => {
+  const {page} = app, [, id] = await pair(app), figure = await page.locator('[data-turns]').first().boundingBox()
+  await page.keyboard.press('p')
+  const from = await app.on(id, .5), label = page.getByRole('group', {name: 'Loc ' + id})
+  await app.drag(from, [figure.x - 60, figure.y + figure.height * .6], {steps: 12, wait: 40}, async () => {
+    await expect(label).toBeVisible(); await app.landed()
+    const {x, y, width, height} = await label.boundingBox()
+    expect(x + width <= figure.x || y >= figure.y + figure.height || y + height <= figure.y || x >= figure.x + figure.width, JSON.stringify([x, y, width, height, figure])).toBe(true)
+  })
+})
+
 test('tools: hairs everywhere on a loc', async ({app}) => {
   // Wherever one sees a loc there is a hair to take, also where it hangs behind the head: this view draws only two pieces of the scalp.
   let hidden = null
@@ -231,13 +267,19 @@ test('tools: the head', async ({app}) => {
   const {page} = app, pose = () => app.look(() => { const {model} = lab.viewer; return {turn: model.quaternion.toArray(), place: lab.viewer.offsetOf().toArray()} })
   await app.openCard('Tools')
   const fold = await app.unfold('Turn or move the head'), turned = async () => 1 - Math.abs((await pose()).turn[3]), moved = async () => Math.hypot(...(await pose()).place)
-  await fold.getByRole('button', {name: 'Turn the head'}).click()
+  // Where the two locs grow on the screen.
+  const roots = () => app.look(() => lab.viewer.hair.locs.map(({live}) => { const p = lab.viewer.locate(live.subarray(0, 3)); return [p.x, p.y] }))
+  await fold.getByRole('button', {name: 'Turn the head'}).click(); await app.still(); await app.landed()
+  const stood = await roots()
+  await expect(app.card).toContainText('A drag turns the head now.'); await expect(app.card.getByText('Real physics', {exact: true})).toHaveCount(1)
   const from = await app.beside(), camera = await app.camera()
   await app.drag(from, [from[0] - 70, from[1] + 30])
   await expect.poll(turned).toBeGreaterThan(.002)
   expect((await app.camera()).yaw).toBe(camera.yaw)
   await fold.getByRole('button', {name: 'Head upright'}).click(); await expect.poll(turned).toBeLessThan(1e-6)
-  await fold.getByRole('button', {name: 'Move the head'}).click()
+  // They come back to the same place. They once stood 116 pixels beside it.
+  await app.still(); const stand = await roots(); stood.forEach(([x, y], i) => expect(Math.hypot(stand[i][0] - x, stand[i][1] - y), 'root on the screen').toBeLessThan(2))
+  await fold.getByRole('button', {name: 'Move the head'}).click(); await expect(app.card).toContainText('A drag moves the head now.')
   await app.drag(from, [from[0] - 60, from[1] + 20])
   await expect.poll(moved).toBeGreaterThan(5)
   await fold.getByRole('button', {name: 'Head to the middle'}).click(); await expect.poll(moved).toBeLessThan(.01)
@@ -253,6 +295,7 @@ test('tools: two locs', async ({app}) => {
   const [a, b] = await pair(app), gap = async () => { const p = await line(app, a), q = await line(app, b); return Math.hypot(...[0, 1, 2].map(i => p.at(i - 3) - q.at(i - 3))) }
   await app.openCard('Tools'); await app.unfold('Two locs against each other')
   const before = await gap()
+  await app.press('Push locs apart where they overlap'); await expect(app.told('No two locs lie inside each other, so nothing had to move.')).toBeVisible()
   await app.press(`Draw ${a} and ${b} apart`)
   await expect.poll(gap).toBeGreaterThan(before + 5)
   await app.press('Push locs apart where they overlap')

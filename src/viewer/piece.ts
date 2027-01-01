@@ -27,6 +27,9 @@ export class Pieces {
   hull: Hull | null = null
   // From the skin to the lower side of the bone in mm, once it is known.
   get thickness() { return Math.max(0, ...this.labels.map(list => list.reduce((sum, l) => sum + l.thicknessMm, 0))) }
+  // Pieces of another place or size have been asked for, and are still on the way.
+  waits = false
+  private place = ''
   private made = ''
   private readonly looks: Skins
 
@@ -38,11 +41,13 @@ export class Pieces {
     const look = Object.entries(settings).filter(([key]) => key.startsWith('scalp.')), key = JSON.stringify([grounds.map(({id, box, openings: o}) => [id, box, o?.count ?? 0, o?.position[0] ?? 0, o?.phase.reduce((all, x) => Math.imul(all, 31) + x | 0, 7) ?? 0]), refine, width, depth, settings.seed, settings.ageDays, look])
     if (key === this.made) return
     this.made = key
-    const boxes = grounds.map(g => g.box)
+    const boxes = grounds.map(g => g.box), place = JSON.stringify(boxes)
+    this.waits ||= place !== this.place; this.place = place
     this.looks.askPieces(grounds.map(({box, openings}) => ({box, openings, open: openSides(box, boxes), refine, width, depth})), single)
   }
   private take(pieces: Piece[]) {
     this.clear()
+    this.waits = false
     const {piece, tissue, roots} = this.looks
     const add = (arrays: object, {material, depthMaterial}: {material: THREE.Material; depthMaterial: THREE.Material}, name: string) => {
       const mesh = new THREE.Mesh(bufferGeometry(arrays), material)

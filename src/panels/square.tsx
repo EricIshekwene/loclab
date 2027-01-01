@@ -13,6 +13,7 @@ import {ToggleGroup, ToggleGroupItem} from '@/components/ui/toggle-group'
 import {lab, useCase, useLab, useSettings} from '@/state/lab'
 import {about} from '@/state/time'
 import type {Plot} from '@/sim/protocol'
+import {HeadNumber} from './head-number'
 import {RateFromStudy} from './rates'
 import {ScalpFolds} from './scalp'
 
@@ -71,7 +72,7 @@ function LeftOut() {
 }
 
 export function SquareHead({className}: {className?: string}) {
-  const plot = useCase(c => c.plot), {seed} = useSettings()
+  const plot = useCase(c => c.plot)
   return (
     <Card title="Head" onClose={closePanel} className={className}>
       <Title>Place on the head</Title>
@@ -85,7 +86,8 @@ export function SquareHead({className}: {className?: string}) {
       <Title>Person and shape</Title>
       {rows([...person, ...shape])}
       <ScalpFolds />
-      <Note className="mt-3 border-t border-line pt-3">Head number {String(seed ?? '')}. The skin around the square is worked out too, it is only not drawn.</Note>
+      <div className="mt-3 border-t border-line pt-3"><HeadNumber /></div>
+      <Note className="mt-2">The skin around the square is worked out too, it is only not drawn.</Note>
     </Card>
   )
 }
@@ -95,9 +97,9 @@ export function SquareGrowth({className}: {className?: string}) {
   return (
     <Card title="Growth" onClose={closePanel} className={className}>
       <div className="grid grid-cols-3 gap-1.5">
-        <Stat label="Hairs" value={plot ? whole(plot.hairs) : '–'} note={plot && `in ${whole(plot.holes)} holes`} />
-        <Stat label="Length" value={plot ? plot.meanMm.toFixed(0) : '–'} unit="mm" note={plot && `longest ${plot.longestMm.toFixed(0)}`} />
-        <Stat label="Height" value={plot ? plot.heightMm.toFixed(0) : '–'} unit="mm" note="over the skin" />
+        <Stat label="Hairs" value={plot ? whole(plot.hairs) : '–'} note={plot && `in ${whole(plot.holes)} holes`} hint="Hairs that stand on the square today. Some holes are empty for a while." />
+        <Stat label="Length" value={plot ? plot.meanMm.toFixed(0) : '–'} unit="mm" note={plot && `longest ${plot.longestMm.toFixed(0)}`} hint="Mean length of a hair, as if it were pulled straight" />
+        <Stat label="Height" value={plot ? plot.heightMm.toFixed(0) : '–'} unit="mm" note="over the skin" hint="How high the hair stands. It coils, so that is less than its length." />
       </div>
       <Note className="mt-1.5">{plot && sizeOf(plot)[0].toUpperCase() + sizeOf(plot).slice(1)} on day {day.toLocaleString('en')}{day > 0 && `, ${about(day)} after the start`}.</Note>
       <Care />

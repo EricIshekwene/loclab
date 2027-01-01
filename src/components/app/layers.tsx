@@ -35,8 +35,8 @@ export function Layers({screen}: {screen: Screen}) {
       }
       const box = card.current, rows = box ? [...box.querySelectorAll('[data-layer]')] : []
       if (!box || !lines.current || rows.length !== now.length) return
-      const left = box.getBoundingClientRect().left, seen = viewer.facesCut(), drawn = now.map(({point}, i) => {
-        const spot = viewer.locate(point), row = rows[i].getBoundingClientRect(), y = row.top + row.height / 2
+      const left = box.getBoundingClientRect().left, seen = viewer.facesCut(), spots = viewer.layerSpots(now), drawn = spots.map((spot, i) => {
+        const row = rows[i].getBoundingClientRect(), y = row.top + row.height / 2
         return seen && spot.inside && spot.x < left ? {spot, ends: [[left - (wide ? 14 : 8), y], [left, y]]} : null
       })
       return () => {
@@ -62,14 +62,15 @@ export function Layers({screen}: {screen: Screen}) {
       </g>)}
     </svg>
     <div className={cn('pointer-events-none absolute flex items-center', wide ? 'top-46 right-5 bottom-30 w-58' : cn('right-2 bottom-(--bars) w-38', screen === 'low' ? 'top-3' : 'top-16'))}>
-      <section ref={card} aria-label="Under the skin" className={cn('floating scroller pointer-events-auto max-h-full w-full animate-in overflow-y-auto fade-in-0', wide ? 'rounded-3xl p-2' : 'rounded-2xl p-1')}>
-        <header className={cn('flex', wide ? 'items-start pt-1 pl-3' : 'items-center pl-2')}>
+      <section ref={card} aria-label="Under the skin" className={cn('floating scroller pointer-events-auto flex max-h-full w-full animate-in flex-col overflow-y-auto fade-in-0', wide ? 'rounded-3xl p-2' : 'rounded-2xl p-1')}>
+        <header className={cn('flex shrink-0', wide ? 'items-start pt-1 pl-3' : 'items-center pl-2')}>
           <div className="min-w-0 flex-1 py-1"><h2 className={cn('leading-tight font-semibold', wide ? 'text-sm' : 'text-xs')}>Under the skin</h2>
             {wide && <p className="text-xs text-muted-foreground">{!head ? 'The cut side of the scalp' : under ? `At the root of loc ${under}` : 'In the middle of the view'}</p>}</div>
           <Button variant="ghost" size="icon-sm" className="rounded-full" onClick={() => lab.lookUnder(null)} aria-label="Close the look under the skin" hint="Closes the skin again" keys="Esc"><X /></Button>
         </header>
         {!labels.length && <p role="status" className={cn('pb-2 text-xs text-muted-foreground', wide ? 'px-3' : 'px-2')}>Opening the skin…</p>}
-        <ul className={cn(wide && 'mt-1')}>{labels.map(label => <li key={label.layer} data-layer={label.layer}><Name {...label} wide={wide} /></li>)}</ul>
+        {/* On a small screen the lines are as high as a finger needs, and lower where not all of them would fit. */}
+        <ul className={wide ? 'mt-1 shrink-0' : 'flex min-h-0 flex-col'}>{labels.map(label => <li key={label.layer} data-layer={label.layer} className={cn(!wide && 'flex min-h-7 shrink basis-10')}><Name {...label} wide={wide} /></li>)}</ul>
       </section>
     </div>
   </>
@@ -81,12 +82,13 @@ function Name({layer, title, words, thicknessMm, depthMm, wide}: Label & {wide: 
   const [name, other] = title.split(/ \((.*)\)/), top = depthMm - (layer === 'skull' ? Math.min(.5, thicknessMm / 2) : thicknessMm / 2), from = top < .05 ? '' : ` It starts ${thick(top)} under the surface.`
   return (
     <Popover>
-      <PopoverTrigger data-hint="" openOnHover delay={200} closeDelay={100} render={
+      <PopoverTrigger data-hint="" openOnHover={wide} delay={200} closeDelay={100} render={
         <button type="button" className={cn('flex w-full items-center gap-2 text-left outline-none hover:bg-muted focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-inset aria-expanded:bg-muted',
-          wide ? 'min-h-8 rounded-xl px-3 text-sm' : 'min-h-6 rounded-lg px-2 text-[11px] leading-tight [@media(min-height:600px)]:min-h-7')}>
+          wide ? 'min-h-8 rounded-xl px-3 text-sm' : 'rounded-lg px-2 text-[11px] leading-tight')}>
           <span className="flex-1 font-medium">{name}</span><span className="tabular text-xs whitespace-nowrap text-muted-foreground">{thick(thicknessMm)}</span>
         </button>} />
-      <PopoverContent aria-label={name} side={wide ? 'left' : 'bottom'} sideOffset={wide ? 20 : 6} className="w-64 gap-1 rounded-2xl p-3 text-xs leading-relaxed">
+      {/* Beside the list, so that the next name can be pressed. */}
+      <PopoverContent aria-label={name} side="left" sideOffset={wide ? 20 : 10} className={cn('gap-1 rounded-2xl p-3 text-xs leading-relaxed', wide ? 'w-64' : 'w-50')}>
         <p>{words[0].toUpperCase() + words.slice(1)}.{from}</p>
         {other && <p className="text-muted-foreground">In a textbook: {other}.</p>}
       </PopoverContent>

@@ -79,6 +79,19 @@ export function ink(seed, who, generation, white) {
   return [1.04 * l, .84 * l, .73 * l]
 }
 
+/** What is known about the look of one hair that `hairsAlong` hands out: who it is, its colour, both sides of it where it is full grown [um], and how far its growth has come.
+ * @param {object} x - the hair @param {object} loc @param {object} rows - both as `grownTo` gives them
+ */
+function lookOf({hole: k, generation, standing, guest}, loc, rows, {seed}, values) {
+  // A hair of this head has the colour of the hole in which it grew, also when it came off and was put back. Hair that was bought has a colour of its own.
+  const from = guest?.loc ?? loc, hole = guest ? guest.hole : k, {born, stops} = from.clock, grew = from.grewIn(hole), bought = grew < 0, who = bought ? from.who[hole] : grew
+  const {wide, thin} = guest?.rows ?? rows, grown = standing && stops[hole] > born[hole] ? min(1, max(0, (loc.day - born[hole]) / (stops[hole] - born[hole]))) : .5
+  return {who, colour: ink(seed, who, generation, !bought && draw(seed, P.look, who) < values.whiteShare), wide: wide[hole], thin: thin[hole], grown}
+}
+/** Its thickness as a share, and its light, in the distance m from its root end [mm]. */
+const thicknessOf = (values, m, grown) => m > values.newHairMm && !values.thinning ? 1 : thickness(values, m, grown)
+const lightOf = (seed, who, m) => .86 + .28 * draw(seed, P.look, who, floor(m / 3), 33)
+
 /** The openings of the skin with what is known about each hole: both widths of its hair, and whether that hair grows, rests or has fallen.
  * @param {object} openings - see lab/scalp/openings.js @param {object} records - the roots, see `holesAt` @param {Function} phaseOf - phase of the hair in a hole, as numbered in clock.js
  */
@@ -149,11 +162,9 @@ export function drawGrown(h, s, level, {block, count, shade}) {
       }
       if (x.height > .3) freeEnds++
       if (!x.whole) return
-      // A hair of this head has the colour of the hole in which it grew, also when it came off and was put back. Hair that was bought has a colour of its own.
-      const from = guest?.loc ?? loc, hole = guest ? guest.hole : k, {born, stops} = from.clock, grew = from.grewIn(hole), bought = grew < 0, who = bought ? from.who[hole] : grew, [r, g, b] = ink(seed, who, generation, !bought && draw(seed, P.look, who) < values.whiteShare)
-      const {wide, thin} = guest?.rows ?? rows, thick = !guest && k < count ? widths[k] : sqrt(wide[hole] * thin[hole]) / 1000, grown = standing && stops[hole] > born[hole] ? min(1, max(0, (loc.day - born[hole]) / (stops[hole] - born[hole]))) : .5
+      const {who, colour: [r, g, b], wide, thin, grown} = lookOf(x, loc, rows, s, values), thick = !guest && k < count ? widths[k] : sqrt(wide * thin) / 1000
       const add = i => {
-        const j = 3 * i, m = cut + (n - 1 - i) * step, w = thick * (m > values.newHairMm && !values.thinning ? 1 : thickness(values, m, grown)), light = .86 + .28 * draw(seed, P.look, who, floor(m / 3), 33)
+        const j = 3 * i, m = cut + (n - 1 - i) * step, w = thick * thicknessOf(values, m, grown), light = lightOf(seed, who, m)
         hairs.add(points[j], points[j + 1], points[j + 2], joint(places[i]), w, min(255, round(r * light)), min(255, round(g * light)), min(255, round(b * light)))
       }
       // The first stretch: from the skin to where the hair has joined the others.
@@ -224,6 +235,31 @@ export function drawGrown(h, s, level, {block, count, shade}) {
     openings: drawn ? openedBy(openingsOf({points: roots, stride: 3, steps, count, normals, widths, lengths, width: s.width, depth: s.depth}), records, k => clock.phase(k)) : null,
     stats: {time, ms: performance.now() - started, hairs: all, shown, metres: drawn ? length / 1000 : undefined, generated, drawn: strands.points - strands.hairs, freeEnds, longest, day: loc.day},
   }
+}
+
+/** Every hair of a grown loc where a cut goes through it, also those that lie too deep to be drawn: twelve numbers for each place where a hair
+ * runs through a cut. Its place and its way there in head axes, its long and its short side [mm], which way its long side looks, and its colour
+ * from 0 to 255.
+ * @param {object} h - guide of the loc @param {object} s - settings of the case @param {number[]} heights - places of the cuts along the loc [mm] @param {object} o - `block` and `count` as for `drawGrown`
+ * @equation between two points of a hair, by the share of the way between their heights
+ * @limits which way the long side looks is drawn by chance: nothing in the simulation holds it
+ */
+export function endsAt(h, s, heights, {block, count}) {
+  const {loc, rows} = grownTo(h, s, count), {values} = loc, {seed} = s, out = heights.map(() => [])
+  hairsAlong(h, s, count, {block, every: levels.full.every, want: () => true, stubs: first.mm, ties: crossersOf(h, s, count)}, x => {
+    if (!x.whole) return
+    const {points: p, places, count: n, cut, step, generation} = x
+    let look = null
+    heights.forEach((z, q) => {
+      for (let i = 0; i < n - 1; i++) {
+        if (places[i] < z === places[i + 1] < z) continue
+        const f = (z - places[i]) / (places[i + 1] - places[i]), j = 3 * i, m = cut + (n - 1 - i - f) * step
+        const {who, colour, wide, thin, grown} = look ??= lookOf(x, loc, rows, s, values), part = thicknessOf(values, m, grown), light = lightOf(seed, who, m), way = [0, 1, 2].map(c => p[j + 3 + c] - p[j + c]), long = hypot(...way) || 1
+        out[q].push(...way.map((w, c) => p[j + c] + f * w), ...way.map(w => w / long), wide / 1000 * part, thin / 1000 * part, PI * draw(seed, P.look, who, generation, 35), ...colour.map(c => min(255, c * light)))
+      }
+    })
+  })
+  return out.map(list => Float32Array.from(list))
 }
 
 /** A first look at the shape of a grown loc, from its guide alone. The loc itself doesn't have to be grown here for it, so a whole head can stand at once.

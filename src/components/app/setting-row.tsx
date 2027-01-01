@@ -11,9 +11,12 @@ import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from '@/c
 import {Slider} from '@/components/ui/slider'
 import {ToggleGroup, ToggleGroupItem} from '@/components/ui/toggle-group'
 import {lab, useCase, useSetting} from '@/state/lab'
+import {pointed} from '@/state/pointer'
 import {useCalm} from '@/state/press'
 import {reading, type Item} from '@/state/reading'
+import {plainNumber} from '@/state/typed'
 import {Hint} from './hint'
+import {reveal} from './reveal'
 import {useSpotlight} from './spotlight'
 
 const items = setting as Record<string, Item>
@@ -42,7 +45,7 @@ function varies(item: Item) {
 function useExplained() {
   const [open, setOpen] = useState(false), kept = useRef(false), focused = useRef(false), timer = useRef<ReturnType<typeof setTimeout>>(undefined)
   useEffect(() => () => clearTimeout(timer.current), [])
-  const soon = (next: boolean, ms: number) => { clearTimeout(timer.current); timer.current = setTimeout(() => setOpen(next), ms) }
+  const soon = (next: boolean, ms: number) => { clearTimeout(timer.current); timer.current = setTimeout(() => { if (!next || pointed(ms)) setOpen(next) }, ms) }
   const over = {
     onPointerEnter(e: PointerEvent) { if (e.pointerType !== 'touch' && !e.buttons && !open) { focused.current = false; soon(true, 420) } else if (open) clearTimeout(timer.current) },
     onPointerLeave(e: PointerEvent) { if (e.pointerType !== 'touch' && !kept.current) soon(false, 160) },
@@ -66,6 +69,8 @@ function useExplained() {
 type Explained = ReturnType<typeof useExplained>
 
 export function About({item, explained: {open, over, popup, change}, beside}: {item: Item; explained: Explained; beside: RefObject<HTMLElement | null>}) {
+  // Some names say it all. Without a word to add nothing opens.
+  if (!item.help && !varies(item) && !evidenceText[item.evidence]) return <span className="text-left text-sm leading-[1.2] font-medium text-pretty">{item.label}</span>
   return (
     <Popover open={open} onOpenChange={(next, {reason}) => change(next, reason === 'trigger-press')}>
       <PopoverTrigger {...over} data-hint="" render={
@@ -103,9 +108,11 @@ export function SettingRow({name, disabled}: {name: string; disabled?: boolean})
 
 // One layout for every value: what it is called, then columns that stand in the
 // same places on a whole card. In a narrow card the name has a line of its own.
-export function Line({name, mark, field, unit = '', lock}: {name: ReactNode; mark?: ReactNode; field: ReactNode; unit?: string; lock?: ReactNode}) {
+// A number of more than five signs gets more room, to the left.
+export function Line({name, mark, field, unit = '', lock, signs = 0}: {name: ReactNode; mark?: ReactNode; field: ReactNode; unit?: string; lock?: ReactNode; signs?: number}) {
   return (
-    <div className="grid min-h-7 grid-cols-[minmax(0,1fr)_1.5rem_3.5rem_3rem_auto] items-center pointer-coarse:min-h-10 pointer-coarse:grid-cols-[minmax(0,1fr)_2.25rem_3.75rem_3rem_auto]">
+    <div className={cn('grid min-h-7 items-center pointer-coarse:min-h-10', signs > 5 ? 'grid-cols-[minmax(0,1fr)_1.5rem_4.5rem_3rem_auto] pointer-coarse:grid-cols-[minmax(0,1fr)_2.25rem_5rem_3rem_auto]'
+      : 'grid-cols-[minmax(0,1fr)_1.5rem_3.5rem_3rem_auto] pointer-coarse:grid-cols-[minmax(0,1fr)_2.25rem_3.75rem_3rem_auto]')}>
       <div className="flex min-w-0 pr-1 @max-[17rem]:col-span-full @max-[17rem]:pt-1">{name}</div>
       <div className="col-start-2 grid justify-items-end">{mark}</div>
       {field}
@@ -117,10 +124,10 @@ export function Line({name, mark, field, unit = '', lock}: {name: ReactNode; mar
 export const numberLook = 'h-7 border-transparent bg-transparent px-1.5 py-0 text-right font-medium hover:border-input focus-visible:bg-card pointer-coarse:h-10 pointer-coarse:border-input'
 // What was wrong with a number that someone typed. On a small card the line may
 // stand at the very edge, so it comes into view.
-const seen = (line: HTMLElement | null) => line?.scrollIntoView({block: 'nearest'})
+const seen = (line: HTMLElement | null) => reveal(line)
 export function Said({text}: {text: string}) {
   const words = useCalm(text)
-  return words && <p role="alert" ref={seen} key={words} className="scroll-my-10 text-right text-xs leading-relaxed text-primary">{words}</p>
+  return words && <p role="alert" ref={seen} key={words} className="text-right text-xs leading-relaxed text-primary">{words}</p>
 }
 
 // A value with its name, for settings and for what is done on a certain day.
@@ -164,7 +171,7 @@ function NumberLine(line: Value) {
   const slid = {set: (next: number) => { say(''); set(next) }, preview: (next: number) => { say(''); preview(next) }}
   return (
     <div ref={row} data-setting={name} className={look(line, 'gap-1')}>
-      <Line name={<About item={item} explained={explained} beside={row} />} unit={!value && zero && zero.length < 12 ? zero : unit} lock={lock}
+      <Line name={<About item={item} explained={explained} beside={row} />} unit={!value && zero && zero.length < 12 ? zero : unit} lock={lock} signs={plainNumber(show(value), limits.digits).length}
         mark={Math.abs(value - usual) > item.step / 2 && !disabled ? (
           <Hint side="top" text={'Back to ' + text(usual)}>
             <button type="button" aria-label={'Reset ' + item.label.toLowerCase()} onClick={() => slid.set(usual)}

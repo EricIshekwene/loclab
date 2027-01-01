@@ -17,15 +17,16 @@ import {OneHair} from './loc'
 import {handScalp, keysOf, locScalp, ScalpGroups, useLiving} from './scalp'
 import {useSquare} from './square'
 
-export interface ToolItem { tool: Tool; name: string; help: string; key?: string; icon: ComponentType<LucideProps> }
+// `word` stands under the icon where there is no room for the name.
+export interface ToolItem { tool: Tool; name: string; word: string; help: string; key?: string; icon: ComponentType<LucideProps> }
 export const tools: ToolItem[] = [
-  {tool: 'pull', name: 'Pull a loc', help: 'Drag any loc. Beside the hair, dragging turns the view.', key: 'P', icon: Hand},
-  {tool: 'hair', name: 'Pull a hair', help: 'Press on one hair and drag it. Beside the hair, dragging turns the view.', key: 'H', icon: Spline},
-  {tool: 'turn', name: 'Turn the head', help: 'Drag to nod or shake the head. The hair follows.', icon: Rotate3d},
-  {tool: 'move', name: 'Move the head', help: 'Drag to move the head through the room.', icon: Move3d},
+  {tool: 'pull', name: 'Pull a loc', word: 'Pull loc', help: 'Drag any loc. Beside the hair, dragging turns the view.', key: 'P', icon: Hand},
+  {tool: 'hair', name: 'Pull a hair', word: 'Pull hair', help: 'Press on one hair and drag it. Beside the hair, dragging turns the view.', key: 'H', icon: Spline},
+  {tool: 'turn', name: 'Turn the head', word: 'Turn head', help: 'Drag to nod or shake the head. The hair follows.', icon: Rotate3d},
+  {tool: 'move', name: 'Move the head', word: 'Move head', help: 'Drag to move the head through the room.', icon: Move3d},
   // These two are offered by the test with crossing hairs.
-  {tool: 'probe', name: 'Pull a test hair', help: 'Drag anywhere to move its tip.', icon: Spline},
-  {tool: 'crossing', name: 'Pull the test strand', help: 'Drag anywhere to move its middle.', icon: Spline},
+  {tool: 'probe', name: 'Pull a test hair', word: 'Pull hair', help: 'Drag anywhere to move its tip.', icon: Spline},
+  {tool: 'crossing', name: 'Pull the test strand', word: 'Pull strand', help: 'Drag anywhere to move its middle.', icon: Spline},
 ]
 const byHand = new Set<Tool>(['turn', 'move'])
 
@@ -47,8 +48,8 @@ export const ToolsPanel = ({className}: {className?: string}) => useSquare() ? <
 
 // What the hand can take hold of, and how to undo it.
 function Pulls({of}: {of: ToolItem[]}) {
-  const tool = useLab(s => s.tool), workspace = useLab(s => s.workspace), settings = useSettings(), changed = useCase(c => c.changed || !c.staticPose)
-  const free = 'A drag turns the view now. To pull switches real physics on.'
+  const tool = useLab(s => s.tool), workspace = useLab(s => s.workspace), settings = useSettings(), changed = useCase(c => c.changed || !c.staticPose), physics = useLab(s => s.physics)
+  const free = tool === 'turn' ? 'A drag turns the head now.' : tool === 'move' ? 'A drag moves the head now.' : 'A drag turns the view now. ' + (physics ? 'Choose above what the hand takes.' : 'Choose what to pull. That switches real physics on.')
   return <>
     <Tiles of={of} label="Pull" />
     <Note className="mt-1.5">{of.find(t => t.tool === tool)?.help ?? free}{of.some(t => !canPull(t.tool, workspace, settings)) && ' ' + tied}</Note>
@@ -104,17 +105,15 @@ function LocTools({className}: {className?: string}) {
   return (
     <Card title="Tools" onClose={closePanel} className={className}>
       <Pulls of={pulls} />
-      <Title>Real physics</Title>
-      <Physics />
-
+      <div className="mt-3 border-t border-line pt-3"><Physics /></div>
       <Folds holds={{[locScalp.title]: ['stiffness', 'damping', 'density', ...keysOf(locScalp)], [handScalp.title]: keysOf(handScalp)}}>
         <More title="What the pull does" about="How hard you pull, how far the skin gives way, and how many hairs hold"><PullReadings /></More>
         {head.length > 0 && <More title="Turn or move the head" about="The head follows your hand, and the hair swings along">
           <Tiles of={head} label="The head" />
           <Note className="mt-1.5">{head.find(t => t.tool === tool)?.help ?? 'The hair swings along with the head.'}</Note>
           <div className="mt-2 grid grid-cols-2 gap-1.5">
-            <Button variant="secondary" size="sm" onClick={() => void lab.call('straighten')} hint="Takes back every turn of the head" keys="R">Head upright</Button>
-            <Button variant="secondary" size="sm" onClick={() => void lab.call('straighten', true)} hint="Upright, and back to where it stood at first">Head to the middle</Button>
+            <Button variant="secondary" size="sm" onClick={() => void lab.upright()} hint="Takes back every turn of the head" keys="R">Head upright</Button>
+            <Button variant="secondary" size="sm" onClick={() => void lab.upright(true)} hint="Upright, and back to where it stood at first">Head to the middle</Button>
           </div>
         </More>}
         <More title={locScalp.title}>
@@ -125,7 +124,7 @@ function LocTools({className}: {className?: string}) {
         <More title="Two locs against each other" about="Draw the two apart, or make room where they overlap">
           <div className="grid gap-1.5">
             <Button variant="secondary" size="sm" onClick={() => void lab.act('Drawing the two locs apart', 'spread')} hint="Moves both away from each other, so that you can look into the part between them">Draw {pair.join(' and ')} apart</Button>
-            <Button variant="secondary" size="sm" onClick={() => void lab.act('Letting the locs find room', 'settleContact')} hint="Where two locs lie inside each other, moves them until they only touch">Push locs apart where they overlap</Button>
+            <Button variant="secondary" size="sm" onClick={() => void lab.makeRoom()} hint="Where two locs lie inside each other, moves them until they only touch">Push locs apart where they overlap</Button>
           </div>
           <Note className="mt-2">Drawing apart moves both locs 13 mm. It does not show that the part is free.</Note>
         </More>

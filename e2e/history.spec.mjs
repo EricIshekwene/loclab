@@ -35,6 +35,17 @@ test('history: steps of all views', async ({app}) => {
   expect(new URL(page.url()).pathname).toBe('/two-locs')
 })
 
+// A square of scalp shows nothing of a length. Without a word it looked as if undo had done nothing.
+test('history: a step that only the locs show', async ({app}) => {
+  const {page} = app, usual = await app.value('length'), wide = await app.value('width')
+  await app.given({length: 120}); await app.given({width: wide + .05})
+  await tab(app, 'Scalp'); await app.still()
+  // The width of the head is seen here too, so nothing has to be said.
+  await page.keyboard.press('Control+z'); await app.still(); expect(await app.value('width')).toBe(wide); await expect(page.locator('[data-sonner-toast]')).toHaveCount(0)
+  await page.keyboard.press('Control+z'); await app.still(); expect(await app.value('length')).toBe(usual); expect(await view(app)).toBe('scalp')
+  await expect(app.told(`is ${usual} mm again. The locs show it, this square of scalp doesn’t.`)).toBeVisible()
+})
+
 test('history: places of undo and redo', async ({app}) => {
   const undo = app.page.getByRole('button', {name: 'Undo'}), redo = app.page.getByRole('button', {name: 'Redo'})
   await app.given({length: 120}); await app.given({length: 110})

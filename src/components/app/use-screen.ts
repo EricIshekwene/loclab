@@ -5,4 +5,6 @@ import {useSyncExternalStore} from 'react'
 export type Screen = 'wide' | 'phone' | 'low'
 const narrow = matchMedia('(max-width: 767px)'), low = matchMedia('(max-height: 499px) and (min-width: 560px)')
 const watch = (listener: () => void) => { for (const m of [narrow, low]) m.addEventListener('change', listener); return () => { for (const m of [narrow, low]) m.removeEventListener('change', listener) } }
+// Whoever works with a finger has no right button, no keys and nothing to hover with.
+export const byFinger = () => matchMedia('(pointer: coarse)').matches
 export const useScreen = () => useSyncExternalStore(watch, (): Screen => low.matches ? 'low' : narrow.matches ? 'phone' : 'wide')

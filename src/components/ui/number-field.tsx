@@ -72,7 +72,7 @@ function NumberField({
   }
   function press(event: KeyboardEvent<HTMLInputElement>) {
     onKeyDown?.(event)
-    const field = event.currentTarget, way = keys[event.key]
+    const field = event.currentTarget, way = keys[event.key], undo = (event.ctrlKey || event.metaKey) && !event.altKey ? event.key.toLowerCase() : ""
     if (way && !event.altKey && !event.metaKey && !event.ctrlKey) {
       event.preventDefault()
       const from = (typed.current === null ? null : readNumber(typed.current, limits)) ?? value ?? min ?? 0
@@ -82,11 +82,19 @@ function NumberField({
       // The first press only takes back what was typed.
       event.stopPropagation()
       write(null); say?.(""); typing?.(value)
+    } else if (typed.current !== null && (undo === "z" || undo === "y")) {
+      // The browser would bring back what stood here several numbers ago, and then go on in another field. One press takes
+      // the typing back, and every one after it is for LocLab's own steps.
+      event.preventDefault()
+      if (undo === "y" || event.shiftKey) return event.stopPropagation()
+      if (readNumber(typed.current, limits) !== value) event.stopPropagation()
+      write(null); say?.(""); typing?.(value)
     } else if (event.key === "Enter") {
       // A form is only sent with what was really typed.
       if (!finish()) event.preventDefault()
-      // On a phone this puts the keyboard away.
-      if (!field.form && matchMedia("(pointer: coarse)").matches) field.blur()
+      // The number is done. The next key is for LocLab again, as in other programs for models: a 1 shows the front and is
+      // no new number. Tab still goes on from here, and on a phone this puts the keyboard away.
+      if (!field.form) field.blur()
       else requestAnimationFrame(() => { if (document.activeElement === field && typed.current === null) field.select() })
     }
   }

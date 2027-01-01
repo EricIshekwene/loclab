@@ -89,7 +89,10 @@ test('scalp: pull a hair', async ({app}) => {
     // The hair goes home by itself, and it can be pulled again.
     await expect.poll(() => app.look(() => lab.case.readings.pullN), {timeout: 60_000}).toBeLessThan(.001)
     expect(await out(app)).toEqual([spot.id])
-    if (!again) { await expect(label(app, spot.serial)).toContainText(/(highest pull|drag it)/); spot = await over(app, spot.serial) }
+    if (again) break
+    await expect(label(app, spot.serial)).toContainText(/(highest pull|drag it)/)
+    // While it still swings home, the pointer would find another hair at the place where this one was a moment ago.
+    await rest(app); spot = await over(app, spot.serial)
   }
   expect(peak).toBeGreaterThan(0)
   await label(app, spot.serial).getByRole('button', {name: 'Put the hair back'}).click()
@@ -139,7 +142,8 @@ test('scalp: only single hairs', async ({app}) => {
   // There is no loc to pull here.
   await page.keyboard.press('p'); expect(await app.look(() => [lab.state.tool, lab.state.physics])).toEqual(['look', false])
   await page.keyboard.press('h'); await expect.poll(() => app.look(() => [lab.state.tool, lab.state.physics])).toEqual(['hair', true])
-  await expect(app.hand.getByRole('button')).toHaveText(['Pull a hair', ''])
+  // On a small screen the bar has signs without words, but with the same names.
+  await expect(app.hand.getByRole('button')).toHaveCount(2); await expect(app.hand.getByRole('button', {name: 'Pull a hair', exact: true})).toBeVisible()
   await app.openCard('Tools')
   await expect(app.card.getByRole('group', {name: 'Pull'}).getByRole('button')).toHaveText(['Pull a hair'])
   for (const name of ['Turn or move the head', 'Two locs against each other']) await expect(app.button(name)).toHaveCount(0)
@@ -279,8 +283,9 @@ test('scalp: undo, lock and randomize', async ({app}) => {
 test('scalp: files', async ({app}) => {
   const {page} = app, spot = await hair(app)
   await app.given({ageDays: 20, 'hair.turnMm': 7})
-  const from = await hair(app)
-  await app.physics(true); await app.drag([from.x, from.y], [from.x + 10, from.y - 50], {steps: 10, wait: 30}); await rest(app)
+  // On a small screen the bar of the hand takes some room, and the picture moves a little.
+  await app.physics(true); const from = await hair(app)
+  await app.drag([from.x, from.y], [from.x + 10, from.y - 50], {steps: 10, wait: 30}); await rest(app)
   const kept = await app.look(() => ({settings: lab.case.settings, plot: lab.case.plot, out: lab.case.released.map(r => r.id)}))
   expect(spot.id).toBeTruthy(); expect(kept.out).toEqual([from.id])
   const {name, json} = await app.file(() => app.menu('Save this case'))
@@ -304,11 +309,16 @@ test('scalp: menu', async ({app}) => {
   const {page} = app, field = page.getByPlaceholder('What do you want to do?')
   await page.getByRole('button', {name: /^LocLab/}).click()
   // Settings and actions of locs have no effect here, so they are not offered.
-  for (const [typed, none] of [['Retwist', /Retwist/], ['parting', /Parting|Part pattern/], ['many heads', /Try many heads/]]) {
+  for (const [typed, none] of [['Retwist', /Retwist/], ['parting', /Parting|Part pattern/]]) {
     await field.fill(typed); await expect(page.getByRole('option', {name: none})).toHaveCount(0)
   }
+  // Somebody who looks for a loc is told where the locs are.
+  await field.fill('L01.06'); await expect(page.getByText('Locs and what belongs to them are in the views Full head and Two locs.')).toBeVisible()
   await field.fill(setting['square.hairMm'].label); await page.getByRole('option', {name: setting['square.hairMm'].label}).first().click()
   await expect(app.card).toHaveAttribute('aria-label', 'Hair'); await expect(app.row('square.hairMm')).toBeVisible()
+  // The tests are about two locs, and lead there.
+  await app.menu(/^Try many heads.*Tests of two locs/, 'many heads')
+  await expect.poll(() => app.look(() => lab.state.workspace)).toBe('pair'); await expect(app.card).toHaveAttribute('aria-label', 'Try many heads')
 })
 
 test('scalp: what is left out', async ({app}) => {

@@ -19,7 +19,7 @@ import {base, bounds, lockable, olderFileDefaults, specs} from './settings.js'
 const {abs, max, round, PI} = Math
 export const widestView = 260000, panLimit = 200000
 
-export function check(ok, message = 'This file does not match the model.') {
+export function check(ok, message = 'Something in this file doesn’t fit a case of LocLab.') {
   if (!ok) throw Error(message)
 }
 

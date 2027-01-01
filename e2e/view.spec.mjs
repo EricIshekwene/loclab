@@ -30,7 +30,8 @@ test('view: turning', async ({app}) => {
   await app.landed()
   const turned = await app.camera()
   expect(Math.abs(turned.yaw - before.yaw)).toBeGreaterThan(.1)
-  expect(turned.tall).toBeCloseTo(before.tall, 0)
+  // Only the height one looks from can take a little more room.
+  expect(Math.abs(turned.tall / before.tall - 1)).toBeLessThan(.03)
 
   // It never flips over, however far one drags.
   for (const dy of [260, -260]) for (let i = 0; i < 4; i++) await app.drag([from[0], 420 - dy / 2], [from[0], 420 + dy / 2], {steps: 6, wait: 5})
@@ -182,6 +183,35 @@ test('view: longer hair stays in the picture', async ({app}) => {
   const near = await app.camera(); expect((await app.framed()).inside).toBeLessThan(1)
   await app.given({ageDays: 400}); await app.landed()
   expect((await app.camera()).tall).toBeCloseTo(near.tall, 3); await expect(fit).toBeVisible()
+})
+
+// A card that opens moves the model aside. Hair that changed in that moment was fitted to the old place.
+test('view: a change right after a card was opened', async ({app}) => {
+  const {page} = app
+  for (const open of [true, false]) {
+    if (open) await app.openCard('Hair'); else await page.keyboard.press('Escape')
+    await app.look(() => lab.randomize()); await app.still(); await app.landed()
+    const {inside, fills} = await app.framed(); expect(inside, open ? 'with the card' : 'without it').toBe(1); expect(fills).toBeGreaterThan(.8)
+  }
+  await page.getByRole('tab', {name: 'Scalp'}).click(); await app.still(); await app.landed()
+  await app.openCard('Head'); await app.given({'square.side': 40}); await app.landed()
+  const {inside, fills} = await app.framed(); expect(inside, 'a larger square').toBe(1); expect(fills).toBeGreaterThan(.8)
+})
+
+// On the head two neighbours can stand one behind the other. Here one looks at both of them.
+test('view: two locs beside each other', async ({app}) => {
+  const seen = () => app.look(() => lab.case.pair.map(id => {
+    const {live} = lab.viewer.hair.find(id)
+    let n = 0, all = 0
+    for (let i = Math.round(live.length / 3 * .25); i < live.length / 3 * .9; i++) { const {x, y} = lab.viewer.locate(live.subarray(3 * i, 3 * i + 3)); all++; if (lab.viewer.pick(x, y, 0)?.id === id) n++ }
+    return n / all
+  }))
+  for (const id of ['L01.01', 'L01.02', 'R03.02', 'L04.05']) {
+    await app.look(id => lab.goToLoc(id), id); await app.still(); await app.landed()
+    expect(await app.look(() => [lab.case.selected, lab.case.pair.includes(lab.case.selected)])).toEqual([id, true])
+    for (const share of await seen()) expect(share, `how much of each is seen after "Go to ${id}"`).toBeGreaterThan(.8)
+    expect((await app.framed()).inside, id).toBe(1)
+  }
 })
 
 // Roots that nobody separates grow into a mat beside the locs. How wide it is shows only when

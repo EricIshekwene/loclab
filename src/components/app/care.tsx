@@ -14,12 +14,13 @@ import {NumberField} from '@/components/ui/number-field'
 import {Popover, PopoverContent, PopoverTitle, PopoverTrigger} from '@/components/ui/popover'
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from '@/components/ui/select'
 import {ToggleGroup, ToggleGroupItem} from '@/components/ui/toggle-group'
-import {againOn, common, eventsOf, inPlace, kindsOf, openKinds, placed, usually, whereFor, type CareEvent, type EventKind, type Fact, type Where} from '@/state/events'
+import {againOn, common, eventsOf, idle, inPlace, kindsOf, openKinds, placed, usually, whereFor, type CareEvent, type EventKind, type Fact, type Where} from '@/state/events'
 import {lab, useCase, useLab, useSettings} from '@/state/lab'
 import {about} from '@/state/time'
 import {reading} from '@/state/reading'
 import {Hint} from './hint'
 import {More, OneOf} from './panel'
+import {reveal} from './reveal'
 import {Said, SettingRow, ValueLine} from './setting-row'
 import {Note, Title, whole} from './stats'
 import {SwitchRow} from './switch-row'
@@ -150,17 +151,22 @@ function Editor({kind, event}: {kind: EventKind; event: CareEvent}) {
 
 // ---- The list in the card -----------------------------------------------------------
 
-function CareRow({event}: {event: CareEvent}) {
-  const kind = useKind(event.kind), [open, setOpen] = useState(false)
+function CareRow({event, fresh}: {event: CareEvent; fresh?: boolean}) {
+  const kind = useKind(event.kind), [open, setOpen] = useState(false), wanted = useLab(s => s.spotlight), counted = useCase(c => c.grown), line = useRef<HTMLLIElement>(null)
+  // A new one shows itself. Its place in the list depends on its day.
+  useEffect(() => { if (fresh) { reveal(line.current); lab.store.set({freshCare: null}) } }, [fresh])
+  // Somebody searched for one of its values.
+  useEffect(() => { if (wanted && (kind?.single === wanted || kind?.settings?.includes(wanted))) setOpen(true) }, [wanted])
   if (!kind) return null
   // The whole head is the usual place, so it is only named where nothing else can be said.
-  const {icon: Icon} = kind, values = inShort(kind, event), where = kind.where === 'head' || (!event.where && values) ? '' : inPlace(event.where)
+  const {icon: Icon} = kind, nothing = idle(event, counted), values = inShort(kind, event), where = kind.where === 'head' || (!event.where && values) ? '' : inPlace(event.where)
   return (
-    <li className="rounded-2xl bg-muted">
+    <li ref={line} className="rounded-2xl bg-muted">
       <Hint text={open ? 'Fold it up again' : 'Change or remove it'} side="top"><button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex w-full items-center gap-2.5 rounded-2xl px-3 py-2 text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
         <Icon className="size-4 shrink-0 text-primary" aria-hidden />
         <span className="grid min-w-0 flex-1"><span className="truncate text-sm font-medium">{kind.name}</span>
-          {(where || values) && <span className="truncate text-[11px] leading-4 text-muted-foreground">{[where, values].filter(Boolean).join(' · ')}</span>}</span>
+          {(where || values) && <span className="truncate text-[11px] leading-4 text-muted-foreground">{[where, values].filter(Boolean).join(' · ')}</span>}
+          {nothing && <span className="text-[11px] leading-4">{nothing.all && 'No effect. '}{nothing.text}</span>}</span>
         {repeated(event) && <Repeat className="size-3 shrink-0 text-muted-foreground" aria-hidden />}
         <span className="tabular text-xs text-muted-foreground">{onDay(event.day)}</span>
         <ChevronDown className={cn('size-4 shrink-0 text-muted-foreground transition-transform', open && 'rotate-180')} aria-hidden />
@@ -177,11 +183,10 @@ function Plan() {
   // The keyboard goes on inside the form, and the card shows it from its top when it does not fit below.
   const place = useRef<HTMLElement | null>(null), enter = (el: HTMLElement | null) => { place.current = el }
   useEffect(() => {
-    const el = place.current, card = el?.closest('.scroller')
-    if (!el || !card) return
+    const el = place.current
+    if (!el) return
     if (!el.contains(document.activeElement)) el.focus({preventScroll: true})
-    const own = el.getBoundingClientRect(), room = card.getBoundingClientRect()
-    if (own.top < room.top || own.bottom > room.bottom - 28) card.scrollTo({top: card.scrollTop + own.top - room.top - 4, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'})
+    reveal(el)
   }, [plan.kind])
   // What is done to single locs follows the loc that is clicked while the form is open.
   const selected = useCase(c => c.selected)
@@ -212,7 +217,7 @@ function Plan() {
   }
   const event = plan as CareEvent
   return (
-    <form key={kind.kind} ref={enter} tabIndex={-1} aria-label={'Add: ' + kind.name.toLowerCase()} className={box} onSubmit={e => { e.preventDefault(); void lab.addCare(lab.state.plan as CareEvent) }}>
+    <form key={kind.kind} ref={enter} tabIndex={-1} aria-label={'Add: ' + kind.name.toLowerCase()} className={box} onSubmit={e => { e.preventDefault(); void lab.addCare(lab.state.plan as CareEvent | null) }}>
       <Heading kind={kind}><p className="text-sm font-medium">{kind.name}</p></Heading>
       <Fields kind={kind} event={event} set={change => {
         const next = {...event, ...change}
@@ -225,18 +230,20 @@ function Plan() {
 }
 
 export function Care() {
-  const settings = useSettings(), square = useSquare(), grown = useGrown(), events = useEvents(), plan = useLab(s => s.plan), all = (useCase(c => c.events.length) ?? 0) - events.length
+  const settings = useSettings(), square = useSquare(), grown = useGrown(), events = useEvents(), plan = useLab(s => s.plan), fresh = useLab(s => s.freshCare), all = (useCase(c => c.events.length) ?? 0) - events.length
   // The form or a line that had the keyboard is gone: it goes on at the button.
   const add = useRef<HTMLButtonElement>(null), shown = useRef(false)
   useEffect(() => {
     if (shown.current && !plan && document.activeElement === document.body) add.current?.focus({preventScroll: true})
+    // The form was longer than the list. Without it the card would show what stands far below.
+    if (shown.current && !plan) reveal(add.current)
     shown.current = true
   }, [!plan, events.length])
   if (!kindsOf(settings, square).length) return null
   return <>
     <Title action={!plan && openKinds(settings, square).length > 0 && <Button ref={add} variant="secondary" size="xs" onClick={() => lab.plan()} aria-label="Add care on a certain day" hint="A wash, a cut, a retwist or something else on a day that you choose"><Plus />Add</Button>}>Care on a certain day</Title>
     {plan && <div className={cn(events.length > 0 && 'mb-1.5')}><Plan /></div>}
-    {events.length > 0 && <ul className="grid gap-1.5">{events.map(event => <CareRow key={event.id} event={event} />)}</ul>}
+    {events.length > 0 && <ul className="grid gap-1.5">{events.map(event => <CareRow key={event.id} event={event} fresh={event.id === fresh} />)}</ul>}
     {!events.length && !plan && <Note>{square ? 'Nothing so far. Loose hair can be cut, or much of it can fall at once.' : grown ? 'Nothing besides the habits below. Add a single wash, a retwist, rain or a cut.' : 'Nothing is done to the hair. Add a retwist or a separation and it appears on the time track.'}</Note>}
     {square && all > 0 && <Note className="mt-1.5">{all === 1 ? 'One more thing is' : `${all} more things are`} done to the locs of this head. {all === 1 ? 'It does' : 'They do'} not reach these hairs.</Note>}
   </>

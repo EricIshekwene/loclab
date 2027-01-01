@@ -6,7 +6,7 @@ import {Care} from '@/components/app/care'
 import {Hint} from '@/components/app/hint'
 import {LoosePlot} from '@/components/app/loose-plot'
 import {SettingRow} from '@/components/app/setting-row'
-import {mm, Note, Readings, signed, Stat, Title, um, whole} from '@/components/app/stats'
+import {Doi, mm, Note, Readings, signed, Stat, Title, um, whole} from '@/components/app/stats'
 import {SwitchRow} from '@/components/app/switch-row'
 import {Button} from '@/components/ui/button'
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from '@/components/ui/select'
@@ -50,11 +50,11 @@ function GrownGrowth({className}: {className?: string}) {
   return (
     <Card title="Growth" onClose={closePanel} className={className}>
       <div className="grid grid-cols-3 gap-1.5">
-        <Stat label="New growth" value={loc ? loc.since.toFixed(1) : '–'} unit="mm" note={loc && sinceRetwist(loc)} />
-        <Stat label="Length" value={loc ? loc.length.toFixed(0) : '–'} unit="mm" note={loc && `${loc.width.toFixed(1)} mm wide`} />
-        <Stat label="Locked" value={loc ? Math.round(100 * loc.locked) : '–'} unit="%" note={loc && `${Math.round(100 * loc.half)}% half locked`} />
+        <Stat label="New growth" value={loc ? loc.since.toFixed(1) : '–'} unit="mm" note={loc && sinceRetwist(loc)} hint="Hair that grew since the last retwist, measured as if it were pulled straight. In the loc it lies in coils, so the loc gets longer by less." />
+        <Stat label="Length" value={loc ? loc.length.toFixed(0) : '–'} unit="mm" note={loc && `${loc.width.toFixed(1)} mm wide`} hint="From the skin to its end, as the loc hangs" />
+        <Stat label="Locked" value={loc ? Math.round(100 * loc.locked) : '–'} unit="%" note={loc && `${Math.round(100 * loc.half)}% half locked`} hint="The part of the loc where hairs are held by others every 4 mm or closer. Half locked is 4 to 10 mm." />
       </div>
-      <Note className="mt-1.5">{loc ? `Loc ${loc.id} on day ${day.toLocaleString('en')}.` : 'Its hairs are being counted.'}{!selected && ' Click another loc to see its growth.'}</Note>
+      <Note className="mt-1.5">{loc ? `Loc ${loc.id} on day ${day.toLocaleString('en')}. New growth counts as if it were pulled straight.` : 'Its hairs are being counted.'}{!selected && ' Choose another loc to see its growth.'}</Note>
 
       <Care />
 
@@ -82,11 +82,11 @@ function ShapedGrowth({className}: {className?: string}) {
   return (
     <Card title="Growth" onClose={closePanel} className={className}>
       <div className="grid grid-cols-3 gap-1.5">
-        <Stat label="Loose hair" value={row ? row.loose.toFixed(1) : '–'} unit="mm" note={row && day > 0 ? `${row.startLoose.toFixed(1)} at start` : 'at the start'} />
-        <Stat label="New growth" value={(history.produced ?? 0).toFixed(1)} unit="mm" note={row ? `${row.rate.toFixed(3)} mm/day` : ''} />
-        <Stat label="Locked in" value={locked.toFixed(1)} unit="mm" note={history.bound ? `${history.bound.toFixed(1)} by retwist` : 'by itself'} />
+        <Stat label="Loose hair" value={row ? row.loose.toFixed(1) : '–'} unit="mm" note={row && day > 0 ? `${row.startLoose.toFixed(1)} at start` : 'at the start'} hint="Between the skin and the firm part of the loc" />
+        <Stat label="New growth" value={(history.produced ?? 0).toFixed(1)} unit="mm" note={row ? `${row.rate.toFixed(3)} mm/day` : ''} hint="Hair that came out of the skin since day 0" />
+        <Stat label="Locked in" value={locked.toFixed(1)} unit="mm" note={history.bound ? `${history.bound.toFixed(1)} by retwist` : 'by itself'} hint="How much of the new growth has become firm loc" />
       </div>
-      <Note className="mt-1.5">Loc {row?.id} on day {day.toLocaleString('en')}.{!selected && ' Click another loc to see its growth.'}</Note>
+      <Note className="mt-1.5">Loc {row?.id} on day {day.toLocaleString('en')}.{!selected && ' Choose another loc to see its growth.'}</Note>
 
       <Care />
 
@@ -153,20 +153,19 @@ function ShapedGrowth({className}: {className?: string}) {
     </Card>
   )
 }
-// Two locs that grow on from day to day keep the place of every hair.
+// The hairs of two neighbours are led from day 0 to this day, past each other.
 function CarriedOn() {
   const c = useCase(s => s.carried)
   if (!c) return null
   const {pairs = 0, peakMm} = c.remaining ?? {}
   return (
     <Note className="mt-2">
-      From day {whole(c.from)} to day {whole(c.day)}, {whole(c.carried)} hairs of {c.owners.join(' and ')} grew on from where they lay.
+      Every day is worked out from day 0, so the same day always shows the same hair. Until day {whole(c.day)}, {whole(c.carried)} hairs of {c.owners.join(' and ')} grew on from where they lay then.
       {c.previouslyEmpty > 0 && ` ${whole(c.previouslyEmpty)} came out of pores that were empty.`}{c.renewed > 0 && ` ${whole(c.renewed)} fell out and started again.`}
       {` ${whole(pairs)} ${pairs === 1 ? 'pair of hairs touches' : 'pairs of hairs touch'}${c.stop && Number.isFinite(peakMm) ? `, at most ${um(peakMm)} deep after ${c.sweeps} rounds` : ''}.`} The model does not count the part between them as clear.
     </Note>
   )
 }
-const Doi = ({id}: {id: string}) => <Hint text="Opens the study in a new tab" side="top"><a href={'https://doi.org/' + id} target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-primary">{id}</a></Hint>
 
 // Another draw of which hairs rest and how fast each one grows. Every fifth
 // draw is kept back for the final comparison.

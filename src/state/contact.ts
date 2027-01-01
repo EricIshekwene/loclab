@@ -1,7 +1,7 @@
 // The trial of root contact: two roots are pressed together and let go, and
 // every contact between the root hairs is worked out. It runs in a worker of
 // its own, so the page stays usable. The case itself does not change.
-import {tell} from './tell'
+import {tell, warn} from './tell'
 import fieldUrl from '../../lab/field/field.wasm?url'
 import ContactWorker from '../../lab/field/worker.js?worker'
 import type {Settings, Strands} from '@/sim/protocol'
@@ -32,6 +32,9 @@ class Contact {
   private keys: string[] = []
   private latest: Strands | null = null
   private round = 0
+  // How it was pressed last, and the values of the file that was open then. Whoever comes back to the page finds them beside the results.
+  private last: {options: Options; trial: Options | null} | null = null
+  get options() { const {trial} = lab.state; return this.last?.trial === trial ? this.last.options : trial }
 
   // The simulator has new guides. A trial belongs to the hairs it started from.
   strands(message: Strands): Strands {
@@ -51,6 +54,7 @@ class Contact {
 
   async run(options: Options) {
     this.close()
+    this.last = {options, trial: lab.state.trial}
     const round = ++this.round, mine = () => round === this.round
     store.set({running: true, text: 'Getting every root hair ready', share: 0})
     try {
@@ -82,6 +86,8 @@ class Contact {
             const result: Result = {...m.result, input: setup.input}
             store.set({running: false, result, poses: ['initial', 'held', 'released', 'control'].filter(p => p === 'initial' || this.kept.has(p as Pose)) as Pose[]})
             this.show('released')
+            const pairs = (run: Run) => run.released.metrics.betweenHairPairs, both = pairs(result.loaded)
+            if (!this.watched) tell(`The press is done. After letting go, ${both} ${both === 1 ? 'pair of hairs touches' : 'pairs of hairs touch'}${result.control ? `, without the press ${pairs(result.control)}` : ''}.`, {action: {label: 'Show it', onClick: () => lab.show('tests', 'roots')}})
           }
         } catch (error) { if (mine()) this.fail(wordsFor(error)) }
       }
@@ -90,7 +96,9 @@ class Contact {
   }
   private readonly kept = new Set<Pose>()
   private keep(pose: Pose, arrays: Float32Array[]) { arrays.forEach((x, i) => lab.client.keepPose(this.keys[i], pose, x)); this.kept.add(pose) }
-  private fail(problem: string) { this.close(); store.set({problem}) }
+  private fail(problem: string) { this.close(); store.set({problem}); if (!this.watched) warn(problem) }
+  // Is the page on screen that shows how it goes?
+  private get watched() { const {panel, page} = lab.state; return panel === 'tests' && page === 'roots' }
 
   // Put all root hairs where they were at one moment of the trial.
   show(pose: Pose) {

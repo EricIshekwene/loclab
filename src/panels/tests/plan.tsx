@@ -44,6 +44,8 @@ export function PlanPage() {
     const record = await lab.call('studyRecord')
     if (record) saveJson(`LocLab-study-${record.input.seed}-${record.scope}-${record.scope === 'growth' ? 'B' + record.block : 'R' + (record.round || 0)}-${workspace}`, record)
   }
+  // What opens: the trial, with what it doesn't share with the others.
+  const opens = (t: PlanCase, p = plan!) => p.scope === 'growth' ? `growth ${t.name} of head ${p.input.seed}, day ${whole(Number(p.input.ageDays))}, ${place(p.input)}` : `head ${t.name}, ${String(stages[t.stage]).toLowerCase()}, ${whole(t.count)} locs${p.scope === 'seeds' ? `, day ${whole(Number(p.input.ageDays))}` : ''}`
   const go = (index: number) => void lab.offer(`This is ${label(plan!.cases[index])}. It starts upright, with nothing pulled.`, lab.act(`Opening ${label(plan!.cases[index])}`, 'openTrial', index))
   const open = async (index: number) => {
     const why = await lab.call('trialWarnings', index) as string[] | undefined
@@ -87,7 +89,7 @@ export function PlanPage() {
     <Title>Compare with one fixed case</Title>
     <div className="grid grid-cols-2 gap-1.5">
       <Button variant="secondary" size="sm" onClick={() => void lab.keepBaseline()} hint="Remembers the case on screen, to compare others with it">Keep this case</Button>
-      <Button variant="secondary" size="sm" disabled={!baseline} onClick={() => void lab.act('Changing over', 'swapBaseline')} hint="Brings the kept case on screen, and keeps the one that is there now" why="Keep a case first">Change over</Button>
+      <Button variant="secondary" size="sm" disabled={!baseline} onClick={() => void lab.changeOver()} hint="Brings the kept case on screen, and keeps the one that is there now" why="Keep a case first">Change over</Button>
     </div>
     <Note className="mt-1.5">{baseline ? 'Change over swaps the case on screen with the kept one, and back again.' : 'Keep a case, change something, then change over to see both in turn.'} It stays until this page is closed.</Note>
 
@@ -100,7 +102,7 @@ export function PlanPage() {
     </Ask>
     <Ask open={!!asking} title={asking?.why.includes('reserved') ? 'Open a trial of the final check?' : 'Open this trial?'} yes="Open it" onYes={() => go(asking!.index)} onClose={() => setAsking(null)}>
       {asking?.why.includes('reserved') && wanted && <p>You have not looked at {label(wanted)} yet. Once it is open, it no longer counts as unseen. Open it when you have finished tuning.</p>}
-      {asking?.why.includes('settings') && plan && <p>The case on screen is different from the one that the trials were made from. This brings back {source(plan)}, with its own values and locks.</p>}
+      {asking?.why.includes('settings') && plan && wanted && <p>The case on screen is different from the one that these trials were made from. It makes room for {opens(wanted)}, with {plan.scope === 'unlocked' ? 'its own values and ' : ''}the locks of these trials. Undo brings it back.</p>}
       {asking?.why.includes('support') && <p>This older file doesn’t say how the locs were held. They will be {workspace === 'pair' ? 'two locs on their own.' : 'locs of a full head.'}</p>}
     </Ask>
   </>
@@ -124,13 +126,13 @@ function Now() {
 
 function Trial({t, name, growth, open}: {t: PlanCase; name: string; growth: boolean; open(): void}) {
   const hidden = t.split === 'evaluation' && !t.opened
-  const state = t.current ? 'On screen' : t.opened ? 'Opened' : hidden ? 'Not opened' : ''
+  const state = t.current ? 'On screen' : t.opened ? 'Opened' : hidden || growth ? 'Not opened' : ''
   return (
     <Hint text={t.current ? 'This trial is on screen' : hidden ? 'Kept for the final check. It asks once more before it opens.' : 'Brings this trial on screen'} side="top"><button type="button" aria-pressed={t.current} onClick={open} aria-label={`${name[0].toUpperCase()}${name.slice(1)}${state ? ', ' + state.toLowerCase() : ''}`}
       className="flex h-full w-full items-start gap-1 rounded-2xl bg-muted px-3 py-2 text-left outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-pressed:bg-accent aria-pressed:text-accent-foreground aria-pressed:ring-1 aria-pressed:ring-primary/50">
       <span className="grid min-w-0 flex-1">
         <span className="tabular truncate text-sm font-medium">{growth ? 'Growth ' : ''}{t.name}</span>
-        <span className="truncate text-[11px] text-muted-foreground">{t.current ? 'On screen' : growth ? hidden ? 'Not opened' : t.opened ? 'Opened' : 'Open' : `${stages[t.stage]}, ${t.count} locs`}</span>
+        <span className="truncate text-[11px] text-muted-foreground">{t.current || growth ? state : `${stages[t.stage]}, ${t.count} locs`}</span>
       </span>
       {hidden ? <EyeOff className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" aria-hidden /> : t.opened && <CircleCheck className="mt-0.5 size-3.5 shrink-0 text-primary" aria-hidden />}
     </button></Hint>

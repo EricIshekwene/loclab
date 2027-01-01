@@ -8,13 +8,14 @@ import {cn} from 'cn'
 import {Button} from '@/components/ui/button'
 import {Popover, PopoverContent, PopoverTrigger} from '@/components/ui/popover'
 import {Tooltip, TooltipContent, TooltipTrigger} from '@/components/ui/tooltip'
-import {lab, useLab, useSetting, useSettings} from '@/state/lab'
+import {lab, useDay, useLab, useReached, useSettings} from '@/state/lab'
+import {pointed} from '@/state/pointer'
 import {useGrown} from '@/panels/grown'
 import {useSquare} from '@/panels/square'
 import {about, lastDay, spanFor, ticksFor} from '@/state/time'
 import {CareMarks} from './care'
 import {ExactTime} from './exact-time'
-import {Hint} from './hint'
+import {Hint, patience} from './hint'
 import {Retwists} from './retwists'
 
 // Switches real physics on and off, and says which of both it is.
@@ -40,10 +41,11 @@ function Physics({named}: {named: boolean}) {
 
 // The day under the pointer, before one goes there.
 function DayUnder({span, last, children}: {span: number; last: number; children: ReactElement}) {
-  const [day, setDay] = useState(0), follow = (e: PointerEvent<HTMLElement>) => { const {left, width} = e.currentTarget.getBoundingClientRect(); setDay(Math.min(last, Math.max(0, Math.round((e.clientX - left) / width * span)))) }
+  const [day, setDay] = useState(0), [open, setOpen] = useState(false), follow = (e: PointerEvent<HTMLElement>) => { const {left, width} = e.currentTarget.getBoundingClientRect(); setDay(Math.min(last, Math.max(0, Math.round((e.clientX - left) / width * span)))) }
   return (
-    <Tooltip trackCursorAxis="x">
-      <TooltipTrigger data-hint="" render={children} onPointerMove={follow} />
+    // It is about the place under the mouse, so it says nothing to somebody who uses the keys.
+    <Tooltip trackCursorAxis="x" open={open} onOpenChange={(next, {reason}) => setOpen(next && reason === 'trigger-hover' && pointed(patience))}>
+      <TooltipTrigger data-hint="" render={children} onPointerMove={follow} onKeyDownCapture={() => setOpen(false)} />
       <TooltipContent side="top" sideOffset={14} className="max-w-64"><span><b className="tabular font-semibold">Day {day.toLocaleString('en')}</b> · {about(day)}. Press to let the hair grow to this day, or drag.</span></TooltipContent>
     </Tooltip>
   )
@@ -53,7 +55,7 @@ function DayUnder({span, last, children}: {span: number; last: number; children:
 // row of its own, or nowhere while a card needs the room.
 export function TimeCard({beside, track: where = 'beside'}: {beside?: ReactNode; track?: 'beside' | 'below' | 'none'}) {
   const small = !!beside
-  const shown = Number(useSetting('ageDays') ?? 0), settings = useSettings(), applied = Number(settings.ageDays ?? 0)
+  const shown = useDay(), settings = useSettings(), applied = useReached()
   const square = useSquare(), grown = useGrown() || square, span = useLab(s => s.span), last = lastDay(settings)
   const [room, setRoom] = useState(500), box = useRef<HTMLDivElement>(null), dragging = useRef(false), stretch = useRef<ReturnType<typeof setInterval>>(undefined)
   useEffect(() => {

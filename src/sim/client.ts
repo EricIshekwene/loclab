@@ -52,7 +52,11 @@ export class SimClient {
     const count = workers || Math.max(2, Math.min(12, cores > 8 ? cores - 2 : cores))
     this.sim = new SimWorker({name: 'simulation'})
     this.sim.onmessage = e => this.receive(e.data)
-    this.sim.onerror = e => { console.error(e.message); this.broken('The simulator stopped, because something went wrong inside it.') }
+    // A program that never arrived has no message to tell.
+    this.sim.onerror = e => {
+      console.error(e.message ?? 'The file of the simulator did not arrive.')
+      this.broken(e.message === undefined ? 'The simulator could not be loaded. Check the connection, then reload the page.' : 'The simulator stopped, because something went wrong inside it.')
+    }
     const ports: MessagePort[] = []
     for (let i = 0; i < count; i++) this.received.push(0)
     this.builders = Array.from({length: count}, (_, i) => new Hired({
@@ -147,6 +151,7 @@ export class SimClient {
   // The exact root hairs of a loc, and the path of one of them in a pose.
   exact(key: string): Promise<Exact> { return this.askBuilder(key, ticket => ({kind: 'exact', key, ticket})) }
   path(key: string, serial: number): Promise<number[][]> { return this.askBuilder(key, ticket => ({kind: 'path', key, serial, ticket})) }
+  ends(key: string, at: number[]): Promise<Float32Array[]> { return this.askBuilder(key, ticket => ({kind: 'ends', key, at, ticket})) }
   keepPose(key: string, pose: string, x: Float32Array) { this.builders[this.homeOf(key)].worker.postMessage({kind: 'pose', key, pose, x} satisfies ToBuilder, [x.buffer]) }
   forgetPoses() { for (const {worker} of this.builders) worker.postMessage({kind: 'forget-poses'} satisfies ToBuilder) }
   stop() { this.sim.terminate(); for (const builder of this.builders) builder.end() }

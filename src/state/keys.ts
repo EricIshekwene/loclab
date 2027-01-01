@@ -9,7 +9,7 @@ const sides: Record<string, Direction> = {'1': 'front', '2': 'crown', '3': 'back
 export const keys: [string, string][] = [
   ['Space', 'Switch real physics on, or off'], ['1 2 3 4 5', 'Front, crown, back, left side, right side'], ['0', 'Three-quarter view'], ['F', 'Bring everything back into view'],
   ['P H', 'Pull a loc, pull a hair'], ['V', 'What to show'], ['M', 'Hide all panels, or bring them back'],
-  ['+ −', 'Zoom'], ['Arrow keys', 'Turn the view'], ['R', 'Stand the head upright'], ['?', 'This help'], ['Esc', 'Close the skin, switch physics off, let go of the loc, close the card'],
+  ['+ −', 'Zoom'], ['Arrow keys', 'Turn the view'], ['R', 'Stand the head upright'], ['?', 'This help'], ['Esc', 'Stop what takes long, close the skin, switch physics off, let go of the loc, close the card'],
 ]
 
 // A control that was clicked keeps the focus, and gets it back when its window closes. Space only belongs to it when the keyboard has brought it there.
@@ -33,9 +33,12 @@ export function useKeys() {
       if (mod && key === 'k') { e.preventDefault(); lab.store.set({menu: !state.menu}); return }
       if (mod && key === 'z' && back) { e.preventDefault(); if (e.shiftKey) lab.redo(); else lab.undo(); return }
       if (mod && key === 'y' && back) { e.preventDefault(); lab.redo(); return }
-      if (typing || mod || e.altKey || all(windows).some(e => !passing(e))) return
+      // A number field takes the first Esc for what was typed. The next one does what it does everywhere.
+      const left = key === 'escape' && at.dataset.slot === 'number-field'
+      if (typing && !left || mod || e.altKey || all(windows).some(e => !passing(e))) return
       if (key === 'escape') {
         if (state.alone) lab.hide(false); else if (lab.stoppable) lab.stopHere()
+        else if (state.task?.stop) state.task.stop()
         else if (state.under !== null) lab.lookUnder(null)
         else if (state.physics) void lab.physics(false)
         else if (state.tool !== 'look') lab.setTool('look')
@@ -53,7 +56,7 @@ export function useKeys() {
       } else if (key === 'v') { lab.hide(false); lab.show(state.panel === 'show' ? null : 'show') }
       else if (key === 'm') lab.hide()
       else if (key === 'f') lab.fit()
-      else if (key === 'r') void lab.act('Standing the head upright', 'straighten')
+      else if (key === 'r') void lab.upright()
       else if (key === '+' || key === '=') lab.viewer.zoom(.8)
       else if (key === '-') lab.viewer.zoom(1.25)
       else if (key.startsWith('arrow') && at.closest('canvas, [data-turns]')) lab.viewer.nudge(key === 'arrowleft' ? -1 : key === 'arrowright' ? 1 : 0, key === 'arrowup' ? 1 : key === 'arrowdown' ? -1 : 0)

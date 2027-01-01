@@ -12,7 +12,7 @@ import {heights, widerOf} from '../../lab/square-drawing.js'
 import {Crew, type Watch} from './growing'
 import {headOf, History, type Case, type Head, type Sim} from './history'
 import {lightFormat, motionKeys, remakes} from './protocol'
-import {wordsFor} from './words'
+import {unchanged, wordsFor} from './words'
 import type {Bare, Care, CaseState, FromSim, Grown, HairPath, Helper, Light, Lost, Opened, Plot, Pose, Readings, Row, Settings, Stop, Strands, ToSim, Workspace} from './protocol'
 
 type Port = {postMessage(message: unknown, transfer?: Transferable[]): void; onmessage: ((e: MessageEvent) => void) | null}
@@ -30,6 +30,8 @@ const actions = new Set(['set', 'setTogether', 'grow', 'toggleLock', 'lockAll', 
 const ahead = new Set(['set', 'setTogether', 'grow', 'toggleLock', 'lockAll', 'loadPreset', 'adjust', 'redrawLengths', 'randomize', 'setScope', 'buildPlan',
   'trialWarnings', 'openTrial', 'deselect', 'pause', 'letGo', 'setHairMaterial', 'setGrip', 'growthOf', 'growthReport', 'growthSummary', 'hairsOf', 'tanglesOf', 'setEvents', 'addEvent', 'removeEvent', 'matched', 'matchedFile',
   'undo', 'redo', 'motionRecord'])
+// What counts hairs that touch. For that the pair has to meet, also where nobody has asked for it yet.
+const counting = (method: string, args: unknown[]) => ['crossings', 'crossingRecord', 'nextCrossing', 'contactSetup'].includes(method) || method === 'part' && args[0] === 'scan'
 // What a hand wants to take. It lets go of that when the case changes.
 const grips = new Set(['hold', 'hairAt', 'pullHair', 'takeHair', 'pickHair'])
 // After these the hair has to stay as they have put it, so physics goes off.
@@ -158,6 +160,8 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
     const now = sim.readings as Omit<Readings, 'of'> | null, lost = {release: 0, break: 0, cut: 0}
     if (!now) return null
     for (const {state, stubMm} of (sim.living as any).lost() as Lost[]) if (stubMm < Infinity) lost[counts[state]]++
+    // That list is about roots. A hair from the surface of a loc leaves its root where it was.
+    for (const {id, gone} of sim.freed as CaseState['released']) if (gone && id.includes('/S')) lost[counts[gone]]++
     if (now.kind === 'hair') {
       const hair = (sim.freed as CaseState['released']).find(r => r.id === now.hair)
       if (hair) pulls.set(sim, {steps: history.steps, of: {id: hair.id, kind: hair.kind, serial: hair.serial}})
@@ -240,7 +244,8 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
   function front(sim: Sim) {
     showing = sim; looking = false; held = null
     post({kind: 'view', workspace: sim.workspace as Workspace})
-    if (!sim.due) show(sim, shown(sim), sim.settings, false)
+    if (sim.awaiting && sim.strands.length < 3) held = sim
+    else if (!sim.due) show(sim, shown(sim), sim.settings, false)
     sent = {...sent, state: -1, pose: sim.revision.pose}
     tellMeeting()
   }
@@ -363,9 +368,10 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
       }
       const {method, args, ticket} = message, back = method === 'undo'
       if (!actions.has(method)) throw Error('Unknown action ' + method)
+      if (counting(method, args)) sim.askToMeet()
       if (sim.awaiting && !ahead.has(method) && !(method === 'choose' && !args[1] && sim.pair.includes(args[0] as string)) && !await met(sim, method)) { answer(null); return }
       // A preview that is not applied leaves the case as it was.
-      const before = build, wasLooking = looking, {steps} = history
+      const before = build, wasLooking = looking, {steps} = history, {awaiting} = sim
       let value: unknown
       if (method === 'play') { wake(true); leaving = null }
       if (method === 'pause') rest(sim)
@@ -375,8 +381,8 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
         // The first hand or another gravity starts time, when it waits for something else. Hair that hangs still would not show another gravity at all.
         if (method === 'set' && args[0] === 'gravity') wake(true)
         if (method === 'pullHair' || method === 'hold' && (args[0] as {kind: string}).kind !== 'crossing' || method === 'set' && motionKeys.has(args[0] as string)) live(sim)
-        // A newer date takes the place of one whose hairs are still meeting.
-        value = history.act(sim, () => (sim as any)[method](...args, ...(method === 'grow' ? [true] : [])))
+        // It takes the place of a change whose hairs are still meeting.
+        value = history.act(sim, () => (sim as any)[method](...args))
       }
       const now = showing!
       if (placing.has(method)) wake(false)
@@ -394,7 +400,7 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
       // A look that came to nothing ends here. A question leaves it as it is.
       if (wasLooking && before === build && held !== now && remakes.has(method)) { looking = false; show(now, shown(now), now.settings, false) }
       // Its new values count at once, its hair when it is finished.
-      if (now.awaiting && remakes.has(method)) { reportValues(now); tellMeeting(); await meet() }
+      if (now.awaiting && (remakes.has(method) || now.awaiting !== awaiting)) { reportValues(now); tellMeeting(); await meet() }
       report(now); answer(value)
       // A question holds the hairs up for one piece at most, also when the page asks one thing after another.
       if (now.awaiting && queue.length && !looking) { anew = !!held; if (now.settleGrowth(24)) report(now); else tellMeeting() }
@@ -402,7 +408,7 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
       void getReady()
     } catch (error) {
       if (showing) report(showing)
-      answer(undefined, wordsFor(error, message.kind === 'file' ? 'This file can’t be opened, because something in it is damaged. Nothing was changed.' : undefined))
+      answer(undefined, message.kind === 'file' ? unchanged(wordsFor(error, 'This file can’t be opened, because something in it is damaged.')) : wordsFor(error))
     }
   }
 
@@ -509,14 +515,13 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
   function home(sim: Sim) {
     if (leaving !== sim || sim.position.lengthSq() || sim.rotation.angleTo(unturned) > 1e-6) return
     leaving = null
-    sim.resting = true
-    sim.runOut(); sim.touch('state')
+    sim.comeToRest()
   }
   // The same at once, for a view that goes out of sight.
   function park(sim: Sim) {
     const moves = sim.playing && !sim.resting && !!sim.living
     alive = false; leaving = null
-    if (moves) sim.resting = true
+    if (moves) sim.switchTo(true)
     sim.pause()
     if (!moves) return
     sim.targetPosition.set(0, 0, 0); sim.targetRotation.identity()

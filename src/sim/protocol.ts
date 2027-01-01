@@ -8,6 +8,14 @@ export type Level = 'draft' | 'far' | 'near' | 'mid' | 'full' | 'core'
 export const remakes = new Set(['set', 'setTogether', 'grow', 'adjust', 'redrawLengths', 'randomize', 'loadPreset', 'setEvents', 'addEvent', 'removeEvent', 'undo', 'redo', 'swapBaseline'])
 // These settings act on motion only. They need no new hair.
 export const motionKeys = new Set(['gravity', 'stiffness', 'damping', 'density'])
+// Settings of the scalp that give the hairs on screen another shape: single hairs leave the skin in another way or get another
+// width, and locs hang in another way (`hangKeys` in lab/scalp/hang.js). All others say how firmly something holds, or what the skin looks like.
+const shaping = {
+  square: new Set(['exitBlend', 'exitScatter', 'directionScatter', 'unitDensity', 'follicleTurn', 'hairWide', 'hairThin', 'hairSpread']),
+  locs: new Set(['hairWide', 'hairThin', 'hairSpread', 'hairModulus', 'weakShare', 'wetness', 'locBend']),
+}
+/** Does a change of this setting give other hair, so that the picture of now has to wait for a new one? */
+export const redraws = (key: string, workspace: Workspace) => !key.startsWith('scalp.') || shaping[workspace === 'scalp' ? 'square' : 'locs'].has(key.slice(6))
 
 // One loc as the viewer needs it. `key` names its exact hairs.
 export interface Row {
@@ -119,6 +127,8 @@ export interface Growth {
 }
 // What a loc that is made of its own hairs says about itself. The words behind
 // each number stand above `summaryOf` in lab/hair/summary.js.
+// What came of an act that brought hair into a loc. `why` is a sentence when nothing could be done to it.
+export interface Worked {id: number | string; day: number; kind: string; hairs?: number; overlapMm?: number; wideMm?: number; why?: string | null}
 export interface Grown {
   id: string
   day: number
@@ -136,6 +146,9 @@ export interface Grown {
   parts: number
   lost: number
   lostMm: number
+  // Hairs in the loc that somebody worked in: from outside, or of an end that was put back.
+  added: number
+  worked: Worked[]
   fresh: number
   // Growth of an average hair since the last retwist, or since the start.
   since: number
@@ -208,7 +221,8 @@ export interface CaseState {
   events: Care[]
   // Starting values of the active loc.
   traits: Record<string, number>
-  released: {id: string; kind: HairKind; owner: string; serial: number; material: string}[]
+  // `gone` when it is no longer whole.
+  released: {id: string; kind: HairKind; owner: string; serial: number; material: string; gone?: Lost['state']}[]
   hair: string
   gripPercent: number
   material: string
@@ -264,6 +278,8 @@ export type ToBuilder =
   | {kind: 'path'; key: string; serial: number; ticket: number}
   | {kind: 'pose'; key: string; pose: string; x: Float32Array}
   | {kind: 'forget-poses'}
+  // All hairs of a loc of real hairs at places where it is cut through, in mm along it: see `endsAt` in lab/hair/drawing.js.
+  | {kind: 'ends'; key: string; at: number[]; ticket: number}
   | {kind: 'build'; jobs: {id: string; key: string; level: Level; stock: Level; order: number}[]; received: number}
 export type FromBuilder =
   | {kind: 'section'; key: string; level: Level; section: Section; stored: boolean}

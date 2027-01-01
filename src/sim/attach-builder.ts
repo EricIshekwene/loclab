@@ -6,7 +6,7 @@ import {on as grown} from '../../lab/hair/grown.js'
 import {insideFor} from '../../lab/hair/inside.js'
 import {valuesOf} from '../../lab/hair/settings.js'
 import {geometryFor} from '../../lab/individual.js'
-import {buffersOf, bytesOf, buildSection} from '../../lab/section.js'
+import {buffersOf, bytesOf, buildSection, endsOf} from '../../lab/section.js'
 import type {BufferGeometry} from 'three'
 import sample from '@/generated/sample.json'
 import type {Section} from '@/viewer/section'
@@ -62,6 +62,16 @@ export function attachBuilder(port: Port, breathe: () => Promise<void>) {
     }
     return found!
   }
+  // All hairs of a loc where it is cut through. They lie in the same blocks as those of its drawings.
+  async function ends(key: string, at: number[], ticket: number) {
+    const {h, settings} = sources.get(key) ?? {}
+    try { if (settings) await insideFor(valuesOf(settings)) } catch { /* `endsOf` tells that the blocks are missing. */ }
+    respond(ticket, () => {
+      if (!h) throw Error('The hairs of this loc are gone.')
+      const lists = endsOf(h, settings, at) as Float32Array<ArrayBuffer>[]
+      return [lists, lists.map(l => l.buffer)]
+    })
+  }
   function respond(ticket: number, work: () => [value: unknown, transfer?: Transferable[]]) {
     try { const [value, transfer = []] = work(); port.postMessage({kind: 'answer', ticket, value} satisfies FromBuilder, transfer) }
     catch (error) { port.postMessage({kind: 'answer', ticket, error: error instanceof Error ? error.message : String(error)} satisfies FromBuilder) }
@@ -79,6 +89,7 @@ export function attachBuilder(port: Port, breathe: () => Promise<void>) {
       })
       return
     }
+    if (data.kind === 'ends') { void ends(data.key, data.at, data.ticket); return }
     // The newest list replaces the old one, so nobody waits for stale work.
     while (forgotten < data.received) { sent.shift(); forgotten++ }
     const underway = new Set(sent).add(current)
