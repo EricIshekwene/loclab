@@ -3,6 +3,7 @@
 // here. How locs are made, retwisted and washed has no effect on them.
 import {useEffect, useState} from 'react'
 import {regions, squareUses} from '#lab/scalp/square-settings.js'
+import {Care} from '@/components/app/care'
 import {Card, closePanel, Folds, More} from '@/components/app/panel'
 import {SettingRow} from '@/components/app/setting-row'
 import {Note, Stat, Title, whole} from '@/components/app/stats'
@@ -99,6 +100,7 @@ export function SquareGrowth({className}: {className?: string}) {
         <Stat label="Height" value={plot ? plot.heightMm.toFixed(0) : '–'} unit="mm" note="over the skin" />
       </div>
       <Note className="mt-1.5">{plot && sizeOf(plot)[0].toUpperCase() + sizeOf(plot).slice(1)} on day {day.toLocaleString('en')}{day > 0 && `, ${about(day)} after the start`}.</Note>
+      <Care />
       <Title>Speed</Title>
       <SettingRow name="hair.growthSpeed" />
       <RateFromStudy setting="hair.growthSpeed" unit={1000} />

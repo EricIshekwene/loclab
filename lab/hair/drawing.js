@@ -60,6 +60,8 @@ const layers = 4
 // The first stretch of every hair, over the scalp into the loc, is drawn apart:
 // there no hair hides another. [mm along the loc above the place where it begins]
 const foot = 3
+// Out of a mat the closed body of a loc begins as a cone that gets so much wider on every mm.
+const slender = .4
 // Steps on the first millimetres of every hair, for the skin: openings and shade.
 const first = {steps: 12, mm: 4.8}
 // Order in which hairs join in, by their place in the honeycomb of the cross
@@ -166,7 +168,10 @@ export function drawGrown(h, s, level, {block, count, shade}) {
         const z = places[i], j = 3 * i; way.at(z, A)
         const u = points[j] - A[0], v = points[j + 1] - A[1], w = points[j + 2] - A[2], along = u * A[9] + v * A[10] + w * A[11], out = sqrt(max(0, u * u + v * v + w * w - along * along))
         const q = joint(z), a = floor(q), wide = body.wide[a] + (q - a) * (body.wide[a + 1] - body.wide[a])
-        outs[i] = out / max(.2, wide); deeps[i] = (wide - out) * body.dark[a]
+        outs[i] = out / max(.2, wide); deeps[i] = wide - out
+        // One also looks into a mat from its end, and from there into the loc as far as its closed body.
+        if (body.mat) deeps[i] = z < body.mat ? min(deeps[i], body.mat - z) : out < slender * (z - body.closed) ? deeps[i] : 0
+        deeps[i] *= body.dark[a]
         if (i > at) { outs[i - 1] = .5 * (outs[i - 2] + outs[i]); deeps[i - 1] = .5 * (deeps[i - 2] + deeps[i]) }
       }
       if ((n - 1 - at) & 1) { outs[n - 1] = outs[n - 2]; deeps[n - 1] = deeps[n - 2] }
@@ -197,11 +202,12 @@ export function drawGrown(h, s, level, {block, count, shade}) {
     })
     time.hairs = performance.now() - mark
   }
+  if (drawn) body.spread = spreadOf(hairs, way, joints, h.L)
   let mark = performance.now()
   const strands = packHairs(hairs, joints, {slack: plan.slack, exact: plan.exact, batches: 1 + deep * (plan.split ? pieces : 1), flattened: true})
   strands.share = share || 1; strands.layers = deep
   time.pack = performance.now() - mark; mark = performance.now()
-  const core = tube(h, S, way, plan, joint)
+  const core = tube(h, S, way, plan, joint, body.closed)
   time.core = performance.now() - mark
   const {normal: normals} = records
   return {
@@ -214,24 +220,67 @@ export function drawGrown(h, s, level, {block, count, shade}) {
   }
 }
 
-/** Half width of the loc at every joint of its guide [mm], and how fast light dies in it [1/mm]. Over the scalp, where the hairs only come together, it does not. */
+/** Where the drawn hairs lie around every joint of the guide, for a view that holds all of them: roots that nobody separates spread far to the sides.
+ * Six numbers for each joint [mm], along x, y and z: from the joint to their middle, and how far they reach from there on both sides.
+ * @equation reach = 2.2 standard deviations, which is 1.1 times the radius of an evenly filled round loc. Single hairs that stand off hardly count.
+ */
+function spreadOf({points, point}, way, joints, L) {
+  const sums = new Float64Array(7 * (joints + 1)), out = new Float32Array(6 * (joints + 1)), A = new Float64Array(12)
+  for (let i = 0; i < points; i += 3) {
+    const p = 4 * i, q = 7 * min(joints, round(point[p + 3]))
+    sums[q]++
+    for (let c = 0; c < 3; c++) { sums[q + 1 + c] += point[p + c]; sums[q + 4 + c] += point[p + c] ** 2 }
+  }
+  for (let j = 0; j <= joints; j++) {
+    const n = sums[7 * j]
+    if (!n) continue
+    way.at(j / joints * L, A)
+    for (let c = 0; c < 3; c++) { const mean = sums[7 * j + 1 + c] / n; out[6 * j + c] = mean - A[c]; out[6 * j + 3 + c] = 2.2 * sqrt(max(0, sums[7 * j + 4 + c] / n - mean * mean)) }
+  }
+  return out
+}
+
+/** Half width of the loc at every joint of its guide [mm], how fast light dies in it [1/mm], and how far it is from there along the loc to the
+ * end of the mat or of the loc [mm]. Over the scalp, where the hairs only come together, light does not die. `full` = 1 where a hair has others
+ * on all sides, 0 on the bare skin. `mat` = end of the mat over the skin, `closed` = from where on nobody looks into the loc from there [mm].
+ */
 function bodyOf(h, S, joints, width) {
-  const wide = new Float32Array(joints + 1), dark = new Float32Array(joints + 1)
+  const wide = new Float32Array(joints + 1), dark = new Float32Array(joints + 1), ahead = new Float32Array(joints + 1), full = new Float32Array(joints + 1), [mat, closed] = matOf(S, width)
   let i = S.n
   for (let q = 0; q <= joints; q++) {
     const z = q / joints * h.L
     while (i > 0 && S.s[i - 1] < z) i--
-    const j = max(0, min(S.n - 1, i - 1)), begun = min(1, z / max(.5, S.height))
+    // In a mat the hair stands over its own holes, as close at the skin as further up.
+    const j = max(0, min(S.n - 1, i - 1)), begun = z < mat ? 1 : min(1, z / max(.5, S.height))
     wide[q] = z < S.height ? S.base : S.wide[j] / 2
     dark[q] = dimming(S.pack[z < S.height ? S.held : j], width) * begun * begun
+    ahead[q] = (z < mat ? mat : h.L) - z; full[q] = z < mat ? 1 : min(1, dark[q])
   }
-  return {wide, dark}
+  return {wide, dark, ahead, full, mat, closed}
+}
+
+/** Where a loc comes out of the mat that it forms with its neighbours, as heights over the skin [mm]: [end of the mat, place from which on no light
+ * from there gets any further], zeros without a mat. At its end the loc gets much narrower within a few millimetres, and its hairs lie much closer together.
+ */
+function matOf(S, width) {
+  const start = S.held, wide = S.wide[start]
+  let end = 0
+  for (let j = start; j > 0 && S.s[j] < S.length; j--) {
+    if (S.wide[j] > .7 * wide) { end = S.s[j]; continue }
+    if (S.wide[j] > .6 * wide) continue
+    if (!(S.pack[j] > 2 * S.pack[start])) return [0, 0]
+    // e^-3: one twentieth is left.
+    let lost = 0, dark = end
+    for (let i = j; i > 0 && lost < 3; i--) { lost += dimming(S.pack[i], width) * (S.s[i] - dark); dark = S.s[i] }
+    return [end, dark]
+  }
+  return [0, 0]
 }
 
 /** The closed body under the hairs. In a draft it is as wide as the loc. Under drawn hairs it only fills what no eye reaches, and the
  * fourth number of its colour says how much narrower it is, so that the shadow of the loc keeps its full width.
  */
-function tube(h, S, way, plan, joint) {
+function tube(h, S, way, plan, joint, start) {
   const rings = max(3, ceil(h.L / plan.rings) + 1), {sides} = plan, total = rings * (sides + 1)
   const place = new Float32Array(4 * total), normal = new Int8Array(4 * total), at = new Float32Array(2 * total), colour = new Uint8Array(4 * total)
   const index = new (total > 65535 ? Uint32Array : Uint16Array)(6 * sides * (rings - 1)), flat = new Float32Array(3 * total), A = new Float64Array(12)
@@ -245,8 +294,10 @@ function tube(h, S, way, plan, joint) {
     const stem = plan.shape ? 1 : z < S.height ? .35 * z / max(.01, S.height) : 1, tip = min(1, (plan.shape ? .25 : 0) + (h.L - z) / max(.5, wide))
     // Where few hairs or loose hairs lie, one sees through them, so nothing closed may stand there.
     const closed = plan.shape ? 1 : rise(S.loc.hairs[j], 40, 250) * rise(S.pack[j], .03, .1)
+    // Out of a mat it comes as a slender cone, where no eye gets to from the end of the mat either.
+    const cone = start ? max(0, slender * (z - start)) / max(.01, wide / 2 * stem * tip) : 1
     // Kept in the same steps as in the colour below. What is under a tenth is not drawn, but its direction is still known to the shadow.
-    const inside = plan.shape ? 1 : max(4, round(255 * ((1 - o) * .68 + o * .5) * closed)) / 255, R = wide / 2 * inside * stem * tip
+    const inside = plan.shape ? 1 : max(4, round(255 * min(cone, ((1 - o) * .68 + o * .5) * closed))) / 255, R = wide / 2 * inside * stem * tip
     way.at(z, A)
     for (let q = 0; q <= sides; q++, t++) {
       const a = 2 * PI * q / sides, ca = cos(a), sa = sin(a), rr = R * outline(S, j, f, a)

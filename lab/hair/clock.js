@@ -4,8 +4,8 @@
 // can be written down again at any time, for one hole or for all, for day 5 or day 73,000. There is no last day.
 //
 //   growing    log-normal, long tail (18 months on average), some very short ones
-//   resting    2.5 months, short and regular; includes the two weeks in which the root shrinks
-//   ready      the hair sits loose in the hole until something pulls it: about two weeks, or the next wash
+//   resting    2.5 months, short and regular; includes the two weeks in which the root shrinks and the days it is ready to fall
+//   ready      the hair sits loose in the hole until something pulls it: about nine days, or the next wash
 //   empty      in 4 of 5 cycles, 2.8 months
 //
 // What was measured, on whom, and what is assumed: docs/01-clock.md. Lengths in mm, times in days, day 0 = start.
@@ -28,13 +28,16 @@ export const logNormal=(mean,sd)=>{const v=log(1+sd*sd/(mean*mean));return {m:lo
 /** Rates of one person, ready for use.
  * @param {object} v - values by name, see variables.js
  * @equation growing: share w of the cycles lasts 1 to 4 months, evenly on a log scale; the others are log-normal with
- *  spread s and that mean which brings the mean of all cycles to `growMonths`
+ *  spread s and that mean which brings the mean of all cycles to `growMonths`. Resting until ready = `restMonths` - `fallDays`, with a spread that
+ *  brings rest and waiting together to `restSpread`: SD^2 = restSpread^2 - fallDays^2, because the SD of an exponential wait is its mean
  * @source growing 01-J08 (mean, derived from the share of resting hair), 01-B02 (shape chosen by the authors, not proven), CHECK-1 correction 1 (short ones);
- *  rest 01-B03, B06, B09; empty 01-C06, C07; ready 01-J13
+ *  rest 01-B03, B06, B09: in photographs of the same place it ends when the hair has fallen, so the days it waits are part of it; empty 01-C06, C07; ready 01-J13
  */
 export function ratesOf(v){
- const w=v.shortShare,a=1*month,b=4*month,short=(b-a)/log(b/a),mean=max((v.growMonths*month-w*short)/(1-w),short),s=v.growSpread
- return {w,a,b,short,grow:{m:log(mean)-s*s/2,s,mean},rest:logNormal(v.restMonths*month,v.restSpread*month),gap:logNormal(v.gapMonths*month,v.gapMonths*v.gapSpread*month),hasGap:v.gapChance,wait:v.fallDays,
+ const w=v.shortShare,a=1*month,b=4*month,short=(b-a)/log(b/a),s=v.growSpread,wait=v.fallDays,rest=v.restMonths*month,sd=v.restSpread*month
+ /** Mean of the growing times that are not short, where hair grows `time` times as long as on the whole head. */
+ const meanOf=time=>max((v.growMonths*time*month-w*short)/(1-w),short),mean=meanOf(1)
+ return {w,a,b,short,grow:{m:log(mean)-s*s/2,s,mean},meanOf,rest:logNormal(max(.25*rest,rest-wait),sqrt(max(0,sd*sd-wait*wait))),gap:logNormal(v.gapMonths*month,v.gapMonths*v.gapSpread*month),hasGap:v.gapChance,wait,
   season:v.season,summer:v.startDayOfYear,loss:v.holeLoss/100/year,hair:v.speedSpread}
 }
 
@@ -65,23 +68,25 @@ export class Growth{
  * @param {Int32Array} [o.who] - number of each hole on the head; the same hole must always get the same number
  * @param {Float32Array|number[]} [o.area] - speed of the area over the mean of the head
  * @param {Float32Array|number[]} [o.thick] - thickness of the hair of this hole over the mean of the head
+ * @param {ArrayLike<number>} [o.time] - growing time at this place over the mean of the head
  * @param {{day:number, share:number}[]} [o.pulls] - days on which hands, comb or water pull at all hairs: share of the ready hairs that come out
  * @param {{who:number, day:number, kind:string}[]} [o.touched] - single hairs that were pulled out (`pluck`) or sent to rest (`shock`)
  * @param {Clock|object} [o.same] - a clock of the same holes, or its `state`: it is copied instead of being drawn again
  */
 export class Clock{
  #given
- constructor({seed,values,count,who,area,thick,pulls=[],touched=[],growth,same}){
+ constructor({seed,values,count,who,area,thick,time,pulls=[],touched=[],growth,same}){
   this.seed=seed|0;this.values=values;this.count=count;this.rates=ratesOf(values);this.growth=growth??new Growth(values)
   this.who=who??Int32Array.from({length:count},(_,k)=>k);this.pulls=pulls
   this.factor=new Float64Array(count).fill(1);for(let k=0;k<count;k++)this.factor[k]=(area?area[k]:1)*(thick?pow(thick[k],values.speedThickness):1)
+  this.time=Float64Array.from(time??{length:count},x=>x??1)
   this.touched=new Map();for(const t of touched){if(!this.touched.has(t.who))this.touched.set(t.who,[]);this.touched.get(t.who).push(t)}for(const l of this.touched.values())l.sort((x,y)=>x.day-y.day);this.#given=[...this.touched].map(([w,l])=>[w,[...l]])
   /** Number of the hair in its hole; day of birth, end of growth, ready, fall, next birth; own speed [mm per mm of the average hair]. */
   this.generation=new Int32Array(count);this.born=new Float64Array(count);this.stops=new Float64Array(count);this.ready=new Float64Array(count);this.falls=new Float64Array(count);this.next=new Float64Array(count);this.speed=new Float64Array(count)
-  this.day=0;if(same){this.factor.set(same.factor);for(const list of ['generation','born','stops','ready','falls','next','speed'])this[list].set(same[list]);this.day=same.day;for(const [w,l] of same.touched)this.touched.set(w,[...l])}else for(let k=0;k<count;k++)this.#start(k)
+  this.day=0;if(same){this.factor.set(same.factor);this.time.set(same.time);for(const list of ['generation','born','stops','ready','falls','next','speed'])this[list].set(same[list]);this.day=same.day;for(const [w,l] of same.touched)this.touched.set(w,[...l])}else for(let k=0;k<count;k++)this.#start(k)
  }
  /** Everything that is known of these holes today, as plain lists: goes into another clock as `same`, also in another worker. */
- get state(){const {day,factor,touched}=this;return {day,factor,touched:[...touched],...Object.fromEntries(['generation','born','stops','ready','falls','next','speed'].map(list=>[list,this[list]]))}}
+ get state(){const {day,factor,time,touched}=this;return {day,factor,time,touched:[...touched],...Object.fromEntries(['generation','born','stops','ready','falls','next','speed'].map(list=>[list,this[list]]))}}
  /** Forgets what events did and goes back to day 0, so that they can be done again in their order. */
  forget(){this.touched=new Map(this.#given.map(([w,l])=>[w,[...l]]));return this.to(-1).to(0)}
  /** Season: growth that is due to end in summer ends a little sooner.
@@ -96,10 +101,10 @@ export class Clock{
   return t
  }
  #growing(k,g,biased){ // drawn growing time; biased: of a hair that is seen growing at a random moment
-  const {seed,rates:r}=this,w=this.who[k],u=draw(seed,P.short,w,g),z=bell(seed,P.grow,w,g)
-  const share=biased?r.w*r.short/(r.w*r.short+(1-r.w)*r.grow.mean):r.w
+  const {seed,rates:r}=this,w=this.who[k],u=draw(seed,P.short,w,g),z=bell(seed,P.grow,w,g),mean=r.meanOf(this.time[k])
+  const share=biased?r.w*r.short/(r.w*r.short+(1-r.w)*mean):r.w
   if(u<share){const q=draw(seed,P.total,w,g);return biased?r.a+(r.b-r.a)*q:r.a*pow(r.b/r.a,q)}
-  return exp(r.grow.m+(biased?r.grow.s*r.grow.s:0)+r.grow.s*z)
+  return exp(r.grow.m+(biased?r.grow.s*r.grow.s:0)+r.grow.s*z)*mean/r.grow.mean
  }
  #own(k,g){const s=this.rates.hair;this.speed[k]=this.factor[k]*exp(s*bell(this.seed,P.speed,this.who[k],g)-s*s/2)}
  /** Rest, wait and gap after growth has stopped. */
@@ -127,7 +132,7 @@ export class Clock{
   * @source renewal theory; 01-B35: if all holes start together, false waves of shedding run for years
   */
  #start(k){
-  const {seed,rates:r}=this,w=this.who[k],means=[r.w*r.short+(1-r.w)*r.grow.mean,r.rest.mean,r.wait,r.hasGap*r.gap.mean],sum=means[0]+means[1]+means[2]+means[3]
+  const {seed,rates:r}=this,w=this.who[k],means=[r.w*r.short+(1-r.w)*r.meanOf(this.time[k]),r.rest.mean,r.wait,r.hasGap*r.gap.mean],sum=means[0]+means[1]+means[2]+means[3]
   let u=draw(seed,P.phase,w)*sum,phase=0;while(phase<3&&u>=means[phase])u-=means[phase++]
   const q=draw(seed,P.age,w),z=bell(seed,P.start,w)
   this.#own(k,0)
@@ -200,7 +205,7 @@ export class Clock{
   * @equation the same calls as `to`, for a single hole
   */
  life(k,day){
-  const one=new Clock({seed:this.seed,values:this.values,count:1,who:Int32Array.of(this.who[k]),pulls:this.pulls,touched:this.touched.get(this.who[k])??[],growth:this.growth});one.factor[0]=this.factor[k];one.#start(0)
+  const one=new Clock({seed:this.seed,values:this.values,count:1,who:Int32Array.of(this.who[k]),area:[this.factor[k]],time:[this.time[k]],pulls:this.pulls,touched:this.touched.get(this.who[k])??[],growth:this.growth})
   const list=[],note=()=>{if(one.generation[0]>=0)list.push({generation:one.generation[0],born:one.born[0],stops:one.stops[0],ready:one.ready[0],falls:one.falls[0],speed:one.speed[0]})}
   one.to(day,note);if(one.generation[0]>=0)note();return list
  }

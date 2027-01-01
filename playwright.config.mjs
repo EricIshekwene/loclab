@@ -17,7 +17,8 @@ export default defineConfig({
   // Node reads the files of the simulator as they are.
   build: {external: ['**/lab/**']},
   outputDir: 'test-results',
-  use: {baseURL: `http://localhost:${port}`, trace: 'off', acceptDownloads: true},
+  // A control that can't be reached shows after half a minute, not at the end of the test.
+  use: {baseURL: `http://localhost:${port}`, trace: 'off', acceptDownloads: true, actionTimeout: 30_000},
   webServer: {command: `node e2e/serve.mjs ${port}`, port, reuseExistingServer: true},
   projects: [
     {name: 'desktop', use: {viewport: {width: 1440, height: 900}}},

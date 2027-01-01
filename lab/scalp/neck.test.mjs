@@ -136,17 +136,25 @@ test('when there is no room for another place in the skin, the loc that is left 
 
 test('a loc that is made of single hairs is calm in the hand and comes home, however short it is',async()=>{
  await insideFor(valuesOf(hairBase))
- for(const day of [0,100,365,400]){
-  const sim=new Simulation(engine,'pair').open({...hairBase,'hair.on':true,ageDays:day}),h=sim.find('L01.06'),first=shape(sim),index=Math.round((h.line.length-1)/2),lost=()=>sim.living.lost().length
-  const {scalp}=sim.living,shortest=scalp.rootsUnder(scalp.locs.get('L01.06').strand).contour.reduce((a,b)=>Math.min(a,b))
+ for(const day of [0,100,365,400])for(const id of ['L01.06','R01.06']){
+  const sim=new Simulation(engine,'pair').open({...hairBase,'hair.on':true,ageDays:day}),h=sim.find(id),first=shape(sim,id),index=Math.round((h.line.length-1)/2),lost=()=>sim.living.lost().length,name=`${id} on day ${day}`
+  const {scalp}=sim.living,shortest=scalp.rootsUnder(scalp.locs.get(id).strand).contour.reduce((a,b)=>Math.min(a,b))
   // Caught once is not held: a hair that is caught right above the skin must not pull like a stiff wire.
-  assert.ok(shortest>1,`day ${day}: a root hair of ${shortest} mm`)
-  pull(sim,'L01.06',index,12)
-  const piece=h.L/(h.line.length-1),stem=sim.solver.byId.get('L01.06').stem*piece,reach=fixedBelow(h,sim.settings,choices.reach);assert.ok(Math.abs(stem-reach)<piece,`day ${day}: stem of ${stem} mm, root hairs up to ${reach} mm`)
-  const gone=lost();let last=shape(sim),steps=0,biggest=0
-  while(sim.playing&&steps<4000){sim.integrate();const now=shape(sim),away=far(last,first);biggest=max(biggest,far(now,last)/(.3+Math.sqrt(2*9810*away)/90));last=now;steps++}
-  assert.ok(!sim.playing,'the clock never stopped');assert.ok(biggest<1,`day ${day}: a step ${biggest} times as large as in a free fall`)
+  assert.ok(shortest>1,`${name}: a root hair of ${shortest} mm`)
+  pull(sim,id,index,12)
+  const rod=sim.solver.byId.get(id),piece=h.L/(h.line.length-1),stem=rod.stem*piece,reach=fixedBelow(h,sim.settings,choices.reach);assert.ok(Math.abs(stem-reach)<piece,`${name}: stem of ${stem} mm, root hairs up to ${reach} mm`)
+  // It goes home by its weight and by its own spring: no faster than both together would drive it, the spring as the first swing of a beam that is held at one end.
+  let long=0,mass=0,bend=0;for(let j=rod.stem+1;j<=rod.n;j++){long+=rod.long[j];mass+=rod.mass[j]}
+  for(let k=rod.stem;k<rod.n;k++)bend+=rod.stiff[k]*(k===rod.stem?rod.long[k+1]/2:(rod.long[k]+rod.long[k+1])/2)/(rod.n-rod.stem)
+  const swing=3.516/long**2*Math.sqrt(bend/(mass/long)),gone=lost()
+  // And it must not start up by itself: no step is much larger than the one before.
+  let last=shape(sim,id),steps=0,fastest=0,start=0,before=Infinity
+  while(sim.playing&&steps<4000){
+   sim.integrate();const now=shape(sim,id),away=far(last,first),way=far(now,last)
+   fastest=max(fastest,way/(.3+Math.sqrt(2*9810*away+(swing*away)**2)/90));start=max(start,(way-.5)/(before+.5));before=way;last=now;steps++
+  }
+  assert.ok(!sim.playing,'the clock never stopped');assert.ok(fastest<1,`${name}: a step ${fastest} times as large as weight and spring allow`);assert.ok(start<1.6,`${name}: a step ${start} times as large as the one before`)
   // A hair that is ready to fall carries no weight at rest. Once one did, came out at the first touch, and the loc stayed half a degree askew.
-  assert.ok(far(last,first)<.1,`day ${day}: at the end ${far(last,first)} mm from its place, ${h.L} mm long`);assert.equal(lost(),gone,`day ${day}: hairs came out although nobody pulled any more`)
+  assert.ok(far(last,first)<.1,`${name}: at the end ${far(last,first)} mm from its place, ${h.L} mm long`);assert.equal(lost(),gone,`${name}: hairs came out although nobody pulled any more`)
  }
 })

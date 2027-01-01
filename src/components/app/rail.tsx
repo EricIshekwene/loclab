@@ -12,18 +12,19 @@ export const panels: {name: PanelName; label: string; icon: LucideIcon; about: s
   {name: 'tests', label: 'Tests', icon: FlaskConical, about: 'Contact, crossing hairs and trial plans'},
 ]
 
-export function Rail({flat = false}: {flat?: boolean}) {
+// `flat` lies along the lower edge of a phone. `bare` has no words, for a phone on its side.
+export function Rail({flat = false, bare = false}: {flat?: boolean; bare?: boolean}) {
   const open = useLab(s => s.panel), here = viewOf(useLab(s => s.workspace)).panels
   return (
-    <nav aria-label="Settings" className={cn('pointer-events-auto flex gap-1', flat ? 'justify-between' : 'floating flex-col rounded-[26px] p-1.5')}>
+    <nav aria-label="Settings" className={cn('pointer-events-auto flex', flat ? 'justify-between gap-1' : bare ? 'floating flex-col rounded-[24px] p-1' : 'floating flex-col gap-1 rounded-[26px] p-1.5')}>
       {panels.filter(p => here.includes(p.name)).map(({name, label, icon: Icon, about}) => (
         <button
-          key={name} type="button" title={about} aria-expanded={open === name} aria-controls="panel" onClick={() => lab.show(open === name ? null : name)}
-          className={cn('grid justify-items-center gap-1 rounded-[20px] text-[11px] font-medium text-muted-foreground transition-colors outline-none',
+          key={name} type="button" title={about} aria-label={bare ? label : undefined} aria-expanded={open === name} aria-controls="panel" onClick={() => lab.show(open === name ? null : name)}
+          className={cn('grid content-center justify-items-center gap-1 rounded-[20px] text-[11px] font-medium text-muted-foreground transition-colors outline-none',
             'hover:bg-muted hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-expanded:bg-accent aria-expanded:text-accent-foreground',
-            flat ? 'h-13 min-w-14 flex-1 content-center' : 'h-15 w-15 content-center')}
+            flat ? 'h-13 min-w-14 flex-1' : bare ? 'size-11' : 'h-15 w-15')}
         >
-          <Icon className="size-5" strokeWidth={1.8} aria-hidden />{label}
+          <Icon className="size-5" strokeWidth={1.8} aria-hidden />{!bare && label}
         </button>
       ))}
     </nav>

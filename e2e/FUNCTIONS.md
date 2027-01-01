@@ -152,11 +152,18 @@ another view, says so.
 | Look from the left and from the right | Balls of the small axis figure, keys 4 and 5, menu | view: directions |
 | Light of a studio, a window, the sun or a camera flash | Card "What to show", menu | view: light |
 | Only the picture, without any panel | M, card "What to show", menu. Esc or a tap brings the panels back | view: only the picture |
+| Small phones, phones on their side, tablets and laptops | The bars, the cards and the view arrange themselves | sizes: every button can be reached |
 | Find everything by name | Menu under "LocLab", Ctrl or ⌘ K | start: help |
 | Locs of nothing but their own hairs, grown day by day | Card "Hair": "Real hairs only" | grown: switch |
 | Their settings for the person, the hair, growth and care | Cards "Hair", "Head" and "Growth" | grown: every setting has a place |
 | What such a loc is made of | Card of the loc | grown: what a loc says about itself |
+| Which locs it has grown together with | Card of the loc, "Grown together with" | grown: locs that grow together |
 | Their retwist days | Track of the time card | grown: retwists on the time track |
+| Something done on a certain day: retwist, interlock, separate, wash, rain, night, cut, cut loose hair, pull out or break single hairs, new habits, sudden shedding, birth of a child | Card "Growth", "Care on a certain day", "Add" | care: every kind |
+| Its day, its place on the head and its values | The form that opens there | care: a day, a place and its values |
+| Change it, take it off | Its line in the card, or its mark on the track of the time card | care: change it and take it off |
+| The same for a day that was typed, or by its name | "Add care on this day…" in the exact time, menu | care: from the menu and from a typed time |
+| What of it reaches a square of scalp | The same card in the view "Scalp" | care: on a square of scalp |
 | Settings of the skin, the hair roots and the hand | Cards "Head" and "Tools" | head: every setting says where it comes from |
 | Drag any hair that the pointer lies on | Tool "Pull a hair" in Two locs | tools: pull a hair |
 | Hairs that came out or broke | Card "Tools" | tools: hairs lost |

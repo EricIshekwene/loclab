@@ -82,6 +82,7 @@ export const countsOf = (g: Grown): Reading[] => [
   ['Still loose', share(g.loose), 'over 10 mm'],
   ['Washed', `${whole(g.washes)} times`, g.sinceWash === null ? undefined : `last ${days(g.sinceWash)}`],
   ['Retwisted', `${whole(g.retwists)} times`, g.sinceRetwist === null ? undefined : `last ${days(g.sinceRetwist)}`],
+  ['Parted from its neighbours', `${whole(g.parted.slid)} hairs`, `${whole(g.parted.broke)} broke`],
 ]
 
 export function GrownSwitch() {

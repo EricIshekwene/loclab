@@ -13,6 +13,7 @@ import {lab, useCase, useLab, useSettings} from '@/state/lab'
 import {viewOf} from '@/state/views'
 import {countsOf, sinceRetwist} from './grown'
 import {useSquare} from './square'
+import {Ties} from './ties'
 
 const own: [key: string, name: string, unit: string, digits: number][] = [
   ['length', 'Length at the start', 'mm', 1], ['diameter', 'Thickness', 'mm', 2], ['growth', 'Loose at the start', 'mm', 1], ['rate', 'Growth rate', 'mm/day', 3],
@@ -63,6 +64,7 @@ function LocDetails({className}: {className?: string}) {
       {!two && <Button variant="secondary" size="sm" className="mt-1.5 w-full" onClick={() => void lab.open('pair')}>Open {id} and {other} in Two locs</Button>}
       {!two && <Button variant="secondary" size="sm" className="mt-1.5 w-full" onClick={() => void lab.call('isolate', !crop)}>{crop ? 'Show all locs again' : `Hide all locs but ${id} and ${other}`}</Button>}
 
+      {grown && <Ties id={id} />}
       <Folds>
         {grown && <More title="All its numbers"><Readings label={'Numbers of loc ' + id} rows={countsOf(grown)} /></More>}
         <More title="Values of this loc only">

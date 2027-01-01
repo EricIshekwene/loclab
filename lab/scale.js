@@ -7,7 +7,8 @@ const usualAt = .3, crowded = .12, solved = new Map()
 
 // The bend of a slider in the unit of its setting: small means strongly bent, 0 means even.
 // value = min + c (e^(a way) - 1) with a = ln(1 + (max - min) / c), so both ends are exact.
-export function bendOf({min, max, value = min}) {
+// `middle` is there when the value to start with is not a usual one, such as a single hair.
+export function bendOf({min, max, value: first = min, middle: value = first}) {
   const reach = max - min, usual = (value - min) / reach
   if (!(usual > 0 && usual < crowded)) return 0
   const name = min + ' ' + max + ' ' + value

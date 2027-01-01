@@ -95,20 +95,48 @@ test('grown: what a loc says about itself', async ({app}) => {
   // The label on the loc and its card tell the same.
   await app.look(id => { lab.choose(id); lab.show('loc') }, loc.id)
   await expect(app.card).toContainText(`${loc.held.toLocaleString('en')}`)
-  await expect(app.page.getByRole('group', {name: `Loc ${loc.id}`})).toContainText(`${Math.round(loc.length)} mm · ${loc.fresh.toFixed(1)} mm loose`)
   await app.unfold('Values of this loc only')
   await expect(app.card.getByRole('textbox')).toHaveCount(2)
   await expect(app.button('One single hair')).toHaveCount(0)
+  // A phone shows the numbers on the label when no card lies beside it.
+  await app.look(() => lab.show(null))
+  await expect(app.page.getByRole('group', {name: `Loc ${loc.id}`})).toContainText(`${Math.round(loc.length)} mm · ${loc.fresh.toFixed(1)} mm loose`)
+})
+
+test('grown: locs that grow together', async ({app}) => {
+  // A year without a hand that separates them, and then the same year with care.
+  await app.given({...on, ageDays: 365, 'hair.retwistEvery': 0, 'hair.separateBy': 0})
+  const id = await app.look(() => lab.case.pair[0]), ties = (await app.ask('growthOf', id)).neighbours, {page} = app
+  expect(ties.length).toBeGreaterThan(1); expect(ties[0].hairs).toBeGreaterThan(10)
+  await app.look(id => { lab.choose(id); lab.show('loc') }, id)
+  const rows = app.card.getByRole('listitem').getByRole('button')
+  await expect(rows).toHaveCount(ties.length)
+  // The one that holds most comes first, with what was counted and the pull that parts them.
+  for (const [i, {id: name, hairs, joinedMm, holds}] of ties.entries()) {
+    if (i) expect(holds).toBeLessThanOrEqual(ties[i - 1].holds)
+    await expect(rows.nth(i)).toContainText(name); await expect(rows.nth(i)).toContainText(hairs === 1 ? '1 hair' : `${hairs} hairs`)
+    if (joinedMm >= .5) await expect(rows.nth(i)).toContainText(`joined up to ${joinedMm.toFixed(0)} mm`)
+    await expect(rows.nth(i)).toContainText(`${holds.toFixed(holds < .1 ? 3 : 2)} N`)
+  }
+  // A press on one of them shows the two together.
+  const shown = await app.look(() => lab.case.pair[1]), next = ties.find(t => t.id !== shown)
+  await expect(rows.filter({hasText: shown})).toHaveAttribute('aria-pressed', 'true')
+  await rows.filter({hasText: next.id}).click(); await app.still()
+  expect(await app.look(() => lab.case.pair)).toEqual(expect.arrayContaining([id, next.id]))
+  await expect(rows.filter({hasText: next.id})).toHaveAttribute('aria-pressed', 'true')
+  await page.keyboard.press('Control+z'); await app.still()
+  // On the first day nothing has grown from one loc into another.
+  await app.given({ageDays: 0}); await expect(app.card).toContainText('It shares no hair with the locs beside it.')
 })
 
 test('grown: retwists on the time track', async ({app}) => {
   await app.given({...on, ageDays: 60})
-  const marks = app.page.getByRole('region', {name: 'Time'}).getByRole('button', {name: /^Retwist on day/}), days = await retwists(app, 366)
+  const marks = app.page.getByRole('region', {name: 'Time'}).getByRole('button', {name: /^Usual retwist on day/}), days = await retwists(app, 366)
   if (app.phone) return expect(await marks.count()).toBeLessThanOrEqual(days.length)
   await expect(marks).toHaveCount(days.length)
-  await expect(marks.first()).toHaveAccessibleName(`Retwist on day ${days[0]}`)
+  await expect(marks.first()).toHaveAccessibleName(`Usual retwist on day ${days[0]}`)
   await marks.first().click()
-  const about = app.page.getByRole('dialog', {name: `Retwist on day ${days[0]}`}), field = about.locator('[data-setting="hair.retwistEvery"]').getByRole('textbox')
+  const about = app.page.getByRole('dialog', {name: `Usual retwist on day ${days[0]}`}), field = about.locator('[data-setting="hair.retwistEvery"]').getByRole('textbox')
   await field.fill('8'); await field.press('Enter'); await app.still()
   expect(await app.value('hair.retwistEvery')).toBe(8)
   const later = await retwists(app, 366)

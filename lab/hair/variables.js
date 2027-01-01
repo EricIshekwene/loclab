@@ -46,23 +46,23 @@ export const variables=Object.freeze([
  // ------------------------------------------------------------ growth
  row('Growth','growthSpeed','Growth speed','µm/day',298,[120,480,1],{common:true,spread:{law:'bell',sd:49},evidence:measured,ids:'01-J01',...sources.loussouarn,
   help:'Mean over the head. 298 is 0.9 cm a month.'}),
- row('Growth','growMonths','A hair grows for','months',18,[4,84,.5],{common:true,spread:{law:'logbell',sd:.4,given:v=>v.sex===1?.89:1.11},evidence:derived,ids:'01-J08, J15, C04',...sources.loussouarnPhase,
-  help:'Mean of all growing phases. Calculated from the 12 % of hairs that rest in people of African descent; men about 20 % shorter than women.'}),
+ row('Growth','growMonths','A hair grows for','months',18,[4,84,.5],{common:true,spread:{law:'logbell',sd:.6,given:v=>1.31*(v.sex===1?.89:1.11)},evidence:derived,ids:'01-J08, J15, A05 to A08, C04',...sources.loussouarnPhase,
+  help:'Mean of all growing phases. Calculated from the 12 % of hairs that rest in people of African descent and from how much that share differs between them (SD 7 points); men about 20 % shorter than women. On the crown hair grows 20 % longer than on the whole head, at the temples 14 % shorter.'}),
  row('Growth','growSpread','Growing time from hair to hair','share',.92,[.3,1.3,.01],{level:'hair',spread:{law:'even',low:.75,high:1.11},evidence:derived,ids:'01-B02, J05; CHECK-1',...sources.halloy,
   help:'SD of the logarithm. Some hairs grow for months, a few for many years.'}),
  row('Growth','shortShare','Growing phases under 4 months','share',.1,[0,.4,.01],{level:'hair',spread:{law:'even',low:0,high:.3},evidence:assumption,ids:'CHECK-1 correction 1',...sources.halloyOne,
   help:'Extra share of very short growing phases. One of three men in the source had about 30 %.'}),
- row('Growth','restMonths','A hair rests for','months',2.5,[1,6,.1],{level:'hair',spread:{law:'even',low:1.8,high:3},evidence:measured,ids:'01-B03, B06, B09, C01',...sources.halloy,
-  help:'From the end of growth until the hair is ready to fall.'}),
- row('Growth','restSpread','Rest from hair to hair','months',1.1,[0,3,.1],{level:'hair',spread:{law:'even',low:.8,high:1.4},evidence:measured,ids:'01-B06',...sources.halloy,help:'SD.'}),
- row('Growth','fallDays','A ready hair waits for','days',14,[1,60,1],{level:'hair',spread:{law:'even',low:8,high:25},evidence:derived,ids:'01-J13',...sources.waiting,
-  help:'Mean time until it slips out when nothing pulls. Washing and combing take it earlier. In a loc it stays among the others.'}),
- row('Growth','gapChance','Hole stays empty for a while','chance',.8,[0,1,.05],{level:'hair',spread:{law:'even',low:.6,high:.95},evidence:measured,ids:'01-C06',...sources.bernard,help:'Per cycle.'}),
- row('Growth','gapMonths','Empty for','months',2.8,[0,12,.1],{level:'hair',spread:{law:'even',low:2,high:5.2},evidence:derived,ids:'01-C07, C09, C11, B07',...sources.bernard,
-  help:'Mean time without a hair. The higher values come from men with thinning hair.'}),
+ row('Growth','restMonths','A hair rests for','months',2.5,[1,6,.1],{level:'hair',spread:{law:'even',low:2,high:3},evidence:measured,ids:'01-B03, B06, B09, C01',...sources.halloy,
+  help:'From the end of growth until the hair has fallen, also the days in which it only waits for that. Three men whose hairs were followed for years had 1.8 to 2.2 months, clinics say 3.'}),
+ row('Growth','restSpread','Rest from hair to hair','months',1.1,[0,3,.1],{level:'hair',spread:{law:'even',low:.8,high:1.4},evidence:measured,ids:'01-B06',...sources.halloy,help:'SD, the days of waiting included.'}),
+ row('Growth','fallDays','A ready hair waits for','days',9,[1,60,1],{level:'hair',spread:{law:'even',low:6,high:14},evidence:derived,ids:'01-C03, J12, J13',...sources.waiting,
+  help:'The last part of the rest: the root has let go, the hair slips out by itself. Calculated from 2 to 3 ready hairs per cm2 and the number of hairs that fall. In a loc it stays among the others.'}),
+ row('Growth','gapChance','Hole stays empty for a while','chance',.8,[0,1,.05],{level:'hair',spread:{law:'even',low:.65,high:.95},evidence:measured,ids:'01-C06',...sources.bernard,help:'Per cycle.'}),
+ row('Growth','gapMonths','Empty for','months',2.8,[0,12,.1],{level:'hair',spread:{law:'even',low:2,high:3.6},evidence:derived,ids:'01-C07, C09, C11, B04, B07',...sources.bernard,
+  help:'Mean time without a hair. With these values 10 % of the holes are empty at a time, as counted on healthy heads. Men with thinning hair have 3.5 to 5 months, one man without had 5.2.'}),
  row('Growth','gapSpread','Empty time from hole to hole','share',1.1,[0,2,.1],{level:'hair',spread:{law:'even',low:1,high:1.2},evidence:derived,ids:'01-C07',...sources.halloy,help:'SD over mean.'}),
- row('Growth','speedSpread','Speed from hair to hair','share',.075,[0,.25,.005],{level:'hair',spread:{law:'even',low:.04,high:.12},evidence:derived,ids:'01-A23, A25; CHECK-1',...sources.miyazawa,
-  help:'What is left after thickness is taken into account: thicker hairs grow faster.'}),
+ row('Growth','speedSpread','Speed from hair to hair','share',.09,[0,.25,.005],{level:'hair',spread:{law:'even',low:.05,high:.13},evidence:derived,ids:'01-A23, A25; CHECK-1',...sources.miyazawa,
+  help:'What is left after thickness is taken into account: thicker hairs grow faster. Together with it the hairs of one place differ by 10 %, as measured.'}),
  row('Growth','speedThickness','Thicker hair grows faster','exponent',.33,[0,.6,.01],{spread:{law:'even',low:.32,high:.43},evidence:derived,ids:'01-J14',...sources.thickness,help:'Speed goes with (thickness / mean thickness) to this power.'}),
  row('Growth','season','Season','share',.25,[0,.5,.01],{spread:{law:'even',low:0,high:.35},evidence:derived,ids:'01-J16',...sources.season,
   help:'How much more hairs stop growing in summer than on average, so more fall in autumn. 0 in the tropics. Measured in the north of Europe and America.'}),
@@ -99,7 +99,8 @@ export const variables=Object.freeze([
 export const variable=Object.freeze(Object.fromEntries(variables.map(v=>[v.key,v])))
 /** Values of the usual person: the middle of every row. */
 export const usual=Object.freeze(Object.fromEntries(variables.map(v=>[v.key,v.value])))
-/** Parts of the head against its mean: speed and density. @source 01-J03, J04 (427 people of African descent: crown, back at ear height, temple); front, side and nape are assumptions between their neighbours */
+/** Parts of the head against its mean: speed, density of visible hair, and growing time. @source 01-J03, J04 (427 people of African descent: crown, back at ear height, temple); growing time from the hairs at rest there, 10.1, 12.5 and 13.5 % (01-A05 to A08),
+ * with the same resting time everywhere; front, side and nape are assumptions between their neighbours */
 export const areas=Object.freeze({
- crown:{speed:1.03,density:1.25,evidence:measured},back:{speed:.955,density:1.02,evidence:measured},temple:{speed:1.012,density:.73,evidence:measured},
- front:{speed:1.02,density:1.1,evidence:assumption},side:{speed:1,density:.87,evidence:assumption},nape:{speed:.955,density:.95,evidence:assumption}})
+ crown:{speed:1.03,density:1.25,time:1.2,evidence:measured},back:{speed:.955,density:1.02,time:.94,evidence:measured},temple:{speed:1.012,density:.73,time:.86,evidence:measured},
+ front:{speed:1.02,density:1.1,time:1,evidence:assumption},side:{speed:1,density:.87,time:.89,evidence:assumption},nape:{speed:.955,density:.95,time:.94,evidence:assumption}})

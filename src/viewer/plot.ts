@@ -95,7 +95,7 @@ float through(vec3 at, vec3 way) {
   if (way.z <= 0.) return 0.;
   vec2 side = max(vec2(0.), uFlatSize.x - at.xy * sign(way.xy)) / max(vec2(1e-4), abs(way.xy));
   float far = max(0., min((uFlatSize.y - at.z) / way.z, min(side.x, side.y)));
-  vec2 here = bodyAt(clamp(at.z / uFlatSize.y, 0., 1.) * uJoints), there = bodyAt(clamp((at.z + far * way.z) / uFlatSize.y, 0., 1.) * uJoints);
+  vec2 here = bodyAt(clamp(at.z / uFlatSize.y, 0., 1.) * uJoints).xy, there = bodyAt(clamp((at.z + far * way.z) / uFlatSize.y, 0., 1.) * uJoints).xy;
   return exp(-(way.z > .05 ? (here.x - there.x) / way.z : here.y * far));
 }
 void lightOn(Point o, vec3 world, mat3 room, float breadth, float open, int point) {

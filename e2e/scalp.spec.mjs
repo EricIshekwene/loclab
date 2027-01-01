@@ -54,7 +54,7 @@ test('scalp: first look', async ({app}) => {
   // Nothing here is about locs, and nothing has to be chosen before a hair can be pulled.
   expect(await page.getByRole('navigation', {name: 'Settings'}).getByRole('button').allInnerTexts()).toEqual(['Hair', 'Head', 'Growth', 'Tools'])
   expect(await app.look(() => lab.state.tool)).toBe('hair')
-  await expect(page.getByRole('button', {name: /^Retwist on day/})).toHaveCount(0)
+  await expect(page.getByRole('button', {name: /retwist on day/i})).toHaveCount(0)
 })
 
 test('scalp: pull a hair', async ({app}) => {

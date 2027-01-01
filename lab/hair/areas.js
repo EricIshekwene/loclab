@@ -1,27 +1,40 @@
-// How speed and density of hair change over the scalp.
+// How density, speed and growing time of hair change over the scalp.
 //
 // Three places were measured on 427 people of African descent (crown, back at ear height, temple). Everything between them is
-// a smooth change from one to the next.
+// a smooth change from one to the next, and at the named places it has exactly their value.
 import {areas} from './variables.js'
 import {exp} from './mathx.js'
+const {abs,max}=Math
 
 /** Where the named places lie on the head map: u from the middle to the side, v from the forehead (-) over the top to the nape (+) [rad]. @source assumption, read off the head of the simulator */
 export const spots=Object.freeze([['front',0,-.95],['front',.55,-.9],['temple',1.02,-.72],['side',1.2,.3],['crown',0,.35],['crown',.5,.45],['back',0,1.35],['back',.7,1.3],['nape',0,2.05],['nape',.6,2]])
 /** Way over which one place passes into the next [rad]. @source assumption */
 const reach=.32
 
-/** Speed and density at a place against the mean of the head.
- * @param {number} u - from side to side [rad] @param {number} v - from front to back [rad]
- * @returns {{speed:number,density:number}}
- * @equation mean of the places, each weighted with exp(-(distance/reach)^2/2)
- * @source 01-J03, J04
- */
-export function areaAt(u,v){
- const x=u<0?-u:u;let w=0,speed=0,density=0,near=Infinity
- for(const [,a,b] of spots){const d=((x-a)**2+(v-b)**2)/reach**2;if(d<near)near=d}
- for(const [name,a,b] of spots){const d=((x-a)**2+(v-b)**2)/reach**2,g=exp(-.5*(d-near));w+=g;speed+=g*areas[name].speed;density+=g*areas[name].density}
- return {speed:speed/w,density:density/w}
+const traits=['speed','density','time']
+/** Every spot with its mirror image on the other side of the head, so that nothing jumps at the middle line: [number of the spot, u, v]. */
+const mirrored=spots.flatMap(([,a,b],i)=>a?[[i,a,b],[i,-a,b]]:[[i,a,b]])
+/** Share of every spot in a place. */
+function weightsAt(u,v){
+ const far=mirrored.map(([,a,b])=>((u-a)**2+(v-b)**2)/reach**2),near=Math.min(...far),w=new Float64Array(spots.length);let sum=0
+ mirrored.forEach(([i],j)=>{const g=exp(-.5*(far[j]-near));w[i]+=g;sum+=g});return w.map(x=>x/sum)
 }
+/** What each spot has to put into the mean so that the mean at every spot is the value of its place. Without this a small place such as the temple would take too much from its neighbours.
+ * @equation W x = values, W = shares of all spots at every spot; solved by elimination
+ */
+const parts=(()=>{
+ const n=spots.length,A=spots.map(([name,a,b])=>[...weightsAt(a,b),...traits.map(t=>areas[name][t])])
+ for(let c=0;c<n;c++){let p=c;for(let r=c+1;r<n;r++)if(abs(A[r][c])>abs(A[p][c]))p=r;[A[c],A[p]]=[A[p],A[c]];for(let r=0;r<n;r++)if(r!==c){const f=A[r][c]/A[c][c];for(let k=c;k<A[r].length;k++)A[r][k]-=f*A[c][k]}}
+ return Object.fromEntries(traits.map((t,j)=>[t,A.map((row,i)=>row[n+j]/row[i])]))
+})()
+
+/** Speed, density and growing time at a place against the mean of the head.
+ * @param {number} u - from side to side [rad] @param {number} v - from front to back [rad]
+ * @returns {{speed:number,density:number,time:number}}
+ * @equation mean of the spots, each weighted with exp(-(distance/reach)^2/2)
+ * @source 01-J03, J04; growing time from the share of resting hairs at the three places, 01-A05 to A08
+ */
+export function areaAt(u,v){const w=weightsAt(u,v),sum=t=>{let s=0;for(let i=0;i<w.length;i++)s+=w[i]*parts[t][i];return s};return {speed:sum('speed'),density:max(.2,sum('density')),time:sum('time')}}
 
 /** Name of the part of the head that a place belongs to: that of the nearest named place. The temples belong to the sides. The left side is that of the locs whose names begin with L (u < 0): left as seen from the front.
  * @returns {string} one of `regions` in events.js
@@ -32,7 +45,7 @@ export function regionAt(u,v){
 }
 
 /** Share of the holes that hold no hair at a random moment.
- * @equation empty = chance x gap / (growing + resting + waiting + chance x gap), all as mean times
+ * @equation empty = chance x gap / (growing + resting + chance x gap), all as mean times; resting holds the days a ready hair waits (`ratesOf` in clock.js)
  * @source renewal of the hair cycle; the times see variables.js
  */
-export function emptyShare(v){const gap=v.gapChance*v.gapMonths;return gap/(v.growMonths+v.restMonths+v.fallDays/30.4+gap)}
+export function emptyShare(v){const gap=v.gapChance*v.gapMonths,wait=v.fallDays/30.4375;return gap/(v.growMonths+max(.25*v.restMonths,v.restMonths-wait)+wait+gap)}

@@ -3,8 +3,9 @@
 // Reads the table of guides and carries a point of the generated hair along
 // with its guide. Each guide has one row with four parts: where its joints
 // were when the hair was generated, where they are now, how far each joint has
-// turned since, and for locs of real hairs how wide they are there and how fast
-// light dies between the hairs. The fourth number of the first part is how open
+// turned since, and for locs of real hairs how wide they are there, how fast
+// light dies between the hairs, how far the end of the loc is and whether a hair
+// has others on all sides. The fourth number of the first part is how open
 // the place is to the light around it.
 export const guideTable = /* glsl */`
 uniform highp sampler2D uGuides;
@@ -28,10 +29,12 @@ float openness(float at) {
   int i = int(floor(at)), last = int(uJoints);
   return mix(texelFetch(uGuides, ivec2(i, uRow), 0).w, texelFetch(uGuides, ivec2(min(i + 1, last), uRow), 0).w, fract(at));
 }
-// Half width of a loc of real hairs [mm], and how fast light dies in it [1/mm].
-vec2 bodyAt(float at) {
+// Half width of a loc of real hairs [mm], how fast light dies in it [1/mm], the way
+// along it to its end, or to the end of the mat that it is still part of [mm], and
+// whether a hair has others on all sides there (1) or lies on the skin (0).
+vec4 bodyAt(float at) {
   int i = int(floor(at)), last = int(uJoints);
-  return mix(texelFetch(uGuides, ivec2(3 * uSpan + i, uRow), 0).xy, texelFetch(uGuides, ivec2(3 * uSpan + min(i + 1, last), uRow), 0).xy, fract(at));
+  return mix(texelFetch(uGuides, ivec2(3 * uSpan + i, uRow), 0), texelFetch(uGuides, ivec2(3 * uSpan + min(i + 1, last), uRow), 0), fract(at));
 }
 vec4 turn(float at) {
   int i = int(floor(at)), last = int(uJoints);
@@ -74,14 +77,17 @@ vec4 wayIn(sampler2D map, mat4 place, vec3 world, float size) {
 }
 // The way of light through a round loc [mm]: from a point to where the light
 // comes from. O leads from the middle line to the point, A runs along the loc.
-float wayOut(vec3 O, vec3 A, vec3 L, float wide) {
-  vec3 l = L - A * dot(L, A);
+// body = half width and the way along the loc to its end, where light gets in too.
+float wayOut(vec3 O, vec3 A, vec3 L, vec4 body) {
+  float up = dot(L, A), wide = body.x;
+  vec3 l = L - A * up;
   float s = length(l);
   l /= max(s, 1e-4);
   float b = dot(O, l), h = wide * wide - (dot(O, O) - b * b);
   if (h <= 0.) return 0.;
   h = sqrt(h);
-  return max(0., max(0., h - b) - max(0., -h - b)) / max(s, .25);
+  float way = max(0., max(0., h - b) - max(0., -h - b)) / max(s, .25);
+  return up > 0. ? min(way, body.z / up) : way;
 }
 // Light that a thin fibre with direction T sends to the eye. N is the side of
 // the loc that it lies on. Hair shines in a band across its direction: once
@@ -110,27 +116,27 @@ struct Lit { vec3 even; vec3 gets; };
 float dappled(float share, float chance, float size) { return mix(share, step(chance, share), exp(-6.25 * size)); }
 float hash(int n, int k) { uint h = uint(n) * 747796405u + uint(k) * 2891336453u; h = ((h >> ((h >> 28u) + 4u)) ^ h) * 277803737u; return float((h >> 22u) ^ h) / 4294967296.; }
 // O leads from the middle line of the loc to the hair, A runs along the loc,
-// body = half width of the loc and how fast light dies in it, "who" = number of
-// the point, for the chance.
-Lit amongHairs(vec3 world, vec3 T, vec3 N, vec3 O, vec3 A, vec2 body, vec3 albedo, float open, int who) {
-  float dark = body.y, begun = clamp(dark, 0., 1.), denser = max(dark, .6);
+// body = see bodyAt, "who" = number of the point, for the chance.
+Lit amongHairs(vec3 world, vec3 T, vec3 N, vec3 O, vec3 A, vec4 body, vec3 albedo, float open, int who) {
+  // On the skin the loc beside it still throws its whole shadow.
+  float dark = body.y, begun = body.w, denser = begun < 1. ? max(dark, .6) : dark;
   Lit l;
   // Over the scalp, before the loc begins, the skin below decides what a hair gets.
   l.gets = mix(clamp((vec3(dot(N, uKeyFrom), dot(N, uRimFrom), dot(N, uFillFrom)) + .25) / 1.25, 0., 1.), vec3(1.), begun);
-  float own = wayOut(O, A, uKeyFrom, body.x);
+  float own = wayOut(O, A, uKeyFrom, body);
   vec4 way = uShadowOn == 0. ? vec4(own) : wayIn(uShadow, uShadowMatrix, world, uLampSize.x);
   l.gets.x *= dappled(dot(exp(-denser * way), vec4(.25)), hash(who, 1), uLampSize.x);
   if (uRim.x > 0.) {
     // The loc itself is known exactly. The shadow picture tells what else stands in front, such as the head.
-    own = wayOut(O, A, uRimFrom, body.x);
+    own = wayOut(O, A, uRimFrom, body);
     float past = dot(exp(-denser * max(vec4(0.), wayIn(uRimShadow, uRimShadowMatrix, world, uLampSize.y) - own - 1.)), vec4(.25));
     l.gets.y *= open * dappled(past * exp(-dark * own), hash(who, 2), uLampSize.y);
   }
-  l.gets.z *= (.35 + .65 * open) * exp(-dark * wayOut(O, A, uFillFrom, body.x));
+  l.gets.z *= (.35 + .65 * open) * exp(-dark * wayOut(O, A, uFillFrom, body));
   vec3 along = vec3(dot(T, uKeyFrom), dot(T, uRimFrom), dot(T, uFillFrom)), across = sqrt(max(vec3(0.), 1. - along * along)) * l.gets;
   l.even = .45 * albedo * (uKey * across.x + uRim * across.y + uFill * across.z);
   // Light from all sides falls about twice as fast as a single ray.
-  l.even += mix(uGround, uSky, .5 + .5 * N.z) * open * exp(-1.9 * dark * max(0., body.x - length(O))) * (.3 * albedo + .006);
+  l.even += mix(uGround, uSky, .5 + .5 * N.z) * open * exp(-1.9 * dark * max(0., min(body.x - length(O), body.z))) * (.3 * albedo + .006);
   return l;
 }
 // "shade" and "behind" = how much of the two lights with a shadow gets here.

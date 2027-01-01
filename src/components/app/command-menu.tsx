@@ -1,7 +1,7 @@
 // Everything in one place, by name. Opens from the LocLab button or a key.
 import {useState, type ReactNode} from 'react'
 import {
-  Camera, Clapperboard, CornerUpLeft, CornerUpRight, Dices, Eye, EyeOff, FlaskConical, FolderOpen, Focus, GitCompareArrows, HandHelping, Info, Keyboard, Pause, Play, Replace, RotateCcw, Save, ScanFace, SlidersHorizontal, Sprout, Tornado, ZoomIn, ZoomOut, Lightbulb,
+  CalendarPlus, Camera, Clapperboard, CornerUpLeft, CornerUpRight, Dices, Eye, EyeOff, FlaskConical, FolderOpen, Focus, GitCompareArrows, HandHelping, Info, Keyboard, Pause, Play, Replace, RotateCcw, Save, ScanFace, SlidersHorizontal, Sprout, ZoomIn, ZoomOut, Lightbulb,
 } from 'lucide-react'
 import {defaultFilter} from 'cmdk'
 import {switchKey} from '#lab/hair/settings.js'
@@ -16,6 +16,7 @@ import {tools} from '@/panels/tools'
 import {chooseFile, saveCase, saveMotion, savePicture} from '@/state/files'
 import {lab, useCase, useLab, useSettings, type PanelName} from '@/state/lab'
 import type {Direction} from '@/viewer/camera'
+import {openKinds} from '@/state/events'
 import {canPull, viewOf, views} from '@/state/views'
 import {panels} from './rail'
 import type {Item} from './setting-row'
@@ -37,7 +38,8 @@ export function goToSetting(key: string, group: string) {
   if (!careDays.has(key)) setTimeout(() => lab.store.set({spotlight: key}), 60)
 }
 
-interface Entry {name: string; icon: ReactNode; run(): void; keys?: string; words?: string; card?: string}
+// A quiet entry is only there for those who search for it.
+interface Entry {name: string; icon: ReactNode; run(): void; keys?: string; words?: string; card?: string; quiet?: boolean}
 // How well an entry fits what was typed. What it is called comes before the
 // words that describe it, and those have to begin with what was typed.
 const plain = (text: string) => ' ' + text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ')
@@ -93,7 +95,8 @@ function Everything() {
     ['Do', [
       ...tools.filter(t => here.tools.includes(t.tool) && canPull(t.tool, here.view, now)).map(({tool: id, name, key, icon: Icon}) => ({name: tool === id ? name + ': stop' : name, icon: <Icon />, keys: key, words: 'tool drag hand', run: () => lab.setTool(tool === id ? 'look' : id)})),
       {name: growing ? 'Stop growing' : 'Let the hair grow', icon: growing ? <Pause /> : <Play />, keys: 'Space', words: 'time growth play', run: () => growing ? lab.stopGrowing() : void lab.grow()},
-      !ownHairs && !square && {name: 'Retwist on this day', icon: <Tornado />, words: 'care service maintenance', run: () => lab.retwistNow()},
+      openKinds(now, square).length > 0 && {name: 'Add care on a certain day…', icon: <CalendarPlus />, words: 'event plan wash cut retwist service maintenance', run: () => lab.plan()},
+      ...openKinds(now, square).map(({kind, name, help, icon: Icon}) => ({name: `${name} on a certain day…`, icon: <Icon />, quiet: true, words: 'care event plan ' + help, run: () => lab.plan(kind)})),
       {name: playing ? 'Hold the hair still' : 'Let the hair move', icon: <HandHelping />, words: 'physics gravity play motion', run: () => void lab.call(playing ? 'pause' : 'play')},
       {name: 'Head upright', icon: <RotateCcw />, keys: 'R', words: 'tilt turn straight', run: () => void lab.call('straighten')},
     ]],
@@ -134,7 +137,7 @@ function Everything() {
       <CommandInput placeholder="What do you want to do?" value={search} onValueChange={setSearch} />
       <CommandList className="max-h-[min(60dvh,30rem)]">
         {typed ? <CommandGroup>{found.map(({group, entry}) => <Act key={group + entry.card + entry.name} entry={entry} group={group} found />)}</CommandGroup>
-          : groups.map(({group, all}) => all.length > 0 && <CommandGroup key={group} heading={group}>{all.map(entry => <Act key={group + entry.card + entry.name} entry={entry} group={group} />)}</CommandGroup>)}
+          : groups.map(({group, all}) => all.length > 0 && <CommandGroup key={group} heading={group}>{all.filter(e => !e.quiet).map(entry => <Act key={group + entry.card + entry.name} entry={entry} group={group} />)}</CommandGroup>)}
         {typed && !found.length && <p role="status" className="py-6 text-center text-sm">Nothing with that name.</p>}
       </CommandList>
     </Command>

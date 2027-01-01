@@ -1,5 +1,6 @@
 // One setting: name, number, lock and slider. Everything about it comes from
 // the list in lab/settings.js, so a new setting there needs no new screen.
+import {useState, type ReactNode, type Ref} from 'react'
 import {Lock, LockOpen, RotateCcw} from 'lucide-react'
 import {cn} from 'cn'
 import {bendOf, placeOf, valueAt} from '#lab/scale.js'
@@ -16,6 +17,8 @@ import {useSpotlight} from './spotlight'
 export interface Item {
   key: string; group: string; label: string; min: number; max: number; step: number; evidence: 'measured' | 'derived' | 'professional' | 'assumption' | 'design' | 'input'
   unit?: string; help?: string; source?: string; url?: string; who?: string; spread?: string | Spread; value?: number; options?: string[]; common?: boolean; share?: boolean; optional?: boolean; dated?: boolean; live?: boolean; held?: boolean
+  // A value that is often wanted, when the one to start with is not.
+  middle?: number
 }
 // How Randomize draws a value: between two ends, or around its middle. `sd` of a
 // "logbell" is a share: one step up times 1 + sd, one step down divided by it.
@@ -86,26 +89,38 @@ export function LockButton({name, label}: {name: string; label: string}) {
   )
 }
 
-export function SettingRow(props: {name: string; disabled?: boolean}) {
-  return itemOf(props.name).options ? <ChoiceRow {...props} /> : <NumberRow {...props} />
+export function SettingRow({name, disabled}: {name: string; disabled?: boolean}) {
+  const item = itemOf(name), value = Number(useSetting(name) ?? item.value ?? item.min), stage = Number(useCase(c => c.settings.stage) ?? 3), {bright, row} = useSpotlight(name)
+  return <ValueLine name={name} item={item} value={value} usual={Number((stock(stage) as unknown as Record<string, number>)[name] ?? item.value)} disabled={disabled} bright={bright} row={row}
+    set={next => void lab.apply({[name]: next})} preview={next => lab.preview({[name]: next})} lock={lockable.includes(name) && <LockButton name={name} label={item.label} />} />
 }
-// A setting with a few named choices. Up to three fit beside each other.
-function ChoiceRow({name, disabled}: {name: string; disabled?: boolean}) {
-  const item = itemOf(name), options = item.options!, value = Number(useSetting(name) ?? item.value ?? item.min), {bright, row} = useSpotlight(name)
-  const items = options.map((label, i) => ({value: String(i), label})), set = (next: string | null | undefined) => { if (next && Number(next) !== value) void lab.apply({[name]: Number(next)}) }
+
+// A value with its name, for settings and for what is done on a certain day.
+// Without `preview` only the line itself follows the hand.
+interface Line {
+  name: string; item: Item; value: number; set(value: number): void; preview?(value: number): void
+  usual?: number; disabled?: boolean; bright?: boolean; row?: Ref<HTMLDivElement>; lock?: ReactNode
+}
+export const ValueLine = (line: Line) => line.item.options ? <ChoiceLine {...line} /> : <NumberLine {...line} />
+const lineLook = ({bright, disabled}: Line, gap: string) => cn('-mx-2 grid rounded-2xl px-2 py-1.5 transition-colors', gap, bright && 'bg-accent', disabled && 'opacity-50')
+
+// A few named choices. Up to three fit beside each other.
+function ChoiceLine(line: Line) {
+  const {name, item, value, disabled, row, lock} = line, options = item.options!, long = options.length > 3 || options.join('').length > 34
+  const items = options.map((label, i) => ({value: String(i), label})), set = (next: string | null | undefined) => { if (next && Number(next) !== value) line.set(Number(next)) }
   return (
-    <div ref={row} data-setting={name} className={cn('-mx-2 grid gap-1.5 rounded-2xl px-2 py-1.5 transition-colors', bright && 'bg-accent', disabled && 'opacity-50')}>
+    <div ref={row} data-setting={name} className={lineLook(line, 'gap-1.5')}>
       <div className="flex h-7 items-center gap-1 pointer-coarse:h-10">
         <About item={item} /><span className="flex-1" />
-        {options.length > 3 && (
+        {long && (
           <Select items={items} value={String(value)} onValueChange={set} disabled={disabled}>
             <SelectTrigger size="sm" className="h-7 text-xs pointer-coarse:h-10" aria-label={item.label}><SelectValue /></SelectTrigger>
             <SelectContent align="end">{items.map(i => <SelectItem key={i.value} value={i.value}>{i.label}</SelectItem>)}</SelectContent>
           </Select>
         )}
-        {lockable.includes(name) && <LockButton name={name} label={item.label} />}
+        {lock}
       </div>
-      {options.length <= 3 && (
+      {!long && (
         <ToggleGroup value={[String(value)]} onValueChange={([next]) => set(next)} disabled={disabled} className="w-full gap-1 rounded-full bg-muted p-1" aria-label={item.label}>
           {items.map(i => <ToggleGroupItem key={i.value} value={i.value} className="h-8 flex-1 rounded-full px-2 text-xs text-muted-foreground aria-pressed:bg-accent aria-pressed:text-accent-foreground pointer-coarse:h-10">{i.label}</ToggleGroupItem>)}
         </ToggleGroup>
@@ -114,40 +129,41 @@ function ChoiceRow({name, disabled}: {name: string; disabled?: boolean}) {
   )
 }
 
-function NumberRow({name, disabled = false}: {name: string; disabled?: boolean}) {
-  const item = itemOf(name), value = Number(useSetting(name) ?? item.min), stage = Number(useCase(c => c.settings.stage) ?? 3), {bright, row} = useSpotlight(name)
-  const {unit, show, keep, step, digits} = reading(item), usual = Number((stock(stage) as unknown as Record<string, number>)[name] ?? item.value)
+function NumberLine(line: Line) {
+  const {name, item, disabled = false, usual = line.value, row, lock} = line, {unit, show, keep, step, digits} = reading(item)
+  const [held, setHeld] = useState<number | null>(null), value = held ?? line.value
+  const set = (next: number) => { setHeld(null); if (next !== line.value || line.preview) line.set(next) }, preview = line.preview ?? setHeld
   return (
-    <div ref={row} data-setting={name} className={cn('-mx-2 grid gap-1 rounded-2xl px-2 py-1.5 transition-colors', bright && 'bg-accent', disabled && 'opacity-50')}>
+    <div ref={row} data-setting={name} className={lineLook(line, 'gap-1')}>
       <div className="flex h-7 items-center gap-1 pointer-coarse:h-10">
         <About item={item} />
         {item.evidence === 'assumption' && <span className="text-[11px] text-muted-foreground">estimate</span>}
         <span className="flex-1" />
         {Math.abs(value - usual) > item.step / 2 && !disabled && (
           <Hint side="top" text={`Back to ${show(usual)}${unit && unit !== '%' ? ' ' : ''}${unit}`}>
-            <button type="button" aria-label={'Reset ' + item.label.toLowerCase()} onClick={() => void lab.apply({[name]: usual})}
+            <button type="button" aria-label={'Reset ' + item.label.toLowerCase()} onClick={() => set(usual)}
               className="grid size-6 place-items-center rounded-full text-edge outline-none pointer-coarse:size-10 hover:bg-muted hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"><RotateCcw className="size-3" aria-hidden /></button>
           </Hint>
         )}
         <NumberField value={show(value)} min={show(item.min)} max={show(item.max)} step={step} disabled={disabled} format={{maximumFractionDigits: digits}}
-          onValueCommitted={typed => { if (typed !== null && keep(typed) !== value) void lab.apply({[name]: keep(typed)}) }}>
+          onValueCommitted={typed => { if (typed !== null && keep(typed) !== value) set(keep(typed)) }}>
           <NumberFieldInput aria-label={item.label + (unit ? ', ' + unit : '')} onFocus={e => e.currentTarget.select()}
             className="h-7 w-14 rounded-lg border-transparent bg-transparent px-1.5 py-0 text-right font-medium hover:border-input focus-visible:bg-card pointer-coarse:h-10 pointer-coarse:w-16 pointer-coarse:border-line" />
         </NumberField>
         <span className="min-w-7 shrink-0 text-xs text-muted-foreground">{unit}</span>
-        {lockable.includes(name) && <LockButton name={name} label={item.label} />}
+        {lock}
       </div>
       {bendOf(item)
-        ? <WideSlider item={item} value={value} disabled={disabled} />
+        ? <WideSlider item={item} value={value} disabled={disabled} set={set} preview={preview} />
         : <Slider value={value} min={item.min} max={item.max} step={item.step} disabled={disabled} aria-label={item.label}
-            onValueChange={next => lab.preview({[name]: keep(show(next as number))})} onValueCommitted={next => void lab.apply({[name]: keep(show(next as number))})} />}
+            onValueChange={next => preview(keep(show(next as number)))} onValueCommitted={next => set(keep(show(next as number)))} />}
     </div>
   )
 }
 // For very wide ranges the slider starts slowly, see lab/scale.js. It moves over
 // places on the way, but the arrow keys still go from step to step of the value.
 const way = 1000
-function WideSlider({item, value, disabled}: {item: Item; value: number; disabled: boolean}) {
+function WideSlider({item, value, disabled, set, preview}: {item: Item; value: number; disabled: boolean; set(value: number): void; preview(value: number): void}) {
   const {keep, show, unit} = reading(item), at = (place: number) => keep(show(valueAt(item, place / way)))
   const keys: Record<string, number> = {ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1, PageUp: 10, PageDown: -10}
   return (
@@ -158,8 +174,8 @@ function WideSlider({item, value, disabled}: {item: Item; value: number; disable
         if (!steps || disabled) return
         e.preventDefault()
         const next = keep(show(value + steps * item.step))
-        if (next !== value) void lab.apply({[item.key]: next})
+        if (next !== value) set(next)
       }}
-      onValueChange={next => lab.preview({[item.key]: at(next as number)})} onValueCommitted={next => void lab.apply({[item.key]: at(next as number)})} />
+      onValueChange={next => preview(at(next as number))} onValueCommitted={next => set(at(next as number))} />
   )
 }

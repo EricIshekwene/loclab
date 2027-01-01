@@ -7,27 +7,28 @@ import {ChevronsRight, Pause, Play} from 'lucide-react'
 import {cn} from 'cn'
 import {Button} from '@/components/ui/button'
 import {Popover, PopoverContent, PopoverTrigger} from '@/components/ui/popover'
-import {eventsOf} from '@/state/events'
 import {lab, useLab, useSetting, useSettings} from '@/state/lab'
 import {useGrown} from '@/panels/grown'
 import {useSquare} from '@/panels/square'
 import {about, lastDay, spanFor, ticksFor} from '@/state/time'
-import {EventEditor} from './event-editor'
+import {CareMarks} from './care'
 import {ExactTime} from './exact-time'
 import {Hint} from './hint'
 import {Retwists} from './retwists'
 
-// `beside` puts other controls next to the date and gives the track its own row.
-export function TimeCard({beside}: {beside?: ReactNode}) {
+// `beside` puts other controls into the card. The track lies next to the date, in a
+// row of its own, or nowhere while a card needs the room.
+export function TimeCard({beside, track: where = 'beside'}: {beside?: ReactNode; track?: 'beside' | 'below' | 'none'}) {
   const small = !!beside
   const shown = Number(useSetting('ageDays') ?? 0), settings = useSettings(), applied = Number(settings.ageDays ?? 0)
   const square = useSquare(), grown = useGrown() || square, span = useLab(s => s.span), growing = useLab(s => s.growing), last = lastDay(settings)
   const [room, setRoom] = useState(500), box = useRef<HTMLDivElement>(null), dragging = useRef(false), stretch = useRef<ReturnType<typeof setInterval>>(undefined)
   useEffect(() => {
+    if (!box.current) return
     const watch = new ResizeObserver(([entry]) => setRoom(entry.contentRect.width))
-    watch.observe(box.current!)
+    watch.observe(box.current)
     return () => watch.disconnect()
-  }, [])
+  }, [where])
   // Holding the thumb at the end makes the track longer.
   const atEnd = (day: number) => {
     if (dragging.current && day >= span * .995 && span < last) stretch.current ??= setInterval(() => lab.widen(), 520)
@@ -35,12 +36,13 @@ export function TimeCard({beside}: {beside?: ReactNode}) {
   }
   useEffect(() => () => clearInterval(stretch.current), [])
   const place = (day: number) => Math.min(100, day / span * 100) + '%'
-  const events = eventsOf(settings), ticks = ticksFor(span, room), future = Math.max(shown, applied) > applied
+  const ticks = ticksFor(span, room), future = Math.max(shown, applied) > applied
 
   const track = (
-    <div ref={box} className={cn('relative min-w-0 flex-1 pt-3 pb-4', small && 'mx-1.5 mt-1.5')}>
-      {/* Care acts on locs, not on the single hairs of a square of scalp. */}
-      {square ? null : grown ? <Retwists span={span} room={room} place={place} /> : events.map(event => <EventEditor key={event.id} event={event} left={place(event.day)} hidden={event.day > span} />)}
+    <div ref={box} className={cn('relative min-w-0 flex-1 pt-3 pb-4', where === 'below' && 'mx-1.5 mt-2.5')}>
+      {/* Habits go by the clock. What is done on one certain day stands over them. */}
+      {grown && !square && <Retwists span={span} room={room} place={place} />}
+      <CareMarks span={span} room={room} place={place} />
       <Slider.Root
         value={Math.min(shown, span)} min={0} max={span} step={1} largeStep={Math.max(1, Math.round(span / 24))}
         onValueChange={(value, {reason}) => {
@@ -76,7 +78,7 @@ export function TimeCard({beside}: {beside?: ReactNode}) {
     </div>
   )
   return (
-    <section aria-label="Time" className={cn('floating pointer-events-auto w-full rounded-[28px]', small ? 'px-2.5 pt-2.5 pb-2' : 'px-4 pt-3 pb-2.5')}>
+    <section aria-label="Time" className={cn('floating pointer-events-auto w-full rounded-[28px]', !small ? 'px-4 pt-3 pb-2.5' : where === 'below' ? 'px-2.5 pt-2.5 pb-2' : 'p-1.5 pr-2.5')}>
       <div className="flex items-center gap-3">
         <Hint text={growing ? 'Stop here' : 'Let the hair grow along the track'} keys="Space" side="top">
           <Button size="icon-lg" className="rounded-full" onClick={() => growing ? lab.stopGrowing() : void lab.grow()} aria-label={growing ? 'Stop' : 'Grow'}>
@@ -85,13 +87,14 @@ export function TimeCard({beside}: {beside?: ReactNode}) {
         </Hint>
         <Popover>
           <PopoverTrigger render={
-            <button type="button" className="group -mx-1 grid w-29 shrink-0 rounded-2xl px-2 py-1 text-left outline-none hover:bg-muted focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-expanded:bg-accent" aria-label={`Day ${shown}. Type an exact time.`}>
-              <span className="tabular text-[17px] leading-5 font-semibold tracking-tight">Day {shown.toLocaleString('en')}</span>
+            <button type="button" className={cn('group -mx-1 grid rounded-2xl px-2 py-1 text-left outline-none hover:bg-muted focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-expanded:bg-accent', where === 'none' ? 'min-w-0 flex-1' : 'w-29 shrink-0')} aria-label={`Day ${shown}. Type an exact time.`}>
+              <span className="tabular truncate text-[17px] leading-5 font-semibold tracking-tight">Day {shown.toLocaleString('en')}</span>
               <span className="tabular truncate text-[11px] leading-4 text-muted-foreground group-aria-expanded:text-accent-foreground">{about(shown)}</span>
             </button>} />
           <PopoverContent side="top" align="start" sideOffset={16} className="w-80 rounded-3xl p-4"><ExactTime /></PopoverContent>
         </Popover>
-        {small ? <div className="ml-auto">{beside}</div> : track}
+        {where === 'beside' && track}
+        {small && <div className="ml-auto">{beside}</div>}
         {/* Its place stays free at the start, so the track never moves under the hand. */}
         {!small && (
           <Hint text="A longer track" side="top">
@@ -99,7 +102,7 @@ export function TimeCard({beside}: {beside?: ReactNode}) {
           </Hint>
         )}
       </div>
-      {small && track}
+      {where === 'below' && track}
     </section>
   )
 }
