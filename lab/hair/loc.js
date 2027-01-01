@@ -16,7 +16,7 @@ import {drying,earlier,filmOf,flaking,lime,products,sebum,surface,treat,washes} 
 import {Clock} from './clock.js'
 import {module} from './days.js'
 import {laws as usualLaws,stagesOf} from './laws.js'
-import {behind,ends,fallen,holes,isOutside,kinds,more,noGuests,piece,pieces,settingRoom,settings,words} from './lists.js'
+import {behind,ends,fallen,holes,isOutside,kinds,looks,more,noGuests,piece,pieces,settingRoom,settings,words} from './lists.js'
 import {Life,byHand,gate,hanging,leans,mist,nightShare,pillow,sleeping,sweatMm} from './life.js'
 import {exp,pow,rise} from './mathx.js'
 import {bell,draw,purposes as P} from './random.js'
@@ -74,6 +74,8 @@ function twistOf(l,way,{turns=5,gel=0,clips=1,pattern=2,passes=0}){
  return {...r,order:share===1?r.order:max(1e-6,r.order*share),gap:interlocking.split[pattern]*share,leaves:interlocking.slack}
 }
 const at=Object.freeze(Object.fromEntries(settings.map((name,i)=>[name,i]))),strokeSize=7,mostStrokes=8,dayStart=9,daySize=dayStart+mostStrokes*strokeSize,wayAt=140,wayRoom=11
+/** Place in the list of ways behind those of `retwists`, for a start in the middle of a life. */
+const begins=retwists.length
 
 /** The fast program, one for all locs of a page or a worker: a browser keeps gigabytes of addresses free for each and allows about a hundred.
  * A loc has lists of its own and lends them to the program while it works, see `#with`. */
@@ -268,6 +270,8 @@ export class Loc{
  longAt(i){return this.hairs[i]>.5?max(0,min(piece,this.skin-this.at(i)))/this.contour[i]:0}
  /** Piece in which a place lies. */
  pieceAt(x){return max(0,min(this.size-1,floor(x/piece+1e-12)-this.#s[at.from]))}
+ /** Place from which on the hair is at least half locked, seen from the skin; -Infinity when it is nowhere. */
+ get lockedFrom(){let i=this.size-1;while(i>=0&&!(this.holds[i]*this.half>=1))i--;return i<0?-Infinity:min(this.skin,this.at(i+1))}
  /** Place that lies so far from the skin [mm along the loc]. */
  placeFromSkin(mm){let i=this.size-1;for(;i>0;i--){const l=this.longAt(i);if(l>=mm)return min(this.skin,this.at(i+1))-mm*this.contour[i];mm-=l}return this.at(0)}
  /** Weight of a product against the weight of the hair that gets it, when so many grams are spread over the whole head and this loc takes what belongs to its piece of scalp. @param {number} grams @param {number} from @param {number} to - pieces */
@@ -295,7 +299,12 @@ export class Loc{
  /** Clippers: every hair that stands in the skin keeps so many mm, and what was a loc is gone. */
  shave(mm){this.off=null;this.#with(p=>p.cut(0,mm));return this}
  /** Loose hair is made into a loc, today, in one of the ways of `starts`: what is loose along all of its length, and the looser the more. What is locked stays as it is. */
- begin(way){const s=starts[way],used=retwists[0];if(s.order>0)this.work(x=>{this.#way(0,{order:s.order,coil:s.coil,steady:s.pulled?s.steady:0,opens:s.pulled?s.opens:0,reach:1e9,comb:1,round:0});x.retwist(0);this.#way(0,{...used,...this.#habit(0)})});else{const c=s.mm?.(this.#s[at.rest]);for(let i=0;c&&i<this.size;i++){const h=this.holds[i]*this.half;this.contour[i]+=(c-this.contour[i])/(1+h*h)}}if(s.perMm)this.hooks(0,this.at(0),this.skin,0,{perMm:s.perMm});return this}
+ begin(way){
+  const s=starts[way];if(s.order>0)this.work(x=>{this.#way(begins,{order:s.order,coil:s.coil,steady:s.pulled?s.steady:0,opens:s.pulled?s.opens:0,reach:1e9,comb:1,round:0});x.retwist(begins)})
+  // Only the contour is laid by a hook or a comb that is pushed up through the hair; what that makes hold comes below.
+  const c=s.mm?.(this.#s[at.rest]);for(let i=0;i<this.size;i++){if(s.order>0){if(this.style[i]===begins+1)this.style[i]=looks+way;continue}const h=this.holds[i]*this.half,open=1/(1+h*h);if(c)this.contour[i]+=(c-this.contour[i])*open;if(this.hair[i]>0&&open>.5)this.style[i]=looks+way}
+  if(s.perMm)this.hooks(0,this.at(0),this.skin,0,{perMm:s.perMm});return this
+ }
  /** A hook draws loose hair through the loc between two places, see `stitch` in days.c. What it pulls in lies as dense at once as its holds allow. @param {number} passes - windings for each loose part of a hair @param {number} id - tells two such acts of one day apart @param {{side?:number,perMm?:number,loops?:number}} [o] - number of the neighbour + 1 whose hair it takes; windings more for each mm of a loose part; loops of held hair that it draws through the other loc for each mm of hair */
  hooks(passes,from,to,id,{side=0,perMm=0,loops=0}={}){
   this.work(x=>x.stitch(from,to,passes,perMm,loops,side,id));const L=this.laws,a=this.pieceAt(from),b=this.pieceAt(to-1e-9)

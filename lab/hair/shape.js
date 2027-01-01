@@ -44,7 +44,7 @@ const turnRound=3
  * @source geometry; that a comb coil shows three ridges per turn is read off a photo one month after the start (a highlight every 0.3 widths, research/PICTURES.md 17); that an interlocked root looks like two crossing strands is an assumption
  */
 const rope=m=>{const s=1/(1+1/sin(PI/m));return {strands:m,out:1-s,thick:s}}
-const windings=[rope(3),rope(2),{strands:3,out:.6,thick:.4,cross:true},rope(3),rope(2),{strands:0,out:0,thick:1}]
+const loose={strands:0,out:0,thick:1},windings=[rope(3),rope(2),{strands:3,out:.6,thick:.4,cross:true},rope(3),rope(2),loose,rope(3),rope(3),loose,loose]
 /** The same for hair that was twisted later, by the way it was done: palms, comb, interlocking, fingers (`retwists` in loc.js). */
 const retwisted=[rope(3),rope(3),rope(2),rope(3)]
 
@@ -88,8 +88,8 @@ export const runs=(at,count,loc,pulled)=>Float64Array.from({length:count},(_,k)=
  *  wide, rolled = width that the loc has with its pelt, and the one that it has when all hair is drawn in [mm]; joined = the locs that it has grown together with and how far from the skin [id, mm]; mat = where it comes out of the mat with them [mm over the skin], 0 without one
  */
 export function shapeOf(loc,{at}){
- const n=loc.size,skin=loc.skin,begun=windings[loc.values.start]??windings[5],usual=retwisted[loc.values.retwistBy]??retwisted[0],{site,outer}=sitesOf(at,loc.holes,loc.count),strands=new Map(),inside=w=>{let own=strands.get(w);if(!own)strands.set(w,own=strandsOf(w,at,loc.holes,loc.count));return own}
- const styleAt=i=>{const x=loc.style[i];return x>=looks?windings[x-looks]??windings[5]:x>0?retwisted[x-1]:loc.at(i)<-piece/2?begun:usual}
+ const n=loc.size,skin=loc.skin,begun=windings[loc.values.start]??loose,usual=retwisted[loc.values.retwistBy]??retwisted[0],{site,outer}=sitesOf(at,loc.holes,loc.count),strands=new Map(),inside=w=>{let own=strands.get(w);if(!own)strands.set(w,own=strandsOf(w,at,loc.holes,loc.count));return own}
+ const styleAt=i=>{const x=loc.style[i];return x>=looks?windings[x-looks]??loose:x>0?retwisted[x-1]:loc.at(i)<-piece/2?begun:usual}
  // Numbers at the borders of the pieces, evened out over about one half width of the loc, because hair cannot follow a sudden change.
  const raw=[loc.packing,loc.order,loc.contour],mean=raw.map(()=>new Float64Array(n)),reach=2
  for(let i=0;i<n;i++)for(let q=0;q<3;q++){let s=0,w=0;for(let j=max(0,i-reach);j<=min(n-1,i+reach);j++){if(!(loc.hairs[j]>.5))continue;const g=reach+1-abs(i-j);s+=g*raw[q][j];w+=g}mean[q][i]=w?s/w:raw[q][i]}

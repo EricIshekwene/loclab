@@ -45,7 +45,8 @@ function goOn(name,list,days=30){
 const cases={
  combine:{on:'open',with:{with:['B']}},addhair:{on:'open'},repair:{on:'open',with:{atMm:60}},'repair atMm':{other:90},'repair what':{before:[{kind:'cut',fromTipMm:40}]},'repair overlapMm':{with:{what:1},before:[{kind:'cut',fromTipMm:40}]},'bald backMonths':{with:{months:1},other:1},split:{on:'open',before:[{kind:'combine',how:0,upToMm:0,with:['B']}],with:{with:['B'],tool:0,force:80}},'split upToMm':{with:{force:160}},separate:{on:'open',with:{force:1.5}},'separate liftMm':{other:10},'separate speed':{on:'rough',with:{force:15},other:1},dry:{before:[{kind:'wash',minutes:3,pressure:5,product:1}],with:{how:2}},
  'dry minutes':{with:{how:2},other:20},'interlock passes':{on:'open',other:1},'combout minutes':{other:2},'fungus weeks':{other:2},'snag force':{other:1},'colour strength':{with:{what:0}}}
-const things=eventKinds.filter(k=>k.ready&&k.kind!=='cutloose')
+/** New parts concern the whole head and no loc by itself, and so does a start with another number of locs: see newparts.test.mjs. */
+const things=eventKinds.filter(k=>k.ready&&!['cutloose','newpart'].includes(k.kind)),ofHead=['start count']
 const ofKind=(k,o={})=>({kind:k.kind,...Object.fromEntries(k.options.map(x=>[x.key,x.value])),...(k.kind==='sleep'&&{day:starts.usual.day+1}),...o})
 
 test('every event does something to a loc, and so does every choice it offers; no hair is lost in the books',()=>{
@@ -54,7 +55,7 @@ test('every event does something to a loc, and so does every choice it offers; n
   const {on='usual',before=[],with:own={}}=cases[k.kind]??{},run=(o,from=on,first=before)=>goOn(from,[...first,ofKind(k,o)]),one=run(own);checkTangles(one.now,k.kind);checkTangles(one.later,k.kind)
   for(const l of [one.now,one.later]){const {far}=books(l);assert.ok(far<.01,`${k.kind}: ${far} mm of hair of one hole are missing`)}
   const without=before.length?goOn(on,before):none[on];if(k.kind!=='habits'&&alike(one.now,without.now)&&alike(one.later,without.later))dead.push(k.kind)
-  for(const o of k.options){if(!o.ready)continue
+  for(const o of k.options){if(!o.ready||ofHead.includes(`${k.kind} ${o.key}`))continue
    const {on:from=on,with:more={},before:first=before,other=o.key==='every'?7:o.key==='times'?2:o.options?((own[o.key]??o.value)+1)%o.options.length:o.value===0?min(o.max,max(o.step,10*o.step)):2*o.value<=o.max?2*o.value:o.min}=cases[k.kind+' '+o.key]??{},context={...own,...more,...(o.key==='times'&&{every:7})}
    const a=Object.keys(more).length||o.key==='times'||from!==on||first!==before?run(context,from,first):one,b=run({...context,[o.key]:other},from,first);if(alike(a.now,b.now)&&alike(a.later,b.later))dead.push(`${k.kind} ${o.key}`)
    const {far}=books(b.later);assert.ok(far<.01,`${k.kind} ${o.key}: ${far} mm of hair of one hole are missing`)

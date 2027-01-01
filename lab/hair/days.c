@@ -314,6 +314,8 @@ static int split(int h,number x){
 }
 /** The hair of hole k breaks at the place x, or is cut there. @returns 0 when there is no hair at this place */
 int export(snap)(int k,number x,int away){if(split(k,x)<0)return 0;handled(away);return 1;}
+/** The hair of hole k belongs to another loc now: when it is too short to reach back to its old place there, it stands on the skin. @param {int} bare - 1 = a stub that scissors left, round which nothing is wound any more */
+void export(stand)(int k,int bare){if(bare)loosen(k,-1e300,1e300);reachSkin(k);}
 /** Strength of the hair of hole k at piece i against that of an average hair that nothing has weathered: its cross section, and what sun, bleach and heat have left. Part of it lies outside there, part inside. */
 static number strongAt(int k,int i){return hole(AREA)[k]/(.7853981633974483*S[WIDE]*S[WIDE])*(S[OUTER]*part(SOUND)[i]+(1-S[OUTER])*part(SOUNDIN)[i]);}
 /** Loose hair is combed, `times` times. The comb draws every hair along its loose part, from its last winding to the skin, and catches on the way. How hard it catches is spread like e^(-pull / CATCHAT), with the strength of an average hair as 1. A hair breaks when one of its catches, `CATCHES` for each 50 mm, is stronger than it is. What comes away with nothing to hold it is gone. */

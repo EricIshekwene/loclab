@@ -30,7 +30,7 @@ test('a stop leaves all locs on one day, the same as if nobody had asked for mor
  const s=at(day),names=items.map(({h})=>nameOf(h,s));for(const name of names)assert.ok(isTold(name));const together=items.map(({h})=>guideFor(h,s));forgetTold();items.forEach(({h},i)=>assert.deepEqual(together[i],guideFor(h,s),h.id))
 })
 test('growing goes on from where the head was, and starts again for an earlier day',async()=>{
- const long=some(300);await growTogether({...long,hands});const more=some(420),rounds=[];await growTogether({...more,hands,onRound:r=>rounds.push(r)});assert.ok(rounds[0].day>=300&&rounds[0].from===rounds[0].day&&rounds[0].to===420,JSON.stringify(rounds))
+ const long=some(300);await growTogether({...long,hands});const more=some(420),rounds=[];await growTogether({...more,hands,onRound:r=>rounds.push(r)});assert.ok(rounds.length>2&&rounds.every((r,i)=>r.from===300&&r.to===420&&r.day>(rounds[i-1]?.day??300)&&r.day<420),JSON.stringify(rounds))
  const back=some(70),{h}=back.items[0];await growTogether({...back,hands});const g=guideFor(h,back.settings);forgetTold();assert.deepEqual(g,guideFor(h,back.settings))
 })
 test('a whole loc comes back with every hair and goes on growing here as if it had never been away',async()=>{

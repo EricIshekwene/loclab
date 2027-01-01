@@ -105,9 +105,9 @@ export function regroup({given,box,near,parents,takes,keeps=(k,p)=>p.body,split=
   for(let i=0;i<w.length;i+=words){
    const a=w[i],hair=a&0xffffff,to=p.to[hair];if(to<0)continue;const side=a>>>26&31,place=places[i+3],kb=p.holeOf(w[i+1]),[u,v]=inside(p.loc.across[kb],p.loc.along[kb]);let b=p.to[w[i+1]],other=0,U=u,V=v
    if(side){
-    // The true partner stands on the other side of the border, where the mirror image of this hair of the own loc is.
+    // The true partner stands on the other side of the border, where the mirror image of this hair of the own loc is. That can be a place in this section now.
     const [s]=p.loc.plot.sides[side-1];if(s<2)U=2*(p.plan.u+(s?1:-1)*p.plan.W/p.plan.perU)-u;else V=2*(p.plan.v+(s===3?1:-1)*p.plan.L/p.plan.perV)-v
-    const list=heirs[old.indexOf(p)][side-1],pool=list.length?list:near.map((_,j)=>j);other=1+pool.reduce((m,j)=>m<0||far(near[j].box,U,V)<far(near[m].box,U,V)?j:m,-1)
+    if(within(box,U,V))b=-1;else{const list=heirs[old.indexOf(p)][side-1],pool=list.length?list:near.map((_,j)=>j);other=1+pool.reduce((m,j)=>m<0||far(near[j].box,U,V)<far(near[m].box,U,V)?j:m,-1)}
    }else if(b<0)other=1+near.reduce((m,h,j)=>m<0||far(h.box,u,v)<far(near[m].box,u,v)?j:m,-1)
    if(b<0){b=stands(back((U-here.u)*here.perU,here.W),back((V-here.v)*here.perV,here.L),place,to);if(b<0)continue}
    if(other>31||b===to)continue
@@ -121,5 +121,5 @@ export function regroup({given,box,near,parents,takes,keeps=(k,p)=>p.body,split=
  const change={day,size,from,fallen,lost:all('lostHairs'),lostMm:all('gone'),cutMm:all('cutOff'),farthest:old.reduce((m,p)=>{for(let k=0;k<p.loc.holes;k++)if(p.to[k]>=0)m=max(m,p.hole('run',k));return m},begun.state.own[0][S.farthest]),since:day,skin:parents[0].loc.skin};for(const name in change)now[S[name]]=change[name]
  now[M.halves]=most(M.halves);for(const name of ['combed','wornOff','torn','tears','slid','broke'])now[M[name]]=split&&!body.length?0:sum(M[name]);for(const name of ['damp','dampSince','tension','tensionAt'])now[M[name]]=of(main,M[name]);now[M.one]=old.length===1||same?turned(of(old[0],M.one),heirs[0]):0
  const beads=body.flatMap(p=>[...p.loc.beads]),brought={count:guests.who.length,who:Float64Array.from(guests.who),x:Float64Array.from(guests.x),y:Float64Array.from(guests.y),wide:Float32Array.from(guests.wide),thin:Float32Array.from(guests.thin),mm:Float64Array.from(guests.mm),from:Float64Array.from(guests.from)}
- return new Loc({...given,state:{room:size,goneRoom,own:[...own,list],clock,beads,guests:brought.count?brought:undefined}}).relay()
+ return new Loc({...given,state:{room:size,goneRoom,own:[...own,list],clock,beads,guests:brought.count?brought:undefined,worked:old.filter(p=>p.body||split).flatMap(p=>p.loc.worked)}}).relay()
 }

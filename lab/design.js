@@ -54,8 +54,8 @@ export function describe(s,local={},cells,events=[],body=guideFor){
  // The locs that one was made of, as they were on that day, and how it came about. Locs that came from the same ones share them.
  // `key` = all of it as a short name.
  const older=new Map(),past=({event:{order,where,...event},heard,from,parts})=>{
-   const was={day:event.day,event,heard,from:from.map(({cell,care,was,near})=>{
-     if(!older.has(cell))older.set(cell,{id:cell.id,...standing(cell).onHead,box:cell.box,near,...(care.length&&{care}),...(was&&{was:past(was)})})
+   const was={day:event.day,event,heard,from:from.map(({cell,care,was,near,to})=>{
+     if(!older.has(cell))older.set(cell,{id:cell.id,...standing(cell).onHead,box:cell.box,near,...(to&&{to}),...(care.length&&{care}),...(was&&{was:past(was)})})
      return older.get(cell)
    }),...(parts&&{parts:parts.map(c=>({id:c.id,...standing(c).onHead,box:c.box,near:c.near}))})}
    return {...was,key:contentKey(JSON.stringify({...was,from:was.from.map(x=>({...x,was:x.was?.key}))}))}

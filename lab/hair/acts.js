@@ -90,7 +90,7 @@ export const acts={
  },
  // ---------------------------------------------------------------- care
  separate(l,e,v){if(!e.after||v.separateBy>(e.after==='wash'?1:0)){const {over,cuts}=tools[e.tool??0];l.separate({force:e.force,lift:e.liftMm,over,cuts,damp:e.damp??0,speed:e.speed,from:e.from})}},
- retwist(l,e,v){if(v.separateBy>0)l.separate(forTwist);l.twist([0,1,3][e.how??0],e)},
+ retwist(l,e,v){if(v.separateBy>0)l.separate(forTwist);if(e.usual)l.retwist();else l.twist([0,1,3][e.how??0],e)},
  /** A fine hook pulls loose hair into the loc. Near the skin it now and then catches a hair of the next loc. */
  crochet(l,e,v){
   if(v.separateBy>0)l.separate(forTwist);const [from]=piecesOf(l,e.part);l.hooks(e.passes,l.at(from),l.skin,e.id??0)
@@ -145,7 +145,7 @@ const opened=8
 const caught=.02
 /** What a hook makes between two locs when it makes them one: windings for each loose part of a hair, and more for each mm of it, as many as in a loc that was started with a hook (`hookedPerMm` in loc.js); and loops of held hair that it draws through the other loc, one in so many mm of hair.
  * @source with a hook two locs are one at once (06-J14): one loop in 100 mm of hair is the assumption that gives this, more than a hand pulls with (6 N) everywhere along two locs that were locked before */
-const hooked=1,hookedLoops=.01
+export const hooked=1,hookedLoops=.01
 /** Strokes of a bead over the same place in a day. @source assumption */
 const beadRubs=200
 /** What is left of a hair that a fungus breaks [mm]. @source "black dot" ringworm: hair breaks at the skin; the length is an assumption */

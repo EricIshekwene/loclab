@@ -19,13 +19,14 @@
 // to that day first. `h.near` = its neighbours then.
 import {adjacent,partition} from '../grid.js'
 import {scalpOf} from '../scalp/settings.js'
-import {countHoles,holeRecords} from '../scalp/follicle.js'
+import {countHoles,holeRecords,unitField,unitsInside} from '../scalp/follicle.js'
 import {emptyShare} from './areas.js'
 import {Schedule} from './care.js'
 import {Clock,phases} from './clock.js'
 import {Life} from './life.js'
 import {Loc,startsOf} from './loc.js'
 import {holesOf,speedsOf} from './loose.js'
+import {sortedTo} from './newparts.js'
 import {regroup} from './regroup.js'
 import {opensTo,plotOf,slide,tools} from './roots.js'
 import {valuesOf} from './settings.js'
@@ -56,6 +57,8 @@ const headOf=s=>{const v=valuesOf(s);return {density:v.density/(1-emptyShare(v))
  * @param {{day?:number,phaseOf?:Function,refine?:boolean}} [more] - see `holeRecords` in lab/scalp/follicle.js
  */
 export const holesAt=(box,s,more={})=>holeRecords({slot:{box},...headOf(s),...more})
+/** Which holes of this head stand on a piece of scalp? A group of hairs belongs to the piece in which its middle lies, also where one of its hairs stands beyond the border. @returns {(hole:number)=>boolean} */
+function standOn(box,s){const {settings,width,depth,seed}=headOf(s),groups=new Set(unitsInside(unitField({seed,unitDensity:settings.unitDensity,width,depth}),box));return hole=>groups.has(floor(hole/64))}
 /** How many holes a section has: `count` of `holesAt`. To count them takes as long as half of a search, so every number is kept that was counted here or came with a guide. */
 export function holesIn(h,s){const key=placeOn(h,s);let n=counts.get(key);if(n===undefined){n=countHoles({box:h.box,...headOf(s)});know(key,n)}return n}
 const counts=new Map(),mostCounts=5400,know=(key,n)=>{while(counts.size>=mostCounts)counts.delete(counts.keys().next().value);counts.set(key,n)}
@@ -122,8 +125,11 @@ function goOn(loc,life,care){
  if(a.length>b.length||JSON.stringify(a)!==JSON.stringify(b.slice(0,a.length))||more.some(e=>e.day<day||e.kind==='sleep'||before?.washed&&e.kind==='wash'||before?.retwisted&&(e.kind==='retwist'||e.kind==='interlock')))return null
  const next=loc.with({life,care});for(const e of more)if(e.kind!=='habits')next.happen(e);return next
 }
-/** A section leaves a mark every 30 days, later every tenth part of its age. It keeps so many of them at most, and so many bytes: `mostBytes`, or 1.25 times the newest one when that is more. */
+/** A section leaves a mark every 30 days, later every twentieth part of its age, when its loc goes on from that day. So the day of the last mark is always near, and no loc stands beside a copy of itself. It keeps so many marks at most, and so many bytes: `mostBytes`, or 1.25 times the newest one when that is more. */
 const firstMarks=30,mostMarks=6,mostBytes=2.4e6,weight=({own,clock,off})=>[...own,...Object.values(clock)].reduce((sum,list)=>sum+(list.byteLength??0),off?weight(off.was):0)
+const betweenMarks=day=>firstMarks*max(1,floor(day/20/firstMarks))
+/** The next day on which a loc of this age leaves a mark. */
+export const markAfter=day=>{const every=betweenMarks(day);return (floor(day/every)+1)*every}
 /** Care up to a day as a text: two lists that agree so far lead to the same loc on that day. */
 const pastOf=(care,day)=>{const list=care.filter(e=>e.day<=day);return list.length?JSON.stringify(list):''}
 /** Takes marks away until few enough are left. The first to go is the one without which the days after it get least further away, for each byte that it takes. A day of an old loc is more work than one of a young loc, so the way from day a to day b counts as b² - a². */
@@ -138,8 +144,8 @@ function thin(S){
 function growTo(S,x,day){
  const {loc}=x;if(loc.day<day)x.shape=null
  while(loc.day<day){
-  const every=firstMarks*max(1,floor(loc.day/10/firstMarks)),next=(floor(loc.day/every)+1)*every;loc.to(min(day,next));if(loc.day!==next)break
-  S.marks=[...S.marks.filter(m=>m.day!==next),{day:next,past:pastOf(loc.care,next),state:loc.copy()}].sort((a,b)=>a.day-b.day);thin(S)
+  const from=loc.day;if(from>0&&from%betweenMarks(from)===0){S.marks=[...S.marks.filter(m=>m.day!==from),{day:from,past:pastOf(loc.care,from),state:loc.copy()}].sort((a,b)=>a.day-b.day);thin(S)}
+  const to=min(day,markAfter(from));loc.to(to);if(loc.day!==to)break
  }
 }
 /** The loc of a section on `day`. One that is further already stays as it is, up to the day `most`.
@@ -159,9 +165,16 @@ function begin(S,h,s,life,care){
  const {day,heard}=h.was;S.begun??=remade(S,h,s).copy();const loc=new Loc({...S.given,life,care,state:S.begun})
  for(const e of new Schedule(care.slice(heard)).on(day))loc.happen(e);return loc
 }
+/** What a loc was right after it was made of others, as plain lists: goes to `beginWith` in another worker. @param {boolean} [keep] - is it needed here as well? */
+export function beginningOf(h,s,keep=true){const S=sectionOf(h,s),state=S.begun??=remade(S,h,s).copy();if(!keep)kept.delete(keyOf(h,s));return state}
+/** Takes the beginning of a loc that was made somewhere else. */
+export function beginWith(h,s,state){sectionOf(h,s).begun=state}
+/** Is that known here already? */
+export const hasBegun=(h,s)=>!h.was||!!kept.get(keyOf(h,s))?.begun
 /** Makes the loc of a section out of those that were there before. All of them are grown up to that day, each with what was done to it until then. */
 function remade(S,h,s){
- const {day,event:e,from,parts}=h.was,old=from.map(p=>{const {loc,records}=locOn(p,s,undefined,day);return {loc,records,id:p.id,box:p.box,near:p.near,body:true}}),given=T=>({...T.given,life:old[0].loc.life,care:[]})
+ const {day,event:e,from,parts,heard}=h.was,old=from.map(p=>({loc:locOn(p,s,undefined,day).loc,id:p.id,box:p.box,near:p.near,to:p.to,body:true})),given=T=>({...T.given,life:old[0].loc.life,care:[]})
+ if(old.some(p=>p.to))return sortedTo({given:given(S),box:h.box,near:h.near,parents:old,stands:box=>standOn(box,s),day,event:e,heard:h.care?.slice(0,heard)??none})
  if(!parts)return regroup({given:given(S),box:h.box,near:h.near,parents:old,takes:()=>true})
  // Two halves of one loc. Each gets the hairs of its own holes, and the hand pulls them apart as far as it gets. Both are needed to see how far that is. Hair without a hole in the old section goes with the half on whose side it lies.
  const [P]=old,sides=parts.map(x=>x.id===h.id?S:layOut({...x,was:h.was},s)),whose=sides.map(T=>new Set(T.given.who)),{over,cuts}=tools[e.tool],{holes,who,across,along,plot}=P.loc
