@@ -16,6 +16,9 @@ import {ScalpShade} from './scalp-shade'
 import {Turns} from './turns'
 import {Skins} from './skin'
 import type {Section} from './section'
+import {ScalpWindow} from './window'
+import {freeSide} from '../../lab/scalp/window.js'
+import {scalpUV} from '../../lab/scalp/shader-chunks.js'
 import {Finish, Floor} from './stage'
 
 export type Tool = 'look' | 'turn' | 'move' | 'pull' | 'hair' | 'probe' | 'crossing'
@@ -81,6 +84,7 @@ export class Viewer {
   private readonly finish = new Finish()
   private readonly skins = new Skins()
   private readonly patch = new Pieces(this.skins)
+  private readonly window = new ScalpWindow(this.skins)
   private readonly shade = new ScalpShade()
   private head: THREE.Mesh | null = null
   private frameTarget: THREE.WebGLRenderTarget
@@ -166,7 +170,9 @@ export class Viewer {
     this.hair.onshade = () => this.reshade()
     this.shade.onchange = () => { this.shading.done(this.hair.complete); this.redraw() }
     this.model.add(this.shape, this.hair.group, this.extras.group)
-    this.model.add(this.patch.group)
+    this.model.add(this.patch.group, this.window.group)
+    this.window.onhairs = gone => { this.hair.setCutOut(gone); this.sheltered = false }
+    this.window.onready = () => { if (this.peeks) this.lookUnder() }
     // The hairs of a picture bring the same shade and the same openings once more.
     this.hair.onopenings = () => { if (!this.taking) this.opening.ask(this.hair.complete) }
     this.skins.onchange = () => { if (this.skins.opened) this.opening.done(this.hair.complete); this.hair.shadowChanged = true; this.redraw() }
@@ -184,7 +190,7 @@ export class Viewer {
     const head = await loadHead(this.skins, this.slow ? 2 : 8)
     if (!this.disposed) await this.warm(head)
     if (this.disposed) return
-    this.head = head
+    this.head = this.window.head = head
     this.shape.add(head)
     this.floor.under(head)
     this.arrange()
@@ -262,6 +268,7 @@ export class Viewer {
     setHeadSize(wide, deep)
     this.skins.set(this.settings, wide, deep)
     if (crop && this.strands) this.ground()
+    this.window.show(crop ? null : this.window.open, this.settings, this.holes)
     this.shape.updateMatrixWorld(true)
   }
   // Settings that change the skin but no hair. While a slider moves, only the
@@ -282,8 +289,48 @@ export class Viewer {
     this.opened = key
     this.skins.setOpenings(list)
     if (this.settings.patch) this.ground()
+    else if (this.window.open) this.window.show(this.window.open, this.settings, this.holes)
     return true
   }
+  private readonly holes = () => {
+    const {list} = this.hair.openings()
+    return list.flatMap(({id, openings}) => { const loc = this.hair.find(id); return loc ? [{id, box: loc.info.box, openings}] : [] })
+  }
+  // Takes the skin out at one place of the whole head, so that its layers and the roots can
+  // be seen. `u` and `v` are the middle of the cut face, as `placeUnder` gives them. Null closes it.
+  openSkin(place: {u: number; v: number; sideMm?: number; toward?: number[]; id?: string} | null) {
+    const to = place && !this.settings.patch ? {sideMm: 20, toward: this.viewerSide(), ...place} : null
+    if (!to) this.peeks = false
+    this.window.show(to, this.settings, this.holes)
+    this.hair.shadowChanged = true
+    this.invalidate()
+  }
+  get openedSkin() { return this.window.open }
+  // Flies to where one sees best into the window, as soon as it is there: from half way between above and the side that it opens to.
+  lookUnder(now = false) {
+    const {view} = this.window
+    this.peeks = !view && !!this.window.open
+    if (!view) return
+    const points = this.window.corners().flatMap(p => this.model.localToWorld(b.fromArray(p)).toArray())
+    a.fromArray(view.normal).add(b.fromArray(view.toward)).normalize().applyQuaternion(this.model.quaternion)
+    this.fly(this.rig.frame(new Float32Array(points), Math.atan2(a.x, -a.y), Math.asin(Math.max(-1, Math.min(1, a.z))), 1.25), now)
+  }
+  private peeks = false
+  // The names of the layers in the window, with a point in the frame of the head for each, and where to look at it from.
+  get skinLabels() { return this.window.labels }
+  get skinView() { return this.window.view }
+  // The place on the scalp under a loc, and the side that it does not hang to. Without a loc:
+  // where the middle of the view meets the head.
+  placeUnder(id = ''): {u: number; v: number; toward?: number[]; id?: string} | null {
+    const loc = id ? this.hair.find(id) : null, wide = Number(this.settings.width ?? 1), deep = Number(this.settings.depth ?? 1)
+    if (loc) { const [u, v] = loc.info.box, side = freeSide(loc.live, loc.info.normal as unknown as number[]) as number[] | null; return {u, v, id, ...(side ? {toward: side} : {})} }
+    const hit = this.head ? this.rig.ray(this.size.width / 2, this.size.height / 2, caster).intersectObject(this.head, false)[0] : null
+    if (!hit) return null
+    const p = this.toModel(hit.point), [u, v] = scalpUV(p.x / wide, 8 + (p.y - 8) / deep, p.z) as number[]
+    return {u, v}
+  }
+  // The direction to the eye, in the frame of the head.
+  private viewerSide() { return this.rig.camera.position.clone().sub(this.model.localToWorld(a.set(0, 8, 53))).applyQuaternion(turnA.copy(this.model.quaternion).invert()).normalize().toArray() }
   private frameLights() {
     const points = this.points(), box = new THREE.Box3().setFromArray(points)
     const centre = box.getCenter(new THREE.Vector3()), radius = box.getSize(new THREE.Vector3()).length() / 2
@@ -408,25 +455,30 @@ export class Viewer {
     let best: Hit | null = null, score = Infinity
     for (const loc of this.hair.locs) {
       if (loc.info.plot || local.distanceSqToPoint(loc.centre) > loc.reach * loc.reach) continue
-      const {live, info} = loc
-      // In the root layer only the part near the scalp is there to be picked.
+      const {live, info} = loc, [begin, end] = this.hair.span(loc)
+      // In the root layer only the part near the scalp is there to be picked, and of a loc that was cut through only what is left.
       const last = this.layer === 'roots' ? Math.min(live.length, 3 * Math.ceil(2 + 12 * info.joints / info.length)) : live.length
-      for (let i = 3; i < last; i += 3) {
+      for (let i = 3 * Math.max(1, Math.floor(begin) + 1); i < last && i / 3 - 1 < end; i += 3) {
         a.fromArray(live, i - 3); b.fromArray(live, i)
+        if (i / 3 > end) b.lerp(a, i / 3 - end)
         const off = Math.sqrt(local.distanceSqToSegment(a, b, onRay, onLoc)), middle = onRay.distanceTo(local.origin)
         if (off > info.radius + (slack && Math.max(.6, slack / this.rig.density(middle)))) continue
         // Its surface lies in front of its middle. Where the pointer is on the
         // loc, the spot is exactly under the pointer.
-        const along = Math.abs(b.sub(a).normalize().dot(local.direction)), depth = middle - Math.sqrt(Math.max(0, info.radius ** 2 - off ** 2) / Math.max(.25, 1 - along * along))
+        const along = way.subVectors(b, a).normalize().dot(local.direction)
+        let on = off < info.radius, depth = middle - Math.sqrt(Math.max(0, info.radius ** 2 - off ** 2) / Math.max(.25, 1 - along * along))
+        // It ends flat in the skin, and where it is cut. A pointer that passes the end is beside it.
+        const flat = i === 3 && onLoc.distanceToSquared(a) < 1e-6 ? a : end < info.joints - 1.000001 && i / 3 >= end && onLoc.distanceToSquared(b) < 1e-6 ? b : null
+        if (on && flat) { depth = onRay.subVectors(flat, local.origin).dot(way) / along; on = depth > 0 && local.at(depth, onRay).distanceTo(flat) < info.radius; if (!on) { if (!slack) continue; depth = middle } }
         if (skin && depth > skin.distance + .3) continue
         // What is under the pointer comes before what is only close to it.
-        const value = off < info.radius ? depth : 1e6 + depth + (off - info.radius) * 60
+        const value = on ? depth : 1e6 + depth + Math.max(0, off - info.radius) * 60
         if (value < score) {
           score = value
           b.fromArray(live, i)
           best = {
-            kind: 'loc', id: loc.id, index: i / 3, at: i / 3 - 1 + a.distanceTo(onLoc) / Math.max(1e-6, a.distanceTo(b)), distance: depth,
-            point: (off < info.radius ? local.at(depth, new THREE.Vector3()) : onLoc.clone()).applyMatrix4(this.model.matrixWorld), skin: skin?.distance ?? Infinity,
+            kind: 'loc', id: loc.id, index: Math.min(i / 3, Math.max(1, Math.floor(end))), at: i / 3 - 1 + a.distanceTo(onLoc) / Math.max(1e-6, a.distanceTo(b)), distance: depth,
+            point: (on ? local.at(depth, new THREE.Vector3()) : onLoc.clone()).applyMatrix4(this.model.matrixWorld), skin: skin?.distance ?? Infinity,
           }
         }
       }
@@ -790,7 +842,27 @@ export class Viewer {
     else void this.follow(from)
     if (this.settled) this.calm()
   }
-  private calm() { for (const go of this.settledWaiters.splice(0)) go() }
+  private calm() {
+    for (const go of this.settledWaiters.splice(0)) go()
+    if (!this.plot) void this.lookAhead()
+  }
+  // What the first cut through a loc and the first window in the scalp need is made once the
+  // picture is finished and nobody moves anything. At the click the page would stand still for it.
+  private ahead: THREE.Object3D[] = []
+  private known = {cuts: false, window: false}
+  private async lookAhead() {
+    const busy = this.ahead.length > 0
+    if (!this.known.cuts) { this.known.cuts = true; this.ahead.push(...this.hair.samples()) }
+    if (!this.known.window && !this.settings.patch) { this.known.window = true; this.ahead.push(...this.window.samples()) }
+    if (busy) return
+    while (this.ahead.length) {
+      await new Promise(r => setTimeout(r, 250))
+      if (this.disposed) return
+      if (!this.settled || this.dragging || this.taking || this.rig.busy) continue
+      await this.warm(this.ahead[0])
+      this.ahead.shift()
+    }
+  }
   private waits = 0
   // Many thin lines in view and no graphics card that could draw them quickly.
   private get laborious() { return this.slow && this.hair.segments > 6e5 && this.hair.densest < 6 }
@@ -851,8 +923,14 @@ export class Viewer {
       this.shift(this.gathered)
     } else { this.fitTargets(this.scale); rig.jitter = {x: 0, y: 0}; rig.apply(); lightUniforms.uSpin.value = 0 }
     // Too slow for every step of a motion, so the last shade stays until it ends.
-    if ((still || filling) && !this.sheltered && this.head && !this.settings.patch && this.hair.locs.length) {
-      shelterHead(this.head, this.hair.locs.map(l => l.live), this.hair.locs.map(l => l.info.radius))
+    if ((still || filling) && !this.sheltered && (this.head || this.settings.patch) && this.hair.locs.length) {
+      // Locs that hang in front of an open window are shown only up to there.
+      this.hair.setCuts(this.window.cuts(this.hair.locs))
+      if (this.head && !this.settings.patch) {
+        const {lines, radii} = this.hair.bodies()
+        shelterHead(this.head, lines, radii)
+        this.window.shade(lines, radii)
+      }
       this.sheltered = true
     }
     renderer.info.reset()
@@ -1012,4 +1090,4 @@ function around(loc: HairLayer['locs'][number], i: number, more: number, put: (x
 function halton(i: number, base: number) { let f = 1, r = 0; while (i > 0) { f /= base; r += f * (i % base); i = Math.floor(i / base) } return r }
 const middle = new THREE.Vector3(0, 8, 53), offset = new THREE.Vector3()
 const caster = new THREE.Raycaster(), local = new THREE.Ray(), inverse = new THREE.Matrix4(), plane = new THREE.Plane()
-const a = new THREE.Vector3(), b = new THREE.Vector3(), onRay = new THREE.Vector3(), onLoc = new THREE.Vector3(), turnA = new THREE.Quaternion()
+const a = new THREE.Vector3(), b = new THREE.Vector3(), onRay = new THREE.Vector3(), onLoc = new THREE.Vector3(), way = new THREE.Vector3(), turnA = new THREE.Quaternion()

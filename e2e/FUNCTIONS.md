@@ -173,6 +173,10 @@ another view, says so.
 | Pull it out, and put it back | Drag further. "Put back" in the card "Tools" | scalp: pull it out |
 | Where the square lies and how large it is | Card "Head": seven places, or an exact one | scalp: places |
 | One hair of the square by its number | Card "Tools", "One single hair" | scalp: one hair by its number |
-| Pluck one chosen hair, or cut it to a length | "One single hair": "Pluck it", "Cut it to" | scalp: one hair by its number; loc: pluck or cut one hair |
+| Pluck one chosen hair of the square, or cut it to a length | "One single hair": "Pluck it", "Cut it to" | scalp: one hair by its number |
+| The same for a hair of a loc | "One single hair" in the card of the loc | loc: pluck or cut one hair |
 | Hair and growth of the square | Cards "Hair" and "Growth" | scalp: every setting has a place |
 | What this view leaves out | Card "Hair", "What is left out here" | scalp: what is left out |
+| The scalp of the full head cut open under a loc: every layer down to the bone, with the roots | `viewer.openSkin`, its button follows | window: cut open under a loc at the side |
+| The same while a loc is pulled or the hair gets another length | The window stays where it is | window: it stays open while a loc is pulled and while the hair gets another length |
+| The same where the middle of the view lies | Without a chosen loc | window: in the middle of the view, and only on the full head |

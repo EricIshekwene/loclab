@@ -23,9 +23,10 @@ export class GuideTable {
   // `rest` is the pose that the drawn hairs were generated in, `live` the pose
   // to show. `body` says how wide a loc of real hairs is at each joint, how fast
   // light dies between them, how far the end of the loc or of its mat is, and
-  // whether there is hair on all sides. Returns whether the two poses differ.
-  write(row: number, rest: Float32Array, live: Float32Array | null, open: Float32Array | null, body: {wide: Float32Array; dark: Float32Array; ahead?: Float32Array; full?: Float32Array} | null = null) {
-    const {data, span} = this, n = rest.length / 3, base = row * span * 16, mid = base + 4 * span, end = base + 8 * span, last = base + 12 * span
+  // whether there is hair on all sides. Where the loc was cut through, light gets in
+  // too: `end` of its `length`, in mm. Returns whether the two poses differ.
+  write(row: number, rest: Float32Array, live: Float32Array | null, open: Float32Array | null, body: {wide: Float32Array; dark: Float32Array; ahead?: Float32Array; full?: Float32Array} | null = null, end = Infinity, length = 0) {
+    const {data, span} = this, n = rest.length / 3, base = row * span * 16, mid = base + 4 * span, turns = base + 8 * span, last = base + 12 * span
     let moved = false
     const now = live && live.length === rest.length ? live : rest
     for (let i = 0; i < n; i++) {
@@ -36,9 +37,9 @@ export class GuideTable {
       }
       data[base + 4 * i + 3] = open ? open[Math.min(i, open.length - 1)] : 1
       const j = body ? Math.min(i, body.wide.length - 1) : 0
-      data[last + 4 * i] = body?.wide[j] ?? 0; data[last + 4 * i + 1] = body?.dark[j] ?? 0; data[last + 4 * i + 2] = body?.ahead?.[j] ?? 0; data[last + 4 * i + 3] = body?.full?.[j] ?? 0
+      data[last + 4 * i] = body?.wide[j] ?? 0; data[last + 4 * i + 1] = body?.dark[j] ?? 0; data[last + 4 * i + 2] = Math.min(body?.ahead?.[j] ?? 0, Math.max(0, end - i / (n - 1) * length)); data[last + 4 * i + 3] = body?.full?.[j] ?? 0
     }
-    if (moved) this.twist(rest, now, n, end)
+    if (moved) this.twist(rest, now, n, turns)
     aside(now, n).forEach((v, k) => { data[mid + 4 * k + 3] = v })
     this.texture.value.needsUpdate = true
     return moved
@@ -130,9 +131,9 @@ class Crowd {
   }
 }
 
-// How open each joint is to the light around it, from 0 to 1.
-export function openness(lines: Float32Array[], radii: number[]) {
-  const crowd = new Crowd(lines, radii, 13)
+// How open each joint is to the light around it, from 0 to 1. `bodies` are the same locs as far as they are there.
+export function openness(lines: Float32Array[], radii: number[], bodies = lines) {
+  const crowd = new Crowd(bodies, radii, 13)
   return lines.map((line, id) => {
     const out = new Float32Array(line.length / 3)
     for (let i = 0; i < out.length; i++) out[i] = Math.exp(-2.6 * crowd.taken(line[3 * i], line[3 * i + 1], line[3 * i + 2], 26, id))

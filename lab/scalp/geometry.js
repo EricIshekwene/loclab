@@ -461,13 +461,15 @@ export function floorDepth(bounds,t){
  * @param {number} [options.roots=80] - largest number of standing roots [count]
  * @param {number[]} [options.band=[.9,.1]] - roots this far in front of and behind the cut stand free [mm]
  * @param {number} [options.seed=1] - seed for the glands [none]
+ * @param {number[]} [options.seeds=null] - seed for the glands of each section in `records`, from `glandSeed`; null counts up from `seed` [none]
+ * @param {boolean} [options.steps=true] - true: the floor of a window rises to the skin in steps, one for each layer; false: it is the bone up to an upright front wall [none]
  * @returns {object} {tissue, skin, roots, labels, frame, opening, removes}: arrays of the cut faces, the skin on a block, the standing roots, text labels with points, and the test for hairs that must be hidden [mm]
  * @equation point = skin point - depth x normal
  * @source thickness: 01-layers through tissueAt; root shape: 03-follicle through the path function
  * @limits see limits: cut-floor, cut-flat-map, root-band, root-count
  */
 export function cutaway({surface,tissueAt,settings={},records=null,path=null,center=[0,0],axis='side',halfWidth=18,depth=22,
- style='window',box=null,step=.6,roots=80,band=[.9,.1],seed=1}){
+ style='window',box=null,step=.6,roots=80,band=[.9,.1],seed=1,seeds=null,steps=true}){
  const read=siteReader(surface,tissueAt,settings),frame=cutFrame(read,center,axis),out=collector(),rgb=layerColours(settings)
  const {toUV,toMm,along,across}=frame,back=across.map(x=>-x),n=max(2,ceil(2*halfWidth/step)+1),m=max(2,ceil(depth/step)+1)
  let skin=null
@@ -508,11 +510,11 @@ export function cutaway({surface,tissueAt,settings={},records=null,path=null,cen
  * @param {number[]} uv - scalp place [rad]
  * @param {number} t - 0 at the cut face, 1 at the front edge [none]
  * @returns {number} depth [mm]
- * @equation see floorDepth
+ * @equation see floorDepth; without steps the depth at the cut face everywhere
  * @source none, a display choice
  * @limits see limits: cut-floor
  */
-  const floorOf=(uv,t)=>floorDepth(read(...uv).bounds,t)
+  const floorOf=(uv,t)=>floorDepth(read(...uv).bounds,steps?t:0)
   for(let i=0;i<n;i++){const a=halfWidth*(2*i/(n-1)-1),uv=toUV(a,0);face.push({uv,a,floor:floorOf(uv,0)+.3})}
   addWall(out,read,face,back,rgb)
   for(const side of [-1,1]){
@@ -520,12 +522,17 @@ export function cutaway({surface,tissueAt,settings={},records=null,path=null,cen
    for(let j=0;j<m;j++){const t=j/(m-1),uv=toUV(side*halfWidth,-t*depth);line.push({uv,a:200*side+t*depth,floor:floorOf(uv,t)+.3})}
    addWall(out,read,line,along.map(x=>-side*x),rgb)
   }
+  if(!steps){
+   const line=[]
+   for(let i=0;i<n;i++){const a=halfWidth*(2*i/(n-1)-1),uv=toUV(a,-depth);line.push({uv,a:a+400,floor:floorOf(uv,1)+.3})}
+   addWall(out,read,line,across,rgb)
+  }
   // Finer rows across the steps, so each riser stays crisp.
-  const across0=[]
-  for(let j=0;j<=4*(m-1);j++)across0.push(j/(4*(m-1)))
+  const across0=[],rows=(steps?4:1)*(m-1)
+  for(let j=0;j<=rows;j++)across0.push(j/rows)
   const points=[]
   for(const t of across0)for(let i=0;i<n;i++){
-   const a=halfWidth*(2*i/(n-1)-1),uv=toUV(a,-t*depth),{point,normal,bounds}=read(...uv),d=floorDepth(bounds,t)
+   const a=halfWidth*(2*i/(n-1)-1),uv=toUV(a,-t*depth),{point,normal,bounds}=read(...uv),d=floorDepth(bounds,steps?t:0)
    points.push({p:point.map((x,k)=>x-normal[k]*d),uv,a,b:-t*depth,d,bounds,normal})
   }
   for(let j=0;j<across0.length;j++)for(let i=0;i<n;i++){
@@ -536,7 +543,7 @@ export function cutaway({surface,tissueAt,settings={},records=null,path=null,cen
    const top=layer?at.bounds[layer-1]:0,k=out.add(at.p,c.map(x=>x/size),at.uv,rgb[layerOrder[layer]],layer+min(.999,(at.d-top)/max(1e-6,at.bounds[layer]-top)),[at.a,at.b,at.d],at.bounds)
    if(i&&j){out.triangle(k-n-1,k-1,k);out.triangle(k-n-1,k,k-n)}
   }
-  addRim(out,read,frame,halfWidth,depth,n,m,rgb)
+  addRim(out,read,frame,halfWidth,depth,n,m,rgb,steps)
  }
  // Hairs over the opening are hidden, except those whose root stands in it.
 /** Tells whether a hair must be hidden because the skin under it is gone.
@@ -554,7 +561,7 @@ export function cutaway({surface,tissueAt,settings={},records=null,path=null,cen
  }
  return {tissue:out.arrays(),skin,frame,style,removes,
   opening:style==='window'?{center:[...center],matrix:frame.matrix,halfWidth,depth}:null,
-  roots:records&&path?standingRoots({sets:[records].flat(),path,frame,halfWidth,band:style==='block'?[-.05,.9]:[-band[0],band[1]],style,maximum:roots,seed}):null,
+  roots:records&&path?standingRoots({sets:[records].flat(),path,frame,halfWidth,band:style==='block'?[-.05,.9]:[-band[0],band[1]],style,maximum:roots,seeds:seeds??[records].flat().map((_,s)=>seed+s)}):null,
   labels:cutLabels(read,frame,halfWidth)}
 }
 
@@ -827,6 +834,16 @@ function rootsByDistance(records,frame,halfWidth,band,style){
  return found.sort((a,b)=>a[0]-b[0]||a[1]-b[1])
 }
 
+/** Number that the glands of one section are drawn from. A hair keeps its glands in every view, whichever sections are shown with it.
+ * @param {number[]} box - middle and size of the section: u, v, width, height [rad]
+ * @param {number} [seed=1] - seed of the head [none]
+ * @returns {number} whole number from 0 to 2^32 - 1 [none]
+ * @equation 7919 round(10^4 u) + round(10^4 v) + seed, modulo 2^32
+ * @source none, bookkeeping: no two sections have the same middle
+ * @limits none
+ */
+export function glandSeed(box,seed=1){return Math.imul(7919,round(1e4*box[0]))+round(1e4*box[1])+seed>>>0}
+
 /** Build the roots that stand in a cut, from one section or from several.
  * @param {object} options - what to build [none]
  * @param {object[]} options.sets - root records of each section [mm, rad]
@@ -836,15 +853,15 @@ function rootsByDistance(records,frame,halfWidth,band,style){
  * @param {number[]} options.band - smallest and largest distance across the cut [mm]
  * @param {string} options.style - 'window' or 'block' [none]
  * @param {number} options.maximum - largest number of roots over all sections [count]
- * @param {number} options.seed - seed for the glands [none]
+ * @param {number[]} options.seeds - seed for the glands of each section [none]
  * @returns {object} arrays as in follicleTubes, joined, plus `owner`: number of the section of each root in `hairs` [index]
  * @equation none, joins the arrays and moves the point numbers on
  * @source none, bookkeeping
  * @limits see limits: root-count
  */
-function standingRoots({sets,path,frame,halfWidth,band,style,maximum,seed}){
+function standingRoots({sets,path,frame,halfWidth,band,style,maximum,seeds}){
  const found=sets.flatMap((records,s)=>rootsByDistance(records,frame,halfWidth,band,style).map(([far,k])=>[far,s,k])).sort((a,b)=>a[0]-b[0]||a[1]-b[1]||a[2]-b[2])
- const chosen=found.slice(0,maximum),parts=sets.map((records,s)=>follicleTubes({records,hairs:chosen.filter(x=>x[1]===s).map(x=>x[2]),path,maximum,seed:seed+s}))
+ const chosen=found.slice(0,maximum),parts=sets.map((records,s)=>follicleTubes({records,hairs:chosen.filter(x=>x[1]===s).map(x=>x[2]),path,maximum,seed:seeds[s]}))
  const joined={},total=parts.reduce((sum,part)=>sum+part.position.length/3,0)
  for(const [name,first] of Object.entries(parts[0])){
   if(!ArrayBuffer.isView(first))continue
@@ -869,19 +886,20 @@ function standingRoots({sets,path,frame,halfWidth,band,style,maximum,seed}){
  * @param {number} n - points along the cut [count]
  * @param {number} m - points across the cut [count]
  * @param {object} rgb - colour of each layer, linear [0-1]
+ * @param {boolean} [steps=true] - whether the floor rises in steps, see cutaway [none]
  * @returns {number} number of points added [count]
  * @equation strip from the rim, 0.015 mm deep, over 0.16 mm deep at 0.3 mm to 0.2 mm deep at 1 mm outside; from there a hidden wall down to 0.3 mm under the floor
  * @source measured gap between drawn head and lab/grid.js surface: 0.15 mm and 0.07 mm to the two sides
  * @limits see limits: cut-skirt
  */
-function addRim(out,read,frame,halfWidth,depth,n,m,rgb){
+function addRim(out,read,frame,halfWidth,depth,n,m,rgb,steps=true){
  const ring=[],start=out.count,rows=5
  for(let i=0;i<n;i++)ring.push([halfWidth*(2*i/(n-1)-1),0,0,1])
  for(let j=0;j<m;j++)ring.push([halfWidth,-depth*j/(m-1),1,0])
  for(let i=0;i<n;i++)ring.push([halfWidth*(1-2*i/(n-1)),-depth,0,-1])
  for(let j=0;j<m;j++)ring.push([-halfWidth,-depth*(1-j/(m-1)),-1,0])
  for(const [a,b,da,db] of ring){
-  const beside=frame.along.map((x,k)=>da*x+db*frame.across[k]),floor=floorDepth(read(...frame.toUV(a,b)).bounds,-b/depth)+.3
+  const beside=frame.along.map((x,k)=>da*x+db*frame.across[k]),floor=floorDepth(read(...frame.toUV(a,b)).bounds,steps?-b/depth:0)+.3
   // The colour is that of 0.03 mm depth everywhere, so the strip is brown like the skin over it.
   for(const [far,deep,upright] of [[0,.015,false],[.3,.16,false],[1,.2,false],[1,.2,true],[1,floor,true]]){
    const uv=frame.toUV(a+da*far,b+db*far),{point,normal,bounds}=read(...uv)
