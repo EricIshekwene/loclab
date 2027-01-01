@@ -356,6 +356,148 @@
     });
   }
 
+  // Locs that somebody has combined are one body from some height on. From there
+  // on their guides run on one line, the mean of them all, and each loc is its
+  // share of the round body: `part` of a guide, see `inPart` in lab/hair/shape.js.
+  //   from   where the guide has come to the common line [mm from the skin]
+  //   along  place of every joint on the common line [mm]
+  //   side   direction from the common line to the middle of its own share, there
+  //   weight, share, turn  at every joint: how much it is a share of the body and
+  //          not round by itself, how large its share is, and how far that share
+  //          has turned away from `side` [rad]
+  //   with   the other locs of the body
+  // Roots keep their places. A guide that stands aside has to come over first, in
+  // an even bend of at least `bend` times that way.
+  const bend=1.5,gentle=cos(40*PI/180);
+  // Sharpest turn of a line within one step of a guide, as a cosine.
+  const evenness=(path,step)=>{
+    let least=1;
+    for(let i=1,j=1;j<path.length;j++){
+      while(path[j].y-path[i].y>step)i++;
+      let dot=0,a=0,b=0;for(let k=0;k<3;k++){const u=path[i].at[k]-path[i-1].at[k],v=path[j].at[k]-path[j-1].at[k];dot+=u*v;a+=u*u;b+=v*v}
+      least=min(least,dot/(sqrt(a*b)||1));
+    }
+    return least;
+  };
+  function unite(strands,slots,settings) {
+    const o={width:1,depth:1,...settings};
+    const bound=new Map(slots.filter(s=>s.body?.one?.length).map(s=>[s.id,s.body.one]));
+    if(!bound.size)return;
+    const place=new Map(strands.map((h,i)=>[h.id,i])),seen=new Set();
+    const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2],minus=(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]];
+    const unit=v=>{const l=1/(sqrt(dot(v,v))||1);return v.map(x=>x*l)},across=(v,t)=>{const d=dot(v,t);return v.map((x,k)=>x-d*t[k])};
+    const on=(line,step,x)=>{const t=clip(x/step,0,line.length-1),i=min(line.length-2,floor(t)),f=t-i;return line[i].map((v,k)=>v+f*(line[i+1][k]-v))};
+    for(const first of bound.keys()){
+      if(seen.has(first)||!place.has(first))continue;
+      const group=[first];seen.add(first);
+      for(const id of group)for(const [other] of bound.get(id)??[])if(place.has(other)&&!seen.has(other)){seen.add(other);group.push(other)}
+      let all=group.map(id=>{
+        const h=strands[place.get(id)],own=(bound.get(id)??[]).filter(([other])=>group.includes(other));
+        return {h,step:h.L/(h.line.length-1),area:h.r*h.r,from:min(...own.map(x=>x[1])),to:max(...own.map(x=>x[2]))};
+      });
+      // The common line begins in the middle between the roots and takes the mean direction of the guides that reach so far.
+      let middle,line;
+      for(;;){
+        const sum=all.reduce((a,m)=>a+m.area,0);if(all.length<2)break;
+        middle=[0,1,2].map(k=>all.reduce((a,m)=>a+m.area*m.h.line[0][k],0)/sum);
+        for(const m of all)m.way=max(m.from,bend*distance(m.h.line[0],middle));
+        const near=all.filter(m=>m.way<.8*min(m.h.L,m.to));
+        if(near.length===all.length)break;
+        all=near;
+      }
+      if(all.length<2)continue;
+      const most=max(...all.map(m=>m.h.L)),thick=x=>sqrt(all.reduce((a,m)=>a+(x<m.h.L?on(m.h.radii.map(r=>[r,0,0]),m.step,x)[0]**2:0),0));
+      line=[middle];let way=null;
+      for(let z=1;z<1.1*most+4;z++){
+        const d=[0,0,0];
+        for(const m of all){const x=min(z-.5,m.h.L-.5*m.step),w=m.area*(smooth((m.h.L-z)/10)+1e-6),i=min(m.h.line.length-2,floor(x/m.step)),e=unit(minus(m.h.line[i+1],m.h.line[i]));for(let k=0;k<3;k++)d[k]+=w*e[k]}
+        way=way?unit(way.map((x,k)=>.8*x+.2*unit(d)[k])):unit(d);
+        const prev=line[z-1],pt=prev.map((x,k)=>x+way[k]);
+        for(let j=0;j<3;j++){if(!support(pt,min(z*.76,thick(z))+.85,o,true))break;const w=1/(distance(pt,prev)||1);for(let k=0;k<3;k++)pt[k]=prev[k]+(pt[k]-prev[k])*w}
+        way=unit(minus(pt,prev));line.push(pt);
+      }
+      const at=y=>on(line,1,y),along=y=>{const i=clip(floor(y),0,line.length-2);return unit(minus(line[i+1],line[i]))};
+      // All come to the same place of it, each in an even bend with as much hair as the bend needs.
+      const bent=(m,low)=>{
+        const start=m.h.line[0],out=unit(minus(m.h.line[1],start)),end=at(low),t=along(low),chord=distance(end,start),path=[{at:start.slice(),y:0}];
+        for(let i=1;i<=32;i++){
+          const f=i/32,f2=f*f,f3=f2*f,a=2*f3-3*f2+1,b=(f3-2*f2+f)*chord,d=f3-f2,pt=start.map((x,k)=>a*x+b*out[k]+(1-a)*end[k]+d*chord*t[k]),last=path[i-1];
+          if(i<32)support(pt,min(.76*last.y,on(m.h.radii.map(r=>[r,0,0]),m.step,last.y)[0])+.85,o,true);
+          path.push({at:pt,y:last.y+distance(pt,last.at)});
+        }
+        return path;
+      };
+      let low=bend*max(...all.map(m=>distance(m.h.line[0],middle)));
+      while(low<.7*most&&all.some(m=>bent(m,low)[32].y<m.from))low++;
+      for(const m of all){
+        // A root under the body comes to it further out, where the bend is not sharper than that of a loc by itself.
+        let best=-2;for(let c=low;best<gentle&&c<min(line.length-2,low+20);c++){const path=bent(m,c),even=evenness(path,m.step);if(even>best+.01){best=even;m.low=c;m.path=path}}
+        m.meet=m.path[32].y;for(const p of m.path)p.y+=m.low-m.meet;
+        for(let y=floor(m.low)+1;y<line.length;y++)if(y>m.low+.2)m.path.push({at:at(y),y});
+      }
+      // Each loc lies on the side of its own root. Where the body lies over, the loc whose root is further back lies on top.
+      const t0=along(low),n=unit(all.reduce((a,m)=>a.map((x,k)=>x+m.area*m.h.n[k]),[0,0,0])),top=unit(across(n,t0));
+      for(const m of all){const d=minus(m.h.line[0],middle),b=dot(d,t0);m.lies=across(d,t0).map((x,k)=>x-b*top[k])}
+      const U=unit(all.reduce((a,m)=>dot(m.lies,m.lies)>dot(a,a)?m.lies:a,[0,0,0])),V=[t0[1]*U[2]-t0[2]*U[1],t0[2]*U[0]-t0[0]*U[2],t0[0]*U[1]-t0[1]*U[0]];
+      for(const m of all)m.angle=angleOf(dot(m.lies,U),dot(m.lies,V));
+      all.sort((a,b)=>a.angle-b.angle);
+      for(const m of all){
+        const {h,step,path}=m,c=cos(m.angle),s=sin(m.angle);let side=U.map((x,k)=>x*c+V[k]*s);side=unit(across(side,t0));
+        // Carried along the common line, without a turn about it, to the place where this one comes to it.
+        for(let y=low+1;y<m.low;y++)side=unit(across(side,along(y)));
+        side=m.side=unit(across(side,along(m.low)));
+        // Past the place up to which they are one body, the ends lie side by side.
+        const half=(o,x)=>o.h.radii[min(o.h.radii.length-1,Math.round(x/o.step))];
+        for(const p of path){const x=p.y-m.low+m.meet,far=min(x-m.to,1.1*max(...all.map(o=>half(o,x))));if(far>0){side=unit(across(side,along(p.y)));p.at=p.at.map((v,k)=>v+far*side[k])}}
+        // Joints keep their distance from each other.
+        let k=0,prev=path[0].at;m.line=[prev];m.y=[path[0].y];
+        for(let j=1;j<h.line.length;j++){
+          while(k<path.length-2&&distance(path[k+1].at,prev)<step)k++;
+          const a=path[k],d=minus(path[k+1].at,a.at),e=minus(a.at,prev),A=dot(d,d)||1,B=dot(d,e),f=(sqrt(max(0,B*B-A*(dot(e,e)-step*step)))-B)/A;
+          prev=a.at.map((x,c)=>x+f*d[c]);m.line.push(prev);m.y.push(a.y+f*(path[k+1].y-a.y));
+        }
+        m.weight=m.line.map((p,j)=>{let d=Infinity;for(let e=-3;e<=3;e++)d=min(d,distance(p,at(m.y[j]+e)));return j*step<.5*m.meet?0:smooth(1-max(0,d-.3)/max(.5,h.radii[j]))*smooth(1-(j*step-m.to)/max(1,h.radii[j]))});
+      }
+      const wide=(m,y)=>{const q=jointAt(m.y,y);if(!q)return [0,0];const [i,f]=q,at=list=>list[i]+f*(list[i+1]-list[i]);return [at(m.h.radii)**2,at(m.weight)]};
+      for(const m of all){
+        m.share=[];m.turn=[];
+        m.h.line.forEach((_,j)=>{
+          // What of the body belongs to each, and the middle of every share, counted round from the first one.
+          const y=m.y[j],part=all.map(o=>{const [a,w]=wide(o,y);return o===m?a:a*w}),sum=part.reduce((a,b)=>a+b,0)||1;
+          let from=0,c=0,s=0;const mid=part.map(a=>{const x=2*PI*(from+.5*a)/sum;from+=a;return x});
+          all.forEach((o,i)=>{if(part[i]>0){c+=cos(o.angle-mid[i]);s+=sin(o.angle-mid[i])}});
+          const i=all.indexOf(m),f=part[i]/sum,x=mid[i]+angleOf(c,s)-m.angle;
+          m.share.push(f);m.turn.push(x-2*PI*Math.round(x/(2*PI)));m.weight[j]*=smooth((1-f)/.15);
+        });
+      }
+      for(const m of all){m.h.line=m.line;m.h.part={from:m.meet,along:m.y,side:m.side,weight:m.weight,share:m.share,turn:m.turn,with:all.filter(x=>x!==m).map(x=>x.h.id)}}
+    }
+  }
+  const angleOf=(x,y)=>Math.atan2(y,x);
+  // Joint before a place of the common line, and how far it lies behind that one [share]; null where the guide is not.
+  const jointAt=(along,y)=>{if(!(y>=along[0]&&y<=along[along.length-1]))return null;let i=0;while(i<along.length-2&&along[i+1]<y)i++;return [i,(y-along[i])/(along[i+1]-along[i]||1)]};
+  // Springs between the guides of one body, for `links`: at every joint, without a
+  // way between them. How stiff a loc is when its halves are pulled apart was never
+  // measured: 30 kPa, the softness of a firm bundle of hair, times 2, for two halves
+  // whose middles lie half as far apart as the body is wide. [N/mm per mm of length]
+  const sideways=.06;
+  function bonds(strands) {
+    const place=new Map(strands.map((h,i)=>[h.id,i])),out=[];
+    strands.forEach((h,a)=>{
+      if(!h.part)return;
+      const step=h.L/(h.line.length-1),rest=h.rest||h.line;
+      for(const id of h.part.with){
+        const b=place.get(id),g=strands[b];if(!(b>a)||!g.part)continue;
+        const other=g.rest||g.line;
+        for(let i=1;i<h.line.length;i++){
+          const q=h.part.weight[i]>.5&&jointAt(g.part.along,h.part.along[i]);if(!q||!(g.part.weight[q[0]+1]>.5))continue;
+          const [j,u]=q;out.push({a,i,s:1,b,j:j+1,u,stiff:sideways*step,ref:rest[i].map((x,k)=>x-other[j][k]-u*(other[j+1][k]-other[j][k]))});
+        }
+      }
+    });
+    return out;
+  }
+
   // Reusable uniform spatial grid. Modulo wrapping can add candidates, but the
   // exact distance test rejects them. Flat linked lists avoid allocation per cell.
   const cells=new Int32Array(32768);
@@ -1531,20 +1673,20 @@
    * @param {object[]} strands - guides on show: id, line, rest, r, links [mm]
    * @param {object} settings - settings of the case: mixMm, density [mm, kg/m3]
    * @returns {object[]} {a, i, s, b, j, u, stiff, ref}: piece i of loc a at the share s, piece j of loc b at the share u, spring between them, way from b to a at rest [none, none, share, none, none, share, N/mm, mm]
-   * @equation stiffness = weight x 1000 x 130 pi 1e-12 / (w1 + w2), the rate that `apply` in `sharedRoots` uses, times the mass that it moves
-   * @source `sharedRoots`
+   * @equation stiffness = weight x 1000 x 130 pi 1e-12 / (w1 + w2), the rate that `apply` in `sharedRoots` uses, times the mass that it moves. Grown locs that are one body: `bonds`
+   * @source `sharedRoots`; for combined locs an assumption
    * @limits none
    */
   function links(strands,settings){
     const found=sharedRoots(strands,settings);
-    return found?found.stations.map(({A,B,weight,ref,a,b})=>({a,i:A.i+1,s:A.b,b,j:B.i+1,u:B.b,stiff:weight*1.3e5*PI*1e-12/(A.w+B.w),ref})):[];
+    return [...(found?.stations??[]).map(({A,B,weight,ref,a,b})=>({a,i:A.i+1,s:A.b,b,j:B.i+1,u:B.b,stiff:weight*1.3e5*PI*1e-12/(A.w+B.w),ref})),...bonds(strands)];
   }
   /** What the rest of the simulator may call. The last argument is the living scalp of the case,
    * {lift(p, out), rootOf(id)} of lab/scalp/index.js. Without it the head does not give way and every
    * number is what it was before the scalp existed.
    */
   global.LabEngine={
-    generate,join,jointStats,settleOverhang,ground,links,
+    generate,join,jointStats,settleOverhang,ground,links,unite,
     pull:(strands,id,index,target,settings,scalp)=>withSkin(scalp,()=>pull(strands,id,index,target,settings)),
     metrics:(strands,scalp)=>withSkin(scalp,()=>metrics(strands)),
     settle:(strands,settings,scalp)=>withSkin(scalp,()=>settle(strands,settings)),

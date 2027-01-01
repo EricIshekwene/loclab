@@ -30,7 +30,7 @@ import {thickness} from './fibre.js'
 import {grownTo, hairsAlong} from './grown.js'
 import {cos, rise, sin} from './mathx.js'
 import {draw, purposes as P} from './random.js'
-import {outline, pieceAt} from './shape.js'
+import {outline, pieceAt, reachOf} from './shape.js'
 import {crossersOf} from './ties.js'
 import {bent} from './way.js'
 
@@ -271,14 +271,14 @@ function spreadOf({points, point}, way, joints, L) {
  * on all sides, 0 on the bare skin. `mat` = end of the mat over the skin, `closed` = from where on nobody looks into the loc from there [mm].
  */
 function bodyOf(h, S, joints, width) {
-  const wide = new Float32Array(joints + 1), dark = new Float32Array(joints + 1), ahead = new Float32Array(joints + 1), full = new Float32Array(joints + 1), [mat, closed] = matOf(S, width)
+  const wide = new Float32Array(joints + 1), dark = new Float32Array(joints + 1), ahead = new Float32Array(joints + 1), full = new Float32Array(joints + 1), [mat, closed] = matOf(S, width), reach = reachOf(h)
   let i = S.n
   for (let q = 0; q <= joints; q++) {
     const z = q / joints * h.L
     while (i > 0 && S.s[i - 1] < z) i--
     // In a mat the hair stands over its own holes, as close at the skin as further up.
     const j = max(0, min(S.n - 1, i - 1)), begun = z < mat ? 1 : min(1, z / max(.5, S.height))
-    wide[q] = z < S.height ? S.base : S.wide[j] / 2
+    wide[q] = (z < S.height ? S.base : S.wide[j] / 2) * reach(z)
     dark[q] = dimming(S.pack[z < S.height ? S.held : j], width) * begun * begun
     ahead[q] = (z < mat ? mat : h.L) - z; full[q] = z < mat ? 1 : min(1, dark[q])
   }
@@ -302,7 +302,7 @@ function matOf(S, width) {
 function tube(h, S, way, plan, joint, start) {
   const rings = max(3, ceil(h.L / plan.rings) + 1), {sides} = plan, total = rings * (sides + 1)
   const place = new Float32Array(4 * total), normal = new Int8Array(4 * total), at = new Float32Array(2 * total), colour = new Uint8Array(4 * total)
-  const index = new (total > 65535 ? Uint32Array : Uint16Array)(6 * sides * (rings - 1)), flat = new Float32Array(3 * total), A = new Float64Array(12)
+  const index = new (total > 65535 ? Uint32Array : Uint16Array)(6 * sides * (rings - 1)), flat = new Float32Array(3 * total), A = new Float64Array(12), reach = reachOf(h)
   let i = S.n, e = 0, t = 0
   for (let r = 0; r < rings; r++) {
     const z = min(h.L, r * h.L / (rings - 1))
@@ -316,7 +316,7 @@ function tube(h, S, way, plan, joint, start) {
     // Out of a mat it comes as a slender cone, where no eye gets to from the end of the mat either.
     const cone = start ? max(0, slender * (z - start)) / max(.01, wide / 2 * stem * tip) : 1
     // Kept in the same steps as in the colour below. What is under a tenth is not drawn, but its direction is still known to the shadow.
-    const inside = plan.shape ? 1 : max(4, round(255 * min(cone, ((1 - o) * .68 + o * .5) * closed))) / 255, R = wide / 2 * inside * stem * tip
+    const inside = plan.shape ? 1 : max(4, round(255 * min(cone, ((1 - o) * .68 + o * .5) * closed))) / 255, R = wide / 2 * inside * stem * tip * reach(z)
     way.at(z, A)
     for (let q = 0; q <= sides; q++, t++) {
       const a = 2 * PI * q / sides, ca = cos(a), sa = sin(a), rr = R * outline(S, j, f, a)
