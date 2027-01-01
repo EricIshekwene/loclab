@@ -36,10 +36,10 @@ another view, says so.
 | Inspect this loc | Click a loc: its label, then "Details" | loc: details |
 | Root | Label or card of the loc: "Zoom to its root" | loc: closer |
 | Fit loc | Card of the loc: "Show the whole loc" | loc: closer |
-| Dismiss selection | X on the label, or Esc | loc: details |
+| Dismiss selection | X on the label ("Let go of this loc"), or Esc | loc: details |
 | Play | Card "Tools": Moving, or Space | tools: motion |
 | Static | Card "Tools": Still, and "Back to rest" | tools: motion |
-| Earth | Card "Tools": "Let it hang under Earth's gravity" | tools: motion |
+| Earth | Card "Tools": "Let the hair hang" | tools: motion |
 | Tabs Hair, Growth, Vary, Inspect, Trials | Cards Hair, Head, Growth, Tools, Tests, and the card of a loc | start: cards |
 | Reset all | Card "Hair": "Reset everything" | hair: start again |
 | Presets, Apply | Menu "New head…" | hair: new head |
@@ -153,13 +153,27 @@ another view, says so.
 | Light of a studio, a window, the sun or a camera flash | Card "What to show", menu | view: light |
 | Only the picture, without any panel | M, card "What to show", menu. Esc or a tap brings the panels back | view: only the picture |
 | Small phones, phones on their side, tablets and laptops | The bars, the cards and the view arrange themselves | sizes: every button can be reached |
-| Find everything by name | Menu under "LocLab", Ctrl or ⌘ K | start: help |
+| Find everything by name | Menu under "LocLab", Ctrl or ⌘ K. It opens with a short list, everything else comes by typing | start: help |
+| A word while LocLab loads, and no floor before the head is there | The page itself | start: the first moments |
+| Messages that never cover the head or a card | Lower right, on small screens above the bars | start: messages |
+| Numbers with a decimal comma or with their unit, and a sentence when a number lies beyond a limit | Every number field | numbers: typing |
+| Each typed number is one step of undo, arrow keys and Page keys change it | Every number field | numbers: one undo for each |
+| A card that scrolls under a finger without moving a slider | Every slider on a touch screen | numbers: a finger that scrolls |
+| Which settings "Randomize" leaves alone, and a way to unlock them | "Which?" in the message after "Randomize", menu "Locked settings" | hair: randomize |
+| Mean length of the hair on the day shown | Line under the logo, also while time is dragged or runs | growth: the length of today |
+| Hair that gets longer stays in the picture | By itself, unless one spot is looked at closely | view: longer hair stays in the picture |
+| The highest pull of the last try | Label of the loc or hair that was pulled, until the next step | tools: the highest pull |
+| A saved picture with the head in the middle while a card is open | Menu "Save a picture" | files: picture beside a card |
 | Locs of nothing but their own hairs, grown day by day | Card "Hair": "Real hairs only" | grown: switch |
 | Their settings for the person, the hair, growth and care | Cards "Hair", "Head" and "Growth" | grown: every setting has a place |
 | What such a loc is made of | Card of the loc | grown: what a loc says about itself |
 | Which locs it has grown together with | Card of the loc, "Grown together with" | grown: locs that grow together |
 | Their retwist days | Track of the time card | grown: retwists on the time track |
-| Something done on a certain day: retwist, interlock, separate, wash, rain, night, cut, cut loose hair, pull out or break single hairs, new habits, sudden shedding, birth of a child | Card "Growth", "Care on a certain day", "Add" | care: every kind |
+| Something done on a certain day, 38 kinds: washing, products, life, care, changes, hair and body | Card "Growth", "Care on a certain day", "Add". The six usual ones come first, the others lie in folds | care: every kind |
+| Again and again, for ever or a number of times | Switch "Repeat" in the form. Small rings on the track of the time card | care: again and again |
+| What is known about it, and who says so | Button "What is known" in the form | care: what is known about it |
+| Two locs become one | "Combine locs", with the loc beside it | care: two locs become one |
+| A loc gets caught on something | "Snag", for the loc that is chosen | care: every kind |
 | Its day, its place on the head and its values | The form that opens there | care: a day, a place and its values |
 | Change it, take it off | Its line in the card, or its mark on the track of the time card | care: change it and take it off |
 | The same for a day that was typed, or by its name | "Add care on this day…" in the exact time, menu | care: from the menu and from a typed time |
@@ -177,7 +191,9 @@ another view, says so.
 | The same for a hair of a loc | "One single hair" in the card of the loc | loc: pluck or cut one hair |
 | Hair and growth of the square | Cards "Hair" and "Growth" | scalp: every setting has a place |
 | What this view leaves out | Card "Hair", "What is left out here" | scalp: what is left out |
-| The scalp of the full head cut open under a loc: every layer down to the bone, with the roots | `viewer.openSkin`, its button follows | window: cut open under a loc at the side |
+| The scalp cut open under a loc, in the middle of the view or at the edge of a piece: every layer down to the bone, with the roots | Switch "Look under the skin" in "What to show", button on the label and in the card of a loc, menu | under: every way in and out |
+| The name of every layer, its thickness, what it does, and a line to it | The card "Under the skin" beside the picture | under: names, lines and words |
+| Nothing hangs in front of the opening, and it stays while a loc is pulled | The same look | window: cut open under a loc at the side |
 | The same while a loc is pulled or the hair gets another length | The window stays where it is | window: it stays open while a loc is pulled and while the hair gets another length |
 | The same where the middle of the view lies | Without a chosen loc | window: in the middle of the view, and only on the full head |
 | Take back and redo steps of every view in the order in which they were made | The same two buttons and keys. The view changes when the step can only be seen in another one | history: steps of all views |

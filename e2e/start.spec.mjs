@@ -45,9 +45,57 @@ test('start: help', async ({app}) => {
   await page.keyboard.press('Control+k')
   const field = page.getByPlaceholder('What do you want to do?')
   await app.awaits(field, !app.phone)
+  // It starts with the few things that are needed often. All else comes by typing, and "?" is a word for help.
+  const options = page.getByRole('option')
+  expect(await options.count()).toBeLessThan(14)
+  for (const name of [/^New head/, /^Open a file/, /^Save this case/, /^Locked settings/, /^How LocLab works/]) await expect(options.filter({hasText: name})).toHaveCount(1)
+  await expect(page.getByText('Type to find any setting, loc, view or test.')).toBeVisible()
+  await field.fill('?'); await expect(options.first()).toContainText('How LocLab works'); await expect(options).toHaveCount(2)
   await field.fill('zzzz'); await expect(page.getByText('Nothing with that name.')).toBeVisible()
   await field.fill('gravity'); await page.keyboard.press('Enter')
   await expect(app.card).toHaveAttribute('aria-label', 'Tools'); await expect(app.row('gravity')).toBeInViewport()
+})
+
+test('start: messages', async ({app}) => {
+  // They stand beside the hair and over no other control, also while a card is open.
+  const {page} = app, note = app.told('Another head')
+  for (const card of ['', 'Hair']) {
+    if (card) await app.openCard(card)
+    await app.look(() => void lab.apply({length: 120})); await app.still(); await app.landed()
+    await page.getByRole('button', {name: 'Randomize'}).click(); await expect(note).toBeVisible(); await app.still(); await page.waitForTimeout(450)
+    const box = await note.boundingBox(), {width, height} = page.viewportSize(), where = card ? 'beside a card' : 'alone'
+    expect(box.x, where).toBeGreaterThanOrEqual(8); expect(box.x + box.width, where).toBeLessThanOrEqual(width - 8); expect(box.y + box.height, where).toBeLessThanOrEqual(height - 8)
+    const hidden = await page.evaluate(() => {
+      const note = document.querySelector('[data-sonner-toast]'), over = (x, y) => note.contains(document.elementFromPoint(x, y))
+      return [...document.querySelectorAll('button, [role=tab], input')].filter(el => !note.contains(el) && el.checkVisibility({visibilityProperty: true})).filter(el => { const r = el.getBoundingClientRect(); return r.width && over(r.x + r.width / 2, r.y + r.height / 2) }).map(el => el.getAttribute('aria-label') ?? el.textContent)
+    })
+    expect(hidden, where).toEqual([])
+    expect(await app.free(), `hair that stays in view, ${where}`).toBeGreaterThan(app.phone ? .8 : .97)
+    await note.getByRole('button', {name: 'Undo'}).click(); await expect(note).toBeHidden(); await app.still()
+  }
+})
+
+// On a slow line there is a word from the first moment on, and nothing stands on
+// the ground before the head is there, not even a shadow.
+test('start: the first moments', async ({browser}, {project}) => {
+  let go
+  const held = new Promise(open => { go = open })
+  const app = await alone(browser, project, '/', async context => {
+    await context.route(/\/assets\/index-[^/]*\.js$/, async route => { await held; await route.continue() })
+  }, {until: 'commit'}), {page} = app
+  await expect(page.getByText('Opening LocLab')).toBeVisible()
+  go()
+  await expect(page.getByRole('status').filter({hasText: /Starting the simulator|Shaping the locs/})).toBeVisible()
+  await expect(page.getByText('Opening LocLab')).toHaveCount(0)
+  await page.waitForFunction(() => window.lab?.viewer, null, {timeout: 30_000})
+  const grounds = await app.look(async () => {
+    const seen = new Set(), {viewer} = lab
+    for (let i = 0; i < 400 && !(viewer.headLoaded && viewer.floor.group.visible); i++) { seen.add(`${viewer.headLoaded}:${viewer.floor.group.visible}`); await new Promise(r => setTimeout(r, 25)) }
+    return {seen: [...seen], end: viewer.headLoaded && viewer.floor.group.visible}
+  })
+  expect(grounds.seen).not.toContain('false:true'); expect(grounds.end).toBe(true)
+  await app.still(); expect(app.trouble).toEqual([])
+  await app.context.close()
 })
 
 // Addresses from earlier versions still open the same case.

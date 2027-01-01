@@ -4,8 +4,12 @@ import {createRequire} from 'node:module'
 import {expect, test} from './app.mjs'
 import {faults} from './faults.mjs'
 
-const {eventKinds} = createRequire(import.meta.url)('../lab/hair/events.js')
+const load = createRequire(import.meta.url), {eventKinds} = load('../lab/hair/events.js'), {daysOf} = load('../lab/hair/care.js')
 const on = {'hair.on': true}, kinds = eventKinds.filter(k => k.ready), labelOf = kind => kinds.find(k => k.kind === kind).label
+// What is needed most is a button of its own. Everything else lies in the fold of its group.
+const usual = ['retwist', 'wash', 'separate', 'interlock', 'cut', 'product']
+// How often it comes again is asked for apart from the other values.
+const again = ['every', 'times'], valuesOf = ({options}) => options.filter(o => o.ready && !again.includes(o.key))
 const time = app => app.page.getByRole('region', {name: 'Time', exact: true})
 const mark = (app, name) => time(app).getByRole('button', {name, exact: true})
 const list = app => app.look(() => lab.case.events)
@@ -13,13 +17,21 @@ const loc = (app, id) => app.look(id => lab.case.grown.find(g => !id || g.id ===
 const chooser = app => app.card.getByRole('group', {name: 'What is done'})
 const form = app => app.card.getByRole('form')
 const line = (app, name, day) => app.card.getByRole('button', {name: new RegExp(`^${name}.*Day ${day}$`)})
+const choices = app => chooser(app).getByRole('button').evaluateAll(list => list.filter(b => b.textContent.trim() && !b.hasAttribute('aria-expanded')).map(b => b.textContent.trim()))
+const fold = (app, group) => chooser(app).getByRole('button', {name: new RegExp(`^${group}`), expanded: false})
+async function choose(app, name) {
+  const {kind, group} = kinds.find(k => k.label === name)
+  await expect(chooser(app)).toBeVisible()
+  if (!usual.includes(kind) && await fold(app, group).count()) await fold(app, group).click()
+  await chooser(app).getByRole('button', {name, exact: true}).click()
+}
 // Up to the form of one kind, by the button in the card.
 async function plan(app, name) {
   await app.button('Add care on a certain day').click()
-  await chooser(app).getByRole('button', {name, exact: true}).click()
+  await choose(app, name)
   await expect(form(app)).toHaveAccessibleName('Add: ' + name.toLowerCase())
 }
-const onDay = async (place, day) => { const field = place.getByRole('textbox', {name: 'On day'}); await field.fill(String(day)); await field.press('Tab') }
+const onDay = async (place, day) => { const field = place.getByRole('spinbutton', {name: 'On day'}); await field.fill(String(day)); await field.press('Tab') }
 const pick = async (app, place, name, option) => { await place.getByRole('combobox', {name}).click(); await app.page.getByRole('option', {name: option, exact: true}).click() }
 const done = async app => { await form(app).getByRole('button', {name: 'Add', exact: true}).click(); await expect(form(app)).toHaveCount(0); await app.still() }
 
@@ -28,7 +40,7 @@ test('care: a day, a place and its values', async ({app}) => {
   const before = await loc(app)
   await plan(app, 'Wash')
   // It starts on the day on screen, with the usual values.
-  await expect(form(app).getByRole('textbox', {name: 'On day'})).toHaveValue('120'); await expect(form(app)).toContainText('· today')
+  await expect(form(app).getByRole('spinbutton', {name: 'On day'})).toHaveValue('120'); await expect(form(app)).toContainText('· today')
   await onDay(form(app), 60); await expect(form(app)).toContainText('About 2 months · 60 days ago')
   await pick(app, form(app), 'Where', 'Crown')
   // Enter in a field takes its value and adds the wash.
@@ -47,13 +59,24 @@ test('care: every kind', async ({app}) => {
   test.slow()
   await app.given({...on, ageDays: 40}); await app.openCard('Growth')
   await app.button('Add care on a certain day').click()
-  expect((await chooser(app).getByRole('button').allInnerTexts()).filter(Boolean).sort()).toEqual(kinds.map(k => k.label).sort())
+  const first = await choices(app), all = [...first], groups = [...new Set(kinds.filter(k => !usual.includes(k.kind)).map(k => k.group))]
+  expect(first).toEqual(usual.map(labelOf))
+  for (const group of groups) {
+    const here = kinds.filter(k => k.group === group && !usual.includes(k.kind)).map(k => k.label)
+    // Closed it says in small print what it holds. Only one is open at a time.
+    await expect(fold(app, group)).toContainText(here.join(', ')); await fold(app, group).click()
+    await expect(chooser(app).getByRole('button', {expanded: true})).toHaveCount(1)
+    await expect.poll(async () => (await choices(app)).slice(first.length)).toEqual(here)
+    all.push(...here)
+  }
+  expect(all.sort()).toEqual(kinds.map(k => k.label).sort())
   await chooser(app).getByRole('button', {name: 'Add nothing'}).click(); await expect(chooser(app)).toHaveCount(0)
-  for (const [i, {kind, label, where, options}] of kinds.entries()) {
+  for (const [i, k] of kinds.entries()) {
+    const {kind, label, where, options} = k, shown = valuesOf(k)
     await plan(app, label)
-    const shown = options.filter(o => o.ready)
     expect(await form(app).locator('[data-setting]').evaluateAll(rows => rows.map(r => r.dataset.setting)), label).toEqual(shown.map(o => `${kind}.${o.key}`))
-    await expect(form(app).getByRole('combobox', {name: 'Where'})).toHaveCount(where === 'head' ? 0 : 1)
+    await expect(form(app).getByRole('combobox', {name: 'Where'})).toHaveCount((where === 'head' || kind === 'combine' ? 0 : 1) + shown.filter(o => o.label === 'Where' && o.options.length > 3).length)
+    await expect(form(app).getByRole('switch', {name: 'Repeat'})).toHaveCount(options.some(o => o.key === 'every') ? 1 : 0)
     await onDay(form(app), 3 * i + 2)
     await done(app)
     const added = (await list(app)).find(e => e.kind === kind)
@@ -68,6 +91,79 @@ test('care: every kind', async ({app}) => {
   const box = app.page.getByRole('dialog', {name: /^Day \d+ to \d+$/})
   await expect(box.getByRole('listitem')).toHaveCount(Number((await many.first().getAttribute('aria-label')).match(/\d+/)[0]))
   await app.page.keyboard.press('Escape'); await expect(box).toHaveCount(0)
+})
+
+test('care: again and again', async ({app}) => {
+  await app.given({...on, ageDays: 120, 'hair.separateBy': 0}); await app.openCard('Growth')
+  const before = await loc(app), last = async () => (await loc(app)).opening?.day ?? null, rings = () => time(app).locator('[data-again]').evaluateAll(list => list.map(el => +el.dataset.again))
+  expect(before.opening).toBeNull()
+  await plan(app, 'Separate roots'); await onDay(form(app), 10)
+  // Nothing about it is asked for before somebody wants it to come again.
+  await expect(app.row('separate.every')).toHaveCount(0)
+  await form(app).getByRole('switch', {name: 'Repeat'}).click()
+  await expect(app.row('separate.every').getByRole('spinbutton')).toHaveValue('14')
+  // No end, unless a number is given.
+  await expect(app.row('separate.times')).toContainText('for ever')
+  const times = app.row('separate.times').getByRole('spinbutton'); await times.fill('3'); await times.press('Tab')
+  await app.type('separate.every', 30); await expect(form(app)).toHaveCount(0)
+  const [event] = await list(app); expect(event).toMatchObject({kind: 'separate', day: 10, every: 30, times: 3})
+  await expect(line(app, 'Separate roots', 10)).toContainText('every 30 days · 3 times')
+  // The engine counts the same days as the rings on the time track.
+  expect(daysOf(event, 365)).toEqual([10, 40, 70]); expect(await rings()).toEqual([40, 70]); expect(await last()).toBe(70)
+  // Without an end it goes on as long as time does.
+  await line(app, 'Separate roots', 10).click()
+  await app.type('separate.times', 0); await expect.poll(async () => (await list(app))[0].times).toBe(0); await app.still()
+  expect(await last()).toBe(100); expect(await rings()).toEqual(daysOf({...event, times: 0}, 365).slice(1))
+  // So close together they are a line instead of rings.
+  await app.type('separate.every', 2); await expect.poll(async () => (await list(app))[0].every).toBe(2); await app.still()
+  expect(await rings()).toEqual([]); expect(await last()).toBe(120)
+  // Once again only once.
+  await app.card.getByRole('listitem').getByRole('switch', {name: 'Repeat'}).click(); await expect.poll(async () => (await list(app))[0].every).toBe(0); await app.still()
+  expect(await last()).toBe(10)
+})
+
+test('care: what is known about it', async ({app}) => {
+  const {page} = app, words = {measured: 'Measured', established: 'Established knowledge', derived: 'Worked out, not measured', professional: 'From practice, not measured', assumption: 'Nobody has measured this'}
+  await app.given({...on, ageDays: 30}); await app.openCard('Growth')
+  for (const kind of ['retwist', 'heat', 'shed', 'closetip']) {
+    const {label, fact} = kinds.find(k => k.kind === kind)
+    await plan(app, label); await form(app).getByRole('button', {name: 'What is known'}).click()
+    const box = page.getByRole('dialog', {name: words[fact.evidence]})
+    await expect(box).toContainText(fact.text)
+    if (fact.url) await expect(box.getByRole('link', {name: fact.source})).toHaveAttribute('href', fact.url)
+    if (kind === 'retwist') await faults(app, 'what is known')
+    // Esc closes only this.
+    await page.keyboard.press('Escape'); await expect(box).toHaveCount(0)
+    await form(app).getByRole('button', {name: 'Cancel'}).click()
+  }
+})
+
+test('care: two locs become one', async ({app}) => {
+  await app.given({...on, ageDays: 40}); await app.openCard('Growth')
+  const pair = await app.look(() => lab.case.pair), tie = async () => (await app.ask('growthOf', pair[0])).neighbours.find(n => n.id === pair[1])
+  expect((await tie())?.joinedMm ?? 0).toBeLessThan(1)
+  await plan(app, labelOf('combine')); await onDay(form(app), 20)
+  const others = form(app).getByRole('group', {name: `Loc ${pair[0]} with`})
+  await expect(others.getByRole('button')).toHaveText([pair[1]]); await expect(others.getByRole('button')).toHaveAttribute('aria-pressed', 'true')
+  await done(app)
+  expect(await list(app)).toEqual([expect.objectContaining({kind: 'combine', day: 20, where: {locs: pair}})])
+  await expect(line(app, labelOf('combine'), 20)).toContainText(pair.join(' and '))
+  // Both are still there and keep their names. They are one body now, up to where they ended on that day.
+  expect(await app.look(() => lab.case.pair)).toEqual(pair)
+  const {hairs, joinedMm} = await tie(); expect(hairs).toBeGreaterThan(300); expect(joinedMm).toBeGreaterThan(20)
+  await app.page.keyboard.press('Control+z'); await expect.poll(async () => (await list(app)).length).toBe(0); await app.still()
+  expect((await tie())?.joinedMm ?? 0).toBeLessThan(1)
+})
+
+test('care: a zero that has a word', async ({app}) => {
+  await app.given({...on, ageDays: 30}); await app.openCard('Growth')
+  await plan(app, labelOf('dry'))
+  const row = app.row('dry.minutes'), field = row.getByRole('spinbutton')
+  await field.fill('0'); await field.press('Tab')
+  await expect(row).toContainText('until dry'); await expect(field).toHaveAttribute('aria-valuetext', 'until dry')
+  await field.fill('25'); await field.press('Tab')
+  await expect(row).not.toContainText('until dry'); await expect(row).toContainText('min')
+  await done(app); expect((await list(app))[0]).toMatchObject({kind: 'dry', minutes: 25})
 })
 
 test('care: change it and take it off', async ({app}) => {
@@ -116,9 +212,9 @@ test('care: new habits', async ({app}) => {
   const before = await loc(app)
   await plan(app, labelOf('habits'))
   // It starts from what the head is used to.
-  await expect(app.row('habits.washEvery').first().getByRole('textbox')).toHaveValue('7')
+  await expect(app.row('habits.washEvery').first().getByRole('spinbutton')).toHaveValue('7')
   await onDay(form(app), 50)
-  const field = form(app).locator('[data-setting="habits.washEvery"]').getByRole('textbox')
+  const field = form(app).locator('[data-setting="habits.washEvery"]').getByRole('spinbutton')
   await field.fill('50'); await field.press('Tab'); await done(app)
   expect((await list(app))[0]).toMatchObject({kind: 'habits', day: 50, washEvery: 50})
   expect((await loc(app)).washes).toBeLessThan(before.washes / 1.5)
@@ -134,10 +230,10 @@ test('care: from the menu and from a typed time', async ({app}) => {
   // A day that was typed, without going there.
   await time(app).getByRole('button', {name: /^Day/}).click()
   const box = page.getByRole('dialog', {name: 'Go to an exact time'})
-  await box.getByRole('textbox', {name: 'Time'}).fill('33')
+  await box.getByRole('spinbutton', {name: 'Time'}).fill('33')
   await box.getByRole('button', {name: 'Add care on this day…'}).click(); await expect(box).toBeHidden()
-  await chooser(app).getByRole('button', {name: 'Interlock', exact: true}).click()
-  await expect(form(app).getByRole('textbox', {name: 'On day'})).toHaveValue('33')
+  await choose(app, 'Interlock')
+  await expect(form(app).getByRole('spinbutton', {name: 'On day'})).toHaveValue('33')
   await done(app)
   expect(await list(app)).toEqual([expect.objectContaining({kind: 'interlock', day: 33})]); expect(await app.value('ageDays')).toBe(80)
 })
@@ -152,8 +248,8 @@ test('care: on a square of scalp', async ({app}) => {
     const before = await plot()
     // Locs are cared for, this hair is loose.
     await app.button('Add care on a certain day').click()
-    expect((await chooser(app).getByRole('button').allInnerTexts()).filter(Boolean).sort()).toEqual(['cutloose', 'shed', 'childbirth'].map(labelOf).sort())
-    await chooser(app).getByRole('button', {name: labelOf('cutloose'), exact: true}).click()
+    expect((await choices(app)).sort()).toEqual(['cutloose', 'shed', 'childbirth'].map(labelOf).sort())
+    await choose(app, labelOf('cutloose'))
     await onDay(form(app), 90); await done(app)
     const cut = await plot()
     expect(cut.meanMm).toBeLessThan(before.meanMm - 5); expect(cut.hairs).toBe(before.hairs)
@@ -168,12 +264,17 @@ test('care: by keyboard, and what a screen reader meets', async ({app}) => {
   await app.given({...on, ageDays: 120}); await app.openCard('Growth')
   await app.button('Add care on a certain day').focus(); await page.keyboard.press('Enter')
   await expect(chooser(app)).toBeFocused(); await faults(app, 'what is done')
-  for (let i = 0; i < 12 && await focused() !== 'Night'; i++) await page.keyboard.press('Tab')
-  await page.keyboard.press('Enter')
+  // Through the usual six to the fold of things that happen in life, and into it.
+  const tabTo = async start => { for (let i = 0; i < 14 && !(await focused()).startsWith(start); i++) await page.keyboard.press('Tab'); expect(await focused()).toContain(start) }
+  await tabTo('Life'); await page.keyboard.press('Enter'); await expect(chooser(app).getByRole('button', {name: 'Night', exact: true})).toBeVisible(); await faults(app, 'an open fold')
+  await tabTo('Night'); await page.keyboard.press('Enter')
   await expect(form(app)).toBeFocused(); await faults(app, 'the form')
-  await page.keyboard.press('Tab'); await expect(form(app).getByRole('textbox', {name: 'On day'})).toBeFocused()
-  await page.keyboard.type('0'); await page.keyboard.press('Enter'); await app.still()
-  // The first night ends on day 1, and Enter adds it.
+  await page.keyboard.press('Tab'); await expect(form(app).getByRole('button', {name: 'What is known'})).toBeFocused()
+  await page.keyboard.press('Tab'); await expect(form(app).getByRole('spinbutton', {name: 'On day'})).toBeFocused()
+  // The first night ends on day 1. A day that was changed is only said first, and the next Enter adds it.
+  await page.keyboard.type('0'); await page.keyboard.press('Enter')
+  await expect(form(app).getByRole('alert')).toHaveText('The least here is 1.'); await faults(app, 'the form with a word about its day')
+  expect(await list(app)).toEqual([]); await page.keyboard.press('Enter'); await app.still()
   expect(await list(app)).toEqual([expect.objectContaining({kind: 'sleep', day: 1})])
   expect(await focused()).toBe('Add care on a certain day')
   await line(app, 'Night', 1).focus(); await page.keyboard.press('Enter')

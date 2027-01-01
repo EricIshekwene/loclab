@@ -1,5 +1,5 @@
 // Opening files and handing files to the person.
-import {toast} from 'sonner'
+import {tell} from './tell'
 import {lab} from './lab'
 
 export function save(name: string, data: Blob | string | object, type = 'application/json') {
@@ -8,7 +8,7 @@ export function save(name: string, data: Blob | string | object, type = 'applica
   link.href = url; link.download = name
   document.body.append(link); link.click(); link.remove()
   setTimeout(() => URL.revokeObjectURL(url), 10000)
-  toast('Saved as ' + name)
+  tell('Saved as ' + name)
 }
 export const saveJson = (name: string, data: object) => save(name + '.json', data)
 
@@ -20,7 +20,7 @@ export async function saveCase() {
 }
 export async function saveMotion() {
   const record = await lab.call('motionRecord')
-  if (record) saveJson('Motion-' + record.start.settings.seed, record); else toast('Nothing has moved yet. Pull something, or press Moving in the Tools card.')
+  if (record) saveJson('Motion-' + record.start.settings.seed, record); else tell('Nothing has moved yet. Pull something, or press Moving in the Tools card.')
 }
 // A saved picture always has every point of every hair, also of those that are
 // drawn more simply on screen because they are far away.
@@ -29,10 +29,10 @@ export async function savePicture() {
   let stopped = false
   const blob = await lab.run('Drawing every hair in full detail', tell => {
     tell({share: 0, stop: () => { stopped = true }})
-    return lab.viewer.photo({progress: share => tell({share}), stopped: () => stopped})
+    return lab.viewer.photo({free: true, progress: share => tell({share}), stopped: () => stopped})
   })
   if (blob) save(`LocLab-${seedOf()}.png`, blob)
-  else if (!stopped) toast('No picture was saved, because the view changed meanwhile.', {action: {label: 'Again', onClick: () => void savePicture()}})
+  else if (!stopped) tell('No picture was saved, because the view changed meanwhile.', {action: {label: 'Again', onClick: () => void savePicture()}})
 }
 
 const largest = 268435456
@@ -45,7 +45,7 @@ export async function openFile(file: File) {
     try { record = JSON.parse(await file.text()) } catch { throw Error('This file can’t be read. LocLab opens the .json files that it saved.') }
     const version = String(record?.version ?? '')
     if (version.startsWith('LocLab.Study')) {
-      if (await lab.openRecord(record)) { lab.show('tests', 'plan'); toast('The trial plan is open.') }
+      if (await lab.openRecord(record)) { lab.show('tests', 'plan'); tell('The trial plan is open.') }
       return
     }
     const trial = version === 'LocLab.Field.1', data = trial ? record.input : record
@@ -58,7 +58,7 @@ export async function openFile(file: File) {
     lab.setLayer(view.display === 'guide' ? 'guides' : view.display === 'roots' ? 'roots' : 'hair')
     lab.setView({trace: !!view.trace, probes: !!view.showProbes})
     lab.offerUndo(`${file.name} is open.`)
-    if (trial) { lab.store.set({trial: {amplitudeMm: c.amplitudeMm, friction: c.friction, steps: c.steps, compare: c.compare}}); lab.show('tests', 'roots'); toast('The contact test is ready to run again with the same press.') }
+    if (trial) { lab.store.set({trial: {amplitudeMm: c.amplitudeMm, friction: c.friction, steps: c.steps, compare: c.compare}}); lab.show('tests', 'roots'); tell('The contact test is ready to run again with the same press.') }
   })
 }
 export function chooseFile() {

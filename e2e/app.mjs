@@ -7,6 +7,7 @@
 import {readFile} from 'node:fs/promises'
 import {createRequire} from 'node:module'
 import {test as base, expect} from '@playwright/test'
+import {reading} from '../src/state/reading.ts'
 export {expect}
 const load = createRequire(import.meta.url)
 export const {setting, stock, lockable, stages, stageLengths, stageDiameters, patterns} = load('../lab/settings.js')
@@ -125,7 +126,7 @@ export class Studio {
 
   row(key) { return this.card.locator(`[data-setting="${key}"]`) }
   async type(key, text) {
-    const field = this.row(key).getByRole('textbox')
+    const field = this.row(key).getByRole('spinbutton')
     await field.fill(String(text)); await field.press('Enter')
     await this.still()
   }
@@ -148,16 +149,13 @@ export class Studio {
 
   // The value that a setting has when nobody changed it, at the present stage.
   async usual(key) { return stock(Number(await this.value('stage')))[key] ?? setting[key].value }
-  // What a person sees in the field of a setting: shares as a percentage.
-  shown(key, value) {
-    const {unit, max, share} = setting[key], percent = share || unit === 'share' || (!unit && max <= 1)
-    return percent ? Number((value * 100).toFixed(6)) : value
-  }
+  // What a person sees in the field of a setting: shares as a percentage, growth in mm a day.
+  shown(key, value) { return reading(setting[key]).show(value) }
   // Use everything that one setting has: type, slide, go back and lock.
   async use(key) {
     const {min, max, step, label} = setting[key], row = this.row(key), reads = () => this.value(key), grid = share => Number((min + Math.round((max - min) * share / step) * step).toFixed(6))
     await row.scrollIntoViewIfNeeded()
-    const usual = await this.usual(key), top = limitedBy[key] ? await this.value(limitedBy[key]) : max, field = row.getByRole('textbox')
+    const usual = await this.usual(key), top = limitedBy[key] ? await this.value(limitedBy[key]) : max, field = row.getByRole('spinbutton')
     const typed = [.3, .45, .6, .2, .1].map(grid).find(v => Math.abs(v - usual) > step && v <= top)
     // Not to where it was: there is nothing to reset then.
     const place = value => placeOf(setting[key], value), share = Math.abs(place(usual) - .8) < .1 ? .5 : .8, far = Math.min(valueAt(setting[key], share), top)
@@ -294,14 +292,14 @@ export class Studio {
 }
 
 // A page of its own, for what must not touch the page that the other tests share.
-export async function alone(browser, project, address, prepare = async () => {}, options = {}) {
+export async function alone(browser, project, address, prepare = async () => {}, {until = 'load', ...options} = {}) {
   const {viewport, deviceScaleFactor, isMobile, hasTouch, userAgent, baseURL} = project.use
   const context = await browser.newContext({viewport, deviceScaleFactor, isMobile, hasTouch, userAgent, baseURL, acceptDownloads: true, ...options}), app = new Studio(context, project.name === 'phone')
   await prepare(context)
   app.page = await context.newPage()
   app.page.on('pageerror', e => app.trouble.push(e.message))
   const [path, hash = ''] = address.split('#')
-  await app.page.goto(path + (path.includes('?') ? '&' : '?') + 'test' + (hash && '#' + hash))
+  await app.page.goto(path + (path.includes('?') ? '&' : '?') + 'test' + (hash && '#' + hash), {waitUntil: until})
   return app
 }
 

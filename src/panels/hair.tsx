@@ -24,7 +24,7 @@ function LocHair({className}: {className?: string}) {
       {grown ? <GrownHair /> : <ShapedHair />}
       <div className="mt-3 grid gap-2 border-t border-line pt-3">
         <SwitchRow name="Apply changes together" help="Collect several changes and make the hair once" on={together} set={on => lab.collect(on)} />
-        <Button variant="outline" size="sm" className="bg-card" onClick={() => void lab.act('Starting again', 'loadPreset', 3, true).then(() => lab.offerUndo('Everything is back to the start.'))}>Reset everything</Button>
+        <Button variant="outline" size="sm" className="bg-card" onClick={() => void lab.startOver()}>Reset everything</Button>
       </div>
     </Card>
   )

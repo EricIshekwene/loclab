@@ -13,6 +13,25 @@ async function details(app, which = 0) {
   return id
 }
 
+// A pointer exactly on the middle line of a loc once went through it: its distance came out a hair less than nothing.
+test('loc: met right on its middle line', async ({app}) => {
+  await app.landed()
+  const {asked, missed} = await app.look(() => {
+    const {viewer} = lab, missed = []; let asked = 0
+    for (const id of lab.case.pair) {
+      const {live} = viewer.hair.find(id)
+      for (let i = 6; i < live.length - 6; i += 3) {
+        const {x, y} = viewer.locate(live.subarray(i, i + 3)), near = viewer.pick(x + 1, y, 0)
+        // Another part of the hair may lie in front.
+        if (near?.id !== id || Math.abs(near.at - i / 3) > 1.5) continue
+        for (const [a, b] of [[0, 0], [5e-4, 0], [-5e-4, 0], [0, 5e-4], [0, -5e-4]]) { asked++; if (viewer.pick(x + a, y + b, 0)?.id !== id) missed.push(`${id} ${i / 3} ${a} ${b}`) }
+      }
+    }
+    return {asked, missed}
+  })
+  expect(asked).toBeGreaterThan(60); expect(missed).toEqual([])
+})
+
 test('loc: details', async ({app}) => {
   const {page} = app, id = await details(app), other = await app.look(() => lab.case.pair[1])
   const {length, hairs} = await app.look(() => lab.case.growth.find(g => g.id === lab.case.selected))
@@ -26,7 +45,7 @@ test('loc: details', async ({app}) => {
   await options.filter({hasText: next}).first().click(); await app.still()
   expect(await app.look(() => lab.case.pair)).toEqual([id, next])
   expect(await chosen(app)).toBe(id)
-  // Put it down: on its label, with Esc, or by clicking beside it. On a phone the label is short while the card is open.
+  // Put it down: on its label, with Esc, or by clicking beside it.
   if (app.phone) await app.card.getByRole('button', {name: `Close loc ${id}`}).click()
   await label(app, id).getByRole('button', {name: 'Let go of this loc'}).click()
   await expect.poll(() => chosen(app)).toBe('')
@@ -48,12 +67,11 @@ test('loc: closer', async ({app}) => {
   expect(root.tall).toBeLessThan(start.tall * .5)
   await app.press('Show the whole loc'); await app.landed()
   expect((await app.camera()).tall).toBeGreaterThan(root.tall * 1.5)
-  // From the label as well. On a phone it is short while the card is open.
-  if (app.phone) { await app.card.getByRole('button', {name: `Close loc ${id}`}).click(); await app.landed() }
-  await label(app, id).getByRole('button', {name: 'Zoom to the root'}).click(); await app.landed()
-  // Without the card there is more room, so the root can be shown larger.
-  const {tall} = await app.camera()
-  if (app.phone) expect(tall).toBeLessThan(root.tall); else expect(tall).toBeCloseTo(root.tall, 0)
+  // From the label as well. On a phone that is one short line without this button.
+  if (app.phone) { await app.press('Zoom to its root'); await app.landed(); await app.card.getByRole('button', {name: `Close loc ${id}`}).click() }
+  else await label(app, id).getByRole('button', {name: 'Zoom to the root'}).click()
+  await app.landed()
+  expect((await app.camera()).tall).toBeCloseTo(root.tall, 0)
   // The way back: both locs whole, as large as the screen allows.
   expect((await app.framed()).inside).toBeLessThan(.9)
   await page.getByRole('button', {name: 'Fit', exact: true}).click()
@@ -65,14 +83,14 @@ test('loc: own values', async ({app}) => {
   const id = await details(app), length = () => app.look(id => lab.viewer.hair.find(id).info.length, id), before = await length(), other = await app.look(() => lab.viewer.hair.find(lab.case.pair[1]).info.length)
   const fold = await app.unfold('Values of this loc only'), apply = fold.getByRole('button', {name: 'Apply to ' + id}), back = fold.getByRole('button', {name: 'As generated'})
   await expect(apply).toBeDisabled(); await expect(back).toBeDisabled()
-  const own = {'Length at the start': 120, Thickness: 6.5, 'Loose at the start': 3, 'Growth rate': .3}
-  for (const [name, value] of Object.entries(own)) await fold.getByRole('textbox', {name}).fill(String(value))
+  const own = {'Length at the start': 120, Thickness: 6.5, 'Loose hair at the start': 3, 'Growth rate': .3}
+  for (const [name, value] of Object.entries(own)) await fold.getByRole('spinbutton', {name}).fill(String(value))
   await apply.click(); await app.still()
   expect(await app.look(id => lab.case.edits[id], id)).toEqual({length: 120, diameter: 6.5, growth: 3, rate: .3})
   expect(await length()).toBeCloseTo(120, 0)
   expect(await app.look(() => lab.viewer.hair.find(lab.case.pair[1]).info.length)).toBeCloseTo(other, 1)
   // The root can be moved too.
-  await fold.getByRole('textbox', {name: 'Root, sideways'}).fill('12'); await app.page.keyboard.press('Enter'); await app.still()
+  await fold.getByRole('spinbutton', {name: 'Root, sideways'}).fill('12'); await app.page.keyboard.press('Enter'); await app.still()
   expect((await app.look(id => lab.case.edits[id], id)).u).toBe(12)
   await back.click(); await app.still()
   expect(await app.look(id => lab.case.edits[id], id)).toBeUndefined()
@@ -81,9 +99,11 @@ test('loc: own values', async ({app}) => {
 
 test('loc: one hair', async ({app}) => {
   const {page} = app, id = await details(app), released = () => app.look(() => lab.case.released.map(r => r.serial))
-  const fold = await app.unfold('One single hair'), number = fold.getByRole('textbox', {name: /^Hair number/})
+  const fold = await app.unfold('One single hair'), number = fold.getByRole('spinbutton', {name: /^Hair number/})
   await expect(number).toHaveValue('1')
+  // Also faster than the hairs are counted.
   await fold.getByRole('button', {name: 'Next hair'}).click(); await expect(number).toHaveValue('2')
+  await expect(number).toHaveAttribute('aria-label', /^Hair number, 1 to \d+$/)
   await fold.getByRole('button', {name: 'Previous hair'}).click(); await fold.getByRole('button', {name: 'Previous hair'}).click()
   const total = Number((await number.getAttribute('aria-label')).split(' to ')[1])
   await expect(number).toHaveValue(total.toLocaleString('en'))
@@ -120,10 +140,10 @@ test('loc: one hair', async ({app}) => {
 
 test('loc: pluck or cut one hair', async ({app}) => {
   await details(app)
-  const fold = await app.unfold('One single hair'), number = fold.getByRole('textbox', {name: /^Hair number/}), lost = () => app.look(() => lab.case.readings.lost)
+  const fold = await app.unfold('One single hair'), number = fold.getByRole('spinbutton', {name: /^Hair number/}), lost = () => app.look(() => lab.case.readings.lost)
   const long = serial => app.look(async serial => { const {line} = await lab.ask('showHair', serial); return line.slice(1).reduce((sum, p, i) => sum + Math.hypot(...p.map((v, k) => v - line[i][k])), 0) }, serial)
   await number.fill('30'); await number.press('Enter')
-  const before = await long(29), stays = fold.getByRole('textbox', {name: 'Length that stays on the head, mm'})
+  const before = await long(29), stays = fold.getByRole('spinbutton', {name: 'Length that stays on the head, mm'})
   expect(before).toBeGreaterThan(20)
   await stays.fill('12'); await stays.press('Enter'); await fold.getByRole('button', {name: 'Cut it to'}).click()
   await expect(app.told('Hair 30 is cut. 12.0 mm of it stay on the head.')).toBeVisible(); await app.still()

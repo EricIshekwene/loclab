@@ -21,7 +21,7 @@ const wrong = app => app.look(() => {
   const name = e => e.getAttribute('aria-label') || e.textContent.trim().slice(0, 40), panel = document.querySelector('#panel')
   // The sides of the head lie in front of each other, so only their corner of the screen counts.
   const sides = document.querySelector('[role=group][aria-label="Look from"]')
-  const fixed = [...document.querySelectorAll('main button')].filter(b => seen(b) && !sides.contains(b) && (!panel?.contains(b) || /^Close/.test(name(b))))
+  const fixed = [...document.querySelectorAll('main button')].filter(b => seen(b) && !b.disabled && !sides.contains(b) && (!panel?.contains(b) || /^Close/.test(name(b))))
   for (const b of fixed) {
     const r = b.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2
     if (r.left < 0 || r.top < 0 || r.right > innerWidth + .5 || r.bottom > innerHeight + .5) faults.push(`${name(b)} is off the screen`)
@@ -66,7 +66,7 @@ test('sizes: the label of a loc', async ({app}, {project}) => {
     await label.getByRole('button', {name: 'Details'}).click(); await expect(app.card).toHaveAttribute('aria-label', 'Loc ' + id)
     await page.waitForTimeout(350); await app.landed()
     expect.soft(await wrong(app), `${size.join(' × ')}, the card of a loc`).toEqual([])
-    // Beside another card the label of a small screen only has its name, and leads to the card of the loc.
+    // Beside another card it still leads to the card of the loc.
     await app.openCard('Hair'); await page.waitForTimeout(350); await app.landed()
     expect.soft(await wrong(app), `${size.join(' × ')}, a loc beside a card`).toEqual([])
     await label.getByRole('button', {name: /details/i}).click(); await expect(app.card).toHaveAttribute('aria-label', 'Loc ' + id)

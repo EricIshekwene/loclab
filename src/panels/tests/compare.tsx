@@ -3,9 +3,10 @@
 import {useEffect, useState} from 'react'
 import {reserved} from '#lab/series.js'
 import {Ask} from '@/components/app/ask'
+import {Said} from '@/components/app/setting-row'
 import {Note, Title, whole} from '@/components/app/stats'
 import {Button} from '@/components/ui/button'
-import {NumberField, NumberFieldInput} from '@/components/ui/number-field'
+import {NumberField} from '@/components/ui/number-field'
 import {save} from '@/state/files'
 import {lab, useCase, useSettings} from '@/state/lab'
 import {nextGrowth} from '../growth'
@@ -18,14 +19,14 @@ const last = 2147483646
 
 export function ComparePage() {
   const settings = useSettings(), selected = useCase(c => c.selected), pair = useCase(c => c.pair.join()), settling = useCase(c => c.settling), day = Number(settings.ageDays ?? 0), rooted = !!settings.arealRoots
-  const [found, setFound] = useState<Matched | null>(null), [asked, setAsked] = useState<number | null>(null), draw = Number(settings.productionKey ?? 0)
+  const [found, setFound] = useState<Matched | null>(null), [asked, setAsked] = useState<number | null>(null), [said, say] = useState(''), draw = Number(settings.productionKey ?? 0)
   useEffect(() => {
     let live = true
     void lab.call('matched').then(m => { if (live && m) setFound(m) })
     return () => { live = false }
   }, [settings, selected, pair, settling])
   const names = {selected: 'As on screen', untreated: 'Nothing done', retwist: `Retwist on day ${whole(day)}`}
-  const use = (key: number) => { if (key !== draw) void lab.apply({productionKey: key}).then(() => lab.offerUndo(`Growth ${key}. The head and day 0 stay the same.`)) }
+  const use = (key: number) => { if (key !== draw) void lab.offer(`Growth ${key}. The head and day 0 stay the same.`, lab.apply({productionKey: key})) }
   const try_ = (key: number | null) => { if (key === null || key === draw) return; if (reserved(key)) setAsked(key); else use(key) }
   const table = async () => {
     const text = await lab.act('Working out all locs', 'matchedFile') as string | undefined
@@ -33,7 +34,7 @@ export function ComparePage() {
   }
   return <>
     <Title>{found ? `Loc ${found.id} on day ${whole(day)}` : 'Working it out'}</Title>
-    {day === 0 && <Note className="mb-2">On day 0 all three are the same. Move the time to see a difference.</Note>}
+    {day === 0 && <Note className="mb-2">On day 0 nothing has grown yet, so only the retwist makes a difference. Move the time to see more.</Note>}
     {found && <>
       <table className="tabular w-full text-right text-[13px]">
         <caption className="sr-only">Lengths in millimetres for three kinds of care</caption>
@@ -53,10 +54,11 @@ export function ComparePage() {
     <Note className="mb-2">Which hairs rest and how fast each one grows is chance. A number stands for one outcome. The head and day 0 never change with it.</Note>
     <div className="flex items-center gap-1.5">
       <label className="flex flex-1 items-center gap-2 text-sm">Growth
-        <NumberField value={draw} min={0} max={last} step={1} disabled={!rooted} format={{useGrouping: false}} onValueCommitted={value => try_(value === null ? null : Math.round(value))}><NumberFieldInput className="h-8 w-28 text-right" aria-label="Number of the growth" /></NumberField>
+        <NumberField value={draw} min={0} max={last} grid={1} disabled={!rooted} set={try_} say={say} className="h-8 w-28 text-right" aria-label="Number of the growth" />
       </label>
       <Button size="sm" variant="secondary" disabled={!rooted || (!settings.cycling && !Number(settings.hairSpreadPct) && !Number(settings.idlePct)) || Number(settings.idlePct) === 100} onClick={() => void nextGrowth(settings)}>Another one</Button>
     </div>
+    <Said text={said} />
     <Note className="mt-1.5">{reserved(draw) ? 'This number is one of those kept for the final check.' : 'Every fifth number is kept for the final check.'}</Note>
 
     <Ask open={asked !== null} title="Look at a growth of the final check?" yes="Open it" onYes={() => use(asked!)} onClose={() => setAsked(null)}>

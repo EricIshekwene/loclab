@@ -13,8 +13,7 @@ import {Logo} from './marks'
 export const command = lab.keyName
 
 export function MenuButton({small = false}: {small?: boolean}) {
-  const locs = useCase(c => c.settings.count), length = useCase(c => c.settings.length), wide = useCase(c => c.settings.diameter)
-  const crop = useCase(c => !!c.settings.patch), today = useCase(c => c.long), plot = useCase(c => c.plot)
+  const shown = useLab(s => s.shown), plot = useCase(c => c.plot)
   return (
     <div className="pointer-events-auto flex flex-col items-start gap-1.5">
       <Hint text="Open, save, search and everything else" keys={command + 'K'}>
@@ -22,9 +21,9 @@ export function MenuButton({small = false}: {small?: boolean}) {
           <Logo className="size-7" />{!small && <>LocLab<ChevronDown className="text-muted-foreground" /></>}
         </Button>
       </Hint>
-      {locs !== undefined && !small && (
-        <p className="tabular pl-3 text-xs text-muted-foreground">
-          {plot ? `${sizeOf(plot)} · ${whole(plot.hairs)} hairs` : <>{crop ? '2 locs' : `${locs} locs`} · {today ? `about ${Math.round(today)} mm long today` : `${Number(length)} mm long · ${Number(wide)} mm thick`}</>}
+      {(shown || plot) && !small && (
+        <p className="tabular rounded-full bg-background/90 px-3 py-0.5 text-xs text-muted-foreground">
+          {plot ? `${sizeOf(plot)} · ${whole(plot.hairs)} hairs` : `${shown!.locs} locs · about ${Math.round(shown!.longMm)} mm long today`}
         </p>
       )}
     </div>

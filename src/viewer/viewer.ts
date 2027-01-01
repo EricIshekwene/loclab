@@ -1,6 +1,7 @@
 // The 3D view. It owns the canvas, the camera and everything that is drawn,
 // and knows nothing about the interface around it.
 import * as THREE from 'three'
+import type {Label} from './scalp.worker'
 import type {Level, Pose, Row, Settings, Strands} from '@/sim/protocol'
 import type {Wanted} from '@/sim/client'
 import {CameraRig, directions, lens, type Direction, type Insets, type View} from './camera'
@@ -126,10 +127,9 @@ export class Viewer {
   private patient: boolean
   private aside = false
   private again = false
-  // Counts what has changed in the scene. A picture in pieces is dropped when
-  // that happens, and the next one is drawn in one go (`whole`).
+  // Counts what has changed in the scene. A picture in pieces is dropped when that happens.
   private changes = 0
-  private whole = false
+  private dropped = 0
   // The browser fetches a new picture from the canvas with the next frame, and waits for all
   // work that the graphics have been given by then. So another picture begins one frame later.
   private fresh = false
@@ -149,6 +149,7 @@ export class Viewer {
     const gl = this.gl = this.renderer.getContext() as WebGL2RenderingContext, info = gl.getExtension('WEBGL_debug_renderer_info')
     const card = info ? String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) : '', small = matchMedia('(pointer: coarse)').matches
     this.slow = this.patient = software.test(card)
+    if (this.slow) this.bearable = 2e6
     this.renderer.setPixelRatio(1)
     this.renderer.shadowMap.enabled = true
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap
@@ -174,10 +175,9 @@ export class Viewer {
     this.model.add(this.shape, this.hair.group, this.extras.group)
     this.model.add(this.patch.group, this.window.group)
     this.window.onhairs = gone => { this.hair.setCutOut(gone); this.sheltered = false }
-    this.window.onready = () => { if (this.peeks) this.lookUnder() }
     // The hairs of a picture bring the same shade and the same openings once more.
     this.hair.onopenings = () => { if (!this.taking) this.opening.ask(this.hair.complete) }
-    this.skins.onchange = () => { if (this.skins.opened) this.opening.done(this.hair.complete); this.hair.shadowChanged = true; this.redraw() }
+    this.skins.onchange = () => { if (this.skins.opened) this.opening.done(this.hair.complete); this.hair.shadowChanged = true; if (this.peeks) this.lookUnder(); this.redraw() }
     this.scene.add(this.model, this.lights.group, this.floor.group)
     this.rig.camera.layers.enableAll()
     this.rig.reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -306,35 +306,60 @@ export class Viewer {
   // be seen. `u` and `v` are the middle of the cut face, as `placeUnder` gives them. Null closes it.
   openSkin(place: {u: number; v: number; sideMm?: number; toward?: number[]; id?: string} | null) {
     const to = place && !this.settings.patch ? {sideMm: 20, toward: this.viewerSide(), ...place} : null
-    if (!to) this.peeks = false
+    this.peeks = false
     this.window.show(to, this.settings, this.holes)
     this.hair.shadowChanged = true
     this.invalidate()
   }
   get openedSkin() { return this.window.open }
-  // Flies to where one sees best into the window, as soon as it is there: from half way between above and the side that it opens to.
+  // Flies to where one sees the layers best: into the window of the head as soon as it is there, from half way between above
+  // and the side that it opens to, or at the cut face of the scalp that two locs or a square stand on.
   lookUnder(now = false) {
-    const {view} = this.window
-    this.peeks = !view && !!this.window.open
-    if (!view) return
-    const points = this.window.corners().flatMap(p => this.model.localToWorld(b.fromArray(p)).toArray())
-    a.fromArray(view.normal).add(b.fromArray(view.toward)).normalize().applyQuaternion(this.model.quaternion)
+    const {waits, open} = this.window, side = waits ? null : this.cutSide
+    // The shape of the cut is still on its way.
+    this.peeks = !side
+    if (!side) return
+    const points = open ? this.window.corners().flatMap(p => this.model.localToWorld(b.fromArray(p)).toArray()) : cornersOf(new THREE.Box3().setFromObject(this.patch.group))
+    a.copy(side.up).multiplyScalar(open ? 1 : .3).add(side.out).normalize().applyQuaternion(this.model.quaternion)
     this.fly(this.rig.frame(new Float32Array(points), Math.atan2(a.x, -a.y), Math.asin(Math.max(-1, Math.min(1, a.z))), 1.25), now)
   }
   private peeks = false
   // The names of the layers in the window, with a point in the frame of the head for each, and where to look at it from.
   get skinLabels() { return this.window.labels }
   get skinView() { return this.window.view }
+  // The same wherever the scalp is cut. Of the two pieces under two locs the one further to the right has the names.
+  get layerNames(): Label[] {
+    if (this.window.open) return this.window.labels
+    const {labels} = this.patch, [first = none, second] = labels
+    return second?.length && (!first.length || this.locate(second[0].point).x > this.locate(first[0].point).x) ? second : first
+  }
+  // The cut face: a point at its upper edge, the way out of it, and the way out of the skin there.
+  private get cutSide() {
+    const {view} = this.window, at = new THREE.Vector3(), out = new THREE.Vector3(), up = new THREE.Vector3()
+    if (view) return {at: at.fromArray(view.point), out: out.fromArray(view.toward), up: up.fromArray(view.normal)}
+    const list = this.layerNames
+    if (list.length < 2) return null
+    // A piece of scalp has the names on its front side: that is where v, the angle from the front to the back of the head, gets smaller.
+    up.fromArray(list[0].point).sub(at.fromArray(list.at(-1)!.point)).normalize()
+    at.fromArray(list[0].point)
+    for (const k of ['x', 'y', 'z'] as const) { b.copy(at)[k] -= .5; out[k] = this.onScalp(b)[1]; b[k] += 1; out[k] -= this.onScalp(b)[1] }
+    out.addScaledVector(up, -out.dot(up)).normalize()
+    return {at, out, up}
+  }
+  // Is it turned to the eye?
+  facesCut() { const side = this.cutSide; return !!side && this.model.worldToLocal(a.copy(this.rig.camera.position)).sub(side.at).dot(side.out) > 0 }
   // The place on the scalp under a loc, and the side that it does not hang to. Without a loc:
   // where the middle of the view meets the head.
   placeUnder(id = ''): {u: number; v: number; toward?: number[]; id?: string} | null {
-    const loc = id ? this.hair.find(id) : null, wide = Number(this.settings.width ?? 1), deep = Number(this.settings.depth ?? 1)
+    const loc = id ? this.hair.find(id) : null
     if (loc) { const [u, v] = loc.info.box, side = freeSide(loc.live, loc.info.normal as unknown as number[]) as number[] | null; return {u, v, id, ...(side ? {toward: side} : {})} }
     const hit = this.head ? this.rig.ray(this.size.width / 2, this.size.height / 2, caster).intersectObject(this.head, false)[0] : null
     if (!hit) return null
-    const p = this.toModel(hit.point), [u, v] = scalpUV(p.x / wide, 8 + (p.y - 8) / deep, p.z) as number[]
+    const [u, v] = this.onScalp(this.toModel(hit.point))
     return {u, v}
   }
+  // The two angles of a place on the scalp, for a head of any width and depth.
+  private onScalp(p: THREE.Vector3) { return scalpUV(p.x / Number(this.settings.width ?? 1), 8 + (p.y - 8) / Number(this.settings.depth ?? 1), p.z) as number[] }
   // The direction to the eye, in the frame of the head.
   private viewerSide() { return this.rig.camera.position.clone().sub(this.model.localToWorld(a.set(0, 8, 53))).applyQuaternion(turnA.copy(this.model.quaternion).invert()).normalize().toArray() }
   private frameLights() {
@@ -393,6 +418,8 @@ export class Viewer {
   }
   // Bring everything back into view from where the camera is now.
   fit(now = false) { const {to} = this.rig.destination; this.fly(this.rig.frame(this.points(), to.yaw, to.pitch), now) }
+  // Is all that is on show in the picture, from wherever it is looked at?
+  sees() { return this.rig.sees(this.points()) }
   // Does the view still hold what is on show, without much empty space around it?
   holds() {
     const {to} = this.rig.destination, best = this.rig.frame(this.points(), to.yaw, to.pitch), size = 2 * best.distance * Math.tan(best.lens / 360 * Math.PI) / to.tall
@@ -467,7 +494,8 @@ export class Viewer {
       for (let i = 3 * Math.max(1, Math.floor(begin) + 1); i < last && i / 3 - 1 < end; i += 3) {
         a.fromArray(live, i - 3); b.fromArray(live, i)
         if (i / 3 > end) b.lerp(a, i / 3 - end)
-        const off = Math.sqrt(local.distanceSqToSegment(a, b, onRay, onLoc)), middle = onRay.distanceTo(local.origin)
+        // Right on the middle line rounding can make the square a little less than nothing.
+        const off = Math.sqrt(Math.max(0, local.distanceSqToSegment(a, b, onRay, onLoc))), middle = onRay.distanceTo(local.origin)
         if (off > info.radius + (slack && Math.max(.6, slack / this.rig.density(middle)))) continue
         // Its surface lies in front of its middle. Where the pointer is on the
         // loc, the spot is exactly under the pointer.
@@ -616,7 +644,7 @@ export class Viewer {
     }, {passive: false})
   }
 
-  private dragging = false
+  dragging = false
   private holdsLoc = false
   // A finger may land further beside a hair than a mouse.
   private aimAt(x: number, y: number, touch: boolean, hit: Hit | null): Aim {
@@ -766,22 +794,21 @@ export class Viewer {
     else if (this.news) this.arrived()
   }
   // Draws a picture while the page goes on, and puts it there when it is ready.
-  // A still picture comes in pieces, so that a hand that wants to turn the view
-  // does not wait for all of it.
+  // A still one that takes long comes in steps, so that a hand that wants to turn the
+  // view does not wait for all of it.
   private async beside(from: number, moving: boolean, still: boolean, labels: (() => void) | void) {
     const {changes, frameTarget: {width, height}} = this, hairs = this.hair.progress.first === 1
-    const pieces = still && this.lit && !this.whole && !this.renderer.shadowMap.needsUpdate ? this.hair.pieces(this.bite) : []
+    // Of hairs only the single ones on a square throw shadows, and those come with the whole picture. After
+    // several pictures that were given up, one is drawn to its end whatever comes.
+    const steps = still && this.long && this.lit && this.dropped < 4 && !(this.plot && this.renderer.shadowMap.needsUpdate)
     this.aside = true; this.drawing++
     let dropped = false
-    if (pieces.length > 1) {
-      const aim = this.slow ? 150 : 30
-      for (const piece of [null, ...pieces]) {
-        const begin = performance.now()
-        this.paint(piece ? [layers.hair] : [layers.solid, layers.core], piece?.objects)
+    if (steps) {
+      for (const step of this.steps()) {
+        step()
         await this.finished()
         if (this.disposed) return
         if (dropped = this.changes !== changes) break
-        if (piece) this.bite = Math.max(3e4, Math.min(4e6, this.bite * Math.max(.5, Math.min(2, aim / Math.max(1, performance.now() - begin)))))
       }
       if (!dropped) { this.paint([layers.marks]); this.gather() }
     } else {
@@ -790,7 +817,8 @@ export class Viewer {
       await this.finished()
       if (this.disposed) return
     }
-    this.whole = dropped
+    this.dropped = dropped ? this.dropped + 1 : 0
+    if (still && !dropped) this.long = performance.now() - from > 300
     this.aside = false; this.drawing--
     // A picture of another size cannot be shown any more.
     if (!dropped && this.frameTarget.width === width && this.frameTarget.height === height) { this.show(still); labels?.() }
@@ -799,6 +827,21 @@ export class Viewer {
     if (this.again || moving || dropped) { this.again = false; this.next() } else this.goOn()
     if (this.settled) this.calm()
   }
+  // The steps of a still picture: first what is solid, with the shadows, and then the
+  // hairs from the back to the front. Each of those takes about as long as one may have to wait.
+  private *steps() {
+    const aim = this.slow ? 150 : 30
+    yield () => this.paint([layers.solid, layers.core])
+    let begin = performance.now()
+    for (const objects of this.hair.pieces(() => this.bite)) {
+      yield () => this.paint([layers.hair], objects)
+      const now = performance.now()
+      this.bite = Math.max(3e4, Math.min(4e6, this.bite * Math.max(.5, Math.min(2, aim / Math.max(1, now - begin)))))
+      begin = now
+    }
+  }
+  // Whether the last still picture took so long that the next one comes in steps.
+  private long = true
   // Hair is still on its way.
   private get filling() { return !this.bare && !this.hair.complete }
   // Something is moving: draw again, and quickly.
@@ -832,7 +875,7 @@ export class Viewer {
       }
     }
     // Without a graphics card the very first look is coarser, and so it is there sooner.
-    if (filling && this.slow) { this.quality = 1 / 8; if (this.hair.waits) this.fitTargets(.5) }
+    if (filling && this.slow) { this.quality = 1 / 8; this.hair.sketch = true; if (this.hair.waits) this.fitTargets(.5) }
     this.news = false
 
     const still = !moving && !filling
@@ -870,8 +913,9 @@ export class Viewer {
     }
   }
   private waits = 0
-  // Many thin lines in view and no graphics card that could draw them quickly.
-  private get laborious() { return this.slow && this.hair.segments > 6e5 && this.hair.densest < 6 }
+  // So many lines in view that it takes long without a graphics card. Near by, hairs are wider and
+  // need several pictures to look smooth, unless a single one already takes seconds.
+  private get laborious() { const {segments, densest} = this.hair; return this.slow && segments > (densest < 6 ? 6e5 : 4e6) }
 
   // The light on the chosen loc. In the hand a loc shows its own color, so that its hairs can be seen.
   private lightUp() { return this.hair.light(performance.now(), this.holdsLoc, this.rig.reducedMotion) }
@@ -882,16 +926,26 @@ export class Viewer {
   private adapt(moving: boolean, continuous: boolean, ms: number) {
     if (!moving || this.steady) {
       this.quality = 1
+      this.hair.sketch = false
       if (this.scale !== 1) this.fitTargets(1)
       return
     }
-    const most = this.slow ? 1 : Math.min(1, lively / Math.max(1, this.hair.segments))
-    if (!continuous) { this.quality = Math.min(most, this.start.quality); this.fitTargets(this.start.scale); return }
+    const {segments} = this.hair, most = Math.min(1, (this.slow ? 1e6 : lively) / Math.max(1, segments))
+    if (!continuous) {
+      this.quality = Math.min(most, this.start.quality); this.fitTargets(this.start.scale)
+      // It may have been slow for another reason, so a little more is tried every time.
+      if (!this.slow) this.bearable *= 1.1
+      this.hair.sketch = segments > this.bearable
+      return
+    }
     this.slowest += (ms - this.slowest) * (ms > 120 ? .8 : .3)
     // Near by, the time goes into pixels, so a coarser picture helps most. From
     // afar it goes into the number of hairs. A fast card stops at `lively`, so
     // that turning stays smooth on a screen with 120 pictures a second.
     const near = this.rig.density() * this.ratio > 12
+    // In a close-up no hair can be left out. There the lighter drawing of each loc takes over.
+    if (near && !this.hair.sketch && this.slowest > 60 && this.scale <= .5) { this.bearable = .8 * segments; this.slowest *= .3 }
+    this.hair.sketch ||= segments > this.bearable
     if (this.slowest > 27) {
       if (this.scale > .5 && (near ? this.slowest > 45 : this.slowest > 60 && this.quality <= 1 / 15)) { this.fitTargets(.5); this.slowest *= .4 }
       else this.quality = Math.max(1 / 16, this.quality * Math.max(.3, Math.min(.72, 27 / this.slowest)))
@@ -903,6 +957,8 @@ export class Viewer {
   }
   // What the last motion could keep up with. The next one begins there.
   private start = {quality: 1, scale: 1}
+  // With more lines than this in view, the finest drawing of a close-up is too slow for a motion.
+  private bearable = Infinity
   private wasMoving = false
 
   // Step `i` of a smooth picture: the view moves by a part of a pixel, and the
@@ -942,7 +998,8 @@ export class Viewer {
     renderer.info.reset()
     const height = this.size.height * this.ratio
     this.hair.update(rig.camera, height, model.matrixWorld, still ? 1 : this.quality, this.fixedLevel, this.scale * this.finer)
-    this.floor.update(rig.pitch, rig.density(), !this.settings.patch)
+    // No shadow on the ground before something stands on it.
+    this.floor.update(rig.pitch, rig.density(), !this.settings.patch && this.headLoaded)
     // The studio turns with the viewer, so the light is good from all sides.
     if (this.lights.follow(rig.yaw, rig.pitch)) this.hair.shadowChanged = true
     // The first shapes already cast the shadows of the finished locs.
@@ -1052,8 +1109,8 @@ export class Viewer {
   }
   // The view as a file, with every generated point of every hair. With `full`
   // false it is the picture on screen.
-  async photo(options: {scale?: number; clear?: boolean; full?: boolean; progress?(share: number): void; stopped?(): boolean} = {}): Promise<Blob | null> {
-    const {scale = 1, clear = false, full = true, progress = () => {}, stopped = () => false} = options
+  async photo(options: {scale?: number; clear?: boolean; full?: boolean; free?: boolean; progress?(share: number): void; stopped?(): boolean} = {}): Promise<Blob | null> {
+    const {scale = 1, clear = false, full = true, free = false, progress = () => {}, stopped = () => false} = options
     // Hair can still be on its way. Somebody who doesn't want to wait for it gets an answer at once.
     const there = this.whenSettled().then(() => true)
     while (!await Promise.race([there, new Promise(r => setTimeout(r, 100))])) if (stopped()) return null
@@ -1068,9 +1125,11 @@ export class Viewer {
     const data = new Uint8Array(4 * w * h)
     this.renderer.readRenderTargetPixels(target, 0, 0, w, h, data)
     target.dispose()
-    const canvas = new OffscreenCanvas(w, h), context = canvas.getContext('2d')!, image = context.createImageData(w, h)
-    for (let y = 0; y < h; y++) image.data.set(data.subarray(4 * w * (h - 1 - y), 4 * w * (h - y)), 4 * w * y)
-    context.putImageData(image, 0, 0)
+    // `free`: only what lies around the middle of the free part, so that open cards don't push the head to one side.
+    const {offset, width} = this.rig, x = free ? 2 * Math.round(offset.x * w / width) : 0, y = free ? 2 * Math.round(offset.y * w / width) : 0
+    const canvas = new OffscreenCanvas(w - Math.abs(x), h - Math.abs(y)), context = canvas.getContext('2d')!, image = context.createImageData(w, h)
+    for (let row = 0; row < h; row++) image.data.set(data.subarray(4 * w * (h - 1 - row), 4 * w * (h - row)), 4 * w * row)
+    context.putImageData(image, -Math.max(0, x), -Math.max(0, y))
     return canvas.convertToBlob({type: 'image/png'})
   }
 
@@ -1098,4 +1157,6 @@ function around(loc: HairLayer['locs'][number], i: number, more: number, put: (x
 function halton(i: number, base: number) { let f = 1, r = 0; while (i > 0) { f /= base; r += f * (i % base); i = Math.floor(i / base) } return r }
 const middle = new THREE.Vector3(0, 8, 53), offset = new THREE.Vector3()
 const caster = new THREE.Raycaster(), local = new THREE.Ray(), inverse = new THREE.Matrix4(), plane = new THREE.Plane()
+const none: Label[] = []
+const cornersOf = ({min, max}: THREE.Box3) => [min.x, max.x].flatMap(x => [min.y, max.y].flatMap(y => [min.z, max.z].flatMap(z => [x, y, z])))
 const a = new THREE.Vector3(), b = new THREE.Vector3(), onRay = new THREE.Vector3(), onLoc = new THREE.Vector3(), way = new THREE.Vector3(), turnA = new THREE.Quaternion()

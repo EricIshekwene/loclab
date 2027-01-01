@@ -72,7 +72,7 @@ test('tests: with and without care', async ({app}) => {
   const {page} = app
   await app.given({ageDays: 90})
   await app.openTest('With and without care')
-  const rows = app.card.getByRole('row'), number = app.card.getByRole('textbox')
+  const rows = app.card.getByRole('row'), number = app.card.getByRole('spinbutton')
   await expect(rows).toHaveCount(4)
   const loose = async i => Number(await rows.nth(i).getByRole('cell').first().innerText())
   // A retwist on this day leaves less loose hair than doing nothing.
@@ -97,9 +97,9 @@ test('tests: root contact', async ({app}) => {
   const {card, page} = app
   await app.given({ageDays: 30})
   await app.openTest('Press two roots together')
-  const press = card.getByRole('textbox', {name: 'Press from each side, µm'})
+  const press = card.getByRole('spinbutton', {name: 'Press from each side, µm'})
   await press.fill('100'); await press.press('Enter')
-  const hard = await app.unfold('How hard and how long'), friction = hard.getByRole('textbox', {name: 'Friction'})
+  const hard = await app.unfold('How hard and how long'), friction = hard.getByRole('spinbutton', {name: 'Friction'})
   await friction.fill('.4'); await friction.press('Enter')
   await hard.getByRole('group', {name: 'Time of each phase'}).getByRole('button', {name: '3.2 ms'}).click()
   await hard.getByRole('group', {name: 'Time of each phase'}).getByRole('button', {name: '1.6 ms'}).click()
@@ -121,7 +121,7 @@ test('tests: root contact', async ({app}) => {
   await pairs.getByRole('button', {name: 'Show both hairs'}).click()
   await expect.poll(() => marks(app, 'touch')).toBe(true)
   await expect(pairs).toContainText(/overlap by|apart|touch/)
-  const number = pairs.getByRole('textbox', {name: /^Pair, 1 to/})
+  const number = pairs.getByRole('spinbutton', {name: /^Pair, 1 to/})
   if (Number((await number.getAttribute('aria-label')).split(' to ')[1]) > 1) { await pairs.getByRole('button', {name: 'Next pair'}).click(); await expect(number).toHaveValue('2'); await pairs.getByRole('button', {name: 'Previous pair'}).click() }
   await pairs.getByRole('button', {name: 'Hide them'}).click()
   await expect.poll(() => marks(app, 'touch')).toBe(false)
@@ -149,7 +149,7 @@ test('tests: parting', async ({app}) => {
   await expect(card).toContainText(/Pairs of hairs that touch\d+/)
   // Pull one hair of a pair.
   const two = await app.unfold('Pull two hairs that touch'), moment = two.getByRole('group', {name: 'Moment to show'})
-  for (const [name, value] of [['Pull', '.08'], ['The grip holds up to', '.02']]) { const field = two.getByRole('textbox', {name, exact: true}); await field.fill(value); await field.press('Enter') }
+  for (const [name, value] of [['Pull', '.08'], ['The grip holds up to', '.02']]) { const field = two.getByRole('spinbutton', {name, exact: true}); await field.fill(value); await field.press('Enter') }
   await two.getByRole('group', {name: 'Hair to pull'}).getByRole('button').nth(1).click()
   await two.getByRole('button', {name: 'Pull', exact: true}).click(); await app.still()
   await expect(two.getByRole('status')).toContainText(/The grip slipped|The grip held/)
@@ -195,6 +195,13 @@ test('tests: crossings', async ({app}) => {
   const list = card.getByRole('list', {name: 'Hairs that cross over'}), first = list.getByRole('button', {pressed: true})
   await expect(first).toHaveCount(1); const one = await first.innerText()
   await app.button('Show the next one').click(); await app.landed(); await expect(first).not.toHaveText(one)
+  // The list stays until the next one is there.
+  const gone = app.look(() => new Promise(done => {
+    let times = 0
+    const watch = setInterval(() => { if (!document.querySelector('[aria-label="Hairs that cross over"]')) times++ }, 16)
+    setTimeout(() => { clearInterval(watch); done(times) }, 3000)
+  }))
+  await app.given({ageDays: 95}); expect(await gone).toBe(0); await app.given({ageDays: 90})
   const {name, json} = await app.file(() => app.button('Save the list').click())
   expect(name).toMatch(/^LocLab-crossings-\d+-day-90\.json$/); expect(json.pair ?? json.input?.pair).toBeTruthy()
   // Two hairs to pull past each other.

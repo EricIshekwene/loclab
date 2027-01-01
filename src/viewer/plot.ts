@@ -108,7 +108,9 @@ void lightOn(Point o, vec3 world, mat3 room, float breadth, float open, int poin
   if (uRim.x > 0.) gets.y = between(uRimShadow, uRimShadowMatrix, uRimFrom, world, uLampSize.y, turn);
   if (uFill.x > 0.) { vec3 f = uFillFrom * room; gets.z = through(o.out_, vec3(dot(f, uFlatAlong), dot(f, uFlatOver), dot(f, uFlatUp))); }
   vec3 along = vec3(dot(T, uKeyFrom), dot(T, uRimFrom), dot(T, uFillFrom)), across = sqrt(max(vec3(0.), 1. - along * along)) * gets;
-  vEven = .45 * albedo * (uKey * across.x + uRim * across.y + uFill * across.z) + mix(uGround, uSky, .5 + .5 * N.z) * open * (.3 * albedo + .006);
+  // Hairs that stand alone mirror more of the room than those of a loc, see sheen: 3 % from above, 5 % from the side.
+  float edge = 1. - abs(dot(N, V));
+  vEven = .45 * albedo * (uKey * across.x + uRim * across.y + uFill * across.z) + mix(uGround, uSky, .5 + .5 * N.z) * open * (.3 * albedo + .032 + .022 * edge * edge);
   vec2 none;
   // The weak light from the front has no sharp shine of its own.
   if (uFill.x > 0.) vEven += uFill * gets.z * shine(T, vFace, V, uFillFrom, uLampSize.z, breadth, N, none);

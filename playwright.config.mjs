@@ -3,7 +3,7 @@
 // e2e/FUNCTIONS.md.
 import {defineConfig, devices} from '@playwright/test'
 
-const port = 5300
+const port = Number(process.env.E2E_PORT ?? 5300)
 export default defineConfig({
   testDir: 'e2e',
   testMatch: '*.spec.mjs',

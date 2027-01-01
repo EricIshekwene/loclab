@@ -8,6 +8,7 @@
 //
 // Units: mm, N, s, rad. The numbers describe movement and force. They say
 // nothing about what is good or bad for a person.
+import {Turn,coiled,woundLength,woundPull,woundStiffness} from './turn.js'
 const {abs,acos,asin,atan2,cos,exp,expm1,max,min,round,sin,sqrt,PI}=Math
 
 /** Every simplification, every cap and every number held back in this file.
@@ -70,9 +71,11 @@ export const limits=[
   why:'The grip limit is one number.',effect:'The caller has to move the grip by leashSlipMm.',evidence:'assumption'},
  {id:'skin-bow',where:'bodyForces, bodyStiffness',what:'The loc beyond the neck resists a turn of the neck like one spring, the same in all directions.',
   why:'The solver knows the neck only. The loc itself moves in the loc engine.',effect:'Bending that is spread unevenly along the loc is not seen.',evidence:'derived'},
- {id:'skin-moment',where:'bear, momentOn',what:'While a neck on a spring looks for its balance, the turning load of its loc pushes on the turn vector (axis times angle). It is the asked moment in the pose in which it was given: at the start of the step, or at rest for the load of the resting pose.',why:'A moment with a fixed direction has no energy when its body turns, and the neck would not find its balance. What a loc really does lies on both sides: a hanging one turns its neck back, a standing one tips it further.',effect:'Within one step the moment turns along with half of the turn of the neck: 1 % at 1 degree. At the end of a movement nothing is left of it.',evidence:'derived'},
- {id:'skin-spring',where:'sprung, springPush',what:'The spring under a neck answers to the turn written as one axis times one angle, up to half a turn.',
-  why:'The caller gives its stiffness for small turns.',effect:'Beyond a few tens of degrees the true stiffness of some hundred curled hairs is not known.',evidence:'assumption'},
+ {id:'skin-moment',where:'bear, momentOn',what:'While a neck on a spring looks for its balance, the turning load of its loc pushes on its lean and its winding (see turn.js). It is the asked moment in the pose in which it was given: at the start of the step, or at rest for the load of the resting pose.',why:'A moment with a fixed direction has no energy when its body turns, and the neck would not find its balance. What a loc really does lies on both sides: a hanging one turns its neck back, a standing one tips it further.',effect:'Within one step the moment turns along with about half of the turn of the neck: 1 % at 1 degree. At the end of a movement nothing is left of it.',evidence:'derived'},
+ {id:'skin-spring',where:'sprung, springPush',what:'The spring under a neck answers to how far the loc leans and how far it is wound (see turn.js), with the stiffness that it has for small turns.',
+  why:'The caller gives its stiffness for small turns. Lean and winding can be followed without a jump through every pose that a loc can reach. A turn that was written as one axis and one angle jumped at half a turn: a thick long loc got 4.4 mJ out of nothing each time and never came to rest.',effect:'Beyond a few tens of degrees the true stiffness of some hundred curled hairs is not known.',evidence:'assumption'},
+ {id:'skin-wound',where:'tieForces',what:'Hairs that are wound round each other press on each other, and a part of the turning load goes from hair to hair. The skin gets that part as an even turning load on all pores of the loc, and not in this balance but from the caller.',
+  why:'Where the hairs of a bundle touch is not worked out.',effect:'Which of the pores gets more and which less of the load of a wound loc is a guess. The sum is right. `pass` of the neck tells it.',evidence:'assumption'},
  {id:'skin-neck-first',where:'floating, easeNeck',what:'A single neck without a fingertip is balanced alone first, then together with the skin.',
   why:'Slack hairs turn taut one after the other. That takes many small steps, and without the skin each of them is a hundred times faster.',effect:'None on the balance: the whole system is still brought to the same left-over force.',evidence:'derived'},
  {id:'skin-bar',where:'layBars, tieForces',what:'The stiff first piece of a loc is a round bar that the skin cannot enter. It presses along the direction of the resting skin and slides on it without friction. Which skin points it can touch is chosen at the start of a step and checked at its end.',
@@ -586,7 +589,7 @@ export class SkinSheet{
   this.touched=new Int32Array(n);this.touchIndex=new Int32Array(n).fill(-1);this.touchedCount=0;this.tieTouched=0
   this.tip=null;this.tipBefore=new Float64Array(3);this.tipKnown=false;this.tipAxis=new Float64Array(3)
   this.scalpCap=null;this.farPull=new Float64Array(3)
-  this.twistAxis=new Float64Array(3);this.bowLeft=new Float64Array(3);this.springMove=new Float64Array(6);this.turnMap=new Float64Array(9);this.turnLoad=new Float64Array(3);this.springWay=new Float64Array(36);this.springPart=new Float64Array(36);this.kernel={Q:new Float64Array(18),T:new Float64Array(9)}
+  this.bowLeft=new Float64Array(3);this.springMove=new Float64Array(6);this.turnLoad=new Float64Array(3);this.lean4=new Float64Array(4);this.springWay=new Float64Array(36);this.springPart=new Float64Array(36);this.kernel={Q:new Float64Array(18),T:new Float64Array(9),slopes:new Float64Array(7),H:new Float64Array(49),ways:new Float64Array(21),pulls:new Float64Array(21)}
   this.damp=0;this.gripFit=.01;this.gripLimit=30;this.lumping=.95;this.newtonLimit=100;this.cgLimit=600;this.roundLimit=12
   this.spot=new Float64Array(2);this.neck=new Float64Array(36);this.corner=new Float64Array(4);this.strainKnown=false
   this.report={converged:true,newton:0,cg:0,eased:0,residualN:0,limitN:0,balanceN:0,tipForce:new Float64Array(3),leashN:0,slipping:false,tipSlipShare:0,tipSquashMm:0,barN:0,gripGap:0,leashSlipMm:0,tiesOutside:0,tiesMoved:0,reason:''}
@@ -796,7 +799,7 @@ export class SkinSheet{
   }
  }
  /** Sets the rigid necks of the locs that are simulated here. All start at rest.
-  * @param {Array} list - middle of each neck, and the bar that lies on the skin when there is one, [{origin: [x, y, z], bar}], see `neckAt` [mm]
+  * @param {Array} list - middle of each neck, the bar that lies on the skin when there is one, the direction of the loc and the one straight out of the skin, [{origin: [x, y, z], bar, axis, out}], see `neckAt` [mm, none]
   * @returns {Array} bodies: {origin, shift, turn (w, x, y, z), force, moment, leash, twist, bow, spring} [mm, none, N, N mm]
   * @equation point of a body = origin + shift + turn(local)
   * @source PLAN.md section 5
@@ -829,19 +832,20 @@ export class SkinSheet{
   * @param {Array} ties.body - k numbers of the necks [none]
   * @param {Array} ties.local - 3k numbers, points measured from the origin of the neck [mm]
   * @param {Function} ties.law - law(extension, force, stiffness), fills force and stiffness of all hairs [mm to N and N/mm]
+  * @param {(ArrayLike<number>|null)} ties.coils - k distances from the axis of the loc at which the hairs lie when they are wound round each other, see `coilsOf` in turn.js; null for hairs that always run straight [mm]
   * @returns {number} ties whose place lies outside the window; their skin end moves with the scalp only [none]
-  * @equation extension = distance between the skin point and the body point
+  * @equation extension = distance between the skin point and the body point; longer once the neck is wound, see `tieForces`
   * @source PLAN.md section 5; the law is bundle.law
   * @limits a hair root sits on the smooth scalp, up to 0.01 mm above the flat triangles in the fine part, so moments are off by that distance times the force
   */
- setTies({uv,body,local,law}){
+ setTies({uv,body,local,law,coils=null}){
   const count=body.length,{nu,surface,find,reach}=this.mesh,p=[0,0,0]
   // Behind the hairs there is room for the skin points that a bar can touch.
   const room=this.barRoom=this.bodies.reduce((sum,{bar})=>sum+(bar?skinNumbers.barRoom:0),0),all=count+room
   this.tieCount=count;this.law=law;this.barCount=0
   this.tieCell=new Int32Array(all);this.tieWeight=new Float64Array(4*all);this.tieRest=new Float64Array(3*all);this.tieBody=new Int32Array(all);this.tieUV=Float64Array.from(uv);this.tieInside=new Uint8Array(all);this.tieLocal=new Float64Array(3*all)
   this.tieBody.set(body);this.tieLocal.set(local)
-  this.tieArm=new Float64Array(3*all);this.tieGap=new Float64Array(3*all);this.tieSlide=new Float64Array(9*all)
+  this.tieArm=new Float64Array(3*all);this.tieGap=new Float64Array(3*all);this.tiePull=new Float64Array(3*all);this.tieSlide=new Float64Array(9*all);this.tieCoil=coils&&Float64Array.from(coils)
   this.tieExtension=new Float64Array(all);this.tieForce=new Float64Array(all);this.tieStiffness=new Float64Array(all);this.barLength=new Float64Array(room);this.barStiffness=new Float64Array(room)
   for(let i=0;i<this.touchedCount;i++)this.touchIndex[this.touched[i]]=-1
   this.touchedCount=0
@@ -1011,31 +1015,36 @@ export class SkinSheet{
   }else d.set(e)
   this.turnBodies()
  }
- /** Works out the matrices of the necks from their turns.
-  * @returns {undefined} fills matrix of every body
-  * @equation rotation matrix of a unit quaternion
-  * @source none, geometry
-  * @limits none
+ /** Works out the poses of the necks from their turns.
+  * @returns {undefined} fills matrix, lay, wind and tied of every body: its rotation, its lean and winding, the part of the winding in which its hairs lie round each other (see `coiled` in turn.js), and the rotation without that part, which the straight part of its hairs follows
+  * @equation matrix = rotation matrix of the unit quaternion; tied = matrix x rotation about the axis of the loc at rest by minus the wound part
+  * @source geometry; turn.js
+  * @limits turn-coil
   */
  turnBodies(){
-  for(const {turn:q,matrix:M} of this.bodies){
-   const w=q[0],x=q[1],y=q[2],z=q[3]
+  for(const body of this.bodies){
+   const {turn:q,matrix:M,lay,wind,coil:R}=body,w=q[0],x=q[1],y=q[2],z=q[3]
    M[0]=1-2*(y*y+z*z);M[1]=2*(x*y-w*z);M[2]=2*(x*z+w*y);M[3]=2*(x*y+w*z);M[4]=1-2*(x*x+z*z);M[5]=2*(y*z-w*x);M[6]=2*(x*z-w*y);M[7]=2*(y*z+w*x);M[8]=1-2*(x*x+y*y)
+   lay.read(q);body.tied=M
+   if(!this.tieCoil||!coiled(lay.wound,wind)[0])continue
+   const [a,b,c]=lay.axis,angle=lay.wound>0?wind[0]:-wind[0],k=cos(angle),s=sin(angle),u=1-k
+   const B=[k+u*a*a,u*a*b+s*c,u*a*c-s*b,u*a*b-s*c,k+u*b*b,u*b*c+s*a,u*a*c+s*b,u*b*c-s*a,k+u*c*c]
+   for(let r=0;r<9;r+=3)for(let i=0;i<3;i++)R[r+i]=M[r]*B[i]+M[r+1]*B[3+i]+M[r+2]*B[6+i]
+   body.tied=R
   }
  }
- /** Forces of the hairs on skin and necks.
-  * @param {(Float64Array|null)} skin - movement of the skin under every tie, 3 per tie, when it is not the present one; the skin then gets no force [mm]
-  * @returns {undefined} adds to outer and to the residual of the bodies
-  * @equation force = F(extension) along the line from the skin point to the body point; equal and opposite at both ends
-  * @source PLAN.md L8 to L10 through the law
-  * @limits a tie of no length has no direction and is treated as a plain spring
+ /** Distances between the skin points and the body points of all ties.
+  * @param {(Float64Array|null)} skin - movement of the skin under every tie, 3 per tie, when it is not the present one [mm]
+  * @param {number} all - how many ties, the hairs first and then the points of the bars [none]
+  * @returns {undefined} fills tieArm, tieGap and tieExtension
+  * @equation gap = body point - skin point; extension = |gap|, or `woundLength` of it on a wound neck
+  * @source geometry; turn.js
+  * @limits turn-coil
   */
- tieForces(skin=null){
-  const {tieCount,tieCell,tieWeight,tieRest,tieBody,tieLocal,tieArm,tieGap,tieExtension,tieForce,tieStiffness,tieInside,tieSlide,d,outer,bodies,residual,arm,scalpCap,farPull}=this,row=3*this.mesh.nu,base=d.length,capAt=base+6*bodies.length,all=tieCount+this.barCount
-  farPull.fill(0);this.report.barN=0
-  if(!all)return
+ spans(skin=null,all=this.tieCount+this.barCount){
+  const {tieCount,tieCell,tieWeight,tieRest,tieBody,tieLocal,tieArm,tieGap,tieCoil,tieExtension,tieInside,tieSlide,d,bodies,scalpCap}=this,row=3*this.mesh.nu
   for(let k=0,k3=0;k<all;k++,k3+=3){
-   const c=3*tieCell[k],u=c+row,w0=tieWeight[4*k],w1=tieWeight[4*k+1],w2=tieWeight[4*k+2],w3=tieWeight[4*k+3],body=bodies[tieBody[k]],M=body.matrix,o=body.origin,s=body.shift
+   const c=3*tieCell[k],u=c+row,w0=tieWeight[4*k],w1=tieWeight[4*k+1],w2=tieWeight[4*k+2],w3=tieWeight[4*k+3],body=bodies[tieBody[k]],hair=k<tieCount,M=hair?body.tied:body.matrix,o=body.origin,s=body.shift
    const lx=tieLocal[k3],ly=tieLocal[k3+1],lz=tieLocal[k3+2],rx=M[0]*lx+M[1]*ly+M[2]*lz,ry=M[3]*lx+M[4]*ly+M[5]*lz,rz=M[6]*lx+M[7]*ly+M[8]*lz
    let x=o[0]+s[0]+rx-tieRest[k3],y=o[1]+s[1]+ry-tieRest[k3+1],z=o[2]+s[2]+rz-tieRest[k3+2]
    if(skin){x-=skin[k3];y-=skin[k3+1];z-=skin[k3+2]}
@@ -1044,8 +1053,22 @@ export class SkinSheet{
     const t=scalpCap.turn,i=9*k
     x-=tieSlide[i]*t[0]+tieSlide[i+1]*t[1]+tieSlide[i+2]*t[2];y-=tieSlide[i+3]*t[0]+tieSlide[i+4]*t[1]+tieSlide[i+5]*t[2];z-=tieSlide[i+6]*t[0]+tieSlide[i+7]*t[1]+tieSlide[i+8]*t[2]
    }
-   tieArm[k3]=rx;tieArm[k3+1]=ry;tieArm[k3+2]=rz;tieGap[k3]=x;tieGap[k3+1]=y;tieGap[k3+2]=z;tieExtension[k]=sqrt(x*x+y*y+z*z)
+   tieArm[k3]=rx;tieArm[k3+1]=ry;tieArm[k3+2]=rz;tieGap[k3]=x;tieGap[k3+1]=y;tieGap[k3+2]=z;tieExtension[k]=hair&&body.wind[0]?woundLength(x,y,z,body.lay.way,tieCoil[k]*body.wind[0]):sqrt(x*x+y*y+z*z)
   }
+ }
+ /** Forces of the hairs on skin and necks.
+  * @param {(Float64Array|null)} skin - movement of the skin under every tie, 3 per tie, when it is not the present one; the skin then gets no force [mm]
+  * @returns {undefined} adds to outer and to the residual of the bodies, fills tiePull (pull on the skin, 3 per tie) and pass of every body (the part of the turning load that goes from hair to hair, see skin-wound)
+  * @equation force = F(extension) along the line from the skin point to the body point, equal and opposite at both ends. Hairs of a wound neck: extension = `woundLength` of the straight way g = gap under `tied`, pull on the skin f = F dL/dg, moment on the neck = -(G + E + h m), G = sum r x f, E = sum F dL/d(turn of the way), h = s v' W - v' (way . G), W = sum F dL/d(far) coil, v = wound part, v' its slope, s = sign of the winding, m = `mine` of turn.js; pass = -h m
+  * @source PLAN.md L8 to L10 through the law; turn.js, all pushes are slopes of the same energy
+  * @limits a tie of no length has no direction and is treated as a plain spring; turn-coil, turn-rub
+  */
+ tieForces(skin=null){
+  const {tieCount,tieCell,tieWeight,tieBody,tieArm,tieGap,tiePull,tieCoil,tieExtension,tieForce,tieStiffness,tieInside,tieSlide,d,outer,bodies,residual,arm,scalpCap,farPull}=this,{slopes}=this.kernel,row=3*this.mesh.nu,base=d.length,capAt=base+6*bodies.length,all=tieCount+this.barCount
+  farPull.fill(0);this.report.barN=0
+  for(const {knot,pass} of bodies){knot.fill(0);pass.fill(0)}
+  if(!all)return
+  this.spans(skin)
   if(tieCount)this.law(tieExtension,tieForce,tieStiffness)
   // A bar pushes as soon as it is lower over a skin point than its own radius, along the direction of the resting skin.
   const {normal}=this.mesh,{barFuzz:soft}=skinNumbers
@@ -1056,24 +1079,40 @@ export class SkinSheet{
   }
   for(let k=0,k3=0;k<all;k++,k3+=3){
    const length=tieExtension[k],ratio=length>1e-9?tieForce[k]/length:tieStiffness[k]
-   if(ratio===0)continue
-   const x=ratio*tieGap[k3],y=ratio*tieGap[k3+1],z=ratio*tieGap[k3+2],c=3*tieCell[k],u=c+row,w0=tieWeight[4*k],w1=tieWeight[4*k+1],w2=tieWeight[4*k+2],w3=tieWeight[4*k+3]
+   if(ratio===0){tiePull[k3]=tiePull[k3+1]=tiePull[k3+2]=0;continue}
+   const c=3*tieCell[k],u=c+row,w0=tieWeight[4*k],w1=tieWeight[4*k+1],w2=tieWeight[4*k+2],w3=tieWeight[4*k+3],rx=tieArm[k3],ry=tieArm[k3+1],rz=tieArm[k3+2],{wind,lay,knot}=bodies[tieBody[k]]
+   let x=ratio*tieGap[k3],y=ratio*tieGap[k3+1],z=ratio*tieGap[k3+2]
+   if(k<tieCount&&wind[0]){
+    const T=tieForce[k]
+    woundPull(tieGap[k3],tieGap[k3+1],tieGap[k3+2],lay.way,tieCoil[k]*wind[0],length,slopes)
+    x=T*slopes[0];y=T*slopes[1];z=T*slopes[2]
+    knot[0]+=T*slopes[3];knot[1]+=T*slopes[4];knot[2]+=T*slopes[5];knot[3]+=T*slopes[6]*tieCoil[k]
+    knot[4]+=ry*z-rz*y;knot[5]+=rz*x-rx*z;knot[6]+=rx*y-ry*x
+   }
+   tiePull[k3]=x;tiePull[k3+1]=y;tiePull[k3+2]=z
    if(!skin){
     outer[c]+=w0*x;outer[c+1]+=w0*y;outer[c+2]+=w0*z;outer[c+3]+=w1*x;outer[c+4]+=w1*y;outer[c+5]+=w1*z
     outer[u]+=w2*x;outer[u+1]+=w2*y;outer[u+2]+=w2*z;outer[u+3]+=w3*x;outer[u+4]+=w3*y;outer[u+5]+=w3*z
    }
-   const b=base+6*tieBody[k],rx=tieArm[k3],ry=tieArm[k3+1],rz=tieArm[k3+2]
+   const b=base+6*tieBody[k]
    residual[b]-=x;residual[b+1]-=y;residual[b+2]-=z
    residual[b+3]-=(ry*z-rz*y)/arm;residual[b+4]-=(rz*x-rx*z)/arm;residual[b+5]-=(rx*y-ry*x)/arm
    if(tieInside[k]||skin)continue
    farPull[0]+=x;farPull[1]+=y;farPull[2]+=z
    if(scalpCap)for(let j=0,i=9*k;j<3;j++)residual[capAt+j]+=(tieSlide[i+j]*x+tieSlide[i+3+j]*y+tieSlide[i+6+j]*z)/scalpCap.arm
   }
+  // What wound hairs put on their neck beyond the moment of their pulls.
+  for(let i=0,b=base;i<bodies.length;i++,b+=6){
+   const {wind,lay,knot,pass}=bodies[i]
+   if(!wind[0])continue
+   const {way:e,mine:m,wound}=lay,hold=wind[1]*((wound>0?knot[3]:-knot[3])-e[0]*knot[4]-e[1]*knot[5]-e[2]*knot[6])
+   for(let c=0;c<3;c++){pass[c]=-hold*m[c];residual[b+3+c]+=(pass[c]-knot[c])/arm}
+  }
  }
  /** Forces on the necks that do not come from the pull of hairs: dead loads, the leash to the hand, the twist, the bow of the loc and the spring of standing roots.
   * @returns {undefined} adds to the residual of the bodies, sets leashN and leashSlipMm of the report
-  * @equation leash tension = min(maxN, k max(0, distance - length)); twist moment = k (angle - turn about the axis); bow moment = -k (turn left over against the asked turn); spring force = -S (movement - at)
-  * @source PLAN.md L13, 07-H20 for the grip; the twist is the turn about the axis in the split of a rotation into swing and twist (geometry)
+  * @equation leash tension = min(maxN, k max(0, distance - length)); twist moment = k (angle - winding); bow moment = -k (turn left over against the asked turn); spring force = -S (movement - at)
+  * @source PLAN.md L13, 07-H20 for the grip; winding: turn.js
   * @limits above maxN the hand slides along the loc at constant pull; the caller moves the grip by leashSlipMm
   */
  bodyForces(){
@@ -1100,7 +1139,7 @@ export class SkinSheet{
    }
    if(body.twist){
     const push=this.twistMoment(body)
-    for(let k=0;k<3;k++)residual[b+3+k]+=push*this.twistAxis[k]/arm
+    for(let k=0;k<3;k++)residual[b+3+k]+=push*body.lay.mine[k]/arm
    }
    if(body.bow){
     const left=this.bent(body),k=body.bow.stiffness/arm
@@ -1113,99 +1152,101 @@ export class SkinSheet{
   }
  }
  /** Movement of a body against the place that its spring holds on to.
-  * @param {object} body - one of bodies, with a spring {matrix, at, bias}: stiffness, place that it holds on to, constant push on top [N/mm, N, N mm; mm, rad; N, N mm]
-  * @returns {Float64Array} three shifts and a turn as axis times angle, the same list every time [mm, rad]
-  * @equation moved = (shift, 2 acos(q0) q/|q|) - at
-  * @source none, geometry of rotations
-  * @limits undefined when the body is tipped over by half a turn
+  * @param {object} body - one of bodies in its pose, with a spring {matrix, at, bias, prop}: stiffness, place that it holds on to, constant push on top, and a prop {stiffness, turn} or nothing, see `leaned` [N/mm, N, N mm; mm, rad; N, N mm; N mm/rad, none]
+  * @param {ArrayLike<number>} body.shift - movement of its middle [mm]
+  * @param {Turn} body.lay - its turn as lean and winding, see turn.js [rad]
+  * @param {ArrayLike<number>} body.spring.at - place that its spring holds on to, three shifts and three numbers as in `at` of turn.js [mm, rad]
+  * @returns {Float64Array} three shifts and three numbers for lean and winding, the turn itself as long as it is small, the same list every time [mm, rad]
+  * @equation moved = (shift, `at` of turn.js) - at
+  * @source turn.js
+  * @limits skin-spring
   */
- sprung(body){
-  const {shift,turn:q,spring}=body,out=this.springMove,size=sqrt(q[1]*q[1]+q[2]*q[2]+q[3]*q[3]),scale=size>1e-12?2*atan2(q[0]<0?-size:size,abs(q[0]))/size:2 // not a limit: a turn of no size has no axis
-  for(let k=0;k<3;k++){out[k]=shift[k]-spring.at[k];out[3+k]=scale*q[1+k]-spring.at[3+k]}
+ sprung({shift,lay,spring:{at}}){
+  const out=this.springMove
+  for(let k=0;k<3;k++){out[k]=shift[k]-at[k];out[3+k]=lay.at[k]-at[3+k]}
+  return out
+ }
+ /** Turn of a body away from the pose in which the prop of its spring is free of load.
+  * @param {object} body - one of bodies, with a spring that has a prop [none]
+  * @param {number[]} body.turn - turn of the body as a quaternion, real part first [none]
+  * @param {ArrayLike<number>} body.spring.prop.turn - the pose in which the prop is free, as a unit quaternion w, x, y, z [none]
+  * @returns {Float64Array} unit quaternion w, x, y, z, the same list every time [none]
+  * @equation q conj(q free)
+  * @source none, geometry of rotations
+  * @limits none
+  */
+ leaned({turn:[a,b,c,d],spring:{prop:{turn:[w,x,y,z]}}}){
+  const out=this.lean4
+  out[0]=a*w+b*x+c*y+d*z;out[1]=b*w-a*x-c*z+d*y;out[2]=c*w-a*y-d*x+b*z;out[3]=d*w-a*z-b*y+c*x
   return out
  }
  /** Push of the spring on a body. It is the slope of one energy, so that a body on it can come to rest from every side, also when it has tipped far over.
-  * @param {object} body - one of bodies, with a spring [none]
-  * @returns {Float64Array} three forces and three moments, body.springForce [N, N mm]; turnMap holds how a small turn changes the turn vector
-  * @equation energy = m^T S m / 2 - h . (shift, t) with m = `sprung` and h = the constant push `bias` of the spring; force = h - S m, first three; moment = J^T (h - S m), last three; J = 1 - [t]/2 + c [t]^2, c = 1/|t|^2 - cot(|t|/2) / (2 |t|), t = turn as axis times angle
-  * @source derivative of the turn vector (geometry of rotations, established)
-  * @limits undefined when the body is tipped over by half a turn; see limits: skin-spring
+  * @param {object} body - one of bodies in its pose, with a spring [none]
+  * @returns {Float64Array} three forces and three moments, body.springForce [N, N mm]
+  * @equation energy = m^T S m / 2 - h . (shift, place) + k (1 - cos a), with m = `sprung`, place = `at` of turn.js, h = the constant push `bias` of the spring, k = stiffness of the prop, a = angle of `leaned`, 2 k from half a turn on; force = h - S m, first three; moment = map^T (h - S m), last three, map = slope of the place by a small turn, - k sin(a) axis; k sin(a) axis = 2 k w (x, y, z) of `leaned`, nothing for w < 0
+  * @source slope of an energy; turn.js; prop: `hang` in bundle.js
+  * @limits skin-spring, bundle-prop
   */
  springPush(body){
-  const {matrix,at,bias=nothing}=body.spring,moved=this.sprung(body),push=body.springForce,J=this.turnMap,x=moved[3]+at[3],y=moved[4]+at[4],z=moved[5]+at[5]
-  const size=x*x+y*y+z*z,t=sqrt(size),c=t>.01?1/size-cos(t/2)/(2*t*sin(t/2)):1/12+size/720 // not a limit: the series of the same law, exact to 1e-13 below 0.01
-  J[0]=1-c*(y*y+z*z);J[1]=c*x*y+z/2;J[2]=c*x*z-y/2
-  J[3]=c*x*y-z/2;J[4]=1-c*(x*x+z*z);J[5]=c*y*z+x/2
-  J[6]=c*x*z+y/2;J[7]=c*y*z-x/2;J[8]=1-c*(x*x+y*y)
+  const {spring:{matrix,bias=nothing,prop=null},lay,springForce:push}=body,moved=this.sprung(body),load=this.turnLoad
   for(let r=0;r<6;r++){push[r]=bias[r];for(let k=0;k<6;k++)push[r]-=matrix[6*r+k]*moved[k]}
-  const p=push[3],q=push[4],r=push[5]
-  push[3]=J[0]*p+J[3]*q+J[6]*r;push[4]=J[1]*p+J[4]*q+J[7]*r;push[5]=J[2]*p+J[5]*q+J[8]*r
+  for(let k=0;k<3;k++)load[k]=push[3+k]
+  lay.moment(load,load)
+  for(let k=0;k<3;k++)push[3+k]=load[k]
+  if(prop){const l=this.leaned(body),k=2*prop.stiffness*max(0,l[0]);push[3]-=k*l[1];push[4]-=k*l[2];push[5]-=k*l[3]}
   return push
  }
- /** Takes up the turning load of a body that stands on a spring. A moment that kept its direction while the body turns would have no energy: the balance could be missed from every side. So the load pushes on the turn vector instead, and in the pose in which it was given it is the asked moment.
+ /** Takes up the turning load of a body that stands on a spring. A moment that kept its direction while the body turns would have no energy: the balance could be missed from every side. So the load pushes on lean and winding instead, and in the pose in which it was given it is the asked moment.
   * @param {object} body - one of bodies
   * @param {number[]} body.moment - turning load that was asked for [N mm]
   * @param {number[]} body.turn - turn of the body as a quaternion, real part first [none]
-  * @param {Float64Array} body.borne - receives the load on the turn vector [N mm]
+  * @param {Float64Array} body.borne - receives the load on lean and winding [N mm]
   * @param {boolean} body.steady - true for a load that belongs to the resting pose [none]
+  * @param {object} body.lay - lean and winding of the body, see turn.js [none]
   * @returns {undefined} fills body.borne
-  * @equation borne = moment for a load of the resting pose (`steady`); otherwise J^-T moment = m - a t x m + b t x (t x m), a = (1 - cos|t|)/|t|^2, b = (|t| - sin|t|)/|t|^3, t = turn as axis times angle
-  * @source derivative of the turn vector (geometry of rotations, established)
+  * @equation borne = moment for a load of the resting pose (`steady`), otherwise map^-T moment, map = slope of `at` of turn.js by a small turn
+  * @source turn.js
   * @limits skin-moment
   */
- bear({moment:[p,q,r],turn:[w,x,y,z],borne,steady}){
-  borne[0]=p;borne[1]=q;borne[2]=r
-  const s=sqrt(x*x+y*y+z*z)
-  if(steady||!(s>1e-12))return
-  const t=2*atan2(w<0?-s:s,abs(w)),a=(1-cos(t))/(t*s),b=(t-sin(t))/(t*s*s),u=y*r-z*q,v=z*p-x*r,n=x*q-y*p // not a limit: |x, y, z| = sin(t/2), so t x m = (t/s) (x, y, z) x m, and the factors follow
-  borne[0]+=-a*u+b*(y*n-z*v);borne[1]+=-a*v+b*(z*u-x*n);borne[2]+=-a*n+b*(x*v-y*u)
+ bear({moment,turn,borne,steady,lay}){
+  if(steady)borne.set(moment)
+  else lay.read(turn).load(moment,borne)
  }
  /** Turning load of a body in its pose now.
-  * @param {object} body - one of bodies, with a spring, right after `springPush`
-  * @param {Float64Array} body.borne - its load on the turn vector, see `bear` [N mm]
+  * @param {object} body - one of bodies in its pose, with a spring
+  * @param {Float64Array} body.borne - its load on lean and winding, see `bear` [N mm]
+  * @param {object} body.lay - its lean and winding, see turn.js [none]
   * @returns {Float64Array} moment about the middle of the neck, the same list every time [N mm]
-  * @equation J^T borne, J as in `springPush`
+  * @equation map^T borne, map as in `bear`
   * @source see `bear`
   * @limits skin-moment
   */
- momentOn({borne:[p,q,r]}){
-  const J=this.turnMap,out=this.turnLoad
-  out[0]=J[0]*p+J[3]*q+J[6]*r;out[1]=J[1]*p+J[4]*q+J[7]*r;out[2]=J[2]*p+J[5]*q+J[8]*r
-  return out
- }
+ momentOn({borne,lay}){return lay.moment(borne,this.turnLoad)}
  /** Stiffness of the spring on a body.
-  * @param {object} body - one of bodies, with a spring [none]
+  * @param {object} body - one of bodies in its pose, with a spring [none]
   * @param {number} b - its first row in the core [none]
   * @param {boolean} careful - true leaves out the part that can be negative [none]
   * @returns {undefined} adds to core
-  * @equation B^T S B with B = (1, J), and for the turns the symmetric part of (d(J^T w)/dt) J, w = last three of S m - h - load, load = `borne`; d(J^T w)/dt = -[w]/2 - c ([t x w] + [t][w]) + c'/|t| (t x (t x w)) t^T
+  * @equation B^T S B with B = (1, map), and for the turns `bend` of turn.js under w = last three of S m - h - load, load = `borne`; prop: k (w^2 1 - v v^T), (w, v) = `leaned`, negative along v when it leans by more than a quarter turn, nothing from half a turn on
   * @source derivative of `springPush`
   * @limits see limits: skin-spring
   */
  springStiffness(body,b,careful){
-  const {core,extra:m,arm}=this,{matrix:S,at,bias=nothing}=body.spring,moved=this.sprung(body)
-  this.springPush(body)
-  const J=this.turnMap,{Q}=this.kernel,B=this.springWay,H=this.springPart
-  // B = (1, J) as a 6 x 6 matrix, H = S B
+  const {core,extra:m,arm}=this,{matrix:S,bias=nothing,prop=null}=body.spring,{lay}=body,moved=this.sprung(body),J=lay.map,B=this.springWay,H=this.springPart
+  // B = (1, map) as a 6 x 6 matrix, H = S B
   B.fill(0);B[0]=B[7]=B[14]=1
   for(let r=0;r<3;r++)for(let c=0;c<3;c++)B[6*(3+r)+3+c]=J[3*r+c]
   for(let r=0;r<6;r++)for(let c=0;c<6;c++){let sum=0;for(let k=0;k<6;k++)sum+=(S[6*r+k]+S[6*k+r])/2*B[6*k+c];H[6*r+c]=sum}
   for(let r=0;r<6;r++)for(let c=0;c<6;c++){let sum=0;for(let k=0;k<6;k++)sum+=B[6*k+r]*H[6*k+c];core[(b+r)*m+b+c]+=sum/((r<3?1:arm)*(c<3?1:arm))}
-  if(careful)return
-  const x=moved[3]+at[3],y=moved[4]+at[4],z=moved[5]+at[5],size=x*x+y*y+z*z,t=sqrt(size),far=t>.1
-  const c=t>.01?1/size-cos(t/2)/(2*t*sin(t/2)):1/12+size/720,rise=far?(-2/(size*t)+1/(4*t*sin(t/2)**2)+cos(t/2)/(2*size*sin(t/2)))/t:1/360+size/7560+size*size/201600 // not a limit: the series of the same law, exact to 1e-10 below 0.1
-  let p=-bias[3]-body.borne[0],q=-bias[4]-body.borne[1],r=-bias[5]-body.borne[2]
-  for(let k=0;k<6;k++){p+=S[18+k]*moved[k];q+=S[24+k]*moved[k];r+=S[30+k]*moved[k]}
-  const u=y*r-z*q,v=z*p-x*r,w=x*q-y*p,U=rise*(y*w-z*v),V=rise*(z*u-x*w),W=rise*(x*v-y*u),dot=x*p+y*q+z*r
-  // Q = d(J^T w)/dt; [t][w] = w t^T - (t . w) 1
-  Q[0]=-c*(p*x-dot)+U*x;Q[1]=r/2+c*w-c*p*y+U*y;Q[2]=-q/2-c*v-c*p*z+U*z
-  Q[3]=-r/2-c*w-c*q*x+V*x;Q[4]=-c*(q*y-dot)+V*y;Q[5]=p/2+c*u-c*q*z+V*z
-  Q[6]=q/2+c*v-c*r*x+W*x;Q[7]=-p/2-c*u-c*r*y+W*y;Q[8]=-c*(r*z-dot)+W*z
-  for(let i=0;i<3;i++)for(let j=0;j<3;j++){
-   let sum=0
-   for(let k=0;k<3;k++)sum+=Q[3*i+k]*J[3*k+j]+Q[3*j+k]*J[3*k+i]
-   core[(b+3+i)*m+b+3+j]+=sum/(2*arm*arm)
+  if(prop){
+   const l=this.leaned(body),k=l[0]>0?prop.stiffness/(arm*arm):0,w=l[0]*l[0],v=1-w,less=careful&&v>w?w/v:1
+   for(let r=0;r<3;r++)for(let c=0;c<3;c++)core[(b+3+r)*m+b+3+c]+=k*((r===c?w:0)-less*l[1+r]*l[1+c])
   }
+  if(careful)return
+  const load=this.turnLoad,T=this.kernel.T
+  for(let r=0;r<3;r++){load[r]=-bias[3+r]-body.borne[r];for(let k=0;k<6;k++)load[r]+=S[6*(3+r)+k]*moved[k]}
+  lay.bend(load,T)
+  for(let r=0;r<3;r++)for(let c=0;c<3;c++)core[(b+3+r)*m+b+3+c]+=T[3*r+c]/(arm*arm)
  }
  /** Turn that is left over between a neck and the turn that the loc beyond it asks for.
   * @param {object} body - one of bodies, with a bow {stiffness, turn} [N mm/rad, none]
@@ -1221,19 +1262,17 @@ export class SkinSheet{
   out[0]=scale*q;out[1]=scale*r;out[2]=scale*s
   return out
  }
- /** Turn of a body about its twist axis, and the moment that drives it.
-  * @param {object} body - one of bodies, with a twist [none]
-  * @returns {number} moment about the axis [N mm]; twistAxis holds the direction in which a small turn changes the angle
-  * @equation angle = 2 atan2(q . a, q0); m = (q0^2 a + q0 (q x a) + (q . a) q) / (q0^2 + (q . a)^2)
-  * @source none, geometry of rotations
-  * @limits undefined when the body is tipped over by half a turn
+ /** Moment with which a hand turns a loc about itself.
+  * @param {object} body - one of bodies in its pose, with a twist of a hand on it [none]
+  * @param {number} body.twist.angle - winding that the hand asks for [rad]
+  * @param {number} body.twist.stiffness - how firmly the hand holds on to it [N mm/rad]
+  * @param {Turn} body.lay - its turn as lean and winding, see turn.js [rad]
+  * @returns {number} moment [N mm]; `mine` of its lean and winding holds the direction in which it acts
+  * @equation stiffness (angle - winding)
+  * @source turn.js
+  * @limits turn-count
   */
- twistMoment(body){
-  const {axis,angle,stiffness}=body.twist,q=body.turn,out=this.twistAxis
-  const size=sqrt(axis[0]**2+axis[1]**2+axis[2]**2),a=axis[0]/size,b=axis[1]/size,c=axis[2]/size,w=q[0],x=q[1],y=q[2],z=q[3],p=x*a+y*b+z*c,s=1/(w*w+p*p)
-  out[0]=s*(w*w*a+w*(y*c-z*b)+p*x);out[1]=s*(w*w*b+w*(z*a-x*c)+p*y);out[2]=s*(w*w*c+w*(x*b-y*a)+p*z)
-  return stiffness*(angle-2*atan2(p,w))
- }
+ twistMoment({twist:{angle,stiffness},lay}){return stiffness*(angle-lay.wound)}
  /** Works out, once per step, which nodes lie under the tip, and which way the tool points.
   * A node counts once it is under the tip. The change is spread over a third of a cell, so that the force does not jump while a tip moves.
   * @returns {undefined} fills cover (share of the pad that acts on the node's area) and tipAxis
@@ -1411,7 +1450,7 @@ export class SkinSheet{
    border.fill(0,0,3*this.touchedCount*m);core.fill(0)
    for(const body of bodies)body.bend.fill(0)
   }
-  this.tieStiffnessInto();this.tipStiffness(careful)
+  this.tieStiffnessInto(false,careful);this.tipStiffness(careful)
   if(m)this.bodyStiffness(careful)
   if(scalpCap){
    const b=6*bodies.length,s=1/scalpCap.arm**2
@@ -1432,35 +1471,57 @@ export class SkinSheet{
  }
  /** Stiffness of the hairs.
   * @param {boolean} alone - true for the neck alone, over skin that stands still [none]
+  * @param {boolean} careful - true leaves out how the pulls of wound hairs turn with the loc, which can be negative [none]
   * @returns {undefined} adds to matrix, border, core and the bodies' bend
-  * @equation M = F' u u^T + F/l (1 - u u^T); skin w_a w_b M; border -w_a M [1, -r x]; core [1, -r x]^T M [1, -r x]
-  * @source derived from L8 to L10; r x = cross product with the arm
+  * @equation M = F' u u^T + F/l (1 - u u^T); skin w_a w_b M; border -w_a M [1, -r x]; core [1, -r x]^T M [1, -r x]. Wound hairs: H = `woundStiffness` in place of M, Y^T H Y with Y = (shift, turn) to (straight way, turn of the way, way round): turn to straight way = -r x A, A = 1 - v' way m^T; turn to way round = coil v' s m, letters as in `tieForces`
+  * @source derived from L8 to L10; r x = cross product with the arm; chain rule
   * @limits a hair with falling force would make M negative; the law must rise
   */
- tieStiffnessInto(alone=false){
-  const {tieCount,tieCell,tieWeight,tieBody,tieArm,tieGap,tieSlide,tieExtension,tieForce,tieStiffness,touchIndex,border,core,extra:m,bodies,arm,scalpCap,kernel}=this,K=this.matrix.K,nu=this.mesh.nu
-  const capAt=6*bodies.length,s=scalpCap?1/scalpCap.arm:0,Q=kernel.Q,T=kernel.T,all=tieCount+this.barCount
+ tieStiffnessInto(alone=false,careful=false){
+  const {tieCount,tieCell,tieWeight,tieBody,tieArm,tieGap,tiePull,tieCoil,tieSlide,tieExtension,tieForce,tieStiffness,touchIndex,border,core,extra:m,bodies,arm,scalpCap,kernel}=this,K=this.matrix.K,nu=this.mesh.nu
+  const capAt=6*bodies.length,s=scalpCap?1/scalpCap.arm:0,{Q,T,slopes,H,ways,pulls}=kernel,all=tieCount+this.barCount
   for(let k=0,k3=0;k<all;k++,k3+=3){
+   if(k===tieCount)this.turnKnots()
    // A hair pulls along itself, and its pull turns with it. A bar pushes along a fixed direction.
    const bar=k>=tieCount,length=tieExtension[k],slope=tieStiffness[k],pull=length>1e-9?tieForce[k]/length:slope,ratio=bar?0:pull
    if(pull===0&&slope===0)continue
-   const x=tieGap[k3],y=tieGap[k3+1],z=tieGap[k3+2],along=length>1e-9?(slope-ratio)/(length*length):0
-   const m0=ratio+along*x*x,m1=along*x*y,m2=along*x*z,m4=ratio+along*y*y,m5=along*y*z,m8=ratio+along*z*z
+   const x=tieGap[k3],y=tieGap[k3+1],z=tieGap[k3+2],along=length>1e-9?(slope-ratio)/(length*length):0,rx=tieArm[k3]/arm,ry=tieArm[k3+1]/arm,rz=tieArm[k3+2]/arm,b=6*tieBody[k],body=bodies[tieBody[k]],wound=!bar&&body.wind[0]>0
+   let m0=ratio+along*x*x,m1=along*x*y,m2=along*x*z,m4=ratio+along*y*y,m5=along*y*z,m8=ratio+along*z*z
+   if(wound){
+    const {lay:{way:e,mine,wound:angle},wind}=body,far=tieCoil[k]*wind[0],round=tieCoil[k]*(angle>0?wind[1]:-wind[1])/arm
+    woundPull(x,y,z,e,far,length,slopes);woundStiffness(x,y,z,e,far,length,tieForce[k],slope,slopes,H,careful)
+    m0=H[0];m1=H[1];m2=H[2];m4=H[8];m5=H[9];m8=H[16]
+    // ways = how the seven numbers of the hair move when the neck turns about each of the three axes, pulls = what that does to its seven pulls.
+    for(let c=0;c<3;c++){
+     const less=wind[1]*mine[c],p=(c===0?1:0)-less*e[0],q=(c===1?1:0)-less*e[1],r=(c===2?1:0)-less*e[2],i=7*c
+     ways[i]=q*rz-r*ry;ways[i+1]=r*rx-p*rz;ways[i+2]=p*ry-q*rx
+     ways[i+3]=ways[i+4]=ways[i+5]=0;ways[i+3+c]=1/arm;ways[i+6]=round*mine[c]
+     for(let t=0;t<7;t++){let sum=0;for(let u=0;u<7;u++)sum+=H[7*t+u]*ways[i+u];pulls[i+t]=sum}
+    }
+   }
    const n0=tieCell[k],n1=n0+1,n2=n0+nu,n3=n2+1,w0=tieWeight[4*k],w1=tieWeight[4*k+1],w2=tieWeight[4*k+2],w3=tieWeight[4*k+3]
    if(!alone&&(w0||w1||w2||w3)){
     addBlock(K,45*n0,w0*w0,m0,m1,m2,m4,m5,m8);addBlock(K,45*n1,w1*w1,m0,m1,m2,m4,m5,m8);addBlock(K,45*n2,w2*w2,m0,m1,m2,m4,m5,m8);addBlock(K,45*n3,w3*w3,m0,m1,m2,m4,m5,m8)
     addBlock(K,45*n0+9,w0*w1,m0,m1,m2,m4,m5,m8);addBlock(K,45*n0+27,w0*w2,m0,m1,m2,m4,m5,m8);addBlock(K,45*n0+36,w0*w3,m0,m1,m2,m4,m5,m8)
     addBlock(K,45*n1+18,w1*w2,m0,m1,m2,m4,m5,m8);addBlock(K,45*n1+27,w1*w3,m0,m1,m2,m4,m5,m8);addBlock(K,45*n2+9,w2*w3,m0,m1,m2,m4,m5,m8)
    }
-   const rx=tieArm[k3]/arm,ry=tieArm[k3+1]/arm,rz=tieArm[k3+2]/arm,b=6*tieBody[k]
    Q[0]=m0;Q[1]=m1;Q[2]=m2;Q[6]=m1;Q[7]=m4;Q[8]=m5;Q[12]=m2;Q[13]=m5;Q[14]=m8
-   Q[3]=ry*m2-rz*m1;Q[4]=rz*m0-rx*m2;Q[5]=rx*m1-ry*m0
-   Q[9]=ry*m5-rz*m4;Q[10]=rz*m1-rx*m5;Q[11]=rx*m4-ry*m1
-   Q[15]=ry*m8-rz*m5;Q[16]=rz*m2-rx*m8;Q[17]=rx*m5-ry*m2
-   for(let c=0;c<6;c++){
-    const q0=Q[c],q1=Q[6+c],q2=Q[12+c]
-    core[b*m+b+c]+=q0;core[(b+1)*m+b+c]+=q1;core[(b+2)*m+b+c]+=q2
-    core[(b+3)*m+b+c]+=ry*q2-rz*q1;core[(b+4)*m+b+c]+=rz*q0-rx*q2;core[(b+5)*m+b+c]+=rx*q1-ry*q0
+   if(wound){
+    for(let r=0;r<3;r++)for(let c=0;c<3;c++){
+     const side=Q[6*r+3+c]=pulls[7*c+r]
+     let both=0
+     for(let t=0;t<7;t++)both+=ways[7*r+t]*pulls[7*c+t]
+     core[(b+r)*m+b+c]+=Q[6*r+c];core[(b+r)*m+b+3+c]+=side;core[(b+3+c)*m+b+r]+=side;core[(b+3+r)*m+b+3+c]+=both
+    }
+   }else{
+    Q[3]=ry*m2-rz*m1;Q[4]=rz*m0-rx*m2;Q[5]=rx*m1-ry*m0
+    Q[9]=ry*m5-rz*m4;Q[10]=rz*m1-rx*m5;Q[11]=rx*m4-ry*m1
+    Q[15]=ry*m8-rz*m5;Q[16]=rz*m2-rx*m8;Q[17]=rx*m5-ry*m2
+    for(let c=0;c<6;c++){
+     const q0=Q[c],q1=Q[6+c],q2=Q[12+c]
+     core[b*m+b+c]+=q0;core[(b+1)*m+b+c]+=q1;core[(b+2)*m+b+c]+=q2
+     core[(b+3)*m+b+c]+=ry*q2-rz*q1;core[(b+4)*m+b+c]+=rz*q0-rx*q2;core[(b+5)*m+b+c]+=rx*q1-ry*q0
+    }
    }
    if(!alone)for(let c=0;c<4;c++){
     const w=tieWeight[4*k+c]
@@ -1484,17 +1545,36 @@ export class SkinSheet{
     }
    }
    // Turning a body also turns the direction in which its hairs pull.
-   const bend=bodies[tieBody[k]].bend,fx=pull*x,fy=pull*y,fz=pull*z,dot=fx*rx+fy*ry+fz*rz
+   const {bend}=body,fx=tiePull[k3],fy=tiePull[k3+1],fz=tiePull[k3+2],dot=fx*rx+fy*ry+fz*rz
    bend[0]+=fx*rx-dot;bend[4]+=fy*ry-dot;bend[8]+=fz*rz-dot
    bend[1]+=(fx*ry+fy*rx)/2;bend[2]+=(fx*rz+fz*rx)/2;bend[5]+=(fy*rz+fz*ry)/2
+  }
+  if(all===tieCount)this.turnKnots()
+ }
+ /** Changes the part of the stiffness that comes from turning loaded arms for necks whose hairs are wound round each other: a further winding does not turn the arms of the hairs any more, it only winds them.
+  * @returns {undefined} changes bend of the bodies; it has to hold the hairs already and nothing else yet
+  * @equation bend N becomes N - v' (p m^T + m p^T) + k m m^T + `curl` of turn.js under h, with p = N way + way x G / 2, k = v'' (W - s way . G) + v'^2 way . N way, h = v' (s W - way . G); letters as in `tieForces`
+  * @source derivative of the moment in `tieForces` with the pulls held, its even part
+  * @limits none
+  */
+ turnKnots(){
+  const {bodies,arm}=this,C=this.kernel.T
+  for(const {wind:[wound,slope,rise],knot,lay,bend:N} of bodies){
+   if(!wound)continue
+   const {way:[x,y,z],mine:m}=lay,side=lay.wound>0?1:-1,W=knot[3],g=knot[4],h=knot[5],i=knot[6],along=x*g+y*h+z*i
+   const a=arm*(N[0]*x+N[1]*y+N[2]*z),b=arm*(N[1]*x+N[4]*y+N[5]*z),c=arm*(N[2]*x+N[5]*y+N[8]*z)
+   const p=slope*(a+(y*i-z*h)/2),q=slope*(b+(z*g-x*i)/2),r=slope*(c+(x*h-y*g)/2),k=rise*(W-side*along)+slope*slope*(x*a+y*b+z*c)
+   lay.curl(slope*(side*W-along),C)
+   N[0]+=(k*m[0]*m[0]-2*p*m[0]+C[0])/arm;N[4]+=(k*m[1]*m[1]-2*q*m[1]+C[4])/arm;N[8]+=(k*m[2]*m[2]-2*r*m[2]+C[8])/arm
+   N[1]+=(k*m[0]*m[1]-p*m[1]-q*m[0]+C[1])/arm;N[2]+=(k*m[0]*m[2]-p*m[2]-r*m[0]+C[2])/arm;N[5]+=(k*m[1]*m[2]-q*m[2]-r*m[1]+C[5])/arm
   }
  }
  /** Stiffness of leash, twist, bow and spring, and the part that comes from turning loaded arms.
   * @param {boolean} careful - true lifts that part until it is not negative [none]
   * @returns {undefined} adds to core
-  * @equation leash as for a hair with F' = k or 0; twist k m m^T; bow k 1; spring S; bend = sym(f r^T) - (f . r) 1
+  * @equation leash as for a hair with F' = k or 0; twist k m m^T - moment x dm/d(turn), m = `mine` of turn.js; bow k 1; spring S; bend = sym(f r^T) - (f . r) 1
   * @source derived from the energy of leash, twist and hairs
-  * @limits second derivatives of the twist angle and of the bow left out; they change steps, not the balance
+  * @limits second derivatives of the bow left out; they change steps, not the balance
   */
  bodyStiffness(careful){
   const {bodies,core,extra:m,arm}=this,M=this.kernel.T
@@ -1517,9 +1597,10 @@ export class SkinSheet{
     bend[1]-=(fx*ry+fy*rx)/2;bend[2]-=(fx*rz+fz*rx)/2;bend[5]-=(fy*rz+fz*ry)/2
    }
    if(body.twist){
-    this.twistMoment(body)
-    const a=this.twistAxis,k=body.twist.stiffness/(arm*arm)
+    const a=body.lay.mine,k=body.twist.stiffness/(arm*arm)
+    body.lay.curl(-this.twistMoment(body),M)
     for(let r=0;r<3;r++)for(let c=0;c<3;c++)core[(b+3+r)*m+b+3+c]+=k*a[r]*a[c]
+    for(const t of [0,1,2,4,5,8])bend[t]+=M[t]/arm
    }
    if(body.bow)for(let r=3;r<6;r++)core[(b+r)*(m+1)]+=body.bow.stiffness/(arm*arm)
    if(body.spring)this.springStiffness(body,b,careful)
@@ -1882,7 +1963,7 @@ export class SkinSheet{
   let left=this.neckLeft(),careful=false
   for(let round=0;left>goal&&round<this.newtonLimit;round++){
    core.fill(0);bodies[0].bend.fill(0)
-   this.tieStiffnessInto(true);this.bodyStiffness(careful)
+   this.tieStiffnessInto(true,careful);this.bodyStiffness(careful)
    for(let r=0;r<6;r++)for(let c=0;c<6;c++)neck[6*r+c]=core[r*m+c]
    if(!cholesky(neck,6)){if(careful)break;careful=true;continue}
    careful=false
@@ -1909,7 +1990,7 @@ export class SkinSheet{
   const {core,extra:m,residual,bodies,arm}=this,b=this.e.length
   residual.fill(0,b);this.turnBodies();this.tieForces(skin);this.bodyForces()
   this.damp=0;core.fill(0);bodies[0].bend.fill(0)
-  this.tieStiffnessInto(true);this.bodyStiffness(careful)
+  this.tieStiffnessInto(true,careful);this.bodyStiffness(careful)
   for(let r=0;r<6;r++){
    const wide=r<3?1:arm
    push[r]=residual[b+r]*wide
@@ -2153,7 +2234,7 @@ export class SkinSheet{
    if(body.leash){const T=sqrt(body.pull[0]**2+body.pull[1]**2+body.pull[2]**2);out.leash+=T*T/(2*body.leash.stiffness)}
    if(body.twist){const m=this.twistMoment(body);out.twist+=m*m/(2*body.twist.stiffness)}
    if(body.bow){const m=this.bent(body);out.bow+=body.bow.stiffness/2*(m[0]**2+m[1]**2+m[2]**2)}
-   if(body.spring){const m=this.sprung(body),{matrix:S,at,bias=nothing}=body.spring;for(let r=0;r<6;r++){out.spring-=bias[r]*(m[r]+at[r]);for(let c=0;c<6;c++)out.spring+=m[r]*S[6*r+c]*m[c]/2}}
+   if(body.spring){const m=this.sprung(body),{matrix:S,at,bias=nothing,prop=null}=body.spring;for(let r=0;r<6;r++){out.spring-=bias[r]*(m[r]+at[r]);for(let c=0;c<6;c++)out.spring+=m[r]*S[6*r+c]*m[c]/2};if(prop){const [w,x,y,z]=this.leaned(body);out.spring+=2*prop.stiffness*(w>0?x*x+y*y+z*z:1)}}
   }
   for(let i=0;i<this.touchCount;i++){const c=24*i,kA=this.contact[c+3],depth=kA>0?this.contact[c+11]/kA:0,s=(this.contact[c+4]**2+this.contact[c+5]**2+this.contact[c+6]**2)*this.contact[c+9]**2;out.tip+=kA*depth**2/2+this.contact[c+10]*s/2}
   if(scalpCap)out.cap=scalpCap.energy()
@@ -2208,13 +2289,13 @@ export class SkinSheet{
   for(const body of bodies){
    const p=body.origin.map((x,k)=>x+body.shift[k]),R=body.matrix,m=out.outside.moment
    put(out.outside,p,body.force)
-   if(body.spring)this.springPush(body)
    const load=body.spring?this.momentOn(body):body.moment
-   for(let k=0;k<3;k++)m[k]+=load[k]
+   // The skin gets what wound hairs pass on from the caller, so here it counts as a load from outside.
+   for(let k=0;k<3;k++)m[k]+=load[k]+body.pass[k]
    if(body.leash){const l=body.leash.local;put(out.outside,[0,1,2].map(k=>p[k]+R[3*k]*l[0]+R[3*k+1]*l[1]+R[3*k+2]*l[2]),Array.from(body.pull))}
-   if(body.twist){const push=this.twistMoment(body);for(let k=0;k<3;k++)m[k]+=push*this.twistAxis[k]}
+   if(body.twist){const push=this.twistMoment(body);for(let k=0;k<3;k++)m[k]+=push*body.lay.mine[k]}
    if(body.bow){const left=this.bent(body);for(let k=0;k<3;k++)m[k]-=body.bow.stiffness*left[k]}
-   if(body.spring){put(out.outside,p,Array.from(body.springForce.subarray(0,3)));for(let k=0;k<3;k++)m[k]+=body.springForce[3+k]}
+   if(body.spring){this.springPush(body);put(out.outside,p,Array.from(body.springForce.subarray(0,3)));for(let k=0;k<3;k++)m[k]+=body.springForce[3+k]}
   }
   const parts=Object.values(out),[missingN,missingNmm]=['force','moment'].map(key=>Math.hypot(...[0,1,2].map(k=>parts.reduce((x,part)=>x+part[key][k],0))))
   out.missingN=missingN;out.missingNmm=missingNmm
@@ -2265,7 +2346,7 @@ export class SkinSheet{
  unwind(){
   for(const key of ['e','crept','memory','elasticOld','grip','sliding','hold','lastChange','inputChange'])this[key].fill(0)
   this.kappa=this.taken=1;this.gone.fill(0);this.tipKnown=false
-  for(const {shift,turn} of this.bodies){shift.fill(0);turn.fill(0);turn[0]=1}
+  for(const {shift,turn,pass} of this.bodies){shift.fill(0);turn.fill(0);turn[0]=1;pass.fill(0)}
   this.stretchForces();this.floorForces();this.pose();this.before.set(this.d);this.keep();this.strainKnown=false
  }
 }
@@ -2274,14 +2355,17 @@ export class SkinSheet{
  * @param {object} place - where it is [mm]
  * @param {Array} place.origin - middle of the neck, [x, y, z] [mm]
  * @param {(object|null)} place.bar - stiff first piece of the loc {from, to, radius, stiffness}: ends of its axis, measured from the origin [mm], radius [mm], push per area and squash [N/mm3]; null for none
- * @returns {object} {origin, bar, shift, turn, force, moment, steady, borne, leash, twist, bow, spring, springForce} and work space of the solver; steady: the moment is the one of the resting pose, borne: see `bear` [mm, none, N, N mm]
+ * @param {ArrayLike<number>} [place.axis] - direction of the loc, see `Turn` in turn.js; the z axis when left out [none]
+ * @param {ArrayLike<number>} [place.out] - direction straight out of the skin under it; that of the loc when left out [none]
+ * @returns {object} {origin, bar, lay, shift, turn, force, moment, steady, borne, leash, twist, bow, spring, springForce, pass} and work space of the solver; lay: its lean and winding, steady: the moment is the one of the resting pose, borne: see `bear`, pass: see `tieForces` [mm, none, N, N mm]
  * @equation none, bookkeeping
  * @source PLAN.md section 5
  * @limits none
  */
-function neckAt({origin,bar=null}){
- return {origin:Array.from(origin),bar,shift:new Float64Array(3),turn:Float64Array.of(1,0,0,0),force:[0,0,0],moment:[0,0,0],steady:false,borne:new Float64Array(3),leash:null,twist:null,bow:null,spring:null,springForce:new Float64Array(6),
-  matrix:Float64Array.of(1,0,0,0,1,0,0,0,1),shiftStart:new Float64Array(3),turnStart:Float64Array.of(1,0,0,0),shiftKept:new Float64Array(3),turnKept:Float64Array.of(1,0,0,0),pull:new Float64Array(3),bend:new Float64Array(9),leashNow:1}
+function neckAt({origin,bar=null,axis,out}){
+ const matrix=Float64Array.of(1,0,0,0,1,0,0,0,1)
+ return {origin:Array.from(origin),bar,lay:new Turn({axis,out}),shift:new Float64Array(3),turn:Float64Array.of(1,0,0,0),force:[0,0,0],moment:[0,0,0],steady:false,borne:new Float64Array(3),leash:null,twist:null,bow:null,spring:null,springForce:new Float64Array(6),pass:new Float64Array(3),
+  matrix,tied:matrix,coil:new Float64Array(9),wind:new Float64Array(3),knot:new Float64Array(7),shiftStart:new Float64Array(3),turnStart:Float64Array.of(1,0,0,0),shiftKept:new Float64Array(3),turnKept:Float64Array.of(1,0,0,0),pull:new Float64Array(3),bend:new Float64Array(9),leashNow:1}
 }
 
 /** Adds a scaled symmetric 3 x 3 block.

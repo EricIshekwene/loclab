@@ -1,6 +1,7 @@
 // What the 3D view shows. None of this changes the simulation.
 import {useEffect, useState} from 'react'
 import {EyeOff} from 'lucide-react'
+import {UnderSwitch} from '@/components/app/layers'
 import {SwitchRow} from '@/components/app/switch-row'
 import {Card, closePanel} from '@/components/app/panel'
 import {Note, whole} from '@/components/app/stats'
@@ -9,6 +10,7 @@ import {Kbd} from '@/components/ui/kbd'
 import {ToggleGroup, ToggleGroupItem} from '@/components/ui/toggle-group'
 import {lab, useCase, useLab} from '@/state/lab'
 import {switchKey} from '#lab/hair/settings.js'
+import {layerIn} from '@/state/views'
 import type {Layer} from '@/viewer/hair'
 import type {LightName} from '@/viewer/light'
 import {useSquare} from './square'
@@ -34,14 +36,15 @@ export const flags: {flag: Flag; name: string; note: string; words: string; inve
 // On a square of scalp every hair is drawn with every point anyway, and there are no guides.
 export const flagsOf = (ownHairs: boolean, square = false) => square ? flags.filter(f => f.flag !== 'felt' && f.flag !== 'finest').map(f => f.flag === 'shadows' ? {...f, note: 'Every hair casts one on the skin and on the others.'} : f)
   : flags.filter(f => !ownHairs || f.flag !== 'felt')
-export const layersOf = (square: boolean) => layers.filter(([layer]) => !square || layer !== 'guides').map(([layer, name, about]) => [layer, name, square && layer === 'hair' ? 'Every single hair.' : about] as typeof layers[number])
+export const layersOf = (square: boolean) => layers.filter(([layer]) => !square || layerIn('scalp', layer) === layer).map(([layer, name, about]) => [layer, name, square && layer === 'hair' ? 'Every single hair.' : about] as typeof layers[number])
 
 export function ShowPanel({className}: {className?: string}) {
-  const layer = useLab(s => s.layer), light = useLab(s => s.light), square = useSquare(), ownHairs = useCase(c => c.settings[switchKey] === true) ?? false
+  const layer = useLab(s => layerIn(s.workspace, s.layer)), light = useLab(s => s.light), square = useSquare(), ownHairs = useCase(c => c.settings[switchKey] === true) ?? false
   return (
     <Card title="What to show" onClose={closePanel} className={className}>
       <Choice label="Layer" all={layersOf(square)} value={layer} pick={value => lab.setLayer(value)} />
       <Choice label="Light" all={lights} value={light} pick={value => lab.setView({light: value})} title />
+      <UnderSwitch />
       {flagsOf(ownHairs, square).map(item => <Flick key={item.flag} {...item} />)}
       {ownHairs && !square && layer === 'hair' && <Drawn />}
       <Note className="mt-2">None of this changes the simulation.</Note>

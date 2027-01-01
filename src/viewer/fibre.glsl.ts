@@ -50,6 +50,11 @@ uniform float uShadowTexel, uShadowOn, uSpin;
 uniform vec2 uShadowSize;
 uniform vec3 uLampSize; // Half of the angle that each light fills, seen from the head.
 
+// Black hair lets hardly any light in, but its surface is a mirror for the whole
+// room. In an even white room a single hair sends 8 % of that light to the eye
+// (Fresnel, index 1.55). On the outside of a loc most of what it would mirror is
+// other black hair. 2 % are left there, and 3 % at the edge, where light grazes.
+float sheen(vec3 N, vec3 V) { float edge = 1. - abs(dot(N, V)); return .02 + .01 * edge * edge; }
 float depthOf(sampler2D map, vec2 uv) { return dot(texture(map, uv), vec4(255. / 256., 255. / 65536., 255. / 16777216., 1. / 16777216.)); }
 // How much of a light reaches a point.
 float litBy(sampler2D map, mat4 place, vec3 from, vec3 world, vec3 normal) {
@@ -117,7 +122,7 @@ float dappled(float share, float chance, float size) { return mix(share, step(ch
 float hash(int n, int k) { uint h = uint(n) * 747796405u + uint(k) * 2891336453u; h = ((h >> ((h >> 28u) + 4u)) ^ h) * 277803737u; return float((h >> 22u) ^ h) / 4294967296.; }
 // O leads from the middle line of the loc to the hair, A runs along the loc,
 // body = see bodyAt, "who" = number of the point, for the chance.
-Lit amongHairs(vec3 world, vec3 T, vec3 N, vec3 O, vec3 A, vec4 body, vec3 albedo, float open, int who) {
+Lit amongHairs(vec3 world, vec3 T, vec3 N, vec3 V, vec3 O, vec3 A, vec4 body, vec3 albedo, float open, int who) {
   // On the skin the loc beside it still throws its whole shadow.
   float dark = body.y, begun = body.w, denser = begun < 1. ? max(dark, .6) : dark;
   Lit l;
@@ -136,7 +141,7 @@ Lit amongHairs(vec3 world, vec3 T, vec3 N, vec3 O, vec3 A, vec4 body, vec3 albed
   vec3 along = vec3(dot(T, uKeyFrom), dot(T, uRimFrom), dot(T, uFillFrom)), across = sqrt(max(vec3(0.), 1. - along * along)) * l.gets;
   l.even = .45 * albedo * (uKey * across.x + uRim * across.y + uFill * across.z);
   // Light from all sides falls about twice as fast as a single ray.
-  l.even += mix(uGround, uSky, .5 + .5 * N.z) * open * exp(-1.9 * dark * max(0., min(body.x - length(O), body.z))) * (.3 * albedo + .006);
+  l.even += mix(uGround, uSky, .5 + .5 * N.z) * open * exp(-1.9 * dark * max(0., min(body.x - length(O), body.z))) * (.3 * albedo + sheen(N, V));
   return l;
 }
 // "shade" and "behind" = how much of the two lights with a shadow gets here.
@@ -145,8 +150,10 @@ vec3 fibre(vec3 T, vec3 N, vec3 V, vec3 albedo, float open, float shade, float b
   vec3 c = lobe(T, N, V, uKeyFrom, uKey, albedo, .25) * shade;
   if (uRim.x > 0.) c += lobe(T, N, V, uRimFrom, uRim, albedo, .15) * open * behind;
   c += lobe(T, N, V, uFillFrom, uFill, albedo, .5) * (.35 + .65 * open);
+  // Brightness as on four photos of 4C locs: their median is 31 to 57 of 255, and without this it was 16.
+  c *= 2.5;
   // Hairs next to it take most of the light from the room away.
-  c += around * open * (.42 * albedo + .0012);
+  c += around * open * (.42 * albedo + sheen(N, V));
   return c;
 }
 `

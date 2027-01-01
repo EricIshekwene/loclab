@@ -39,7 +39,7 @@ export function TimeCard({beside, track: where = 'beside'}: {beside?: ReactNode;
   const ticks = ticksFor(span, room), future = Math.max(shown, applied) > applied
 
   const track = (
-    <div ref={box} className={cn('relative min-w-0 flex-1 pt-3 pb-4', where === 'below' && 'mx-1.5 mt-2.5')}>
+    <div ref={box} className={cn('relative min-w-0 flex-1 pt-3 pb-4', where === 'below' && 'mx-1.5 mt-2.5 [@media(max-height:600px)]:mt-0')}>
       {/* Habits go by the clock. What is done on one certain day stands over them. */}
       {grown && !square && <Retwists span={span} room={room} place={place} />}
       <CareMarks span={span} room={room} place={place} />
@@ -47,7 +47,7 @@ export function TimeCard({beside, track: where = 'beside'}: {beside?: ReactNode;
         value={Math.min(shown, span)} min={0} max={span} step={1} largeStep={Math.max(1, Math.round(span / 24))}
         onValueChange={(value, {reason}) => {
           const day = Math.min(value as number, last)
-          lab.stopGrowing()
+          lab.stopGrowing(false)
           dragging.current = reason === 'drag' || reason === 'track-press'
           if (day !== shown) lab.preview({ageDays: day})
           atEnd(day)
@@ -71,9 +71,9 @@ export function TimeCard({beside, track: where = 'beside'}: {beside?: ReactNode;
           </Slider.Track>
         </Slider.Control>
       </Slider.Root>
-      <div aria-hidden className="tabular absolute inset-x-0 bottom-0 h-3.5 text-[10px] text-muted-foreground">
+      <div aria-hidden className="tabular absolute inset-x-0 bottom-0 h-3.5 text-[11px] leading-3.5 text-muted-foreground">
         <span className="absolute left-0">0</span>
-        {ticks.map(tick => <span key={tick.day} className="absolute -translate-x-1/2" style={{left: place(tick.day)}}>{tick.text}</span>)}
+        {ticks.map(tick => <span key={tick.day} className="absolute -translate-x-1/2 whitespace-nowrap" style={{left: place(tick.day)}}>{tick.text}</span>)}
       </div>
     </div>
   )
@@ -98,7 +98,7 @@ export function TimeCard({beside, track: where = 'beside'}: {beside?: ReactNode;
         {/* Its place stays free at the start, so the track never moves under the hand. */}
         {!small && (
           <Hint text="A longer track" side="top">
-            <Button variant="ghost" size="icon-sm" className={cn('-mr-1.5 rounded-full text-muted-foreground', !(span < last && shown > 0) && 'invisible')} onClick={() => lab.widen()} aria-label="Longer track"><ChevronsRight /></Button>
+            <Button variant="ghost" size="icon-sm" className={cn('-mr-2 -ml-1 rounded-full text-muted-foreground', !(span < last && shown > 0) && 'invisible')} onClick={() => lab.widen()} aria-label="Longer track"><ChevronsRight /></Button>
           </Hint>
         )}
       </div>

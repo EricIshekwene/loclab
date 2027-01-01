@@ -15,7 +15,7 @@ type Where = 'hair' | 'head' | 'growth'
 interface Fold { title: string; keys: string[] }
 const rows = hairSettings as (Item & {panel: string})[], name = (key: string) => 'hair.' + key
 // Which of the engine's cards are on which card here.
-const cards: Record<string, Where> = {Head: 'head', Hair: 'hair', Growth: 'growth', Life: 'growth', Care: 'growth'}
+const cards: Record<string, Where> = {Head: 'head', Hair: 'hair', Growth: 'growth', Life: 'growth', Care: 'growth', Surroundings: 'growth'}
 // The first day belongs to the hair, whatever card the engine puts it on.
 const firstDay = ['start', 'startMm', 'startUneven'].map(name)
 export const cardOf = (key: string): Where => firstDay.includes(key) ? 'hair' : cards[rows.find(r => r.key === key)?.panel ?? ''] ?? 'growth'
@@ -25,16 +25,21 @@ const layout: Record<Where, {top: string[]; folds: Fold[]}> = {
     top: ['start', 'startMm', 'turnMm', 'density'].map(name),
     folds: [
       {title: 'Shape of the coils', keys: ['coilRise', 'curlSpread', 'curlAlong', 'flipChance'].map(name)},
-      {title: 'Thickness and color', keys: ['newHairMm', 'thinning', 'whiteShare', 'startUneven'].map(name)},
+      {title: 'Thickness and color', keys: ['newHairMm', 'thinning', 'whiteShare'].map(name)},
+      {title: 'Before the locs', keys: ['startUneven', 'before', 'beforeMm'].map(name)},
+      {title: 'Grip and water', keys: ['friction', 'waterUptake'].map(name)},
     ],
   },
   head: {top: ['sex', 'age'].map(name), folds: []},
   growth: {
-    top: ['growthSpeed', 'retwistEvery', 'retwistBy', 'washEvery', 'nightCover'].map(name),
+    top: ['growthSpeed', 'retwistEvery', 'retwistBy', 'separateBy', 'washEvery', 'nightCover'].map(name),
     folds: [
       {title: 'How long hairs grow and rest', keys: ['growMonths', 'growSpread', 'shortShare', 'restMonths', 'restSpread', 'fallDays', 'gapChance', 'gapMonths', 'gapSpread', 'holeLoss'].map(name)},
       {title: 'What changes their speed', keys: ['speedSpread', 'speedThickness', 'season', 'startDayOfYear', 'oldSlowing'].map(name)},
-      {title: 'Washing, sleep and touch', keys: ['firstWash', 'washRubs', 'washHand', 'nightMoves', 'nightSlip', 'sideShare', 'touches'].map(name)},
+      {title: 'Washing and products', keys: ['firstWash', 'washWith', 'washRubs', 'washHand', 'dryHow', 'oilWeekly', 'hardWater'].map(name)},
+      {title: 'Retwists and roots', keys: ['retwistGel', 'retwistPull', 'rootHold'].map(name)},
+      {title: 'Sleep, sport and touch', keys: ['nightMoves', 'nightSlip', 'sideShare', 'headrest', 'sportHours', 'coverHours', 'coverWhat', 'touches', 'flakes'].map(name)},
+      {title: 'Air, sun and dust', keys: ['humidity', 'sunHours', 'dust', 'gravity'].map(name)},
     ],
   },
 }
@@ -83,6 +88,10 @@ export const countsOf = (g: Grown): Reading[] => [
   ['Washed', `${whole(g.washes)} times`, g.sinceWash === null ? undefined : `last ${days(g.sinceWash)}`],
   ['Retwisted', `${whole(g.retwists)} times`, g.sinceRetwist === null ? undefined : `last ${days(g.sinceRetwist)}`],
   ['Parted from its neighbours', `${whole(g.parted.slid)} hairs`, `${whole(g.parted.broke)} broke`],
+  ...(g.opening ? [['Last time', days(g.day - g.opening.day), g.opening.left ? `${whole(g.opening.left)} ${g.opening.left === 1 ? 'hair crosses' : 'hairs cross'} still` : 'no hair crosses'] as Reading] : []),
+  ['Broke in a comb or brush', `${whole(g.wear.combed)} hairs`],
+  ['Worn through', `${whole(g.wear.wornOff)} hairs`],
+  ...(g.wear.tears ? [['Torn off by a pull', `${whole(g.wear.tears)} times`, mm(g.wear.tornMm)] as Reading] : []),
 ]
 
 export function GrownSwitch() {
@@ -91,7 +100,7 @@ export function GrownSwitch() {
   return (
     <div className="mb-2 border-b border-line pb-2">
       <SwitchRow setting={switchKey} name="Real hairs only" on={on} set={value => void lab.apply({[switchKey]: value})}
-        help={on ? 'Every hair grows from its own hole, day by day, and the loc is nothing but these hairs. New: single hairs can’t be pulled yet.'
+        help={on ? 'Every hair grows from its own hole, day by day, and the loc is nothing but these hairs. So its length and thickness follow from them. Single hairs can’t be pulled here yet.'
           : 'Grow each loc hair by hair from day 0. Without it, a loc is a solid body with hairs on its surface.'} />
     </div>
   )

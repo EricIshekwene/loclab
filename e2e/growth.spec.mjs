@@ -9,7 +9,7 @@ const exactly = async (app, amount, unit) => {
   await card(app).getByRole('button', {name: /Type an exact time|^Day/}).click()
   const box = app.page.getByRole('dialog', {name: 'Go to an exact time'})
   if (unit) { await box.getByRole('combobox', {name: 'Unit'}).click(); await app.page.getByRole('option', {name: unit}).click() }
-  await box.getByRole('textbox', {name: 'Time'}).fill(String(amount))
+  await box.getByRole('spinbutton', {name: 'Time'}).fill(String(amount))
   return box
 }
 
@@ -37,8 +37,25 @@ test('growth: time', async ({app}) => {
   box = await exactly(app, -3)
   await expect(box.getByRole('alert')).toBeVisible()
   await expect(box.getByRole('button', {name: 'Go', exact: true})).toBeDisabled()
+  // The first click counts, although the field has something to say about its number when it is left.
   await box.getByRole('button', {name: 'Start', exact: true}).click(); await at(app, 0)
   await page.keyboard.press('Escape'); await expect(box).toBeHidden()
+})
+
+test('growth: the length of today', async ({app}) => {
+  // The track has a name at both ends.
+  const names = await card(app).locator('.touch-none').locator('xpath=ancestor::*[2]').locator('[aria-hidden] > span').allInnerTexts()
+  expect(names[0]).toBe('0'); expect(names.at(-1)).toBe('1 y')
+  test.skip(app.phone, 'a phone has no room for the line under the logo')
+  const line = app.page.getByText(/^\d+ locs · about \d+ mm long today$/), read = async () => Number(/about (\d+) mm/.exec(await line.innerText())[1])
+  const mean = () => app.look(() => { const {locs} = lab.viewer.hair; return Math.round(locs.reduce((sum, l) => sum + l.info.length, 0) / locs.length) })
+  const start = await read(); expect(start).toBe(await mean()); await expect(line).toHaveText(/^2 locs/)
+  // It counts along while time is dragged, and says the same when the hand lets go.
+  const way = await track(app)
+  await app.drag(way.thumb, way.to(.8), () => expect.poll(read).toBeGreaterThan(start + 20))
+  await app.still(); expect(await read()).toBe(await mean()); expect(await read()).toBeGreaterThan(start + 20)
+  // A shorter loc reads shorter at once.
+  await app.openCard('Hair'); await app.type('length', 60); expect(await read()).toBe(await mean())
 })
 
 test('growth: let it run', async ({app}) => {
@@ -77,21 +94,21 @@ test('growth: care', async ({app}) => {
     const form = await plan(name)
     // Nothing happens before it is added.
     expect(await app.value(key)).toBeLessThan(0)
-    await form.getByRole('textbox', {name: 'On day'}).fill('30'); await page.keyboard.press('Enter')
+    await form.getByRole('spinbutton', {name: 'On day'}).fill('30'); await page.keyboard.press('Enter')
     await expect.poll(() => app.value(key)).toBe(30)
     // In the list of the card.
     await app.card.getByRole('button', {name: new RegExp(`^${name}\\s*Day 30`)}).click()
-    const field = app.card.getByRole('textbox', {name: 'On day'})
+    const field = app.card.getByRole('spinbutton', {name: 'On day'})
     await field.fill('45'); await field.press('Enter')
     await expect.poll(() => app.value(key)).toBe(45)
     await app.card.getByRole('button', {name: new RegExp(`^${name}\\s*Day 45`)}).click()
     // And as a mark on the track.
     await card(app).getByRole('button', {name: `${name} on day 45`}).click()
     const box = page.getByRole('dialog', {name})
-    await box.getByRole('textbox', {name: 'On day'}).fill('60'); await page.keyboard.press('Enter')
+    await box.getByRole('spinbutton', {name: 'On day'}).fill('60'); await page.keyboard.press('Enter')
     await expect.poll(() => app.value(key)).toBe(60)
     if (key === 'serviceDay') {
-      await box.locator('[data-setting="capture"]').getByRole('textbox').fill('50'); await page.keyboard.press('Enter')
+      await box.locator('[data-setting="capture"]').getByRole('spinbutton').fill('50'); await page.keyboard.press('Enter')
       await expect.poll(() => app.value('capture')).toBe(.5)
     }
     await box.getByRole('button', {name: `Remove ${name.toLowerCase()} on day 60`}).click()
@@ -104,7 +121,7 @@ test('growth: care', async ({app}) => {
   await app.card.getByRole('form').getByRole('button', {name: 'Add', exact: true}).click()
   await expect.poll(() => app.value('serviceDay')).toBe(120)
   await app.button('Add care on a certain day').click()
-  await expect(app.card.getByRole('group', {name: 'What is done'}).getByRole('button')).toHaveText(['', 'Separate roots'])
+  await expect(app.card.getByRole('group', {name: 'What is done'}).getByRole('button')).toHaveText(['', 'Separate roots', 'Turn on “Real hairs only”'])
   await app.button('Add nothing').click()
   await app.told('Retwist on day 120. The day is on the time track.').getByRole('button', {name: 'Undo'}).click()
   await expect.poll(() => app.value('serviceDay')).toBeLessThan(0)

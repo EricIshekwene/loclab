@@ -109,8 +109,6 @@ export class Extras {
     this.traced.set(pose.crossing && this.trace ? [pose.crossing] : [])
   }
   refresh() { if (this.pose) this.set(this.pose, []) }
-  // What the last pull does to the scalp, as fresh as the picture.
-  get readings() { return this.pose?.readings ?? null }
   // Where a free hair is: at one of its points, or at a share of its length.
   along(id: string, share: number, index = -1) {
     const line = this.pose?.hairs.find(h => h.id === id)?.line

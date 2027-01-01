@@ -1,7 +1,7 @@
 // The Scalp view: a square of skin with single hairs. Here only single hairs can be pulled.
 import {createRequire} from 'node:module'
 import {faults} from './faults.mjs'
-import {expect, setting, test} from './app.mjs'
+import {alone, expect, setting, test} from './app.mjs'
 
 const {limits} = createRequire(import.meta.url)('../lab/scalp/square.js'), {regions, squareUses} = createRequire(import.meta.url)('../lab/scalp/square-settings.js')
 test.use({workspace: 'scalp'})
@@ -44,7 +44,11 @@ const label = (app, serial) => app.page.getByRole('group', {name: `Hair ${serial
 // Time stands again: nothing moves by itself. The skin sinks back slowly, after a long pull for up to 40 s.
 const rest = app => expect.poll(async () => { const a = await app.look(() => lab.case.ticks); await app.page.waitForTimeout(250); return await app.look(() => lab.case.ticks) - a }, {timeout: 60_000}).toBe(0)
 
-test('scalp: first look', async ({app}) => {
+// What someone sees who opens it for the first time, without the steps of other tests.
+test('scalp: first look', async ({browser}, {project}) => {
+  const app = await alone(browser, project, '/scalp')
+  await app.page.waitForFunction(() => window.lab?.case && !lab.state.task, null, {timeout: 60_000})
+  await app.still()
   const {page} = app, {hairs, holes, sideMm, areaMm2} = await plot(app)
   await expect(page.getByRole('tab', {name: 'Scalp'})).toHaveAttribute('aria-selected', 'true')
   await app.opening()
@@ -55,6 +59,8 @@ test('scalp: first look', async ({app}) => {
   expect(await page.getByRole('navigation', {name: 'Settings'}).getByRole('button').allInnerTexts()).toEqual(['Hair', 'Head', 'Growth', 'Tools'])
   expect(await app.look(() => lab.state.tool)).toBe('hair')
   await expect(page.getByRole('button', {name: /retwist on day/i})).toHaveCount(0)
+  expect(app.trouble).toEqual([])
+  await app.context.close()
 })
 
 test('scalp: pull a hair', async ({app}) => {
@@ -70,14 +76,14 @@ test('scalp: pull a hair', async ({app}) => {
   let peak = 0
   for (const again of [false, true]) {
     await app.drag([spot.x, spot.y], [spot.x + up / 8, spot.y - up], {steps: 6, wait: 60}, async () => {
-      await expect(label(app, spot.serial)).toContainText(/ N · .*Hair \d+ · skin up \d+\.\d mm/)
+      await expect(label(app, spot.serial)).toContainText(/ g · [\d.]+ N.*Hair \d+ · skin rises \d+\.\d mm/)
       const {kind, pullN, coilMm} = await app.look(() => lab.case.readings)
       expect(kind).toBe('hair'); expect(pullN).toBeGreaterThan(0); expect(coilMm).toBeGreaterThanOrEqual(0); peak = Math.max(peak, pullN)
     })
     // Nobody has to stop the time. The hair goes home, and it can be pulled again.
     await rest(app)
     expect(await out(app)).toEqual([spot.id]); expect(await app.look(() => lab.case.playing)).toBe(false)
-    if (!again) { await expect(label(app, spot.serial)).toContainText(/Single hair · (highest pull|drag it)/); spot = await over(app, spot.serial) }
+    if (!again) { await expect(label(app, spot.serial)).toContainText(/(highest pull|drag it)/); spot = await over(app, spot.serial) }
   }
   expect(peak).toBeGreaterThan(0)
   await label(app, spot.serial).getByRole('button', {name: 'Put the hair back'}).click()
@@ -140,7 +146,7 @@ test('scalp: only single hairs', async ({app}) => {
 
 test('scalp: one hair by its number', async ({app}) => {
   await app.openCard('Tools'); await app.unfold('One single hair')
-  const {hairs, holes} = await plot(app), field = app.card.getByRole('textbox', {name: `Hair number, 1 to ${holes}`}), named = serial => 'SQ/H' + String(serial + 1).padStart(4, '0')
+  const {hairs, holes} = await plot(app), field = app.card.getByRole('spinbutton', {name: `Hair number, 1 to ${holes}`}), named = serial => 'SQ/H' + String(serial + 1).padStart(4, '0')
   // The numbers belong to the holes. Some of them are empty.
   const phases = await app.look(async holes => Promise.all(Array.from({length: holes}, (_, k) => lab.ask('hairReadings', k).then(r => r.phase))), holes)
   expect(phases.filter(phase => phase !== 'empty')).toHaveLength(hairs)
@@ -158,7 +164,7 @@ test('scalp: one hair by its number', async ({app}) => {
   await app.press('Put it back'); await expect.poll(() => out(app)).toEqual([])
 
   // Without a hand on it: cut to a length, then plucked.
-  const length = app.card.getByRole('textbox', {name: 'Length that stays on the head, mm'})
+  const length = app.card.getByRole('spinbutton', {name: 'Length that stays on the head, mm'})
   const long = () => app.look(async serial => { const {line} = await lab.ask('showHair', serial); return line.slice(1).reduce((sum, p, i) => sum + Math.hypot(...p.map((v, k) => v - line[i][k])), 0) }, serial + 1), before = await long()
   await length.fill('2.5'); await length.press('Enter'); await app.press('Cut it to')
   await expect(app.told(`Hair ${serial + 2} is cut. 2.5 mm of it stay on the head.`)).toBeVisible()
@@ -219,7 +225,7 @@ test('scalp: growth', async ({app}) => {
   const {page} = app, start = await plot(app)
   await app.openCard('Growth')
   await page.getByRole('button', {name: /^Day 0\b/}).click()
-  const field = page.getByRole('dialog', {name: 'Go to an exact time'}).getByRole('textbox').first()
+  const field = page.getByRole('dialog', {name: 'Go to an exact time'}).getByRole('spinbutton').first()
   await field.fill('90'); await field.press('Enter'); await app.still()
   if (await app.look(() => lab.state.dialog)) await page.keyboard.press('Escape')
   const later = await plot(app)
@@ -239,7 +245,7 @@ test('scalp: one head in every view', async ({app}) => {
   await app.openCard('Head'); await app.type('hair.age', 61); await app.type('width', 1.05)
   await app.openCard('Hair'); await app.type('hair.turnMm', 8)
   const {seed} = await app.values()
-  await page.getByRole('tab', {name: 'Two locs'}).click(); await expect.poll(() => app.look(() => lab.case.workspace ?? lab.state.workspace)).toBe('pair'); await app.still()
+  await page.getByRole('tab', {name: 'Two locs'}).click(); await expect.poll(() => app.look(() => lab.state.workspace)).toBe('pair'); await app.still()
   expect(await app.values()).toMatchObject({seed, 'hair.age': 61, width: 1.05, 'hair.turnMm': 8})
   await page.getByRole('tab', {name: 'Scalp'}).click(); await expect.poll(() => app.look(() => lab.state.workspace)).toBe('scalp'); await app.still()
   expect(await app.values()).toMatchObject({seed, 'hair.age': 61, width: 1.05, 'hair.turnMm': 8, 'square.side': 20})

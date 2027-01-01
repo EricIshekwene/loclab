@@ -115,6 +115,31 @@ test('view: layers', async ({app}) => {
   expect(await seen()).toEqual({layer: 'hair', guides: false, cores: true, hairs: true})
   await app.menu('Show the guides')
   expect((await seen()).layer).toBe('guides')
+  // Single hairs of a square have no guides, so the Scalp shows its hair. Back at the locs the guides are there again.
+  const layer = () => app.look(() => lab.viewer.layer), view = name => app.page.getByRole('tab', {name}).click()
+  await view('Scalp'); await app.finished(); expect(await layer()).toBe('hair')
+  await expect(app.card.getByRole('group', {name: 'Layer'}).getByRole('button')).toHaveCount(2)
+  await expect(app.button('Hair')).toHaveAttribute('aria-pressed', 'true')
+  await view('Two locs'); await app.finished(); expect(await layer()).toBe('guides')
+})
+
+test('view: longer hair stays in the picture', async ({app}) => {
+  const {page} = app, fit = page.getByRole('button', {name: 'Fit', exact: true}), middle = app.phone ? [195, 330] : await app.beside()
+  const zoom = async out => {
+    if (app.phone) await app.pinch(middle, out ? 70 : 30, out ? 56 : 90)
+    else { await page.mouse.move(...middle); await page.mouse.wheel(0, out ? 130 : -420) }
+    await app.landed()
+  }
+  await app.landed()
+  // A little further away, by hand: LocLab no longer chooses the view itself, but the locs are in it as a whole.
+  await zoom(true); await expect(fit).toBeVisible(); expect((await app.framed()).inside).toBe(1)
+  await app.given({ageDays: 365}); await app.landed()
+  expect((await app.framed()).inside, 'after a year').toBe(1)
+  // Someone who looks at one spot from near by stays there.
+  await zoom(false); await zoom(false); await app.landed()
+  const near = await app.camera(); expect((await app.framed()).inside).toBeLessThan(1)
+  await app.given({ageDays: 400}); await app.landed()
+  expect((await app.camera()).tall).toBeCloseTo(near.tall, 3); await expect(fit).toBeVisible()
 })
 
 test('view: switches', async ({app}) => {

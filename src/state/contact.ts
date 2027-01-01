@@ -1,7 +1,7 @@
 // The trial of root contact: two roots are pressed together and let go, and
 // every contact between the root hairs is worked out. It runs in a worker of
 // its own, so the page stays usable. The case itself does not change.
-import {toast} from 'sonner'
+import {tell} from './tell'
 import fieldUrl from '../../lab/field/field.wasm?url'
 import ContactWorker from '../../lab/field/worker.js?worker'
 import type {Settings, Strands} from '@/sim/protocol'
@@ -40,7 +40,7 @@ class Contact {
     if (!result && !running || message.preview) return message
     if (message.rows.length !== this.keys.length || message.rows.some((r, i) => r.key !== this.keys[i])) {
       this.close()
-      toast(running ? 'The contact test stopped, because the case changed.' : 'The contact test is closed, because the case changed.')
+      tell(running ? 'The contact test stopped, because the case changed.' : 'The contact test is closed, because the case changed.')
       return message
     }
     return this.posed(message, pose)
@@ -97,7 +97,7 @@ class Contact {
     store.set({pose})
     if (this.latest) lab.viewer.setStrands(this.posed(this.latest, pose))
   }
-  cancel() { this.close(); toast('The contact test is cancelled. Your case is as it was.') }
+  cancel() { this.close(); tell('The contact test is cancelled. Your case is as it was.') }
   close() {
     const {pose} = store.get()
     this.round++
