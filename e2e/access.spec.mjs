@@ -61,10 +61,14 @@ test('access: keyboard only', async ({app}) => {
   test.skip(app.phone, 'a phone has no keyboard')
   const {page} = app, focused = () => page.evaluate(() => { const e = document.activeElement; return e === document.body ? '' : e.getAttribute('aria-label') || e.textContent.trim() })
   // Tab reaches everything on screen, and one can see where it is.
+  // The way starts where an earlier test left off, so it is over when the first control comes again.
   const seen = new Set()
-  for (let i = 0; i < 40; i++) {
+  for (let i = 0, first; i < 60; i++) {
     await page.keyboard.press('Tab')
-    const name = await focused(); if (!name || seen.has(name)) { if (seen.size > 5) break; continue }
+    const name = await focused(); if (!name) continue
+    if (name === first && seen.size > 5) break
+    first ??= name
+    if (seen.has(name)) continue
     seen.add(name)
     const ring = await page.evaluate(() => { const s = getComputedStyle(document.activeElement); return s.boxShadow !== 'none' || s.outlineStyle !== 'none' })
     expect.soft(ring, 'a mark around ' + name).toBe(true)

@@ -11,7 +11,10 @@ import {SwitchRow} from './switch-row'
 import {useScreen, type Screen} from './use-screen'
 
 // Only a whole head can be cut open. Without the other locs around them two locs stand on a cut piece as well.
-export const useWhole = () => useLab(s => s.workspace === 'head') && !useCase(c => c.settings.patch)
+export function useWhole() {
+  const head = useLab(s => s.workspace === 'head'), patch = useCase(c => c.settings.patch)
+  return head && !patch
+}
 const thick = (mm: number) => `${Number(mm.toPrecision(2))} mm`
 
 export function Layers({screen}: {screen: Screen}) {

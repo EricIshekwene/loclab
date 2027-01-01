@@ -26,8 +26,8 @@ export function ComparePage() {
     return () => { live = false }
   }, [settings, selected, pair, settling])
   const names = {selected: 'As on screen', untreated: 'Nothing done', retwist: `Retwist on day ${whole(day)}`}
-  const use = (key: number) => { if (key !== draw) void lab.offer(`Growth ${key}. The head and day 0 stay the same.`, lab.apply({productionKey: key})) }
-  const try_ = (key: number | null) => { if (key === null || key === draw) return; if (reserved(key)) setAsked(key); else use(key) }
+  const take = (key: number) => { if (key !== draw) void lab.offer(`Growth ${key}. The head and day 0 stay the same.`, lab.apply({productionKey: key})) }
+  const try_ = (key: number | null) => { if (key === null || key === draw) return; if (reserved(key)) setAsked(key); else take(key) }
   const table = async () => {
     const text = await lab.act('Working out all locs', 'matchedFile') as string | undefined
     if (text) save(`Growth-${settings.seed}-L${settings.lengthKey}-S${settings.growthKey}-H${draw}-D${day}.csv`, text, 'text/csv')
@@ -61,7 +61,7 @@ export function ComparePage() {
     <Said text={said} />
     <Note className="mt-1.5">{reserved(draw) ? 'This number is one of those kept for the final check.' : 'Every fifth number is kept for the final check.'}</Note>
 
-    <Ask open={asked !== null} title="Look at a growth of the final check?" yes="Open it" onYes={() => use(asked!)} onClose={() => setAsked(null)}>
+    <Ask open={asked !== null} title="Look at a growth of the final check?" yes="Open it" onYes={() => take(asked!)} onClose={() => setAsked(null)}>
       <p>Every fifth number is kept for the final check. Once you have seen growth {asked}, don’t use it to judge what you tuned.</p>
     </Ask>
   </>

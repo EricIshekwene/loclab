@@ -87,9 +87,8 @@ test('history: reload and the browser’s Back', async ({browser}, {project}) =>
   await page.goForward(); await app.still(); expect(await view(app)).toBe('scalp')
   await page.goBack(); await app.still()
   await app.look(() => lab.setLayer('roots'))
-  // The whole case is kept when nothing has happened for a second.
-  await page.waitForFunction(() => sessionStorage.getItem('loclab-file')?.includes('"takeHair"') || (sessionStorage.getItem('loclab-file')?.length ?? 0) > 1000, null, {timeout: 20_000})
-  await page.waitForTimeout(300)
+  // The whole case is kept when nothing has happened for a second. Its first line names the state that it holds.
+  await page.waitForFunction(() => { const {steps, ticks, locks, pair, workspace} = lab.case; return sessionStorage.getItem('loclab-file')?.startsWith(JSON.stringify([steps, ticks, locks, pair, workspace]) + '\n') }, null, {timeout: 20_000})
   const before = await lines(app)
   await page.reload(); await expect(app.told('Your case is back.')).toBeVisible({timeout: 30_000}); await begun(app); await app.still()
   expect(await app.look(() => [lab.state.workspace, lab.state.layer, lab.case.settings.length, lab.case.settings.ageDays, lab.case.released[0]?.id])).toEqual(['pair', 'roots', 120, 30, id])

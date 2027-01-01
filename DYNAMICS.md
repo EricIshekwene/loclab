@@ -34,15 +34,29 @@ One day 90 retwist gathers 75% of the loose length above a 3 mm remainder. That 
 
 The projection, retwist fraction, remainder, 12% paused fraction, ±24% individual rate spread, synthetic root density and stage dimensions are scenario parameters. Earlier cases compare constant production rates and retain fixed pause draws. Existing saved poses made after day 90 with the former rule can have incompatible lengths. Recreate those from their settings. The current model has no measured matting kinetics, breakage, washing or schedule for maintenance. The series CSV separates the guide from the mean across all hairs, including paused hairs.
 
-## Guide dynamics
+## How a pulled loc, its roots and the scalp move
 
-- Coordinates use millimetres, seconds and world Z up. Gravity is entered in m/s². Each 90 Hz tick uses two 1/180 s substeps. The predictor adds −1000 × gravity × dt² in Z. The head transform is prescribed. Roots stay fixed to the moving scalp.
-- A distance projection controls segment length. Alternating second-difference constraints preserve bend memory. In the free hanging mode the attachment influence falls with distance from the root. The solver damps relative motion between adjacent samples. It also bounds input speed and limits catch-up on slow hardware.
-- A sampled signed distance field represents the full head at 1.25 mm spacing. The crop uses a finite curved shell. Neighbor searches, repeated separation, approximate friction and repeated length corrections reduce guide overlap. Thin fibres can still pass through one another. A guide clearance reading cannot rule out crossings in the detailed groom.
-- A live pull uses a compliant target with velocity feedback distributed across nearby samples. A selected individual hair has a separate deformation model. No actuator geometry, force sensor, fracture law or product test is implied.
+This is what happens in the app when a loc or a hair is pulled, pressed, turned or let go.
+
+- **The loc is a springy rod.** It has weight, resists bending and twisting, keeps its length, loses energy when it bends, and touches the skin and other locs with friction ([rods.js](lab/scalp/rods.js), [coupling.js](lab/scalp/coupling.js)). The law is the one of [discrete elastic rods](https://www.cs.columbia.edu/cg/pdfs/143-rods.pdf). Each joint gets the natural bend with which the drawn loc hangs in balance under its own weight, so nothing moves until something pulls.
+- **Every root hair pulls by itself.** Its curls open, the hair stretches, the root slides in the skin and lifts a small tent, and in a loc of real hairs it slides out of the loc ([strand.js](lab/scalp/strand.js), [hold.js](lab/scalp/hold.js)). A hair ends when the pull reaches the weaker of two numbers: the force that snaps it, or the hold of its root. Tight hairs start first, so the load on a loc's roots is uneven.
+- **The skin is an elastic sheet on a loose layer.** It stretches, lifts, dents and eases with time, and the whole scalp glides over the skull ([skin.js](lab/scalp/skin.js), [cap.js](lab/scalp/cap.js)). Roots stay in their pores and the pores move with the skin, so the roots of neighboring locs move too.
+- **Loc, neck and root hairs are solved in one go** ([neck.js](lab/scalp/neck.js)). If each answered the other a moment later, a loc would swing up by itself.
+
+Units are millimetres, newtons and seconds, with world Z up. The clock makes 90 steps a second, each in two parts.
+
+[evidence.js](lab/scalp/evidence.js) lists every number of the scalp with its source and one of three words: measured, derived or assumption. Every function in [lab/scalp](lab/scalp) names its equation, source and limits. What a file leaves out, caps or holds fixed stands in its list `limits`.
+
+These numbers decide much and were never measured on a scalp with locs: how stiff a loc is, how strongly a loc holds one of its own hairs, how far a root slides before it lets go, and how high the skin rises under a loc. They are assumptions or follow from other measurements. The forces are values of a model and say nothing about what is safe.
+
+### The earlier solver
+
+[sim-engine.js](sim-engine.js) still makes the resting shape of the locs for a date. It no longer moves a loc in the app, and cases saved by earlier versions move by the rules above as well, with the density they were saved with. Comparisons with older versions can still run it alone. Then the roots stay fixed to the moving head, a distance projection controls segment length, and second-difference constraints preserve bend memory. It damps relative motion between adjacent samples and bounds input speed. It knows no force at the root and no hair that snaps.
+
+A sampled signed distance field represents the head at 1.25 mm spacing, and the piece of scalp in Two locs is a curved shell. Thin fibres can pass through one another, and a guide clearance reading cannot rule out crossings in the detailed groom.
 
 ## Reproducibility
 
 Keep the head seed, initial length draws, growth draw, care dates, section edits and solver version with any reported result. Save case stores these settings. A moving crop can settle differently after the neighboring locs and supporting head surface are removed. Static pose is a fixed construction. A live zero-gravity trial can still move through elasticity, collision response and inertia.
 
-See [sim-engine.js](sim-engine.js), [growth.js](lab/growth.js), [follicles.js](lab/follicles.js) and [series.js](lab/series.js) for implementation. A deterministic check establishes repeatability for the tested inputs. Physical validity needs independent observations of the same roots, motions and maintenance events.
+See [sim-engine.js](sim-engine.js), [lab/scalp](lab/scalp), [growth.js](lab/growth.js), [follicles.js](lab/follicles.js) and [series.js](lab/series.js) for implementation. A deterministic check establishes repeatability for the tested inputs. Physical validity needs independent observations of the same roots, motions and maintenance events.

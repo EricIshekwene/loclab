@@ -30,6 +30,8 @@ const lines = app => app.page.evaluate(() => {
 // A line for every name: it starts on the layer, ends at the name, and crosses no other.
 async function leads(app) {
   await expect.poll(async () => (await lines(app)).every(l => l.seen), {timeout: 20_000, message: 'a line to every layer'}).toBe(true)
+  // The lines belong to the picture on screen. The camera may already be further.
+  await expect.poll(async () => Math.max(...(await lines(app)).map(l => Math.hypot(l.from[0] - l.at[0], l.from[1] - l.at[1]))), {timeout: 20_000, message: 'pixels from the start of a line to its layer'}).toBeLessThan(2)
   const list = await lines(app), card = await named(app).boundingBox()
   for (const {layer, text, from, to, row, at, inside} of list) {
     expect(text, layer).toMatch(/\d mm/)
