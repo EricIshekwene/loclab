@@ -323,7 +323,7 @@
       line.push(pt);
     }
     // Of a grown loc also what lies in the cut at every joint: hair [mm^3 per mm of loc], share of it, holds between the hairs [per mm of hair], dry weight [g per mm of loc] and dry stiffness against bending [N mm^2].
-    const inside=own?{inside:{area:own.area,packing:own.packing,holds:own.holds,mass:own.mass,bend:own.bend}}:{};
+    const inside=own?{inside:{area:own.area,packing:own.packing,holds:own.holds,mass:own.mass,bend:own.bend},...(own.beads?.length?{beads:own.beads}:{})}:{}; // `beads`: see lab/hair/beads.js
     return {id:s.id,p,n,seed,r,L,line,radii,...inside,...(s.traits?{traits:s.traits,offset:s.offset}:{}),box:s.box?.slice(),patch:!!o.patch,width:o.width,depth:o.depth};
   }
 

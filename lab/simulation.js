@@ -37,6 +37,7 @@ import {tanglesOf} from './hair/tangles.js'
 import {fixedBelow} from './hair/root-hairs.js'
 import {hairBase} from './hair/settings.js'
 import {summaryOf} from './hair/summary.js'
+import {surfaceOfGrown} from './hair/surface.js'
 import {neighboursOf} from './hair/ties.js'
 import {hang, hangKeys, resting} from './scalp/hang.js'
 import {choices as scalpChoices} from './scalp/index.js'
@@ -131,6 +132,7 @@ export class Simulation {
     // What is done to the head on certain days, see lab/hair/events.js. Who takes notice of it: `heedsCare`.
     this.events = []
     this.touched = new WeakMap() // grown locs whose hairs a hand has taken today, see `handled`
+    this.rooted = new WeakMap() // whether a grown loc has hair in the skin that holds it, see `stands`
     this.pair = crownPair.slice()
     this.selected = ''
     this.inventory = []
@@ -581,9 +583,9 @@ export class Simulation {
 
   /** The hairs on the surface of a loc for a guide in exactly this shape. The last few lists are kept.
    * @param {object} guide - guide with its root at rest, one of `drawnFrom` [mm]
-   * @returns {object} result of `surfaceOf` in lab/scalp/surface.js [mm]
+   * @returns {object} result of `surfaceOf` in lab/scalp/surface.js, for a loc of real hairs that of `surfaceOfGrown` in lab/hair/surface.js [mm]
    * @equation none, bookkeeping
-   * @source lab/scalp/surface.js
+   * @source lab/scalp/surface.js, lab/hair/surface.js
    * @limits none
    */
   surfaceFor(guide) {
@@ -591,7 +593,7 @@ export class Simulation {
     let list = this.surfaces.get(key)
     if (list) this.surfaces.delete(key)
     else {
-      list = surfaceOf(guide, this.settings)
+      list = (grown(this.settings) ? surfaceOfGrown : surfaceOf)(guide, this.settings)
       while (this.surfaces.size >= keptSurfaces) this.surfaces.delete(this.surfaces.keys().next().value)
     }
     this.surfaces.set(key, list)
@@ -746,6 +748,14 @@ export class Simulation {
     if (!this.currentHair()) this.hair = ''
     this.rehang()
   }
+  // Whether any hair that stands in the skin goes into the loc. After clippers there is none until the hair has grown back,
+  // and then there is nothing to pull at the scalp with.
+  stands(h, rest) {
+    if (!grown(this.settings)) return true
+    let known = this.rooted.get(h)
+    if (known === undefined) { const {lengths, freeMask} = this.shapeOf(rest).userData; this.rooted.set(h, known = lengths.some((mm, k) => mm > 0 && !freeMask[k])) }
+    return known
+  }
   /** Works out one more part that the next pull will need, while nothing else is going on.
    * @param {(string|null)} id - loc that a hand is likely to take, or null for the pair [none]
    * @returns {boolean} true when it did something; call it again until it returns false
@@ -764,7 +774,7 @@ export class Simulation {
       const shown = independent && this.drawnFrom.find(b => b.id === h.id)
       if (shown && !this.hairs.has(this.keyOf(shown))) { this.shapeOf(shown); return true }
       if (shown && !this.surfaces.has(this.keyOf(shown))) { this.surfaceFor(shown); return true }
-      if (scalp.prepareLoc(h.id)) return true
+      if (this.stands(h, rest) && scalp.prepareLoc(h.id)) return true
       if (independent && scalp.prepare(null, h.id)) return true
     }
     return false

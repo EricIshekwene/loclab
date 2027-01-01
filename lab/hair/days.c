@@ -17,7 +17,7 @@ extern unsigned char __heap_base;
 
 // Same order as the lists in lists.js.
 enum {DAY,SIZE,FROM,FALLEN,LOST,LOSTMM,CUTMM,FARTHEST,G0,NIGHT,OWN,WIDE,REST,NEWHAIR,WIND,WINDSHARE,LOOPS,LOSS,TAIL,STIR,SQUASH,PACK,PACKLOOSE,PACKCOIL,PACKLOCKED,PACKHOLD,STIFFEN,SHRINK,UNTWIST,DRAWIN,ENDFREE,HALF,
- SEED,LOC,BROAD,LONG,REACHTIPS,REACHROOTS,REACHHOOKS,SCALESWITH,SCALESAGAINST,FRICTION,WETTER,SKIN,SINCE,KNOTS,TWISTHOLDS,HOOKHOLDS,DRAG,DRAGAT,DRAGPOWER,HALVES=75,COMBED,WORNOFF,TORN,TEARS,OUTER=82,WEAROFF,WEARIN,BARE,LINTS,LINTOUT,CATCHES,CATCHAT,HOLDSWITH,BREAKSAT,TOGETHER,PULLS,HANGS,HANGAT,LOAD,SLIDEWET,SOFTER,AWAKE,OILS,FILMS,FILMAT,GELS,GELLASTS,FLATTENS,FLATAT,RINSES,STICKS,CURLDRAG,DAMP,DAMPSINCE,ONE,GREASE,GREASEAT,OILED,FLAKES,OILSTAYS=119,TEARAT=124,GATHERED,PULLED,CURLY,CURLLEAST,CURLTOUCH,CURLHOOKS,CURLLASTS,CURLSPRINGS,KNEADS,WAYS=140,SETTINGS=200};
+ SEED,LOC,BROAD,LONG,REACHTIPS,REACHROOTS,REACHHOOKS,SCALESWITH,SCALESAGAINST,FRICTION,WETTER,SKIN,SINCE,KNOTS,TWISTHOLDS,HOOKHOLDS,DRAG,DRAGAT,DRAGPOWER,HALVES=75,COMBED,WORNOFF,TORN,TEARS,OUTER=82,WEAROFF,WEARIN,BARE,LINTS,LINTOUT,CATCHES,CATCHAT,HOLDSWITH,BREAKSAT,TOGETHER,PULLS,HANGS,HANGAT,LOAD,SLIDEWET,SOFTER,AWAKE,OILS,FILMS,FILMAT,GELS,GELLASTS,FLATTENS,FLATAT,RINSES,STICKS,CURLDRAG,DAMP,DAMPSINCE,ONE,GREASE,GREASEAT,OILED,FLAKES,OILSTAYS=119,TEARAT=124,GATHERED,PULLED,CURLY,CURLLEAST,CURLTOUCH,CURLHOOKS,CURLLASTS,CURLSPRINGS,KNEADS,DRAWNIN,WAYS=140,SETTINGS=200};
 enum {RUN,AREA,FIRST,BORN,STOPS,FALLS,NEXT,SPEED,GEN,OUT,FULL,BORNAT,STOPAT,GONEMM,CUTOFF,CUTAT,NATURAL,BREAKS,NAME,ACROSS,ALONG,STRETCHX,STRETCHY,MOVED,RUNNEXT,LOSTHAIRS,ELSEWHERE,HOLES};
 enum {HAIRS,HAIR,VOLUME,HOLDS,ORD,PACKING,CONT,ADDED,STEADY,OPENS,OWNCOIL,STYLE,TURNED,LUCK,CLOSED,TANGLES,HOOKED,HOOKSUM,HOOKMADE,WORN,WORNIN,SOUND,SOUNDIN,LINT,FRAYED,FRAYS,LATER,LATERWET,LATERGAIN,ROUGH,OIL,GEL,RESIDUE,CURLED,FLAT,GAP,DARK,MOULD,HUNG,JOINS,TINT,PIECES};
 enum {FORCE=PIECES,WETFORCE,MESS,DEEP,KEEP,GAIN,OPEN,ROOM,RUBBED,STRONG,NIGHTS,RESTS,TIGHT,FREES,DAMPNIGHT,DAMPDAY,SOAKED,BYCURL,LASTS,KEEPS,TOUCHES,HOOKY,ALLPIECES}; // these last one day and are not kept
@@ -29,8 +29,8 @@ enum {SUM,MADE,ENDS=4};
 // A stroke: how many, how hard, share of it that works in a coil, way along the hair over which it fades, is it one of the night, is the hair wet, and how much it wears the outside of a loc against one that rubs over cotton at night.
 enum {WET,TWIST,SLICK,SUN,DRIES,SOAP,MIST,LIME,SEEPS,TUGS,STROKES,RUBS=0,PRESS,SLIDE,FADE,ATNIGHT,ISWET,WEARS,STROKE,DAYSIZE=STROKES+8*STROKE};
 // A way of twisting: order, hair per mm of loc, share of the shortening in water that it keeps away, share of it that water opens, loc below the new growth that is twisted too [mm], combings that it equals for the loose hair,
-// share of its flatness that a loc keeps, how far the loc is pulled through the same place and splits, gel and what never washes out that come with it, loc beside the skin that the tool leaves loose [mm].
-enum {TOORDER,TOCOIL,TOSTEADY,TOOPENS,TOREACH,TOCOMB,TOROUND,TOGAP,TOGEL,TOFILM,TOLEAVES,WAY};
+// share of its flatness that a loc keeps, how far the loc is pulled through the same place and splits, gel and what never washes out that come with it, loc beside the skin that the tool leaves loose [mm], part of the squeeze that the rest of the loc keeps when it is drawn through its own root.
+enum {TOORDER,TOCOIL,TOSTEADY,TOOPENS,TOREACH,TOCOMB,TOROUND,TOGAP,TOGEL,TOFILM,TOLEAVES,TOSQUEEZE,WAY};
 /** One tangle. `a` = the hair that made it, with its kind (tip, root end, hook), the neighbouring loc it reaches into + 1, and in the last bit 1 when it is a knot; `b` = the hair it holds on to; `left` = how much more it stands before it slips; `x` = its place; `since` = age of the head at which it was there first.
  *  Only here: `na`, `nb` = the next tangle of each of the two hairs on the way to the skin, `pa`, `pb` = the one before; `rank` = how many tangles each of them has beyond this one, towards its tip and towards its loose root end (255 = that end is held); `piece`. */
 typedef struct {word a,b,left;float x,since;word na,nb,pa,pb,rank,piece;} tangle;
@@ -411,15 +411,20 @@ void export(comb)(number times){combs(times);drop(0);}
 /** Loose hair is combed together, stretched and turned into the loc: all new growth and, below it, the first `TOREACH` mm of the loc. What is locked
  *  already keeps its shape, and a coil or twist that is still in order is not stretched. Every piece remembers how much of its order comes from
  *  twisting, and in which ways it was twisted. A loc that is rolled gets round again, as far as it is still soft; one that is pulled through the same place again and again splits there.
+ *  Where the whole loc is drawn through its own root, the soft places of the rest are squeezed on the way, and a part of that stays (`TOSQUEEZE`).
  *  The hair that is closer to the skin than `above` mm stays as it is. `GATHERED` keeps the place down to which the hair was laid. */
 void export(retwist)(int way,number above){
  combs(S[WAYS+way*WAY+TOCOMB]);
- const number *w=S+WAYS+way*WAY,*hairs=part(HAIRS),*hair=part(HAIR),*holds=part(HOLDS);number *order=part(ORD),*contour=part(CONT),*packing=part(PACKING),*added=part(ADDED),*steady=part(STEADY),*opens=part(OPENS),*style=part(STYLE),*turned=part(TURNED),*flat=part(FLAT),*gap=part(GAP),*gel=part(GEL),*film=part(RESIDUE),below=0,near=0;int laid=0;
+ const number *w=S+WAYS+way*WAY,*hairs=part(HAIRS),*hair=part(HAIR),*holds=part(HOLDS);number *order=part(ORD),*contour=part(CONT),*packing=part(PACKING),*added=part(ADDED),*steady=part(STEADY),*opens=part(OPENS),*style=part(STYLE),*turned=part(TURNED),*flat=part(FLAT),*gap=part(GAP),*gel=part(GEL),*film=part(RESIDUE),below=0,near=0;int laid=0,rest=0;
  for(int i=(int)S[SIZE]-1;i>=0;i--){
   if(!(hairs[i]>0))continue;
   near+=hair[i]/hairs[i]/contour[i];if(near<w[TOLEAVES]||(above>0&&(S[FROM]+i+1)*piece>S[SKIN]-above+1e-9))continue;
   if(!laid){laid=1;S[GATHERED]=least(S[SKIN],(S[FROM]+i+1)*piece);}
-  const number h=holds[i]*S[HALF],open=1/(1+h*h),o=order[i];if(open*(1-o)<.5&&(below+=hair[i]/hairs[i]/contour[i])>w[TOREACH])break;
+  const number h=holds[i]*S[HALF],open=1/(1+h*h),o=order[i];
+  if(rest||(open*(1-o)<.5&&(below+=hair[i]/hairs[i]/contour[i])>w[TOREACH])){
+   if(!(w[TOSQUEEZE]>0))break;
+   rest=1;if(packing[i]<S[PACKCOIL])packing[i]+=(S[PACKCOIL]-packing[i])*open*(1-o)*w[TOSQUEEZE];continue;
+  }
   flat[i]*=1-(1-w[TOROUND])*open;gel[i]=most(gel[i],w[TOGEL]);film[i]+=w[TOFILM];
   const number more=most(0,w[TOORDER]-o)*open,had=added[i],all=had+more;order[i]=o+more;contour[i]+=(w[TOCOIL]-contour[i])*more/w[TOORDER];if(packing[i]<S[PACKCOIL])packing[i]+=(S[PACKCOIL]-packing[i])*open;
   if(more>0){steady[i]=(steady[i]*had+w[TOSTEADY]*more)/all;opens[i]=(opens[i]*had+w[TOOPENS]*more)/all;added[i]=all;turned[i]=S[SINCE];if(more>had)style[i]=way+1;gap[i]=most(gap[i],w[TOGAP]*more/w[TOORDER]);}
@@ -566,16 +571,11 @@ void export(combOut)(number x,number times,number damp){
  for(int i=0;i<used;i++)if(T[i].a!=nothing&&T[i].x<x)untie((word)i);
  unmade(pieceOf(x));drop(0);if(!(x<S[SKIN]))each(k,count)hang(k);
 }
-/** Scissors go along the loc up to the place `to` and cut every loose end that stands out more than `mm` of hair. Only hairs of the outer skin stand out. */
-void export(trim)(number mm,number to){
- const number *inPiece=part(HAIRS);
- each(h,count+(int)S[FALLEN])each(which,h<count?1:2){
-  const int k=holeOf(h),q=h-count;if(h<count&&(hole(OUT)[k]>0||hole(GEN)[k]<0||hole(BORN)[k]>S[DAY]))continue;if(!(freeTo[2*h]<1e299))continue;
-  const number tip=tipAt(h),root=rootAt(h),speed=h<count?hole(SPEED)[k]:fell(HAIRSPEED)[q],at=which?root:tip,hold=which?freeTo[2*h+1]:freeTo[2*h],x=which?hold+mm/speed:hold-mm/speed;if(at>to||(which?!(x<root):!(x>tip)))continue;
-  const number near=most(1,inPiece[pieceOf(hold)]),share=S[OUTER]*__builtin_sqrt(700/near);if(chance(nameOf(h),rowOf(h,which),0xfffffff4u)>=share)continue;
-  const number a=which?x:tip,b=which?root:x,l=h<count?away(k,a,b,speed,bornOf(k),kindOf(k)):away(k,a,b,speed,fell(BIRTH)[q],(int)fell(OLD)[q]);hole(CUTOFF)[k]+=l;S[CUTMM]+=l;
-  if(h<count)hole(CUTAT)[k]=x;else if(which)fell(ROOT)[q]=x;else fell(TIP)[q]=x;if(which)loosen(h,x,1e300);else loosen(h,-1e300,x);rank(h);
- }
+/** Scissors take the tip of hair h off at the place x. */
+void export(snip)(int h,number x){
+ const int k=holeOf(h),q=h-count;const number tip=tipAt(h);if(!(x>tip&&x<rootAt(h)))return;
+ const number l=h<count?away(k,tip,x,hole(SPEED)[k],bornOf(k),kindOf(k)):away(k,tip,x,fell(HAIRSPEED)[q],fell(BIRTH)[q],(int)fell(OLD)[q]);hole(CUTOFF)[k]+=l;S[CUTMM]+=l;
+ if(h<count)hole(CUTAT)[k]=x;else fell(TIP)[q]=x;loosen(h,-1e300,x);rank(h);
 }
 /** Lets the compiler work on two pieces at a time: the arrays never overlap. */
 #define pieces2(i,n) _Pragma("clang loop vectorize(assume_safety)") for(int i=0;i<(n);i++)

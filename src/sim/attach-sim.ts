@@ -101,7 +101,7 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
     // For a look at other values the hairs on screen are laid along the new guides. Only a square of scalp is drawn for it.
     const plot = strands.some(h => h.plot), keys: string[] = strands.map((h, i) => h.plot ? h.key : preview ? '' : sim.sections[i].key)
     const rows: Row[] = strands.map((h, i) => ({
-      id: h.id, key: keys[i], joints: h.line.length, length: h.L, radius: h.r, root: h.p, normal: h.n, box: h.box, ...(h.plot && {plot: widerOf(h, settings)}),
+      id: h.id, key: keys[i], joints: h.line.length, length: h.L, radius: h.r, root: h.p, normal: h.n, box: h.box, ...(h.plot && {plot: widerOf(h, settings)}), ...(h.beads && {beads: h.beads}),
     }))
     // Each worker gets the inputs of its own sections before the page asks for them.
     if (!preview || plot) builders.forEach((target, w) => {

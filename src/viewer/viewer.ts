@@ -5,6 +5,7 @@ import type {Label} from './scalp.worker'
 import type {Level, Pose, Row, Settings, Strands} from '@/sim/protocol'
 import type {Wanted} from '@/sim/client'
 import {CameraRig, directions, lens, type Direction, type Insets, type View} from './camera'
+import {Beads} from './beads'
 import {Extras} from './extras'
 import {feltReady, loadFelt} from './felt'
 import {HairLayer, layers, type Layer} from './hair'
@@ -70,6 +71,7 @@ export class Viewer {
   readonly rig = new CameraRig()
   readonly hair: HairLayer
   readonly extras = new Extras()
+  readonly beads = new Beads()
   readonly floor = new Floor()
   readonly slow: boolean
   tool: Tool = 'look'
@@ -182,7 +184,7 @@ export class Viewer {
     if (!this.slow) this.hair.nearBudget = small ? 150e6 : 400e6
     this.hair.onshade = () => this.reshade()
     this.shade.onchange = () => { this.shading.done(this.hair.complete); this.redraw() }
-    this.model.add(this.shape, this.hair.group, this.extras.group)
+    this.model.add(this.shape, this.hair.group, this.beads.group, this.extras.group)
     this.model.add(this.patch.group, this.window.group)
     this.window.onhairs = gone => { this.hair.setCutOut(gone); this.sheltered = false }
     // The hairs of a picture bring the same shade and the same openings once more.
@@ -239,6 +241,7 @@ export class Viewer {
     // Locs that are not made of their own hairs have a painted surface.
     if (!message.settings['hair.on'] && !message.rows.some(r => r.plot)) loadFelt(this.slow ? 2 : this.hair.anisotropy, () => { frameUniforms.uFelted.value = this.painted; this.invalidate() })
     this.hair.setStrands(message)
+    this.beads.set(message.rows); this.beads.place(this.hair.locs)
     this.sheltered = false
     this.arrange()
     this.place(message.pose)
@@ -252,6 +255,7 @@ export class Viewer {
   }
   private lookAt(message: Strands) {
     if (this.covered || !this.hair.lead(message)) return
+    this.beads.place(this.hair.locs)
     // The head can become wider or deeper on the way.
     this.settings = message.settings
     this.arrange()
@@ -283,7 +287,7 @@ export class Viewer {
   // The square of scalp on show, when there is one instead of locs.
   private get plot() { return this.strands?.rows.find(r => r.plot) ?? null }
   setPose(pose: Pose) {
-    if (pose.lines && this.strands && pose.build === this.strands.build) { this.hair.setPose(pose.lines); this.sheltered = false; this.posed = performance.now() }
+    if (pose.lines && this.strands && pose.build === this.strands.build) { this.hair.setPose(pose.lines); this.beads.place(this.hair.locs); this.sheltered = false; this.posed = performance.now() }
     this.place(pose)
     this.extras.set(pose, this.strands?.rows ?? [])
     this.showScalp(pose)
@@ -1254,7 +1258,7 @@ export class Viewer {
   dispose() {
     this.disposed = true; this.gone.abort()
     cancelAnimationFrame(this.raf); clearTimeout(this.restTimer); this.shading.stop(); this.opening.stop()
-    this.watch.disconnect(); this.hair.dispose(); this.shade.dispose(); this.skins.dispose(); this.finish.dispose(); this.frameTarget.dispose(); this.sumTarget.dispose(); this.renderer.dispose()
+    this.watch.disconnect(); this.hair.dispose(); this.beads.dispose(); this.shade.dispose(); this.skins.dispose(); this.finish.dispose(); this.frameTarget.dispose(); this.sumTarget.dispose(); this.renderer.dispose()
   }
 }
 

@@ -4,7 +4,7 @@ import test from 'node:test'
 import {loadEngine} from '../engine.js'
 import {Simulation} from '../simulation.js'
 import {kinds,ways,wideBetween} from './added.js'
-import {eventKinds} from './events.js'
+import {checkEvents,eventKinds} from './events.js'
 import {grownTo} from './grown.js'
 import {insideFor} from './inside.js'
 import {outside} from './lists.js'
@@ -93,6 +93,17 @@ test('the simulator: the card, the list of hairs, tangles and root hairs know it
  const file=JSON.parse(JSON.stringify(sim.snapshot({camera}))),copy=new Simulation(engine,'pair');copy.restore(file);assert.deepEqual(lines(copy),lines(sim));assert.deepEqual(copy.growthOf(one),card);sim.undo();assert.deepEqual(lines(sim),start);assert.equal(sim.growthOf(one).added,0)
  // An end that lies on the table can be put back until it is used or another one comes off.
  sim.addEvent({kind:'cut',where,fromTipMm:20});const {lastEnd}=sim.growthOf(one);assert.deepEqual([lastEnd.day,lastEnd.mm,lastEnd.torn],[200,20,false]);assert.ok(lastEnd.hairs>100);sim.addEvent({kind:'repair',where,what:1});assert.equal(sim.growthOf(one).lastEnd,null);const back=recordOf(guide(),sim.settings).filter(r=>r.state==='put back');assert.ok(back.length>.9*lastEnd.hairs&&back.length<=lastEnd.hairs)
+})
+test('an option that is said to count only for some choices changes nothing for the others',()=>{
+ const ill={day:200,kind:'medicine',share:90,weeks:16},before={repair:[[ill,cut(600,30)],600],start:[[],30],split:[[],400,{force:20}],separate:[[{day:1,kind:'habits',retwistEvery:0}],400,{force:15}]},grown=new Map(),from=kind=>{const [list,day,also={}]=before[kind]??[[],100];if(!grown.has(kind))grown.set(kind,{x:head(list)(one,day),day,list,also});return grown.get(kind)}
+ const same=(a,b)=>{try{sameLoc(a,b,'');return true}catch{return false}}
+ for(const k of eventKinds)for(const o of k.options)if(o.only){
+  const [[key,values]]=Object.entries(o.only),{x,day,list,also}=from(k.kind),choices=k.options.find(c=>c.key===key).options,others=o.options?o.options.map((_,i)=>i).filter(i=>i!==o.value):[o.min,o.max].filter(v=>v!==o.value),counts=[]
+  // A loc that is split makes two, which only the whole head can do.
+  const after=(v,value)=>{const e={day,kind:k.kind,where,...also,[key]:v,[o.key]:value};if(k.kind==='split')return on([...list,e],day);const l=asNow(x);l.happen(checkEvents([e])[0]);return l}
+  for(let v=0;v<choices.length;v++){const usual=after(v,o.value),moved=others.some(value=>!same(usual,after(v,value)));if(moved)counts.push(v);if(!values.includes(v))assert.ok(!moved,`${k.label}: "${o.label}" also counts for "${choices[v]}"`)}
+  assert.ok(counts.length,`${k.label}: "${o.label}" never counts`)
+ }
 })
 test('the forms offer the hair and the ways that the engine has',()=>{
  const of=(kind,key)=>eventKinds.find(k=>k.kind===kind).options.find(o=>o.key===key).options.map(o=>o.label??o);for(const kind of ['addhair','repair']){assert.deepEqual(of(kind,'hair'),kinds.map(k=>k.name));assert.deepEqual(of(kind,'how'),ways.map(w=>w.name))}

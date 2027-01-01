@@ -55,10 +55,11 @@ export const starts=[{name:'Comb coils',order:.95,coil:.69,above:1,gel:1},{name:
 /** What a retwist makes of loose hair. `steady` = share of the shortening in a wash that it keeps away: an interlocked root is a knot, a rolled one is a single twist that nothing holds.
  * `opens` = share of the law `untwist` that acts on it: a wash opens a roll (06-P09), but the loops of an interlock only the way back through them opens; it stays neat 4 to 8 times longer (06-I11).
  * `reach` = loc below the new growth that is rolled with it [mm]: "the new growth plus about the first inch of mature loc" (06-P03, trade article); the comb is taken to do the same,
- * an interlock pulls the loc through its base and turns only the new growth. `comb` = combings that it equals for the loose hair: a comb twist is one, the others are parts of it (assumption). The first three are the choices of `retwistBy`; fingers twist like a comb, because no difference was found.
+ * an interlock pulls the loc through its base and turns only the new growth. What is soft of the rest is squeezed on its way through that narrow opening, and `squeezes` = the part of it that stays (assumption: fibres that were pressed
+ * together spring back in part; makers of locs say that an interlocked loc has a "tight, dense base" and gets more slender than a palm-rolled one, "thinner at the roots than at the ends" when somebody changes over to it). `comb` = combings that it equals for the loose hair: a comb twist is one, the others are parts of it (assumption). The first three are the choices of `retwistBy`; fingers twist like a comb, because no difference was found.
  * `round` = share of its flatness that a soft loc keeps: rolled between the palms it gets round again, pulled through its root it does not (assumption).
  * @source `order`, `coil` and `steady` are assumptions, read off photos of fresh retwists of 4C hair */
-export const retwists=[{name:'Palm roll',order:.9,coil:.19,steady:0,opens:1,reach:25,comb:.3,round:.3},{name:'Comb twist',order:.9,coil:.25,steady:0,opens:1,reach:25,comb:1,round:.6},{name:'Interlock',order:.9,coil:.126,steady:.8,opens:0,reach:0,comb:.5,round:1},{name:'Finger twist',order:.9,coil:.25,steady:0,opens:1,reach:25,comb:.3,round:.6}]
+export const retwists=[{name:'Palm roll',order:.9,coil:.19,steady:0,opens:1,reach:25,comb:.3,round:.3},{name:'Comb twist',order:.9,coil:.25,steady:0,opens:1,reach:25,comb:1,round:.6},{name:'Interlock',order:.9,coil:.126,steady:.8,opens:0,reach:0,comb:.5,round:1,squeezes:.5},{name:'Finger twist',order:.9,coil:.25,steady:0,opens:1,reach:25,comb:.3,round:.6}]
 
 const fieldOf=Object.freeze(Object.fromEntries(fallen.map((name,i)=>[name,i])))
 /** Hair between two places [mm] of a hair that grew `speed` mm per mm of the average hair. What stood on the head on day 0 (below `zero`) is counted as it is. @param {boolean} old - it stood on the head on day 0 @param {number} zero - where it left the skin on day 0, see `hairAt` */
@@ -82,7 +83,7 @@ function twistOf(l,way,{turns=5,gel=0,clips=1,pattern=2,passes=0}){
  let share=1;if(passes){let loose=0;for(let i=l.size-1;i>=0&&l.holds[i]*l.half<1;i--)loose+=max(0,min(piece,l.skin-l.at(i)));share=min(1,passes/max(1,(loose-interlocking.slack)/interlocking.perPass))}
  return {...r,order:share===1?r.order:max(1e-6,r.order*share),gap:interlocking.split[pattern]*share,leaves:interlocking.slack}
 }
-const at=Object.freeze(Object.fromEntries(settings.map((name,i)=>[name,i]))),strokeSize=7,mostStrokes=8,dayStart=10,daySize=dayStart+mostStrokes*strokeSize,wayAt=140,wayRoom=11
+const at=Object.freeze(Object.fromEntries(settings.map((name,i)=>[name,i]))),strokeSize=7,mostStrokes=8,dayStart=10,daySize=dayStart+mostStrokes*strokeSize,wayAt=140,wayRoom=12
 /** Place in the list of ways behind those of `retwists`, for a start in the middle of a life. */
 const begins=retwists.length
 
@@ -130,7 +131,7 @@ export class Loc{
   retwists.forEach((r,i)=>this.#way(i,{...r,...this.#habit(i)}))
   const wear={outer:outside.share,wearIn:outside.inside,wearOff:scales.perStroke,bare:scales.start-scales.bare,lints:lint.perStroke*(values.dust??1),lintOut:lint.washedOut,catches:combing.catches,catchAt:combing.at,holdsWith:slide.tangle*(values.friction??1)*stiff,breaksAt:breaks.hair,together:pulls.together,pulls:pulls.mean,hangs:hanging.share(values),hangAt:hanging.at,load:loadOf(values,mean,stiff)*(values.gravity??1),slideWet:L.bundleWet,kneads:L.knead,softer:drying.soft,awake:drying.bed,grease:sebum.perDay,oiled:(values.oilWeekly??0)/7*this.plot.width*this.plot.depth/100/scalpArea/1.3e-3/products[1].at,oilStays:products[1].at*products[1].stays,greaseAt:sebum.reach,flakes:flaking*(values.flakes??0),...surface,curly:coil(values).curvature/coil(usual).curvature,...o.wear};for(const name in wear)this.#s[more[name]]=wear[name]
   this.run.set(run??new Float64Array(count));this.runNext.set(this.run);this.area.set(section);this.first.set(first);this.named.set(this.who);this.sound.fill(1);this.soundIn.fill(1);this.rough.fill(1);this.curled.fill(1);this.dark.fill(1);this.across.set(this.plot.x);this.along.set(this.plot.y);if(this.plot.stretch){this.stretchX.set(this.plot.stretch[0]);this.stretchY.set(this.plot.stretch[1])}else{this.stretchX.fill(1);this.stretchY.fill(1)}this.cutAt.fill(-1e18);this.#lucky(0);for(let k=0;k<count;k++)this.#hole(k)
-  const above=aboveOf(this.start,values),laid=this.start.gel?gelOf(values.startGel??0,values.density,max(1,first.reduce((a,b)=>a+b,0)/count-above)):{};this.#s[more.gathered]=this.start===starts[5]?-Infinity:-above
+  const above=aboveOf(this.start,values),laid=this.start.gel?gelOf(values.startGel??0,values.density,max(1,first.reduce((a,b)=>a+b,0)/count-above)):{};this.#s[more.drawnIn]=-Infinity;this.#s[more.gathered]=this.start===starts[5]?-Infinity:-above
   for(let i=0;i<now.size;i++){
    // Hair of day 0 that the start laid. What stays loose right over the skin lies in its own coil.
    const old=(from+i+1)*piece<=-above+1e-9,o=old?this.start.order:0,twisted=old&&this.start.pulled,own=old&&!twisted&&!this.start.mm?begun:rest;this.order[i]=o;this.packing[i]=L.packLoose+(L.packCoil-L.packLoose)*o;this.contour[i]=old?begun:rest;this.ownCoil[i]=own
@@ -226,7 +227,7 @@ export class Loc{
   for(const s of strokes){const rubs=s.rubs*gate(s.grip)*(s.at==='back'?leans(this.normal):1);if(!(rubs>0))continue;if(q>=end)throw new Error('More kinds of strokes on one day than the fast program has room for');d[q]=rubs;d[q+1]=s.kPa/1000/(L.soft*.1*young*(s.wet?wetYoung:1));d[q+2]=(s.wet?L.bundleWet:L.bundleDry)*min(1,s.kPa/pillow);d[q+3]=s.deep===Infinity?0:s.deep;d[q+4]=s.kind==='night'?1:0;d[q+5]=s.wet?1:0;d[q+6]=wearOf(s);q+=strokeSize}
  }
  /** Tells the fast program what one way of twisting does, see `A way of twisting` in days.c. */
- #way(i,r){const rest=this.#s[at.rest];[r.order,1+(rest-1)*r.coil,r.steady,r.opens,r.reach,r.comb,r.round??1,r.gap??0,r.gel??0,r.film??0,r.leaves??0].forEach((x,j)=>{this.#s[wayAt+wayRoom*i+j]=x})}
+ #way(i,r){const rest=this.#s[at.rest];[r.order,1+(rest-1)*r.coil,r.steady,r.opens,r.reach,r.comb,r.round??1,r.gap??0,r.gel??0,r.film??0,r.leaves??0,r.squeezes??0].forEach((x,j)=>{this.#s[wayAt+wayRoom*i+j]=x})}
  /** Hands growth and strokes of these days to the fast program. An act on a certain day takes the place of the same habit on that day. */
  #days(from,end){
   const g=this.clock.growth;this.#s[at.g0]=from;for(let i=0;i<=end-from+1;i++)this.#g[i]=g.at(from+i)
@@ -445,6 +446,8 @@ export class Loc{
  tangle(j){const w=this.#own[5],i=words*j,a=w[i],{places}=this.#lists;return {a:a&0xffffff,b:w[i+1],kind:kinds[a>>>24&3],to:(a>>>26&31)-1,knot:a>>>31>0,place:places[i+3],since:places[i+4]}}
  /** All tangles of hair h in the order from its tip to its root. */
  tanglesOn(h){const {start,list}=this.#lists;return Array.from(list.subarray(start[h],start[h+1]),j=>this.tangle(j))}
+ /** Place of the first tangle of hair h as seen from its tip, Infinity when it has none: up to there its tip is free. */
+ firstHold(h){const {start,list,places}=this.#lists;return start[h+1]>start[h]?places[words*list[start[h]]+3]:Infinity}
  /** Places of the last windings of hair h before the skin, the nearest one first. Hooks give way, so they do not count. */
  lastWindings(h,n){const {of,start,list,places}=this.#lists,out=[];for(let i=start[h+1]-1;i>=start[h]&&out.length<n;i--){const j=words*list[i];if((of[j]>>>24&3)!==2)out.push(places[j+3])}return out}
  /** Growth of the average hair since day 0: place of the skin in the numbers of the pieces [mm]. */

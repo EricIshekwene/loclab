@@ -86,7 +86,7 @@ export function lengthen(l,e){
   for(let i=5;x>bottom+1e-6;i++){const to=x-mm-bottom<shortest?bottom:x-mm;list.push([to,x]);x=to;mm=e.hairMm*(.7+.6*u(i))}return list
  }
  const b=bundle(l,hair,Array.from({length:lines},(_,j)=>lineOf(j)),first,at);if(made.perMm)b.hooks(0,low,end,e.id??0,{perMm:made.perMm})
- const hairs=b.fallenCount,wideMm=wideBetween(b,low+.15*(end-low),low+.85*(end-low));unite(l,b,first);if(way.perMm)l.hooks(0,end,top,e.id??0,{perMm:way.perMm});note(l,e,{hairs,overlapMm:over,wideMm})
+ const hairs=b.fallenCount,wideMm=wideBetween(b,low+.15*(end-low),low+.85*(end-low));unite(l,b,first);l.set('drawnIn',-Infinity);if(way.perMm)l.hooks(0,end,top,e.id??0,{perMm:way.perMm});note(l,e,{hairs,overlapMm:over,wideMm})
 }
 /** No added hair is shorter than that [mm]. @source assumption: shorter ends fall out of the hand */
 const shortest=20
@@ -124,6 +124,6 @@ function putBack(l,e,long){
  const places=new Float32Array(tangles.buffer,tangles.byteOffset,tangles.length);for(let i=3;i<tangles.length;i+=words)places[i]+=shift
  // What hung on the part that stayed is not on this end. A braid or a twist winds this end round the other one over the overlap.
  const set=(name,i,x)=>{ofPiece[Q[name]*state.room+i]=x};for(let i=0;i<end.size;i++){if(end.at(i)+1>off.at)set('hung',i,0);if(way.pulled&&end.at(i)+shift+1>low)for(const [name,x] of [['order',way.order],['added',way.order],['steady',way.steady],['opens',way.opens],['style',looks+ways[e.how].start]])set(name,i,x)}
- state.beads=state.beads.filter(([,x])=>x<off.at).map(([id,x])=>[id,x+shift]);unite(l,end.become(state),first);if(way.perMm)l.hooks(0,low,top,e.id??0,{perMm:way.perMm});l.off=null
+ state.beads=state.beads.filter(([,x])=>x<off.at).map(([id,x])=>[id,x+shift]);unite(l,end.become(state),first);l.set('drawnIn',-Infinity);if(way.perMm)l.hooks(0,low,top,e.id??0,{perMm:way.perMm});l.off=null
  note(l,e,{hairs:n,overlapMm:over,wideMm:wideBetween(l,low,top)})
 }

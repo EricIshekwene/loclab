@@ -19,6 +19,8 @@ export interface Row {
   root: [number, number, number]
   normal: [number, number, number]
   box: [number, number, number, number]
+  // Beads, cuffs or rings on it: middle from the skin along the loc, half widths inside and outside, length [mm].
+  beads?: {at: number; inner: number; outer: number; long: number}[]
   // Not a loc but a square of scalp with single hairs. Its line runs straight up to
   // the ends of the hair, `radius` reaches from its middle to a corner. The number says
   // how many times as wide as the square its hair is.

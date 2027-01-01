@@ -23,7 +23,7 @@ const books=['gone','cutOff','lostHairs']
 /** Numbers of a piece that are mixed, and those that come from the loc that brings most of the hair there; how it was twisted and when, `laid`, comes from the one that brings most of the order. */
 const mixed=['order','packing','contour','added','steady','opens','ownCoil','hookSum','worn','wornIn','sound','soundIn','lint','frayed','later','laterWet','laterGain','rough','oil','gel','residue','curled','flat','gap','dark','mould'],taken=['luck','hookMade','frays','tint'],laid=['style','turned']
 /** What is kept of the last wash, the last hairstyle, the last parting of the roots and the last hand that laid them: that of the loc whose body it gets. */
-const ofHands=['damp','dampSince','tension','tensionAt','gathered','pulled','openAt','openSlid','openBroke','openLeft']
+const ofHands=['damp','dampSince','tension','tensionAt','gathered','pulled','openAt','openSlid','openBroke','openLeft','drawnIn']
 /** What a piece without hair is like, see `go` in days.c. */
 const empty=(name,packing,rest)=>({packing,contour:rest,ownCoil:rest,sound:1,soundIn:1,rough:1,curled:1,dark:1,luck:1})[name]??0
 /** What the lists say of a hole that has no hair and never gets one. */
