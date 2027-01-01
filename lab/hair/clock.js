@@ -80,7 +80,7 @@ export class Clock{
   this.seed=seed|0;this.values=values;this.count=count;this.rates=ratesOf(values);this.growth=growth??new Growth(values)
   this.who=who??Int32Array.from({length:count},(_,k)=>k);this.pulls=pulls
   this.factor=new Float64Array(count).fill(1);for(let k=0;k<count;k++)this.factor[k]=(area?area[k]:1)*(thick?pow(thick[k],values.speedThickness):1)
-  this.time=Float64Array.from(time??{length:count},x=>x??1)
+  this.time=Float64Array.from({length:count},(_,k)=>time?.[k]??1)
   this.touched=new Map();for(const t of touched){if(!this.touched.has(t.who))this.touched.set(t.who,[]);this.touched.get(t.who).push(t)}for(const l of this.touched.values())l.sort((x,y)=>x.day-y.day);this.#given=[...this.touched].map(([w,l])=>[w,[...l]])
   /** Number of the hair in its hole; day of birth, end of growth, ready, fall, next birth; own speed [mm per mm of the average hair]. */
   this.generation=new Int32Array(count);this.born=new Float64Array(count);this.stops=new Float64Array(count);this.ready=new Float64Array(count);this.falls=new Float64Array(count);this.next=new Float64Array(count);this.speed=new Float64Array(count)

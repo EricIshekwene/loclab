@@ -3,8 +3,10 @@
 // Each function gets the loc, the event with its options (events.js) and the values of the person on that day. It works on the present
 // day. The laws behind it are in days.c, the numbers in agents.js (what lies on hair and changes it), life.js (what moves it) and
 // roots.js (what a hand draws apart). Where one of them takes a number of its own, it says where that comes from.
+import {lengthen,mend} from './added.js'
 import {conditioned,drying,heated,hotAir,lime,pool,products,rootPull,tension,treat,treatments,washes} from './agents.js'
 import {strokesOf,sweat,sweatMm,washing} from './life.js'
+import {hookedPerMm} from './loc.js'
 import {exp,pow} from './mathx.js'
 import {draw,purposes as P} from './random.js'
 import {slide,tools} from './roots.js'
@@ -36,7 +38,7 @@ export function strain(l,load){if(!(load>0))return;l.clock.to(l.day);const now=l
  * @equation hairs are not equally taut, so the pull on one is spread like e^(-pull n / force); it comes out when that is more than its root stands @source spread: assumption; roots: `rootPull` */
 function tug(l,force,x){
  const bears=l.strength(),top=l.skin;let at=-1,least=force;for(let i=l.pieceAt(x);i<l.size&&l.at(i)<top-2;i++)if(l.hairs[i]>.5&&bears[i]<least){least=bears[i];at=i}
- if(at>=0){l.work(p=>p.rip(l.at(at)+1));return}
+ if(at>=0){l.rip(l.at(at)+1);return}
  const c=l.clock,standing=[];for(let k=0;k<l.count;k++)if(l.lengthOf(k)>0)standing.push(k)
  const out=standing.filter(k=>draw(l.seed,P.break,l.who[k],c.generation[k],l.day)<exp(-(c.stops[k]>l.day?rootPull.growing:c.ready[k]>l.day?rootPull.resting:rootPull.ready)*standing.length/force));if(out.length)l.pluck(out,2)
 }
@@ -112,11 +114,14 @@ export const acts={
   if(l.beads.delete(id)){l.hung[i]=max(0,l.hung[i]-more);l.worn[i]+=scales.perStroke*beadRubs*e.forDays}
  },
  interlock(l,e,v){if(v.separateBy>0)l.separate(forTwist);l.twist(2,e)},
+ // ---------------------------------------------------------------- hair from outside, see added.js
+ addhair(l,e){l.aside(()=>lengthen(l,e))},
+ repair(l,e){l.aside(()=>mend(l,e))},
  // ---------------------------------------------------------------- scissors and combs
  cut(l,e){l.cut(e.fromTipMm)},
  shave(l,e){l.shave(e.leftMm)},
  /** The ends are closed with a flame: the last of them burns off, and the hair behind it melts. */
- singe(l){l.cut(3);treat(l,heated(230,5),l.pieceAt(l.placeFromTip(0)),l.pieceAt(l.placeFromTip(tipMm))+1)},
+ singe(l){l.cut(3,{keeps:false});treat(l,heated(230,5),l.pieceAt(l.placeFromTip(0)),l.pieceAt(l.placeFromTip(tipMm))+1)},
  /** Something sticks a stretch of the loc together. It rubs so much that nothing slides there any more, and it goes out as slowly as old product. */
  stuck(l,e){const a=l.pieceAt(l.placeFromTip(e.atMm+e.mm/2)),b=l.pieceAt(l.placeFromTip(max(0,e.atMm-e.mm/2)));for(let i=min(a,b);i<=max(a,b);i++){l.residue[i]+=.5;l.rough[i]*=3}},
  // ---------------------------------------------------------------- hair and body
@@ -138,9 +143,9 @@ const tipMm=15
 const opened=8
 /** Windings with each neighbour that a pass of a hook makes by mistake, for each loose hair near the skin. @source a patent application on loc tools says that hooks catch hair of the next loc (06-J20); how often is an assumption */
 const caught=.02
-/** What a hook makes between two locs when it makes them one: windings for each loose part of a hair, and more for each mm of it, as many as in a loc that was started with a hook (`starts` in loc.js); and loops of held hair that it draws through the other loc, one in so many mm of hair.
+/** What a hook makes between two locs when it makes them one: windings for each loose part of a hair, and more for each mm of it, as many as in a loc that was started with a hook (`hookedPerMm` in loc.js); and loops of held hair that it draws through the other loc, one in so many mm of hair.
  * @source with a hook two locs are one at once (06-J14): one loop in 100 mm of hair is the assumption that gives this, more than a hand pulls with (6 N) everywhere along two locs that were locked before */
-const hooked=1,hookedPerMm=.2,hookedLoops=.01
+const hooked=1,hookedLoops=.01
 /** Strokes of a bead over the same place in a day. @source assumption */
 const beadRubs=200
 /** What is left of a hair that a fungus breaks [mm]. @source "black dot" ringworm: hair breaks at the skin; the length is an assumption */
