@@ -1476,7 +1476,7 @@
    * @param {object[]} strands - guides on show: width, depth, patch, patchBoxes [ratio, none, rad]
    * @param {(object|null)} scalp - the living scalp, or null [none]
    * @param {number} count - how many places ask, each with its own number [none]
-   * @returns {object} {run(work): while it works the scalp is at hand; touch(p, r, i): moves p out of the skin and tells how deep it was; rest(p, r): depth on the resting head} [mm]
+   * @returns {object} {run(work): while it works the scalp is at hand; touch(p, r, i): moves p out of the skin and tells how deep it was; rest(p, r): depth on the resting head; gap(p): distance from the resting head, see `restingGap`, or 0 for a crop, which can't tell} [mm]
    * @equation see `support`
    * @source this file
    * @limits movements of the skin that were noted for a place count until it has moved by 0.15 mm, see `liftAt`; the notes are thrown away before every run
@@ -1490,7 +1490,8 @@
         try{return work()}finally{notes=before}
       }),
       touch:(p,r,i)=>support(p,r,shape,true,i),
-      rest:(p,r)=>headSupport(p,r,shape,false)
+      rest:(p,r)=>headSupport(p,r,shape,false),
+      gap:p=>shape.meshField&&!shape.patch&&sdf?restingGap(p,shape):0
     };
   }
   /** Ties between locs that have grown into each other, for lab/scalp/rods.js.

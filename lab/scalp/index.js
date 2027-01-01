@@ -30,12 +30,12 @@ const {abs,floor,hypot,max,min}=Math
 const fixed=constantsOf()
 
 /** Numbers of this file that are choices, not measurements.
- * @returns {object} {tick: step of the loc engine [s]; every: engine steps between two balances [none]; coarse: places of the wide movement grid [none]; fine: places along each side of the fine window [none]; half: half the width of that window [mm]; blade: bluntness at which the force of scissors was measured [um]; above: height over the highest place of the scalp beyond which no contact is looked for [mm]; wake: change of a load that wakes a resting scalp [N]; calm: movement per 1/30 s below which the scalp counts as at rest [mm]; rest: engine steps between two looks at a place that the hand has left, and between two balances while only the skin creeps back [none]; slow: movement per 1/30 s below which the skin only creeps back [mm]; places: places that go on settling at the same time [none]; rouse: change of the push on the neck of a loc that sleeps away from its place at which it wakes, {force [N], moment [N mm]}; twist: stiffness of a hand that turns a loc [N mm/rad]; reach: share of the root hairs that end before the pull takes hold [share]; tip: way of a fingertip in one balance [mm]; pad: stiffness of a fingertip per area [N/mm3]; edge: rounding of its rim [mm]; pull: speed of a hand that plucks a hair [mm/s]; takeOver: way of a hand along which it takes over the weight of a loc [mm]; share: distance from the middle of a window within which it serves single hairs [mm]; close: half the width of the fine window round a single hair [mm]; peak: width of the small tent round a pulled hair, where it has fallen to 37 % [mm]; settles: rounds in which a stopped case looks for its balance [none]; stock: built places that wait for another use [none]; bow: length of loc beyond its root hairs whose direction tells how the loc bends [mm]}
+ * @returns {object} {tick: step of the loc engine [s]; every: engine steps between two balances [none]; coarse: places of the wide movement grid [none]; fine: places along each side of the fine window [none]; half: half the width of that window [mm]; blade: bluntness at which the force of scissors was measured [um]; above: height over the highest place of the scalp beyond which no contact is looked for [mm]; unknown: square of the movement that counts when the new field of the skin lies on another grid than the one before [mm2]; wake: change of a load that wakes a resting scalp [N]; calm: movement per 1/30 s below which the scalp counts as at rest [mm]; rest: engine steps between two looks at a place that the hand has left, and between two balances while only the skin creeps back [none]; slow: movement per 1/30 s below which the skin only creeps back [mm]; places: places that go on settling at the same time [none]; rouse: change of the push on the neck of a loc that sleeps away from its place at which it wakes, {force [N], moment [N mm]}; twist: stiffness of a hand that turns a loc [N mm/rad]; reach: share of the root hairs that end before the pull takes hold [share]; tip: way of a fingertip in one balance [mm]; pad: stiffness of a fingertip per area [N/mm3]; edge: rounding of its rim [mm]; pull: speed of a hand that plucks a hair [mm/s]; takeOver: way of a hand along which it takes over the weight of a loc [mm]; share: distance from the middle of a window within which it serves single hairs [mm]; close: half the width of the fine window round a single hair [mm]; peak: width of the small tent round a pulled hair, where it has fallen to 37 % [mm]; settles: rounds in which a stopped case looks for its balance [none]; stock: built places that wait for another use [none]; bow: length of loc beyond its root hairs whose direction tells how the loc bends [mm]}
  * @equation none, choices
  * @source pad: gives the 16 mm fingertip of the press law about 1 mm of squash at 10 N
  * @limits scalp-every, scalp-asleep, scalp-old-places, scalp-press-speed, scalp-pluck, scalp-take-over, scalp-still, scalp-bow, scalp-hair-window, scalp-tent
  */
-export const choices={tick:1/90,every:3,coarse:[65,81],fine:97,half:48,wake:2e-4,calm:4e-4,slow:.01,rest:45,places:8,rouse:{force:3e-4,moment:1e-3},twist:200,reach:.95,tip:.25,pad:.6,edge:3,pull:20,blade:.5,above:20,takeOver:2,share:14.2,close:20,peak:.9,settles:12,stock:8,bow:15,still:1e-4,looks:4,near:.01}
+export const choices={tick:1/90,every:3,coarse:[65,81],fine:97,half:48,wake:2e-4,calm:1e-4,slow:.01,rest:45,places:8,rouse:{force:3e-4,moment:1e-3},twist:200,reach:.95,tip:.25,pad:.6,edge:3,pull:20,blade:.5,above:20,unknown:1e6,takeOver:2,share:14.2,close:20,peak:.9,settles:12,stock:8,bow:15,still:1e-4,looks:4,near:.01}
 
 /** Everything this module cuts, freezes, fills in or assumes.
  * @returns {object[]} entries {id, where, what, why, effect, evidence} [none]
@@ -47,7 +47,7 @@ export const limits=[
  {id:'scalp-every',where:'Scalp.step',what:'The scalp finds a new balance 30 times per second and moves in straight lines in between. The loc engine runs at 90 steps per second.',why:'One balance takes 10 to 40 ms.',effect:'The skin lags a moving hand by a thirtieth of a second.',evidence:'derived'},
  {id:'scalp-one-loc',where:'Scalp.balance',what:'Hair by hair, only the loc in the hand is solved. Of all other locs the weight and swing act on the scalp as one force each, and their roots follow the skin.',why:'101,000 hairs cannot be solved 30 times per second.',effect:'Under a loc that hangs freely the tension of its single hairs is not shown while it swings.',evidence:'derived'},
  {id:'scalp-old-places',where:'Scalp.leave, Scalp.rest',what:'A place that the hand has left goes on settling twice per second and apart from the glide of the scalp. It is forgotten when it moves less than 0.0004 mm, or when eight newer places need the room.',why:'Only one place at a time can be joined with the gliding scalp, and every place takes about 16 MB.',effect:'Leftover dents under about 0.01 mm vanish. After quick work on nine places in a row a dent of a tenth of a millimetre can vanish. When all nine locs still lie elsewhere, the neck of the first one keeps its pose, and the skin under it goes flat.',evidence:'derived'},
- {id:'scalp-asleep',where:'Scalp.balance',what:'With no hand on it and no load change above 0.0002 N a scalp at rest is not computed. The time is added to the next step.',why:'Speed.',effect:'None above 0.001 mm.',evidence:'derived'},
+ {id:'scalp-asleep',where:'Scalp.balance, choices.calm',what:'With no hand on it, no load change above 0.0002 N and no root or skin that moves faster than 0.003 mm per second the scalp is not worked out any more. The time is added to the next step.',why:'Speed. In a case that stands still the clock can stop then.',effect:'Skin that still creeps back stops there and goes on when something moves again. After a pull of 0.16 N on one hair 0.03 mm are left when the hand held for a third of a second, 0.08 mm when it held for 13 seconds.',evidence:'derived'},
  {id:'scalp-own-weight',where:'Scalp.balance',what:'The weight of the scalp itself does not make it glide when the head tilts. The weight of the locs does.',why:'How far a scalp sinks under its own weight was not found.',effect:'The glide in a tilted head is a bit too small.',evidence:'assumption'},
  {id:'scalp-tilt',where:'Scalp.balance',what:'How easily the scalp starts to glide is a guess (slideResistance).',why:'Published tests tell how far it can go, not how little force starts it.',effect:'Tilting the head by 20 degrees changes the load of all locs by about 0.8 N and moves the crown by up to 5 mm. Nobody has measured whether that is right.',evidence:'assumption'},
  {id:'scalp-hand-place',where:'Scalp.holdLoc',what:'The pull takes hold of the root hairs at the height where 95 % of them have joined the loc, and the loc below it moves like a rigid piece.',why:'How a pull spreads from the loc to its hairs was never measured.',effect:'Hairs that join higher up get a little too much load.',evidence:'assumption'},
@@ -143,7 +143,7 @@ export class Scalp{
   this.surface=(u,v,out)=>{scalpPoint(u,v,out);out[0]*=width;out[1]=8+(out[1]-8)*depth;return out}
   this.parts=null;this.boxes=null
   this.locs=new Map();this.plots=new Map();this.sites=new Map();this.ready=[];this.records=new Map();this.active=null
-  this.moved=false;this.most=0;this.part=0;this.span=choices.every;this.slow=false;this.rising=false;this.owed=0;this.solved=0;this.quiet=true
+  this.moved=false;this.most=0;this.swept=0;this.part=0;this.span=choices.every;this.slow=false;this.rising=false;this.owed=0;this.solved=0;this.quiet=true
   this.events=[];this.poses=[];this.finger=null
   this.levels=[null,null];this.next=[null,null];this.last=[null,null]
   this.readings=this.blank()
@@ -208,6 +208,7 @@ export class Scalp{
   * @limits none
   */
  still0(){
+  this.swept+=Math.sqrt(choices.unknown)
   this.active=null;this.moved=false;this.most=0;this.part=0;this.span=choices.every;this.slow=false;this.rising=false;this.owed=0;this.quiet=true;this.poses=[];this.finger=null;this.kept=null
   this.levels=[null,null];this.next=[null,null];this.last=[null,null];this.readings=this.blank();this.slid=0
  }
@@ -1297,9 +1298,11 @@ export class Scalp{
    loc.moved=hypot(...loc.shift)>choices.still||10*hypot(loc.turn[1],loc.turn[2],loc.turn[3])>choices.still
    if(loc.moved)moved=true
   }
+  // A field on another grid can't be compared: then nothing that was remembered about the skin counts any more.
+  let swept=0
   for(let i=0;i<2;i++){
-   const a=this.last[i],b=this.next[i]
-   if(!b){this.levels[i]=null;continue}
+   const a=this.last[i],b=this.next[i],old=this.levels[i]
+   if(!b){if(old)swept=choices.unknown;this.levels[i]=null;continue}
    let {data}=b
    if(!a||a.u0!==b.u0||a.v0!==b.v0||a.du!==b.du)this.levels[i]=b
    else{
@@ -1307,9 +1310,14 @@ export class Scalp{
     for(let k=0;k<data.length;k++)data[k]=a.data[k]+part*(b.data[k]-a.data[k])
     this.levels[i]={...b,data}
    }
-   for(let k=0;k<data.length;k+=4)most=max(most,data[k]**2+data[k+1]**2+data[k+2]**2)
+   const known=old&&old.u0===b.u0&&old.v0===b.v0&&old.du===b.du&&old.data.length===data.length
+   if(!known)swept=choices.unknown
+   for(let k=0;k<data.length;k+=4){
+    most=max(most,data[k]**2+data[k+1]**2+data[k+2]**2)
+    if(known)swept=max(swept,(data[k]-old.data[k])**2+(data[k+1]-old.data[k+1])**2+(data[k+2]-old.data[k+2])**2)
+   }
   }
-  this.most=Math.sqrt(most);this.moved=moved||this.most>choices.still
+  this.swept+=Math.sqrt(swept);this.most=Math.sqrt(most);this.moved=moved||this.most>choices.still
  }
  /** Movement of the skin that now lies under a point, for the contact of locs with the head.
   * @param {number[]} p - x, y, z in head axes [mm]

@@ -127,7 +127,14 @@ export class Host{
     * @source `most` in index.js
     * @limits none
     */
-   get most(){return host.scalp.most}
+   get most(){return host.scalp.most},
+   /** How far the skin has moved so far, there and back counted together.
+    * @returns {number} at every place at most this far since the case was opened; only grows [mm]
+    * @equation none, passes the question on
+    * @source `blend` in index.js
+    * @limits none
+    */
+   get swept(){return host.scalp.swept}
   }
  }
 

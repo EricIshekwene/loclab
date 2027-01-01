@@ -64,7 +64,7 @@ const kindNames = ['root', 'wound', 'loose']
 export const limits = [
   {id: 'case-one-hand', where: 'Simulation.hold', what: 'There is one hand at a time.', why: 'A pointer is one hand, and the scalp solves one place hair by hair.', effect: 'Holding a loc at its root with one hand while the other pulls cannot be tried yet.', evidence: 'derived'},
   {id: 'case-hair-alone', where: 'Simulation.pullHair', what: 'A hair from the scalp is on its own in the hand. It touches the skin and the other locs, but not the hairs of its own loc, and the loc does not hold it back.', why: 'How strongly a loc holds one of its hairs was never measured.', effect: 'In a real loc the pull at the root is smaller than the pull of the hand.', evidence: 'assumption'},
-  {id: 'case-run-down', where: 'Simulation.runOut', what: 'When a hand has started the clock of a case that stood still, it runs on for half a second to forty seconds after the hand has opened, until skin and locs are at rest and loose hair has fallen.', why: 'Skin and hair need time to come back. After a hard pull the skin takes about half a minute.', effect: 'What still creeps after forty seconds stops where it is and goes on when time runs again. That can be so after a pull of minutes.', evidence: 'derived'},
+  {id: 'case-run-down', where: 'Simulation.runOut', what: 'When a hand has started the clock of a case that stood still, it runs on for half a second to forty seconds after the hand has opened, until skin and locs are at rest and loose hair has fallen.', why: 'Skin and hair need time to come back. After a hard pull the skin takes about half a minute.', effect: 'What still creeps then stops where it is and goes on when time runs again: 0.03 to 0.08 mm after a pull of one to thirteen seconds on a hair, see scalp-asleep in lab/scalp/index.js.', evidence: 'derived'},
   {id: 'case-still', where: 'Simulation.stir', what: 'In a case that stands still, time runs only for what a hand touches: the skin, the held loc or hair, and every loc that is pushed or taken along. All other locs keep the shape that they are drawn with, and the locs of a turned head hang as if it stood upright.', why: 'The case shows the locs as they were grown. Whoever wants them to hang and swing lets the case run.', effect: 'After a change of weight, stiffness or gravity a loc moves to its new balance only when it is touched or when the case runs.', evidence: 'derived'},
   {id: 'case-place', where: 'Simulation.comeHome, Simulation.poseOf', what: 'When something else interrupts a case that stands still while a loc is held or swings, skin and locs go to their places in one step. Undo steps and files have the locs there as well, and time runs on after they are opened until the skin is at rest.', why: 'Without time no loc can hang in the air.', effect: 'A loc jumps home when a setting is changed in the few seconds after a pull.', evidence: 'derived'},
   {id: 'case-spread', where: 'Simulation.spread, Simulation.settleContact', what: 'When both locs are drawn apart at once, the skin under them stays at rest. Locs that were drawn or pushed apart stay where they are as if clips held them, until a hand touches them or the case runs.', why: 'The scalp knows one hand at a time.', effect: 'The part looks a little wider than it would be on skin that gives way. The pull is a few hundredths of a newton.', evidence: 'assumption'},
@@ -1290,10 +1290,12 @@ export class Simulation {
       if (this.recording.frames.length === recordLimit) this.finishRecording()
     }
     if (this.ticks % 15 === 0) { this.measure(); this.touch('state') }
-    else if (!this.living || !this.solver.quiet) {
+    else if (!this.living) {
       const now = clearance(this.strands)
       this.raisePeaks(now, this.engine.metrics(this.strands, this.facade).maxSkinIntrusion)
     }
+    // The rods know how deep they are in each other and in the skin, and keep their length.
+    else if (!this.solver.quiet) this.raisePeaks({overlap: this.solver.overlap, strain: 0}, this.solver.inSkin)
     this.moved()
     const {stopping: end, living} = this
     if (end && !this.grip && (this.ticks >= end.last || this.ticks >= end.first && living.scalp.quiet && !living.pieces.length && !this.pulled.busy && this.solver.quiet)) this.pause()
