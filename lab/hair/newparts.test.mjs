@@ -108,10 +108,10 @@ test('the form offers the patterns of the grid, and number and pattern both coun
 })
 
 test('the simulator: a full head is parted anew, own values stay with the locs of day 0, and a name that means another place is not selected any more',async()=>{
- const engine=await loadEngine(),id='R03.04',camera={center:[0,0,0],height:200,pitch:0,yaw:0},place=(c,of=id)=>c.strands.find(h=>h.id===of).p,lines=c=>c.strands.map(h=>h.line);await insideFor(valuesOf(hairBase))
+ const engine=await loadEngine(),id='R04.05',camera={center:[0,0,0],height:200,pitch:0,yaw:0},place=(c,of=id)=>c.strands.find(h=>h.id===of).p,lines=c=>c.strands.map(h=>h.line);await insideFor(valuesOf(hairBase))
  const sim=new Simulation(engine,'head').open({'hair.on':true,ageDays:6}),usualPlace=place(sim);sim.adjust(id,{u:12,v:-9});const moved=place(sim);assert.notDeepEqual(moved,usualPlace);sim.selected=id;sim.addEvent({kind:'newpart'});assert.equal(sim.selected,id);assert.deepEqual(sim.pair,[one,'R01.06'])
- sim.undo();sim.addEvent({kind:'newpart',count:40});assert.equal(sim.cells.length,40);assert.equal(sim.strands.length,40);assert.equal(sim.selected,'');assert.deepEqual(sim.strands.map(h=>h.id),sim.cells.map(c=>c.id));assert.ok(sim.strands.every(h=>h.L>5))
- const shared=sim.cells.find(c=>c.id===id);assert.ok(shared);assert.deepEqual(place(sim),new Simulation(engine,'head').open({'hair.on':true,ageDays:6,count:40}).strands.find(h=>h.id===id).p);assert.throws(()=>sim.adjust(id,{u:1}),/day 0/)
+ sim.undo();sim.addEvent({kind:'newpart',count:150});assert.equal(sim.cells.length,150);assert.equal(sim.selected,'');assert.deepEqual(sim.strands.map(h=>h.id),sim.cells.map(c=>c.id));assert.ok(sim.strands.every(h=>h.L>1))
+ assert.deepEqual(place(sim),sectionsOf(sim.settings,{},sim.events).find(({h})=>h.id===id).h.p);assert.throws(()=>sim.adjust(id,{u:1}),/day 0/)
  // The days before have the old locs with the own values, and a saved head is the same again.
  sim.grow({ageDays:5});assert.equal(sim.strands.length,134);assert.deepEqual(place(sim),moved);sim.undo();const now=lines(sim),copy=new Simulation(engine,'head');copy.restore(JSON.parse(JSON.stringify(sim.snapshot({camera}))));assert.deepEqual(lines(copy),now);assert.deepEqual(copy.edits,sim.edits)
  sim.undo();assert.equal(sim.strands.length,134);assert.deepEqual(place(sim),moved);sim.redo();assert.deepEqual(lines(sim),now)

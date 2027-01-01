@@ -43,6 +43,8 @@ enum {BYTIP,BYROOT,HOOK};
 static const number piece=2;
 static number *S,*H,*P,*F,*E,*B,*C,*G,*D;static int count,room,goneRoom,dayRoom,hairs,borders;
 static tangle *T;static int used;static word spare;
+/** So many tangles at the beginning of their list lie in the old part of the loc, which is looked at once a week (`SETTLED`): `enter` lays all of them in the order of their places. What gets free there stays empty until then, so that on all other days nobody has to go through them. */
+static int settled;
 static number *carry,*twist,*drag;static word *headOf,*strokes,*grips4;static int *carryOf;static int *numberOf,*lastOf,*olderOf;static number *freeTo,*limitOf;static void *packed;
 #define hole(name) (H+(name)*count)
 #define part(name) (P+(name)*room)
@@ -184,7 +186,7 @@ static void unlink(word j,int h){word *at=headOf+h;while(*at!=j)at=nextOf(T+*at,
 /** Is there a tangle on hair h at exactly this place? No hair has two at one place, so their order is always clear. */
 static int taken(int h,float x){for(word j=headOf[h];j!=nothing&&T[j].x<=x;j=*nextOf(T+j,h))if(T[j].x==x)return 1;return 0;}
 /** Takes a tangle out of the list. */
-static void untie(word j){tangle *t=T+j;const int a=(int)(t->a&hairBits),b=(int)t->b;unlink(j,a);unlink(j,b);part(TANGLES)[t->piece]-=1;part(HOOKED)[t->piece]-=kindOfTangle(t)==HOOK;t->a=nothing;t->na=spare;spare=j;rank(a);rank(b);}
+static void untie(word j){tangle *t=T+j;const int a=(int)(t->a&hairBits),b=(int)t->b;unlink(j,a);unlink(j,b);part(TANGLES)[t->piece]-=1;part(HOOKED)[t->piece]-=kindOfTangle(t)==HOOK;t->a=nothing;if((int)j>=settled){t->na=spare;spare=j;}rank(a);rank(b);}
 /** Hair a has the number b from now on. */
 static void rename(int a,int b){
  for(word j=headOf[a];j!=nothing;){tangle *t=T+j;const word n=*nextOf(t,a);if(isFirst(t,a))t->a=(t->a&~hairBits)|(word)b;else t->b=(word)b;j=n;}
@@ -702,14 +704,16 @@ static void live(const number *day,int weekly){
  #define beyond(n,more) ((n)+((more)>0?(more):0)<QUARTERS?(n)+((more)>0?(more):0):QUARTERS-1)
  slipTables(day[SLICK]);int gone=0;{const number *tight=part(TIGHT);each(i,n)grips4[i]=(word)(256*least(1000,tight[i])+.5);}
 const int first=(int)S[FROM];const word *tip=slipsTip[0],*root=slipsRoot[0],*wetTip=slipsTip[1],*wetRoot=slipsRoot[1];
- each(j,used){
+ while(settled<used&&T[settled].a!=nothing&&(int)T[settled].piece<young)settled++;
+ const int from=weekly?0:settled;
+ for(int j=from;j<used;j++){
   tangle *t=T+j;const word i=t->piece;if(isKnot(t)||((int)i<young&&!weekly))continue;const word r=t->rank;word a,b,c,d;
   if(kindOfTangle(t)==HOOK){a=c=(word)beyond((int)(4*hookHolds(i)+.5),0);b=d=QUARTERS-1;} // two coils come apart sideways
   else{const int x=(int)(4*(carry[i]+drag[i]*(t->x-(first+(int)i)*piece))),*f=carryOf+2*(t->a&hairBits),*s=carryOf+2*t->b;const word g=grips4[i];a=((r&255)+1)*g>>6;b=((r>>8&255)+1)*g>>6;c=((r>>16&255)+1)*g>>6;d=((r>>24)+1)*g>>6;a=(word)beyond((int)a,x-f[0]);b=(word)beyond((int)b,f[1]-x);c=(word)beyond((int)c,x-s[0]);d=(word)beyond((int)d,s[1]-x);}
   big h=((big)tip[a]+root[b]+tip[c]+root[d])*strokes[2*i];if(anyWet||weekly)h+=((big)wetTip[a]+wetRoot[b]+wetTip[c]+wetRoot[d])*strokes[2*i+1];
   h>>=16;if(h>=t->left){t->left=0;gone++;}else t->left-=(word)h;
  }
- if(gone)each(j,used){const tangle *t=T+j;if(t->a!=nothing&&!t->left)untie((word)j);}
+ if(gone)for(int j=from;j<used;j++){const tangle *t=T+j;if(t->a!=nothing&&!t->left)untie((word)j);}
  // 5. Holds per mm of hair, counted.
  pieces2(i,n)holds[i]=hair[i]>0?2*many[i]/hair[i]:0;
  // 6. Order goes, faster beside places where it is gone already, and with every wash that lets twisted hair go back into its own coil.
@@ -752,7 +756,7 @@ int export(go)(number until,int hairsAreDone){
 typedef struct {word a,b,left;float x,since;} kept;
 /** Makes the lists of this loc ready for work; its n tangles lie packed at the beginning of their memory. */
 void export(enter)(int n){
- used=n;spare=nothing;slippery=-1;each(h,hairs){headOf[h]=nothing;numberOf[h]=0;freeTo[2*h]=1e300;freeTo[2*h+1]=-1e300;}
+ used=n;settled=0;spare=nothing;slippery=-1;each(h,hairs){headOf[h]=nothing;numberOf[h]=0;freeTo[2*h]=1e300;freeTo[2*h+1]=-1e300;}
  each(k,count)lastOf[k]=-1;each(q,(int)S[FALLEN]){const int k=(int)fell(WHO)[q];olderOf[q]=lastOf[k];lastOf[k]=q;}
  const kept *from=(const kept *)T;
  for(int j=n-1;j>=0;j--){
