@@ -27,6 +27,24 @@ test('full: first look', async ({app}) => {
   await expect(app.page.getByText('134 locs')).toBeVisible({visible: !app.phone})
 })
 
+// Full detail of 134 locs is 1,690 MB. From here nobody can see it.
+test('full: as much hair as the picture can show', async ({app}) => {
+  await app.finished()
+  const {levels, bytes, locs: all} = await app.look(() => lab.viewer.stats())
+  expect(all).toBe(134)
+  expect(Object.keys(levels)).not.toContain('full')
+  expect(bytes).toBeLessThan(450e6)
+  // The page goes on while the picture is drawn once more.
+  const longest = await app.look(async () => {
+    const {viewer} = lab
+    let last = performance.now(), most = 0, on = true
+    const tick = () => { const now = performance.now(); most = Math.max(most, now - last); last = now; if (on) setTimeout(tick, 0) }
+    tick(); viewer.invalidate(); await viewer.whenSettled(); on = false
+    return most
+  })
+  expect(longest, 'ms that the page stood still').toBeLessThan(700)
+})
+
 test('full: only locs are pulled', async ({app}) => {
   const {page} = app
   await app.openCard('Tools')

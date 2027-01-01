@@ -8,7 +8,6 @@ export const frameUniforms = {
   uGuides: {value: null as THREE.Texture | null},
   uSpan: {value: 1},
   uPixels: {value: 1},   // Picture height divided by the view's opening: pixels per mm at 1 mm.
-  uSize: {value: new THREE.Vector2(1, 1)},
   uRootsOnly: {value: false},
   uGlow: {value: new THREE.Color(0xd97757)},
   // The felted surface between the simulated hairs, see lab/felt.js.
@@ -281,7 +280,6 @@ uniform vec3 uLow, uBox;
 in vec4 place0, place1;
 in uvec2 pack0, pack1;
 #endif
-uniform vec2 uSize;
 uniform int uFirst;
 out vec3 vRight;
 out float vRidge, vCover, vWide;

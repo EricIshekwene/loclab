@@ -30,6 +30,14 @@ function watch() {
     prototype[name] = function (...a) { if (!beside) calls++; return own.apply(this, a) }
   }
   const tick = now => { if (calls) frames.push([now, calls]); calls = 0; if (window.__timing) requestAnimationFrame(tick) }
+  // Waits until everything that was asked for is really drawn: only then can a pixel be read.
+  const {getContext} = HTMLCanvasElement.prototype, drawings = []
+  HTMLCanvasElement.prototype.getContext = function (kind, ...a) { const c = getContext.call(this, kind, ...a); if (kind === 'webgl2' && c && !drawings.includes(c)) drawings.push(c); return c }
+  window.__drawn = () => {
+    const gl = drawings.reduce((a, b) => b.canvas.width > a.canvas.width ? b : a), was = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING)
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, null); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); gl.bindFramebuffer(gl.READ_FRAMEBUFFER, was)
+    return performance.now()
+  }
   window.__time = on => { window.__timing = on; if (on) { calls = 0; frames.length = 0; requestAnimationFrame(tick) } return performance.now() }
   // The times at which a new page is ready, in ms from the start of loading.
   const times = window.__times = {}
@@ -61,17 +69,18 @@ async function ready(page, old) {
   return page.evaluate(() => ({...window.__times}))
 }
 
-// Turn the view with the mouse for a few seconds and time every picture.
+// Turn the view with the mouse for a few seconds and time every picture. On a
+// slow machine pictures queue up, so the time runs until the last one is drawn.
 async function turning(page, ms = 4000) {
   const x = width * .5, y = height * .5
-  await page.mouse.move(x, y); await page.mouse.down()
+  await page.mouse.move(x, y); await page.evaluate(() => window.__drawn()); await page.mouse.down()
   const begin = await page.evaluate(() => window.__time(true))
   const until = Date.now() + ms
   for (let i = 1; Date.now() < until; i++) await page.mouse.move(x + 160 * Math.sin(i * .05), y + 40 * Math.sin(i * .031))
-  const frames = await page.evaluate(() => { window.__time(false); return window.__frames.map(f => f[0]) })
+  const {frames, end} = await page.evaluate(() => { window.__time(false); return {frames: window.__frames.map(f => f[0]), end: window.__drawn()} })
   await page.mouse.up()
   const steps = frames.slice(1).map((t, i) => t - frames[i]).filter(t => t > 0)
-  return {pictures: frames.length, perSecond: round(frames.length / ((frames.at(-1) - begin) / 1000)), msPerPicture: round((frames.at(-1) - frames[0]) / Math.max(1, frames.length - 1)), middleMs: round(middle(steps)), slowestMs: round(Math.max(...steps))}
+  return {pictures: frames.length, perSecond: Number((frames.length / ((end - begin) / 1000)).toPrecision(3)), msPerPicture: round((frames.at(-1) - frames[0]) / Math.max(1, frames.length - 1)), middleMs: round(middle(steps)), slowestMs: round(Math.max(...steps))}
 }
 
 // Finished hair is put into storage when nothing else is going on. Opening the

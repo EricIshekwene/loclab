@@ -62,6 +62,22 @@ test('files: save', async ({app}) => {
   await page.keyboard.press('Escape')
 })
 
+test('files: grown locs', async ({app}) => {
+  await app.given({'hair.on': true, 'hair.retwistEvery': 0, ageDays: 50}, 80_000)
+  await app.look(() => lab.addCare({kind: 'wash', day: 20}))
+  await app.still()
+  const seen = () => app.look(async () => { const {settings, events} = lab.case, id = lab.case.pair[0], {length, width, hairs} = await lab.ask('growthOf', id); return {settings, events, length, width, hairs} }), before = await seen()
+  expect(before.events).toMatchObject([{kind: 'wash', day: 20}])
+  const {name, json} = await app.file(() => app.menu('Save this case'))
+  // Another head in between.
+  await app.look(() => lab.act('Making the head', 'loadPreset', 0, true)); await app.still()
+  expect(await app.value('hair.on')).toBe(false)
+  await choose(app, name, JSON.stringify(json)); await opened(app, name); await app.still(80_000)
+  expect(await seen()).toEqual(before)
+  await app.page.keyboard.press('Control+z'); await app.still()
+  expect(await app.value('hair.on')).toBe(false)
+})
+
 test('files: open', async ({app}) => {
   const before = await state(app)
   for (const [name, text, words] of [
