@@ -669,9 +669,8 @@ export class Scalp{
    this.grasp(place,now,index,g)
   }else{site.hold(null);body.bow=null;place.took=null}
   if(angle){
-   const e=pointAt(h.rest,topArc+4),axis=e.map((x,a)=>x-top[a]),size=hypot(...axis)
-   body.twist={axis:axis.map(x=>x/size),angle,stiffness:choices.twist}
-   if(body.bow)body.bow.turn=turnAfter(body.bow.turn,[Math.cos(angle/2),...body.twist.axis.map(x=>x*Math.sin(angle/2))])
+   body.twist={angle,stiffness:choices.twist}
+   if(body.bow)body.bow.turn=turnAfter(body.bow.turn,[Math.cos(angle/2),...body.lay.axis.map(x=>x*Math.sin(angle/2))])
   }else body.twist=null
   return out
  }
@@ -1447,7 +1446,7 @@ export class Scalp{
    }
    out.standingN=hypot(...site.standing.subarray(0,3))
    out.neckMm=[0,1,2].reduce((sum,k)=>sum+(body.shift[k]-patch.shift[k])*n[k],0)
-   out.turnDeg=2*Math.acos(min(1,abs(body.turn[0])))*180/Math.PI // not a limit: keeps rounding out of acos
+   out.turnDeg=2*Math.acos(max(-1,min(1,body.turn[0])))*180/Math.PI // not a limit: keeps rounding out of acos
    out.gripMm=report.leashSlipMm;out.slipping=report.leashSlipMm>0
   }else if(place.kind==='hair'){
    const {hair}=site
