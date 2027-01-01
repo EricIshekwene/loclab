@@ -383,9 +383,10 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
   async function getReady() {
     if (ready) return
     ready = true
-    do await breathe()
-    while (!queue.length && !crew.busy && showing && !showing.playing && !looking && showing.prepareNext())
-    ready = false
+    try {
+      do await breathe()
+      while (!queue.length && !crew.busy && showing && !showing.playing && !looking && showing.prepareNext())
+    } finally { ready = false }
   }
 
   // Requests run one after another. Of several previews or pointer positions
@@ -442,6 +443,11 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
         await work
         await breathe()
       }
+    } catch (error) {
+      // Time stands still then, and somebody is told why.
+      if (!showing) return
+      showing.pause(); report(showing)
+      post({kind: 'notices', workspace: showing.workspace as Workspace, notices: [{kind: 'warning', text: wordsFor(error, 'The hair stopped moving, because something in the calculation went wrong. “Back to rest” in the card Tools brings it back.')}]})
     } finally {
       running = false
       speed = 1
