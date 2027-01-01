@@ -126,7 +126,7 @@ void colourIn(Point o, vec3 world, vec3 eye, mat3 room, float breadth, int who) 
   if (body.x > 0.) {
     vFace = room * o.face;
     vFace = normalize(vFace - T * dot(vFace, T) + 1e-5 * N);
-    Lit l = amongHairs(world, T, N, room * o.out_, normalize(room * o.axis), body, o.colour * vec3(.40, .44, .485), openness(o.at), who);
+    Lit l = amongHairs(world, T, N, V, room * o.out_, normalize(room * o.axis), body, o.colour * vec3(.40, .44, .485), openness(o.at), who);
     vec2 none;
     // The weak light from the front has no sharp shine of its own.
     if (uFill.x > 0.) l.even += uFill * l.gets.z * shine(T, vFace, V, uFillFrom, uLampSize.z, breadth, N, none);
