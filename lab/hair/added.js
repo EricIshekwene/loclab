@@ -6,21 +6,21 @@
 //
 // The hair comes as a loc without roots (`bundle`). Then both become one (`unite`): every piece of loc has the hair of both from then on, and its
 // numbers are their mean. What is asked for and what came of it stands in `loc.worked`.
-import {ends,fallen as ofFallen,holes as ofHoles,more as M,outside,piece,pieces as ofPieces,settings,words} from './lists.js'
+import {ends,fallen as ofFallen,holes as ofHoles,looks,more as M,outside,piece,pieces as ofPieces,settings,words} from './lists.js'
 import {starts} from './loc.js'
 import {draw,purposes as P} from './random.js'
 import {regroup,shutClock,shutHole} from './regroup.js'
 import {cellsOf} from './roots.js'
 const {PI,abs,ceil,floor,max,min,round,sqrt}=Math
-const index=list=>Object.freeze(Object.fromEntries(list.map((name,i)=>[name,i]))),S=index(settings),F=index(ofFallen)
+const index=list=>Object.freeze(Object.fromEntries(list.map((name,i)=>[name,i]))),S=index(settings),F=index(ofFallen),Q=index(ofPieces)
 
 /** Hair that is sold for locs. wide, thin = its cross-section [um], that of the loc's own hair when it is left out; curled = its coils against those of the loc's own hair; rough = its friction against that of clean hair; ripe = it is a loc already.
  * @source sizes of synthetic hair: a patent on fibres for artificial hair asks for 60 to 115 um on the long side and a thickness between all and a fifth of that; a course book for braiders says that modacrylic fibre (Kanekalon) has a high friction that holds braids in the natural hair, and that PVC fibre (Toyokalon) is slick and grips less. How much rougher and smoother, and the size of straight human hair: assumptions */
 export const kinds=Object.freeze([{name:'Tightly curled human hair',curled:1,rough:1},{name:'Straight human hair',wide:75,thin:65,curled:0,rough:1},{name:'Synthetic hair with grip',wide:80,thin:50,curled:0,rough:1.3},{name:'Smooth synthetic hair',wide:80,thin:50,curled:0,rough:.7},{name:'A finished loc',curled:1,rough:1,ripe:true}])
-/** How hair is worked in, and which of `starts` in loc.js lays it like that: crocheted, braided, or twisted round each other. */
+/** How hair is worked in, and which of `starts` in loc.js lays it like that: crocheted, braided, or twisted round each other. Its number there, from `looks` on, tells the picture how the strands run (`style` of a piece, see shape.js). */
 export const ways=Object.freeze([{name:'With a hook',start:9},{name:'Braided in',start:2},{name:'Wrapped round',start:1}])
-/** A finished loc: hair per mm of loc above 1, as a share of its free coil, its order, and windings for each mm of hair. @source calculated: what locs of this engine have in their middle after two years */
-const ripe={coil:.8,order:.02,perMm:.25}
+/** A finished loc: hair per mm of loc above 1, as a share of its free coil, its order, and windings for each mm of hair; nobody sees any more how it was started. @source calculated: what locs of this engine have in their middle after two years */
+const ripe={coil:.8,order:.02,perMm:.25,start:5}
 /** Loc beside the skin that is left alone [mm]. @source "Leave at least a half-inch of hair unlocked", a page on loc extensions */
 const leave=13
 /** Shortest loc on which hair can be worked in [mm]. @source assumption: what fingers can hold */
@@ -72,7 +72,7 @@ const tooShort=l=>`The loc is ${round(l.tipTo(l.skin))} mm long. Hair can be wor
 export function lengthen(l,e){
  const long=reach(l);if(long===null){note(l,e,{why:tooShort(l)});return}
  const hair=kinds[e.hair],way=starts[ways[e.how].start],own=max(straight,1+((l.values.coilRise<1?1/l.values.coilRise:straight)-1)*hair.curled),L=l.laws
- const made=hair.ripe?{order:ripe.order,contour:1+(own-1)*ripe.coil,perMm:ripe.perMm}:{order:way.order,contour:way.mm?.(own)??1+(own-1)*way.coil,perMm:way.perMm??0,twisted:way.pulled}
+ const made=hair.ripe?{order:ripe.order,contour:1+(own-1)*ripe.coil,perMm:ripe.perMm,style:looks+ripe.start}:{order:way.order,contour:way.mm?.(own)??1+(own-1)*way.coil,perMm:way.perMm??0,twisted:way.pulled,style:looks+ways[e.how].start}
  const over=min(e.overlapMm,long),top=l.placeFromTip(over),end=l.placeFromTip(0),wanted=e.wideMm||wideBetween(l,l.placeFromTip(middle[0]*long),l.placeFromTip(middle[1]*long)),first=firstName(l,e),area=PI/4*(hair.wide??l.hairOf(0)[0])*(hair.thin??l.hairOf(0)[1])/1e6
  // As dense as the hook or the twist will lay it, see `hooks` in loc.js. So many hairs side by side are as wide as that.
  const puff=L.packLoose+(L.packCoil-L.packLoose)*made.order,h=2*made.perMm,dense=puff+max(0,L.packLocked-puff)*h*h/(h*h+L.packHold*L.packHold),full=PI/4*wanted*wanted*dense,lines=max(4,round(full/(area*made.contour)))
@@ -80,7 +80,7 @@ export function lengthen(l,e){
  const there=l.body().filter(p=>p.place+piece>end&&p.place<top).map(p=>({x:p.place,c:p.contour,hair:PI/4*p.wide*p.wide*p.packing})).reverse();let most=0,grows=0
  for(const p of there){p.n=most=max(most,min(lines,max(full-p.hair,joint*full*(top-p.x)/(top-end))/(area*made.contour)));const hair=p.hair/p.c,added=p.n*area;grows+=piece*((hair+added)/(p.hair+added*made.contour)-1/p.c)}
  // Where both lie side by side a piece of loc has the mean of their lengths, so the loc gets a little longer there already. The rest is added below its end.
- const low=end-max(e.mm/4,e.mm-grows)*made.contour,at=()=>({order:made.order,contour:made.contour,packing:puff,ownCoil:own,...(made.twisted&&{added:made.order,steady:way.steady,opens:way.opens})})
+ const low=end-max(e.mm/4,e.mm-grows)*made.contour,at=()=>({order:made.order,contour:made.contour,packing:puff,ownCoil:own,style:made.style,...(made.twisted&&{added:made.order,steady:way.steady,opens:way.opens})})
  const lineOf=j=>{
   const u=i=>draw(l.seed,P.added,first+j,i),list=[],bottom=low+min(uneven,e.mm/3)*made.contour*u(3),high=there.find(p=>p.n>=j+.5);let x=(high?min(top,high.x+piece):end)-piece*u(2),mm=e.hairMm*(.3+.7*u(4))
   for(let i=5;x>bottom+1e-6;i++){const to=x-mm-bottom<shortest?bottom:x-mm;list.push([to,x]);x=to;mm=e.hairMm*(.7+.6*u(i))}return list
@@ -111,7 +111,7 @@ function strengthen(l,e,long){
  const missing=l.body().filter(p=>p.place+piece>low&&p.place<high).map(p=>({x:p.place,n:PI/4*(wanted*wanted-p.wide*p.wide)*p.packing/(area*p.contour)})),most=round(missing.reduce((m,p)=>max(m,p.n),0))
  if(most<1){note(l,e,{why:'The loc is not thinner there than beside it.'});return}
  const lines=Array.from({length:most},(_,j)=>{const need=missing.filter(p=>p.n>=j+.5),u=i=>draw(l.seed,P.added,first+j,i),more=i=>(grasp[0]+(grasp[1]-grasp[0])*u(i))*l.contour[l.pieceAt(need[0].x)],xs=need.map(p=>p.x);return [[max(end,min(...xs)-more(2)),min(top,max(...xs)+piece+more(3))]]})
- const at=x=>{const i=l.pieceAt(x),there=l.hairs[i]>.5,c=there?l.contour[i]:max(1,l.contour[l.end]);return {order:way.order,contour:c,packing:there?l.packing[i]:l.laws.packLoose,ownCoil:there?l.ownCoil[i]:c,...(way.pulled&&{added:way.order,steady:way.steady,opens:way.opens})}}
+ const at=x=>{const i=l.pieceAt(x),there=l.hairs[i]>.5,c=there?l.contour[i]:max(1,l.contour[l.end]);return {order:way.order,contour:c,packing:there?l.packing[i]:l.laws.packLoose,ownCoil:there?l.ownCoil[i]:c,style:looks+ways[e.how].start,...(way.pulled&&{added:way.order,steady:way.steady,opens:way.opens})}}
  const lowest=lines.reduce((m,[[tip]])=>min(m,tip),Infinity),highest=lines.reduce((m,[[,root]])=>max(m,root),-Infinity);unite(l,bundle(l,hair,lines,first,at),first);if(way.perMm)l.hooks(0,lowest,highest,e.id??0,{perMm:way.perMm})
  note(l,e,{hairs:most,overlapMm:b-a,wideMm:wideBetween(l,low,high),atMm:mid})
 }
@@ -121,8 +121,8 @@ function putBack(l,e,long){
  const {off}=l,over=min(e.overlapMm,long,end.tipTo(off.at)),top=l.placeFromTip(over),low=l.placeFromTip(0),shift=piece*round((top-off.at)/piece),first=firstName(l,e),way=starts[ways[e.how].start],state=end.copy(),n=end.fallenCount,g=state.goneRoom,[now,,ofPiece,gone,,tangles]=state.own
  now[S.from]+=shift/piece;for(let q=0;q<n;q++)for(const name of ['tip','root','born'])gone[F[name]*g+q]+=shift
  const places=new Float32Array(tangles.buffer,tangles.byteOffset,tangles.length);for(let i=3;i<tangles.length;i+=words)places[i]+=shift
- // What hung on the part that stayed is not on this end.
- const hung=ofPieces.indexOf('hung')*state.room;for(let i=0;i<end.size;i++)if(end.at(i)+1>off.at)ofPiece[hung+i]=0
- state.beads=state.beads.filter(([,x])=>x<off.at).map(([id,x])=>[id,x+shift]);unite(l,end.become(state),first);l.hooks(0,low,top,e.id??0,{perMm:way.perMm??0});l.off=null
+ // What hung on the part that stayed is not on this end. A braid or a twist winds this end round the other one over the overlap.
+ const set=(name,i,x)=>{ofPiece[Q[name]*state.room+i]=x};for(let i=0;i<end.size;i++){if(end.at(i)+1>off.at)set('hung',i,0);if(way.pulled&&end.at(i)+shift+1>low)for(const [name,x] of [['order',way.order],['added',way.order],['steady',way.steady],['opens',way.opens],['style',looks+ways[e.how].start]])set(name,i,x)}
+ state.beads=state.beads.filter(([,x])=>x<off.at).map(([id,x])=>[id,x+shift]);unite(l,end.become(state),first);if(way.perMm)l.hooks(0,low,top,e.id??0,{perMm:way.perMm});l.off=null
  note(l,e,{hairs:n,overlapMm:over,wideMm:wideBetween(l,low,top)})
 }

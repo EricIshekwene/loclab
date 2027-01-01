@@ -1,7 +1,7 @@
 // How the head is parted on any day, and what every loc hears of all that is done to the head.
 //
 // A head begins with the grid of its settings (`partition` in lab/grid.js). That stays until somebody changes it: a loc is torn in two,
-// hair is sorted to new parts, hair from outside is worked into a loc. From such a day on the head has sections of its own, here called
+// or hair is sorted to new parts. From such a day on the head has sections of its own, here called
 // an *era*. Nobody has to save it, because it follows from the settings and the list of events.
 //
 // A section that is no longer what it was, or whose neighbours are not, knows the sections it came from (`from`). The growth engine grows
@@ -11,18 +11,17 @@
 // A name means the loc that has it on the day of the event. After new parts the same name can lie somewhere else.
 //   split            the part that lies nearer to the middle of the head or further to the front keeps the name, the other one gets a letter: L01.06 and L01.06b
 //   newpart          names of the regular grid with the new number, as in settings with that number; the same for `start` with a number
-//   addhair, repair  no name changes, nor does `combine` change one (events.js)
+//   combine          no name changes, and no section: both locs keep their roots. The same holds for hair from outside (`addhair`, `repair` in events.js), which has no root here
 import {adjacent,overlap,partition,sectionAt,surface} from '../grid.js'
 import {careOf,until} from './care.js'
 const {abs,floor,hypot}=Math
 
-const changing=new Set(['split','newpart','addhair','repair'])
-/** Can this event change how the head is parted, or what hair belongs to a loc? */
-export const changes=e=>changing.has(e.kind)||e.kind==='start'&&e.count>0
+/** Can this event change how the head is parted? */
+export const changes=e=>e.kind==='split'||sorts(e)
 /** Hair is sorted to another grid. */
 const sorts=e=>e.kind==='newpart'||e.kind==='start'&&e.count>0
 /** What is over at once, so a loc that is made of others later does not have to hear of it. Everything else it does hear: habits go on, a wash may come again, and its card counts the retwists that its hair has had. */
-const over=new Set(['pluck','snap','combine','split','cutloose'])
+const over=new Set(['pluck','snap','combine','split','cutloose','addhair','repair'])
 
 /** Letters behind a name: b, c … z, ba, bb … */
 const letters=n=>n<26?String.fromCharCode(97+n):letters(floor(n/26))+String.fromCharCode(97+n%26)
@@ -64,7 +63,6 @@ export function erasOf(s,events,see){
   if(!changes(e)){last().own.push(e);continue}
   const born=eras.length,bare=({id,p,n,box,seed,grid,cut})=>({id,p,n,box,seed,grid,...(cut&&{cut})}),renew=c=>({...bare(c),born,from:[c.id]})
   if(sorts(e)){one=new Map();begin(e,partition({...s,count:e.count,pattern:e.pattern??s.pattern}).map(c=>({...bare(c),born,cut:true,from:cells.filter(o=>overlap(o,c)).map(o=>o.id)})),()=>[]);continue}
-  if(e.kind!=='split'){begin(e,cells.map(c=>at.has(c.id)?renew(c):c),id=>[id]);continue}
   // A loc that somebody put together out of several comes apart where they met. Any other one is torn through the middle.
   const torn=e.where.locs.filter(id=>!one.get(id)?.size),seams=new Map(),seam=(a,b)=>{seams.set(a,[...seams.get(a)??[],b]);one.get(a).delete(b)}
   for(const a of at.keys())for(const b of tied(a)){seam(a,b);seam(b,a)}

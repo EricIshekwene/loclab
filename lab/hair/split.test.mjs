@@ -4,25 +4,19 @@ import test from 'node:test'
 import {sectionsOf} from '../design.js'
 import {loadEngine} from '../engine.js'
 import {adjacent,partition} from '../grid.js'
-import {scalpBase} from '../scalp/settings.js'
-import {base} from '../settings.js'
 import {Simulation} from '../simulation.js'
 import {growTogether,helper} from './crew.js'
 import {checkEvents} from './events.js'
-import {forgetTold,grownTo,guideFor,isTold,nameOf} from './grown.js'
+import {forgetTold,guideFor,isTold,nameOf} from './grown.js'
 import {insideFor} from './inside.js'
 import {Loc} from './loc.js'
 import {gridAt} from './parting.js'
 import {between,joined} from './roots.js'
 import {hairBase,valuesOf} from './settings.js'
-import {books,checkTangles,sameLoc} from './test-tools.mjs'
+import {asNow,at,books,checkTangles,head,sameLoc,usual} from './test-tools.mjs'
 
-const usual={...base,...scalpBase,...hairBase,'hair.on':true},one='L01.06',other='L01.06b',both=[one,other],at=day=>({...usual,ageDays:day})
-/** A loc of the usual head by name, with what is done to the head, as `loc(name, day)`. Every list begins from nothing, so no loc of an earlier test is used again. */
-const head=events=>{const list=checkEvents(events);return (id,day)=>{const s=at(day),h=sectionsOf(s,{},list).map(x=>x.h).find(h=>h.id===id);return h&&{...grownTo(h,s),h}}}
+const one='L01.06',other='L01.06b',both=[one,other]
 const split=(day,o={})=>({day,kind:'split',where:{locs:[one]},...o}),holesIn=({loc,records})=>new Set(loc.who.subarray(0,records.count)),sum=list=>list.reduce((a,b)=>a+b,0)
-/** The loc as it is now, while the kept one grows on. */
-const asNow=({given,loc,h})=>new Loc({...given,life:loc.life,care:h.care??[],state:loc.copy()})
 
 test('the hairs of one loc are those of its two halves, and none is lost',()=>{
  for(const day of [60,300]){

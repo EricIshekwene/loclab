@@ -20,8 +20,8 @@ const index=list=>Object.freeze(Object.fromEntries(list.map((name,i)=>[name,i]))
 const ofHole=['run','area','first','born','stops','falls','next','speed','generation','out','full','bornAt','stopAt','gone','cutOff','cutAt','natural','breaks','moved','lostHairs','elsewhere']
 /** What the books of a hole count: hair that came out of the loc, hair that was cut off [mm], and hairs that are gone as a whole. */
 const books=['gone','cutOff','lostHairs']
-/** Numbers of a piece that are mixed, and those that come from the loc that brings most of the hair there. */
-const mixed=['order','packing','contour','added','steady','opens','ownCoil','hookSum','worn','wornIn','sound','soundIn','lint','frayed','later','laterWet','laterGain','rough','oil','gel','residue','curled','flat','gap','dark','mould'],taken=['style','turned','luck','hookMade','frays','tint']
+/** Numbers of a piece that are mixed, and those that come from the loc that brings most of the hair there; how it was twisted and when, `laid`, comes from the one that brings most of the order. */
+const mixed=['order','packing','contour','added','steady','opens','ownCoil','hookSum','worn','wornIn','sound','soundIn','lint','frayed','later','laterWet','laterGain','rough','oil','gel','residue','curled','flat','gap','dark','mould'],taken=['luck','hookMade','frays','tint'],laid=['style','turned']
 /** What a piece without hair is like, see `go` in days.c. */
 const empty=(name,packing,rest)=>({packing,contour:rest,ownCoil:rest,sound:1,soundIn:1,rough:1,curled:1,dark:1,luck:1})[name]??0
 /** What the lists say of a hole that has no hair and never gets one. */
@@ -91,7 +91,8 @@ export function regroup({given,box,near,parents,takes,keeps=(k,p)=>p.body,split=
   let all=0,main=-1;old.forEach((p,j)=>{const w=lies[j][i];all+=w;if(w>0&&(main<0||w>lies[main][i]))main=j});const at=p=>i+from-p.from
   if(main<0){for(const name of ofPieces)write(name,i,empty(name,L.packLoose,rest));continue}
   for(const name of mixed){let sum=0;if(old.length===1)sum=old[0].piece(name,at(old[0]));else{old.forEach((p,j)=>{if(lies[j][i]>0)sum+=lies[j][i]*p.piece(name,at(p))});sum/=all}write(name,i,sum)}
-  const p=old[main];for(const name of taken)write(name,i,p.piece(name,at(p)));write('closed',i,turned(p.piece('closed',at(p)),heirs[main]));write('joins',i,(turned(p.piece('joins',at(p)),heirs[main])|both)>>>0)
+  let orderly=main,most=-1;if(old.length>1)old.forEach((p,j)=>{const x=lies[j][i]>0?lies[j][i]*p.piece('order',at(p)):-1;if(x>most){most=x;orderly=j}})
+  const p=old[main];for(const name of taken)write(name,i,p.piece(name,at(p)));for(const name of laid)write(name,i,old[orderly].piece(name,at(old[orderly])));write('closed',i,turned(p.piece('closed',at(p)),heirs[main]));write('joins',i,(turned(p.piece('joins',at(p)),heirs[main])|both)>>>0)
   write('hung',i,old.reduce((sum,q)=>{const a=at(q);return sum+(q.body&&a>=0&&a<q.size?q.piece('hung',a):0)},0))
  }
  // ---- what holds them

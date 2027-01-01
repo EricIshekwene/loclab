@@ -117,7 +117,7 @@ export const slidesOn=(force,share)=>force===Infinity?Infinity:force*max(0,min(1
  * @limits a hair that is tangled with two neighbours comes once for each. What one of them does to it is not known to the other
  */
 export function crossing(loc,R=rulerOf(loc),all=false,damp=0){
- const out=[],dry=1+(breaks.damp-1)*damp;let mean=0;for(const a of loc.area)mean+=a/loc.count
+ const out=[],dry=1+(breaks.damp-1)*damp;let mean=0;for(let k=0;k<loc.holes;k++)mean+=loc.area[k]/loc.holes
  for(const x of loc.crossers()){
   const q=x.hair-loc.count,stands=q<0,lone=!stands&&!x.others;if(lone&&!all)continue
   const {k,gen,part,tip,root}=loc.hairAt(x.hair),run=loc.run[k],mm=(a,b)=>loc.mmOn(x.hair,a,b),skin=stands&&Number.isNaN(x.stays),holds=Number.isNaN(x.stays)?root:x.stays,outward=stands||lone||x.crosses<x.stays // the side of its tip lies in the neighbour

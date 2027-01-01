@@ -98,7 +98,7 @@ const dimming = (share, width) => share / width
  */
 export function drawGrown(h, s, level, {block, count, shade}) {
   const plan = levels[level], started = performance.now(), time = {}, joints = h.radii.length - 1
-  const {shape: S, loc, records, axes} = grownTo(h, s, count), {values, clock} = loc, {seed} = s
+  const {shape: S, loc, records, rows, axes} = grownTo(h, s, count), {values, clock} = loc, {seed} = s
   time.grow = performance.now() - started
   const joint = z => min(joints - .0001, max(0, z / h.L * joints)), deep = plan.exact ? layers : 1
   const pieceOf = plan.split ? z => min(pieces - 1, max(0, floor(z / h.L * pieces))) : () => 0
@@ -146,8 +146,9 @@ export function drawGrown(h, s, level, {block, count, shade}) {
       }
       if (x.height > .3) freeEnds++
       if (!x.whole) return
-      const from = guest?.loc ?? loc, hole = guest ? guest.hole : k, {born, stops} = from.clock, who = from.who[hole], [r, g, b] = ink(seed, who, generation, draw(seed, P.look, who) < values.whiteShare)
-      const thick = guest ? sqrt(guest.records.wide[hole] * guest.records.thin[hole]) / 1000 : widths[k], grown = standing && stops[hole] > born[hole] ? min(1, max(0, (loc.day - born[hole]) / (stops[hole] - born[hole]))) : .5
+      // A hair of this head has the colour of the hole in which it grew, also when it came off and was put back. Hair that was bought has a colour of its own.
+      const from = guest?.loc ?? loc, hole = guest ? guest.hole : k, {born, stops} = from.clock, grew = from.grewIn(hole), bought = grew < 0, who = bought ? from.who[hole] : grew, [r, g, b] = ink(seed, who, generation, !bought && draw(seed, P.look, who) < values.whiteShare)
+      const {wide, thin} = guest?.rows ?? rows, thick = !guest && k < count ? widths[k] : sqrt(wide[hole] * thin[hole]) / 1000, grown = standing && stops[hole] > born[hole] ? min(1, max(0, (loc.day - born[hole]) / (stops[hole] - born[hole]))) : .5
       const add = i => {
         const j = 3 * i, m = cut + (n - 1 - i) * step, w = thick * (m > values.newHairMm && !values.thinning ? 1 : thickness(values, m, grown)), light = .86 + .28 * draw(seed, P.look, who, floor(m / 3), 33)
         hairs.add(points[j], points[j + 1], points[j + 2], joint(places[i]), w, min(255, round(r * light)), min(255, round(g * light)), min(255, round(b * light)))

@@ -3,6 +3,8 @@ import {hairId} from '../follicles.js'
 import {grownTo} from './grown.js'
 import {heightAt} from './shape.js'
 
+/** Name of a hair by its row in the lists of its loc: that of its hole, or a name with an A for hair that has no hole here (`noGuests` in lists.js). Such a name holds as long as no other hair comes into this loc or leaves it with a part of it. */
+export const rowId=(h,loc,k)=>k<loc.holes?hairId(h,k):`${h.id}/A${String(k-loc.holes+1).padStart(4,'0')}`
 /** Every tangle of one hair on the day of the case, from its root end to its tip.
  * @param {object} h - section or guide of the loc @param {object} s - settings of the case
  * @param {{hole:number,generation?:number,part?:number}} hair - a row of `recordOf`, or only the number of its hole from 0: then the hair that stands there today, else the youngest that the loc still holds
@@ -24,7 +26,7 @@ export function tanglesOf(h,s,hair){
 }
 /** Numbers of the hairs in the lists of a loc, and their names. */
 function namesOf(loc){
- const name=(h,key)=>{const {k,gen,part,stands}=loc.hairAt(key);return {id:hairId(h,k),hole:k,generation:gen,part,standing:stands}}
+ const name=(h,key)=>{const {k,gen,part,stands}=loc.hairAt(key);return {id:rowId(h,loc,k),hole:k,generation:gen,part,standing:stands}}
  const find=({hole,generation,part})=>{
   const fits=x=>(generation===undefined||x.gen===generation)&&(part===undefined||x.part===part)
   if(!loc.out[hole]&&loc.clock.generation[hole]>=0&&loc.clock.born[hole]<=loc.day&&fits(loc.hairAt(hole)))return hole

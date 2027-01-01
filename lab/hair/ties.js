@@ -48,7 +48,7 @@ export function tiesOf(h,g,s){
  const one=(id,box,{loc})=>({id,box,loc,ruler:rulerOf(loc),lies:lying(loc)}),sides=[one(h.id,h.box,A),one(g.id,g.box,B)],give=({loc,ruler},z,mm,force)=>{const i=ruler.piece(ruler.at(z));return giveOf(mm,force,{curvature,contour:loc.contour[i],packing:loc.packing[i],bend,damp})}
  const at=(S,p,q,z)=>{const [x,y]=side(S,p,q),r=halfAt(S.shape,z);return {height:z,x:x*r,y:y*r}}
  return {...grip,hairs:hairs.map(x=>{
-  const own=x.rooted===h.id,hole=three((own?A:B).records.position,x.hole),stands=x.skin
+  const own=x.rooted===h.id,hole=three((own?A:B).rows.position,x.hole),stands=x.skin
   const home=stands?{height:0,...((S,p)=>{const d=[hole[0]-p[0],hole[1]-p[1],hole[2]-p[2]];return {x:dot(d,S.axes.side),y:dot(d,S.axes.along)}})(own?A:B,own?h.p:g.p)}:at(own?A:B,own?h.p:g.p,hole,x.here),there=at(own?B:A,own?g.p:h.p,hole,x.there)
   const [mine,other]=own?sides:[...sides].reverse()
   // What holds it in its own loc may be a hair of a neighbour, too, that has wound round it here.
@@ -89,11 +89,11 @@ export function crossersOf(h,s,count){
   const T=grownIn(g,s),{loc}=T,c=loc.clock,inIts=middles(T.shape,poseOf(g,T)),back=loc.plot.ids.indexOf(h.id)
   for(const x of mine)if(x.to===to){
    if(x.kind==='young'){if(x.skin)gone.add(x.hole);else until.set(x.hole,min(until.get(x.hole)??Infinity,S.loc.mmOn(x.hole,x.held,Infinity)))}
-   else led.set(x.q,x.kind==='over'?null:{...from(inIts,nearest(T,three(S.records.position,x.hole)),x.there,inMine,x.hole,x.here),from:x.at,woundMm:x.hidden})
+   else led.set(x.q,x.kind==='over'?null:{...from(inIts,nearest(T,three(S.rows.position,x.hole)),x.there,inMine,x.hole,x.here),from:x.at,woundMm:x.hidden})
   }
   for(const x of wound(loc))if(x.to===back&&x.kind!=='fallen'){
-   const k=x.hole,hole=three(T.records.position,k),one={id:g.id,hole:k,generation:x.generation,part:x.part,kind:x.kind,who:x.who,side:side(S,h.p,hole),height:x.there,loc,records:T.records}
-   if(x.kind==='young'&&x.skin){const zero=loc.skin+loc.run[k],tip=loc.tipOf(k),root=loc.rootOf(k),mm=loc.lengthOf(k),speed=mm/(root-tip);guests.push({...one,at:hole,exit:three(T.records.exit,k),low:0,woundMm:0,standing:true,speed,tip:tip-zero,root:root-zero,give:zero-root+x.between/speed,cut:max(0,c.made(k)-mm)})}
+   const k=x.hole,hole=three(T.rows.position,k),one={id:g.id,hole:k,generation:x.generation,part:x.part,kind:x.kind,who:x.who,side:side(S,h.p,hole),height:x.there,loc,rows:T.rows}
+   if(x.kind==='young'&&x.skin){const zero=loc.skin+loc.run[k],tip=loc.tipOf(k),root=loc.rootOf(k),mm=loc.lengthOf(k),speed=mm/(root-tip);guests.push({...one,at:hole,exit:three(T.rows.exit,k),low:0,woundMm:0,standing:true,speed,tip:tip-zero,root:root-zero,give:zero-root+x.between/speed,cut:max(0,c.made(k)-mm)})}
    else if(x.kind==='young'){const tip=loc.tipOf(k),mm=loc.mmOn(k,tip,x.held),speed=mm/(x.held-tip);guests.push({...one,...from(inIts,k,x.here,inMine,nearest(S,hole),x.there),woundMm:0,standing:false,speed,tip:tip-x.held,root:0,give:x.between/speed,cut:max(0,c.made(k)-loc.lengthOf(k))})}
    else{const f=loc.fallen[x.q],{mm,cut}=fallenHair(loc,f),speed=mm/(f.root-f.tip);guests.push({...one,...from(inIts,k,x.here,inMine,nearest(S,hole),x.there),woundMm:x.own,standing:false,speed,tip:f.tip-f.root,root:0,give:(x.own+x.between)/speed,cut})}
   }

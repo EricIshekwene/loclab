@@ -33,7 +33,7 @@ test('care on a certain day changes the locs from that day on, and every change 
 })
 test('a list with a mistake is refused with a sentence, and the case stays as it is',()=>{
  const sim=open(50),was=print(sim),{steps}=sim
- for(const [list,words] of [[[{kind:'cut',day:-1}],/whole number/],[[{kind:'repair',day:3}],/cannot do it yet/],[[{kind:'cut',day:3,where:{locs:['L99.99']}}],/no loc called/],[[{kind:'sleep',day:3,cover:9}],/choices/]])assert.throws(()=>sim.setEvents(list),words)
+ for(const [list,words] of [[[{kind:'cut',day:-1}],/whole number/],[[{kind:'newpart',day:3}],/cannot do it yet/],[[{kind:'cut',day:3,where:{locs:['L99.99']}}],/no loc called/],[[{kind:'sleep',day:3,cover:9}],/choices/]])assert.throws(()=>sim.setEvents(list),words)
  assert.equal(print(sim),was);assert.equal(sim.steps,steps);const old=new Simulation(engine,'pair').open();assert.throws(()=>old.setEvents([{kind:'wash',day:3}]),/made of their own hairs/);assert.deepEqual(old.events,[]);assert.deepEqual(old.care,[])
 })
 test('a saved case opens as it was, with its care, and grows on in the same way',()=>{

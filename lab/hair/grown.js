@@ -32,7 +32,7 @@ import {valuesOf} from './settings.js'
 import {guideOf,hairsOf,runs,shapeOf} from './shape.js'
 import {across,cross} from './vectors.js'
 import {bent} from './way.js'
-const {PI,ceil,floor,max,min,round,sqrt}=Math
+const {PI,abs,ceil,floor,hypot,max,min,round,sqrt}=Math
 
 /** Bending stiffness of the mean hair of a case, about its flat side, when it is dry [N mm2]. @equation E pi/4 a b^3, a and b = half of its width and of its thickness */
 export const bendOf=s=>{const {hairModulus:E,hairWide:w,hairThin:t}=scalpOf(s);return 1000*E*PI/4*(w/2000)*(t/2000)**3}
@@ -96,16 +96,18 @@ function layOut(h,s,expected){
  for(let k=0;k<count;k++){let x=0,y=0,z=0;for(let c=0;c<3;c++){const d=records.position[3*k+c]-h.p[c];x+=d*a[c];y+=d*b[c];z+=d*n[c]}at[2*k]=x;at[2*k+1]=y;rise[k]=z}
  let area=0;for(let k=0;k<count;k++)area+=PI/4*records.wide[k]*records.thin[k]/1e6/count
  const given={seed:s.seed,id:number(h.id),values:v,count,who:holesOf(records),wide:records.wide,thin:records.thin,run:runs(at,count,usualHalf(count,area),pulled(v)),...speedsOf(records,scalp,v,s.seed),plot:plotOf(records,h.box,around(h,s)),stiff:bendOf(s)/slide.bend,normal:n,life:lifeOf(s.seed,v,[])}
- return {records,given,at,axes:{side:a,along:b,out:n},dip:bowl(at,rise,count)}
+ return {records,rows:records,given,at,axes:{side:a,along:b,out:n},dip:bowl(at,rise,count)}
 }
 /** Number of a section from its name (L01.06, R01.06 …), so that every loc has draws of its own on every parting. */
 const number=id=>{let n=0;for(const c of id)n=(Math.imul(n,31)+c.charCodeAt(0))>>>0;return n}
-/** Bend of the skin under a section: height over the flat plane = a x^2 + b x y + c y^2, best fit to the holes. */
-function bowl(at,rise,count){
- const A=[[0,0,0],[0,0,0],[0,0,0]],r=[0,0,0];for(let k=0;k<count;k++){const x=at[2*k],y=at[2*k+1],f=[x*x,x*y,y*y];for(let i=0;i<3;i++){r[i]+=f[i]*rise[k];for(let j=0;j<3;j++)A[i][j]+=f[i]*f[j]}}
- const det=(m)=>m[0][0]*(m[1][1]*m[2][2]-m[1][2]*m[2][1])-m[0][1]*(m[1][0]*m[2][2]-m[1][2]*m[2][0])+m[0][2]*(m[1][0]*m[2][1]-m[1][1]*m[2][0]),D=det(A);if(!(Math.abs(D)>1e-9))return [0,0,0]
+/** Best fit of y = a f0 + b f1 + c f2 over all holes; null when the holes do not tell. */
+function fit(count,f,y){
+ const A=[[0,0,0],[0,0,0],[0,0,0]],r=[0,0,0];for(let k=0;k<count;k++){const g=f(k);for(let i=0;i<3;i++){r[i]+=g[i]*y(k);for(let j=0;j<3;j++)A[i][j]+=g[i]*g[j]}}
+ const det=(m)=>m[0][0]*(m[1][1]*m[2][2]-m[1][2]*m[2][1])-m[0][1]*(m[1][0]*m[2][2]-m[1][2]*m[2][0])+m[0][2]*(m[1][0]*m[2][1]-m[1][1]*m[2][0]),D=det(A);if(!(abs(D)>1e-9))return null
  return [0,1,2].map(i=>det(A.map((row,j)=>row.map((x,q)=>q===i?r[j]:x)))/D)
 }
+/** Bend of the skin under a section: height over the flat plane = a x^2 + b x y + c y^2. */
+const bowl=(at,rise,count)=>fit(count,k=>{const x=at[2*k],y=at[2*k+1];return [x*x,x*y,y*y]},k=>rise[k])??[0,0,0]
 
 /** Sections that share a border with this one, see `adjacent` in lab/grid.js; none when the settings do not say how the head is parted. The parting of the last case is kept. */
 let parted={key:'',all:[]}
@@ -121,7 +123,7 @@ function goOn(loc,life,care){
  const next=loc.with({life,care});for(const e of more)if(e.kind!=='habits')next.happen(e);return next
 }
 /** A section leaves a mark every 30 days, later every tenth part of its age. It keeps so many of them at most, and so many bytes: `mostBytes`, or 1.25 times the newest one when that is more. */
-const firstMarks=30,mostMarks=6,mostBytes=2.4e6,weight=({own,clock})=>[...own,...Object.values(clock)].reduce((sum,list)=>sum+(list.byteLength??0),0)
+const firstMarks=30,mostMarks=6,mostBytes=2.4e6,weight=({own,clock,off})=>[...own,...Object.values(clock)].reduce((sum,list)=>sum+(list.byteLength??0),off?weight(off.was):0)
 /** Care up to a day as a text: two lists that agree so far lead to the same loc on that day. */
 const pastOf=(care,day)=>{const list=care.filter(e=>e.day<=day);return list.length?JSON.stringify(list):''}
 /** Takes marks away until few enough are left. The first to go is the one without which the days after it get least further away, for each byte that it takes. A day of an old loc is more work than one of a young loc, so the way from day a to day b counts as b² - a². */
@@ -161,15 +163,31 @@ function begin(S,h,s,life,care){
 function remade(S,h,s){
  const {day,event:e,from,parts}=h.was,old=from.map(p=>{const {loc,records}=locOn(p,s,undefined,day);return {loc,records,id:p.id,box:p.box,near:p.near,body:true}}),given=T=>({...T.given,life:old[0].loc.life,care:[]})
  if(!parts)return regroup({given:given(S),box:h.box,near:h.near,parents:old,takes:()=>true})
- // Two halves of one loc. Each gets the hairs of its own holes, and the hand pulls them apart as far as it gets. Both are needed to see how far that is.
- const [P]=old,sides=parts.map(x=>x.id===h.id?S:layOut({...x,was:h.was},s)),whose=sides.map(T=>new Set(T.given.who)),{over,cuts}=tools[e.tool]
- const halves=parts.map((x,i)=>regroup({given:given(sides[i]),box:x.box,near:x.near,parents:[{...P,body:!i}],takes:(j,p)=>whose[i].has(p.loc.who[p.holeOf(j)]),split:true}))
+ // Two halves of one loc. Each gets the hairs of its own holes, and the hand pulls them apart as far as it gets. Both are needed to see how far that is. Hair without a hole in the old section goes with the half on whose side it lies.
+ const [P]=old,sides=parts.map(x=>x.id===h.id?S:layOut({...x,was:h.was},s)),whose=sides.map(T=>new Set(T.given.who)),{over,cuts}=tools[e.tool],{holes,who,across,along,plot}=P.loc
+ const near=k=>{const u=P.box[0]+across[k]*abs(P.box[2])/plot.width,v=P.box[1]+along[k]*P.box[3]/plot.depth,far=parts.map(({box:[p,q,w,l]})=>hypot(max(0,abs(u-p)-abs(w)/2),max(0,abs(v-q)-l/2)));return far[1]<far[0]?1:0}
+ const halves=parts.map((x,i)=>regroup({given:given(sides[i]),box:x.box,near:x.near,parents:[{...P,body:!i}],takes:(j,p)=>{const k=p.holeOf(j);return k<holes?whose[i].has(who[k]):near(k)===i},keeps:k=>near(k)===i,split:true}))
  const hand={force:e.force,damp:e.damp,over,cuts},upTo=Math.min(e.upToMm||Infinity,opensTo(halves,parts.map(x=>x.id),hand))
  halves.forEach((l,i)=>l.part([parts[1-i].id],{...hand,force:Infinity,upTo,torn:true}));return halves[parts.findIndex(x=>x.id===h.id)]
 }
 function use(S,x){S.locs=[x,...S.locs.filter(y=>y!==x)].slice(0,2);S.loc=x.loc;S.shape=x.shape}
-/** The loc of a section on the day of the case, with its hairs laid. */
-export function grownTo(h,s,count){const S=locOn(h,s,count,dayOf(s));S.shape=S.locs[0].shape??=shapeOf(S.loc,{at:S.at});return S}
+/** Places and roots for the hair that lies in a loc without a hole in its section (`noGuests` in lists.js), behind those of its holes. Such a hair is never drawn into the skin. Where it lies close to it, it begins over the hole nearest to it, and so it has the root of that hole, with its own thickness; `hole` = the one that it grew in on this head, or -1.
+ * @equation place on the flat axes = a + b x + c y with its place x, y on the plan of the section, best fit to all holes
+ */
+const wider=new WeakMap()
+function withGuests(S){
+ const {guests:g,plan:{x,y}}=S.loc,{count}=S.records,n=g.count;if(!n)return S;let more=wider.get(g)
+ if(!more){
+  const [across,along]=[0,1].map(c=>fit(count,k=>[1,x[k],y[k]],k=>S.at[2*k+c])??[0,1-c,c]),at=new Float64Array(2*(count+n)),rows={...S.records};at.set(S.at)
+  const near=Int32Array.from({length:n},(_,q)=>{let best=0,least=Infinity;for(let k=0;k<count;k++){const d=(x[k]-g.x[q])**2+(y[k]-g.y[q])**2;if(d<least){least=d;best=k}}return best})
+  for(let q=0;q<n;q++){at[2*(count+q)]=across[0]+across[1]*g.x[q]+across[2]*g.y[q];at[2*(count+q)+1]=along[0]+along[1]*g.x[q]+along[2]*g.y[q]}
+  for(const name in rows){const list=rows[name],each=list.length/count;if(!ArrayBuffer.isView(list))continue;const out=new list.constructor(each*(count+n));out.set(list);near.forEach((k,q)=>out.set(list.subarray(each*k,each*(k+1)),each*(count+q)));rows[name]=out}
+  for(const [name,list] of [['wide',g.wide],['thin',g.thin],['hole',g.from]])rows[name].set(list,count);rows.count=count+n;wider.set(g,more={at,rows})
+ }
+ return {...S,...more}
+}
+/** The loc of a section on the day of the case, with its hairs laid. `records` = roots of its holes, `rows` = the same for every row of the loc, also those of hair without a hole here; `at` has as many. */
+export function grownTo(h,s,count){const S=locOn(h,s,count,dayOf(s)),T=withGuests(S);S.shape=S.locs[0].shape??=shapeOf(S.loc,{at:T.at});return T===S?S:{...T,shape:S.shape}}
 /** Goes a part of the way to the day of the case. What is further already stays where it is. Before the day on which a loc was made of others, those grow. @returns {number} the day the loc has reached */
 export function growOn(h,s,count,day,most=dayOf(s)){
  const to=min(day,most);if(!h.was||to>=h.was.day)return locOn(h,s,count,to,most).loc.day
@@ -225,7 +243,7 @@ const mean=l=>{let s=0,n=0;for(let i=1;i<l.length-1;i++){s+=l[i];n++}return n?s/
  * @param {object} o - `block` = solved hair (inside.js), `every` = distance of the points [mm], `want` and `stubs` = which hairs are needed whole or only near the skin, `ties` = hairs that cross to a neighbour (`crossersOf` in ties.js) @param {Function} take - see `hairsOf` in shape.js
  */
 export function hairsAlong(h,s,count,{block,every,want,stubs,ties},take){
- const S=grownTo(h,s,count);hairsOf(S.shape,{block,every,want,stubs,ties,...poseOf(h,S),holes:S.records.position,exit:S.records.exit},take);return S
+ const S=grownTo(h,s,count);hairsOf(S.shape,{block,every,want,stubs,ties,...poseOf(h,S),holes:S.rows.position,exit:S.rows.exit},take);return S
 }
 /** How a loc hangs over its section: axes along its guide, and the skin under it, as `hairsOf` and `middles` in shape.js take them. @param {object} h - guide: line, L, p @param {object} S - its section, see `grownTo` */
 export function poseOf(h,{axes:{side,along,out},dip}){

@@ -10,6 +10,8 @@ export const more=Object.freeze(Object.fromEntries(['halves','combed','wornOff',
 /** `lostHairs` = hairs of this hole that came out of the loc or were cut off whole. `elsewhere` = hair of this hole that lies in other locs since the head was parted anew [mm]. */
 export const holes=['run','area','first','born','stops','falls','next','speed','generation','out','full','bornAt','stopAt','gone','cutOff','cutAt','natural','breaks','named','across','along','stretchX','stretchY','moved','runNext','lostHairs','elsewhere']
 export const pieces=['hairs','hair','volume','holds','order','packing','contour','added','steady','opens','ownCoil','style','turned','luck','closed','tangled','hooked','hookSum','hookMade','worn','wornIn','sound','soundIn','lint','frayed','frays','later','laterWet','laterGain','rough','oil','gel','residue','curled','flat','gap','dark','mould','hung','joins','tint']
+/** How the strands of a piece run, `style` of a piece: 0 = as the loc was started, or as the person twists it by habit; 1 and up = number in `retwists` of loc.js + 1; `looks` and up = number in `starts` + `looks`. */
+export const looks=10
 export const fallen=['k','gen','tip','root','speed','born','old','part','age','broken']
 /** Of every hair, for its tip and then for its root end: how far it is on the way to its next winding, windings it has made. Hairs are numbered: first the one that stands in each hole, then the fallen ones. */
 export const ends=4
