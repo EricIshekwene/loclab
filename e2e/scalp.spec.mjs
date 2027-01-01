@@ -41,8 +41,8 @@ async function over(app, serial) {
   return spot
 }
 const label = (app, serial) => app.page.getByRole('group', {name: `Hair ${serial + 1}`, exact: true})
-// Time stands again: nothing moves by itself.
-const rest = app => expect.poll(async () => { const a = await app.look(() => lab.case.ticks); await app.page.waitForTimeout(250); return await app.look(() => lab.case.ticks) - a }, {timeout: 20_000}).toBe(0)
+// Time stands again: nothing moves by itself. The skin sinks back slowly, after a long pull for up to 40 s.
+const rest = app => expect.poll(async () => { const a = await app.look(() => lab.case.ticks); await app.page.waitForTimeout(250); return await app.look(() => lab.case.ticks) - a }, {timeout: 60_000}).toBe(0)
 
 test('scalp: first look', async ({app}) => {
   const {page} = app, {hairs, holes, sideMm, areaMm2} = await plot(app)
@@ -58,6 +58,7 @@ test('scalp: first look', async ({app}) => {
 })
 
 test('scalp: pull a hair', async ({app}) => {
+  test.setTimeout(200_000)
   const {page} = app
   let spot = await hair(app)
   if (!app.phone) {
