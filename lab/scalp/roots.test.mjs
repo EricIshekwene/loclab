@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import '../../sim-engine.js'
+import {insideAll} from '../hair/inside.js'
 import {Simulation} from '../simulation.js'
 import {pointAt,rootsOf,shortest} from './roots.js'
 import {rootKeys} from './strand.js'
@@ -42,6 +43,26 @@ test('a hair that comes to a loc along the skin just above its first piece is ti
  const under=tied(line,[[0,9,4],[0,10,6],[0,80,6]],14);assert.ok(Math.abs(under.mm-shortest)<.01,`${under.mm} mm`)
  // A hair that passes that height beside the loc and ends right at it is tied at its end, with its whole length.
  const ends=tied(line,[[7,9,0],[6,9.2,5],[.5,9.8,6.2]],14);assert.ok(far(ends.at,[.5,9.8,6.2])<1e-9&&Math.abs(ends.mm-ends.long)<1e-9,`tied at ${ends.at} after ${ends.mm} of ${ends.long} mm`)
+})
+
+test('a hair that comes back to its loc only with its far end is tied there, with its whole length',()=>{
+ // It runs up 8 mm beside the loc and ends 1 mm from it. No drawn piece follows behind that end.
+ const line=pieces([[0,0,0],[0,0,60]],12),{at,mm,long}=tied(line,[[8,0,0],[8,0,15.5],[1,0,16]],15)
+ assert.ok(far(at,[1,0,16])<1e-9,`tied at ${at}`);assert.ok(Math.abs(mm-long)<1e-9,`${mm} of ${long} mm`)
+})
+
+test('locs of real hairs stand on their roots on every day that is looked at',async()=>{
+ // On day 200 one hair of 738 was tied at a place that was not a number, and the whole scalp could not be made.
+ await insideAll();let hairs=0
+ for(const ageDays of [0,45,130,200,290,500]){
+  const {living:{scalp},strands}=new Simulation(engine,'pair').open({'hair.on':true,ageDays})
+  for(const h of strands){
+   const {end,contour,count}=scalp.rootsUnder(h);assert.ok(count>300);hairs+=count
+   for(let i=0;i<count;i++)assert.ok([0,1,2].every(c=>Number.isFinite(end[3*i+c]))&&contour[i]>0&&Number.isFinite(contour[i]),`day ${ageDays}, ${h.id}, hair ${i}: ${contour[i]} mm to ${end.slice(3*i,3*i+3)}`)
+   assert.equal(scalp.buildLoc(h.id).site.bundle.count,count)
+  }
+ }
+ console.log(`${hairs} root hairs of real locs on six days`)
 })
 
 test('after two years no hair of a loc that hangs close past its own root is tied far away from its first piece',()=>{
