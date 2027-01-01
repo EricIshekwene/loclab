@@ -140,8 +140,11 @@ void colourIn(Point o, vec3 world, vec3 eye, mat3 room, float breadth, int who) 
   float open = openness(o.at) * mix(.42, 1., smoothstep(.45, 1.15, o.lift));
   open *= .55 + .45 * smoothstep(.0, 1.2, o.at);
   // Darker and less brown than the generator's shades, as in photos of 4C hair.
-  vec3 albedo = o.colour * vec3(.40, .44, .485) * (o.kind == 0 ? 1.3 : 1.);
-  vEven = mix(fibre(T, N, V, albedo, open, lit(world, N), litBy(uRimShadow, uRimShadowMatrix, uRimFrom, world, N)), uGlow * (.25 + .9 * edge), tint);
+  vec3 albedo = o.colour * vec3(.40, .44, .485), even = fibre(T, N, V, albedo, open, lit(world, N), litBy(uRimShadow, uRimShadowMatrix, uRimFrom, world, N));
+  // Between the skin and the loc hairs lie over each other, so many that a ray would cross D of them: 2 in a fresh head, 7 after
+  // five months. Of the light, (1 + exp(-D)) / 2 then gets to those that one sees.
+  if (o.kind == 0) even *= .55;
+  vEven = mix(even, uGlow * (.25 + .9 * edge), tint);
 }
 `
 // The same in the pixels of a line or a ribbon.

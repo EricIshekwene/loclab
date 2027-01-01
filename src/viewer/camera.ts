@@ -208,8 +208,9 @@ export class CameraRig {
       moving = true
     }
     if (abs(this.glide.yaw) + abs(this.glide.pitch) > 1e-4) {
-      this.turn(this.glide.yaw * dt, this.glide.pitch * dt)
-      const fade = exp(-dt / .09)
+      // As far as it gets in this time while it slows down, however long that is.
+      const fade = exp(-dt / .09), way = .09 * (1 - fade)
+      this.turn(this.glide.yaw * way, this.glide.pitch * way)
       this.glide.yaw *= fade; this.glide.pitch *= fade
       if (abs(this.glide.yaw) + abs(this.glide.pitch) < .02) this.glide.yaw = this.glide.pitch = 0
       moving = true
@@ -236,7 +237,8 @@ export class CameraRig {
     if (this.close) {
       const found = front()
       if (found) {
-        const depth = this.project(found).depth
+        // Hair can hang right before the camera. It never gets closer than zooming in would bring it.
+        const depth = max(this.project(found).depth, this.closest / (2 * tan(this.opening / 2)))
         this.target.copy(this.camera.position).addScaledVector(outward.set(0, 0, -1).applyQuaternion(this.camera.quaternion), depth)
         this.rest = this.distance = depth
       }

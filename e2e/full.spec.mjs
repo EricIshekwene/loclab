@@ -70,11 +70,13 @@ test('full: the camera never gets into the head', async ({app}) => {
       if (app.phone) await app.pinch([x + dx, y + dy], 24, 118); else { await page.mouse.move(x + dx, y + dy); for (let k = 0; k < 6; k++) await page.mouse.wheel(0, -240) }
       await app.landed(); expect((await seen()).inside, `closer at ${dx}, ${dy}, step ${i}`).toBe(false)
     }
-    expect((await seen()).tall).toBeLessThan(.2 * home)
+    const {tall} = await seen(); expect(tall).toBeLessThan(.2 * home); expect(tall, 'mm in the picture').toBeGreaterThan(3.9)
     for (const [a, b] of [[150, 20], [-120, 90]]) {
       await app.drag([x, y], [x + (app.phone ? a / 2 : a), y + b], {steps: 5}); await app.landed()
-      const {inside, middle, hit} = await seen()
+      const {inside, middle, hit, tall} = await seen()
       expect(inside, `turned by ${a}, ${b}`).toBe(false); expect(middle).toBeLessThan(2); expect(hit, 'the head is still in the middle of the picture').toBe(true)
+      // Between the locs the camera can stand inside of one, and what it takes hold of must still lie before it.
+      expect(tall, 'mm in the picture after a turn').toBeGreaterThan(3.9)
     }
   }
 })

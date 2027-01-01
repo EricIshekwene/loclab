@@ -30,6 +30,19 @@ test('hints: what opens on demand', async ({app}) => {
   await app.button('Add care on a certain day', false).click().catch(() => {}); expect.soft(await silent(app), 'care').toEqual([])
 })
 
+// What stands there only because the pointer rests on something may not stop the keys.
+test('hints: keys do their work beside them', async ({app}) => {
+  const {page} = app, tip = page.locator('[data-slot=tooltip-content][data-open]'), about = page.locator('[data-slot=popover-content][data-open]'), physics = () => app.look(() => lab.state.physics)
+  await page.getByRole('tab', {name: 'Scalp'}).hover(); await expect(tip).toBeVisible()
+  await page.keyboard.press('Space'); await expect.poll(physics).toBe(true)
+  await page.mouse.move(700, 420); await page.getByRole('tab', {name: 'Scalp'}).hover(); await expect(tip).toBeVisible()
+  await page.keyboard.press('Escape'); await expect.poll(physics).toBe(false); await expect(tip).toHaveCount(0)
+  await app.openCard('Hair')
+  const slider = await app.row('length').locator('[data-slot="slider-track"]').boundingBox(), rest = async () => { await page.mouse.move(700, 420); await page.mouse.move(slider.x + .2 * slider.width, slider.y + 2); await expect(about).toBeVisible() }
+  await rest(); await page.keyboard.press('3'); await expect.poll(() => app.look(() => lab.state.facing)).toBe('back')
+  await rest(); await page.keyboard.press('Escape'); await expect(app.card).toHaveCount(0); await expect(about).toHaveCount(0)
+})
+
 test('hints: they come and go', async ({app}) => {
   const {page} = app, tip = page.locator('[data-slot=tooltip-content][data-open]'), about = page.locator('[data-slot=popover-content][data-open]')
   const away = async () => { await page.mouse.move(700, 420); await expect(tip).toHaveCount(0); await expect(about).toHaveCount(0) }

@@ -15,18 +15,25 @@ export const keys: [string, string][] = [
 // A control that was clicked keeps the focus, and gets it back when its window closes. Space only belongs to it when the keyboard has brought it there.
 const controls = 'button, a, [role=tab], [role=switch], [role=menuitem]'
 let byKeys = false
+// What only stands there because the pointer rests on something does not take the keys for itself: a name, and an explanation that does not hold the focus.
+const passing = (e: Element) => e.matches('[data-slot=tooltip-content]') || e.matches('[data-slot=popover-content]') && !e.contains(document.activeElement)
+const windows = '[role=dialog][data-open], [role=alertdialog][data-open]', notes = '[data-slot=tooltip-content][data-open], [data-slot=popover-content][data-open]'
+const all = (what: string) => [...document.querySelectorAll(what)]
 
 export function useKeys() {
   useEffect(() => {
     const point = () => { byKeys = false }
+    let done: KeyboardEvent | null = null
     const press = (e: KeyboardEvent) => {
+      if (e === done) return
+      done = e
       const {state} = lab, at = e.target as HTMLElement, mod = e.metaKey || e.ctrlKey, key = e.key.toLowerCase()
       if (key === 'tab' || key.startsWith('arrow') && at.closest(controls)) byKeys = true
       const typing = at.matches('input:not([type=range]), textarea, [contenteditable]') || !!at.closest('[role=listbox], [role=menu]'), back = !typing || at.dataset.slot === 'number-field' && at.dataset.typing === undefined
       if (mod && key === 'k') { e.preventDefault(); lab.store.set({menu: !state.menu}); return }
       if (mod && key === 'z' && back) { e.preventDefault(); if (e.shiftKey) lab.redo(); else lab.undo(); return }
       if (mod && key === 'y' && back) { e.preventDefault(); lab.redo(); return }
-      if (typing || mod || e.altKey || document.querySelector('[role=dialog][data-open], [role=alertdialog][data-open]')) return
+      if (typing || mod || e.altKey || all(windows).some(e => !passing(e))) return
       if (key === 'escape') {
         if (state.alone) lab.hide(false); else if (lab.stoppable) lab.stopHere()
         else if (state.under !== null) lab.lookUnder(null)
@@ -53,8 +60,11 @@ export function useKeys() {
       else return
       e.preventDefault()
     }
+    // At Escape such a name goes, and nobody behind it would hear of the key.
+    const first = (e: KeyboardEvent) => { if (e.key === 'Escape' && all(notes).some(passing)) press(e) }
+    addEventListener('keydown', first, true)
     addEventListener('keydown', press)
     addEventListener('pointerdown', point, true)
-    return () => { removeEventListener('keydown', press); removeEventListener('pointerdown', point, true) }
+    return () => { removeEventListener('keydown', first, true); removeEventListener('keydown', press); removeEventListener('pointerdown', point, true) }
   }, [])
 }

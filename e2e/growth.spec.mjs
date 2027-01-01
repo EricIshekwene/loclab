@@ -103,11 +103,12 @@ test('growth: let it run', async ({app}) => {
 
 // Older locs know one retwist and one separation. Grown ones: care.spec.mjs.
 // After a long way the hairs of both locs are laid around each other. That takes seconds, and it
-// is done in short parts, so LocLab answers meanwhile, and a newer day does not wait for it.
+// is done in short parts, so LocLab answers meanwhile, and a newer day does not wait for it. The
+// hair of each loc itself is made in one piece before that, the first two tenths of the way.
 test('growth: hairs that meet', async ({app}) => {
   const {page} = app, grow = days => app.look(days => { void lab.apply({ageDays: days}) }, days), meeting = () => app.look(() => lab.state.meeting !== null && lab.state.making?.step === 'work')
   // The new day is there, and the hairs of both locs find their way around each other. They are shown when that is done.
-  await grow(730); await page.waitForFunction(() => lab.state.meeting > 0 && Number(lab.case.settings.ageDays) === 730 && lab.state.making?.step === 'work', null, {polling: 20, timeout: 40_000})
+  await grow(730); await page.waitForFunction(() => lab.state.meeting > .2 && Number(lab.case.settings.ageDays) === 730 && lab.state.making?.step === 'work', null, {polling: 20, timeout: 40_000})
   await expect(app.loader).toContainText('Growing to day 730'); await expect(app.loader).toContainText('Moving apart hairs that overlap')
   const waits = await app.look(async () => {
     const waits = []

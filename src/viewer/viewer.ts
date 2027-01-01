@@ -476,7 +476,7 @@ export class Viewer {
     let best = .5 * rig.height, found: THREE.Vector3 | null = null
     for (const {live, info} of this.hair.locs) for (let i = 0; i < live.length && !info.plot; i += 3) {
       const spot = rig.project(a.fromArray(live, i).applyMatrix4(this.model.matrixWorld)), off = Math.hypot(spot.x - x, spot.y - y)
-      if (spot.depth > 0 && off < best) { best = off; found = a.clone() }
+      if (spot.depth > rig.camera.near && off < best) { best = off; found = a.clone() }
     }
     return found
   }
@@ -583,7 +583,8 @@ export class Viewer {
         // It ends flat in the skin, and where it is cut. A pointer that passes the end is beside it.
         const flat = i === 3 && onLoc.distanceToSquared(a) < 1e-6 ? a : end < info.joints - 1.000001 && i / 3 >= end && onLoc.distanceToSquared(b) < 1e-6 ? b : null
         if (on && flat) { depth = onRay.subVectors(flat, local.origin).dot(way) / along; on = depth > 0 && local.at(depth, onRay).distanceTo(flat) < info.radius; if (!on) { if (!slack) continue; depth = middle } }
-        if (skin && depth > skin.distance + .3) continue
+        // A camera between the locs can stand inside of one. Its surface then lies behind, where nobody can point at it.
+        if (depth < this.rig.camera.near || skin && depth > skin.distance + .3) continue
         // What is under the pointer comes before what is only close to it.
         const value = on ? depth : 1e6 + depth + Math.max(0, off - info.radius) * 60
         if (value < score) {
@@ -937,7 +938,8 @@ export class Viewer {
     if (this.aside) { this.again = true; return }
     if (this.fresh) { this.fresh = false; this.next(); return }
     if (this.covered && !this.uncover(now)) return
-    const passed = now - this.last, dt = Math.min(.1, Math.max(.001, passed / 1000)), continuous = this.wasMoving && passed < 5000
+    // A motion takes the same time on every screen, also where a picture takes seconds. After a rest it begins softly.
+    const passed = now - this.last, dt = this.wasMoving ? Math.min(2, Math.max(.001, passed / 1000)) : 1 / 60, continuous = this.wasMoving && passed < 5000
     this.last = now
     const flying = this.rig.tick(now, dt)
     if (flying) this.events.view()

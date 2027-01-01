@@ -104,6 +104,20 @@ test('close up it turns around the surface in the middle of the picture, which k
   }
 })
 
+test('a motion ends at the same place on every screen, however few pictures a second it draws', () => {
+  const ends = [.008, .016, .1, .7, 2].map(dt => {
+    const {rig, hit, front} = setUp()
+    let pictures = 0
+    const rest = () => { for (let i = 1; rig.tick(1e7 + 1000 * dt * i, dt) && i < 2000; i++) pictures++ }
+    rig.scroll(-.5, hit(790, 320)); rig.scroll(-.5, hit(790, 320)); rest()
+    rig.hold(front); for (let j = 0; j < 4; j++) rig.drag(20, 6, 16 * j); rig.release(60); rest()
+    rig.setInsets({left: 456, right: 96, top: 64, bottom: 200}); rest()
+    return {dt, pictures, end: [rig.yaw, rig.pitch, rig.distance, rig.offset.x, rig.offset.y]}
+  })
+  for (const {dt, end} of ends) end.forEach((v, i) => near(v, ends[0].end[i], [.006, .006, 4, .6, .6][i], `number ${i} at ${Math.round(1 / dt)} pictures a second`))
+  assert.ok(ends.at(-1).pictures < 12, `with two seconds for each picture it takes ${ends.at(-1).pictures}`)
+})
+
 test('it zooms towards the pointer, and out again back to the middle', () => {
   const {rig, hit, front, calm} = setUp(), chance = dice(7)
   for (let i = 0; i < 12; i++) {
@@ -144,4 +158,20 @@ test('whatever is done, the camera stays outside of the head and the head in the
     }
   }
   assert.ok(looked > 1000, `${looked} pictures were looked at`)
+})
+
+// Close up the camera stands between the locs, so what it takes hold of can lie right before it, and even behind it when it is inside of one.
+test('hair right before the camera does not turn the view inside out', () => {
+  const {rig, hit, front, calm, to} = setUp(), chance = dice(11), least = rig.closest / (2 * Math.tan(rig.camera.fov / 360 * Math.PI))
+  const numbers = () => [rig.yaw, rig.pitch, rig.distance, rig.tall, ...rig.target.toArray(), ...rig.camera.position.toArray(), ...rig.camera.quaternion.toArray()]
+  for (let i = 0; i < 120; i++) {
+    for (let j = 0; j < 4; j++) { const x = 756 + (chance() - .5) * 200, y = 344 + (chance() - .5) * 200; rig.scroll(-.45, hit(x, y) ?? front()); calm() }
+    const {origin, direction} = rig.ray(756, 344).ray, loc = origin.clone().addScaledVector(direction, (chance() - .6) * 12)
+    rig.hold(() => loc); for (let j = 0; j < 3; j++) rig.drag((chance() - .5) * 360, (chance() - .5) * 260, 16 * j)
+    rig.release(40); calm()
+    assert.ok(numbers().every(Number.isFinite), `a number is missing after step ${i}: ${numbers()}`)
+    assert.ok(rig.distance > least - .01, `too close after step ${i}: ${rig.distance} mm`)
+    to(rig.whole(.5, .16), 1e6)
+    near(rig.target.distanceTo(rig.subject.middle), 0, .01, 'the whole model again'); assert.equal(rig.busy, false)
+  }
 })
