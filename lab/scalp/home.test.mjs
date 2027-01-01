@@ -44,6 +44,18 @@ test('a long, thick loc that is pulled aside swings home and comes to rest',()=>
  }
 })
 
+test('locs with months of new growth, soaked ones and very heavy ones come home after a touch',()=>{
+ // Found by reviewers: on day 240 a loc that was moved by half a millimetre fell over and stayed 36 mm beside its place, on day 365 about 50 mm, and so did a soaked loc on day 0.
+ // Their root hairs were tied to the loc as far up as the new growth reached, 43 to 102 mm, to a stiff piece that is 15 mm long. And the weight of a loc had tilted its root hairs by 30 degrees, so that a push in the same direction took it over the top.
+ for(const [settings,id,mm] of [[{ageDays:120},'R01.06',40],[{ageDays:240},'R01.06',.5],[{ageDays:365},'L01.06',20],[{ageDays:730},'R01.06',20],[{'scalp.wetness':1},'R01.06',20],[{length:250,diameter:12},'R01.06',20]]){
+  const sim=new Simulation(engine,'pair').open(settings),first=shape(sim,id),{n}=sim.find(id),at=sim.hold({kind:'loc',id,index:12}).slice()
+  for(let i=1;i<=30;i++){sim.drag(at.map((v,c)=>v+n[c]*mm*i/30));sim.integrate()}
+  const seen=wait(sim,id,first),name=`${id}, ${JSON.stringify(settings)}, touched by ${mm} mm: ${told(seen)}`
+  console.log(name)
+  assert.ok(seen.ended&&seen.seconds<25,name);assert.ok(seen.home<.3,name);assert.equal(seen.gone,0,name)
+ }
+})
+
 test('a loc that recoils from the hardest pull unwinds again',()=>{
  // Found in the browser: pulled with 14 N and let go, this loc wound itself by almost a whole turn on its way back. Root hairs as straight lines can't tell a whole turn from none, so it came to rest like that, 27 mm beside its place.
  // Wound hairs lie round each other, are longer, and turn it back.
@@ -56,7 +68,8 @@ test('a loc that recoils from the hardest pull unwinds again',()=>{
 })
 
 test('a loc that is carried over to the other side of its root finds its way back',()=>{
- for(const [id,angle,least] of [['L01.06',240,90],['R01.06',240,120]]){
+ // The second one is led so far round that its neck stands past half a turn when the hand opens.
+ for(const [id,angle,least] of [['L01.06',240,90],['R01.06',300,180]]){
   const sim=new Simulation(engine,'pair').open(),{scalp}=sim.living,first=shape(sim,id),at=sim.hold({kind:'loc',id,index:round(.6*(first.length-1))}),{n}=sim.find(id),o=Array.from(scalp.locs.get(id).origin)
   // The hand goes round the root, over the top, about an axis that lies in the skin.
   const arm=at.map((x,k)=>x-o[k]),axis=unit(cross(arm,n)),side=cross(axis,arm),total=angle*PI/180,steps=round(Math.abs(total)*hypot(...arm)/6.7)

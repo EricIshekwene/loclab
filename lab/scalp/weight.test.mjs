@@ -56,8 +56,8 @@ test('hair by hair: the roots of a loc carry its whole weight at rest, and carry
   for(let k=0;k<3;k++)near(rest.force[k],load.force[k],1e-5*W,id+' at rest, sum over its hairs [N]')
   near(hypot(...rest.shift),0,1e-4,id+' stays where it was drawn [mm]');near(hypot(...rest.turn),0,1e-5,'and as it was drawn [rad]')
   assert(rest.pulls>.2*W&&rest.pushes>.2*W,`${id}: some hairs pull (${rest.pulls} N), others are squeezed and push (${rest.pushes} N)`);assert(rest.most<W,`${id}: one hair pulls with ${rest.most} N of ${W}`)
-  // Nothing but hair holds the weight. Beside them a prop keeps the loc from tipping over; it has no force.
-  assert(restReport.missingN<1e-9*W&&restReport.leanDeg<30.001&&prop.stiffness<3,`${id}: ${JSON.stringify(restReport)}`)
+  // Nothing but hair holds the weight of a dry loc, and it turns the loc by at most 15 degrees. Beside the hairs a prop keeps it from tipping over, which pushes with a moment and with no force.
+  assert(restReport.missingN<1e-9*W&&restReport.leanDeg<15.001&&prop.stiffness<12&&hypot(...prop.push.slice(0,3))===0,`${id}: ${JSON.stringify(restReport)}`)
   // The head turned by 10 degrees to one side and to the other: another load in the axes of the head, for the same hairs. The loc keeps its shape here, so a larger turn would load its neck more than a loc that is free to swing.
   const sway=[10,-10].map(deg=>{
    const a=deg*PI/180,g=[9.81*Math.sin(a),0,-9.81*Math.cos(a)],now=scalp.loadOf(loc,loc.strand.rest,g,sim.settings.density,null,0,[0,0,0]),held=rootsOf(site,roots,loc.origin,now)

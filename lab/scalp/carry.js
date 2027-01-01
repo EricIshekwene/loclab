@@ -36,7 +36,7 @@ export const limits=[
  {id:'carry-crop',where:'headMap',what:'In the view with two locs the head ends where the drawn piece of scalp ends. A loc next to the piece hangs free. Below the piece the head is solid.',why:'The loc engine lets locs hang past the piece as well, because nothing else is there.',effect:'A loc pulled right under the piece goes round its edge. On a full head the same loc would lie on the head and could be pulled sideways and up only.',evidence:'derived'},
  {id:'carry-touch',where:'locLoad',what:'A loc lies on the head where its surface is closer than 0.9 mm to the skin. There the head takes the whole part of the load that presses into it, and nothing sideways.',why:'The engine keeps a small gap and has no contact forces that could be read.',effect:'Friction between a resting loc and the head is left out, so its root carries a little too much. The weight of a whole dry loc is about 0.02 N.',evidence:'assumption'},
  {id:'carry-other-locs',where:'locLoad',what:'A loc that lies on other locs is treated as if it hung free of them.',why:'The engine does not tell which loc carries which.',effect:'Lower locs get too little load and upper ones too much, by at most the weight of one loc.',evidence:'assumption'},
- {id:'carry-soft-loc',where:'locStiffness',what:'How stiff a loc is against bending is a guess: its hairs side by side times `locBend`.',why:'Nobody has bent a loc in a test.',effect:'It decides how far the root turns along when a hand lifts a slack loc. Under a pull of more than about 0.1 N the pull decides.',evidence:'assumption'},
+ {id:'carry-soft-loc',where:'locStiffness, usualRadius',what:'How stiff a loc is against bending is a guess: its hairs side by side, and the felt between them, which makes a loc 7 mm thick `locBend` times as stiff as its hairs alone. At 4 mm that is 1.3 times, at 12 mm 3.9 times.',why:'Nobody has bent a loc in a test. That felt grows with the fourth power of the thickness, and loose hairs with the second, follows from the theory of beams.',effect:'It decides how far the root turns along when a hand lifts a slack loc, and whether a thick and long loc stands by its own stiffness. Under a pull of more than about 0.1 N the pull decides.',evidence:'assumption'},
  {id:'carry-held-slack',where:'locLoad',what:'A loc that hangs slack between root and hand loads its root with the weight from the root to its lowest point only.',why:'The hand carries the rest.',effect:'The small sideways pull of the sagging part, a few thousandths of a newton, is left out.',evidence:'derived'},
  {id:'carry-way',where:'pullWay',what:'The shortest way round the head is found with 40 points that are pulled tight 60 times.',why:'There is no formula for a real head.',effect:'The way is at most about 1 mm too long on 200 mm.',evidence:'derived'},
  {id:'carry-hair-under',where:'pullWay',what:'A loc that is pulled across the head slides on a smooth head. The hair of other locs under it is not there.',why:'Contact forces between locs are not known.',effect:'In truth it would lie some mm higher and rub more.',evidence:'assumption'}
@@ -273,6 +273,14 @@ export function pullWay(from,hand,map,radius,friction){
  */
 export const hairSquare=({hairWide,hairThin,hairSpread})=>(hairWide**2+hairThin**2)*exp(2*hairSpread**2)*1e-6
 
+/** Radius of the loc for which the setting `locBend` is given.
+ * @returns {number} radius [mm]
+ * @equation half of 7 mm
+ * @source a usual loc of this project; the choice only says which loc the number of the setting belongs to
+ * @limits carry-soft-loc
+ */
+export const usualRadius=3.5
+
 /** Stiffness of a loc against bending.
  * @param {object} loc - what the loc is made of [see below]
  * @param {number} loc.radius - radius of the loc [mm]
@@ -280,20 +288,20 @@ export const hairSquare=({hairWide,hairThin,hairSpread})=>(hairWide**2+hairThin*
  * @param {number} loc.density - density of the dry loc [g/cm3]
  * @param {object} settings - scalp settings: hairModulus, wetness, weakShare, locBend [GPa, share, share, ratio]
  * @returns {number} bending moment per curvature [N mm2]
- * @equation B = locBend x E A (w^2 + t^2) / 32, A = area of hair in the cut = pi r^2 x density of the loc / density of hair; one hair has E pi w t^3 / 64 about one axis and E pi w^3 t / 64 about the other, here the mean
- * @source beam theory for hairs that lie side by side and slide on each other (established); locBend is an assumption
+ * @equation B = (1 + (locBend - 1) (r / 3.5 mm)^2) x E A (w^2 + t^2) / 32, A = area of hair in the cut = pi r^2 x density of the loc / density of hair; one hair has E pi w t^3 / 64 about one axis and E pi w^3 t / 64 about the other, here the mean. The first part are the hairs side by side, it grows with r^2. The second is the felt between them, a solid round rod, it grows with r^4
+ * @source beam theory for hairs that lie side by side and slide on each other, and for a solid rod (established). Felt of packing f has a modulus of 3 K E f^3 (law of van Wyk 1946, https://core.ac.uk/download/80918115.pdf). locBend = 2 stands for K = 0.0015; four mats of needled plastic fibres had 0.0012 to 0.0051 (Alirezazadeh et al. 2018, https://core.ac.uk/download/297994214.pdf). How strong the felt of a loc is was never measured, so locBend is an assumption
  * @limits carry-soft-loc
  */
 export function locStiffness({radius,square,density=fixed.locDensity},settings){
- return settings.locBend*fibreState(settings).modulus*PI*radius*radius*density/fixed.fibreDensity*square/32
+ return (1+(settings.locBend-1)*(radius/usualRadius)**2)*fibreState(settings).modulus*PI*radius*radius*density/fixed.fibreDensity*square/32
 }
 
 /** Density of a loc with its water.
  * @param {number} wetness - 0 dry, 1 soaked [share]
  * @param {number} dry - density of the dry loc [g/cm3]
  * @returns {number} density [g/cm3]
- * @equation density = dry (1 + 1.2 wetness)
- * @source 07-W04 and 07-W11 through evidence.js, as `locWeight` in bundle.js
+ * @equation density = dry (1 + (w - 1) wetness), w = weight of a soaked loc over that of a dry one
+ * @source locDensity and wetWeight in evidence.js, as `locWeight` in bundle.js
  * @limits an even density along the loc
  */
 export const wetDensity=(wetness,dry=fixed.locDensity)=>dry*(1+(fixed.wetWeight-1)*wetness)

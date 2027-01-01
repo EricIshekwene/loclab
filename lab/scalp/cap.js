@@ -17,6 +17,14 @@ const {ceil,max,sqrt}=Math
  */
 export const capNumbers={spacing:8,test:2,crown:[0,0]}
 
+/** Names of the numbers that carry the swing of the cap from one time step to the next.
+ * @type {string[]} [none]
+ * @equation none, names
+ * @source this file, `finish`
+ * @limits none
+ */
+const carried=['speed','turnBefore','speedBefore','old']
+
 /** Every simplification and every number held back in this file.
  * @returns {object[]} entries {id, where, what, why, effect, evidence} [none]
  * @equation none, bookkeeping
@@ -38,7 +46,7 @@ export const limits=[
  {id:'cap-mass',where:'Cap',what:'The weight is spread evenly over all of the scalp that can move. The swing of all three turns has one frequency.',why:'Thickness differs by a factor of two at most.',effect:'Swing times are rough. Nobody recorded one.',evidence:'assumption'},
  {id:'cap-damping',where:'Cap',what:'Damping is a share of the mass (2 z w0 J).',why:'One number is all that the setting offers.',effect:'The same damping ratio in every direction as long as the glide is free, less when it locks.',evidence:'assumption'},
  {id:'cap-time-steps',where:'begin',what:'Two-step time rule. When a step is more than twice the one before, one step of the simpler rule is taken.',why:'The two-step rule can swing up when steps grow by more than 2.4 times.',effect:'Steps longer than about 0.02 s damp the swing too much. The place of rest does not change.',evidence:'derived'},
- {id:'cap-at-once',where:'begin',what:'A step of zero or endless time leaves out mass and damping and stops the swing.',why:'Both ask for the balance, not for the way to it.',effect:'After such a step the cap is at rest.',evidence:'derived'},
+ {id:'cap-at-once',where:'begin',what:'A step of zero or endless time leaves out mass and damping and stops the swing.',why:'Both ask for the balance, not for the way to it.',effect:'After such a step the cap is at rest. A balance that is found once more within a step, because a hair has failed in it, keeps both, see `again`.',evidence:'derived'},
  {id:'cap-solve',where:'solve',what:'At most 60 Newton steps and 40 shortenings of a step when the cap is moved without skin.',why:'A loop needs an end.',effect:'If it is reached, `converged` is false and the left-over moment is returned.',evidence:'derived'},
  {id:'cap-map-edge',where:'matrixAt',what:'A place outside the head map takes the glide of the nearest place on its edge.',why:'The head map has no face, ears or neck.',effect:'There the scalp is tied down, so this is close to no glide.',evidence:'assumption'}
 ]
@@ -64,7 +72,7 @@ export class Cap{
   this.surface=surface;this.taper=slideTaper;this.middle=middle;this.reach=reach;this.arm=0
   this.turn=new Float64Array(3);this.start=new Float64Array(3);this.torque=new Float64Array(3);this.stiffness=new Float64Array(9);this.load=new Float64Array(3)
   this.speed=new Float64Array(3);this.now=new Float64Array(3);this.speedNow=new Float64Array(3);this.turnBefore=new Float64Array(3);this.speedBefore=new Float64Array(3);this.old=new Float64Array(3);this.way=new Float64Array(3)
-  this.lastStep=0;this.pace=[0,0,0];this.step=0
+  this.lastStep=0;this.pace=[0,0,0];this.step=0;this.found=new Float64Array(3);this.past={lastStep:0};for(const key of carried)this.past[key]=new Float64Array(3)
   this.frame={point:new Float64Array(3),normal:new Float64Array(3),a:new Float64Array(3),b:new Float64Array(3)};this.place=new Float64Array(9)
   const [low,high]=reach.u,[first,last]=reach.v,crown=this.look(...capNumbers.crown).point,arm=this.arm=sqrt(this.gap(crown,middle))
   const nu=ceil((high-low)*arm/spacing),nv=ceil((last-first)*arm/spacing),du=(high-low)/nu,dv=(last-first)/nv,samples=[],areas=[],corner=[0,1,2,3].map(()=>new Float64Array(3)),mid=new Float64Array(3),normal=new Float64Array(3),S=new Float64Array(9)
@@ -277,7 +285,9 @@ export class Cap{
   * @limits see limits: cap-at-once
   */
  finish(){
-  const {turn,speed,turnBefore,speedBefore,now,pace,step}=this
+  const {turn,speed,turnBefore,speedBefore,now,pace,step,past,found}=this
+  for(const key of carried)past[key].set(this[key])
+  past.lastStep=this.lastStep;found.set(turn)
   for(let k=0;k<3;k++){
    const fast=step?pace[0]*turn[k]-now[k]:0
    speedBefore[k]=step?speed[k]:0;speed[k]=fast
@@ -285,15 +295,34 @@ export class Cap{
   }
   this.lastStep=step
  }
+ /** Goes back to the start of the step that was accepted last, so that its end can be found once more, for example without a hair that has failed in it. The turn that was found stays as the first guess.
+  * Time does not stand still for a mass: a balance without it would let the whole scalp jump to where the pull holds it at rest, after every single hair that comes out.
+  * @returns {undefined} changes the history; pace, now and speedNow are still those of that step. `finish` ends it again
+  * @equation none, bookkeeping
+  * @source this file
+  * @limits none
+  */
+ again(){
+  for(const key of carried)this[key].set(this.past[key])
+  this.lastStep=this.past.lastStep
+ }
+ /** Returns to the turn of the last balance, when a search for the next one has failed.
+  * @returns {undefined} changes turn
+  * @equation none, bookkeeping
+  * @source this file
+  * @limits none
+  */
+ back(){this.turn.set(this.found)}
  /** Finds the turn of the cap under its outside moment, without skin and necks.
   * @param {number} dt - time step; 0 or Infinity = balance [s]
+  * @param {boolean} again - the end of the last step once more, under the moment of now; dt is then the one of that step [none]
   * @returns {object} {converged, newton, leftNmm} [none, N mm]
   * @equation torque(turn) = 0 by Newton's method, steps shortened until the energy falls
   * @source established
   * @limits see limits: cap-solve
   */
- solve(dt=Infinity){
-  this.begin(dt)
+ solve(dt=Infinity,again=false){
+  if(again)this.again();else this.begin(dt)
   const {torque,way}=this
   const small=1e-10*(sqrt(dot3(this.load,this.load))+this.spring*this.unit[0]*.01)
   this.evaluate()
@@ -339,8 +368,10 @@ export class Cap{
   * @limits none
   */
  restore(saved){
-  for(const key of ['turn','speed','turnBefore','speedBefore','old'])this[key].set(saved[key])
-  this.lastStep=saved.lastStep
+  this.turn.set(saved.turn);this.found.set(saved.old)
+  // A step that is found once more right after this starts here.
+  for(const key of carried){this[key].set(saved[key]);this.past[key].set(saved[key])}
+  this.lastStep=this.past.lastStep=saved.lastStep
  }
 }
 
