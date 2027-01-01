@@ -189,6 +189,30 @@ test('a file of the same head opens while the locs on screen still come to rest'
   assert.deepEqual(sim.strands.map(h => h.line), places)
 })
 
+// The pointer moves in a plane as deep as the place that it took. Where this plane lies in the head, the hand goes over the skin, so that the loc stays right under the pointer.
+test('a loc that a pointer draws over the head stays in front of it', () => {
+  const sim = new Simulation(engine, 'pair').open(), eye = [0, -700, 130], id = 'L01.06'
+  const minus = (a, b) => a.map((x, k) => x - b[k]), long = a => Math.hypot(...a), inside = (place, index) => long(minus(sim.solver.outside(id, index, place), place))
+  // How far a place lies beside the line from the eye to another one, and how far it is away from the eye.
+  const beside = (place, aim) => { const way = minus(aim, eye), far = long(way), along = minus(place, eye).reduce((sum, x, k) => sum + x * way[k] / far, 0); return {off: long(minus(minus(place, eye), way.map(x => x / far * along))), along, far} }
+  sim.play()
+  const start = sim.hold({kind: 'loc', id, index: 14}).slice()
+  // Nothing moves before the pointer does, and where there is no skin the hand stays as deep as it was.
+  sim.drag({point: start, eye}); assert.ok(long(minus(sim.grip.target, start)) < 1e-9)
+  const free = [start[0] - 30, start[1], start[2]]; sim.drag({point: free, eye}); assert.deepEqual(sim.grip.target, free)
+  // A small move at the edge of the head brings it forward by no more than three times as much.
+  const little = [start[0] + 1, start[1], start[2]]; sim.drag({point: little, eye}); assert.ok(long(minus(sim.grip.target, little)) <= 3 + 1e-9)
+  // Over the piece of scalp from which both grow: in front of the skin, and under the pointer.
+  const aim = [-15, start[1], 140]
+  for (let i = 1; i <= 90; i++) { const f = Math.min(1, i / 45); sim.drag({point: start.map((x, k) => x + f * (aim[k] - x)), eye}); sim.integrate() }
+  const {target, index} = sim.grip, there = beside(target, aim)
+  assert.ok(there.off < 1e-6 && there.far - there.along > 30, `the hand is ${(there.far - there.along).toFixed(1)} mm in front of the plane`); assert.ok(inside(target, index) < .1)
+  const line = sim.find(id).line, low = Math.floor(index), held = line[low].map((x, k) => x + (index - low) * (line[Math.min(line.length - 1, low + 1)][k] - x))
+  assert.ok(beside(held, aim).off < 6, `the loc is ${beside(held, aim).off.toFixed(1)} mm beside the pointer`); assert.ok(inside(held, index) < 1)
+  // Who gives only a place, such as a recorded case, gets exactly that place.
+  sim.drag(aim); assert.deepEqual(sim.grip.target, aim)
+})
+
 test('a loc that stands a little beside its root is put onto it, one that stands elsewhere is refused', () => {
   const sim = new Simulation(engine, 'pair').open(), view = {camera: {center: [0, 0, 0], height: 90, yaw: .3, pitch: .2}}
   const fileWith = way => {

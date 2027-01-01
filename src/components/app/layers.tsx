@@ -79,18 +79,18 @@ export function Layers({screen}: {screen: Screen}) {
 // The short name. What the layer does, and its name among doctors, come with it on demand.
 function Name({layer, title, words, thicknessMm, depthMm, wide}: Label & {wide: boolean}) {
   // The point of a name lies in the middle of its layer, that of the bone just under its surface.
-  const [name, other] = title.split(/ \((.*)\)/), top = depthMm - (layer === 'skull' ? Math.min(.5, thicknessMm / 2) : thicknessMm / 2), from = top < .05 ? '' : ` It starts ${thick(top)} under the surface.`
+  const [name, other] = title.split(/ \((.*)\)/), top = depthMm - (layer === 'skull' ? Math.min(.5, thicknessMm / 2) : thicknessMm / 2), from = top < .05 ? '' : `It starts ${thick(top)} under the surface.`
   return (
     <Popover>
-      <PopoverTrigger data-hint="" openOnHover={wide} delay={200} closeDelay={100} render={
+      <PopoverTrigger data-hint={words} openOnHover={wide} delay={200} closeDelay={100} render={
         <button type="button" className={cn('flex w-full items-center gap-2 text-left outline-none hover:bg-muted focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-inset aria-expanded:bg-muted',
           wide ? 'min-h-8 rounded-xl px-3 text-sm' : 'rounded-lg px-2 text-[11px] leading-tight')}>
           <span className="flex-1 font-medium">{name}</span><span className="tabular text-xs whitespace-nowrap text-muted-foreground">{thick(thicknessMm)}</span>
         </button>} />
       {/* Beside the list, so that the next name can be pressed. */}
       <PopoverContent aria-label={name} side="left" sideOffset={wide ? 20 : 10} className={cn('gap-1 rounded-2xl p-3 text-xs leading-relaxed', wide ? 'w-64' : 'w-50')}>
-        <p>{words[0].toUpperCase() + words.slice(1)}.{from}</p>
-        {other && <p className="text-muted-foreground">In a textbook: {other}.</p>}
+        <p data-main="">{words[0].toUpperCase() + words.slice(1)}.</p>
+        {(from || other) && <p className="text-muted-foreground">{[from, other && `In a textbook: ${other}.`].filter(Boolean).join(' ')}</p>}
       </PopoverContent>
     </Popover>
   )
@@ -100,5 +100,5 @@ function Name({layer, title, words, thicknessMm, depthMm, wide}: Label & {wide: 
 export function UnderSwitch() {
   const under = useLab(s => s.under), head = useWhole(), chosen = useCase(c => c.selected) ?? '', small = useScreen() !== 'wide'
   return <SwitchRow name="Look under the skin" on={under !== null} set={on => { lab.lookUnder(on ? chosen : null); if (on && small) lab.show(null) }}
-    help={`The layers of the scalp down to the bone, with their names.${head ? ` It is opened ${chosen ? `at the root of loc ${chosen}` : 'in the middle of the view'}.` : ''}`} />
+    help={!head ? 'Every layer down to the bone, with its name' : chosen ? `Every layer down to the bone, beside ${chosen}` : 'Every layer down to the bone, in the middle'} />
 }

@@ -121,6 +121,29 @@ test('full: only locs are pulled', async ({app}) => {
   await expect.poll(async () => Math.max(...(await line()).map((v, i) => Math.abs(v - start[i])))).toBeLessThan(1)
 })
 
+// A pointer knows no depth. The hand used to stay as deep as the loc had hung, so over the face it went into the head, and the loc stopped at the temple.
+test('full: a loc from the side goes over the face', async ({app}) => {
+  test.setTimeout(150_000)
+  await app.look(() => lab.face('front', true)); await app.landed()
+  await app.page.keyboard.press('p'); await expect.poll(() => app.look(() => lab.case.playing)).toBe(true)
+  // A loc that hangs beside the face, and a place over the face beside the eye.
+  const {id, from, to} = await app.look(() => {
+    const {viewer} = lab, found = []
+    for (const {info, live} of viewer.hair.locs) for (const share of [.7, .6, .65, .5, .8]) {
+      const i = Math.round(share * (live.length / 3 - 1)), q = live.subarray(3 * i, 3 * i + 3), at = viewer.locate(q), hit = viewer.pick(at.x, at.y)
+      if (q[0] < 62 || q[1] < -5 || q[1] > 60 || hit?.id !== info.id || hit.index < 10) continue
+      const goal = viewer.locate([48, -70, q[2] + 22]); found.push({id: info.id, from: [at.x, at.y], to: [goal.x, goal.y], wide: q[0]}); break
+    }
+    return found.sort((a, b) => a.wide - b.wide)[0]
+  })
+  // How far its middle line lies beside the pointer, as a share of its own half width.
+  const beside = () => app.look(([id, x, y]) => {
+    const {viewer} = lab, {live, info} = viewer.hair.find(id)
+    return Math.min(...Array.from({length: live.length / 3 - 1}, (_, i) => viewer.locate(live.subarray(3 * i + 3, 3 * i + 6))).map(at => Math.hypot(at.x - x, at.y - y) / (info.radius * viewer.rig.density(at.depth))))
+  }, [id, ...to])
+  await app.drag(from, to, async () => { await expect.poll(beside, {timeout: 40_000}).toBeLessThan(2) })
+})
+
 test('full: neighbours', async ({app}) => {
   const {page} = app, id = await inFront(app)
   await details(app, id)

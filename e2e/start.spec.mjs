@@ -57,7 +57,7 @@ test('start: help', async ({app}) => {
 })
 
 test('start: messages', async ({app}) => {
-  // They stand beside the hair and over no other control, also while a card is open.
+  // They stand beside the hair and over no other control, also while a card is open. A small screen has no such place: there they lie over the row with the views for a moment.
   const {page} = app, note = app.told('Another head')
   for (const card of ['', 'Hair']) {
     if (card) await app.openCard(card)
@@ -69,8 +69,8 @@ test('start: messages', async ({app}) => {
       const note = document.querySelector('[data-sonner-toast]'), over = (x, y) => note.contains(document.elementFromPoint(x, y))
       return [...document.querySelectorAll('button, [role=tab], input')].filter(el => !note.contains(el) && el.checkVisibility({visibilityProperty: true})).filter(el => { const r = el.getBoundingClientRect(); return r.width && over(r.x + r.width / 2, r.y + r.height / 2) }).map(el => el.getAttribute('aria-label') ?? el.textContent)
     })
-    expect(hidden, where).toEqual([])
-    expect(await app.free(), `hair that stays in view, ${where}`).toBeGreaterThan(app.phone ? .8 : .97)
+    expect(hidden.filter(name => !(app.phone && ['LocLab menu', 'Full head', 'Two locs', 'Scalp'].includes(name))), where).toEqual([])
+    expect(await app.free(), `hair that stays in view, ${where}`).toBeGreaterThan(app.phone ? .9 : .97)
     await note.getByRole('button', {name: 'Undo'}).click(); await expect(note).toBeHidden(); await app.still()
   }
 })

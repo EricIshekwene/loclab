@@ -64,7 +64,7 @@ export const usually = 14
 
 const olderKinds: EventKind[] = [
   {kind: 'retwist', name: 'Retwist', icon: Tornado, help: 'Gathers loose hair at the root into the loc. Hair further along stays as it is.', where: 'head', first: 0, options: [], again: [], settings: ['capture'], single: 'serviceDay'},
-  {kind: 'separate', name: 'Separate roots', icon: Split, help: 'Draws the roots apart along the parts, so that they start again without the spread.', where: 'head', first: 0, options: [], again: [], single: 'separationDay'},
+  {kind: 'separate', name: 'Separate roots', icon: Split, help: 'Draws the roots apart along the parting lines. They start again without the spread.', where: 'head', first: 0, options: [], again: [], single: 'separationDay'},
 ]
 // Of all that is done to a head, this reaches single hairs on a square of scalp.
 const onScalp = new Set(['cutloose', 'shed', 'childbirth'])

@@ -65,11 +65,11 @@ export function PlanPage() {
     </RadioGroup>
     {scope === 'unlocked' && <div className="mt-2 flex items-center gap-1.5">
       <span className="tabular flex-1 text-xs text-muted-foreground">{locks} of {lockable.length} settings locked</span>
-      <Button variant="secondary" size="xs" onClick={() => void lab.call('lockAll', true)} hint="Then only the head itself changes from trial to trial">Lock all</Button>
-      <Button variant="secondary" size="xs" onClick={() => void lab.call('lockAll', false)} hint="Then every setting changes from trial to trial">Unlock all</Button>
+      <Button variant="secondary" size="xs" onClick={() => void lab.call('lockAll', true)} hint="Then only the head itself changes">Lock all</Button>
+      <Button variant="secondary" size="xs" onClick={() => void lab.call('lockAll', false)} hint="Then every setting changes">Unlock all</Button>
     </div>}
     {dull && <Note className="mt-2">{dull}</Note>}
-    <Button className="mt-3 w-full" variant={plan && !plan.stale ? 'secondary' : 'default'} disabled={scope === 'growth' && !settings.arealRoots} onClick={() => plan ? setReplacing(true) : make()} hint="Twelve heads drawn by chance, after the choice above" why="This older case has no single hairs">{plan ? 'Make twelve new trials' : 'Make twelve trials'}</Button>
+    <Button className="mt-3 w-full" variant={plan && !plan.stale ? 'secondary' : 'default'} disabled={scope === 'growth' && !settings.arealRoots} onClick={() => plan ? setReplacing(true) : make()} hint="Twelve heads by chance, after the choice above" why="This older case has no single hairs">{plan ? 'Make twelve new trials' : 'Make twelve trials'}</Button>
 
     {plan && <>
       {plan.stale && <Note className="mt-3 rounded-2xl bg-muted px-3 py-2.5">These trials were made from {source(plan)}. The case on screen is different now.</Note>}
@@ -83,13 +83,13 @@ export function PlanPage() {
           </ul>
         </section>
       ))}
-      <Button variant="secondary" size="sm" className="mt-3 w-full" onClick={() => void save()} hint="A file with all twelve, and which of them were opened">Save these trials</Button>
+      <Button variant="secondary" size="sm" className="mt-3 w-full" onClick={() => void save()} hint="A file with all twelve trials">Save these trials</Button>
     </>}
 
     <Title>Compare with one fixed case</Title>
     <div className="grid grid-cols-2 gap-1.5">
-      <Button variant="secondary" size="sm" onClick={() => void lab.keepBaseline()} hint="Remembers the case on screen, to compare others with it">Keep this case</Button>
-      <Button variant="secondary" size="sm" disabled={!baseline} onClick={() => void lab.changeOver()} hint="Brings the kept case on screen, and keeps the one that is there now" why="Keep a case first">Change over</Button>
+      <Button variant="secondary" size="sm" onClick={() => void lab.keepBaseline()} hint="Remembers the case on screen, to compare">Keep this case</Button>
+      <Button variant="secondary" size="sm" disabled={!baseline} onClick={() => void lab.changeOver()} hint="Swaps the kept case with this one" why="Keep a case first">Change over</Button>
     </div>
     <Note className="mt-1.5">{baseline ? 'Change over swaps the case on screen with the kept one, and back again.' : 'Keep a case, change something, then change over to see both in turn.'} It stays until this page is closed.</Note>
 

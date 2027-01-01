@@ -18,14 +18,15 @@ function licences(e: MouseEvent) {
   const inside = document.getElementById('licences')?.textContent
   if (inside) { e.preventDefault(); window.open(URL.createObjectURL(new Blob([inside], {type: 'text/plain;charset=utf-8'}))) }
 }
-function Box({name, title, text, wide = false, children}: {name: string; title: string; text: string; wide?: boolean; children: ReactNode}) {
+// `plain`: it holds words only. Then the arrow keys have to reach them, so they take the focus themselves.
+function Box({name, title, text, wide = false, plain = false, children}: {name: string; title: string; text: string; wide?: boolean; plain?: boolean; children: ReactNode}) {
   const open = useLab(s => s.dialog === name)
   return (
     <Dialog open={open} onOpenChange={on => { if (!on) close() }}>
       {/* The title and the cross stay while the text below them scrolls. */}
       <DialogContent className={(wide ? 'sm:max-w-xl' : 'sm:max-w-lg') + ' max-h-[88dvh] grid-rows-[auto_minmax(0,1fr)]'}>
         <DialogHeader className="pr-8"><DialogTitle className="text-lg">{title}</DialogTitle><DialogDescription>{text}</DialogDescription></DialogHeader>
-        <div className="scroller -mx-6 -mb-6 grid gap-6 overflow-y-auto overscroll-contain px-6 pb-6">{children}</div>
+        <div {...plain && {tabIndex: 0, role: 'group', 'aria-label': title}} className="scroller -mx-6 -mb-6 grid gap-6 overflow-y-auto overscroll-contain rounded-b-3xl px-6 pb-6 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-inset">{children}</div>
       </DialogContent>
     </Dialog>
   )
@@ -73,12 +74,12 @@ export function Dialogs() {
           </button>
         ))}
       </div>
-      <Button variant="secondary" onClick={() => begin(3, true)} hint="The head that LocLab opens with, with all settings as they were">Back to the very first case</Button>
+      <Button variant="secondary" onClick={() => begin(3, true)} hint="The head that LocLab opens with">Back to the very first case</Button>
     </Box>
     <Box name="locks" title="Locked settings" text="Randomize keeps these values. A new head starts with gravity, the weight and stiffness of a loc, the shape of the head, and the hand and its tools locked, because those are conditions of a test.">
       <Locks />
     </Box>
-    <Box name="help" title="How LocLab works" text="The head is always in the middle. Everything you change shows on it.">
+    <Box plain name="help" title="How LocLab works" text="The head is always in the middle. Everything you change shows on it.">
       <ul className="grid gap-2 leading-relaxed">
         <li><b className="font-semibold">Look around.</b> {finger ? 'Turn with one finger. Zoom and shift with two.' : 'Drag to turn, scroll or pinch to zoom, drag with the right button or two fingers to shift.'} The model turns around its middle, and close up around the spot in front of you. You can also drag the small axes at the top right, or {finger ? 'tap' : 'click'} one of them. {finger ? 'Tap twice' : 'Double-click'} to go closer to a spot.</li>
         <li><b className="font-semibold">Work on a loc.</b> {finger ? 'Tap' : 'Click'} it to see its name and size.</li>
@@ -95,7 +96,7 @@ export function Dialogs() {
         ))}
       </dl>}
     </Box>
-    <Box name="about" title="What the model can and can’t tell you" text="LocLab simulates locs on a head, so that ideas for their care can be tried on many kinds of locs before they reach a person.">
+    <Box plain name="about" title="What the model can and can’t tell you" text="LocLab simulates locs on a head, so that ideas for their care can be tried on many kinds of locs before they reach a person.">
       <div className="grid gap-3 leading-relaxed text-muted-foreground">
         <p><b className="font-semibold text-foreground">Measured.</b> Growth rates, hairs per cm² and the share of resting hairs come from published studies of scalp hair. Each of these settings names its source.</p>
         <p><b className="font-semibold text-foreground">Estimated.</b> How quickly hair locks, loosens and marries, and how stiff and heavy a loc is. Nobody has measured these on real locs yet. They carry the mark “est.”.</p>

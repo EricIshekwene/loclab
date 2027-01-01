@@ -7,11 +7,11 @@ import {command} from './top-bar'
 
 export function Chance({small = false}: {small?: boolean}) {
   const undo = useCase(c => c.canUndo), dropped = useLab(s => s.dropped > 0), redo = useCase(c => c.canRedo) || dropped, locked = useCase(c => c.locks.length) ?? 0
-  const about = `Another head by chance. ${locked ? `${locked} locked settings stay as they are.` : 'Lock a setting to keep it.'}`
+  const about = `Another head by chance. ${locked ? `${locked} locked settings stay as they are.` : 'Lock what should stay.'}`
   // Both keep their places, so that a second press never hits the other one.
   const steps = (undo || redo) && <>
     <Button variant="ghost" size="icon" className="rounded-full" disabled={!undo} onClick={() => lab.undo()} aria-label="Undo" hint="Undo the last change" why="There is nothing to undo" keys={command + 'Z'}><Undo2 /></Button>
-    <Button variant="ghost" size="icon" className="rounded-full" disabled={!redo} onClick={() => lab.redo()} aria-label="Redo" hint="Do the change again that you took back" why="There is nothing to do again" keys={command + '⇧Z'}><Redo2 /></Button>
+    <Button variant="ghost" size="icon" className="rounded-full" disabled={!redo} onClick={() => lab.redo()} aria-label="Redo" hint="Do again what you took back" why="There is nothing to do again" keys={command + '⇧Z'}><Redo2 /></Button>
   </>
   if (small) return (
     <div className="flex items-center">

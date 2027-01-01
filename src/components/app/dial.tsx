@@ -8,21 +8,23 @@ import {ToggleGroup, ToggleGroupItem} from '@/components/ui/toggle-group'
 import {Hint} from './hint'
 import {Line, numberLook, Said} from './setting-row'
 import {whole} from './stats'
+import {Told} from './told'
 
-// `help` stands under it, `hint` comes on hover.
-export function Dial({name, value, set, min = 0, max, step, unit = '', digits = 2, help, hint = help, disabled = false}: {
+// `help` stands under it, `hint` comes on hover. One of both is enough.
+export function Dial({name, value, set, min = 0, max, step, unit = '', digits = 2, help, hint, disabled = false}: {
   name: string; value: number; set(value: number): void; min?: number; max: number; step: number; unit?: string; digits?: number; help?: string; hint?: string; disabled?: boolean
 }) {
   const [said, say] = useState('')
-  return (
-    <Hint text={hint} side="right" off={!hint}><div className="grid gap-1 py-1.5">
+  const line = (
+    <div {...help && {'data-hint': 'beside'}} className="grid gap-1 py-1.5">
       <Line name={<span className="text-sm leading-[1.2] font-medium">{name}</span>} unit={unit}
         field={<NumberField value={value} min={min} max={max} step={step} unit={unit} digits={digits} set={typed => set(typed!)} say={say} disabled={disabled} aria-label={name + (unit ? ', ' + unit : '')} className={numberLook} />} />
       <Said text={said} />
       <Slider value={value} min={min} max={max} step={step} disabled={disabled} aria-label={name} onValueChange={v => { say(''); set(Number((v as number).toFixed(6))) }} />
-      {help && <p className="text-xs leading-snug text-muted-foreground">{help}</p>}
-    </div></Hint>
+      {help && <Told text={help} about={name.toLowerCase()} className="text-muted-foreground" />}
+    </div>
   )
+  return hint ? <Hint text={hint} side="right">{line}</Hint> : line
 }
 
 // "3 of 88", with arrows and a number to type.

@@ -157,17 +157,17 @@ test('care: again and again', async ({app}) => {
 })
 
 test('care: what is known about it', async ({app}) => {
-  const {page} = app, words = {measured: 'Measured', established: 'Established knowledge', derived: 'Worked out, not measured', professional: 'From practice, not measured', assumption: 'Nobody has measured this'}
+  const words = {measured: 'Measured', established: 'Established knowledge', derived: 'Worked out, not measured', professional: 'From practice, not measured', assumption: 'Nobody has measured this'}
   await app.given({...on, ageDays: 30}); await app.openCard('Growth')
   for (const kind of ['retwist', 'heat', 'shed', 'closetip']) {
     const {label, fact} = kinds.find(k => k.kind === kind)
-    await plan(app, label); await form(app).getByRole('button', {name: 'What is known'}).click()
-    const box = page.getByRole('dialog', {name: words[fact.evidence]})
-    await expect(box).toContainText(fact.text)
-    if (fact.url) await expect(box.getByRole('link', {name: fact.source})).toHaveAttribute('href', fact.url)
+    await plan(app, label); await expect(form(app)).not.toContainText(fact.text)
+    await form(app).getByRole('button', {name: /^More about/}).click()
+    await expect(form(app)).toContainText(words[fact.evidence] + '.'); await expect(form(app)).toContainText(fact.text)
+    if (fact.url) await expect(form(app).getByRole('link', {name: fact.source})).toHaveAttribute('href', fact.url)
     if (kind === 'retwist') await faults(app, 'what is known')
-    // Esc closes only this.
-    await page.keyboard.press('Escape'); await expect(box).toHaveCount(0)
+    // The same button folds it up again.
+    await form(app).getByRole('button', {name: /^Less about/}).click(); await expect(form(app)).not.toContainText(fact.text)
     await form(app).getByRole('button', {name: 'Cancel'}).click()
   }
 })
@@ -303,7 +303,7 @@ test('care: by keyboard, and what a screen reader meets', async ({app}) => {
   await tabTo('Life'); await page.keyboard.press('Enter'); await expect(chooser(app).getByRole('button', {name: 'Night', exact: true})).toBeVisible(); await faults(app, 'an open fold')
   await tabTo('Night'); await page.keyboard.press('Enter')
   await expect(form(app)).toBeFocused(); await faults(app, 'the form')
-  await page.keyboard.press('Tab'); await expect(form(app).getByRole('button', {name: 'What is known'})).toBeFocused()
+  await page.keyboard.press('Tab'); await expect(form(app).getByRole('button', {name: /^More about/})).toBeFocused()
   await page.keyboard.press('Tab'); await expect(form(app).getByRole('spinbutton', {name: 'On day'})).toBeFocused()
   // The first night ends on day 1. A day that was changed is only said first, and the next Enter adds it.
   await page.keyboard.type('0'); await page.keyboard.press('Enter')

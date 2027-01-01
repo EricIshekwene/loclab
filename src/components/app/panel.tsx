@@ -5,6 +5,7 @@ import {cn} from 'cn'
 import {Accordion as AccordionPrimitive} from '@base-ui/react/accordion'
 import {Button} from '@/components/ui/button'
 import {lab, useLab} from '@/state/lab'
+import {listed} from '@/state/short'
 import {Hint} from './hint'
 import {itemOf} from './setting-row'
 import {useScreen} from './use-screen'
@@ -59,7 +60,7 @@ const Inside = createContext<Record<string, string[]>>({})
 // Rare settings, folded away under a plain name. `holds` tells in small print what is in there, `about` on hover.
 // Without `about` it names the settings. That stands beside the card, where it covers no other line.
 export function More({title, holds, about, children, value = title}: {title: string; holds?: string; about?: string; children: ReactNode; value?: string}) {
-  const names = (useContext(Inside)[value] ?? []).map(key => itemOf(key)?.label).filter(Boolean), told = about ?? (names.length > 5 ? names.slice(0, 4).join(', ') + ` and ${names.length - 4} more` : names.join(', '))
+  const names = (useContext(Inside)[value] ?? []).map(key => itemOf(key)?.label).filter(Boolean), told = about ?? listed(names)
   return (
     <AccordionPrimitive.Item value={value} className="border-t border-line">
       <AccordionPrimitive.Header>
@@ -73,7 +74,7 @@ export function More({title, holds, about, children, value = title}: {title: str
   )
 }
 // Folds of which only one is open at a time.
-export const OneOf = ({children, className}: {children: ReactNode; className?: string}) => <AccordionPrimitive.Root className={className}>{children}</AccordionPrimitive.Root>
+export const OneOf = ({children, className}: {children: ReactNode; className?: string}) => <AccordionPrimitive.Root data-one-of="" className={className}>{children}</AccordionPrimitive.Root>
 // `holds` says which settings are in which fold, so that a setting that was
 // searched for comes into view.
 export function Folds({children, holds}: {children: ReactNode; holds?: Record<string, string[]>}) {

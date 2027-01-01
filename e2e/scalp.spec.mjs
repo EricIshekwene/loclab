@@ -289,13 +289,13 @@ test('scalp: files', async ({app}) => {
   const kept = await app.look(() => ({settings: lab.case.settings, plot: lab.case.plot, out: lab.case.released.map(r => r.id)}))
   expect(spot.id).toBeTruthy(); expect(kept.out).toEqual([from.id])
   const {name, json} = await app.file(() => app.menu('Save this case'))
-  expect(name).toBe(`LocLab-${kept.settings.seed}-scalp.json`); expect(json.version).toBe('LocLab.Square.1')
+  expect(name).toBe(`LocLab-${kept.settings.seed}-scalp-day-20.json`); expect(json.version).toBe('LocLab.Square.1')
   // What was pulled is kept, for a replay.
   await app.openCard('Tools'); await app.unfold('Recording')
   const motion = await app.file(() => app.button('Save the last motion').click())
   expect(motion.json.format).toBe('LocLab.Square.Motion.1'); expect(motion.json.frames.length).toBeGreaterThan(5)
   const picture = await app.file(() => app.menu('Save a picture'))
-  expect(picture.name).toBe(`LocLab-${kept.settings.seed}.png`); expect(picture.body.subarray(1, 4).toString()).toBe('PNG')
+  expect(picture.name).toBe(`LocLab-${kept.settings.seed}-scalp-day-20.png`); expect(picture.body.subarray(1, 4).toString()).toBe('PNG')
   // Opened again from another view, it comes back as it was.
   await page.getByRole('tab', {name: 'Two locs'}).click(); await expect.poll(() => app.look(() => lab.state.workspace)).toBe('pair'); await app.still()
   const [chooser] = await Promise.all([page.waitForEvent('filechooser'), app.menu(/^Open a file/, 'Open a file')])

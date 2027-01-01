@@ -26,10 +26,10 @@ import {Ties} from './ties'
 
 const own: [key: string, name: string, unit: string, digits: number, about: string][] = [
   ['length', 'Length at the start', 'mm', 1, 'How long this loc is on day 0'], ['diameter', 'Thickness', 'mm', 2, 'How thick this loc is'],
-  ['growth', 'Loose hair at the start', 'mm', 1, 'How much loose hair stands between the skin and this loc on day 0'], ['rate', 'Growth rate', 'mm/day', 3, 'How fast the hairs of this loc grow'],
-  ['u', 'Root, sideways', '%', 1, 'Where the root stands in its section. 0 is the middle, and a larger number moves it to the right when you look at the face'],
-  ['v', 'Root, front to back', '%', 1, 'Where the root stands in its section. 0 is the middle, and a larger number moves it towards the back of the head'],
-  ['share', 'Hair of this loc', 'times', 2, 'How much hair this loc gets. 1 is as much as the others, 1.2 is a fifth more, and its section grows with it'],
+  ['growth', 'Loose hair at the start', 'mm', 1, 'Loose hair between skin and loc on day 0'], ['rate', 'Growth rate', 'mm/day', 3, 'How fast the hairs of this loc grow'],
+  ['u', 'Root, sideways', '%', 1, 'Larger is further right, as you see the face'],
+  ['v', 'Root, front to back', '%', 1, 'Larger is further back on the head'],
+  ['share', 'Hair of this loc', 'times', 2, '1 is as much as the others get'],
 ]
 
 export const LocPanel = ({className}: {className?: string}) => useSquare() ? <HairDetails className={className} /> : <LocDetails className={className} />
@@ -50,15 +50,15 @@ function LocDetails({className}: {className?: string}) {
   return (
     <Card title={'Loc ' + id} onClose={closePanel} className={className}>
       {grown && <div className="grid grid-cols-2 gap-1.5">
-        <Stat label="Length" value={grown.length.toFixed(0)} unit="mm" note={`${grown.width.toFixed(1)} mm wide`} hint="From the skin to its end, as the loc hangs" />
-        <Stat label="New growth, straight" value={grown.since.toFixed(1)} unit="mm" note={sinceRetwist(grown)} hint="Hair that grew since the last retwist, measured as if it were pulled straight. In the loc it lies in coils, so the loc gets longer by less." />
+        <Stat label="Length" value={grown.length.toFixed(0)} unit="mm" note={`${grown.width.toFixed(1)} mm wide`} hint="From the skin to its end, hanging" />
+        <Stat label="New growth, straight" value={grown.since.toFixed(1)} unit="mm" note={sinceRetwist(grown)} hint="Hair grown since the last retwist, pulled straight" />
         <Stat label="Hairs in the scalp" value={whole(grown.standing)} note={`${whole(grown.growing)} growing`} hint="Hairs of this loc that stand in the skin" />
-        <Stat label="Fell out, still inside" value={whole(grown.held)} note={`${whole(grown.lost)} lost`} hint="Hairs that left the skin and are held by the others. Lost ones fell to the ground." />
-        {grown.added > 0 && <Stat className="col-span-2" label="Worked in by hand" value={whole(grown.added)} unit="hairs" note="Added, or an end that was put back. These hairs don’t grow." hint="Hairs of this loc that never stood in its own piece of skin" />}
+        <Stat label="Fell out, still inside" value={whole(grown.held)} note={`${whole(grown.lost)} lost`} hint="Fell out of the skin, held by others. Lost ones fell to the ground." />
+        {grown.added > 0 && <Stat className="col-span-2" label="Worked in by hand" value={whole(grown.added)} unit="hairs" note="Added, or an end that was put back. These hairs don’t grow." hint="Hairs that never grew from its own skin" />}
       </div>}
       {growth && <div className="grid grid-cols-2 gap-1.5">
         <Stat label="Length" value={growth.length.toFixed(0)} unit="mm" note={day > 0 ? `${growth.startLength.toFixed(0)} at start` : undefined} hint="From the skin to its end" />
-        <Stat label="Loose hair" value={growth.loose.toFixed(1)} unit="mm" note={day > 0 ? `${growth.startLoose.toFixed(1)} at start` : undefined} hint="Between the skin and the firm part of the loc" />
+        <Stat label="Loose hair" value={growth.loose.toFixed(1)} unit="mm" note={day > 0 ? `${growth.startLoose.toFixed(1)} at start` : undefined} hint="Between the skin and the firm loc" />
         <Stat label="Thickness" value={now ? now.diameter.toFixed(1) : '–'} unit="mm" hint="Across the firm part of the loc" />
         <Stat label="Root hairs" value={whole(Number(growth.hairs))} note={`${whole(Number(growth.growing))} growing`} hint="Hairs that hold this loc in the skin" />
       </div>}
@@ -74,19 +74,19 @@ function LocDetails({className}: {className?: string}) {
       </div>
       <div className="mt-2 grid grid-cols-2 gap-1.5">
         <Button variant="secondary" size="sm" onClick={() => { lab.viewer.focus(id, true); lab.away() }} hint="Goes close to the scalp where this loc grows">Zoom to its root</Button>
-        <Button variant="secondary" size="sm" onClick={() => { lab.viewer.focus(id); lab.away() }} hint="Goes back until the loc is in the picture from root to tip">Show the whole loc</Button>
+        <Button variant="secondary" size="sm" onClick={() => { lab.viewer.focus(id); lab.away() }} hint="Shows it from root to tip">Show the whole loc</Button>
       </div>
-      {head && <Button variant="secondary" size="sm" className="mt-1.5 w-full" aria-pressed={under === id} onClick={() => { lab.lookUnder(under === id ? null : id); if (small && under !== id) lab.show(null) }} hint="Cuts the skin open beside its root and names every layer">{under === id ? 'Close the skin again' : 'Look under the skin'}</Button>}
-      {!two && <Button variant="secondary" size="sm" className="mt-1.5 w-full" onClick={() => void lab.open('pair')} hint="Shows only these two, on their piece of scalp. Single hairs can be pulled there.">Open {id} and {other} in Two locs</Button>}
-      {!two && <Button variant="secondary" size="sm" className="mt-1.5 w-full" onClick={() => void lab.call('isolate', !crop)} hint={crop ? 'The whole head comes back' : 'Only the two stay. They are worked out much faster.'}>{crop ? 'Show all locs again' : `Hide all locs but ${id} and ${other}`}</Button>}
+      {head && <Button variant="secondary" size="sm" className="mt-1.5 w-full" aria-pressed={under === id} onClick={() => { lab.lookUnder(under === id ? null : id); if (small && under !== id) lab.show(null) }} hint="Opens the skin and names every layer">{under === id ? 'Close the skin again' : 'Look under the skin'}</Button>}
+      {!two && <Button variant="secondary" size="sm" className="mt-1.5 w-full" onClick={() => void lab.open('pair')} hint="Single hairs can be pulled there">Open {id} and {other} in Two locs</Button>}
+      {!two && <Button variant="secondary" size="sm" className="mt-1.5 w-full" onClick={() => void lab.call('isolate', !crop)} hint={crop ? 'The whole head comes back' : 'Only the two stay. Everything then runs faster.'}>{crop ? 'Show all locs again' : `Hide all locs but ${id} and ${other}`}</Button>}
 
       {grown && <Ties id={id} />}
       <Folds holds={parts}>
-        {grown && <More title="All its numbers" about="Everything that was counted in this loc, hair by hair"><Readings label={'Numbers of loc ' + id} rows={countsOf(grown)} /></More>}
-        <More title="Values of this loc only" about="Make this one loc longer, thicker or faster than the others">
-          <Own id={id} values={values} now={now} only={[...grown ? places : own.slice(0, 6).map(([key]) => key), ...Number(settings.pattern) === evenly ? ['share'] : []]} />
+        {grown && <More title="All its numbers" about="All numbers of this loc, hair by hair"><Readings label={'Numbers of loc ' + id} rows={countsOf(grown)} /></More>}
+        <More title="Values of this loc only" about="Make this loc longer, thicker or faster">
+          <Own id={id} values={values} now={now} only={[...grown ? places : own.map(([key]) => key).filter(key => key !== 'share'), ...Number(settings.pattern) === evenly ? ['share'] : []]} />
         </More>
-        {single && !grown && <More title="One single hair" about="Pick a hair by its number, take it out, pluck it or cut it"><OneHair /></More>}
+        {single && !grown && <More title="One single hair" about="Pick one hair to pull, pluck or cut"><OneHair /></More>}
       </Folds>
     </Card>
   )
@@ -110,7 +110,7 @@ function Own({id, values = none, now, only}: {id: string; values?: Record<string
         return <div key={key}>
           <Line name={<span className="text-sm leading-[1.2]">{name}</span>} unit={unit}
             field={<NumberField value={next[key] ?? null} optional min={low} max={high} step={10 ** -digits} digits={4} unit={unit} typing={take} set={take} say={why => say([key, why])}
-              className="h-8 px-2 text-right pointer-coarse:h-10" aria-label={`${name}, ${unit}`} placeholder={now?.[key]?.toFixed(digits)} hint={about + '. Empty keeps what the settings and chance gave it.'} />} />
+              className="h-8 px-2 text-right pointer-coarse:h-10" aria-label={`${name}, ${unit}`} placeholder={now?.[key]?.toFixed(digits)} hint={about + '. Empty keeps what chance gave it.'} />} />
           {said[0] === key && <Said text={said[1]} />}
         </div>
       })}
@@ -153,18 +153,18 @@ export function OneHair() {
       <div className="flex items-center gap-1.5">
         <span className="flex-1 text-sm">Hair</span>
         <Button variant="ghost" size="icon-sm" className="rounded-full" onClick={() => void step(-1)} aria-label="Previous hair" hint="The hair before this one"><ArrowLeft /></Button>
-        <NumberField hint="Every hair has a number. Type one to see what is known about it." value={number} min={1} max={total} grid={1} set={typed => setNumber(typed!)} say={say} className="h-8 w-18 text-right pointer-coarse:h-10" aria-label={`Hair number${total ? `, 1 to ${total}` : ''}`} />
+        <NumberField hint="Type the number of a hair" value={number} min={1} max={total} grid={1} set={typed => setNumber(typed!)} say={say} className="h-8 w-18 text-right pointer-coarse:h-10" aria-label={`Hair number${total ? `, 1 to ${total}` : ''}`} />
         <Button variant="ghost" size="icon-sm" className="rounded-full" onClick={() => void step(1)} aria-label="Next hair" hint="The next hair"><ArrowRight /></Button>
         <span className="tabular text-xs text-muted-foreground">{total && `of ${whole(total)}`}</span>
       </div>
       <Said text={said} />
       <div className="grid grid-cols-2 gap-1.5">
         <Button variant="secondary" size="sm" onClick={show} hint="Marks this hair in the picture and goes there">Show it</Button>
-        <Button variant="secondary" size="sm" onClick={() => { lab.setTool('hair'); if (!square) { lab.viewer.focus(selected, true); lab.away() } }} hint="Then press on any hair in the picture and drag it">Pick by hand</Button>
+        <Button variant="secondary" size="sm" onClick={() => { lab.setTool('hair'); if (!square) { lab.viewer.focus(selected, true); lab.away() } }} hint="Then press on any hair and drag it">Pick by hand</Button>
         {free ? <>
-          <Button size="sm" onClick={() => { void lab.call('selectHair', read!.id); lab.setTool('hair') }} hint="Puts it into your hand. Then drag it in the picture.">Pull it</Button>
+          <Button size="sm" onClick={() => { void lab.call('selectHair', read!.id); lab.setTool('hair') }} hint="Puts it into your hand, ready to drag">Pull it</Button>
           <Button variant="secondary" size="sm" onClick={() => { void lab.call('putHairBack', read!.id); lab.setTool('look') }} hint="Back to its place among the others">Put it back</Button>
-        </> : <Button size="sm" className="col-span-2" disabled={empty} onClick={() => { marks.current = false; void lab.takeHair(number - 1) }} hint="Frees it from the other hairs, so that you can drag it. Its root stays in the scalp." why="No hair stands in this hole today">Take it out and pull it</Button>}
+        </> : <Button size="sm" className="col-span-2" disabled={empty} onClick={() => { marks.current = false; void lab.takeHair(number - 1) }} hint="Frees it, so that you can drag it. Its root stays in the scalp." why="No hair stands in this hole today">Take it out and pull it</Button>}
       </div>
       {!empty && <Lose serial={number - 1} done={unmark} />}
       {empty && <Note>{lost ? 'This hair came out by its root. The next one grows from its hole when time goes on.' : 'No hair stands in this hole today. Its next one comes when time goes on.'}</Note>}
@@ -175,7 +175,7 @@ export function OneHair() {
           <Note>The dot on the hair marks this place. Drag it there.</Note>
         </div>}
         <Material material={material} />
-        <Button variant="secondary" size="sm" onClick={() => void lab.physics(!physics, physics ? undefined : 'hair')} hint={physics ? 'The hair hangs still again' : 'Then you can drag this hair, and it swings home when you let go'} keys="Space">{physics ? 'Switch real physics off' : 'Switch real physics on'}</Button>
+        <Button variant="secondary" size="sm" onClick={() => void lab.physics(!physics, physics ? undefined : 'hair')} hint={physics ? 'The hair hangs still again' : 'Then drag this hair and let it swing'} keys="Space">{physics ? 'Switch real physics off' : 'Switch real physics on'}</Button>
         <Button variant="secondary" size="sm" onClick={() => void lab.call('hairRecord').then(r => { if (r) saveJson(`LocLab-${read!.id.replace('/', '-')}`, r) })} hint="A file with its shape and its numbers">Save this hair</Button>
       </>}
       {read && <Readings label={'Hair ' + read.id} rows={[
@@ -211,9 +211,9 @@ function Lose({serial, done}: {serial: number; done(): void}) {
   const cut = () => void lab.call('cutHair', {serial, arcMm: stays}).then((r: {forceN: number; arcMm: number} | undefined) => { if (!r) return; done(); tell(`Hair ${serial + 1} is cut. ${r.arcMm.toFixed(1)} mm of it stay on the head. The blade pressed with ${force(r.forceN)}.`) })
   return <>
     <div className="flex items-center gap-1.5">
-      <Button variant="secondary" size="sm" className="flex-1" onClick={() => { done(); void lab.call('pluck', serial) }} hint="Pulls it straight out, until its root lets go or the hair snaps">Pluck it</Button>
-      <Button variant="secondary" size="sm" className="flex-1" onClick={cut} hint="Cuts it with scissors, so that the length beside this button stays">Cut it to</Button>
-      <NumberField value={stays} min={.1} max={1000} step={.5} digits={1} unit="mm" set={typed => setStays(typed!)} say={say} className="h-8 w-16 text-right pointer-coarse:h-10" aria-label="Length that stays on the head, mm" hint="How much of the hair stays on the head, counted from the skin" />
+      <Button variant="secondary" size="sm" className="flex-1" onClick={() => { done(); void lab.call('pluck', serial) }} hint="Pulls until the root lets go or it snaps">Pluck it</Button>
+      <Button variant="secondary" size="sm" className="flex-1" onClick={cut} hint="Cuts it to the length beside this button">Cut it to</Button>
+      <NumberField value={stays} min={.1} max={1000} step={.5} digits={1} unit="mm" set={typed => setStays(typed!)} say={say} className="h-8 w-16 text-right pointer-coarse:h-10" aria-label="Length that stays on the head, mm" hint="Length that stays, counted from the skin" />
       <span className="text-xs text-muted-foreground">mm</span>
     </div>
     <Said text={said} />
@@ -226,7 +226,7 @@ function Material({material}: {material: string}) {
     <div className="flex items-center gap-2">
       <span className="flex-1 text-sm">Bends like</span>
       <Select items={models.map(([value, label]) => ({value, label}))} value={material} onValueChange={v => void lab.call('setHairMaterial', v)}>
-        <Hint text="How stiff the hair is. “A hair switch” is about nine times as stiff, as measured on bought strands of hair." side="top"><SelectTrigger size="sm" className="w-40" aria-label="Bending model"><SelectValue /></SelectTrigger></Hint>
+        <Hint text="How stiff the hair is. “A hair switch” is about nine times as stiff, measured on bought hair." side="top"><SelectTrigger size="sm" className="w-40" aria-label="Bending model"><SelectValue /></SelectTrigger></Hint>
         <SelectContent align="end">{models.map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
       </Select>
     </div>

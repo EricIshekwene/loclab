@@ -6,11 +6,11 @@ import {viewOf} from '@/state/views'
 import {Hint} from './hint'
 
 export const panels: {name: PanelName; label: string; icon: LucideIcon; about: string}[] = [
-  {name: 'hair', label: 'Hair', icon: Waves, about: 'How many locs there are, how long and thick they are, and how they differ'},
-  {name: 'head', label: 'Head', icon: ScanFace, about: 'The shape of the head, its skin and its hair roots'},
-  {name: 'growth', label: 'Growth', icon: Sprout, about: 'How fast the hair grows, how it locks, and care on a certain day'},
-  {name: 'tools', label: 'Tools', icon: Hand, about: 'Pulling by hand, real physics, and what the pull does to scalp and hair'},
-  {name: 'tests', label: 'Tests', icon: FlaskConical, about: 'Experiments with fixed rules, to compare two ideas fairly'},
+  {name: 'hair', label: 'Hair', icon: Waves, about: 'Number, length, thickness and look of the locs'},
+  {name: 'head', label: 'Head', icon: ScanFace, about: 'Shape of the head, its skin and roots'},
+  {name: 'growth', label: 'Growth', icon: Sprout, about: 'How fast hair grows and locks, and its care'},
+  {name: 'tools', label: 'Tools', icon: Hand, about: 'Pull by hand, and see what it does'},
+  {name: 'tests', label: 'Tests', icon: FlaskConical, about: 'Experiments with fixed rules, to compare ideas fairly'},
 ]
 
 // `flat` lies along the lower edge of a phone. `bare` has no words, for a phone on its side.

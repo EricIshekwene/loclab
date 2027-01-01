@@ -44,8 +44,8 @@ export function ExactTime() {
           </Button>} />
         ))}
       </div>
-      <PopoverClose render={<Button type="button" variant="secondary" size="sm" onClick={() => void lab.grow()} hint="Time runs on from this day, until you stop it"><Sprout className="text-primary" />Watch the hair grow</Button>} />
-      {cared && <PopoverClose render={<Button type="button" variant="secondary" size="sm" disabled={days === undefined} onClick={() => lab.plan('', days)} hint="A wash, a cut, a retwist or something else on exactly this day" why="Type a time first"><CalendarPlus className="text-primary" />Add care on this day…</Button>} />}
+      <PopoverClose render={<Button type="button" variant="secondary" size="sm" onClick={() => void lab.grow()} hint="Time runs on until you stop it"><Sprout className="text-primary" />Watch the hair grow</Button>} />
+      {cared && <PopoverClose render={<Button type="button" variant="secondary" size="sm" disabled={days === undefined} onClick={() => lab.plan('', days)} hint="Choose what is done on this day" why="Type a time first"><CalendarPlus className="text-primary" />Add care on this day…</Button>} />}
       {now > 0 && <p className="text-xs text-muted-foreground">Locking and shared roots are estimates of the model. Long times have not been checked against real hair.</p>}
     </form>
   )

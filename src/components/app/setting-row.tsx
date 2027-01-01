@@ -14,10 +14,12 @@ import {lab, useCase, useSetting} from '@/state/lab'
 import {pointed} from '@/state/pointer'
 import {useCalm} from '@/state/press'
 import {reading, type Item} from '@/state/reading'
+import {split} from '@/state/short'
 import {plainNumber} from '@/state/typed'
 import {Hint} from './hint'
 import {reveal} from './reveal'
 import {useSpotlight} from './spotlight'
+import {Told} from './told'
 
 const items = setting as Record<string, Item>
 export const itemOf = (key: string) => items[key]
@@ -40,19 +42,28 @@ function varies(item: Item) {
   }
 }
 
+// Where a number comes from. What nobody has measured says so once, and a study has its address.
+function Origin({item: {evidence, who = '', source = '', url}}: {item: Item}) {
+  const said = evidenceText[evidence], guess = evidence === 'assumption' && /^nobody /.test(who), by = who && who[0].toUpperCase() + who.slice(1) + '.'
+  if (!said) return null
+  return <p className="text-muted-foreground">{[/^nobody /.test(who) && !guess ? '' : said, guess ? '' : by].filter(Boolean).join(' ')} {url
+    ? <a href={url} target="_blank" rel="noreferrer" className="text-primary underline underline-offset-2">{source}</a> : !/^own (assumption|calculation)$/.test(source) && source}</p>
+}
+
 // The explanation of a setting stands beside its card, so it hides neither the number nor the slider. It opens when the
-// pointer rests on any of them, and goes as soon as the hand does something there. A press on the name keeps it open.
+// pointer rests on any of them, and goes as soon as the hand does something there. A press on the name or on "More" keeps it open.
 function useExplained() {
   const [open, setOpen] = useState(false), kept = useRef(false), focused = useRef(false), timer = useRef<ReturnType<typeof setTimeout>>(undefined)
   useEffect(() => () => clearTimeout(timer.current), [])
   const soon = (next: boolean, ms: number) => { clearTimeout(timer.current); timer.current = setTimeout(() => { if (!next || pointed(ms)) setOpen(next) }, ms) }
   const over = {
     onPointerEnter(e: PointerEvent) { if (e.pointerType !== 'touch' && !e.buttons && !open) { focused.current = false; soon(true, 420) } else if (open) clearTimeout(timer.current) },
-    onPointerLeave(e: PointerEvent) { if (e.pointerType !== 'touch' && !kept.current) soon(false, 160) },
+    // Long enough for the way over to the explanation.
+    onPointerLeave(e: PointerEvent) { if (e.pointerType !== 'touch' && !kept.current) soon(false, 300) },
   }
-  const away = () => { clearTimeout(timer.current); kept.current = false; setOpen(false) }
+  const away = () => { clearTimeout(timer.current); kept.current = false; setOpen(false) }, stay = () => { clearTimeout(timer.current); kept.current = focused.current = true }
   return {
-    open, over,
+    open, over, stay,
     // For the parts that are used by hand.
     used: {...over, onPointerDownCapture: away, onKeyDownCapture: away, 'data-hint': ''},
     // Only what was opened by a press takes the keyboard with it, and gives it back.
@@ -68,20 +79,19 @@ function useExplained() {
 }
 type Explained = ReturnType<typeof useExplained>
 
-export function About({item, explained: {open, over, popup, change}, beside}: {item: Item; explained: Explained; beside: RefObject<HTMLElement | null>}) {
+export function About({item, explained: {open, over, popup, change, stay}, beside}: {item: Item; explained: Explained; beside: RefObject<HTMLElement | null>}) {
+  const help = [item.help || varies(item) || evidenceText[item.evidence], item.unit === 'N' && '1 N is the pull of a weight of 102 g.'].filter(Boolean).join(' ')
   // Some names say it all. Without a word to add nothing opens.
-  if (!item.help && !varies(item) && !evidenceText[item.evidence]) return <span className="text-left text-sm leading-[1.2] font-medium text-pretty">{item.label}</span>
+  if (!help) return <span className="text-left text-sm leading-[1.2] font-medium text-pretty">{item.label}</span>
   return (
     <Popover open={open} onOpenChange={(next, {reason}) => change(next, reason === 'trigger-press')}>
-      <PopoverTrigger {...over} data-hint="" render={
+      <PopoverTrigger {...over} data-hint={split(help).main} render={
         <button type="button" className="-mx-1 rounded-md px-1 text-left text-sm leading-[1.2] font-medium text-pretty outline-none hover:text-primary focus-visible:ring-[3px] focus-visible:ring-ring/50">{item.label}</button>} />
       <PopoverContent {...popup} anchor={beside} side="right" align="start" sideOffset={22} aria-label={item.label} className="w-72 gap-1.5 rounded-2xl p-3 text-xs leading-relaxed">
-        <p>{item.help}{item.unit === 'N' && ' 1 N is the pull of a weight of 102 g.'}</p>
-        {varies(item) && <p className="text-muted-foreground">{varies(item)}</p>}
-        {evidenceText[item.evidence] && <p className="text-muted-foreground">
-          {evidenceText[item.evidence]}{item.who && ` ${item.who[0].toUpperCase()}${item.who.slice(1)}.`} {item.url
-            ? <a href={item.url} target="_blank" rel="noreferrer" className="text-primary underline underline-offset-2">{item.source}</a> : item.source}
-        </p>}
+        <Told text={help} about={item.label[0].toLowerCase() + item.label.slice(1)} onMore={stay}>
+          {item.help && varies(item) && <p className="text-muted-foreground">{varies(item)}</p>}
+          <Origin item={item} />
+        </Told>
       </PopoverContent>
     </Popover>
   )

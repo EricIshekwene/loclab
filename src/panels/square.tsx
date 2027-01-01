@@ -55,7 +55,7 @@ export function SquareHair({className}: {className?: string}) {
       </Folds>
       <div className="mt-3 grid gap-2 border-t border-line pt-3">
         <SwitchRow name="Apply changes together" help="Collect several changes and make the hair once" on={together} set={on => lab.collect(on)} />
-        <Button variant="outline" size="sm" className="bg-card" onClick={() => void lab.startOver()} hint="Back to the very first head of LocLab. You can undo it.">Reset everything</Button>
+        <Button variant="outline" size="sm" className="bg-card" onClick={() => void lab.startOver()} hint="Back to the very first head. You can undo it.">Reset everything</Button>
       </div>
     </Card>
   )
@@ -78,7 +78,7 @@ export function SquareHead({className}: {className?: string}) {
       <Title>Place on the head</Title>
       <ToggleGroup value={plot?.place ? [plot.place] : []} onValueChange={([place]) => { if (place) void lab.moveSquare(place) }} className="mb-2 flex w-full flex-wrap gap-1.5" aria-label="Place on the head">
         {spots.map(({id, label}) => (
-          <ToggleGroupItem key={id} value={id} hint={`Takes the square from the ${label.toLowerCase()} of this head`} className="h-9 flex-1 basis-[calc(25%-.375rem)] rounded-full bg-muted px-2 text-xs whitespace-nowrap text-muted-foreground hover:text-foreground aria-pressed:bg-accent aria-pressed:text-accent-foreground aria-pressed:ring-1 aria-pressed:ring-primary/50 pointer-coarse:h-10">{label}</ToggleGroupItem>
+          <ToggleGroupItem key={id} value={id} hint={/^(left|right)/i.test(label) ? `From the ${label.toLowerCase()}, as you see the face` : `Takes the square from the ${label.toLowerCase()}`} className="h-9 flex-1 basis-[calc(25%-.375rem)] rounded-full bg-muted px-2 text-xs whitespace-nowrap text-muted-foreground hover:text-foreground aria-pressed:bg-accent aria-pressed:text-accent-foreground aria-pressed:ring-1 aria-pressed:ring-primary/50 pointer-coarse:h-10">{label}</ToggleGroupItem>
         ))}
       </ToggleGroup>
       {rows(layout.head[''])}
@@ -98,8 +98,8 @@ export function SquareGrowth({className}: {className?: string}) {
     <Card title="Growth" onClose={closePanel} className={className}>
       <div className="grid grid-cols-3 gap-1.5">
         <Stat label="Hairs" value={plot ? whole(plot.hairs) : '–'} note={plot && `in ${whole(plot.holes)} holes`} hint="Hairs that stand on the square today. Some holes are empty for a while." />
-        <Stat label="Length" value={plot ? plot.meanMm.toFixed(0) : '–'} unit="mm" note={plot && `longest ${plot.longestMm.toFixed(0)}`} hint="Mean length of a hair, as if it were pulled straight" />
-        <Stat label="Height" value={plot ? plot.heightMm.toFixed(0) : '–'} unit="mm" note="over the skin" hint="How high the hair stands. It coils, so that is less than its length." />
+        <Stat label="Length" value={plot ? plot.meanMm.toFixed(0) : '–'} unit="mm" note={plot && `longest ${plot.longestMm.toFixed(0)}`} hint="Mean length of a hair, pulled straight" />
+        <Stat label="Height" value={plot ? plot.heightMm.toFixed(0) : '–'} unit="mm" note="over the skin" hint="How high the hair stands above the skin" />
       </div>
       <Note className="mt-1.5">{plot && sizeOf(plot)[0].toUpperCase() + sizeOf(plot).slice(1)} on day {day.toLocaleString('en')}{day > 0 && `, ${about(day)} after the start`}.</Note>
       <Care />

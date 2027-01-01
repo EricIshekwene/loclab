@@ -15,7 +15,7 @@ export function CollectPill() {
         <Button size="sm" className="rounded-full" onClick={() => lab.applyCollected()} hint="Makes the hair once, with all of these changes">Apply</Button>
         <Button size="sm" variant="secondary" className="rounded-full" onClick={() => lab.forget()} hint="Everything stays as it is on screen">Drop them</Button>
       </>}
-      <Button size="icon-sm" variant="ghost" className="rounded-full" onClick={() => lab.collect(false)} aria-label="Stop collecting" hint="From now on each change shows at once again"><X /></Button>
+      <Button size="icon-sm" variant="ghost" className="rounded-full" onClick={() => lab.collect(false)} aria-label="Stop collecting" hint="Each change shows at once again"><X /></Button>
     </div>
   )
 }

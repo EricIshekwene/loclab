@@ -19,22 +19,22 @@ export const layers: [Layer, string, string][] = [
   ['hair', 'Hair', 'Every loc with its hairs.'], ['roots', 'Roots', 'Only the hair near the scalp.'], ['guides', 'Guides', 'The line that each loc follows in the simulator.'],
 ]
 export const lights: [LightName, string, string][] = [
-  ['studio', 'Studio', 'Soft light from the left, a second lamp from behind.'], ['window', 'Window', 'Very soft light from one side.'],
-  ['sun', 'Sun', 'Hard light from high up, under a blue sky. Hairs flash in short points.'], ['flash', 'Flash', 'A small lamp right above the camera.'],
+  ['studio', 'Studio', 'Soft light from the left and behind.'], ['window', 'Window', 'Very soft light from one side.'],
+  ['sun', 'Sun', 'Hard light from high up, under blue sky.'], ['flash', 'Flash', 'A small lamp right above the camera.'],
 ]
 export type Flag = 'felt' | 'shadows' | 'grid' | 'flat' | 'finest'
 // `invert` marks a switch that is on when its flag is off.
 export const flags: {flag: Flag; name: string; note: string; words: string; invert?: boolean}[] = [
-  {flag: 'felt', invert: true, name: 'Only simulated hairs', note: 'Hides the painted curls on the surface of the locs', words: 'painted felt texture surface real'},
-  {flag: 'finest', name: 'Full detail everywhere', note: 'Draws every point of every hair, also from afar. Slower.', words: 'level quality fibres density'},
-  {flag: 'shadows', name: 'Shadows', note: 'Locs cast shadows on the face and on each other.', words: 'light'},
+  {flag: 'felt', invert: true, name: 'Only simulated hairs', note: 'Hides the painted curls on the locs.', words: 'painted felt texture surface real'},
+  {flag: 'finest', name: 'Full detail everywhere', note: 'Every point of every hair, but slower.', words: 'level quality fibres density'},
+  {flag: 'shadows', name: 'Shadows', note: 'Locs cast shadows on the face and each other.', words: 'light'},
   {flag: 'grid', name: 'Scale and floor grid', note: 'A scale in millimetres, and lines on the floor.', words: 'ruler size measure'},
   {flag: 'flat', name: 'No perspective', note: 'For comparing sizes, as in a drawing.', words: 'orthographic flat lens camera'},
 ]
 
 // Locs of nothing but their own hairs have nothing painted on them.
 // On a square of scalp every hair is drawn with every point anyway, and there are no guides.
-export const flagsOf = (ownHairs: boolean, square = false) => square ? flags.filter(f => f.flag !== 'felt' && f.flag !== 'finest').map(f => f.flag === 'shadows' ? {...f, note: 'Every hair casts one on the skin and on the others.'} : f)
+export const flagsOf = (ownHairs: boolean, square = false) => square ? flags.filter(f => f.flag !== 'felt' && f.flag !== 'finest').map(f => f.flag === 'shadows' ? {...f, note: 'Hairs cast shadows on the skin and each other.'} : f)
   : flags.filter(f => !ownHairs || f.flag !== 'felt')
 export const layersOf = (square: boolean) => layers.filter(([layer]) => !square || layerIn('scalp', layer) === layer).map(([layer, name, about]) => [layer, name, square && layer === 'hair' ? 'Every single hair.' : about] as typeof layers[number])
 

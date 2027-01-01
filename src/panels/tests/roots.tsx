@@ -34,22 +34,22 @@ export function RootsPage() {
       <Button variant="secondary" size="sm" onClick={() => contact.cancel()} hint="Ends the test without a result">Cancel</Button>
       <Note>You can turn the head while it runs, or close this card. Changing the case stops the test.</Note>
     </div> : <>
-      <Dial name="Press from each side" value={Math.round(options.amplitudeMm * 1000)} set={v => change({amplitudeMm: v / 1000})} max={240} step={5} unit="µm" digits={0} hint="How far each of the two roots is pushed toward the other. A thousandth of a millimetre is 1 µm, and a hair is about 70 µm thick." />
+      <Dial name="Press from each side" value={Math.round(options.amplitudeMm * 1000)} set={v => change({amplitudeMm: v / 1000})} max={240} step={5} unit="µm" digits={0} hint="How far each root is pushed towards the other. A hair is about 70 µm thick." />
       {!result && <Note className="mb-2">The middle of every loose hair is drawn toward the other loc, held and let go. LocLab then counts the hairs that touch.</Note>}
-      <Button className="w-full" variant={result ? 'secondary' : 'default'} onClick={() => { mark('touch', null); void contact.run(options) }} hint="Pushes both together, holds them and lets go, and counts the hairs that touch">{result ? 'Press again' : 'Press the two roots'}</Button>
+      <Button className="w-full" variant={result ? 'secondary' : 'default'} onClick={() => { mark('touch', null); void contact.run(options) }} hint="Presses, lets go and counts hairs that touch">{result ? 'Press again' : 'Press the two roots'}</Button>
       {problem && <Note alert className="mt-2">{problem}</Note>}
       {other && <Note className="mt-2">The results below come from a press of {pressed(config)}.</Note>}
-      {!settings.patch && !result && <Note className="mt-2">Every loc on the head takes part, so this can take several minutes. <Hint text="The others are hidden, and the test is much faster" side="top"><button type="button" className="font-medium text-primary underline underline-offset-2" onClick={() => void lab.call('isolate', true)}>Show only these two locs</button></Hint> to make it quick.</Note>}
+      {!settings.patch && !result && <Note className="mt-2">Every loc on the head takes part, so this can take several minutes. <Hint text="Hides the others, so it is much faster" side="top"><button type="button" className="font-medium text-primary underline underline-offset-2" onClick={() => void lab.call('isolate', true)}>Show only these two locs</button></Hint> to make it quick.</Note>}
     </>}
     {result && <Outcome result={result} />}
     <Folds>
       {result && <More title="Hairs that touch" about="Go through every pair and look at it"><Pairs result={result} /></More>}
       {result && <More title="All measurements" about="Every number of this moment"><Measured result={result} /></More>}
-      {!running && <More title="How hard and how long" about="Friction, the time of the press, and a run without it">
+      {!running && <More title="How hard and how long" about="Friction, time, and a run without the press">
         <Dial name="Friction" value={options.friction} set={v => change({friction: v})} max={1} step={.01} help="How much hairs grip each other. 0 is perfectly slippery." />
         <p className="mt-2 mb-1 text-sm font-medium">Time to press, and time to let go</p>
-        <Choice label="Time of each phase" value={String(options.steps)} set={v => change({steps: Number(v)})} options={['4', '8', '16'].map(value => ({value, name: `${(Number(value) * .4).toFixed(1)} ms`, hint: `${value} steps of 0.4 thousandths of a second each`}))} />
-        <div className="mt-2"><SwitchRow name="Run it again without the press" help="The same start and the same time, to see what the press itself did" on={options.compare} set={v => change({compare: v})} /></div>
+        <Choice label="Time of each phase" value={String(options.steps)} set={v => change({steps: Number(v)})} options={['4', '8', '16'].map(value => ({value, name: `${(Number(value) * .4).toFixed(1)} ms`, hint: `${value} steps of 0.4 thousandths of a second`}))} />
+        <div className="mt-2"><SwitchRow name="Run it again without the press" help="Shows what the press itself did" on={options.compare} set={v => change({compare: v})} /></div>
       </More>}
       <More title="What this test assumes" about="What is simplified or left out">
         <div className="grid gap-2">
@@ -143,11 +143,11 @@ function Pairs({result}: {result: Result}) {
   return (
     <div className="grid gap-2">
       {regions.length > 1 && <Select items={items} value={where} onValueChange={v => { setWhere(String(v)); setHeld(null); mark('touch', null) }} disabled={!!search}>
-        <Hint text="Every pair of neighbours whose hairs touch, and how many do" side="top"><SelectTrigger size="sm" className="w-full" aria-label="Between which locs"><SelectValue /></SelectTrigger></Hint>
+        <Hint text="Neighbours whose hairs touch, and how many" side="top"><SelectTrigger size="sm" className="w-full" aria-label="Between which locs"><SelectValue /></SelectTrigger></Hint>
         <SelectContent>{items.map(i => <SelectItem key={i.value} value={i.value}>{i.label}</SelectItem>)}</SelectContent>
       </Select>}
       {turnover && <Note>After letting go, {whole(turnover.both)} pairs touch with and without the press, {whole(turnover.pressed)} only with it and {whole(turnover.alone)} only without it.</Note>}
-      <Hint text="Hairs are named after their loc and their number" side="top"><Input type="search" value={query} onChange={e => { setQuery(e.target.value); setHeld(null) }} placeholder={`Find a hair, such as ${example}`} maxLength={20} autoComplete="off" aria-label="Find a hair by its name" aria-invalid={!!search && !list.length} className="h-9" /></Hint>
+      <Hint text="Hairs are named after their loc and number" side="top"><Input type="search" value={query} onChange={e => { setQuery(e.target.value); setHeld(null) }} placeholder={`Find a hair, such as ${example}`} maxLength={20} autoComplete="off" aria-label="Find a hair by its name" aria-invalid={!!search && !list.length} className="h-9" /></Hint>
       {search && <Note><span role="status">{many ? `${whole(list.length)} matches. Type more of the name.` : list.length ? `${whole(list.length)} ${list.length === 1 ? 'match' : 'matches'}` : 'No hair with this name touches another one at this moment.'}</span></Note>}
       {!many && list.length > 0 && <>
         <Turner name="Pair" index={index} count={list.length} go={i => take(list[i])} />

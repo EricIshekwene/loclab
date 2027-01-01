@@ -26,8 +26,8 @@ function LocHead({className}: {className?: string}) {
       <ScalpFolds />
       <Title>Where to look</Title>
       <div className="grid gap-1.5">
-        {!two && <Button variant="secondary" size="sm" onClick={() => void lab.call('isolate', !crop)} hint={crop ? 'The whole head comes back' : `Only ${pair?.replace(',', ' and ')} stay, on a piece of scalp and without the head. They are worked out much faster.`}>{crop ? 'Show the whole head again' : 'Show only the two chosen locs'}</Button>}
-        <Button variant="secondary" size="sm" disabled={pair === (crownPair as string[]).join()} onClick={() => void lab.call('crownPair')} hint={`${(crownPair as string[]).join(' and ')} in the middle of the crown are shown in Two locs`} why="These two are chosen already">Choose the two locs at the crown</Button>
+        {!two && <Button variant="secondary" size="sm" onClick={() => void lab.call('isolate', !crop)} hint={crop ? 'The whole head comes back' : 'Only these two stay. Everything then runs faster.'}>{crop ? 'Show the whole head again' : 'Show only the two chosen locs'}</Button>}
+        <Button variant="secondary" size="sm" disabled={pair === (crownPair as string[]).join()} onClick={() => void lab.call('crownPair')} hint={`${(crownPair as string[]).join(' and ')}, in the middle of the crown`} why="These two are chosen already">Choose the two locs at the crown</Button>
       </div>
       <Title>This head</Title>
       <HeadNumber />
