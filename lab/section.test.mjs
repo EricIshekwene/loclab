@@ -1,0 +1,36 @@
+// One loc at all its levels of detail. What the skin under it is told must not
+// depend on how finely the loc above is drawn, or on which drawing came first.
+import assert from 'node:assert/strict'
+import {createRequire} from 'node:module'
+import test from 'node:test'
+import {insideAll} from './hair/inside.js'
+import {buildSection} from './section.js'
+import {Simulation} from './simulation.js'
+
+createRequire(import.meta.url)('../sim-engine.js')
+const engine = globalThis.LabEngine, sum = list => list.reduce((a, b) => a + b, 0)
+
+// How far the holes lean apart in two drawings [degrees].
+function lean(a, b, count) {
+  const all = Array.from({length: count}, (_, k) => Math.acos(Math.min(1, sum([0, 1, 2].map(q => a[3 * k + q] * b[3 * k + q])))) * 180 / Math.PI).sort((x, y) => x - y)
+  return all[count >> 1]
+}
+
+// A loc of its own hairs is worked out in longer steps for lighter levels, so its holes lean a little differently from afar.
+for (const [name, settings, most] of [['an older loc', {ageDays: 40}, 0], ['a loc of its own hairs', {'hair.on': true, ageDays: 40}, 12]])
+  test(`${name}: the same holes on the skin at every level, and a first draft says nothing about them`, async () => {
+    await insideAll()
+    const sim = new Simulation(engine, 'pair').open(settings), [h] = sim.owners(), at = level => buildSection(h, sim.settings, level)
+    // The first drawing of all is a draft without single hairs. That is not the same as a skin without hair.
+    assert.equal(at('draft').openings, null)
+    const {openings: {exit, ...openings}, shade, stats} = at('full')
+    assert.ok(openings.count > 300)
+    for (const level of ['far', 'near', 'mid', 'far']) {
+      const {openings: {exit: other, ...rest}, shade: dark, stats: {hairs, drawn}} = at(level)
+      assert.deepEqual(rest, openings, `holes at level ${level}`)
+      assert.ok(lean(exit, other, openings.count) <= most, `holes at level ${level} lean ${lean(exit, other, openings.count).toFixed(1)} degrees apart`)
+      assert.ok(Math.abs(sum(dark.data) / sum(shade.data) - 1) < (most ? .01 : 1e-6), `shade at level ${level}`)
+      assert.equal(hairs, stats.hairs)
+      assert.ok(drawn < stats.drawn, `${level} is lighter than full detail`)
+    }
+  })
