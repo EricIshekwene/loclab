@@ -493,6 +493,7 @@ export class HairLayer {
     }
     this.refresh()
     order.sort((a, b) => b.order - a.order)
+    this.order = order
     const guidesOnly = this.layer === 'guides'
     if (this.guides) this.guides.visible = guidesOnly
     order.forEach((loc, rank) => {
@@ -531,6 +532,32 @@ export class HairLayer {
       }
     })
     this.makeRoom()
+  }
+
+  // What `update` shows, in pieces of at most about `most` lines, from the back
+  // to the front. Drawn one after the other they give the same picture.
+  private order: Loc[] = []
+  pieces(most: number) {
+    const list: {objects: THREE.Object3D[]}[] = []
+    let room = 0
+    for (const loc of this.order) {
+      const d = loc.shown
+      if (!d || !loc.inView) continue
+      const put = (object: THREE.Object3D, lines: number) => {
+        if (!object.visible) return
+        if (room <= 0 || lines > room) { list.push({objects: []}); room = most }
+        list.at(-1)!.objects.push(object); room -= lines
+      }
+      for (const p of d.parts) put(p.object, p.ribbon ? 2 * (p.geometry as THREE.InstancedBufferGeometry).instanceCount : p.geometry.drawRange.count)
+      if (d.tufts) put(d.tufts, 2e4)
+    }
+    return list
+  }
+  // Hides all other hair for a moment, and says what was hidden.
+  hideBut(some: THREE.Object3D[]) {
+    const stay = new Set(some), hidden: THREE.Object3D[] = []
+    for (const object of this.group.children) if (object.visible && object.layers.isEnabled(layers.hair) && !stay.has(object)) { object.visible = false; hidden.push(object) }
+    return hidden
   }
 
   private pieceInView(loc: Loc, piece: number) {

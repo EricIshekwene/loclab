@@ -25,20 +25,22 @@ export function Gizmo() {
     const place = () => {
       const {camera} = lab.viewer.rig, turned = camera.quaternion.toArray().map(v => v.toFixed(3)).join()
       if (turned === last) return
-      last = turned
       right.set(1, 0, 0).applyQuaternion(camera.quaternion); up.set(0, 1, 0).applyQuaternion(camera.quaternion); towards.set(0, 0, 1).applyQuaternion(camera.quaternion)
-      for (const [side, , , axis] of sides) {
-        at.fromArray(axis)
-        const x = at.dot(right) * 35, y = -at.dot(up) * 35, depth = at.dot(towards), ball = balls.current[side], line = lines.current[side]
-        if (ball) {
-          ball.style.transform = `translate(-50%, -50%) translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) scale(${(.86 + .14 * depth).toFixed(3)})`
-          ball.style.zIndex = String(Math.round(10 + 9 * depth))
-          ball.dataset.behind = String(depth < -.15)
+      const places = sides.map(([side, , , axis]) => { at.fromArray(axis); return {side, x: at.dot(right) * 35, y: -at.dot(up) * 35, depth: at.dot(towards)} })
+      return () => {
+        last = turned
+        for (const {side, x, y, depth} of places) {
+          const ball = balls.current[side], line = lines.current[side]
+          if (ball) {
+            ball.style.transform = `translate(-50%, -50%) translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) scale(${(.86 + .14 * depth).toFixed(3)})`
+            ball.style.zIndex = String(Math.round(10 + 9 * depth))
+            ball.dataset.behind = String(depth < -.15)
+          }
+          line?.setAttribute('x2', x.toFixed(1)); line?.setAttribute('y2', y.toFixed(1))
         }
-        line?.setAttribute('x2', x.toFixed(1)); line?.setAttribute('y2', y.toFixed(1))
       }
     }
-    place()
+    place()?.()
     return lab.onFrame(place)
   }, [])
   return (

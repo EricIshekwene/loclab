@@ -37,7 +37,9 @@ export interface Events {
   drop(): void
   // Without a pointer over the picture both are null.
   hover(hit: Hit | null, aim: Aim | null): void
-  frame(): void
+  // A picture is being drawn. What lies over it is worked out now, and the
+  // answer is called when the picture is on the page.
+  frame(): (() => void) | void
   // The last picture is finished, not only asked for.
   shown?(): void
   view(): void
@@ -106,6 +108,19 @@ export class Viewer {
   private drawing = 0
   private news = false
   private restUntil = 0
+  // Where pictures take long, the page would stand still until each of them is
+  // finished. There they are drawn beside the page, one at a time, see `beside`.
+  private patient: boolean
+  private aside = false
+  private again = false
+  // Counts what has changed in the scene. A picture in pieces is dropped when
+  // that happens, and the next one is drawn in one go (`whole`).
+  private changes = 0
+  private whole = false
+  // How much hair a piece of a picture holds, in lines between two points.
+  private bite = 3e5
+  // Whether the shadows were there for the last picture.
+  private lit = true
   private shadowed = false
   private restTimer = 0
   private readonly gl: WebGL2RenderingContext
@@ -117,7 +132,7 @@ export class Viewer {
     this.renderer = new THREE.WebGLRenderer({canvas, antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'high-performance', preserveDrawingBuffer: false})
     const gl = this.gl = this.renderer.getContext() as WebGL2RenderingContext, info = gl.getExtension('WEBGL_debug_renderer_info')
     const card = info ? String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)) : '', small = matchMedia('(pointer: coarse)').matches
-    this.slow = software.test(card)
+    this.slow = this.patient = software.test(card)
     this.renderer.setPixelRatio(1)
     this.renderer.shadowMap.enabled = true
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap
@@ -603,7 +618,6 @@ export class Viewer {
     const box = (this.canvas.parentElement ?? this.canvas).getBoundingClientRect(), width = Math.max(1, Math.round(box.width)), height = Math.max(1, Math.round(box.height))
     this.ratio = (this.slow ? 1 : Math.min(2, window.devicePixelRatio || 1)) * this.fineness
     this.size = {width, height}
-    this.renderer.setSize(width * this.ratio, height * this.ratio, false)
     this.rig.resize(width, height)
     this.fitTargets(1)
     this.invalidate()
@@ -616,18 +630,20 @@ export class Viewer {
   }
 
   // Something changed: draw again.
-  invalidate() { this.gathered = 0; this.disturbed = true; this.next() }
+  invalidate() { this.gathered = 0; this.disturbed = true; this.changes++; this.next() }
   // While a picture is taken for a file, the one on screen rests.
   private taking = false
   private disturbed = false
   private next() {
     clearTimeout(this.restTimer); this.restTimer = 0
-    if (!this.raf && !this.disposed) this.raf = requestAnimationFrame(this.draw)
+    if (this.aside) this.again = true
+    else if (!this.raf && !this.disposed) this.raf = requestAnimationFrame(this.draw)
   }
   // More hair has arrived. While a head fills up, drawing takes turns with the
   // workers that make the hair: it rests eight times as long as it took.
   private arrived() {
     this.gathered = 0
+    this.changes++
     this.news = true
     if (this.raf || this.restTimer || this.drawing || this.hair.progress.done > .9) return
     // The first shapes all come within a moment, so wait for the last one.
@@ -637,24 +653,74 @@ export class Viewer {
       if (this.hair.progress.done <= .9) this.next()
     }, Math.max(least, this.restUntil - performance.now()))
   }
-  // Notes when the graphics card has finished a picture, and goes on.
-  private follow(from: number) {
-    const {gl} = this, whole = this.hair.progress.first === 1, sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)
-    this.drawing++
+  // Resolves when the graphics card has done everything that it was asked for.
+  private finished() {
+    const {gl} = this, sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)
     gl.flush()
-    const look = () => {
+    return new Promise<void>(resolve => {
+      const look = () => {
+        if (!this.disposed && sync && gl.getSyncParameter(sync, gl.SYNC_STATUS) !== gl.SIGNALED && !gl.isContextLost()) { setTimeout(look, 5); return }
+        gl.deleteSync(sync)
+        resolve()
+      }
+      setTimeout(look, 0)
+    })
+  }
+  // Notes when a picture is finished, and goes on.
+  private async follow(from: number) {
+    const hairs = this.hair.progress.first === 1
+    this.drawing++
+    await this.finished()
+    if (this.disposed) return
+    this.drawing--
+    // The first pictures of a still view also bring new hair to the card.
+    if (this.gathered > 2 && performance.now() - from > 120) this.patient = true
+    this.rested(from, hairs)
+    if (!this.drawing) this.goOn()
+  }
+  private rested(from: number, hairs: boolean) {
+    const now = performance.now()
+    this.restUntil = now + 8 * (now - from)
+    this.events.shown?.()
+    if (hairs && this.hair.release()) { const jobs = this.hair.wanted(); if (jobs) this.events.want(jobs) }
+  }
+  private goOn() {
+    if (this.gathered) { if (this.gathered < this.frames) this.next() }
+    else if (this.news) this.arrived()
+  }
+  // Draws a picture while the page goes on, and puts it there when it is ready.
+  // A still picture comes in pieces, so that a hand that wants to turn the view
+  // does not wait for all of it.
+  private async beside(from: number, moving: boolean, still: boolean, labels: (() => void) | void) {
+    const {changes, frameTarget: {width, height}} = this, hairs = this.hair.progress.first === 1
+    const pieces = still && this.lit && !this.whole && !this.renderer.shadowMap.needsUpdate ? this.hair.pieces(this.bite) : []
+    this.aside = true; this.drawing++
+    let dropped = false
+    if (pieces.length > 1) {
+      const aim = this.slow ? 150 : 30
+      for (const piece of [null, ...pieces]) {
+        const begin = performance.now()
+        this.paint(piece ? [layers.hair] : [layers.solid, layers.core], piece?.objects)
+        await this.finished()
+        if (this.disposed) return
+        if (dropped = this.changes !== changes) break
+        if (piece) this.bite = Math.max(3e4, Math.min(4e6, this.bite * Math.max(.5, Math.min(2, aim / Math.max(1, performance.now() - begin)))))
+      }
+      if (!dropped) { this.paint([layers.marks]); this.gather() }
+    } else {
+      this.paint()
+      if (still) this.gather()
+      await this.finished()
       if (this.disposed) return
-      if (sync && gl.getSyncParameter(sync, gl.SYNC_STATUS) !== gl.SIGNALED && !gl.isContextLost()) { setTimeout(look, 5); return }
-      gl.deleteSync(sync)
-      const now = performance.now()
-      this.restUntil = now + 8 * (now - from)
-      this.events.shown?.()
-      if (whole && this.hair.release()) { const jobs = this.hair.wanted(); if (jobs) this.events.want(jobs) }
-      if (--this.drawing) return
-      if (this.gathered) { if (this.gathered < this.frames) this.next() }
-      else if (this.news) this.arrived()
     }
-    setTimeout(look, 0)
+    this.whole = dropped
+    this.aside = false; this.drawing--
+    // A picture of another size cannot be shown any more.
+    if (!dropped && this.frameTarget.width === width && this.frameTarget.height === height) { this.show(still); labels?.() }
+    if (!moving && !dropped) this.rested(from, hairs)
+    if (!this.slow && still && performance.now() - from < 40) this.patient = false
+    if (this.again || moving || dropped) { this.again = false; this.next() } else this.goOn()
+    if (this.settled) this.calm()
   }
   // Hair is still on its way.
   private get filling() { return !this.bare && !this.hair.complete }
@@ -664,6 +730,7 @@ export class Viewer {
   private readonly draw = (now: number) => {
     this.raf = 0
     if (this.disposed || this.taking) return
+    if (this.aside) { this.again = true; return }
     const passed = now - this.last, dt = Math.min(.1, Math.max(.001, passed / 1000)), continuous = this.wasMoving && passed < 5000
     this.last = now
     const flying = this.rig.tick(now, dt)
@@ -675,13 +742,20 @@ export class Viewer {
     if (filling && this.slow) this.quality = 1 / 8
     this.news = false
 
-    const jobs = this.render(moving, filling)
+    const still = !moving && !filling
+    this.prepare(still, filling)
+    const jobs = this.hair.wanted(), labels = this.events.frame()
     if (jobs) this.events.want(jobs)
-    this.events.frame()
+    if (this.patient) { void this.beside(from, moving, still, labels); return }
+    this.paint()
+    if (still) this.gather()
+    this.show(still)
+    labels?.()
     if (moving) this.next()
-    else this.follow(from)
-    if (this.settled) for (const go of this.settledWaiters.splice(0)) go()
+    else void this.follow(from)
+    if (this.settled) this.calm()
   }
+  private calm() { for (const go of this.settledWaiters.splice(0)) go() }
 
   // The light on the chosen loc. In the hand a loc shows its own color, so that its hairs can be seen.
   private lightUp() { return this.hair.light(performance.now(), this.holdsLoc, this.rig.reducedMotion) }
@@ -723,22 +797,24 @@ export class Viewer {
     this.rig.apply()
     lightUniforms.uSpin.value = i * .618034 % 1
   }
-  private render(moving: boolean, filling: boolean) {
-    const {renderer, rig, model} = this, gathering = !moving && !filling
+  // Everything that a picture needs before its first line is drawn. A still one
+  // is the average of several, and so has smooth edges.
+  private prepare(still: boolean, filling: boolean) {
+    const {renderer, rig, model} = this
     // Points inside one pixel, evenly spread, so edges become smooth.
-    frameUniforms.uFeltFine.value = gathering ? .3 : 1
-    if (gathering) {
+    frameUniforms.uFeltFine.value = still ? .3 : 1
+    if (still) {
       this.frames = this.slow ? 6 : 24
       this.shift(this.gathered)
     } else { rig.jitter = {x: 0, y: 0}; rig.apply(); lightUniforms.uSpin.value = 0 }
     // Too slow for every step of a motion, so the last shade stays until it ends.
-    if (!moving && !this.sheltered && this.head && !this.settings.patch && this.hair.locs.length) {
+    if ((still || filling) && !this.sheltered && this.head && !this.settings.patch && this.hair.locs.length) {
       shelterHead(this.head, this.hair.locs.map(l => l.live), this.hair.locs.map(l => l.info.radius))
       this.sheltered = true
     }
     renderer.info.reset()
     const height = this.size.height * this.ratio * this.scale
-    this.hair.update(rig.camera, height, model.matrixWorld, gathering ? 1 : this.quality, this.fixedLevel)
+    this.hair.update(rig.camera, height, model.matrixWorld, still ? 1 : this.quality, this.fixedLevel)
     this.floor.update(rig.pitch, rig.density(), !this.settings.patch)
     // The studio turns with the viewer, so the light is good from all sides.
     if (this.lights.follow(rig.yaw, rig.pitch)) this.hair.shadowChanged = true
@@ -748,21 +824,35 @@ export class Viewer {
       this.shadowed = this.hair.progress.first === 1
     }
     this.extras.update(rig.camera, height)
-    const shaded = this.lights.share(renderer)
+    this.lit = this.lights.share(renderer)
     renderer.setRenderTarget(this.frameTarget)
     renderer.setClearColor(0, 0); renderer.clear()
-    renderer.render(this.scene, rig.camera)
-    if (gathering) {
-      this.finish.gather(renderer, this.frameTarget.texture, this.sumTarget, 1 / (this.gathered + 1))
-      this.gathered++
-      // A picture from before the first shadows does not count.
-      if (!shaded) { this.gathered = 0; this.next() }
-    }
-    this.finish.present(renderer, gathering ? this.sumTarget.texture : this.frameTarget.texture, null, this.size.width / this.size.height)
-    return this.hair.wanted()
+  }
+  // Draws the scene, or only some layers of it and of the hair only `some`.
+  private paint(which?: number[], some?: THREE.Object3D[]) {
+    const {renderer, rig: {camera}} = this, others = some ? this.hair.hideBut(some) : []
+    if (which) { camera.layers.disableAll(); for (const layer of which) camera.layers.enable(layer) }
+    renderer.setRenderTarget(this.frameTarget)
+    renderer.render(this.scene, camera)
+    camera.layers.enableAll()
+    for (const object of others) object.visible = true
+  }
+  // Adds the picture to the average of a still view.
+  private gather() {
+    this.finish.gather(this.renderer, this.frameTarget.texture, this.sumTarget, 1 / (this.gathered + 1))
+    this.gathered++
+    // A picture from before the first shadows does not count.
+    if (!this.lit) { this.gathered = 0; this.next() }
+  }
+  // Puts the last picture on the page. The canvas gets a new size only now, so
+  // that it is never empty.
+  private show(still: boolean) {
+    const {renderer, canvas, ratio, size: {width, height}} = this
+    if (canvas.width !== Math.floor(width * ratio) || canvas.height !== Math.floor(height * ratio)) renderer.setSize(width * ratio, height * ratio, false)
+    this.finish.present(renderer, (still ? this.sumTarget : this.frameTarget).texture, null, width / height)
   }
 
-  get settled() { return this.gathered >= this.frames && (this.bare || this.hair.complete) && this.shade.settled && !this.shadeTimer && this.skins.settled && !this.openTimer && (!!this.head || !!this.settings.patch) }
+  get settled() { return this.gathered >= this.frames && !this.aside && (this.bare || this.hair.complete) && this.shade.settled && !this.shadeTimer && this.skins.settled && !this.openTimer && (!!this.head || !!this.settings.patch) }
   // Resolves when everything in view is finished and smooth.
   async whenSettled() {
     while (!this.settled) {
@@ -816,8 +906,8 @@ export class Viewer {
           while (hair.waiting && !over()) { progress(before + share * (done + some.length - hair.waiting) / all.length); await pause(40) }
           if (over()) return null
           draw(layer)
+          await this.finished()
           if (some !== exact) { hair.letGo(); done += some.length }
-          await pause()
         }
         before += share
       }

@@ -37,6 +37,7 @@ export function Callout({small}: {small: boolean}) {
   const card = useRef<HTMLDivElement>(null), line = useRef<SVGPolylineElement>(null), dot = useRef<HTMLSpanElement>(null)
   useEffect(() => {
     if (!id) return
+    let over = false
     const place = () => {
       const at = byHair ? lab.viewer.extras.along(id, share.current, lab.grip.id === id ? lab.grip.index : -1) : alongLoc(id), box = card.current
       if (!at || !box) return
@@ -50,14 +51,18 @@ export function Callout({small}: {small: boolean}) {
       let y = side ? inside(spot.y - h / 2, free.top, free.bottom - h) : under ? spot.y + gap : Math.max(free.top, spot.y - gap - h)
       // On a small screen the axis figure lies within the free part, in its upper right corner.
       if (small && x + w > width - 124 && y < 184) { if (184 + h < free.bottom) y = 184; else x = Math.max(free.left, width - 124 - w) }
-      box.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`
-      box.style.visibility = seen ? 'visible' : 'hidden'
       const ends = side ? [[x + (side < 0 ? w : 0) - side * 10, y + h / 2], [x + (side < 0 ? w : 0), y + h / 2]] : [[inside(spot.x, x + 14, x + w - 14), y > spot.y ? y : y + h]]
-      line.current?.setAttribute('points', seen ? [[spot.x, spot.y], ...ends].map(p => p.map(v => v.toFixed(1)).join()).join(' ') : '')
-      if (dot.current) { dot.current.style.transform = `translate(-50%, -50%) translate(${spot.x.toFixed(1)}px, ${spot.y.toFixed(1)}px)`; dot.current.style.visibility = seen ? 'visible' : 'hidden' }
+      return () => {
+        if (over) return
+        box.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`
+        box.style.visibility = seen ? 'visible' : 'hidden'
+        line.current?.setAttribute('points', seen ? [[spot.x, spot.y], ...ends].map(p => p.map(v => v.toFixed(1)).join()).join(' ') : '')
+        if (dot.current) { dot.current.style.transform = `translate(-50%, -50%) translate(${spot.x.toFixed(1)}px, ${spot.y.toFixed(1)}px)`; dot.current.style.visibility = seen ? 'visible' : 'hidden' }
+      }
     }
-    place()
-    return lab.onFrame(place)
+    place()?.()
+    const stop = lab.onFrame(place)
+    return () => { over = true; stop() }
   }, [id, byHair, small, brief, open])
   if (!id) return null
   const told = peak && <span className="ml-1.5 text-xs font-normal text-muted-foreground">{peak}</span>
