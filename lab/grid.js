@@ -2,6 +2,7 @@ import {shell,slots as standard} from './head-data.js'
 import {surfaceGuard} from './skin-correction.js'
 import {evenHalf} from './hair/even.js'
 import {countedBy} from './hair/holes.js'
+import {strayed,strayOf} from './hair/stray.js'
 import {Vector3 as V} from 'three'
 const {sin,cos,floor,round,min,max,abs}=Math
 export function surface(x,a,refine=false){
@@ -34,8 +35,10 @@ const digits=n=>String(n).padStart(2,'0')
 const nameOf=(sign,c,j,crown)=>(sign<0?'L':'R')+digits(c+1)+'.'+digits(c===0?(j===crown?6:j===5?crown+1:j+1):j+1)
 /** Number of the even parting in `patterns` of settings.js: every loc gets the same number of hairs. */
 export const evenly=3
-/** Two settings with the same text have the same grid. Only the even parting looks at the hair of the head. */
-export const gridKey=s=>s.pattern===evenly?JSON.stringify([s.count,s.pattern,s.seed,...countedBy(s),s.shares??null]):s.count+' '+s.pattern
+/** Two settings with the same text have the same grid. The even parting looks at the hair of the head, and where the parts of a hand lie is the chance of the head. */
+export const gridKey=s=>{const far=strayOf(s);return s.pattern===evenly?JSON.stringify([s.count,s.pattern,s.seed,...countedBy(s),s.shares??null,...(far?[far]:[])]):s.count+' '+s.pattern+(far?` ${s.seed} ${far}`:'')}
+/** Do the borders between the sections move when something else about the head changes? */
+export const shifts=s=>s.pattern===evenly||strayOf(s)>0
 /** Settings together with the share of hair that single locs shall have (`share` of their own values, see `fields` in design.js). Only the even parting takes it. */
 export const withShares=(s,edits)=>{
  if(s.pattern!==evenly||!edits)return s
@@ -45,9 +48,11 @@ export const withShares=(s,edits)=>{
 /** Have both heads the same locs, so that what belongs to one of them still has a place? In the even parting the borders move with the hair of the head. As long as every column has as many locs as before, a name means the same loc. */
 export const sameLocs=(a,b)=>a.count===b.count&&a.pattern===b.pattern&&(a.pattern!==evenly||gridKey(a)===gridKey(b)||namesOf(a)===namesOf(b))
 const namesOf=s=>partition(s).map(c=>c.id).join()
-const evens=new Map()
-/** The sections of a head: name, place, size and direction. @param {object} settings - count; pattern, see `patterns` in settings.js; for the even parting also what decides where the hair stands, and `shares`. Its sections carry `even` */
+const evens=new Map(),know=(key,slots)=>{while(evens.size>=8)evens.delete(evens.keys().next().value);evens.set(key,slots)}
+/** The sections of a head: name, place, size and direction. @param {object} settings - count; pattern, see `patterns` in settings.js; how far the parts stray, see `strayOf`; for the even parting also what decides where the hair stands, and `shares`. Sections whose borders move with the head carry `even` */
 export function partition(settings){
+ const far=strayOf(settings)
+ if(far){const key=gridKey(settings);let slots=evens.get(key);if(!slots){slots=strayed(partition({...settings,'hair.partStray':0}),far,settings.seed,sectionAt);know(key,slots)}return slots}
  if(settings.count===134&&settings.pattern===0)return standard
  const {count,pattern}=settings,slots=[],cols=max(1,round(6*Math.sqrt(count/134))),even=pattern===evenly,key=even?gridKey(settings):''
  if(even&&evens.has(key))return evens.get(key)
@@ -75,6 +80,6 @@ export function partition(settings){
     }
    })
  }
- if(even){while(evens.size>=8)evens.delete(evens.keys().next().value);evens.set(key,slots)}
+ if(even)know(key,slots)
  return slots
 }

@@ -60,7 +60,7 @@ function GrownHair() {
   return <>
     <GrownRows on="hair" />
     {!pair && <><SettingRow name="count" /><LocsToday /></>}
-    <Folds holds={{...grownFolds('hair'), ...lies, Parting: ['pattern', 'scatter']}}><GrownMore on="hair" /><HowTheyLie /><Parting><SettingRow name="scatter" /></Parting></Folds>
+    <Folds holds={{...grownFolds('hair'), ...lies, Parting: ['pattern', 'hair.partStray', 'scatter']}}><GrownMore on="hair" /><HowTheyLie /><Parting><SettingRow name="hair.partStray" /><SettingRow name="scatter" /></Parting></Folds>
   </>
 }
 

@@ -21,7 +21,7 @@ import {drawPlan, firstUnused, trialKey} from './draw-study.js'
 import {filamentFlexure, poseFilament, resetFilament} from './filament.js'
 import {advanceReleased, movedGuides, movedHead} from './filament-motion.js'
 import {footprint, hairId, production, sectionLedger} from './follicles.js'
-import {adjacent, evenly, gridKey, partition, sameLocs, withShares} from './grid.js'
+import {adjacent, evenly, gridKey, partition, sameLocs, shifts, withShares} from './grid.js'
 import {closestHair, free, geometryFor, gripAt, materialLength, sample, trace} from './individual.js'
 import {advance as moveProbes, anchor, makeProbes, poseTip} from './probes.js'
 import {Parting} from './parting/session.js'
@@ -924,7 +924,7 @@ export class Simulation {
     if (regrid) {
       this.edits = {}
       this.notice('The scalp was parted again. Undo brings the previous locs back.')
-    } else if (next.pattern === evenly) Object.assign(this, this.chosenThen(next, this.events))
+    } else if (shifts(next) || shifts(this.settings)) Object.assign(this, this.chosenThen(next, this.events))
     if (key === 'seed') this.regroupAll()
     Object.assign(this.settings, change)
     if (key === 'slack') { this.relink(); this.measure(); this.touch('state'); return }
@@ -940,7 +940,7 @@ export class Simulation {
     const bare = sameValue(withoutScalp(next), withoutScalp(this.settings)) && !scalpKeys.some(key => next[key] !== this.settings[key] && this.shapes(key))
     if (!bare) this.keepCare(next)
     if (next.seed !== this.settings.seed) this.regroupAll()
-    if (!regrid && next.pattern === evenly) Object.assign(this, this.chosenThen(next, this.events))
+    if (!regrid && (shifts(next) || shifts(this.settings))) Object.assign(this, this.chosenThen(next, this.events))
     this.settings = next
     if (bare) { this.reskin(); return }
     if (regrid) this.edits = {}
@@ -1185,7 +1185,7 @@ export class Simulation {
   randomize(onlySeed = this.scope === 'seeds', from = this.settings.seed, fitting = false) {
     const s = this.settings, next = varied(s, this.locks, specs, shuffleSeed(from), onlySeed, fitting ? stageDiameters : null)
     const same = sameLocs(s, next), edits = same ? this.edits : {}, events = eventsFor(this.care, withShares(s, this.edits), withShares(next, edits))
-    this.applyTrial({settings: next, edits, pair: !same ? crownPair : next.pattern === evenly ? this.chosenThen(next, events).pair : this.pair, locks: [...this.locks], events})
+    this.applyTrial({settings: next, edits, pair: !same ? crownPair : shifts(next) || shifts(s) ? this.chosenThen(next, events).pair : this.pair, locks: [...this.locks], events})
   }
 
   // ---- Trial plans ----------------------------------------------------------

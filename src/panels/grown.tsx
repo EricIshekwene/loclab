@@ -16,8 +16,8 @@ interface Fold { title: string; keys: string[] }
 const rows = hairSettings as (Item & {panel: string})[], name = (key: string) => 'hair.' + key
 // Which of the engine's cards are on which card here.
 const cards: Record<string, Where> = {Head: 'head', Hair: 'hair', Growth: 'growth', Life: 'growth', Care: 'growth', Surroundings: 'growth'}
-// The first day belongs to the hair, whatever card the engine puts it on.
-const firstDay = ['start', 'startMm', 'startUneven', 'startAreas', 'startAbove', 'startGel'].map(name)
+// The first day and the parts belong to the hair, whatever card the engine puts them on.
+const firstDay = ['start', 'startMm', 'startUneven', 'startAreas', 'startAbove', 'startGel', 'partStray'].map(name)
 export const cardOf = (key: string): Where => firstDay.includes(key) ? 'hair' : cards[rows.find(r => r.key === key)?.panel ?? ''] ?? 'growth'
 
 const layout: Record<Where, {top: string[]; folds: Fold[]}> = {
@@ -43,7 +43,8 @@ const layout: Record<Where, {top: string[]; folds: Fold[]}> = {
     ],
   },
 }
-const placed = new Set(Object.values(layout).flatMap(({top, folds}) => [...top, ...folds.flatMap(f => f.keys)]))
+// The row for irregular parts stands below the pattern, in hair.tsx.
+const placed = new Set([name('partStray'), ...Object.values(layout).flatMap(({top, folds}) => [...top, ...folds.flatMap(f => f.keys)])])
 for (const {key, common} of rows) if (!placed.has(key)) {
   const {top, folds} = layout[cardOf(key)]
   if (common || !folds.length) top.push(key); else folds.at(-1)!.keys.push(key)

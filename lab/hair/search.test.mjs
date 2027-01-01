@@ -29,7 +29,7 @@ test('wishes are checked, and get what was left out',()=>{
 })
 test('locs of 8 mm on a head of 120: the person is moved, what is locked stays, and the same number gives the same head',{timeout:240e3},async()=>{
  const locks=new Set(['count','ageDays','hair.growthSpeed','hair.start']),ask={settings,locks,wants:{width:{value:8}},seed:31,grow:some(8)},rounds=[],h=await findHead({...ask,onRound:r=>rounds.push(r)})
- assert.equal(h.fits,true,JSON.stringify(h.spans));assert.equal(h.good,h.of);assert.equal(h.day,400);assert.equal(h.settings.count,120);assert.equal(h.settings['hair.growthSpeed'],settings['hair.growthSpeed']);assert.equal(h.settings['hair.start'],settings['hair.start'])
+ assert.equal(h.fits,true,JSON.stringify(h.spans));assert.equal(h.good,h.of);assert.equal(h.day,400);assert.equal(h.settings.count,120);assert.equal(h.settings['hair.growthSpeed'],settings['hair.growthSpeed']);assert.equal(h.settings['hair.start'],settings['hair.start']);assert.equal(h.settings['hair.partStray'],0,'every loc gets the same number of hairs only between clean parts')
  assert.ok(h.size>0&&h.size<3,`moved by ${h.size}`);near(h.size,Math.sqrt(Object.values(h.moves).reduce((a,m)=>a+m*m,0)),1e-3,'all moves together');assert.ok(rounds.length>=2&&rounds.at(-1).step==='head')
  const again=await growHere(h,[400],{ids:h.rows.map(r=>r.id)});for(const {id,rows:[r]} of again)assert.deepEqual({id,...r},h.rows.find(x=>x.id===id),'the case that comes back is that head')
  const twin=await findHead(ask);assert.deepEqual(twin.settings,h.settings);assert.deepEqual(twin.edits,h.edits)

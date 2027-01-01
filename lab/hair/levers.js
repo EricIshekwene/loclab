@@ -9,9 +9,11 @@ import {prefix} from './settings.js'
 import {variables} from './variables.js'
 const {hypot,max}=Math
 
+/** These say how much the locs of one head differ. They move no result of the head. */
+const unequal=new Set(['partStray'])
 /** Values that go into a result by their own size (bell, even), or by how many times larger they are (logbell). `count` is the number of locs of the head, the last two are the thickness of its hairs, which the living scalp keeps. */
 export const levers=Object.freeze([
- ...variables.filter(movable).map(v=>({key:prefix+v.key,times:v.spread.law==='logbell'})),
+ ...variables.filter(v=>movable(v)&&!unequal.has(v.key)).map(v=>({key:prefix+v.key,times:v.spread.law==='logbell'})),
  {key:'scalp.hairWide',times:true},{key:'scalp.hairThin',times:true},{key:'count',times:true},
 ])
 /** Values of which there are a few only, with their number. */

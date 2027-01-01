@@ -385,6 +385,10 @@ of('frizz.js',[
 ])
 of('levers.js',[['places=[[«.2»,0]','Places that stand for a whole head, in the directions of the map of the scalp','rad',null,computing]])
 within('levers.js',[['','',19,'The other places that stand for a whole head, and the smallest number whose logarithm is taken',computing]])
+of('stray.js',[
+ ['farthest=«.3»','How far the border between two sections strays at the most, against the narrower of the two','share',[.1,.5],assumption,'','how clean parts are was never measured'],
+ ['?0:«512»','First number of a column on the right','',null,computing],['toFixed(«9»)','Digits by which two columns are the same','',null,computing],
+])
 within('even.js',[['','',4,'Outermost place and first columns of the grid as in lab/grid.js, and a number that stands for "never"',computing]])
 within('person.js',[['','',4,'Heads that are kept aside (9001 to 9112), tries, largest number of a head',computing]])
 within('record.js',[['','',1,'Rounding',computing]])
@@ -394,7 +398,7 @@ within('square.js',[['','',17,'Number of a head, points of a hair, smooth curve 
 within('summary.js',[['','',1,'Rounding',computing]])
 within('vectors.js',[['','',1,'Rounding',computing]])
 within('way.js',[['','',17,'Axes along a smooth curve',maths]])
-within('random.js',[['','',117,'Draws at random from counters (murmur3), what each draw is for, polynomials of the normal distribution',maths]])
+within('random.js',[['','',118,'Draws at random from counters (murmur3), what each draw is for, polynomials of the normal distribution',maths]])
 within('mathx.js',[['','',62,'e to a power, logarithm, sine, cosine, angle (fdlibm)',maths]])
 within('checksum.js',[['','',19,'Checksum of a head (murmur3)',maths]])
 /** @type {readonly {file:string,text:string,at:number,value:number,what:string,unit:string,low:?number,high:?number,evidence:string,ids:string,note:string}[]} `at` = where the number begins in the text */

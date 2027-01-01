@@ -77,7 +77,8 @@ export function judge(wants,rows){
 const ofScalp=Object.fromEntries(scalpSettings.map(v=>[v.key,v])),thick={'scalp.hairWide':.12,'scalp.hairThin':.12},countSpread=.45
 /** The head with which a search begins, and how it changes when it is moved. */
 function personOf({settings,locks,seed,even}){
- const base=varied(settings,locks,specs,seed);if(even&&!locks.has('pattern'))base.pattern=evenly
+ // A width for every loc asks for the same number of hairs in every loc, and for clean parts.
+ const tidy=s=>{if(even&&!locks.has('pattern'))s.pattern=evenly;if(even&&!locks.has(prefix+'partStray'))s[prefix+'partStray']=0;return s},base=tidy(varied(settings,locks,specs,seed))
  const values=valuesOf(base),names=new Map(levers.map((l,i)=>[l.key,i])),at=levers.map(({key})=>leverOf(levers[names.get(key)],base[key])),tight=(key,x)=>{const {min:a,max:b,step}=ofScalp[key];return min(b,max(a,round(x/step)*step))}
  /** Value of a lever at a move, in the settings. */
  const moved=(key,m)=>!m?base[key]:key==='count'?min(800,max(6,2*round(base.count*exp(countSpread*m)/2))):thick[key]?tight(key,base[key]*exp(thick[key]*m)):movedTo(key.slice(prefix.length),seed,values,m)
@@ -87,7 +88,7 @@ function personOf({settings,locks,seed,even}){
   way:(i,m)=>{const {key}=levers[i];return !m?0:key==='count'?countSpread*m:thick[key]?thick[key]*m:leverOf(levers[i],moved(key,m))-at[i]},
   /** Settings of the moved person. */
   with(moves){
-   const s={...base,...drawHair(settings,locks,seed,Object.fromEntries(Object.entries(moves).filter(([k])=>k.startsWith(prefix)).map(([k,m])=>[k.slice(prefix.length),m])))}
+   const s=tidy({...base,...drawHair(settings,locks,seed,Object.fromEntries(Object.entries(moves).filter(([k])=>k.startsWith(prefix)).map(([k,m])=>[k.slice(prefix.length),m])))})
    for(const key of ['count',...Object.keys(thick)])if(moves[key])s[key]=moved(key,moves[key])
    if(s['scalp.hairThin']>s['scalp.hairWide'])s['scalp.hairThin']=s['scalp.hairWide'];return s
   },

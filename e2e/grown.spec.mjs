@@ -6,7 +6,7 @@ const {hairSettings, switches} = createRequire(import.meta.url)('../lab/settings
 const on = {'hair.on': true}
 // Where the settings of the hair are: on top of a card, or in one of its folds.
 const cards = {
-  Hair: ['Shape of the coils', 'Thickness and color', 'Before the locs', 'Grip and water'], Head: [],
+  Hair: ['Shape of the coils', 'Thickness and color', 'Before the locs', 'Grip and water', 'Parting'], Head: [],
   Growth: ['How long hairs grow and rest', 'What changes their speed', 'Washing and products', 'Retwists and roots', 'Sleep, sport and touch', 'Air, sun and dust'],
 }
 // The locs on screen: how long they are, and whether they are drawn from their hairs.

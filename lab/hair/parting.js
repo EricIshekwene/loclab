@@ -12,7 +12,7 @@
 //   split            the part that lies nearer to the middle of the head or further to the front keeps the name, the other one gets a letter: L01.06 and L01.06b
 //   newpart          names of the regular grid with the new number, as in settings with that number; the same for `start` with a number
 //   combine          no name changes, and no section: both locs keep their roots. The same holds for hair from outside (`addhair`, `repair` in events.js), which has no root here
-import {adjacent,evenly,gridKey,overlap,partition,sectionAt,surface} from '../grid.js'
+import {adjacent,evenly,gridKey,overlap,partition,sameLocs,sectionAt,surface} from '../grid.js'
 import {careOf,until} from './care.js'
 import {countedBy} from './holes.js'
 const {abs,cos,floor,hypot,max,min}=Math
@@ -122,18 +122,18 @@ export function told(s,events,holes){
 export const checkNames=(s,events)=>{told(s,events,()=>1)}
 
 const sameBox=(a,b)=>a.every((x,i)=>abs(x-b[i])<1e-9),within=(box,[u,v])=>abs(u-box[0])<=abs(box[2])/2&&abs(v-box[1])<=box[3]/2
-/** What stays on a list when the head changes, or when something else on the list does. A loc is known by the piece of scalp on which it stands, so an event stays as long as the loc of that name stands on the same piece on that day. In the even parting the borders move with the hair of the head: there it is enough when the middle of the loc still lies in its old section, except for single hairs. What is new on the list is not touched.
+/** What stays on a list when the head changes, or when something else on the list does. A loc is known by the piece of scalp on which it stands, so an event stays as long as the loc of that name stands on the same piece on that day. In the even parting the borders move with the hair of the head, and where parts stray with its chance: there it is enough when the middle of the loc still lies in its old section, except for single hairs. What is new on the list is not touched.
  * @param {object[]} events - the list, in the order in which it is done @param {object} next - settings of the head for which it has to be right
  * @param {object} s - settings for which it was right until now @param {object[]} [before] - the list as it was, when something on it has changed
  * @param {(box:number[])=>boolean} [sameHoles] - do both heads have the same hair holes on this piece of scalp? Single hairs are known by the number of their hole
  * @returns {object[]} the events that stay; one that named several locs can be left with fewer of them
  */
 export function stillRight(events,next,s,before=events,sameHoles=()=>true){
- const stood=new Map(),key=e=>JSON.stringify([e.id,e.day,e.where.locs]),kept=[]
+ const stood=new Map(),key=e=>JSON.stringify([e.id,e.day,e.where.locs]),kept=[],same=sameLocs(next,s)
  erasOf(s,before,(e,cells)=>{if(e.where?.locs)stood.set(key(e),new Map(cells.filter(c=>e.where.locs.includes(c.id)).map(c=>[c.id,c])));return e})
  erasOf(next,events,(e,cells)=>{
   const was=e.where?.locs&&stood.get(key(e));if(!was){kept.push(e);return e}
-  const locs=e.where.locs.filter(id=>{const c=cells.find(c=>c.id===id),o=was.get(id);return c&&o&&(sameBox(c.box,o.box)||!e.holes&&c.even&&o.even&&within(o.box,c.box))})
+  const locs=e.where.locs.filter(id=>{const c=cells.find(c=>c.id===id),o=was.get(id);return c&&o&&(sameBox(c.box,o.box)||!e.holes&&(c.even&&o.even||same)&&within(o.box,c.box))})
   if(!locs.length||e.kind==='combine'&&locs.length<2||e.holes&&!sameHoles(was.get(locs[0]).box))return null
   const x=locs.length===e.where.locs.length?e:{...e,where:{locs}};kept.push(x);return x
  })

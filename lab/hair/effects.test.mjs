@@ -22,8 +22,8 @@ const along=(l,name)=>{let sum=0,long=0;for(const p of l.body()){sum+=l[name][p.
 
 /** What a person has to be like, or what has to be looked at, for a variable to matter. Everything else matters for the usual person within a year. */
 const needs={beforeMm:{before:2},coverWhat:{coverHours:4},oldSlowing:{age:70},separateBy:{}}
-/** These do nothing to the life of a loc. They are seen elsewhere: how hairs lie (shape.test.mjs), their colour and how many there are (case.test.mjs, loose.test.mjs, fibre.test.mjs), and where on the head hair is shorter (areas.test.mjs). */
-const elsewhere=['sex','curlSpread','curlAlong','flipChance','whiteFrom','startAreas']
+/** These do nothing to the life of a loc. They are seen elsewhere: how hairs lie (shape.test.mjs), their colour and how many there are (case.test.mjs, loose.test.mjs, fibre.test.mjs), where on the head hair is shorter (areas.test.mjs), and how clean the parts are (stray.test.mjs). */
+const elsewhere=['sex','curlSpread','curlAlong','flipChance','whiteFrom','startAreas','partStray']
 const another=(x,{min:low,max:high,options})=>options?(x+1)%options.length:x>0&&2*x<=high?2*x:x>low?(x+low)/2:low+(high-low)/4
 
 test('every value of a person changes what becomes of a loc',()=>{
