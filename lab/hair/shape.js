@@ -24,6 +24,8 @@ const freely=.035,densely=.09
 const longestTurn=12
 /** Hair from its hole on in which its points are spread evenly over its line [mm]: about one turn of a coil. */
 const rootZone=6
+/** A loose root end that is wound round hairs of a neighbour goes round there with this rise: loc per mm of hair. @source assumption: turn beside turn, a bit open */
+const windRise=.15
 /** Hair on which a coil slows down and turns the other way [mm]: half a turn. @source assumption: a change of hand between two coils that stay on one line */
 const turnRound=3
 /** How strands lie in a start or a retwist: number of strands that wind round each other (0 = loose hair), how far from the middle they run and how thick they are [share of the half width of the loc].
@@ -40,6 +42,8 @@ export function places(count){
  const n=ceil(sqrt(count))+2,all=[];for(let r=-n;r<=n;r++)for(let c=-n;c<=n;c++){const y=c+(r&1)/2,z=r*sqrt(3)/2;all.push([r,c,y,z,hypot(y,z)])}
  return all.sort((a,b)=>a[4]-b[4]||a[0]-b[0]||a[1]-b[1]).slice(0,count)
 }
+/** The honeycomb places right outside those of `count` hairs, about one round. */
+const outside=count=>places(count+ceil(8*sqrt(count))).slice(count)
 /** Gives every hole the place in the cross section that lies on its side: holes and places are cut into the same strips and paired in order. @param {ArrayLike<number>} at - x y of every hole [mm] */
 export function placed(at,count){
  const own=places(count),rows=max(1,round(sqrt(count))),byX=Array.from({length:count},(_,k)=>k).sort((a,b)=>at[2*a]-at[2*b]||a-b),mine=own.map((_,k)=>k).sort((a,b)=>own[a][2]-own[b][2]||a-b),out=new Array(count),each=ceil(count/rows)
@@ -120,11 +124,12 @@ export function guideOf(S,count){
  * @param {object} o
  * @param {object|object[]} o.block - result of `readInside`, or all of them for this hair, ordered by `along` (`insideFor`) @param {number} [o.every] - distance of the points along a hair [mm] @param {(k:number)=>boolean} [o.want] - holes whose hairs are needed from end to end
  * @param {number|((k:number)=>number)} [o.stubs] - of all other hairs that stand in the skin, make so much from the skin on [mm]; 0 = leave them out
+ * @param {object} [o.ties] - hairs that cross to or from a neighbour, see `crossersOf` in ties.js; without it every hair of the loc is drawn in it, and no other
  * @param {object} [o.way] - axes along the loc, see way.js @param {ArrayLike<number>} [o.holes] - x y z of every hole, in the axes of `way` [mm] @param {ArrayLike<number>} [o.exit] - direction in which every hair leaves the skin, in the same axes
  * @param {{side:number[],along:number[],out:number[],above:(x:number,y:number,z:number)=>number}} [o.ground] - the skin under the loc: x and y of the section, direction out of it, and the height of a place above it [mm]
- * @param {(hair:{hole:number,generation:number,points:Float32Array,places:Float32Array,count:number,step:number,whole:boolean,standing:boolean,height:number,cut:number,mm:number})=>void} take - gets every hair, from its root end to its tip: x y z of its points, their places along the loc [mm], hair between two points [mm]; `whole` = false when only its first part was made; `height` = 0 in the middle of the loc, 1 at its surface; `cut` = hair that was made before the tip [mm]; `mm` = its whole length. The lists are used again for the next hair
+ * @param {(hair:{hole:number,generation:number,points:Float32Array,places:Float32Array,count:number,step:number,whole:boolean,standing:boolean,height:number,cut:number,mm:number})=>void} take - gets every hair, from its root end to its tip: x y z of its points, their places along the loc [mm], hair between two points [mm]; `whole` = false when only its first part was made; `height` = 0 in the middle of the loc, 1 at its surface; `cut` = hair that was made before the tip [mm]; `mm` = its whole length; `guest` = its entry in `ties.guests` when it comes from a neighbour, then `hole` is a hole of that loc. The lists are used again for the next hair
  */
-export function hairsOf(S,{block,every=.5,want=()=>true,stubs=0,way=upright,holes,exit,ground=level},take){
+export function hairsOf(S,{block,every=.5,want=()=>true,stubs=0,way=upright,holes,exit,ground=level,ties=null},take){
  const {loc,at,site,outer,inside,styleAt,n,skin,s,phase,wide,pack,ord,cont}=S,v=loc.values,c=loc.clock,blocks=Array.isArray(block)?block:[block]
  const windowOf=q=>{let w=S.windows.get(q);if(!w){const d=t=>draw(loc.seed,P.place,loc.id,q,t),a=2*PI*d(11);w={c:cos(a),s:sin(a),row:d(12),col:d(13),flip:d(14)<.5?-1:1};S.windows.set(q,w)}return w}
  const wave=[0,0,0],two=[0,0,0],one=[0,0,0]
@@ -173,12 +178,12 @@ export function hairsOf(S,{block,every=.5,want=()=>true,stubs=0,way=upright,hole
   * @equation share that is still in them = order^2 (3 - 2 order): few leave at first, then many at once, as a twist opens
   * @source assumption, read off the photos of day 20 and month 5: a coil of three weeks shows hardly a hair outside, a loc of five months has almost none left inside
   */
- const left=(k,x,o)=>{
-  if(o<=0)return 0;const q=(x+1e4)/11,a=floor(q),f=rise(q-a,0,1),d=site[k][4]/outer,r=(1-f)*draw(loc.seed,P.place,loc.who[k],a,21)+f*draw(loc.seed,P.place,loc.who[k],a+1,21),t=.5*d*d+.5*r,u=t<.5?2*t*t:1-2*(1-t)*(1-t);return rise(o*o*(3-2*o)-u,-.08,.08)
+ const left=(p,who,x,o)=>{
+  if(o<=0)return 0;const q=(x+1e4)/11,a=floor(q),f=rise(q-a,0,1),d=min(1,p[4]/outer),r=(1-f)*draw(loc.seed,P.place,who,a,21)+f*draw(loc.seed,P.place,who,a+1,21),t=.5*d*d+.5*r,u=t<.5?2*t*t:1-2*(1-t)*(1-t);return rise(o*o*(3-2*o)-u,-.08,.08)
  }
- /** Place in the body of the loc, counted along a straight one: hair k at the hair number x. `lead` 0 = without its waves. */
- const inBody=(k,x,speed,lead,at)=>{
-  const p=site[k],q=max(0,min(n-1e-6,x/piece-S.first)),i=floor(q),f=q-i,z=of(s,i,f),R=.5*(wide[min(n-1,i)]*(1-f)+wide[min(n-1,i+1)]*f),o=left(k,x,min(1,max(0,of(ord,min(n-1,i),f)))),cc=of(cont,min(n-1,i),f)
+ /** Place in the body of the loc, counted along a straight one: a hair with the place p in the cross section, at the hair number x. k = hole beside which it lies in a strand. `lead` 0 = without its waves. */
+ const inBody=({k,p,who},x,speed,lead,at)=>{
+  const q=max(0,min(n-1e-6,x/piece-S.first)),i=floor(q),f=q-i,z=of(s,i,f),R=.5*(wide[min(n-1,i)]*(1-f)+wide[min(n-1,i+1)]*f),o=left(p,who,x,min(1,max(0,of(ord,min(n-1,i),f)))),cc=of(cont,min(n-1,i),f)
   let px=p[2]/outer*R,py=p[3]/outer*R,pz=0
   if(o>.005){
    const turn=phase[i]+f*(phase[i+1]-phase[i]);inStrand(k,i,R,turn,s1);inStrand(k,min(n-1,i+1),R,turn,s2);if(!(s1[0]<=1e9)){s1[0]=s2[0];s1[1]=s2[1];s1[2]=s2[2]}if(!(s2[0]<=1e9)){s2[0]=s1[0];s2[1]=s1[1];s2[2]=s1[2]}
@@ -230,42 +235,46 @@ export function hairsOf(S,{block,every=.5,want=()=>true,stubs=0,way=upright,hole
   if(last<2)return;let sum=0;runs2[0]=0;for(let i=0;i<=last;i++){const a=3*i;if(i)runs2[i]=sum+=hypot(points[a]-points[a-3],points[a+1]-points[a-2],points[a+2]-points[a-1]);middle[a]=points[a];middle[a+1]=points[a+1];middle[a+2]=points[a+2];middle[3*last+3+i]=places[i]}
   for(let i=1,j=1;i<last;i++){const goal=sum*i/last;while(j<last&&runs2[j]<goal)j++;const l=runs2[j]-runs2[j-1],t=l>1e-9?(goal-runs2[j-1])/l:0,b=3*j;for(let c=0;c<3;c++)points[3*i+c]=middle[b-3+c]+t*(middle[b+c]-middle[b-3+c]);const w=3*last+3+j;places[i]=middle[w-1]+t*(middle[w]-middle[w-1])}
  }
- const hair=(k,gen,tip,root,speed,standing,cut,upTo)=>{
-  // Way along the hair from the skin, in hair numbers: 0 at the skin of today, `give` where the loc takes the hair.
-  const p=site[k],who=loc.who[k],run=loc.run[k],zero=skin+run,mm=(root-tip)*speed,all=max(3,ceil(mm/every)+1),step=mm/(all-1),part=min(all,max(3,ceil(upTo/step)+2)),count=min(all,part+ceil(max(3,min(v.turnMm,longestTurn))/step)),stands=zero-root,length=zero-tip
-  const x0=holes?holes[3*k]:at[2*k],y0=holes?holes[3*k+1]:at[2*k+1],z0=holes?holes[3*k+2]:0,e0=exit?exit[3*k]:out[0],e1=exit?exit[3*k+1]:out[1],e2=exit?exit[3*k+2]:out[2]
+ /** Lays one hair. Way along it: hair numbers from the skin on, 0 at the skin of today, `give` where the loc takes the hair.
+  * @param {object} one - k, p, who as for `inBody`; zero = place of the skin for this hair; start, exit = its hole and its direction there; takes = place at which the loc takes it; give; guest = what else is known about a hair of a neighbour.
+  *  A loose root end that is wound into another loc begins there instead: start = that place, exit = direction from there to this loc, along = direction in which it goes round there, wound = hair that does [mm], low = height of that place [mm]
+  */
+ const hair=(one,gen,tip,root,speed,standing,cut,upTo)=>{
+  const {p,who,zero,start:[x0,y0,z0],exit:[e0,e1,e2],guest,along:turns1,wound=0,low=0}=one,first=standing||!!turns1,mm=(root-tip)*speed,all=max(3,ceil(mm/every)+1),step=mm/(all-1),part=min(all,max(3,ceil(upTo/step)+2)),count=min(all,part+ceil(max(3,min(v.turnMm,longestTurn))/step)),stands=zero-root,length=zero-tip
   if(places.length<count+8){const room=2*count+16;points=new Float32Array(3*room);places=new Float32Array(room);bend=new Float32Array(room);hand=new Float32Array(room);coilX=new Float32Array(room);coilY=new Float32Array(room)}
   coils(who,gen,cut+mm,step,min(all,count+8))
-  inBody(k,S.boundary-.01,speed,0,0);way.at(place[2],B);const ex=B[0]+place[0]*B[3]+place[1]*B[6],ey=B[1]+place[0]*B[4]+place[1]*B[7],ez=B[2]+place[0]*B[5]+place[1]*B[8],high=place[2],chord=hypot(ex-x0,ey-y0,ez-z0)
+  inBody(one,one.takes,speed,0,0);way.at(place[2],B);const ex=B[0]+place[0]*B[3]+place[1]*B[6],ey=B[1]+place[0]*B[4]+place[1]*B[7],ez=B[2]+place[0]*B[5]+place[1]*B[8],high=place[2],chord=hypot(ex-x0,ey-y0,ez-z0)
   // A resting hair makes no more hair, so it has less to span with. When that is too little it slides through the loc.
-  const from=standing?stands:0;let give=S.fresh+run;const slip=standing?max(0,1.06*chord/speed-(give-from)):0;give+=slip
+  const from=first?stands+wound/speed:0;let give=one.give;const slip=first?max(0,1.06*chord/speed-(give-from)):0;give+=slip
   const slack=max(1,(give-from)*speed/chord),bow=min(1,(slack-1)/.35),t0=chord*(.25+.75*bow),t1=chord*(.35+.65*bow),amp=sqrt(max(0,1-1/(slack*slack)))
   // Where the loc takes the hair over. A hair right under the loc still begins at its hole.
-  const begins=standing?max(from,give-1.5):give-1.5
+  const begins=first?max(from,give-1.5):give-1.5
   // A hair that does not reach the loc stands by itself.
-  const alone=standing?1-rise(length-from,.6*(give-from),1.1*(give-from)):0
+  const alone=standing&&!guest?1-rise(length-from,.6*(give-from),1.1*(give-from)):0
   let lone=null;if(alone>0){const {curvature,twist}=curl(v,loc.seed,who,gen,cut+mm,-every,count),a=2*PI*draw(loc.seed,P.look,who,gen,7),ca=cos(a),sa=sin(a);lone=line(curvature,twist,every,[e0,e1,e2],[0,1,2].map(q=>ca*side[q]+sa*along[q]+.2*out[q]))}
   for(let i=0;i<count;i++){
    const a=stands+(root-tip)*i/(all-1),x=zero-a,j=3*i
    let X=0,Y=0,Z=0,W=0
    if(a<give+1.5){
     const f=(a-from)/max(.01,give-from),q=min(1,max(0,f)),q2=q*q,q3=q2*q,h00=2*q3-3*q2+1,h10=q3-2*q2+q,h01=3*q2-2*q3,h11=q3-q2
-    const w=amp*min(1,(a-from)/2.5),wa=coilX[i]*w,wb=coilY[i]*w
-    X=h00*x0+h10*t0*e0+h01*ex+h11*t1*B[9];Y=h00*y0+h10*t0*e1+h01*ey+h11*t1*B[10];Z=h00*z0+h10*t0*e2+h01*ez+h11*t1*B[11];W=q*high
+    const w=turns1&&a<from?1:amp*min(1,(a-from)/2.5),wa=coilX[i]*w,wb=coilY[i]*w
+    X=h00*x0+h10*t0*e0+h01*ex+h11*t1*B[9];Y=h00*y0+h10*t0*e1+h01*ey+h11*t1*B[10];Z=h00*z0+h10*t0*e2+h01*ez+h11*t1*B[11];W=low+q*(high-low)
+    // The part that is wound round hairs of the other loc runs on there, turn beside turn.
+    if(turns1&&a<from){const back=windRise*(from-a)*speed;X-=back*turns1[0];Y-=back*turns1[1];Z-=back*turns1[2]}
     // The line keeps so far off the skin that the coil has room.
-    const room=.06+w*hypot(coilX[i],coilY[i])-ground.above(X,Y,Z);if(room>0&&i){X+=room*out[0];Y+=room*out[1];Z+=room*out[2]}
+    const room=.06+w*hypot(coilX[i],coilY[i])-ground.above(X,Y,Z);if(room>0&&(i||turns1)){X+=room*out[0];Y+=room*out[1];Z+=room*out[2]}
     // Its coil goes round this line: the two directions across the loc, turned the shortest way from the direction of the loc to the direction of the line.
     const g00=6*q2-6*q,g10=3*q2-4*q+1,g11=3*q2-2*q;let u=g00*(x0-ex)+g10*t0*e0+g11*t1*B[9],v1=g00*(y0-ey)+g10*t0*e1+g11*t1*B[10],w1=g00*(z0-ez)+g10*t0*e2+g11*t1*B[11];const l=sqrt(u*u+v1*v1+w1*w1)||1;u/=l;v1/=l;w1/=l
     const c0=B[10]*w1-B[11]*v1,c1=B[11]*u-B[9]*w1,c2=B[9]*v1-B[10]*u,cs=B[9]*u+B[10]*v1+B[11]*w1,sx=wa*B[3]+wb*B[6],sy=wa*B[4]+wb*B[7],sz=wa*B[5]+wb*B[8],k1=(c0*sx+c1*sy+c2*sz)/max(.1,1+cs)
     X+=cs*sx+c1*sz-c2*sy+k1*c0;Y+=cs*sy+c2*sx-c0*sz+k1*c1;Z+=cs*sz+c0*sy-c1*sx+k1*c2
    }
-   if(a>begins){const w=rise(a,begins,give+1.5);inBody(k,x+slip,speed,1,i);way.at(place[2],A);X+=(A[0]+place[0]*A[3]+place[1]*A[6]-X)*w;Y+=(A[1]+place[0]*A[4]+place[1]*A[7]-Y)*w;Z+=(A[2]+place[0]*A[5]+place[1]*A[8]-Z)*w;W+=(place[2]-W)*w}
+   if(a>begins){const w=rise(a,begins,give+1.5);inBody(one,x+slip,speed,1,i);way.at(place[2],A);X+=(A[0]+place[0]*A[3]+place[1]*A[6]-X)*w;Y+=(A[1]+place[0]*A[4]+place[1]*A[7]-Y)*w;Z+=(A[2]+place[0]*A[5]+place[1]*A[8]-Z)*w;W+=(place[2]-W)*w}
    if(lone){const q=3*min(i,lone.length/3-1);X+=(x0+lone[q]-X)*alone;Y+=(y0+lone[q+1]-Y)*alone;Z+=(z0+lone[q+2]-Z)*alone;W*=1-alone}
    points[j]=X;points[j+1]=Y;points[j+2]=Z;places[i]=W
    if(a<give+1.5&&(i||!standing))clear(i,.06)
   }
   // A loose tip has its own free shape from the last hold on, and stands off from the loc when it lies near the surface.
-  const q=max(0,min(n-1,floor(max(tip,S.end)/piece-S.first))),over=max(0,(S.end-tip)*speed),loose=min(22,1/max(.01,loc.holds[q]))*(1-left(k,max(tip,S.end)+1,ord[q])),end=min(.45*(mm-over),loose*draw(loc.seed,P.hold,who,gen,3)),far=p[4]/outer,stands1=end>1.5&&far>.3+.6*draw(loc.seed,P.hold,who,gen,4)
+  const over=max(0,(S.end-tip)*speed),q=max(0,min(n-1,floor(max(tip,S.end)/piece-S.first))),loose=min(22,1/max(.01,loc.holds[q]))*(1-left(p,who,max(tip,S.end)+1,ord[q])),end=min(.45*(mm-over),loose*draw(loc.seed,P.hold,who,gen,3)),far=p[4]/outer,stands1=end>1.5&&far>.3+.6*draw(loc.seed,P.hold,who,gen,4)
   if(count===all&&alone<.5&&(stands1||over>.5)){
    const back=max(2,round((over+(stands1?end:0))/every)),e=count-1-back
    if(e>2){
@@ -277,16 +286,33 @@ export function hairsOf(S,{block,every=.5,want=()=>true,stubs=0,way=upright,hole
   }
   lengthen(count,step);if(standing)even(min(count-1,round(rootZone/step)));for(let i=1;i<count&&places[i]<=12;i++)clear(i,.06)
   tighten(count,step,standing) // of a part, one turn more than needed is made, because a hair gives way to what comes behind
-  take({hole:k,generation:gen,points,places,count:part,step,whole:part===all,standing,height:far,cut,mm})
+  take({hole:guest?guest.hole:one.k,generation:gen,points,places,count:part,step,whole:part===all,standing,height:far,cut,mm,guest})
  }
+ const three=(list,k)=>[list[3*k],list[3*k+1],list[3*k+2]],own=k=>({k,p:site[k],who:loc.who[k],zero:skin+loc.run[k],start:holes?three(holes,k):[at[2*k],at[2*k+1],0],exit:exit?three(exit,k):out,takes:S.boundary-.01,give:S.fresh+loc.run[k]})
  for(let k=0;k<loc.count;k++){
   if(loc.out[k]||c.generation[k]<0||c.born[k]>loc.day)continue
-  const upTo=want(k)?Infinity:typeof stubs==='function'?stubs(k):stubs;if(!(upTo>0))continue
+  const upTo=want(k)&&!ties?.gone.has(k)?Infinity:typeof stubs==='function'?stubs(k):stubs;if(!(upTo>0))continue
   const tip=loc.tipOf(k),root=loc.rootOf(k),mm=loc.lengthOf(k);if(root-tip<.3)continue
   // Hair that this hole made before the present tip: it grew longer than `startMm` before day 0, or its end was cut off since.
-  hair(k,c.generation[k],tip,root,mm/(root-tip),true,max(0,c.made(k)-mm),upTo)
+  hair(own(k),c.generation[k],tip,root,mm/(root-tip),true,max(0,c.made(k)-mm),upTo)
  }
- for(const f of loc.fallen)if(want(f.k)&&f.root-f.tip>.5)hair(f.k,f.gen,f.tip,f.root,mmBetween(f.tip,f.root,f.speed,f.old,loc.run[f.k])/(f.root-f.tip),false,f.old?200+max(0,f.tip-loc.run[f.k]+loc.first[f.k]):max(0,f.speed*(f.tip-f.born-loc.run[f.k])),Infinity)
+ loc.fallen.forEach((f,q)=>{
+  if(!want(f.k)||!(f.root-f.tip>.5))return
+  const led=ties?.led.get(q);if(led===null)return // it lies in a neighbour
+  const {mm,cut}=fallenHair(loc,f),one=own(f.k);hair(led?{...one,start:led.at,exit:led.exit,along:led.along,low:led.low,wound:led.woundMm,takes:led.from,give:one.zero-led.from}:one,f.gen,f.tip,f.root,mm/(f.root-f.tip),false,cut,Infinity)
+ })
+ // Hairs of the neighbours that have grown into this loc or lie in it. They run at its surface, on the side that they come from, in the ring of places right outside its own.
+ if(ties?.guests.length){
+  const ring=outside(loc.count),free=new Set(ring.keys())
+  for(const x of ties.guests){
+   let best=0,most=-Infinity;for(const q of free){const p=ring[q],d=(p[2]*x.side[0]+p[3]*x.side[1])/p[4]-.02*(p[4]-outer);if(d>most){most=d;best=q}}if(free.size>1)free.delete(best)
+   let near=0,least=Infinity;for(let k=0;k<loc.count;k++){const d=hypot(site[k][2]-ring[best][2],site[k][3]-ring[best][3]);if(d<least){least=d;near=k}}
+   const [i,f]=pieceAt(S,x.height),takes=min(S.boundary-.01,(S.first+i+f)*piece),zero=takes+x.give
+   hair({k:near,p:ring[best],who:x.who,zero,start:x.at,exit:x.exit,along:x.along,low:x.low,wound:x.woundMm,takes,give:x.give,guest:x},x.generation,x.tip+zero,x.root+zero,x.speed,x.standing,x.cut,Infinity)
+  }
+ }
 }
+/** Hair that a fallen hair still has [mm], and how much of its hole's hair lay before its present tip. @param {object} loc @param {{k:number,gen:number,tip:number,root:number,speed:number,old:boolean,born:number}} f - see `loc.fallen` */
+export const fallenHair=(loc,f)=>({mm:mmBetween(f.tip,f.root,f.speed,f.old,loc.run[f.k]),cut:f.old?200+max(0,f.tip-loc.run[f.k]+loc.first[f.k]):max(0,f.speed*(f.tip-f.born-loc.run[f.k]))})
 /** Flat skin under an upright loc. */
 const level={side:[1,0,0],along:[0,1,0],out:[0,0,1],above:(x,y,z)=>z}

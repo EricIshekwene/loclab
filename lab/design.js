@@ -99,8 +99,12 @@ function cellsOf(s,ids){
 // the list of sections. Whoever grows them (hair/crew.js) tells their guides.
 export function ungrown(s,edits={},ids=null,events=[]){
  if(!grown(s))return []
- const all=[];describe(s,edits,ids?cellsOf(s,ids):partition(s),events,(h,_,count)=>{all.push({h,count,name:nameOf(h,s,count),place:all.length});return null})
- return all.filter(({name})=>!isTold(name))
+ return sectionsOf(s,edits,events,ids?cellsOf(s,ids):undefined).map(({h,count},place)=>({h,count,name:nameOf(h,s,count),place})).filter(({name})=>!isTold(name))
+}
+// Sections of a grown head as the growth engine gets them, each with what was
+// done to it up to today, and the number of its holes. Nothing is grown for it.
+export function sectionsOf(s,edits={},events=[],cells=partition(s)){
+ const all=[];describe(s,edits,cells,events,(h,_,count)=>{all.push({h,count});return null});return all
 }
 function buildInventory(E,s,edits,legacyRest,cells,events=[]){
  const options=cells?{...s,patchBoxes:cells.map(c=>c.box.slice())}:{...s,patch:false}
@@ -127,6 +131,8 @@ function buildInventory(E,s,edits,legacyRest,cells,events=[]){
  if(s.arealRoots&&!legacyRest)relaxExtremes(inv,E,s)
  for(let h of inv)h.rest=h.line.map(p=>p.slice())
  neighbours(inv,E.jointStats?.(inv,s))
+ // Hairs grow from one loc into the next, so the drawing of a loc has to know the locs beside it.
+ if(grown(s))for(const h of inv)Object.defineProperty(h,'_beside',{value:inv.filter(g=>g!==h&&adjacent(h,g)).map(({id,box,p,n,care,rest,L})=>({id,box,p,n,...(care&&{care}),line:rest,L}))})
  // Day-zero contours use the same support, active sections and edits.
  // Omit the temporary geometry from the serialized case.
  if(s.arealRoots&&!grown(s)&&(s.ageDays>0||s.serviceDay===0)){

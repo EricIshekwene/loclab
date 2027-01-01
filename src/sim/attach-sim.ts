@@ -108,7 +108,7 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
   // Hidden parts of a guide do not survive a message on their own. Speed and twist of its pieces are not drawn.
   const plain = (h: any): any => {
     const {velocity: _, roll: _roll, ...copy} = h
-    return {...copy, _mat: h._mat, _start: h._start && {...h._start, _mat: h._start._mat, _start: undefined}}
+    return {...copy, _mat: h._mat, _beside: h._beside, _start: h._start && {...h._start, _mat: h._start._mat, _start: undefined}}
   }
 
   // A loc that was grown is counted once for every day, and again when a hand has taken hairs out of it.
