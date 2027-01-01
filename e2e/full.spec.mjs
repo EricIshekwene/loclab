@@ -93,7 +93,7 @@ test('full: neighbours', async ({app}) => {
 })
 
 test('full: one head in every view', async ({app}) => {
-  const {page} = app, tab = async name => { await page.getByRole('tab', {name}).click(); await app.still() }
+  const {page} = app, tab = async name => { await page.getByRole('tab', {name}).click(); await app.still(); await expect(page.getByText('This part stopped working.')).toHaveCount(0) }
   await app.openCard('Hair'); await app.type('length', 90)
   const tall = await app.look(() => Object.fromEntries(lab.viewer.hair.locs.map(l => [l.info.id, l.info.length])))
   await tab('Two locs')

@@ -51,7 +51,7 @@ On a phone or tablet one finger turns the view, two fingers move it and zoom.
 
 There are two kinds of locs. The switch **Real hairs only** in the card Hair changes between them.
 
-- **Locs of nothing but their own hairs.** Every hair is followed from its hole to its tip, day by day: it grows, rests, falls, winds, tangles and locks. The pictures on this page show them. They are new and still have faults: their tips are too pointed, short locs keep the arch in which they grew instead of hanging by their weight, and single hairs can't be pulled or picked in them yet.
+- **Locs of nothing but their own hairs.** Every hair is followed from its hole to its tip, day by day: it grows, rests, falls, winds, tangles and locks. The pictures on this page show them. They are new and still have faults: their tips are too pointed, short locs stand in a bend that was drawn for them instead of hanging by their weight, and single hairs can't be pulled or picked in them yet.
 - **The older kind.** A solid core follows one line, and about 230 wound hairs and the loose hairs lie over it. LocLab opens with this kind, and so do saved cases from before.
 
 What the picture leaves out or assumes:
@@ -68,7 +68,7 @@ Forces are values of a model. LocLab shows no limit for what is safe or harmful,
 
 ## How hair grows and locks
 
-[NATURAL-LOCKING.md](NATURAL-LOCKING.md), [CYCLES.md](CYCLES.md) and [DYNAMICS.md](DYNAMICS.md) hold the evidence, equations, sources and limits of the older kind. For locs of real hairs every setting and every kind of care in the app names its source, and says whether it was measured, worked out or assumed.
+[NATURAL-LOCKING.md](NATURAL-LOCKING.md) and [CYCLES.md](CYCLES.md) hold the evidence, equations, sources and limits of the older kind. [DYNAMICS.md](DYNAMICS.md) tells how a pulled loc, its roots and the scalp move, for both kinds. For locs of real hairs every setting and every kind of care in the app names its source, and says whether it was measured, reported by people who work with locs, worked out or assumed.
 
 ![Two locs at nine dates from day 0 to two years](media/loc-over-time.jpg)
 

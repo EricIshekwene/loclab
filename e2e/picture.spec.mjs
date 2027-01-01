@@ -9,9 +9,9 @@ const drawn = (app, aside) => app.look(async aside => {
   let paints = 0
   viewer.paint = function (...a) { paints++; return paint.apply(this, a) }
   // The viewer decides by how long a picture takes. Here it is told.
-  Object.defineProperty(viewer, 'patient', {get: () => aside, set() {}, configurable: true})
+  for (const name of ['patient', 'long']) Object.defineProperty(viewer, name, {get: () => aside, set() {}, configurable: true})
   viewer.bite = 3e4; viewer.invalidate(); await viewer.whenSettled()
-  Object.defineProperty(viewer, 'patient', {value: aside, writable: true, configurable: true, enumerable: true})
+  for (const name of ['patient', 'long']) Object.defineProperty(viewer, name, {value: aside, writable: true, configurable: true, enumerable: true})
   delete viewer.paint
   const {sumTarget: {width, height}, sumTarget} = viewer, now = new Float32Array(4 * width * height), before = window.before
   viewer.renderer.readRenderTargetPixels(sumTarget, 0, 0, width, height, now)
