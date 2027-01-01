@@ -18,6 +18,8 @@ interface NumberFieldProps extends Omit<ComponentProps<"input">, "value" | "type
   step?: number
   // Nothing is an answer as well.
   optional?: boolean
+  // What a zero stands for, when it is no amount.
+  zero?: string
 }
 
 const keys: Record<string, number> = { ArrowUp: 1, ArrowDown: -1, PageUp: 10, PageDown: -10 }
@@ -34,6 +36,7 @@ function NumberField({
   digits,
   step = 1,
   optional = false,
+  zero,
   className,
   onKeyDown,
   onFocus,
@@ -96,7 +99,7 @@ function NumberField({
       aria-valuemin={min}
       aria-valuemax={max}
       aria-valuenow={value ?? undefined}
-      aria-valuetext={value === null ? undefined : withUnit(value, limits)}
+      aria-valuetext={value === null ? undefined : value === 0 && zero ? zero : withUnit(value, limits)}
       value={text ?? (value === null ? "" : plainNumber(value, digits))}
       onChange={(event) => {
         const next = event.target.value, number = readNumber(next, limits)

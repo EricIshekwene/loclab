@@ -3,9 +3,11 @@ import {useEffect, useState} from 'react'
 import {ArrowLeft, ArrowRight} from 'lucide-react'
 import {tell} from '@/state/tell'
 import {fields} from '#lab/design.js'
+import {useWhole} from '@/components/app/layers'
 import {Card, closePanel, Folds, More} from '@/components/app/panel'
 import {Line, Said} from '@/components/app/setting-row'
 import {force, mm, Note, Readings, Stat, whole} from '@/components/app/stats'
+import {useScreen} from '@/components/app/use-screen'
 import {Button} from '@/components/ui/button'
 import {NumberField} from '@/components/ui/number-field'
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from '@/components/ui/select'
@@ -34,7 +36,7 @@ function HairDetails({className}: {className?: string}) {
 function LocDetails({className}: {className?: string}) {
   const id = useCase(c => c.selected) ?? '', growth = useCase(c => c.growth.find(g => g.id === c.selected)), grown = useCase(c => c.grown.find(g => g.id === c.selected)), settings = useSettings(), day = Number(settings.ageDays ?? 0)
   const pair = useCase(c => c.pair) ?? [], neighbours = useCase(c => c.neighbours) ?? [], other = pair.find(p => p !== id) ?? '', two = useLab(s => s.workspace === 'pair')
-  const single = viewOf(useLab(s => s.workspace)).tools.includes('hair')
+  const single = viewOf(useLab(s => s.workspace)).tools.includes('hair'), head = useWhole(), under = useLab(s => s.under), small = useScreen() !== 'wide'
   const values = useCase(c => c.edits[c.selected]), now = useCase(c => c.traits), crop = !!settings.patch
   if (!id || !(growth || grown)) return null
   return (
@@ -63,6 +65,7 @@ function LocDetails({className}: {className?: string}) {
         <Button variant="secondary" size="sm" onClick={() => { lab.viewer.focus(id, true); lab.away() }}>Zoom to its root</Button>
         <Button variant="secondary" size="sm" onClick={() => { lab.viewer.focus(id); lab.away() }}>Show the whole loc</Button>
       </div>
+      {head && <Button variant="secondary" size="sm" className="mt-1.5 w-full" aria-pressed={under === id} onClick={() => { lab.lookUnder(under === id ? null : id); if (small && under !== id) lab.show(null) }}>{under === id ? 'Close the skin again' : 'Look under the skin'}</Button>}
       {!two && <Button variant="secondary" size="sm" className="mt-1.5 w-full" onClick={() => void lab.open('pair')}>Open {id} and {other} in Two locs</Button>}
       {!two && <Button variant="secondary" size="sm" className="mt-1.5 w-full" onClick={() => void lab.call('isolate', !crop)}>{crop ? 'Show all locs again' : `Hide all locs but ${id} and ${other}`}</Button>}
 

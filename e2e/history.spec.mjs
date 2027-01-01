@@ -166,3 +166,15 @@ test('history: undo while changes wait', async ({app}) => {
   await app.page.getByRole('button', {name: 'Redo'}).click(); await app.still(); expect(await app.value('length')).toBe(120)
   await app.page.keyboard.press('Control+z'); await app.still(); expect(await app.value('length')).toBe(130)
 })
+
+// Time was stopped and taken back before the picture of its last day was there.
+test('history: undo right after time was stopped', async ({app}) => {
+  const {page} = app, day = () => app.value('ageDays')
+  await page.keyboard.press('Space'); await page.waitForFunction(() => Number(lab.state.draft.ageDays) > 5, null, {polling: 30})
+  await page.keyboard.press('Space'); await page.keyboard.press('Control+z')
+  await app.still(); expect(await day()).toBe(0)
+  // Nothing of it comes back later by itself.
+  await page.waitForTimeout(2600); await app.still(); expect(await day()).toBe(0)
+  await page.getByRole('button', {name: 'Redo'}).click(); await app.still(); expect(await day()).toBeGreaterThan(5)
+  await page.keyboard.press('Control+z'); await app.still(); expect(await day()).toBe(0)
+})

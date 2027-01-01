@@ -138,6 +138,10 @@ export interface Grown {
   locked: number
   free: number
   stage: 'loose' | 'half locked' | 'locked'
+  // The last hand that drew this loc from its neighbours, and how many hairs cross there still.
+  opening: {day: number; slid: number; broke: number; left: number} | null
+  // Hairs that broke under a comb, hairs that wore through, and what a strong pull tore off.
+  wear: {combed: number; wornOff: number; tears: number; tornMm: number}
 }
 // What stands on the square of scalp today. Counts and mm. Its hairs name `id` as their owner.
 export interface Plot { id: string; place: string | null; sideMm: number; areaMm2: number; holes: number; hairs: number; meanMm: number; longestMm: number; heightMm: number; earlier: number }

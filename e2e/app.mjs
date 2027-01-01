@@ -213,11 +213,12 @@ export class Studio {
     const spot = await this.page.evaluate(([id, share]) => {
       const {viewer} = lab, loc = viewer.hair.find(id), n = loc.live.length / 3, canvas = viewer.renderer.domElement
       const order = Array.from({length: n}, (_, i) => i).sort((a, b) => Math.abs(a / n - share) - Math.abs(b / n - share))
-      for (const i of order) {
+      // Not at the very edge of a loc in front of it: there a thousandth of a pixel decides.
+      for (const room of [2, 0]) for (const i of order) {
         const p = viewer.locate(loc.live.subarray(3 * i, 3 * i + 3))
         if (!p.inside || document.elementFromPoint(p.x, p.y) !== canvas) continue
-        const hit = viewer.pick(p.x, p.y, 0)
-        if (hit?.kind === 'loc' && hit.id === id && Math.abs(hit.at - i) < 1.5) return [p.x, p.y]
+        const hit = viewer.pick(p.x, p.y, 0), own = (x, y) => { const at = viewer.pick(p.x + x, p.y + y, 0); return at?.kind === 'loc' && at.id === id }
+        if (hit?.kind === 'loc' && hit.id === id && Math.abs(hit.at - i) < 1.5 && (!room || (own(room, 0) && own(-room, 0) && own(0, room) && own(0, -room)))) return [p.x, p.y]
       }
       return null
     }, [id, share])

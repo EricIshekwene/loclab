@@ -62,6 +62,7 @@ interface Loc {
   moved: boolean; stale: boolean
   centre: THREE.Vector3; reach: number
   density: number; inView: boolean; order: number; wish: Level
+  sight: number  // Which of its pieces lie in the picture, one bit for each.
   failed: Set<string>
 }
 
@@ -70,6 +71,8 @@ interface Loc {
 const plain: Partial<Record<Level, number>> = {draft: 1, far: 2, near: 3}
 const closeUp = (level: Level) => !plain[level]
 // Shown with every generated point.
+// The share of a loc that lies in the picture.
+const seen = ({sight}: Loc) => { let n = 0; for (let rest = sight; rest; rest &= rest - 1) n++; return n / pieces }
 const exactly = (l: Loc) => l.info.plot ? l.base?.key === l.key : l.detail?.level === 'full' && l.detail.key === l.key
 
 export class HairLayer {
@@ -147,7 +150,7 @@ export class HairLayer {
       let loc = this.byId.get(info.id)
       if (!loc) {
         loc = {id: info.id, row, info, key: '', live: line(row), rest: line(row), open: null, base: null, detail: null, shown: null, kept: null, moved: false,
-          stale: true, centre: new THREE.Vector3(), reach: 1, density: 0, inView: true, order: 0, wish: 'far', failed: new Set()}
+          stale: true, centre: new THREE.Vector3(), reach: 1, density: 0, inView: true, order: 0, wish: 'far', sight: 0, failed: new Set()}
         this.byId.set(info.id, loc)
       }
       Object.assign(loc, {row, info, live: line(row), stale: true})
@@ -555,6 +558,11 @@ export class HairLayer {
     this.refresh()
   }
 
+  // Draws close-ups with the lighter hairs of the whole view, while the finest take too long.
+  sketch = false
+  // The locs from the back to the front.
+  private order: Loc[] = []
+
   // `height` is that of the screen in pixels, and `grain` how many pixels the
   // picture has for one of them. `quality` is the share of all hairs to draw, from
   // 1/16 to 1. Fewer hairs are drawn more opaquely, so the hair keeps its weight.
@@ -571,15 +579,23 @@ export class HairLayer {
     const grown = {near: 0, mid: 0, full: 0}
     if (this.grown) this.reckon()
     for (const loc of order) {
-      loc.inView = frustum.intersectsSphere(sphere.set(loc.centre, loc.reach))
-      // Closest point of the loc, for its size on screen.
-      let nearest = Infinity
-      for (let i = 0; i < loc.live.length; i += 3) {
-        const d = (loc.live[i] - eye.x) ** 2 + (loc.live[i + 1] - eye.y) ** 2 + (loc.live[i + 2] - eye.z) ** 2
-        if (d < nearest) nearest = d
+      // The closest point of the loc gives its size on screen. Of a loc that is in the picture,
+      // only what can be seen of it counts: its end may hang right beside the camera.
+      const n = loc.live.length / 3 - 1, near = frustum.intersectsSphere(sphere.set(loc.centre, loc.reach)), part = this.cuts.has(loc.id) ? this.span(loc) : undefined
+      let nearest = Infinity, passing = Infinity
+      loc.sight = 0
+      for (let piece = 0; piece < pieces; piece++) {
+        let closest = Infinity
+        for (let i = Math.floor(piece / pieces * n), end = Math.ceil((piece + 1) / pieces * n); i <= end; i++) {
+          const d = (loc.live[3 * i] - eye.x) ** 2 + (loc.live[3 * i + 1] - eye.y) ** 2 + (loc.live[3 * i + 2] - eye.z) ** 2
+          if (d < closest) closest = d
+        }
+        passing = Math.min(passing, closest)
+        if (near && (loc.info.plot || this.pieceInView(loc, piece, part))) { loc.sight |= 1 << piece; nearest = Math.min(nearest, closest) }
       }
+      loc.inView = loc.sight > 0
       loc.order = Math.hypot(loc.centre.x - eye.x, loc.centre.y - eye.y, loc.centre.z - eye.z)
-      loc.density = pixels / Math.max(1, Math.sqrt(nearest))
+      loc.density = pixels / Math.max(1, Math.sqrt(loc.inView ? nearest : passing))
       if (!loc.inView || loc.info.plot) continue
       if (loc.density > this.nearFrom / keep) memory += nearRoot + nearLength * loc.info.length
       if (this.grown) for (const level of finer) if (loc.density > grownFrom[level] / keep) grown[level] += grownBytes[level] * this.metres(loc)
@@ -603,10 +619,10 @@ export class HairLayer {
     const guidesOnly = this.layer === 'guides'
     if (this.guides) this.guides.visible = guidesOnly
     order.forEach((loc, rank) => {
-      const fates = this.fates.get(loc.id), cut = this.cuts.get(loc.id), part = cut && this.span(loc)
+      const fates = this.fates.get(loc.id), cut = this.cuts.get(loc.id), shown = this.sketch && loc.shown === loc.detail && loc.base?.key === loc.detail?.key ? loc.base : loc.shown
       for (const d of [loc.base, loc.detail]) {
         if (!d) continue
-        const on = d === loc.shown && !guidesOnly && (!this.only || (this.only.ids.has(loc.id) && (d.level === 'full' || d.level === 'core')))
+        const on = d === shown && !guidesOnly && (!this.only || (this.only.ids.has(loc.id) && (d.level === 'full' || d.level === 'core')))
         if (on) this.trim(loc, d)
         d.core.visible = on && this.layer !== 'roots' && !d.section.plot
         for (const f of d.faces) f.visible = d.core.visible && loc.inView
@@ -614,8 +630,7 @@ export class HairLayer {
         if (!on || !loc.inView) { for (const p of d.parts) p.object.visible = false; continue }
         const {share = 1, layers: deep = 1} = d.section.strands, inOrder = !!d.section.body
         for (const p of d.parts) {
-          const visible = part && !(part[1] > part[0]) ? false : p.batch === 0 || this.pieceInView(loc, Math.floor((p.batch - 1) / deep), part)
-          p.object.visible = visible && !(this.layer === 'roots' && p.batch > 0)
+          p.object.visible = p.batch === 0 || (this.layer !== 'roots' && (loc.sight >> Math.floor((p.batch - 1) / deep) & 1) > 0)
           if (!p.object.visible) continue
           // Hair that already fills its pixels cannot be drawn more opaquely.
           const inPicture = loc.density * grain, least = Math.min(1, .085 * inPicture / share), many = d.section.plot || (d.level === 'full' && inPicture >= solidFrom) ? 1 : Math.max(quality, least * .5)
@@ -642,25 +657,23 @@ export class HairLayer {
     this.makeRoom()
   }
 
-  // What `update` shows, in pieces of at most about `most` lines, from the back
-  // to the front. Drawn one after the other they give the same picture.
-  private order: Loc[] = []
-  pieces(most: number) {
-    const list: {objects: THREE.Object3D[]}[] = []
-    let room = 0
+  // What `update` shows, from the back to the front and a few objects at a time: about as
+  // many lines as `most` says just then. Drawn one after the other they give the same picture.
+  *pieces(most: () => number) {
+    const all: [THREE.Object3D, number][] = []
     for (const loc of this.order) {
       const d = loc.shown
       if (!d || !loc.inView) continue
-      const put = (object: THREE.Object3D, lines: number) => {
-        if (!object.visible) return
-        if (room <= 0 || lines > room) { list.push({objects: []}); room = most }
-        list.at(-1)!.objects.push(object); room -= lines
-      }
-      for (const p of d.parts) put(p.object, p.ribbon ? 2 * (p.geometry as THREE.InstancedBufferGeometry).instanceCount : p.geometry.drawRange.count)
-      if (d.tufts) put(d.tufts, 2e4)
-      for (const f of d.faces) if (f.layers.isEnabled(layers.hair)) put(f, 1e3)
+      for (const p of d.parts) all.push([p.object, p.ribbon ? 2 * (p.geometry as THREE.InstancedBufferGeometry).instanceCount : p.geometry.drawRange.count])
+      if (d.tufts) all.push([d.tufts, 2e4])
+      for (const f of d.faces) if (f.layers.isEnabled(layers.hair)) all.push([f, 1e3])
     }
-    return list
+    const list = all.filter(([object]) => object.visible)
+    for (let i = 0; i < list.length;) {
+      const some = [list[i][0]]
+      for (let room = most() - list[i++][1]; i < list.length && list[i][1] <= room; i++) { room -= list[i][1]; some.push(list[i][0]) }
+      yield some
+    }
   }
   // Hides all other hair for a moment, and says what was hidden.
   hideBut(some: THREE.Object3D[]) {
@@ -670,6 +683,7 @@ export class HairLayer {
   }
 
   private pieceInView(loc: Loc, piece: number, part?: Cut) {
+    if (part && !(part[1] > part[0])) return false
     const n = loc.live.length / 3 - 1, a = Math.floor(piece / pieces * n), b = Math.ceil((piece + 1) / pieces * n)
     // Beyond a cut there is nothing, but a loose hair of the next piece can reach back by a centimetre.
     if (part) { const back = 10 * n / loc.info.length; if (a > part[1] + back || b < part[0] - back) return false }
@@ -681,7 +695,7 @@ export class HairLayer {
 
   // Short pieces of line that the locs in view are made of, and how large the closest
   // of these locs is on screen, in pixels per mm.
-  get segments() { return this.locs.reduce((sum, l) => sum + (l.inView && l.shown ? l.shown.section.stats.drawn : 0), 0) }
+  get segments() { return this.locs.reduce((sum, l) => sum + (l.inView && l.shown ? l.shown.section.stats.drawn * seen(l) : 0), 0) }
   get densest() { return this.locs.reduce((most, l) => l.inView ? Math.max(most, l.density) : most, 0) }
   // The locs in view from the back to the front: those that are drawn with less
   // than every generated point, with the memory that every point would take,

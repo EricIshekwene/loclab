@@ -14,7 +14,7 @@ import {Said} from './setting-row'
 
 type Unit = 'days' | 'weeks' | 'months' | 'years'
 const units: {value: Unit; label: string}[] = [{value: 'days', label: 'days'}, {value: 'weeks', label: 'weeks'}, {value: 'months', label: 'months'}, {value: 'years', label: 'years'}]
-export const goTo = (days: number) => { lab.stopGrowing(); if (days > lab.state.span * .985) lab.setSpan(spanFor(days)); void lab.apply({ageDays: days}) }
+export const goTo = (days: number) => { lab.stopGrowing(false); if (days > lab.state.span * .985) lab.setSpan(spanFor(days)); void lab.apply({ageDays: days}) }
 
 export function ExactTime() {
   const now = Number(useSetting('ageDays') ?? 0), cared = openKinds(useSettings(), useSquare()).length > 0

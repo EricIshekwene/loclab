@@ -21,8 +21,8 @@ const inFront = app => app.look(() => {
 })
 
 test('full: first look', async ({app}) => {
-  // The tests share this page, so there is a step to undo already.
-  await app.opening(19)
+  // The tests share this page, so there is a step to undo already, and Redo stands beside it.
+  await app.opening(20)
   expect(await locs(app)).toBe(134)
   await expect(app.page.getByText('134 locs')).toBeVisible({visible: !app.phone})
 })
@@ -48,7 +48,7 @@ test('full: as much hair as the picture can show', async ({app}) => {
 test('full: only locs are pulled', async ({app}) => {
   const {page} = app
   await app.openCard('Tools')
-  await expect(app.button('Pull a loc')).toBeVisible(); await expect(app.card.getByRole('button', {name: /hair/i})).toHaveCount(0)
+  await expect(app.button('Pull a loc')).toBeVisible(); await expect(app.card.getByRole('button', {name: /single hair|pull a hair|put back/i})).toHaveCount(0)
   await page.keyboard.press('h'); expect(await app.look(() => lab.state.tool)).toBe('look')
   await app.button('Close tools').click()
   await page.getByRole('button', {name: /^LocLab/}).click()

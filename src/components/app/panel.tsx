@@ -49,19 +49,22 @@ export function Card({title, note, back, onClose, action, children, className, l
 }
 export const closePanel = () => lab.show(null)
 
-// Rare settings, folded away under a plain name.
-export function More({title, children, value = title}: {title: string; children: ReactNode; value?: string}) {
+// Rare settings, folded away under a plain name. `holds` tells in small print what is in there.
+export function More({title, holds, children, value = title}: {title: string; holds?: string; children: ReactNode; value?: string}) {
   return (
     <AccordionPrimitive.Item value={value} className="border-t border-line">
       <AccordionPrimitive.Header>
-        <AccordionPrimitive.Trigger className="group flex h-11 w-full items-center gap-2 rounded-xl text-left text-sm font-medium outline-none hover:text-primary focus-visible:ring-[3px] focus-visible:ring-ring/50">
-          <span className="flex-1">{title}</span><ChevronDown className="size-4 text-muted-foreground transition-transform group-data-panel-open:rotate-180" aria-hidden />
+        <AccordionPrimitive.Trigger className="group flex min-h-11 w-full items-center gap-2 rounded-xl py-1.5 text-left text-sm font-medium outline-none hover:text-primary focus-visible:ring-[3px] focus-visible:ring-ring/50">
+          <span className="grid min-w-0 flex-1">{title}{holds && <span className="truncate text-[11px] leading-4 font-normal text-muted-foreground group-data-panel-open:hidden">{holds}</span>}</span>
+          <ChevronDown className="size-4 shrink-0 text-muted-foreground transition-transform group-data-panel-open:rotate-180" aria-hidden />
         </AccordionPrimitive.Trigger>
       </AccordionPrimitive.Header>
       <AccordionPrimitive.Panel className="pb-3">{children}</AccordionPrimitive.Panel>
     </AccordionPrimitive.Item>
   )
 }
+// Folds of which only one is open at a time.
+export const OneOf = ({children, className}: {children: ReactNode; className?: string}) => <AccordionPrimitive.Root className={className}>{children}</AccordionPrimitive.Root>
 // `holds` says which settings are in which fold, so that a setting that was
 // searched for comes into view.
 export function Folds({children, holds}: {children: ReactNode; holds?: Record<string, string[]>}) {

@@ -21,13 +21,13 @@ export const itemOf = (key: string) => items[key]
 export type {Item}
 
 const evidenceText = {
-  measured: 'Based on measurements.', derived: 'Worked out from measurements.', professional: 'From people who make or wear locs.', assumption: 'An estimate. It has not been measured.', design: '', input: '',
+  measured: 'Based on measurements.', established: 'Established knowledge.', derived: 'Worked out from measurements.', professional: 'From people who make or wear locs.', assumption: 'An estimate. It has not been measured.', design: '', input: '',
 }
 // How far apart people are, in words.
 function varies(item: Item) {
   const {spread} = item
   if (!spread || typeof spread === 'string' || item.options) return spread && !item.options ? `How much it varies: ${spread}.` : ''
-  const read = reading(item), text = (value: number) => read.text(Math.min(item.max, Math.max(item.min, value))), usual = item.value ?? item.min
+  const {plain} = reading(item), text = (value: number) => plain(Math.min(item.max, Math.max(item.min, value))), usual = item.value ?? item.min
   switch (spread.law) {
     case 'even': return `Randomize takes anything from ${text(spread.low!)} to ${text(spread.high!)}.`
     case 'bell': return `Two in three people lie between ${text(usual - spread.sd!)} and ${text(usual + spread.sd!)}.`
@@ -130,20 +130,20 @@ function ChoiceLine(line: Value) {
 }
 
 function NumberLine(line: Value) {
-  const {name, item, disabled = false, usual = line.value, row, lock} = line, {unit, show, keep, limits, text} = reading(item)
+  const {name, item, disabled = false, usual = line.value, row, lock} = line, {unit, show, keep, limits, zero, text} = reading(item)
   const [held, setHeld] = useState<number | null>(null), value = held ?? line.value, [said, say] = useState('')
   const set = (next: number) => { setHeld(null); if (next !== line.value || line.preview) line.set(next) }, preview = line.preview ?? setHeld
   const slid = {set: (next: number) => { say(''); set(next) }, preview: (next: number) => { say(''); preview(next) }}
   return (
     <div ref={row} data-setting={name} className={look(line, 'gap-1')}>
-      <Line name={<About item={item} />} unit={unit} lock={lock}
+      <Line name={<About item={item} />} unit={!value && zero && zero.length < 12 ? zero : unit} lock={lock}
         mark={Math.abs(value - usual) > item.step / 2 && !disabled ? (
           <Hint side="top" text={'Back to ' + text(usual)}>
             <button type="button" aria-label={'Reset ' + item.label.toLowerCase()} onClick={() => slid.set(usual)}
               className="grid size-6 place-items-center rounded-full text-edge outline-none pointer-coarse:size-9 hover:bg-muted hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"><RotateCcw className="size-3" aria-hidden /></button>
           </Hint>
         ) : item.evidence === 'assumption' && <Hint side="top" text={evidenceText.assumption}><span className="pr-1.5 text-[11px] text-muted-foreground"><span aria-hidden>est.</span><span className="sr-only">Estimate</span></span></Hint>}
-        field={<NumberField {...limits} step={limits.grid} value={show(value)} set={typed => set(keep(typed!))} say={say} disabled={disabled} aria-label={item.label + (unit ? ', ' + unit : '')} className={numberLook} />} />
+        field={<NumberField {...limits} step={limits.grid} value={show(value)} set={typed => set(keep(typed!))} say={say} disabled={disabled} zero={zero} aria-label={item.label + (unit ? ', ' + unit : '')} className={numberLook} />} />
       <Said text={said} />
       {bendOf(item)
         ? <WideSlider item={item} value={value} disabled={disabled} {...slid} />

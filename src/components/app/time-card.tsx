@@ -47,7 +47,7 @@ export function TimeCard({beside, track: where = 'beside'}: {beside?: ReactNode;
         value={Math.min(shown, span)} min={0} max={span} step={1} largeStep={Math.max(1, Math.round(span / 24))}
         onValueChange={(value, {reason}) => {
           const day = Math.min(value as number, last)
-          lab.stopGrowing()
+          lab.stopGrowing(false)
           dragging.current = reason === 'drag' || reason === 'track-press'
           if (day !== shown) lab.preview({ageDays: day})
           atEnd(day)

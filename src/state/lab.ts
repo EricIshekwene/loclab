@@ -7,7 +7,7 @@ import {setting} from '#lab/settings.js'
 import {SimClient} from '@/sim/client'
 import type {CaseState, HairKind, Opened, Settings, Strands, Workspace} from '@/sim/protocol'
 import {wordsFor} from '@/sim/words'
-import type {Direction, Insets} from '@/viewer/camera'
+import type {Direction, Insets, View} from '@/viewer/camera'
 import type {Layer} from '@/viewer/hair'
 import type {LightName} from '@/viewer/light'
 import {Viewer, type Aim, type Hit, type Tool} from '@/viewer/viewer'
@@ -61,6 +61,9 @@ export interface AppState {
   trace: boolean
   facing: Direction | ''
   away: boolean
+  // The scalp is cut open under this loc, or in the middle of the view when it is ''.
+  // In a view that stands on a cut piece of scalp: the names of its layers are shown.
+  under: string | null
   // The locs on screen and how long they are on average, also while time is dragged.
   shown: {locs: number; longMm: number} | null
   // How fast motion runs compared with real time.
@@ -79,7 +82,7 @@ export interface AppState {
 const store = makeStore<AppState>({
   workspace: 'head', cases: {}, draft: {}, together: false, task: null, shapes: 0, hairs: 0, broken: '', panel: null, page: '', spotlight: '', plan: null,
   menu: false, dialog: '', tool: 'look', held: 0, layer: 'hair', light: 'studio', alone: false, felt: true, shadows: true, grid: false, flat: false, finest: false,
-  probes: false, trace: false, facing: 'threeQuarter', away: false, shown: null, speed: 1, span: 365, growing: false, rising: null, dropped: 0, trial: null,
+  probes: false, trace: false, facing: 'threeQuarter', away: false, under: null, shown: null, speed: 1, span: 365, growing: false, rising: null, dropped: 0, trial: null,
 })
 export const useLab = <R,>(pick: (state: AppState) => R) => useStore(store, pick)
 const empty: Settings = {}
@@ -419,8 +422,13 @@ class Lab {
   plan(kind = '', day = this.state.plan?.day) {
     const {settings = empty, events = []} = this.case ?? {}, square = this.state.workspace === 'scalp', today = Math.round(day ?? Number(this.state.draft.ageDays ?? settings.ageDays ?? 0))
     const found = openKinds(settings, square).find(k => k.kind === kind)
-    store.set({plan: found ? planOf(found, today, settings, events) : {kind: '', day}})
+    store.set({plan: found ? planOf(found, today, settings, events, this.atHand()) : {kind: '', day}})
     if (this.state.panel !== 'growth') this.show('growth')
+  }
+  // The locs that something can be done to, the one in hand first: the chosen one and those beside it, or the two on screen.
+  atHand(): string[] {
+    const {selected = '', pair = [], neighbours = []} = this.case ?? {}
+    return this.state.workspace === 'pair' ? [...pair].sort((a, b) => Number(b === selected) - Number(a === selected)) : selected ? [selected, ...neighbours] : []
   }
   // False when the simulator has refused it. The message has told why.
   private async change(text: string, method: string, ...args: unknown[]) {
@@ -492,26 +500,34 @@ class Lab {
   // hairs follow where it stops.
   async grow() {
     if (this.state.growing || !this.case) return
-    const {span} = this.state, last = lastDay(this.case.settings)
-    let day = Number(this.case.settings.ageDays), before = performance.now(), reached: number | null = null
+    const {span} = this.state, last = lastDay(this.case.settings), run = ++this.runs
+    let day = Number(this.case.settings.ageDays), before = performance.now()
     if (day >= span * .98) day = 0
     store.set({growing: true})
     const speed = span / 14
-    while (this.state.growing && day < span) {
+    while (this.state.growing && run === this.runs && day < span) {
       const now = performance.now()
       day = Math.min(span, day + speed * Math.min(1.2, (now - before) / 1000)); before = now
       const ageDays = Math.min(Math.round(day), last)
       store.set(s => ({draft: {...s.draft, ageDays}}))
-      reached = ageDays
+      this.reached = ageDays
       try { await this.client.look(this.state.workspace, {ageDays}) } catch { break }
       await this.shapesShown()
       if (ageDays === last) break
     }
-    store.set({growing: false})
-    // Another view can be on screen by now. It shows the same head, on the day that it has reached.
-    if (reached !== null) await this.apply({ageDays: reached})
+    if (run === this.runs) await this.stopGrowing()
   }
-  stopGrowing() { if (this.state.growing) store.set({growing: false}) }
+  private runs = 0
+  private reached: number | null = null
+  // The day that time has reached becomes that of the case at once, before anything that
+  // is asked for next. The picture of it may still be on its way.
+  // Without `keep` another day is chosen in the same breath.
+  stopGrowing(keep = true) {
+    if (!this.state.growing) return
+    const day = this.reached
+    this.reached = null; store.set({growing: false})
+    if (keep && day !== null) return this.apply({ageDays: day})
+  }
   // Stops what runs through time, on the day that it has reached.
   stopHere() { this.stopGrowing(); if (this.state.rising) this.client.stopGrowing() }
   // When nothing is growing or waiting to be applied anymore.
@@ -535,7 +551,8 @@ class Lab {
     this.endOffer()
     // Collected changes and a time that is running come along.
     const kept = !together ? growing && 'ageDays' in draft ? {ageDays: draft.ageDays} : empty : workspace === 'scalp' ? draft : without(draft, 'square.')
-    store.set(s => ({workspace, draft: kept, page: '', plan: null, panel: s.panel === 'loc' || (s.panel && s.panel !== 'show' && !view.panels.includes(s.panel)) ? null : s.panel}))
+    this.cameFrom = null
+    store.set(s => ({workspace, draft: kept, page: '', plan: null, under: null, panel: s.panel === 'loc' || (s.panel && s.panel !== 'show' && !view.panels.includes(s.panel)) ? null : s.panel}))
     this.setTool(view.first)
     this.setLayer(this.state.layer)
     if (workspace === 'head' && !this.viewer.headLoaded) this.fetchHead()
@@ -545,11 +562,13 @@ class Lab {
   async open(workspace: Workspace, change?: Settings, back = false) {
     if (workspace === this.state.workspace && !change) return
     this.enter(workspace, back)
-    this.stopGrowing()
     // The first request takes the view that is asked for when it is sent.
     if (!this.sent) { await this.begun; return }
     this.openings++
-    const done = await this.run(viewOf(workspace).opening, () => this.client.open(workspace, change).then(() => true))
+    const opened = this.run(viewOf(workspace).opening, () => this.client.open(workspace, change).then(() => true))
+    // Every view shows the same head, on the day that it has reached.
+    void this.stopGrowing()
+    const done = await opened
     this.openings--
     if (done) this.front = workspace
     // It can't be shown, and nobody has gone on to another one.
@@ -584,6 +603,27 @@ class Lab {
   private refit() { this.viewer.reframe(); this.remember() }
   // Longer, shorter or wider hair stays in view, unless somebody has moved the camera.
   private follow() { if (!this.state.away && !this.viewer.rig.busy && !this.viewer.holds()) this.refit() }
+  // Under the skin: the head is cut open under a loc, or in the middle of the view. Two locs and a square
+  // stand on a cut piece of scalp already. Null closes it, and the camera goes back to where it was.
+  lookUnder(id: string | null) {
+    const {viewer} = this, {under} = this.state, whole = this.state.workspace === 'head' && !this.case?.settings.patch
+    if (id === null) {
+      if (under === null) return
+      const back = this.cameFrom
+      this.cameFrom = null
+      viewer.openSkin(null)
+      store.set({under: null, ...(back && {away: back.away})})
+      if (back) viewer.fly(back.view)
+      return
+    }
+    const place = whole ? viewer.placeUnder(id) : null
+    if (whole && !place) { tell('The middle of the picture shows no scalp. Turn the head first, or click a loc.'); return }
+    this.cameFrom ??= {view: viewer.rig.destination.to, away: this.state.away}
+    // The card with the names takes room, but the view must not fly back to all of the hair for that.
+    store.set({under: id, away: true})
+    viewer.openSkin(place); viewer.lookUnder()
+  }
+  private cameFrom: {view: View; away: boolean} | null = null
   setTool(tool: Tool) { this.viewer.setTool(tool); if (tool !== 'hair') void this.point(null); store.set({tool}) }
   setLayer(layer: Layer) { this.viewer.setLayer(layerIn(this.state.workspace, layer)); store.set({layer}) }
   setView(change: Partial<Pick<AppState, 'light' | 'felt' | 'shadows' | 'grid' | 'flat' | 'finest' | 'probes' | 'trace'>>, sure = false) {

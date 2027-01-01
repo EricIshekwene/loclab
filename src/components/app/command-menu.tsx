@@ -1,7 +1,7 @@
 // Everything in one place, by name. Opens from the LocLab button or a key.
 import {useEffect, useRef, useState, type ReactNode} from 'react'
 import {
-  CalendarPlus, Camera, Clapperboard, CornerUpLeft, CornerUpRight, Dices, Eye, EyeOff, FlaskConical, FolderOpen, Focus, GitCompareArrows, HandHelping, History, Info, Keyboard, Lock, Pause, Play, Replace, RotateCcw, Save, ScanFace, SlidersHorizontal, Sprout, ZoomIn, ZoomOut, Lightbulb,
+  CalendarPlus, Camera, Clapperboard, CornerUpLeft, CornerUpRight, Dices, Eye, EyeOff, FlaskConical, FolderOpen, Focus, GitCompareArrows, HandHelping, History, Info, Keyboard, Layers2, Lock, Pause, Play, Replace, RotateCcw, Save, ScanFace, SlidersHorizontal, Sprout, ZoomIn, ZoomOut, Lightbulb,
 } from 'lucide-react'
 import {defaultFilter} from 'cmdk'
 import {switchKey} from '#lab/hair/settings.js'
@@ -93,6 +93,7 @@ function Everything() {
     ['View', [
       ...views.filter(v => v.view !== here.view).map(({view, name, about, words}) => ({name, icon: <ScanFace />, words: about + ' ' + words, run: () => void lab.open(view)})),
       {name: 'What to show…', first: true, icon: <Eye />, keys: 'V', words: 'eye display options layers shadows grid light', run: () => lab.show('show')},
+      {name: state.under !== null ? 'Close the skin again' : 'Look under the skin', icon: <Layers2 />, words: 'under skin layers bone skull fat dermis cut open anatomy roots window scalp inside', run: () => lab.lookUnder(state.under !== null ? null : lab.case?.selected ?? '')},
       {name: 'Hide all panels', first: true, icon: <EyeOff />, keys: 'M', words: 'clean only model full screen interface', run: () => lab.hide(true)},
     ]],
     ['Do', [

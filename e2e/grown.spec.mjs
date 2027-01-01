@@ -4,6 +4,11 @@ import {expect, test} from './app.mjs'
 
 const {hairSettings, switches} = createRequire(import.meta.url)('../lab/settings.js'), {Life} = createRequire(import.meta.url)('../lab/hair/life.js'), {valuesOf} = createRequire(import.meta.url)('../lab/hair/settings.js')
 const on = {'hair.on': true}
+// Where the settings of the hair are: on top of a card, or in one of its folds.
+const cards = {
+  Hair: ['Shape of the coils', 'Thickness and color', 'Before the locs', 'Grip and water'], Head: [],
+  Growth: ['How long hairs grow and rest', 'What changes their speed', 'Washing and products', 'Retwists and roots', 'Sleep, sport and touch', 'Air, sun and dust'],
+}
 // The locs on screen: how long they are, and whether they are drawn from their hairs.
 const locs = app => app.look(() => lab.viewer.hair.locs.map(({info, base}) => ({id: info.id, length: info.length, own: !!base?.section.body, hairs: base?.section.stats.hairs, shown: base?.section.stats.shown})))
 const grown = app => app.look(() => lab.case.grown)
@@ -30,7 +35,7 @@ test('grown: switch', async ({app}) => {
   expect((await locs(app))[0]).toMatchObject({own: true, length: now[0].length})
 })
 
-for (const [name, folds] of [['Hair', ['Shape of the coils', 'Thickness and color', 'How the locs lie']], ['Head', []], ['Growth', ['How long hairs grow and rest', 'What changes their speed', 'Washing, sleep and touch']]])
+for (const [name, folds] of Object.entries({...cards, Hair: [...cards.Hair, 'How the locs lie']}))
   test(`grown: ${name.toLowerCase()} settings`, async ({app}) => {
     test.slow()
     // On day 0 nothing has to grow again after each change.
@@ -48,7 +53,7 @@ for (const [name, folds] of [['Hair', ['Shape of the coils', 'Thickness and colo
 test('grown: every setting has a place', async ({app}) => {
   await app.given({...on, ageDays: 0})
   const seen = []
-  for (const [name, folds] of [['Hair', ['Shape of the coils', 'Thickness and color']], ['Head', []], ['Growth', ['How long hairs grow and rest', 'What changes their speed', 'Washing, sleep and touch']]]) {
+  for (const [name, folds] of Object.entries(cards)) {
     await app.openCard(name)
     for (const fold of folds) await app.unfold(fold)
     seen.push(...await app.card.locator('[data-setting^="hair."]').evaluateAll(rows => rows.map(row => row.dataset.setting)))
@@ -88,6 +93,11 @@ test('grown: what a loc says about itself', async ({app}) => {
   await expect(tile('Locked')).toContainText(Math.round(100 * loc.locked) + '%')
   const counts = await app.unfold('What has grown')
   await expect(counts.locator('dl')).toContainText(`Hairs in the scalp${loc.standing.toLocaleString('en')}`)
+  // When its root was last drawn apart from the others, and what wear took.
+  const ago = loc.day - loc.opening.day, {left} = loc.opening
+  await expect(counts.locator('dl')).toContainText(`Last time${ago === 0 ? 'today' : ago === 1 ? 'yesterday' : `${ago} days ago`}${left ? `${left} ${left === 1 ? 'hair crosses' : 'hairs cross'} still` : 'no hair crosses'}`)
+  await expect(counts.locator('dl')).toContainText(`Broke in a comb or brush${loc.wear.combed.toLocaleString('en')} hairs`)
+  await expect(counts.locator('dl')).toContainText(`Worn through${loc.wear.wornOff.toLocaleString('en')} hairs`)
   expect(loc.loose + loc.half + loc.locked).toBeCloseTo(1, 6)
   // Without a retwist today, the new growth is what grew since the last one.
   const last = (await retwists(app, 123)).at(-1)

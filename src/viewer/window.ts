@@ -10,7 +10,7 @@ import type {Cut, HairLayer} from './hair'
 import {scalpUniforms} from './scalp'
 import type {Label, Window} from './scalp.worker'
 import type {Openings} from './section'
-import {bufferGeometry, type Skins} from './skin'
+import {bufferGeometry, some, type Skins} from './skin'
 
 // `u` and `v` are the angles on the plain head, see `scalpUV` in lab/scalp/shader-chunks.js.
 // `toward` is the side that the window opens to, in the frame of the head, and `id` the loc
@@ -27,10 +27,10 @@ export class ScalpWindow {
   view: Window['view'] | null = null
   // The hairs whose skin is gone, by loc.
   onhairs: ((gone: Window['gone']) => void) | null = null
-  // A window is there.
-  onready: (() => void) | null = null
   // The mesh of the head, which knows what each of its points sees past the head itself.
   head: THREE.Mesh | null = null
+  // Another place has been asked for, and its shape is still on the way.
+  waits = false
   private place: Place | null = null
   private made = ''
   private readonly looks: Skins
@@ -47,7 +47,7 @@ export class ScalpWindow {
     const key = JSON.stringify([place, refine, width, depth, settings.seed, settings.ageDays, Object.entries(settings).filter(([name]) => name.startsWith('scalp.')),
       sections.map(({id, openings: o}) => [id, o.count, o.position[0], o.position[1], o.phase.reduce((all, x) => Math.imul(all, 31) + x | 0, 7)])])
     if (key === this.made) return
-    this.made = key
+    this.made = key; this.waits = true
     this.looks.askWindow({center, toward, sideMm, under: !!place.id, refine, width, depth, sections})
   }
   private take(window: Window) {
@@ -63,14 +63,14 @@ export class ScalpWindow {
       return mesh
     }
     add(window.tissue, tissue, 'Cut layers')
-    if (window.roots) add(window.roots, roots, 'Roots').raycast = () => {}
+    // Before the hairs around have arrived no root may stand in the cut face.
+    if (some(window.roots)) add(window.roots, roots, 'Roots').raycast = () => {}
     // The roots move like the layers they stand in.
     const {near, far} = window.tissue as unknown as {near: Float32Array; far: Float32Array}
     roots.setDepths(near[3], far[0])
     this.labels = window.labels; this.view = window.view
     setOpening(scalpUniforms, window.opening)
     this.onhairs?.(window.gone)
-    this.onready?.()
   }
   // Corners of the window on the skin and on its floor, and the root of the loc over it.
   corners() {
@@ -115,7 +115,7 @@ export class ScalpWindow {
   }
   private clear() {
     for (const o of this.group.children) (o as THREE.Mesh).geometry.dispose()
-    this.group.clear(); this.labels = []; this.view = null
+    this.group.clear(); this.labels = []; this.view = null; this.waits = false
     setOpening(scalpUniforms, null)
     this.onhairs?.([])
   }

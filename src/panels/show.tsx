@@ -1,6 +1,7 @@
 // What the 3D view shows. None of this changes the simulation.
 import {useEffect, useState} from 'react'
 import {EyeOff} from 'lucide-react'
+import {UnderSwitch} from '@/components/app/layers'
 import {SwitchRow} from '@/components/app/switch-row'
 import {Card, closePanel} from '@/components/app/panel'
 import {Note, whole} from '@/components/app/stats'
@@ -43,6 +44,7 @@ export function ShowPanel({className}: {className?: string}) {
     <Card title="What to show" onClose={closePanel} className={className}>
       <Choice label="Layer" all={layersOf(square)} value={layer} pick={value => lab.setLayer(value)} />
       <Choice label="Light" all={lights} value={light} pick={value => lab.setView({light: value})} title />
+      <UnderSwitch />
       {flagsOf(ownHairs, square).map(item => <Flick key={item.flag} {...item} />)}
       {ownHairs && !square && layer === 'hair' && <Drawn />}
       <Note className="mt-2">None of this changes the simulation.</Note>

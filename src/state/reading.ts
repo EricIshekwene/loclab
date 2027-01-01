@@ -6,6 +6,8 @@ export interface Item {
   unit?: string; help?: string; source?: string; url?: string; who?: string; spread?: string | Spread; value?: number; options?: string[]; common?: boolean; share?: boolean; optional?: boolean; dated?: boolean; live?: boolean; held?: boolean
   // A value that is often wanted, when the one to start with is not.
   middle?: number
+  // What nothing at all stands for, when the help text says it with too many words.
+  zero?: string
 }
 // How Randomize draws a value: between two ends, or around its middle. `sd` of a
 // "logbell" is a share: one step up times 1 + sd, one step down divided by it.
@@ -15,9 +17,13 @@ const places = (step: number) => Math.max(0, Math.ceil(-Math.log10(step) - 1e-9)
 // The units of the simulator are plain letters. Some say nothing to a reader.
 const signs: Record<string, string> = {
   none: '', ratio: '', 'SD of ln': '', exponent: '', 'of the year': '', x: '×', um: 'µm', deg: '°', gf: 'g', 'N/mm2': 'N/mm²', 'per cm2': '/cm²', 'ug/cm2': 'µg/cm²', 'per turn': '/turn', '% a year': '%/year',
+  'x usual': '× usual', 'x usual hair': '× usual', 'x clean hair': '× clean', 'x Earth': '× Earth', 'g a week': 'g/week', 'h a week': 'h/week', 'h a day': 'h/day',
 }
 // Shares and chances read better as a percentage, and hair grows in millimetres on every card.
 const others: Record<string, [scale: number, unit: string]> = {share: [100, '%'], chance: [100, '%'], '×100 %': [100, '%'], 'µm/day': [.001, 'mm/day']}
+
+// A zero is often no amount but a word. The help text of such a value starts with it: "0 = never."
+export const zeroOf = ({zero, help = ''}: Item) => zero ?? /^0 = ([^.]+)\./.exec(help)?.[1]
 
 export function reading(item: Item) {
   const {min, max, step, unit: own = ''} = item, [scale, unit] = others[item.share || (!own && max <= 1) ? 'share' : own] ?? [1, signs[own] ?? own], digits = places(step * scale)
@@ -29,5 +35,6 @@ export function reading(item: Item) {
   }
   // What the field of this setting takes, in the numbers that people see.
   const limits: Limits = {min: show(min), max: show(max), grid: Number((step * scale).toFixed(6)), unit, digits}
-  return {unit, digits, show, keep, limits, text: (value: number) => withUnit(show(value), limits)}
+  const zero = zeroOf(item), plain = (value: number) => withUnit(show(value), limits)
+  return {unit, digits, show, keep, limits, zero, plain, text: (value: number) => value === 0 && zero ? zero : plain(value)}
 }

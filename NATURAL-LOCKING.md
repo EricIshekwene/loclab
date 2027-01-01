@@ -4,11 +4,13 @@
 
 Open [Two locs at day 730](https://loclab-iota.vercel.app/two-locs#growth-730). The starting groom is Mature, nominal diameter 8 mm, seed 2026. The selected roots are **L01.06** and **R01.06**. Both care dates are unset. Growth accepts days, weeks, months or years. The fragment `#growth-180` works with any valid whole day in the browser or either offline file.
 
+The switches are in the card Growth, under **Locking and loosening**.
+
 - **Natural locking** lets new contour gather through repeated encounters with neighbouring tufts. Disable it to replay the earlier model in which only service gathers material. Older saved cases retain their original setting. In new cases both comparison arms use the same gravitational load calculation for unsupported ends.
-- **Allow shared roots** permits a lasting connection across a section boundary. Turn it off to test the same hair production without these bonds. Loose hairs can still stray into the next section.
-- **Separate roots once** acts on lateral spread and weakens bonds on one chosen date. A strong connection may resist that attempt. **Retwist once** takes up a fraction of mobile material at the selected date. Neither action certifies a clean part.
-- Under **Adjust locking**, **Cohesion** scales the assumed resistance to slip. Repeating a case at several settings is more informative than relying on one estimate. A value of 1 is a modeling choice.
-- When links carry load, select a pair in **Growth**. The number is the largest dimensionless coupling weight across the sampled resting guides. Inspect the selected pair in a crop. Try pulling a loc and observing the other base. Use **Trials** for individual contacts. A projected entry, measured hair contact, shared guide load and resolved part are four different observations.
+- **Neighbours can marry** permits a lasting connection across a section boundary. Turn it off to test the same hair production without these bonds. Loose hairs can still stray into the next section.
+- **Separate roots on day** acts on lateral spread and weakens bonds on one chosen date. A strong connection may resist that attempt. **Retwist on day** takes up a fraction of mobile material at the selected date. Neither action certifies a clean part.
+- **Locking strength** scales the assumed resistance to slip. Repeating a case at several settings is more informative than relying on one estimate. A value of 1 is a modeling choice.
+- When links carry load, the same place lists the pairs that hold each other. The number is the largest dimensionless coupling weight across the sampled resting guides. Open a pair in Two locs, pull one of them and watch the base of the other. Use the card **Tests** for individual contacts. A projected entry, measured hair contact, shared guide load and resolved part are four different observations.
 
 The independent patch has a finite edge. It starts with the same two section addresses and pores, without the other 132 guides. The crop inside Full head preserves the original head's neighbourhood and pose until you edit it. Neighbours compete for the same material, so a pair can join in isolation while each loc connects to a different neighbour on the head.
 

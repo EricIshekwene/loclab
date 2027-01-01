@@ -37,6 +37,8 @@ const {bufferGeometry, createRoots, createSkin, createTissue, plainTiles, tilesO
   tilesOf(relief: Pattern, pigment: Pattern): object
 }
 export {bufferGeometry}
+// A cut can pass beside all roots. Then their shape has no points.
+export const some = (shape: Record<string, unknown> | null): shape is Record<string, unknown> => !!shape && (shape.position as Float32Array).length > 0
 
 // The light of the studio in a material of three.js. Its shadows are the soft
 // ones that the hair uses too, with an edge that gets wider with the distance.

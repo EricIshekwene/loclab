@@ -4,7 +4,7 @@ import * as THREE from 'three'
 import type {Settings} from '@/sim/protocol'
 import type {Label, Piece} from './scalp.worker'
 import type {Openings} from './section'
-import {bufferGeometry, type Skins} from './skin'
+import {bufferGeometry, some, type Skins} from './skin'
 
 export interface Ground {id: string; box: number[]; openings: Openings | null}
 
@@ -50,7 +50,7 @@ export class Pieces {
     for (const p of pieces) {
       add(p.skin, piece, 'Skin')
       add(p.tissue, tissue, 'Cut layers')
-      if (p.roots) add(p.roots, roots, 'Roots').raycast = () => {}
+      if (some(p.roots)) add(p.roots, roots, 'Roots').raycast = () => {}
     }
     this.labels = pieces.map(p => p.labels)
     // The roots move like the layers they stand in.

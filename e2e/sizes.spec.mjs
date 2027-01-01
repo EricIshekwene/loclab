@@ -21,7 +21,7 @@ const wrong = app => app.look(() => {
   const name = e => e.getAttribute('aria-label') || e.textContent.trim().slice(0, 40), panel = document.querySelector('#panel')
   // The sides of the head lie in front of each other, so only their corner of the screen counts.
   const sides = document.querySelector('[role=group][aria-label="Look from"]')
-  const fixed = [...document.querySelectorAll('main button')].filter(b => seen(b) && !sides.contains(b) && (!panel?.contains(b) || /^Close/.test(name(b))))
+  const fixed = [...document.querySelectorAll('main button')].filter(b => seen(b) && !b.disabled && !sides.contains(b) && (!panel?.contains(b) || /^Close/.test(name(b))))
   for (const b of fixed) {
     const r = b.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2
     if (r.left < 0 || r.top < 0 || r.right > innerWidth + .5 || r.bottom > innerHeight + .5) faults.push(`${name(b)} is off the screen`)

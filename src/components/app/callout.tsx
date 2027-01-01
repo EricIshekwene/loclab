@@ -1,13 +1,14 @@
 // The chosen loc or hair says what it is, right where it is. In the hand it
 // tells how hard it is pulled.
 import {useEffect, useRef} from 'react'
-import {ChevronRight, CornerDownLeft, X, ZoomIn} from 'lucide-react'
+import {ChevronRight, CornerDownLeft, Layers2, X, ZoomIn} from 'lucide-react'
 import {cn} from 'cn'
 import {Button} from '@/components/ui/button'
 import {lab, useCase, useLab} from '@/state/lab'
 import {hairName} from '@/state/names'
 import {Hint} from './hint'
 import {force, grams} from './stats'
+import {useWhole} from './layers'
 import {pillShown} from './tool-pill'
 
 // A place along the guide of a loc, counted in joints.
@@ -23,7 +24,7 @@ function alongLoc(id: string) {
 export function Callout({small}: {small: boolean}) {
   const chosen = useCase(c => c.selected) ?? '', open = useLab(s => s.panel === 'loc'), beside = useLab(s => !!s.panel), growth = useCase(c => c.growth.find(g => g.id === c.selected)), grown = useCase(c => c.grown.find(g => g.id === c.selected)), settings = useCase(c => c.settings)
   // With the hair tool it is about the hair in the hand, not about its loc.
-  const square = useLab(s => s.workspace === 'scalp'), byHair = useLab(s => s.tool === 'hair'), hair = useCase(c => c.released.find(r => r.id === c.hair)), grip = useCase(c => c.gripPercent) ?? 100
+  const whole = useWhole(), square = useLab(s => s.workspace === 'scalp'), byHair = useLab(s => s.tool === 'hair'), hair = useCase(c => c.released.find(r => r.id === c.hair)), grip = useCase(c => c.gripPercent) ?? 100
   const id = byHair ? hair?.id ?? '' : chosen, share = useRef(1)
   share.current = grip / 100
   // How hard it is pulled now, and how hard it was pulled last.
@@ -31,9 +32,11 @@ export function Callout({small}: {small: boolean}) {
   // A hair that has snapped or come out is no longer pulled, though a piece of it is still in the hand.
   const held = readings?.kind === (byHair ? 'hair' : 'loc') ? readings : null, pull = held && !(held.pullN < .0005 && held.peakN > .02) ? held : null
   const peak = !pull && readings?.of?.id === id && readings.peakN >= .005 ? `highest pull ${grams(readings.peakN)}` : ''
+  // While the scalp is open under it, the names of the layers stand there.
+  const hushed = useLab(s => s.under !== null && s.workspace === 'head') && !pull
   const card = useRef<HTMLDivElement>(null), line = useRef<SVGPolylineElement>(null), dot = useRef<HTMLSpanElement>(null)
   useEffect(() => {
-    if (!id) return
+    if (!id || hushed) return
     let over = false
     const place = () => {
       const at = byHair ? lab.viewer.extras.along(id, share.current, lab.grip.id === id ? lab.grip.index : -1) : alongLoc(id), box = card.current
@@ -60,8 +63,8 @@ export function Callout({small}: {small: boolean}) {
     place()?.()
     const stop = lab.onFrame(place)
     return () => { over = true; stop() }
-  }, [id, byHair, small, beside, open])
-  if (!id) return null
+  }, [id, byHair, small, beside, open, hushed])
+  if (!id || hushed) return null
   const name = byHair ? hairName(hair!) : `Loc ${id}`, long = grown?.length ?? growth?.length, free = grown?.fresh ?? growth?.loose
   const brief = peak || (beside ? '' : byHair ? 'drag it' : long ? `${Math.round(long)} mm` : ''), told = brief && <span className="ml-1.5 text-xs font-normal text-muted-foreground">{brief}</span>
   const leave = !byHair && <Button variant="ghost" size="icon-sm" className="rounded-full" onClick={() => lab.leave()} aria-label="Let go of this loc"><X /></Button>
@@ -85,6 +88,7 @@ export function Callout({small}: {small: boolean}) {
           </span>
         </div>
         {!pull && <>{back || <Hint text="Closer to its root" side="top"><Button variant="ghost" size="icon-sm" className="rounded-full" onClick={() => lab.viewer.focus(id, true)} aria-label="Zoom to the root"><ZoomIn /></Button></Hint>}
+        {!byHair && whole && <Hint text="Look under the skin at its root" side="top"><Button variant="ghost" size="icon-sm" className="-ml-1 rounded-full" onClick={() => lab.lookUnder(id)} aria-label="Look under the skin"><Layers2 /></Button></Hint>}
         <Button variant="secondary" size="sm" className="rounded-full pr-2" aria-expanded={open} onClick={() => lab.show(open ? null : 'loc')}>Details<ChevronRight /></Button>
         {leave}</>}
       </div>}
