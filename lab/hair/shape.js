@@ -11,7 +11,7 @@
 import {coil,curl,line} from './fibre.js'
 import {between} from './inside.js'
 import {mmBetween,piece} from './loc.js'
-import {gripsOf,joined} from './roots.js'
+import {gripsOf,joined,tools} from './roots.js'
 import {draw,purposes as P} from './random.js'
 import {cos,exp,log,rise,sin} from './mathx.js'
 import {upright} from './way.js'
@@ -124,11 +124,11 @@ export function heightAt(S,x){const q=x/piece-S.first;if(!(q>0))return S.s[0];co
 function standsAt(S,k,z){const keep=S.keep[k],end=min(keep+1.5*S.far[k]/lean+.5,S.top),from=max(0,min(keep,end-.6*S.far[k]));return S.pelt*(keep>0?1-ridge*min(1,z/keep):1)*(1-rise(z,from,max(end,from+.1)))}
 /** Height up to which a loc has grown together with each of its neighbours [mm], as its own half of the hairs between them says it: `joined` of the shape, with their names.
  * @returns {Float32Array} for every hole that height, behind the borders near it; a hole in the middle follows the mean of all sides
- * @equation every 5 mm count as far as 25 mm of loc there hold what `joined.touching` asks for, half to twice of it gradually; from the skin on. Times (1 - round (far / farthest)^2) (1 - ragged tuft), see `edge`
+ * @equation every 5 mm count as far as the 25 mm of loc around them hold what `joined.touching` asks for, half to twice of it gradually, and exactly that much counts half; from the skin on. Times (1 - round (far / farthest)^2) (1 - ragged tuft), see `edge`
  */
 function keepOf(S){
  const {loc}=S,{ids,sides,x,y,width,depth}=loc.plot,keep=new Float32Array(loc.count);if(!ids.length)return keep
- const high=gripsOf(loc).map(list=>{let high=0;for(const f of list){const e=rise(2*f/joined.touching,.5,2);high+=5*e;if(!(e>0))break}return high}).map(mm=>S.pelt*min(S.top,mm))
+ const high=gripsOf(loc).map(list=>{let high=0;for(const [i,f] of list.entries()){const e=rise(log(max(1e-9,2*f/joined.touching)),-log(2),log(2));high+=(i?5:tools[0].over/2)*e;if(!(e>0))break}return high}).map(mm=>S.pelt*min(S.top,mm))
  S.joined=ids.map((id,i)=>[id,high[i]]).filter(([,mm])=>mm>1);if(!S.joined.length)return keep
  // Distance of a hole to the stretch of the border behind which a neighbour lies.
  const far=(k,[side,from,to])=>{const across=side<2?x[k]:y[k],beside=side<2?y[k]:x[k],half=(side<2?width:depth)/2;return hypot(half+(side%2?-across:across),max(0,from-beside,beside-to))}

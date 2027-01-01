@@ -18,7 +18,7 @@ extern unsigned char __heap_base;
 // Same order as `settings`, `holes`, `pieces`, `fallen`, `ends` in loc.js.
 enum {DAY,SIZE,FROM,FALLEN,LOST,LOSTMM,CUTMM,FARTHEST,G0,NIGHT,OWN,WIDE,REST,NEWHAIR,WIND,WINDSHARE,LOOPS,LOSS,TAIL,STIR,SQUASH,PACK,PACKLOOSE,PACKCOIL,PACKLOCKED,PACKHOLD,STIFFEN,SHRINK,UNTWIST,DRAWIN,ENDFREE,HALF,
  SEED,LOC,BROAD,LONG,REACHTIPS,REACHROOTS,REACHHOOKS,SCALESWITH,SCALESAGAINST,FRICTION,WETTER,SKIN,SINCE,KNOTS,TWISTHOLDS,HOOKHOLDS,DRAG,DRAGAT,DRAGPOWER,HALVES=75,COMBED,WORNOFF,TORN,TEARS,OUTER=82,WEAROFF,WEARIN,BARE,LINTS,LINTOUT,CATCHES,CATCHAT,HOLDSWITH,BREAKSAT,TOGETHER,PULLS,HANGS,HANGAT,LOAD,SLIDEWET,SOFTER,AWAKE,OILS,FILMS,FILMAT,GELS,GELLASTS,FLATTENS,FLATAT,RINSES,STICKS,CURLDRAG,DAMP,DAMPSINCE,ONE,GREASE,GREASEAT,OILED,FLAKES,OILSTAYS=119,WAYS=140,SETTINGS=200};
-enum {RUN,AREA,FIRST,BORN,STOPS,FALLS,NEXT,SPEED,GEN,OUT,FULL,BORNAT,STOPAT,GONEMM,CUTOFF,CUTAT,NATURAL,BREAKS,NAME,ACROSS,ALONG,STRETCHX,STRETCHY,MOVED,HOLES};
+enum {RUN,AREA,FIRST,BORN,STOPS,FALLS,NEXT,SPEED,GEN,OUT,FULL,BORNAT,STOPAT,GONEMM,CUTOFF,CUTAT,NATURAL,BREAKS,NAME,ACROSS,ALONG,STRETCHX,STRETCHY,MOVED,RUNNEXT,HOLES};
 enum {HAIRS,HAIR,VOLUME,HOLDS,ORD,PACKING,CONT,ADDED,STEADY,OPENS,OWNCOIL,STYLE,TURNED,LUCK,CLOSED,TANGLES,HOOKED,HOOKSUM,HOOKMADE,WORN,WORNIN,SOUND,SOUNDIN,LINT,FRAYED,FRAYS,LATER,LATERWET,LATERGAIN,ROUGH,OIL,GEL,RESIDUE,CURLED,FLAT,GAP,DARK,MOULD,HUNG,JOINS,TINT,PIECES};
 enum {FORCE=PIECES,WETFORCE,MESS,DEEP,KEEP,GAIN,OPEN,ROOM,RUBBED,STRONG,NIGHTS,RESTS,TIGHT,FREES,DAMPNIGHT,DAMPDAY,SOAKED,ALLPIECES}; // these last one day and are not kept
 enum {WHO,GENERATION,TIP,ROOT,HAIRSPEED,BIRTH,OLD,PART,AGE,BROKEN,GONES};
@@ -249,7 +249,17 @@ static void falls(int k){
 /** The hair of hole k as it stands on day 0, from its tip to the skin; `cut` = its tip was cut, so it is as thick as the rest. */
 void export(first)(int k,int cut){const number l=hole(FIRST)[k],r=hole(RUN)[k];hole(NATURAL)[k]=!cut;lay(k,r-l,r,1,1,cut?0./0.:r-l);newEnd(k,0);}
 /** Last day of the hair of hole k before its hole gets the next one. */
-void export(last)(int k){const int d=(int)(S[DAY]-S[G0]);if(!(hole(OUT)[k]>0)&&hole(GEN)[k]>=0)falls(k);grow(k,G[d],G[d+1]);hole(FULL)[k]=hole(BREAKS)[k]=hole(MOVED)[k]=0;hole(CUTAT)[k]=-1e18;}
+void export(last)(int k){const int d=(int)(S[DAY]-S[G0]);if(!(hole(OUT)[k]>0)&&hole(GEN)[k]>=0)falls(k);grow(k,G[d],G[d+1]);hole(FULL)[k]=hole(BREAKS)[k]=hole(MOVED)[k]=0;hole(CUTAT)[k]=-1e18;
+ // After new parts the next hair of this hole goes another way over the scalp. What lies in the loc stays where it is.
+ const number turn=hole(RUN)[k]-hole(RUNNEXT)[k];if(turn!=0){for(int q=lastOf[k];q>=0;q=olderOf[q])fell(BIRTH)[q]+=turn;hole(RUN)[k]=hole(RUNNEXT)[k];}
+}
+/** Lays all hairs into the pieces once more, after this loc has taken them over from locs of an earlier parting, and counts what holds them (regroup.js). */
+void export(relay)(void){
+ number *inPiece=part(HAIRS),*hair=part(HAIR),*volume=part(VOLUME),*holds=part(HOLDS);each(i,room)inPiece[i]=hair[i]=volume[i]=0;
+ each(k,count)if(!(hole(OUT)[k]>0)&&hole(GEN)[k]>=0&&hole(BORN)[k]<=S[DAY])between(k,tipOf(k),rootOf(k),hole(SPEED)[k],bornOf(k),kindOf(k),1);
+ each(q,(int)S[FALLEN])between((int)fell(WHO)[q],fell(TIP)[q],fell(ROOT)[q],fell(HAIRSPEED)[q],fell(BIRTH)[q],(int)fell(OLD)[q],1);
+ each(i,(int)S[SIZE])holds[i]=hair[i]>0?2*part(TANGLES)[i]/hair[i]:0;
+}
 
 /** Takes hair h out of all its tangles from one place to another. */
 static void loosen(int h,number from,number to){
@@ -421,9 +431,18 @@ void export(cut)(number x,number left){
  each(h,count+(int)S[FALLEN])rank(h);if(shaved){each(k,count)hang(k);unmade((int)S[SIZE]);}
  each(i,j)inPiece[i]=hair[i]=volume[i]=holds[i]=part(HOOKSUM)[i]=0;
 }
-/** A hook draws loose hair through the loc between two places: `times` windings on every loose part of a hair that is longer than `GRABS` mm of hair there, and `perMm` more for every mm of it, each at a place of its own. `side` = 0, or number of the neighbour + 1 whose hair it is hooked into. `id` tells two such acts of one day apart. */
+/** A hook draws loose hair through the loc between two places: `times` windings on every loose part of a hair that is longer than `GRABS` mm of hair there, and `perMm` more for every mm of it, each at a place of its own. `loopsPerMm` = see `loops`. `side` = 0, or number of the neighbour + 1 whose hair it is hooked into. `id` tells two such acts of one day apart. */
 enum {GRABS=4};
-void export(stitch)(number from,number to,number times,number perMm,int side,int id){
+/** The same hook takes hair that is held on both sides and draws a loop of it through the other loc `side`, `perMm` of them for each mm of hair. */
+static void loops(number from,number to,number perMm,int side,int id){
+ const number *hair=part(HAIR);into=(word)side;
+ for(int i=pieceOf(from);i<=pieceOf(to-1e-9);i++){
+  const int at=(int)S[FROM]+i;const word who=~(word)(big)S[LOC],row=(word)at^((word)(long long)S[DAY]*2654435761u+(word)id*40503u+0x20000001u);const int many=whole(perMm*hair[i]+chance(who,row,0xfffffff1u));
+  each(t,many){const word c=(word)t*DRAWS;const number x=(at+chance(who,row,c+PLACE))*piece;word a=nothing;for(word u=WHOSE;u<DRAWS&&a==nothing;u++)a=hairAt((int)(drawn(who,row,c+u)%(word)count),x);if(a!=nothing&&x>=from&&x<to)tie((int)a,HOOK,x,who,row,c);}
+ }
+ into=0;
+}
+void export(stitch)(number from,number to,number times,number perMm,number loopsPerMm,int side,int id){
  const int n=count+(int)S[FALLEN];into=(word)side;each(h,n)each(which,2){
   number a=which?most(tipAt(h),freeTo[2*h+1]):tipAt(h),b=which?rootAt(h):least(rootAt(h),freeTo[2*h]);if(h<count&&(hole(OUT)[h]>0||hole(GEN)[h]<0||hole(BORN)[h]>S[DAY]))continue;
   if(which&&!(freeTo[2*h+1]>-1e299))continue; // nothing holds it yet, so its two loose parts are one
@@ -431,7 +450,7 @@ void export(stitch)(number from,number to,number times,number perMm,int side,int
   const word who=nameOf(h),row=rowOf(h,which)^((word)(long long)S[DAY]*2654435761u+(word)id*40503u+1u);const int many=whole(times+perMm*mm+chance(who,row,0xfffffff1u));
   each(t,many){const word c=(word)t*DRAWS;tie(h,which&&h>=count?BYROOT:BYTIP,a+(b-a)*chance(who,row,c+PLACE),who,row,c);}
  }
- into=0;
+ into=0;if(loopsPerMm>0)loops(from,to,loopsPerMm,side,id);
 }
 /** A comb works from the end of the loc up to the place x, `times` strokes on every hair, with a pull of `damp` against that in dry, clean hair. What nothing holds in the skin or behind x comes out; what sits behind x with more than it bears breaks there. A hair that stands in the skin stays.
  *  Its tangles are undone from the end on, so it breaks at a knot, where one of the two hairs has to give, each as often as the other, and where the comb catches it, as in `combs`. What is left is loose hair. */

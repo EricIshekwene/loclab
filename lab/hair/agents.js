@@ -3,7 +3,7 @@
 // at "clean, healthy hair": `rough`, `curled`, `dark`, `sound` = 1, `oil`, `gel`, `residue`, `flat`, `gap`, `mould` = 0.
 //
 // Hardly any of this was measured on locs. Each number says where it comes from and what is assumed.
-import {exp,rise} from './mathx.js'
+import {exp,log,rise} from './mathx.js'
 const {max,min}=Math
 
 /** Hours until a loc 8 mm thick is dry. It dries through its surface, so the time goes with its thickness. `bed` = hours between the wash and the night, `soft` = wet hair gives way so many times more.
@@ -36,10 +36,10 @@ export const flaking=.004
  * @source bleach 08-C05 (-7.5 %, mild), C09 (.64, 30 minutes of strong cream), C17 (no scales left); its friction 03-FRI-036, where waving was part of it, so 1.5 is an assumption (1.2 to 2). Dye C05 (-6.4 %). Relaxer: strength of permed hair C06 (-43.8 % wet), friction FRI-028 (1.2), curl: assumption.
  *  How much of it gets inside a loc is an assumption: half. Henna: nothing was measured that says it takes strength */
 const made={
- bleach:strong=>({sound:.925-.285*strong,rough:1+.5*strong,layers:1+4*strong,curled:1,dark:.5-.4*strong}),
- dye:()=>({sound:.936,rough:1.1,layers:.5,curled:1,dark:1,tint:1}),
+ bleach:strong=>({adds:true,sound:.925-.285*strong,rough:1+.5*strong,layers:1+4*strong,curled:1,dark:.5-.4*strong}),
+ dye:()=>({adds:true,sound:.936,rough:1.1,layers:.5,curled:1,dark:1,tint:1}),
  henna:()=>({sound:1,rough:1.05,layers:0,curled:1,dark:1,tint:2}),
- relaxer:()=>({sound:.562,rough:1.2,layers:2,curled:.05,dark:1})}
+ relaxer:()=>({adds:true,sound:.562,rough:1.2,layers:2,curled:.05,dark:1})}
 /** The same in the order of the choices of the event `colour`: mild or strong (0 or 1) only makes a difference for bleach. `tint` = number of the colour that is on the hair, 0 = its own. */
 export const treatments=[made.bleach,made.dye,made.henna,made.relaxer]
 /** Treated before day 0, in the order of the choices of the variable `before`; what heat does is that of ten passes of a hot iron. */
@@ -51,13 +51,20 @@ const inside=.5
 export const heated=(degrees,seconds)=>{const lost=rise(degrees,140,210)*(1-exp(-seconds/10));return {sound:1-.3*lost,rough:1+.2*lost,layers:lost,curled:1-.9*lost,dark:1}}
 /** Hot air of a dryer, once. @source 08-C18: .72 of the work to break after 30 cycles of washing and hot air */
 export const hotAir=()=>({sound:exp(-.011),rough:1,layers:0,curled:1,dark:1})
-/** Pool water for so many hours. @source 08-C01, C02: friction 2.1 times after 30 hours, most of it in the first 10; C04: -19 % of the wet force. Layers: assumption */
-export const pool=hours=>({sound:exp(-.0071*hours),towards:{rough:2.1,share:1-exp(-hours/8)},rough:1,layers:.05*hours,curled:1,dark:exp(-.02*hours)})
+/** Pool water for so many hours. @source 08-C01, C02: friction 2.1 times after 30 hours, most of it in the first 10; C04: -19.2 % of the wet force after 30 hours, here evenly (measured: 4.0 after 10, 7.8 after 20). Layers: assumption */
+export const pool=hours=>({sound:max(.37,1-.0064*hours),adds:true,towards:{rough:2.1,share:1-exp(-hours/8)},rough:1,layers:.05*hours,curled:1,dark:exp(-.02*hours)})
 
+/** Strength that is left after one more treatment. Losses of chemicals add up: each takes its share of the healthy strength, whatever came before.
+ * @param {number} now - share that was left before @param {number} left - share that the treatment leaves of healthy hair @param {boolean} [adds] - false: it takes its share of what is left
+ * @source Fair and Gupta 1988: hair that was permed first and then lay in chlorinated water for 30 hours lost 62.5 % (43.8 + 19.2 = 63.0), bleached 27.7 (26.7), dyed 33.8 (25.6), "appeared to be additive"; 08-C05 to C07. Nobody measured more than that, so below .37 a treatment takes its share of what is left */
+export function weakened(now,left,adds){
+ const loss=1-left;if(!adds||now<=.37)return now*left;if(now-loss>=.37)return now-loss
+ return .37*exp(log(left)*(1-(now-.37)/loss))
+}
 /** Treats the pieces of a loc from one place to another. @param {object} loc - its lists, see loc.js @param {object} t - one of the treatments above @param {number} from @param {number} to - pieces @param {{depth?:number,tint?:number}} [o] - how much of it gets inside */
 export function treat(loc,t,from,to,{depth=inside}={}){
  for(let i=from;i<to;i++){
-  loc.sound[i]*=t.sound;loc.soundIn[i]*=1-depth*(1-t.sound);loc.worn[i]=min(7,loc.worn[i]+t.layers);loc.wornIn[i]=min(7,loc.wornIn[i]+depth*t.layers);loc.rough[i]*=t.rough;if(t.towards)loc.rough[i]+=max(0,t.towards.rough-loc.rough[i])*t.towards.share;loc.dark[i]*=t.dark
+  loc.sound[i]=weakened(loc.sound[i],t.sound,t.adds);loc.soundIn[i]=weakened(loc.soundIn[i],1-depth*(1-t.sound),t.adds);loc.worn[i]=min(7,loc.worn[i]+t.layers);loc.wornIn[i]=min(7,loc.wornIn[i]+depth*t.layers);loc.rough[i]*=t.rough;if(t.towards)loc.rough[i]+=max(0,t.towards.rough-loc.rough[i])*t.towards.share;loc.dark[i]*=t.dark
   if(t.curled<1){const k=1-(1-t.curled)*(.3+.7*depth),less=x=>1+(x-1)*k;loc.curled[i]*=k;loc.contour[i]=less(loc.contour[i]);loc.ownCoil[i]=less(loc.ownCoil[i])}
  }
 }

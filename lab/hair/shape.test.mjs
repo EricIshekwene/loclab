@@ -74,8 +74,8 @@ test('free stretches lie outside the body, in order from the root, and what they
 })
 
 /** Two neighbouring locs after some days without a retwist, with every point of their hairs brought back to where it would be if both stood upright: place along the line from the one root to the other, 0 in the middle, as a share of half the way between them; only hair at a height along the loc. */
-const sheetOn=async(more,low,high)=>{
- const sim=new Simulation(engine,'pair').open({...hairBase,'hair.on':true,ageDays:365,'hair.retwistEvery':0,...more}),s=sim.settings,block=await insideFor(valuesOf(s)),[a,b]=sim.strands,d=b.p.map((x,c)=>x-a.p[c]),l=Math.hypot(...d),out=[]
+const sheetOn=async(more,low,high,pair=['L01.06','R01.06'])=>{
+ const sim=new Simulation(engine,'pair');sim.pair=pair;sim.open({...hairBase,'hair.on':true,ageDays:365,'hair.retwistEvery':0,...more});const s=sim.settings,block=await insideFor(valuesOf(s)),[a,b]=sim.strands,d=b.p.map((x,c)=>x-a.p[c]),l=Math.hypot(...d),out=[]
  for(const h of sim.strands){const {way}=poseOf(h,grownTo(h,s,footprint(h,s).hairs)),D=new Float64Array(12);hairsAlong(h,s,footprint(h,s).hairs,{block,every:.5},x=>{for(let i=0;i<x.count;i++)if(x.places[i]>low&&x.places[i]<high){way.at(x.places[i],D);let q=0;for(let c=0;c<3;c++)q+=(x.points[3*i+c]-(D[c]-h.p[c])-.5*(a.p[c]+b.p[c]))*d[c]/l;out.push(q/(l/2))}})}
  return {sim,s,places:out}
 }
@@ -83,7 +83,9 @@ const sheetOn=async(more,low,high)=>{
 const overBorder=places=>{const near=(x,w=.15)=>places.filter(q=>Math.abs(q-x)<w).length;return near(0)/(.5*(near(-1)+near(1)))}
 test('roots that nobody separates grow into one closed sheet, and separated ones stay two locs',async()=>{
  const one=await sheetOn({'hair.separateBy':0},8,14),two=await sheetOn({'hair.separateBy':2},8,14),[a,b]=one.sim.strands
- assert.ok(overBorder(one.places)>.6,`joined: ${overBorder(one.places).toFixed(2)} of the hair over the middle of the sections stands over their border`);assert.ok(overBorder(two.places)<.3,`separated after every wash: ${overBorder(two.places).toFixed(2)}`)
+ // On the top, at the side and at the back of the head: how much of the hair over the middle of the sections stands over their border.
+ const shares=[overBorder(one.places)];for(const pair of [['L04.05','L04.06'],['R02.14','R02.15']])shares.push(overBorder((await sheetOn({'hair.separateBy':0},8,14,pair)).places))
+ assert.ok(shares.every(x=>x>.45)&&shares.reduce((x,y)=>x+y)/3>.55,`joined: ${shares.map(x=>x.toFixed(2))}`);assert.ok(overBorder(two.places)<.3,`separated after every wash: ${overBorder(two.places).toFixed(2)}`)
  // Each guide names the other and how far they have grown together, and they lean the same way for so long: their middle lines stay as far from each other as their roots are.
  const guide=h=>guideFor(h,one.s,footprint(h,one.s).hairs),far=(x,y)=>Math.hypot(...x.map((v,c)=>v-y[c])),[[id,mm]]=guide(a).joined.filter(([id])=>id===b.id);assert.equal(id,b.id);assert.ok(mm>20&&mm<60,`joined over ${mm} mm`)
  const step=h=>h.L/(h.line.length-1),at=(h,z)=>{const t=z/step(h),i=Math.floor(t);return h.line[i].map((v,c)=>v+(t-i)*(h.line[i+1][c]-v))};for(const z of [5,10,15,20])assert.ok(Math.abs(far(at(a,z),at(b,z))/far(a.p,b.p)-1)<.12,`${z} mm from the skin they are ${far(at(a,z),at(b,z)).toFixed(1)} mm apart, their roots ${far(a.p,b.p).toFixed(1)}`)

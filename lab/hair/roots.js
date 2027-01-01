@@ -138,20 +138,20 @@ export function gripsOf(loc,R=rulerOf(loc),list=crossing(loc,R)){
 
 /** A hand goes along the parts of this loc, from the skin outward, and draws apart what crosses. Each hair slides out of the side that holds it less, or breaks if both hold it better than it is strong. Where the hairs that are loaded together carry more than the hand pulls, it stops: from there on the locs stay joined.
  * @param {object} loc - see loc.js; what has to be done to it comes back, `separate` there does it
- * @param {{force?:number,lift?:number,over?:number,damp?:number,speed?:number,cuts?:boolean,from?:string[],gathered?:boolean}} [o] - pull [N]; height over the skin at which the finger goes in [mm]: what crosses below stays; `over`, `cuts` = see `tools`; `damp` = how wet the hair is, 0 to 1: it slides more easily, and breaks more easily too; `speed` = of the hand [mm/s]; `from` = only from these neighbours; `gathered` = afterwards the hair is turned to its own loc, so its ends do not come near the part again
+ * @param {{force?:number,lift?:number,over?:number,damp?:number,speed?:number,cuts?:boolean,from?:string[],gathered?:boolean}} [o] - pull [N]; height over the skin at which the finger goes in [mm]: what crosses below stays; `over`, `cuts` = see `tools`; `damp` = how wet the hair is, 0 to 1: it slides more easily, and breaks more easily too; `speed` = of the hand [mm/s]; `from` = only from these neighbours; `leave` = neighbours that somebody made one body with this loc: nobody parts them, and the hairs between them do not count; `upTo` = only so far from the skin [mm]; `gathered` = afterwards the hair is turned to its own loc, so its ends do not come near the part again
  * @returns {{slid:object[],broke:object[],left:object[],closed:number[][]}} what becomes of every crossing hair; closed = neighbour, first and last piece of the hair that is turned to its own loc
  * @equation this loc knows only its own half of the hairs between two locs, so half of the pull counts against it
  */
-export function drawApart(loc,{force=hand.force,lift=hand.lift,over=loaded,damp=0,speed=hand.speed,cuts=false,from,gathered=false}={}){
+export function drawApart(loc,{force=hand.force,lift=hand.lift,over=loaded,damp=0,speed=hand.speed,cuts=false,from,leave=[],upTo=Infinity,gathered=false}={}){
  const step=min(5,over),R=rulerOf(loc),list=crossing(loc,R,true,damp),faster=speed===hand.speed?1:pow(speed/hand.speed,breaks.fast),slid=[],broke=[],left=[],closed=[]
  loc.plot.ids.forEach((id,to)=>{
-  const mine=list.filter(x=>x.to===to);if(from&&!from.includes(id)){left.push(...mine);return}
-  if(cuts){for(const x of mine)(x.height<lift?left:broke).push(x);return}
+  if(leave.includes(id))return;const mine=list.filter(x=>x.to===to);if(from&&!from.includes(id)){left.push(...mine);return}
+  if(cuts){for(const x of mine)(x.height<lift||x.height>upTo?left:broke).push(x);return}
   if(faster!==1)for(const x of mine)x.strength*=faster
   const far=highest(mine);let z=lift,stopped=false;for(;z<=far&&!stopped;){let f=0;for(const x of mine)if(x.height>=z&&x.height<z+over)f+=carries(x);if(f>force/2)stopped=true;else z+=step}
   if(stopped&&z===lift){left.push(...mine);return}
-  for(const x of mine)(x.height<lift||stopped&&x.height>=z?left:min(x.force,x.ownForce)<x.strength?slid:broke).push(x)
-  if(gathered)closed.push([to,stopped?R.piece(R.at(z))+1:0,R.piece(R.at(lift)-1e-9)])
+  for(const x of mine)(x.height<lift||x.height>upTo||stopped&&x.height>=z?left:min(x.force,x.ownForce)<x.strength?slid:broke).push(x)
+  if(gathered)closed.push([to,stopped?R.piece(R.at(z))+1:upTo<Infinity?R.piece(R.at(upTo)):0,R.piece(R.at(lift)-1e-9)])
  })
  return {slid,broke,left,closed}
 }

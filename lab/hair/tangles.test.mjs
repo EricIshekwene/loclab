@@ -18,9 +18,9 @@ import {usual} from './variables.js'
 const {abs,hypot,max}=Math
 
 const engine=await loadEngine(),sim=new Simulation(engine,'pair').open({...hairBase,'hair.on':true,ageDays:60}),base=sim.settings,[one]=sim.strands
-/** A loc of its own with as few hairs as a test needs. */
+/** A loc of its own with as few hairs as a test needs, at a place of the head that carries an average share of the night. */
 const count=260,run=Float64Array.from({length:count},(_,k)=>4*((k*.618)%1)),sections=[{id:'L01.06',box:[0,0,1,1]}]
-const make=({seed=5,events=[],values={},more={},...o}={})=>{const v={...usual,...values},care=careOf(checkEvents(events),sections,()=>count).get('L01.06')??[];return new Loc({seed,id:1,values:v,count,run,life:new Life({seed,values:v,care:care.filter(e=>e.head)}),care,laws:{...laws,...more},...o})}
+const make=({seed=5,events=[],values={},more={},...o}={})=>{const v={...usual,...values},care=careOf(checkEvents(events),sections,()=>count).get('L01.06')??[];return new Loc({seed,id:1,values:v,count,run,normal:[-.32,.67,.67],life:new Life({seed,values:v,care:care.filter(e=>e.head)}),care,laws:{...laws,...more},...o})}
 
 test('whatever is done to a loc, every tangle keeps to its two hairs, and no hair gets lost',()=>{
  const acts=[{day:60,kind:'wash',product:2},{day:75,kind:'retwist',how:1},{day:90,kind:'interlock'},{day:100,kind:'pluck',hairs:20},{day:110,kind:'snap',hairs:15,leftMm:9},{day:120,kind:'cut',fromTipMm:10},{day:130,kind:'shed',share:30},{day:140,kind:'childbirth'},{day:150,kind:'rain',minutes:30}]

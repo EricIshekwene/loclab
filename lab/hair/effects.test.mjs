@@ -2,6 +2,7 @@
 // option of each event is changed once, and the loc has to come out different. What a change does to the loc is checked for the direction that is known.
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import {pool,treatments,weakened} from './agents.js'
 import {eventKinds} from './events.js'
 import {Life} from './life.js'
 import {Loc} from './loc.js'
@@ -33,8 +34,8 @@ test('every value of a person changes what becomes of a loc',()=>{
  assert.deepEqual(dead,[])
 })
 
-/** A loc that has grown for a while, as a beginning for everything that is tried on it. `open` was never separated from its neighbours. */
-const starts={usual:{day:200,values:{}},open:{day:700,values:{separateBy:0,retwistEvery:0}}},begun=Object.fromEntries(Object.entries(starts).map(([name,{day,values}])=>[name,made(values).to(day).copy()]))
+/** A loc that has grown for a while, as a beginning for everything that is tried on it. `open` was never separated from its neighbours, `rough` neither, and there some of its hairs hold on until they break. */
+const starts={usual:{day:200,values:{}},open:{day:700,values:{separateBy:0,retwistEvery:0}},rough:{day:1100,values:{separateBy:0,retwistEvery:0,friction:3}}},begun=Object.fromEntries(Object.entries(starts).map(([name,{day,values}])=>[name,made(values).to(day).copy()]))
 /** Goes on with one of them: what happens today, and what comes of it after some days. */
 function goOn(name,list,days=30){
  const {day,values}=starts[name],care=list.map(e=>({day,...e})),l=made(values,care,{state:structuredClone(begun[name])});for(const e of l.care)if(e.day===day&&e.kind!=='habits')l.happen(e)
@@ -42,13 +43,13 @@ function goOn(name,list,days=30){
 }
 /** Where an option only matters under certain conditions: another loc, something done before it, or a value of its own. */
 const cases={
- separate:{on:'open',with:{force:3}},'separate liftMm':{other:10},'separate speed':{other:1},dry:{before:[{kind:'wash',minutes:3,pressure:5,product:1}],with:{how:2}},
+ combine:{on:'open',with:{with:['B']}},separate:{on:'open',with:{force:1.5}},'separate liftMm':{other:10},'separate speed':{on:'rough',with:{force:15},other:1},dry:{before:[{kind:'wash',minutes:3,pressure:5,product:1}],with:{how:2}},
  'dry minutes':{with:{how:2},other:20},'interlock passes':{on:'open',other:1},'combout minutes':{other:2},'fungus weeks':{other:2},'snag force':{other:1},'colour strength':{with:{what:0}}}
 const things=eventKinds.filter(k=>k.ready&&k.kind!=='cutloose')
 const ofKind=(k,o={})=>({kind:k.kind,...Object.fromEntries(k.options.map(x=>[x.key,x.value])),...(k.kind==='sleep'&&{day:starts.usual.day+1}),...o})
 
 test('every event does something to a loc, and so does every choice it offers; no hair is lost in the books',()=>{
- const dead=[],none={usual:goOn('usual',[]),open:goOn('open',[])}
+ const dead=[],none=Object.fromEntries(Object.keys(starts).map(name=>[name,goOn(name,[])]))
  for(const k of things){
   const {on='usual',before=[],with:own={}}=cases[k.kind]??{},run=(o,from=on)=>goOn(from,[...before,ofKind(k,o)]),one=run(own);checkTangles(one.now,k.kind);checkTangles(one.later,k.kind)
   for(const l of [one.now,one.later]){const {far}=books(l);assert.ok(far<.01,`${k.kind}: ${far} mm of hair of one hole are missing`)}
@@ -77,7 +78,9 @@ test('what is known about a loc before and after comes out',()=>{
  // Water. Two-strand twists are almost half as long after rain in the second week; hair that a dryer has drawn out is longer until it gets wet.
  const twists=made({start:1,startMm:150,startUneven:.3,firstWash:300},[{...ofKind(eventKinds.find(k=>k.kind==='rain'),{minutes:30}),day:14}]),before=length(made({start:1,startMm:150,startUneven:.3,firstWash:300}));twists.to(14);const left=length(twists)/before;assert.ok(left>.45&&left<.8,`twists keep ${left} of their length in the rain`)
  const {now:blown}=after([{kind:'wash'},{kind:'dry',how:3}]),{now:hung}=after([{kind:'wash'}]);assert.ok(length(blown)>1.02*length(hung),'a blow dryer draws loose hair out')
- // Products and chemicals.
+ // Products and chemicals. What they take from the strength adds up: three pairs as they were measured, and 30 hours in a pool one by one like all at once.
+ for(const [first,lost,far] of [[treatments[3](0),.625,.01],[treatments[0](0),.277,.02],[treatments[1](0),.338,.09]]){let left=weakened(1,first.sound,true);for(let hour=0;hour<30;hour++)left=weakened(left,pool(1).sound,true);assert.ok(Math.abs(1-left-lost)<far,`${1-left} of the strength is lost, measured ${lost}`);assert.ok(Math.abs(weakened(weakened(1,first.sound,true),pool(30).sound,true)-left)<1e-9)}
+ for(let i=0,left=1;i<40;i++){const less=weakened(left,.562,true);assert.ok(less>0&&less<left);left=less}
  const oil=after([{kind:'product',what:1,grams:10}]);assert.ok(along(oil.now,'oil')>=along(none.now,'oil')&&along(oil.now,'residue')>along(none.now,'residue'))
  const clean=after([{kind:'deepclean'}]);assert.ok(along(clean.now,'residue')<.3*along(none.now,'residue')&&along(clean.now,'lint')<.6*along(none.now,'lint'))
  const bleached=after([{kind:'colour',what:0,strength:1}],300),usualYear=goOn('usual',[],300);assert.ok(along(bleached.now,'sound')<.75*along(none.now,'sound'));assert.ok(bleached.later.counts().parts>3*usualYear.later.counts().parts,'bleached hair breaks far more often')

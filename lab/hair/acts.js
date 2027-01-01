@@ -101,6 +101,8 @@ export const acts={
  /** The loc is opened from its end on, wet and with conditioner. */
  combout(l,e){l.work(p=>p.combOut(l.placeFromTip(e.minutes*opened),20,slide.damp*conditioned))},
  brush(l,e){l.act({strokes:strokesOf.brushing(e)});l.work(p=>p.comb(e.strokes/combing.strokes))},
+ /** Two or more locs become one body, from the skin on. The hook takes the hair of each of them in turn and draws it through the other, so each loc does its own half. */
+ combine(l,e){const to=e.upToMm>0?l.placeFromSkin(e.upToMm):l.at(0);l.join(e.with,to);if(e.how!==1)for(const id of e.with){const i=l.plot.ids.indexOf(id);l.hooks(hooked,to,l.skin,(e.id??0)+1000*(i+1),{side:i+1,perMm:hookedPerMm,loops:hookedLoops})}},
  start(l,e){l.begin(e.how)},
  /** Beads, cuffs or rings hang on the hair where they were put, so they move away from the skin with it. Where they sit they rub. They come off again after `forDays`, see `Schedule` in care.js. */
  beads(l,e){
@@ -134,6 +136,9 @@ const tipMm=15
 const opened=8
 /** Windings with each neighbour that a pass of a hook makes by mistake, for each loose hair near the skin. @source a patent application on loc tools says that hooks catch hair of the next loc (06-J20); how often is an assumption */
 const caught=.02
+/** What a hook makes between two locs when it makes them one: windings for each loose part of a hair, and more for each mm of it, as many as in a loc that was started with a hook (`starts` in loc.js); and loops of held hair that it draws through the other loc, one in so many mm of hair.
+ * @source with a hook two locs are one at once (06-J14): one loop in 100 mm of hair is the assumption that gives this, more than a hand pulls with (6 N) everywhere along two locs that were locked before */
+const hooked=1,hookedPerMm=.2,hookedLoops=.01
 /** Strokes of a bead over the same place in a day. @source assumption */
 const beadRubs=200
 /** What is left of a hair that a fungus breaks [mm]. @source "black dot" ringworm: hair breaks at the skin; the length is an assumption */

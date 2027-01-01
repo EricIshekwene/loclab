@@ -81,8 +81,8 @@ export const variables=Object.freeze([
  row('Growth','startMm','Hair cut on day 0 to','mm',80,[0,3000,1],{kind:input,spread:{law:'even',low:25,high:200},evidence:'input',...sources.choice,
   help:'No hair is longer than this on day 0. Set it to the end for hair that was never cut.'}),
  // The ends of uncut 4C hair are broken ends, and combed 4C hair stops at 50 to 70 mm because it breaks. How the lengths spread was never measured. Hair that grows and breaks at
- // random places spreads about as much as 1 does (calculated: standard deviation 0.52 of the mean, against 0.58), and a layered cut spreads it more. The dated 4C head that sets the laws fits with 1.25 to 1.5.
- row('Growth','startUneven','Broken ends on day 0','share',1.5,[0,1.5,.01],{spread:{law:'even',low:.5,high:1.5},evidence:assumption,ids:'02-COI-110, 111; 01-G01, G02',...sources.khumalo,
+ // random places spreads about as much as 1 does (calculated: standard deviation 0.52 of the mean, against 0.58), and a layered cut spreads it more. The dated 4C heads that set the laws fit with 1 to 1.3.
+ row('Growth','startUneven','Broken ends on day 0','share',1.25,[0,1.5,.01],{spread:{law:'even',low:.5,high:1.5},evidence:assumption,ids:'02-COI-110, 111; 01-G01, G02',...sources.khumalo,
   help:'0: every hair is as long as the cut. 0.5: half of the hairs are shorter than 0.7 of it. 1: all lengths are equally common. It decides how the ends of new locs taper.'}),
  // ------------------------------------------------------------ life
  row('Life','washEvery','Washed every','days',14,[1,365,1],{common:true,spread:{law:'logbell',sd:.45},evidence:professional,ids:'07-D01, W01 to W10',...sources.washing,
@@ -94,7 +94,7 @@ export const variables=Object.freeze([
  row('Life','nightCover','Sleeps on','',1,[0,2,1],{common:true,options:['Cotton','Satin or silk','Satin bonnet'],spread:{law:'even',low:0,high:2},evidence:'input',...sources.choice,
   help:'Cotton grips hair about 1.7 times as well as hair grips hair, satin about 1.1 times (one seller\'s test).'}),
  row('Life','nightMoves','Small head movements a night','',600,[0,3000,10],{spread:{law:'even',low:300,high:1000},evidence:derived,ids:'07-D09, S06',...sources.nightMoves,help:'The count may hold breathing too.'}),
- row('Life','nightSlip','Share of them that moves hair','share',.5,[0,1,.05],{spread:{law:'even',low:.1,high:.9},evidence:assumption,ids:'07-X03',...sources.nobody,help:'The rest only rolls the head with the pillow.'}),
+ row('Life','nightSlip','Share of them that moves hair','share',.25,[0,1,.05],{spread:{law:'even',low:.1,high:.4},evidence:assumption,ids:'07-X03',...sources.nobody,help:'The rest only rolls the head with the pillow. The dated heads that set the laws fit with .24 to .35.'}),
  row('Life','sideShare','Night on the side','share',.54,[0,1,.01],{spread:{law:'bell',sd:.18},evidence:measured,ids:'07-S01 to S03',...sources.sleep,help:'Back 37 % and front 7 % on average; the back takes what the side leaves.'}),
  row('Life','touches','Touches an hour','',12.7,[0,200,.1],{spread:{law:'logbell',sd:.6},evidence:measured,ids:'07-T01',...sources.touch,help:'Hands in the hair, awake.'}),
  row('Life','sportHours','Sport','h a week',1,[0,40,.5],{spread:{law:'mix',share:.4,low:0,high:0,else:[.5,7]},evidence:assumption,ids:'07-LIF-D20, M08 to M11',...sources.moving,

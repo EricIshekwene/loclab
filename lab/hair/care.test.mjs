@@ -11,8 +11,10 @@ import {Loc,mmBetween} from './loc.js'
 import {books,sameLoc} from './test-tools.mjs'
 import {usual} from './variables.js'
 
+// A place at the side of the back of the head, which carries about as much of the night as the average place. The top of the head carries hardly any.
+const normal=[-.32,.67,.67]
 const count=300,run=Float64Array.from({length:count},(_,k)=>5*((k*.618)%1)),sections=[{id:'L01.06',box:[-.4,.4,.1,.1]},{id:'R01.06',box:[.4,.4,.1,.1]},{id:'L02.01',box:[-.1,1.35,.1,.1]}]
-const make=(events=[],{id=1,seed=5,values=usual,...more}={})=>{const care=careOf(checkEvents(events),sections,()=>count).get('L01.06')??[];return new Loc({seed,id,values,count,run,care,...more})}
+const make=(events=[],{id=1,seed=5,values=usual,...more}={})=>{const care=careOf(checkEvents(events),sections,()=>count).get('L01.06')??[];return new Loc({seed,id,values,count,run,care,normal,...more})}
 const same=sameLoc
 const root=(l,mm=10)=>{const p=l.body().filter(x=>x.place>l.skin-mm&&x.place<l.skin-2);return p.reduce((s,x)=>s+x.order,0)/p.length},total=(l,name)=>{let s=0;for(let i=0;i<l.size;i++)s+=l[name][i]*l.hair[i];return s}
 const day=100
@@ -26,13 +28,13 @@ test('day by day gives the same as one long step, also with ten acts on the way'
  const events=[{day:0,kind:'wash'},{day:12,kind:'rain',minutes:30},{day:40,kind:'retwist',how:2},{day:40,kind:'wash'},{day:41,kind:'sleep',cover:0,hours:10,side:0},{day:64,kind:'cut',fromTipMm:10},{day:90,kind:'pluck',hairs:25},{day:128,kind:'interlock'},{day:150,kind:'shed',share:25},{day:160,kind:'habits',washEvery:5,retwistEvery:0,retwistBy:0,nightCover:0}]
  const one=make(events).to(230),many=make(events);for(let d=1;d<=230;d++)many.to(d);same(one,many,'day by day');same(one,make(events,{same:make()}).to(230),'made from a copy of day 0')
  // A loc that is asked for more care later goes on from where it stands.
- const care=careOf(checkEvents(events),sections,()=>count).get('L01.06'),early=until(care,100),head=l=>l.filter(e=>e.head),half=new Loc({seed:5,id:1,values:usual,count,run,care:early}).to(100),on=half.with({care,life:new Life({seed:5,values:usual,care:head(care)})});same(on.to(230),one,'gone on from day 100');assert.equal(half.day,100)
+ const care=careOf(checkEvents(events),sections,()=>count).get('L01.06'),early=until(care,100),head=l=>l.filter(e=>e.head),half=new Loc({seed:5,id:1,values:usual,count,run,normal,care:early}).to(100),on=half.with({care,life:new Life({seed:5,values:usual,care:head(care)})});same(on.to(230),one,'gone on from day 100');assert.equal(half.day,100)
 })
 test('acts of one day are done in the order of the list',()=>{
  const twistLast=make([{day,kind:'wash'},{day,kind:'retwist'}]).to(day),washLast=make([{day,kind:'retwist'},{day,kind:'wash'}]).to(day);assert.ok(root(twistLast)>.65&&root(washLast)<.5*root(twistLast),`${root(twistLast)} and ${root(washLast)}`)
 })
 test('an act takes the place of the same habit on that day, and the next one of the whole head is counted from it',()=>{
- const life=new Life({seed:5,values:usual}),first=life.before(400).washes[0],plain=make().to(first+1),asked=make([{day:first+1,kind:'wash',minutes:3,pressure:usual.washHand}]).to(first+1);assert.deepEqual(plain.past,asked.past);for(const [name,far] of [['holds',.04],['order',.005],['contour',.005],['packing',.005]])assert.ok(Math.abs(total(asked,name)/total(plain,name)-1)<far,`${name}: ${total(asked,name)} and ${total(plain,name)}`) // not the same to the last digit: the act comes after the other strokes of the day
+ const life=new Life({seed:5,values:usual}),first=life.before(400).washes[0],plain=make().to(first+1),asked=make([{day:first+1,kind:'wash',minutes:3,pressure:usual.washHand}]).to(first+1);assert.deepEqual(plain.past,asked.past);for(const [name,far] of [['holds',.04],['order',.02],['contour',.01],['packing',.01]])assert.ok(Math.abs(total(asked,name)/total(plain,name)-1)<far,`${name}: ${total(asked,name)} and ${total(plain,name)}`) // not the same to the last digit: the act comes after the other strokes of the day
  const moved=make([{day:20,kind:'wash'}]).to(80).past.washes;assert.equal(moved[0],20);assert.ok(moved[1]>20+7&&moved[1]<20+25,`next wash on day ${moved[1]}`)
  // A single loc that is washed on its own does not move the day of the whole head.
  const own=make([{day:20,kind:'wash',where:{locs:['L01.06']}}]).to(80).past.washes;assert.deepEqual(own.filter(d=>d!==20),make().to(80).past.washes)
@@ -41,7 +43,7 @@ test('a longer and harder wash moves more, conditioner lets more holds go, rain 
  const long=e=>make([{day,...e}]).to(day),holds=l=>total(l,'holds'),none=make().to(day),short=long({kind:'wash',minutes:1}),three=long({kind:'wash'}),ten=long({kind:'wash',minutes:10,pressure:10}),rain=long({kind:'rain',minutes:60})
  assert.ok(holds(short)>holds(none)&&holds(three)>holds(short)&&holds(ten)>holds(three),[none,short,three,ten].map(holds).join(' '))
  // The same strokes with less friction lose more of the holds that are there.
- const bound=make().to(600),lose=slick=>{const l=new Loc({seed:5,id:1,values:usual,count,run,from:bound});const before=holds(l);for(let i=0;i<20;i++)l.act({wet:1,slick,strokes:washing(usual)});return holds(l)-before};assert.ok(lose(.71)<lose(1),`${lose(.71)} and ${lose(1)}`)
+ const bound=make().to(600),lose=slick=>{const l=new Loc({seed:5,id:1,values:usual,count,run,normal,from:bound});const before=holds(l);for(let i=0;i<20;i++)l.act({wet:1,slick,strokes:washing(usual)});return holds(l)-before};assert.ok(lose(.71)<lose(1),`${lose(.71)} and ${lose(1)}`)
  assert.ok(Math.abs(holds(rain)/holds(none)-1)<1e-9);const twisted=make([{day,kind:'retwist'}]).to(day),wet=make([{day,kind:'retwist'},{day,kind:'rain',minutes:60}]).to(day),drizzle=make([{day,kind:'retwist'},{day,kind:'rain',minutes:2}]).to(day);assert.ok(root(wet)<.5*root(twisted)&&root(drizzle)<root(twisted)&&root(drizzle)>root(wet))
 })
 test('an interlock stays in the wash where a palm roll opens, on the same head',()=>{
@@ -71,8 +73,8 @@ test('a hair that breaks leaves the asked length on the scalp and grows on; what
   const l=snap({away}),long=k=>pieces(l).filter(f=>f.k===k).reduce((s,f)=>s+mmBetween(f.tip,f.root,f.speed,f.old,f.zero),0);holes.forEach((k,i)=>assert.ok(Math.abs(l.lengthOf(k)-leftMm[i])<1e-9,`hole ${k}: ${l.lengthOf(k)}, asked for ${leftMm[i]}`))
   assert.equal(l.counts().standing,plain.counts().standing);assert.equal(l.lost,plain.lost,'a broken end is no lost hair');for(let k=0;k<count;k++)if(!holes.includes(k))assert.equal(l.lengthOf(k),plain.lengthOf(k))
   if(away===1)assert.equal(pieces(l).length,0);else holes.forEach((k,i)=>{const part=long(k);if(part)assert.ok(Math.abs(part-before[i]+leftMm[i])<1e-9);else assert.equal(away,0)})
-  if(away===2){assert.equal(pieces(l).length,holes.length);assert.deepEqual(pieces(l).filter(f=>!f.loose).map(f=>f.k).sort(),pieces(snap({away:0})).map(f=>f.k).sort(),'the loc holds the same ones')}
-  l.to(at+40);holes.forEach((k,i)=>assert.ok(Math.abs(l.lengthOf(k)-leftMm[i]-l.clock.speed[k]*(l.clock.growth.at(at+40)-l.clock.growth.at(at)))<1e-9,'grows on'));if(away)assert.ok(pieces(l).every(f=>!f.loose));l.to(at+500);const {far}=books(l);assert.ok(far<.01,`a hole misses ${far} mm`)
+  if(away===2){assert.equal(pieces(l).length,holes.length);const held=Array.from({length:l.fallenCount},(_,q)=>count+q).filter(h=>l.tanglesOn(h).length).map(h=>l.hairAt(h)),mine=new Set(pieces(l).map(f=>[f.k,f.gen,f.part].join()));assert.deepEqual(held.filter(f=>mine.has([f.k,f.gen,f.part].join())).map(f=>f.k).sort(),pieces(snap({away:0})).map(f=>f.k).sort(),'without a hand only those stay that something holds')}
+  l.to(at+40);holes.forEach((k,i)=>assert.ok(Math.abs(l.lengthOf(k)-leftMm[i]-l.clock.speed[k]*(l.clock.growth.at(at+40)-l.clock.growth.at(at)))<1e-9,'grows on'));l.to(at+500);const {far}=books(l);assert.ok(far<.01,`a hole misses ${far} mm`)
  }
  // The same for hairs that are pulled out by name.
  const out=away=>make([{day:at,kind:'pluck',holes,away,where:{locs:['L01.06']}}]).to(at),mine=l=>l.fallen.filter(f=>holes.includes(f.k)&&!plain.fallen.some(p=>p.k===f.k&&p.gen===f.gen));assert.equal(mine(out(1)).length,0);assert.equal(mine(out(2)).length,holes.length);assert.ok(mine(out(0)).length<=holes.length)

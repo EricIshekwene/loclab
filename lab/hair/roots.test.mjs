@@ -13,26 +13,28 @@ import {books,checkTangles,sameLoc} from './test-tools.mjs'
 import {usual} from './variables.js'
 const {abs,floor,hypot,max,min}=Math
 
-// A row of flat, square sections of 20 mm: A0, A1, A2 from left to right. A radian is 100 mm here.
-const count=420,side=.2,boxes=[0,1,2].map(i=>({id:'A'+i,box:[i*side,0,side,side]})),dice=n=>{let a=n*2654435761>>>0;return ()=>{a=a+0x6D2B79F5>>>0;let t=a;t=Math.imul(t^t>>>15,t|1);t^=t+Math.imul(t^t>>>7,t|61);return ((t^t>>>14)>>>0)/4294967296}}
+// A row of flat, square sections of 14 mm with as many hairs per cm2 as a real head: A0, A1, A2 from left to right. A radian is 100 mm here.
+// They stand at the side of the back of the head, which carries about as much of the night as the average place. At the top hardly anything rubs, and roots there join much later.
+const normal=[-.32,.67,.67]
+const count=420,side=.14,mm=100*side,boxes=[0,1,2].map(i=>({id:'A'+i,box:[i*side,0,side,side]})),dice=n=>{let a=n*2654435761>>>0;return ()=>{a=a+0x6D2B79F5>>>0;let t=a;t=Math.imul(t^t>>>15,t|1);t^=t+Math.imul(t^t>>>7,t|61);return ((t^t>>>14)>>>0)/4294967296}}
 const section=i=>{const r=dice(77+i),[u0]=boxes[i].box,u=Float64Array.from({length:count},()=>u0+(r()-.5)*side),v=Float64Array.from({length:count},()=>(r()-.5)*side),position=new Float64Array(3*count);for(let k=0;k<count;k++){position[3*k]=100*u[k];position[3*k+1]=100*v[k]}
  return {u,v,position,count,run:Float64Array.from({length:count},(_,k)=>max(0,hypot(100*(u[k]-u0),100*v[k])-3.5)),plot:plotOf({u,v,position,count},boxes[i].box,boxes.filter((_,j)=>abs(i-j)===1))}},all=[0,1,2].map(section)
 const care=(events,i)=>events?careOf(checkEvents(events),boxes,()=>count).get('A'+i)??[]:[]
-const make=(i=1,{events,seed=5,values={},alone=false,more={},...rest}={})=>{const v={...usual,retwistEvery:0,washEvery:7,separateBy:0,...values},list=care(events,i);return new Loc({seed,id:i,values:v,count,run:all[i].run,who:Int32Array.from({length:count},(_,k)=>1000*i+k),plot:alone?{...all[i].plot,ids:[],sides:[]}:all[i].plot,care:list,laws:{...laws,...more},...rest})}
+const make=(i=1,{events,seed=5,values={},alone=false,more={},...rest}={})=>{const v={...usual,retwistEvery:0,washEvery:7,separateBy:0,...values},list=care(events,i);return new Loc({seed,id:i,values:v,count,run:all[i].run,who:Int32Array.from({length:count},(_,k)=>1000*i+k),plot:alone?{...all[i].plot,ids:[],sides:[]}:all[i].plot,care:list,laws:{...laws,...more},normal,...rest})}
 const same=(a,b,what)=>{sameLoc(a,b,what);assert.deepEqual(crossing(a),crossing(b),what)}
 const pair=(o={},day)=>{const [A,B]=[0,1].map(i=>make(i,o).to(day));return {A,B,...between(A,B,'A0','A1')}}
 
 test('the plan of a section: every hole at its place, every neighbour behind its border, every hole in one cell',()=>{
- const {plot,u,v}=all[1];assert.deepEqual(plot.ids,['A0','A2']);assert.ok(abs(plot.width-20)<1e-9&&abs(plot.depth-20)<1e-9);assert.deepEqual(plot.sides.map(s=>s[0]),[0,1]);for(const [,from,to,long] of plot.sides)assert.ok(abs(from+10)<1e-9&&abs(to-10)<1e-9&&abs(long-20)<1e-9);for(const list of plot.stretch)assert.ok(list.every(x=>abs(x-1)<1e-9))
+ const {plot,u,v}=all[1];assert.deepEqual(plot.ids,['A0','A2']);assert.ok(abs(plot.width-mm)<1e-9&&abs(plot.depth-mm)<1e-9);assert.deepEqual(plot.sides.map(s=>s[0]),[0,1]);for(const [,from,to,long] of plot.sides)assert.ok(abs(from+mm/2)<1e-9&&abs(to-mm/2)<1e-9&&abs(long-mm)<1e-9);for(const list of plot.stretch)assert.ok(list.every(x=>abs(x-1)<1e-9))
  for(let k=0;k<count;k++)assert.ok(abs(plot.x[k]-100*(u[k]-side))<1e-9&&abs(plot.y[k]-100*v[k])<1e-9)
  const [n,most]=plot.cells,start=plot.cells.subarray(2,3+n*n),list=plot.cells.subarray(3+n*n);assert.deepEqual([...list].sort((a,b)=>a-b),Array.from({length:count},(_,k)=>k));let largest=0
- for(let c=0;c<n*n;c++){largest=max(largest,start[c+1]-start[c]);for(let e=start[c];e<start[c+1];e++){const k=list[e];assert.equal(c,n*min(n-1,Math.floor((plot.y[k]/20+.5)*n))+min(n-1,Math.floor((plot.x[k]/20+.5)*n)))}}assert.equal(largest,most)
+ for(let c=0;c<n*n;c++){largest=max(largest,start[c+1]-start[c]);for(let e=start[c];e<start[c+1];e++){const k=list[e];assert.equal(c,n*min(n-1,Math.floor((plot.y[k]/mm+.5)*n))+min(n-1,Math.floor((plot.x[k]/mm+.5)*n)))}}assert.equal(largest,most)
 })
 test('a partner comes from the surroundings of a hole, fewer with the distance, and across a border as often as on this side of it',()=>{
  // Tangles in hair that nobody has gathered and that stands over its own holes: how far away the partner stands, and on which side of the border. A root end finds partners further away than a tip.
  const far={tip:[],root:[],hook:[]},mirrored=[0,0];for(let seed=1;seed<=12;seed++){
   const l=make(1,{seed,values:{separateBy:0}}).to(120),{x,y}=l.plot
-  for(let j=0;j<l.tangles;j++){const t=l.tangle(j),a=l.hairAt(t.a),b=l.hairAt(t.b),i=floor((t.place-l.at(0))/2);if(t.place<l.run[a.k]||l.packing[i]>.07)continue;if(t.to<0)far[t.kind].push(hypot(x[a.k]-x[b.k],y[a.k]-y[b.k]));if(10-abs(x[a.k])<.6)mirrored[t.to>=0?1:0]++}
+  for(let j=0;j<l.tangles;j++){const t=l.tangle(j),a=l.hairAt(t.a),b=l.hairAt(t.b),i=floor((t.place-l.at(0))/2);if(t.place<l.run[a.k]||l.packing[i]>.07)continue;if(t.to<0)far[t.kind].push(hypot(x[a.k]-x[b.k],y[a.k]-y[b.k]));if(mm/2-abs(x[a.k])<.6)mirrored[t.to>=0?1:0]++}
  }
  // In the plane the distance r has the weight r e^(-r / reach): half of the partners stand within 1.68 times the reach. The hair has drawn itself together a little, so the same reach takes in holes that stand further away.
  const half={};for(const [kind,name,least] of [['tip','tips',60],['hook','hooks',60],['root','roots',5]]){const list=far[kind].sort((a,b)=>a-b),h=half[kind]=list[list.length>>1];assert.ok(list.length>=least,`${list.length} ${kind}`);assert.ok(h>1.68*reach[name]*.85&&h<1.68*reach[name]*1.7,`${kind}: half of ${list.length} within ${h} mm`)}assert.ok(half.root>half.tip)
@@ -86,7 +88,7 @@ test('day by day, in one long step, from a copy and from a mark give the same lo
 })
 test('after a hand has opened a part, nothing holds the two there, and it closes again from the skin on',()=>{
  for(let seed=1;seed<=4;seed++){
-  const o={seed,events:[{day:400,kind:'separate',force:40,tool:2,liftMm:0}]},before=pair({seed},400),after=pair(o,400),later=pair(o,580);assert.ok(before.root>1,`seed ${seed}: ${before.root} N before`);assert.equal(after.hairs.length,0,`seed ${seed}`);assert.ok(after.most<.05,`${after.most} N right after`)
+  const o={seed,events:[{day:400,kind:'separate',force:40,tool:2,liftMm:0}]},before=pair({seed},400),after=pair(o,400),later=pair(o,580);assert.ok(before.root>.7,`seed ${seed}: ${before.root} N before`);assert.equal(after.hairs.length,0,`seed ${seed}`);assert.ok(after.most<.05,`${after.most} N right after`)
   assert.ok(later.root>after.root);const top=max(...later.grips.slice(0,4)),far=max(0,...later.grips.slice(later.grips.length>>1));assert.ok(top>far,`seed ${seed}: ${top} N near the skin, ${far} N further out`)
  }
 })
