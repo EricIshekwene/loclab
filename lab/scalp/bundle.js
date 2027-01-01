@@ -120,7 +120,7 @@ export function createBundle({records,anchors,contour,chord=null,settings,sheetG
  // firm: `standing` without the hairs that are ready to fall. rise: how far the weight has moved the neck. prop: see `hang`.
  const firm=new Float64Array(36),rise=new Float64Array(6),left=new Float64Array(6),prop={stiffness:0,turn:Float64Array.of(1,0,0,0),push:new Float64Array(6)},upright=Float64Array.of(1,0,0,0,1,0,0,0,1),leaned=new Float64Array(9)
  const pads=[],padPush=new Float64Array(6),padSlope=new Float64Array(6),padArm=new Float64Array(18)
- let outward=null,height=0,reach=1,padArea=0,seatN=0
+ let outward=null,height=0,reach=1,padArea=0,seatN=0,grid=0
  if(origin){
   // Mean direction out of the skin, height of the neck over the pores, and the lever arm of the hairs.
   const n=[0,0,0],middle=[0,0,0]
@@ -140,6 +140,10 @@ export function createBundle({records,anchors,contour,chord=null,settings,sheetG
   const e=aside.map((x,a)=>(x-lean*outward[a])/sqrt(1-lean*lean)),g=[outward[1]*e[2]-outward[2]*e[1],outward[2]*e[0]-outward[0]*e[2],outward[0]*e[1]-outward[1]*e[0]]
   padArea=Math.PI*radius*radius/6
   for(let k=0;k<6;k++)pads.push(e.map((x,a)=>radius*Math.SQRT1_2*(x*cos(k*Math.PI/3)+g[a]*sin(k*Math.PI/3))))
+  // No entry of the matrix of standing hairs can become larger than `most`, so parts on this grid add up without rounding.
+  let most=0
+  for(let i=0;i<count;i++){const c=span[i],arm=max(1,hypot(...local.subarray(3*i,3*i+3)));most+=4*hairs.bending[i]*rest[i]/c**3*(3*arm*arm+3*c*arm+c*c)}
+  grid=2**(Math.ceil(Math.log2(most))-52)
   for(let i=0;i<count;i++)stand(i,1)
  }
 
@@ -166,8 +170,8 @@ export function createBundle({records,anchors,contour,chord=null,settings,sheetG
    */
   const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2]
   for(let r=0;r<6;r++)for(let k=0;k<6;k++){
-   // On a grid of 2^-36, so that no sum is rounded: hairs that go in another order leave the same matrix, bit for bit, as in a case that is opened again.
-   const part=round(2**36*w*(3*dot(u[r],u[k])-1.5*c*(dot(u[r],slopes[k])+dot(slopes[r],u[k]))+c*c*dot(slopes[r],slopes[k])))/2**36
+   // On the grid no sum is rounded: hairs that go in another order leave the same matrix, bit for bit, as in a case that is opened again.
+   const part=grid*round(w/grid*(3*dot(u[r],u[k])-1.5*c*(dot(u[r],slopes[k])+dot(slopes[r],u[k]))+c*c*dot(slopes[r],slopes[k])))
    standing[6*r+k]+=part
    if(records.phase[i]!==readyPhase)firm[6*r+k]+=part
   }
