@@ -350,6 +350,7 @@ of('grown.js',[
  ['count*section*«1.5»/laws','Hair per mm of loc where a hand has just gathered it, for the way of a hair to its loc','',[1.2,2.6],assumption],['!v.retwistEvery?«.3»:1','Share of the way to the loc that hair runs flat on the scalp where nobody ever gathers it','share',[.1,.8],assumption,'','read off photos']
 ])
 within('grown.js',[['','',22,'Units, joints of the guide line, sizes of lists, memory for earlier days',computing]])
+of('root-hairs.js',[['const together=«.5»','Share of the standing hairs that carry a loc at the least when somebody pulls at it','share',[.3,.9],assumption,'','hair that nothing holds yet is a tuft, and a hand has all of it at once'],['graspable=«10»','Shortest hair that fingers can hold','mm',[5,20],assumption]])
 of('surface.js',[['const body=«.89»','Share of the half width inside which nothing of a hair can be reached','share',[.7,.97],assumption,'','as for the older locs'],['const least=«1.5»','Shortest stretch of hair that can be reached','mm',[.5,4],assumption,'','as for the older locs']])
 within('surface.js',[['','',15,'Distance of the points of a hair, sizes of lists, places in an axis frame, rounding',computing]])
 of('drawing.js',[

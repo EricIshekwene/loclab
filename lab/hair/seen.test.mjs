@@ -7,6 +7,7 @@ import {cuffs} from './beads.js'
 import {hairGrams} from './bending.js'
 import {fillOf} from './drawing.js'
 import {insideFor} from './inside.js'
+import {carrying,firstHolds} from './root-hairs.js'
 import {hairBase,valuesOf} from './settings.js'
 import {hairsOf,looseTips} from './shape.js'
 import {books,checkTangles,head,usual} from './test-tools.mjs'
@@ -81,4 +82,19 @@ test('clippers may leave nothing at all, and the rest of the head stays as it wa
   const [a,b]=sim.owners();assert.ok(a.L<leftMm+3.5&&b.L>20,`${a.id} ${a.L} mm, ${b.id} ${b.L} mm`);for(const h of sim.owners())assert.ok([...h.line.flat()].every(Number.isFinite))
   const list=sim.surfaceFor(sim.drawnFrom.find(x=>x.id===b.id));assert.ok(list.hole.length>100&&list.force.length===2*list.from.length&&list.rooted.some(x=>x),'the hand picks the real hairs on the surface')
  }
+})
+test('a hand can take a tuft that nothing holds yet and lets it go again, but no stubble',async()=>{
+ await loadEngine();const take=async(more,day,events=[])=>{
+  const sim=new Simulation(globalThis.LabEngine,'pair').open({...hairBase,'hair.on':true,...more,ageDays:0});await insideFor(valuesOf(sim.settings));sim.setEvents(events.map((e,k)=>({id:k+1,...e})));await sim.grow({ageDays:day});let n=0;while(sim.prepareNext())assert.ok(++n<1000)
+  sim.play();for(let i=0;i<9;i++)sim.integrate();const h=sim.find(one),start=sim.hold({kind:'loc',id:one,index:Math.round(.6*(h.line.length-1))});return {sim,h,start}
+ }
+ // Started as loose hair, and combed out again: on that day no tangle holds any hair.
+ for(const [more,day,events] of [[{'hair.start':5},0],[{},60,[act('combout',60,{minutes:240})]]]){
+  const {sim,h,start}=await take(more,day,events),what=`day ${day}`,g=sim.shapeOf({...h,line:h.rest,_mat:h._mat,_start:h._start}),{lengths,force,freeMask}=g.userData,stand=lengths.filter(mm=>mm>0).length,held=lengths.filter((mm,k)=>mm>0&&!freeMask[k]).length
+  assert.ok(start,what+': the hand got nothing');assert.ok(held<.2*stand,`${what}: ${held} of ${stand} hairs are held`);assert.equal(carrying(g).loose.filter((x,k)=>lengths[k]>0&&!x).length,max(held,Math.ceil(.5*stand)))
+  // A single one of these hairs still comes out freely.
+  assert.ok(force.every((f,k)=>!freeMask[k]||f===0));const at=start.slice();for(let i=1;i<=18;i++){sim.drag(at.map((v,c)=>v+h.n[c]*10*i/18));sim.integrate()}
+  const {pullN,hairs}=sim.living.scalp.readings;assert.ok(pullN>0&&pullN<3&&hairs>.4*stand,`${what}: ${pullN} N at ${hairs} hairs`);sim.letGo();for(let i=0;i<270&&sim.playing;i++)sim.integrate();assert.ok(h.line.flat().every(Number.isFinite)&&sim.living.lost().length<9,`${what}: ${sim.living.lost().length} hairs came out`)
+ }
+ for(const day of [60,65]){const {sim,start}=await take({},day,[act('shave',60,{leftMm:1})]);assert.equal(start,null,'stubble was held');assert.match(sim.takeNotices().map(x=>x.text).join(),/long enough to hold/);for(let i=0;i<90;i++)sim.integrate();assert.ok(sim.playing)}
 })

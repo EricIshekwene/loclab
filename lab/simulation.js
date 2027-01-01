@@ -34,7 +34,7 @@ import {countedBy, grownTo, holesAt, livesOf, on as grown} from './hair/grown.js
 import {changes, checkNames, gridAt, told} from './hair/parting.js'
 import {headOf, recordOf} from './hair/record.js'
 import {tanglesOf} from './hair/tangles.js'
-import {fixedBelow} from './hair/root-hairs.js'
+import {canHold, carrying, fixedBelow} from './hair/root-hairs.js'
 import {hairBase} from './hair/settings.js'
 import {summaryOf} from './hair/summary.js'
 import {surfaceOfGrown} from './hair/surface.js'
@@ -138,7 +138,7 @@ export class Simulation {
     // What is done to the head on certain days, see lab/hair/events.js. Who takes notice of it: `heedsCare`.
     this.events = []
     this.touched = new WeakMap() // grown locs whose hairs a hand has taken today, see `handled`
-    this.rooted = new WeakMap() // whether a grown loc has hair in the skin that holds it, see `stands`
+    this.rooted = new WeakMap() // whether a hand can take hold of a grown loc, see `holdable`
     this.pair = crownPair.slice()
     this.selected = ''
     this.inventory = []
@@ -629,8 +629,8 @@ export class Simulation {
     })
     if (grown(s)) {
       // The clock of the growth engine knows what every hair does. A pore without a hair has no phase.
-      const life = livesOf(h, s, hairs), {hidden, force, give, opens} = g.userData
-      return {points, stride, steps: N, lengths: long, loose: freeMask, hold: {hidden, force, give, opens}, generation: Int32Array.from({length: hairs}, (_, k) => max(0, life(k).generation)),
+      const life = livesOf(h, s, hairs)
+      return {...carrying(g), stride, steps: N, generation: Int32Array.from({length: hairs}, (_, k) => max(0, life(k).generation)),
         phaseOf: (k, day) => { const {stage} = life(k, day); return stage < 4 ? {phase: stage, settled: true} : null }, holes: more => holesAt(h.box, s, more)}
     }
     return {points, stride, steps: N, lengths: long, loose: freeMask,
@@ -758,12 +758,12 @@ export class Simulation {
     if (!this.currentHair()) this.hair = ''
     this.rehang()
   }
-  // Whether any hair that stands in the skin goes into the loc. After clippers there is none until the hair has grown back,
-  // and then there is nothing to pull at the scalp with.
-  stands(h, rest) {
+  // Whether a hand can take hold of a loc. After clippers it cannot until the hair has grown back,
+  // and until then there is nothing to pull at the scalp with.
+  holdable(h) {
     if (!grown(this.settings)) return true
     let known = this.rooted.get(h)
-    if (known === undefined) { const {lengths, freeMask} = this.shapeOf(rest).userData; this.rooted.set(h, known = lengths.some((mm, k) => mm > 0 && !freeMask[k])) }
+    if (known === undefined) this.rooted.set(h, known = canHold(this.shapeOf({...h, line: h.rest, _mat: h._mat, _start: h._start})))
     return known
   }
   /** Works out one more part that the next pull will need, while nothing else is going on.
@@ -784,7 +784,7 @@ export class Simulation {
       const shown = independent && this.drawnFrom.find(b => b.id === h.id)
       if (shown && !this.hairs.has(this.keyOf(shown))) { this.shapeOf(shown); return true }
       if (shown && !this.surfaces.has(this.keyOf(shown))) { this.surfaceFor(shown); return true }
-      if (this.stands(h, rest) && scalp.prepareLoc(h.id)) return true
+      if (this.holdable(h) && scalp.prepareLoc(h.id)) return true
       if (independent && scalp.prepare(null, h.id)) return true
     }
     return false
@@ -1720,6 +1720,7 @@ export class Simulation {
     const starts = !this.playing || !!this.stopping, find = () => this.strands.find(t => t.id === id)
     if (kind === 'loc' || kind === 'twist' && living) {
       if (!find()?.line[index]) return null
+      if (living && !this.holdable(find())) { this.notice('No hair of ' + id + ' is long enough to hold on to.'); return null }
       this.settleGrowth()
       this.choose(id); this.mark()
       if (living) { this.stir(); index = max(index, this.lowestHold(find())) }
