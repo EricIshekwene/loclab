@@ -24,14 +24,14 @@ test('a head that was never washed or retwisted so far says so',()=>{const {h,s}
 test('the list of hairs is the loc: every hair once, with its days, its length and its end',()=>{
  for(const day of [0,45,400]){
   const {h,s}=caseOn(day),sum=summaryOf(h,s),{loc}=grownTo(h,s,sum.holes),rows=recordOf(h,s),of=(...states)=>rows.filter(r=>states.includes(r.state)),mm=rows.reduce((a,r)=>a+r.lengthMm,0);let books=0;for(let i=0;i<loc.size;i++)books+=loc.hair[i]
-  assert.equal(of('growing').length,sum.growing);assert.equal(of('growing','shrinking','resting','ready to fall').length,sum.standing);assert.equal(of('fallen','broken off').length,sum.held);assert.ok(Math.abs(mm-books)<1e-6*books,`day ${day}: ${mm} mm in the list, ${books} in the loc`)
-  const names=new Set(rows.map(r=>`${r.id} ${r.generation} ${r.state}`));assert.equal(names.size,rows.length)
+  assert.equal(of('growing').length,sum.growing);assert.equal(of('growing','shrinking','resting','ready to fall').length,sum.standing);assert.equal(of('fallen').length,sum.held);assert.equal(of('broken off').length,loc.counts().parts);assert.ok(Math.abs(mm-books)<1e-6*books,`day ${day}: ${mm} mm in the list, ${books} in the loc`)
+  const names=new Set(rows.map(r=>`${r.id} ${r.generation} ${r.part}`));assert.equal(names.size,rows.length)
   for(const r of rows){
    assert.ok(r.hole>=0&&r.hole<sum.holes&&r.lengthMm>0);assert.ok(r.born<=day);if(r.stopped!==null)assert.ok(r.stopped>=r.born&&(r.state!=='growing'));if(r.state==='growing')assert.equal(r.stopped,null)
    if(r.state==='fallen')assert.ok(r.fell>r.born&&r.fell<=day&&r.holdMm===null);else assert.equal(r.fell,null);if(r.held&&r.state!=='fallen')assert.ok(r.holdMm>=0&&r.holdMm<=r.lengthMm)
   }
-  // Born after the start: its end is the thin one it was born with, unless a hand broke it while it separated the roots.
-  assert.ok(rows.filter(r=>r.born>0&&r.cut).length<=loc.parted.broke,`day ${day}: more blunt ends than hairs that broke`)
+  // Born after the start: its end is the thin one it was born with, unless it broke under a hand or a comb.
+  assert.equal(rows.filter(r=>r.born>0&&r.cut&&!r.part).length,0,`day ${day}: a blunt end on a hair that never broke`)
   assert.ok(day||of('growing').some(r=>r.cut)&&of('growing').some(r=>!r.cut),'on day 0 long hairs were cut, young ones not')
  }
 })

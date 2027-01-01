@@ -18,14 +18,15 @@ test('every hair of the books is drawn once, from its own hole, and as long as i
  for(const day of days){
   const {s,h,block,count}=await locOn(day),{loc,records}=grownTo(h,s,count),seen=new Set(),roots=[];let standing=0,fallen=0,true1=0,drawn=0,far=0
   hairsAlong(h,s,count,{block,every:.4},x=>{
-   const name=x.hole+'/'+x.generation;assert.ok(!seen.has(name),`day ${day}: hair ${name} comes twice`);seen.add(name);x.standing?standing++:fallen++
+   // Of a hair that broke each part is drawn.
+   const name=x.hole+'/'+x.generation+'/'+x.part;assert.ok(!seen.has(name),`day ${day}: hair ${name} comes twice`);seen.add(name);x.standing?standing++:fallen++
    let long=0,most=0;const step=x.mm/(x.count-1);for(let i=0;i<3*x.count;i++)assert.ok(Number.isFinite(x.points[i]),`day ${day}: hair ${name}`)
    for(let i=1;i<x.count;i++){const d=Math.hypot(x.points[3*i]-x.points[3*i-3],x.points[3*i+1]-x.points[3*i-2],x.points[3*i+2]-x.points[3*i-1]);long+=d;most=Math.max(most,d)}
    true1+=x.mm;drawn+=long;if(most>1.5*step)far++
    if(x.standing&&x.mm>10){const n=Math.round(10/step);let first=0;for(let i=1;i<=n;i++)first+=Math.hypot(x.points[3*i]-x.points[3*i-3],x.points[3*i+1]-x.points[3*i-2],x.points[3*i+2]-x.points[3*i-1]);roots.push(first/(n*step))}
    if(x.standing)assert.ok(Math.hypot(...[0,1,2].map(c=>x.points[c]-records.position[3*x.hole+c]))<1e-3,`day ${day}: hair ${name} does not begin at its hole`)
   })
-  const c=loc.counts(),short=c.standing+c.held-standing-fallen;assert.ok(short>=0&&short<=.05*(c.standing+c.held)+2,`day ${day}: ${short} hairs are missing, only stubble below half a millimetre may be`)
+  const c=loc.counts(),all=c.standing+c.held+c.parts,short=all-standing-fallen;assert.ok(short>=0&&short<=.05*all+2,`day ${day}: ${short} hairs are missing, only stubble below half a millimetre may be`)
   assert.ok(drawn/true1>.97&&drawn/true1<1.01,`day ${day}: drawn hair is ${(100*drawn/true1).toFixed(1)} % of the real length`);roots.sort((a,b)=>a-b);const at=p=>roots[Math.floor(p*(roots.length-1))];assert.ok(at(.05)>.9&&at(.5)>.95&&at(.95)<1.08,`day ${day}: the first 10 mm of the hairs are drawn ${[.05,.5,.95].map(p=>(100*at(p)).toFixed(0)).join(', ')} % as long as they are`);assert.ok(far<=.02*seen.size,`day ${day}: ${far} hairs with a step half as long again as the hair`)
  }
 })
@@ -60,19 +61,21 @@ test('a place along the loc is found again',async()=>{
 test('free stretches lie outside the body, in order from the root, and what they say about the hair adds up',async()=>{
  for(const day of days){
   const {s,h}=await locOn(day),F=surfaceOfGrown(h,s),m=F.from.length,step=k=>F.long[F.hair[k]]/(F.starts[F.hair[k]+1]-F.starts[F.hair[k]]-1);assert.ok(m>20,`day ${day}: only ${m} stretches`) // a fresh coil shows few, a loc of a year thousands
-  for(const list of [F.to,F.hair,F.open,F.fromRoot,F.middle])assert.equal(list.length,m);for(const list of [F.numbers,F.hole,F.generation,F.width,F.rooted,F.long])assert.equal(list.length,F.kinds.length);assert.equal(F.starts.length,F.kinds.length+1);assert.equal(F.points.length,3*F.joint.length)
+  for(const list of [F.to,F.hair,F.open,F.fromRoot,F.middle])assert.equal(list.length,m);for(const list of [F.buried,F.held,F.force,F.give])assert.equal(list.length,2*m);for(const list of [F.numbers,F.hole,F.generation,F.width,F.rooted,F.long])assert.equal(list.length,F.kinds.length);assert.equal(F.starts.length,F.kinds.length+1);assert.equal(F.points.length,3*F.joint.length)
   for(let k=0;k<m;k++){
    const id=F.hair[k];assert.ok(F.from[k]>=F.starts[id]&&F.to[k]<F.starts[id+1]&&F.to[k]>F.from[k]);assert.ok(Math.abs(F.fromRoot[k]-(F.from[k]-F.starts[id])*step(k))<1e-3)
    if(k&&F.hair[k-1]===id)assert.ok(F.from[k]>=F.to[k-1]-1,'stretches of a hair overlap');assert.ok(F.buried[2*k]>=0&&F.buried[2*k+1]>=0&&F.fromRoot[k]+(F.to[k]-F.from[k])*step(k)+F.buried[2*k+1]<=F.long[id]+1e-3)
    if(F.rooted[id])assert.equal(F.numbers[id],F.hole[id]);assert.equal(F.kinds[id],F.rooted[id]?1:2)
+   // A hair that stands in the skin does not come out with its root end. The nearer a stretch is to an end, the less holds that end.
+   assert.equal(F.force[2*k]===Infinity&&F.rooted[id]===1,F.rooted[id]===1);if(k&&F.hair[k-1]===id)assert.ok(F.force[2*k]>=F.force[2*k-2]*(1-1e-6)&&F.force[2*k+1]<=F.force[2*k-1]*(1+1e-6));for(let side=0;side<2;side++)assert.ok(F.force[2*k+side]>=0&&F.give[2*k+side]>=0&&F.give[2*k+side]<=F.long[id])
    for(let i=F.from[k];i<=F.to[k];i++){const p=[0,1,2].map(c=>F.points[3*i+c]),b=F.ball.subarray(4*k,4*k+4);assert.ok(Math.hypot(p[0]-b[0],p[1]-b[1],p[2]-b[2])<=b[3]+1e-3)}
   }
  }
 })
 
 /** Two neighbouring locs after some days without a retwist, with every point of their hairs brought back to where it would be if both stood upright: place along the line from the one root to the other, 0 in the middle, as a share of half the way between them; only hair at a height along the loc. */
-const sheetOn=async(more,low,high)=>{
- const sim=new Simulation(engine,'pair').open({...hairBase,'hair.on':true,ageDays:365,'hair.retwistEvery':0,...more}),s=sim.settings,block=await insideFor(valuesOf(s)),[a,b]=sim.strands,d=b.p.map((x,c)=>x-a.p[c]),l=Math.hypot(...d),out=[]
+const sheetOn=async(more,low,high,pair=['L01.06','R01.06'])=>{
+ const sim=new Simulation(engine,'pair');sim.pair=pair;sim.open({...hairBase,'hair.on':true,ageDays:365,'hair.retwistEvery':0,...more});const s=sim.settings,block=await insideFor(valuesOf(s)),[a,b]=sim.strands,d=b.p.map((x,c)=>x-a.p[c]),l=Math.hypot(...d),out=[]
  for(const h of sim.strands){const {way}=poseOf(h,grownTo(h,s,footprint(h,s).hairs)),D=new Float64Array(12);hairsAlong(h,s,footprint(h,s).hairs,{block,every:.5},x=>{for(let i=0;i<x.count;i++)if(x.places[i]>low&&x.places[i]<high){way.at(x.places[i],D);let q=0;for(let c=0;c<3;c++)q+=(x.points[3*i+c]-(D[c]-h.p[c])-.5*(a.p[c]+b.p[c]))*d[c]/l;out.push(q/(l/2))}})}
  return {sim,s,places:out}
 }
@@ -80,7 +83,9 @@ const sheetOn=async(more,low,high)=>{
 const overBorder=places=>{const near=(x,w=.15)=>places.filter(q=>Math.abs(q-x)<w).length;return near(0)/(.5*(near(-1)+near(1)))}
 test('roots that nobody separates grow into one closed sheet, and separated ones stay two locs',async()=>{
  const one=await sheetOn({'hair.separateBy':0},8,14),two=await sheetOn({'hair.separateBy':2},8,14),[a,b]=one.sim.strands
- assert.ok(overBorder(one.places)>.6,`joined: ${overBorder(one.places).toFixed(2)} of the hair over the middle of the sections stands over their border`);assert.ok(overBorder(two.places)<.3,`separated after every wash: ${overBorder(two.places).toFixed(2)}`)
+ // On the top, at the side and at the back of the head: how much of the hair over the middle of the sections stands over their border.
+ const shares=[overBorder(one.places)];for(const pair of [['L04.05','L04.06'],['R02.14','R02.15']])shares.push(overBorder((await sheetOn({'hair.separateBy':0},8,14,pair)).places))
+ assert.ok(shares.every(x=>x>.45)&&shares.reduce((x,y)=>x+y)/3>.55,`joined: ${shares.map(x=>x.toFixed(2))}`);assert.ok(overBorder(two.places)<.3,`separated after every wash: ${overBorder(two.places).toFixed(2)}`)
  // Each guide names the other and how far they have grown together, and they lean the same way for so long: their middle lines stay as far from each other as their roots are.
  const guide=h=>guideFor(h,one.s,footprint(h,one.s).hairs),far=(x,y)=>Math.hypot(...x.map((v,c)=>v-y[c])),[[id,mm]]=guide(a).joined.filter(([id])=>id===b.id);assert.equal(id,b.id);assert.ok(mm>20&&mm<60,`joined over ${mm} mm`)
  const step=h=>h.L/(h.line.length-1),at=(h,z)=>{const t=z/step(h),i=Math.floor(t);return h.line[i].map((v,c)=>v+(t-i)*(h.line[i+1][c]-v))};for(const z of [5,10,15,20])assert.ok(Math.abs(far(at(a,z),at(b,z))/far(a.p,b.p)-1)<.12,`${z} mm from the skin they are ${far(at(a,z),at(b,z)).toFixed(1)} mm apart, their roots ${far(a.p,b.p).toFixed(1)}`)

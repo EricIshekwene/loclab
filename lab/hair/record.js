@@ -10,25 +10,25 @@ const {min}=Math
 const states=['growing','shrinking','resting','ready to fall'],little=1e-6
 /** Every hair that belongs to a loc today: those that stand in the scalp, and those that the loc still holds although they came out or broke off.
  * @param {object} h - section or guide of the loc @param {object} s - settings of the case @param {number} [count] - holes of the section
- * @returns {{id:string,hole:number,generation:number,state:string,born:number|null,stopped:number|null,fell:number|null,lengthMm:number,wideUm:number,thinUm:number,cut:boolean,holdMm:number|null,held:boolean,crosses:string|null}[]} hole by hole, the oldest hair of a hole first
- *  id = name of the hole, as the scalp calls the hair that stands in it; hole = its number in the section, from 0; generation = number of the hair in its hole, 0 = the first one since day 0
+ * @returns {{id:string,hole:number,generation:number,part:number,state:string,born:number|null,stopped:number|null,fell:number|null,lengthMm:number,wideUm:number,thinUm:number,cut:boolean,holdMm:number|null,held:boolean,crosses:string|null}[]} hole by hole, the oldest hair of a hole first
+ *  id = name of the hole, as the scalp calls the hair that stands in it; hole = its number in the section, from 0; generation = number of the hair in its hole, 0 = the first one since day 0; part = how often that hair had broken before, so it tells its pieces apart
  *  state = growing, shrinking, resting, ready to fall (all four stand in the scalp), fallen (came out with its root, lies in the loc) or broken off (its outer part lies in the loc, the rest still stands)
  *  born, stopped, fell = day of birth, end of growth, day it came out, before 0 = before the start; null = has not happened, or for a piece that broke off: not kept
  *  lengthMm = its length today; wideUm, thinUm = long and short side of its cross-section where it is full [um]; cut = its end is blunt, because it was cut or broke off; holdMm = hair from the skin to the first place where the loc holds it, null when nothing does or when it does not stand in the scalp; held = something in the loc holds it
- *  crosses = id of the loc beside this one that holds its other end, null for a hair that keeps to its own loc. The model says which hair that is: it draws by chance, from the distance of the hole to the parting and from the windings that loose ends have by then
+ *  crosses = id of the loc beside this one that holds its other end, null for a hair that keeps to its own loc or only hooks into the other one with a coil. Of two such locs the one round whose hairs it is wound more often. The model says which hair that is: it draws by chance, from the distance of the hole to the parting and from the windings that loose ends have by then
  */
 export function recordOf(h,s,count=footprint(h,s).hairs){
- const {loc,records}=grownTo(h,s,count),{clock:c,day}=loc,size=k=>({wideUm:records.wide[k],thinUm:records.thin[k]}),g=c.growth,life=livesOf(h,s,count),{mm,loose}=firstHolds(loc),inside=new Map(),out=[],over=new Map(crossing(loc).map(x=>[x.q<0?'hole '+x.hole:x.q,loc.near.ids[x.to]])),other=key=>over.get(key)??null
+ const {loc,records}=grownTo(h,s,count),{clock:c,day}=loc,size=k=>({wideUm:records.wide[k],thinUm:records.thin[k]}),g=c.growth,life=livesOf(h,s,count),{mm,loose}=firstHolds(loc),inside=new Map(),out=[],over=new Map(crossing(loc).filter(x=>x.turns).sort((x,y)=>x.turns-y.turns).map(x=>[x.q<0?'hole '+x.hole:x.q,loc.plot.ids[x.to]])),other=key=>over.get(key)??null
  loc.fallen.forEach((f,q)=>{if(!inside.has(f.k))inside.set(f.k,[]);inside.get(f.k).push({...f,q})})
  for(let k=0;k<count;k++){
   const id=hairId(h,k),run=loc.run[k],own=inside.get(k);if(own){
    const past=c.life(k,day);for(const f of own.sort((a,b)=>a.gen-b.gen||b.root-a.root)){
-    const was=past.find(x=>x.generation===f.gen),first=f.old?run-loc.first[k]:run+f.born // where its own first tip would be
+    const was=past.find(x=>x.generation===f.gen),first=f.old?f.zero-loc.first[k]:run+f.born // where its own first tip would be
     const worn=f.old&&!!was&&was.speed*(g.at(min(0,was.stops))-g.at(was.born))>loc.first[k]+little // it had grown longer before day 0 than it was then
-    out.push({id,hole:k,generation:f.gen,state:f.broken?'broken off':'fallen',born:was?.born??null,stopped:f.broken?null:was?.stops??null,fell:f.broken?null:was?.falls??null,lengthMm:mmBetween(f.tip,f.root,f.speed,f.old,run),...size(k),cut:worn||f.tip>first+little,holdMm:null,held:!f.loose,crosses:other(f.q)})
+    out.push({id,hole:k,generation:f.gen,part:f.part,state:f.broken?'broken off':'fallen',born:was?.born??null,stopped:f.broken?null:was?.stops??null,fell:f.broken?null:was?.falls??null,lengthMm:mmBetween(f.tip,f.root,f.speed,f.old,f.zero),...size(k),cut:worn||f.tip>first+little,holdMm:null,held:!f.loose,crosses:other(f.q)})
    }
   }
-  const long=loc.lengthOf(k);if(long>0)out.push({id,hole:k,generation:c.generation[k],state:states[life(k).stage]??states[0],born:c.born[k],stopped:c.stops[k]<=day?c.stops[k]:null,fell:null,lengthMm:long,...size(k),cut:c.made(k)>long+little,holdMm:loose[k]?null:mm[k],held:!loose[k],crosses:other('hole '+k)})
+  const long=loc.lengthOf(k);if(long>0)out.push({id,hole:k,generation:c.generation[k],part:loc.breaks[k],state:states[life(k).stage]??states[0],born:c.born[k],stopped:c.stops[k]<=day?c.stops[k]:null,fell:null,lengthMm:long,...size(k),cut:c.made(k)>long+little,holdMm:loose[k]?null:mm[k],held:!loose[k],crosses:other('hole '+k)})
  }
  return out
 }

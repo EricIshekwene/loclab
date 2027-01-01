@@ -22,13 +22,13 @@ const actions = new Set(['set', 'setTogether', 'grow', 'toggleLock', 'lockAll', 
   'setScope', 'buildPlan', 'trialWarnings', 'openTrial', 'holdBaseline', 'swapBaseline', 'studyRecord', 'choose', 'deselect',
   'isolate', 'crownPair', 'play', 'pause', 'standStill', 'earth', 'releasePulls', 'settleContact', 'spread', 'hold', 'letGo', 'straighten',
   'hairAt', 'pullHair', 'pluck', 'cutHair', 'putAllBack', 'takeHair', 'pickHair', 'showHair', 'selectHair', 'putHairBack', 'setHairMaterial', 'setGrip', 'hairReadings', 'hairRecord', 'crossings',
-  'crossingRecord', 'nextCrossing', 'showCrossing', 'part', 'contactSetup', 'growthOf', 'growthReport', 'growthSummary', 'hairsOf', 'setEvents', 'addEvent', 'removeEvent', 'matched', 'matchedFile', 'undo', 'redo',
+  'crossingRecord', 'nextCrossing', 'showCrossing', 'part', 'contactSetup', 'growthOf', 'growthReport', 'growthSummary', 'hairsOf', 'tanglesOf', 'setEvents', 'addEvent', 'removeEvent', 'matched', 'matchedFile', 'undo', 'redo',
   'snapshot', 'motionRecord', 'moveTo', 'leftOut'])
 
 // After a step in time the hairs of the pair still have to meet. What is in this
 // list doesn't look at them and goes ahead meanwhile. Everything else waits.
 const ahead = new Set(['set', 'setTogether', 'grow', 'toggleLock', 'lockAll', 'loadPreset', 'adjust', 'redrawLengths', 'randomize', 'setScope', 'buildPlan',
-  'trialWarnings', 'openTrial', 'deselect', 'pause', 'letGo', 'setHairMaterial', 'setGrip', 'growthOf', 'growthReport', 'growthSummary', 'hairsOf', 'setEvents', 'addEvent', 'removeEvent', 'matched', 'matchedFile',
+  'trialWarnings', 'openTrial', 'deselect', 'pause', 'letGo', 'setHairMaterial', 'setGrip', 'growthOf', 'growthReport', 'growthSummary', 'hairsOf', 'tanglesOf', 'setEvents', 'addEvent', 'removeEvent', 'matched', 'matchedFile',
   'undo', 'redo', 'motionRecord'])
 // What makes the hair anew. It does not wait until the locs of an older change have grown.
 const remakes = new Set(['set', 'setTogether', 'grow', 'adjust', 'redrawLengths', 'randomize', 'loadPreset', 'setEvents', 'addEvent', 'removeEvent', 'undo', 'redo', 'swapBaseline'])

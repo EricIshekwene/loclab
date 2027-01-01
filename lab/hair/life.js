@@ -15,13 +15,15 @@ const weekly=7
 /** Grip of a thing against hair, over the grip of hair against hair. Above about 1 it drags hairs along instead of sliding over them.
  * @source 07-D23, S15: cotton 1.7, silk 1.1 (a seller's test); a wet hand 1.6 is an assumption; a hand that only touches 1.3, assumption
  */
-export const grips={cotton:1.7,satin:1.1,hand:1.6,touch:1.3}
+export const grips={cotton:1.7,satin:1.1,hand:1.6,touch:1.3,wool:2,foam:1.7,hair:1}
 /** Share of a stroke that moves hairs against each other, for a grip.
  * @equation smooth step from 0 at 0.8 to 1 at 2.2
  * @source that there is a gate near 1: 04-FEL-004, 005 (wool); its width is an assumption
  */
 export const gate=grip=>rise(grip,.8,2.2)
 
+/** Pressure of a head on a pillow [kPa]. @source 07-S12 to S14 */
+export const pillow=4.5
 /** How much of the night one place carries: on the side it lies on, at the back, at the front, at the top.
  * @param {number[]} normal - direction out of the skin there, x to the side of the R locs, y to the back, z up @param {{sideShare:number}} v
  * @param {number} [lying] - a night that was mostly spent on the left side (0, that of the L locs), the right side (1), the back (2) or the front (3)
@@ -33,6 +35,9 @@ export function nightShare([x,y],v,lying){
  return max(.02,share[0]*rise(-x,.2,.8)+share[1]*rise(x,.2,.8)+share[2]*rise(y,.2,.8)+share[3]*rise(-y,.2,.8))
 }
 
+/** The far part of a loc does not lie where it grows but where locs hang: at the sides and at the back. `share` = how much of a night it carries there, the mean of both sides and the back; `at` = way from the skin over which that changes [mm along the loc].
+ * @source calculated from the shares above; 60 mm is an assumption: about the way from the top of the head to where it turns steep */
+export const hanging={at:60,share:v=>(nightShare([1,0,0],v)+nightShare([-1,0,0],v)+nightShare([0,1,0],v))/3}
 /** Strokes of one wash at one place: the fingers rub the scalp, then the lather is squeezed through the length.
  * @param {object} v - values of the person @param {{minutes?:number,pressure?:number}} [o] - rubbing [min], force of each hand [N]
  * @equation rubs = rubs of the usual wash x minutes / 3; pressure = 4.7 kPa x (force / 5 N)^0.82, because a pressed fingertip gets wider
@@ -43,7 +48,38 @@ export function washing(v,{minutes=3,pressure=v.washHand}={}){const rubs=v.washR
  * @param {object} v - values of the person @param {{cover?:number,hours?:number,luck?:number}} [o] - 0 cotton, 1 satin or silk, 2 satin bonnet; time in bed [h]; chance of this night
  * @source moves 07-D09, S06 for 7.5 h (S05); pressure S12 to S14; way D10; that a bonnet goes along with half of the moves is an assumption
  */
-export function sleeping(v,{cover=v.nightCover,hours=7.5,luck=1}={}){return {kind:'night',rubs:v.nightMoves*v.nightSlip*hours/7.5*luck*(cover===2?.5:1),kPa:4.5,reach:13,grip:cover>0?grips.satin:grips.cotton,wet:false,deep:Infinity}}
+export function sleeping(v,{cover=v.nightCover,hours=7.5,luck=1}={}){return {kind:'night',rubs:v.nightMoves*v.nightSlip*hours/7.5*luck*(cover===2?.5:1),kPa:pillow,reach:13,grip:cover>0?grips.satin:grips.cotton,wet:false,deep:Infinity}}
+
+/** A place that leans on a headrest carries so much of it: only the back does. */
+export const leans=([,y])=>rise(y,.2,.8)
+/** Strokes of other things that happen to hair.
+ * moving     sport or a walk: hanging locs swing with every step and knock against each other. Steps 07-M08, M10; pressure = weight of a loc of 2 g x acceleration (M09, M11) on 160 mm2 (assumption)
+ * covered    a cap, a wool hat, a helmet or a scarf: it moves on the head with a part of the turns of the head (07-M04: 1,640 an hour at work, of which 2 % slip: assumption). Pressure: helmet 07-H01 (3 kPa), the others assumptions. It reaches what lies within 60 mm of the skin
+ * swimming   the water pulls hanging hair to and fro with every stroke of the arms, about 30 a minute (assumption); pressure between the locs: assumption
+ * leaning    the back of the head against a headrest: as many small moves an hour as in bed (07-S06), and as many of them slip
+ * scratching nails on the scalp: 10 rubs for each time (assumption), pressure of a hard hand (07-D14)
+ * towel      a towel after a wash, pressed like a washing hand
+ * brushing   a brush or a comb over the whole length, with the force of a washing hand
+ * tied       locs are held together by a band or wound round each other: small moves under it, one a minute (assumption)
+ */
+export const strokesOf={
+ moving:({minutes,what})=>{const [hz,g]=[[1.86,.3],[2.7,1.35],[2,.6]][what]??[1.86,.3];return [{kind:'move',rubs:minutes*60*hz,kPa:.12*g,reach:10,grip:grips.hair,wet:false,deep:Infinity}]},
+ covered:({hours,what})=>{const [kPa,grip]=[[1,grips.cotton],[1.5,grips.wool],[3,grips.foam],[1,grips.satin],[1,grips.cotton]][what]??[1,grips.cotton];return [{kind:'cover',rubs:1640*.02*hours,kPa,reach:10,grip,wet:false,deep:60}]},
+ swimming:({minutes})=>[{kind:'swim',rubs:30*minutes,kPa:.3,reach:20,grip:grips.hair,wet:true,deep:Infinity}],
+ leaning:(hours,v)=>[{kind:'lean',rubs:v.nightMoves*v.nightSlip*hours/7.5,kPa:3,reach:13,grip:grips.cotton,wet:false,deep:Infinity,at:'back'}],
+ scratching:times=>[{kind:'scratch',rubs:10*times,kPa:8.2,reach:10,grip:grips.hand,wet:false,deep:10}],
+ towel:rubs=>[{kind:'towel',rubs,kPa:4.7,reach:30,grip:grips.cotton,wet:true,deep:Infinity}],
+ brushing:({strokes})=>[{kind:'brush',rubs:strokes,kPa:pillow,reach:50,grip:grips.hand,wet:false,deep:Infinity}],
+ tied:({hours})=>[{kind:'tied',rubs:60*hours,kPa:2,reach:3,grip:grips.touch,wet:false,deep:Infinity}]}
+/** Sweat on the scalp after so many minutes of hard sport, as a share of what wets the roots through. @source 50 g in 45 minutes (07-D20), and 40 g are a third of the weight of the hair of a head, which is what hair can take up. Walking brings a tenth of it (assumption) */
+export const sweat=({minutes,what})=>1-exp(-(what===0?.1:1)*50*minutes/45/40)
+/** Way from the skin over which sweat wets a loc [mm along the loc]. @source assumption */
+export const sweatMm=20
+/** Damp air: how far it wets hair in a day, for a relative humidity in %. Dried-in shape fades within an hour at 90 % and hardly at 50 %. @source 03-FRI-093, 02-COI-081: half of a water set is gone after .72 h at 65 %, .07 h at 90 %, when the hair hangs free; how little of that a twist in a loc feels is an assumption */
+export const mist=humidity=>.04*rise(humidity,60,95)
+
+/** Is the usual wash of this person more than one act, so that it is done like one that somebody asked for: with conditioner, or dried with a blow dryer? */
+export const byHand=v=>v.washWith===2||v.dryHow===3
 
 /** The habits of a person, day by day. The days are drawn one after the other from the number of the head, so every day can be asked for again. */
 export class Life{
@@ -51,6 +87,8 @@ export class Life{
  /** @param {{seed:number,values:object,care?:object[]}} o - `care` = checked events of the whole head: after a wash or a retwist of the whole head the next one is counted from there; `habits` changes the habits from its day on */
  constructor({seed,values,care=[]}){
   this.seed=seed;this.values=values;this.spans=[{from:0,values}]
+  /** Times in which something goes on every day: lice that itch, a cover that is worn. */
+  this.spells=care.filter(e=>e.kind==='lice').map(e=>({from:e.day,to:e.day+7*e.weeks,scratches:20}))
   for(const e of care){
    if(e.kind==='habits'){const {washEvery,retwistEvery,retwistBy,nightCover,separateBy}=e,now={...this.spans.at(-1).values,washEvery,retwistEvery,retwistBy,nightCover,separateBy};if(this.spans.at(-1).from===e.day)this.spans.pop();this.spans.push({from:e.day,values:now})}
    else if(e.kind==='wash')this.#lists[1].given.push(e.day-1);else if(e.kind==='retwist'||e.kind==='interlock')this.#lists[2].given.push(e.day-1)
@@ -59,7 +97,8 @@ export class Life{
  /** Values of the person on a day, with the habits of that time. */
  at(day){let i=this.spans.length-1;while(i&&this.spans[i].from>day)i--;return this.spans[i].values}
  /** Days of a habit up to `day`: the first one, then one after every interval, which changes by 15 % from time to time (assumption). `own` = it comes from the habit, not from an event.
-  * When habits change, the interval that is running takes the new length; what is overdue then is done on that day. */
+  * When habits change, the interval that is running takes the new length; what is overdue then is done on that day.
+  * Hair is washed before it is retwisted, on the same day, and the next wash is counted from there. @source "only the new growth on clean, damp hair" (06-P04 and the trade articles on retwisting); the same first day for both in the diary of 05-D23 */
  #to(which,day){
   const l=this.#lists[which],{days}=l
   while(!l.over&&!(days.length&&days.at(-1).day>day)){
@@ -68,6 +107,7 @@ export class Life{
     const {from,values:v}=this.spans[i],end=this.spans[i+1]?.from??Infinity,every=which===1?v.washEvery:7*v.retwistEvery;if(end<=(last??0)||!(every>0))continue
     const next=max(from,last===undefined?max(1,Math.round(which===1?v.firstWash:every)):last+max(1,Math.round(every*(1+.15*bell(this.seed,P.day,which,l.n)))));if(next<end){due=next;break}
    }
+   if(which===1)due=min(due,this.#next(2,last??-1))
    const given=l.given[l.g]??Infinity
    if(given<=due&&given<Infinity){days.push({day:given,own:false});l.g++}else if(due<Infinity){days.push({day:due,own:true});l.n++}else l.over=true
   }
@@ -81,6 +121,10 @@ export class Life{
   const by=this.at(day).separateBy,change=this.spans.find(s=>s.from>day)?.from??Infinity
   return min(change,by>0?this.#next(2,day):Infinity,by===2?this.#next(1,day-1)+1:by===3?(floor(day/weekly)+1)*weekly:Infinity)
  }
+ /** Next age of the head after `day` at which a retwist by habit is over. Its pull on the roots is added up then. */
+ nextStrain(day){return this.#next(2,day-1)+1}
+ /** The same for a wash that is done like an event, see `byHand`. */
+ nextHandWash(day){const change=this.spans.find(s=>s.from>day)?.from??Infinity;return byHand(this.at(day))?min(change,this.#next(1,day-1)+1):change}
  /** Are the roots separated by habit in the morning of this day, because it brings a retwist? */
  partedBefore(day){return this.at(day).separateBy>0&&this.retwisted(day)}
  /** Were the roots separated by habit in the evening before the head was so many days old: after a wash, or because somebody does it every day? */
@@ -99,8 +143,13 @@ export class Life{
   * @source touches 07-T01 spread over 650 cm2 with 20 cm2 per touch and two strokes each (assumption)
   */
  day(day,night){
-  const v=this.at(day),washed=this.washed(day),strokes=washed?washing(v):[];strokes.push(sleeping(v,{luck:night*this.luck(day)}))
+  const v=this.at(day),washed=this.washed(day),strokes=washed&&!byHand(v)?washing(v):[];strokes.push(sleeping(v,{luck:night*this.luck(day)}))
   strokes.push({kind:'touch',rubs:2*16*v.touches*20/650,kPa:1,reach:20,grip:grips.touch,wet:false,deep:Infinity})
-  return {washed,retwisted:this.retwisted(day),by:v.retwistBy,strokes}
+  const itches=(v.flakes??0)*.5+this.spells.reduce((n,s)=>n+(day>=s.from&&day<s.to?s.scratches:0),0),lean=v.headrest??0,sport=v.sportHours??0
+  if(itches>0)strokes.push(...strokesOf.scratching(itches));if(lean>0)strokes.push(...strokesOf.leaning(lean,v))
+  // Sport is spread over two days of the week, always the same ones.
+  let sweaty=0;if(sport>0&&(day%7===2||day%7===5)){const o={minutes:30*sport,what:1};strokes.push(...strokesOf.moving(o));sweaty=sweat(o)}
+  if(v.coverHours>0)strokes.push(...strokesOf.covered({hours:v.coverHours,what:v.coverWhat}))
+  return {washed,retwisted:this.retwisted(day),by:v.retwistBy,strokes,sweat:sweaty,values:v}
  }
 }

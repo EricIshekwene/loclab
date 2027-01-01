@@ -38,8 +38,9 @@ for (const [name, settings] of [['with the usual care', {ageDays: 200}], ['in a 
   })
 
 test('a mat is much wider than its loc, and the view hears of it', () => {
-  const {h, drawing: {body}} = loc({ageDays: 365, ...noCare}, 'far'), j = 3, across = Math.max(body.spread[6 * j + 3], body.spread[6 * j + 4])
-  assert.ok(across > 2 * h.radii[j], `${across} mm beside a loc of ${h.radii[j]} mm`)
+  // Half width of what is drawn, compared with the radius that the loc has for the physics: everywhere in the lower half of the mat.
+  const {h, drawing: {body}} = loc({ageDays: 365, ...noCare}, 'far'), step = h.L / (h.radii.length - 1)
+  for (let j = 1; j * step < body.mat / 2; j++) { const across = Math.max(body.spread[6 * j + 3], body.spread[6 * j + 4]); assert.ok(across > 1.7 * h.radii[j], `${across} mm beside a loc of ${h.radii[j]} mm, ${j * step} mm over the skin`) }
 })
 
 test('where a loc comes out of a mat, its closed body begins only where no light gets in', () => {

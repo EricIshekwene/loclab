@@ -15,11 +15,11 @@ export class Checksum{
  text(t){for(let i=0;i<t.length;i++)this.#word(t.charCodeAt(i));this.#word(t.length);return this}
  get value(){let a=this.#a^this.#n,b=this.#b;const mix=()=>{a=imul(a^a>>>16,0x85ebca6b);a^=a>>>13;b=imul(b^b>>>15,0xc2b2ae35);b^=b>>>16};mix();a=a+b|0;mix();return ((a>>>0).toString(16).padStart(8,'0')+(b>>>0).toString(16).padStart(8,'0'))}
 }
-/** Everything a grown loc is today: its pieces, its holes, every hair that it still holds, and the clock of every hole.
+/** Everything a grown loc is today: its pieces, its holes, every hair that it still holds, every tangle, and the clock of every hole.
  * The first setting of the last call (day from which the fast program counted) is no property of the loc and stays out. */
 export function locSum(loc,sum=new Checksum()){
- const {own,clock,apart}=loc.copy(),[settings,...lists]=own;settings[8]=0;sum.numbers(settings);for(const l of lists)sum.numbers(l)
- for(const name of ['generation','born','stops','ready','falls','next','speed'])sum.numbers(clock[name]);sum.text(JSON.stringify(apart,(_,x)=>x instanceof Set?[...x]:x instanceof Map?[...x]:ArrayBuffer.isView(x)?[...x]:x));return sum
+ const {own,clock}=loc.copy(),[settings,...lists]=own;settings[8]=0;sum.numbers(settings);for(const l of lists)sum.numbers(l)
+ for(const name of ['generation','born','stops','ready','falls','next','speed'])sum.numbers(clock[name]);return sum
 }
 /** Checksum of all grown locs of a case, with the shape in which they hang.
  * @param {object[]} guides - locs with their `line`, or sections @param {object} s - settings of the case

@@ -56,7 +56,7 @@ export class Crew {
   replace(i: number, port: MessagePort) { const gone = this.helpers[i]; this.helpers[i] = helperAt(port); gone.leave() }
 
   private async grow(sim: Sim, of: Case, watch: Watch) {
-    const items = sim.ungrown(of) as {h: object; count: number; place: number}[]
+    const items = sim.ungrown(of) as {h: object; place: number}[]
     if (!items.length) return {day: of.settings.ageDays as number, stopped: false}
     this.busy = true
     // The two chosen locs are needed here with all their hairs: for their numbers, their roots and the hand.

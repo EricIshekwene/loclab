@@ -11,33 +11,31 @@
 // Lengths in mm, places in head axes.
 import {BufferAttribute,BufferGeometry} from 'three'
 import {footprint} from '../follicles.js'
-import {grownTo,hairsAlong} from './grown.js'
+import {coil} from './fibre.js'
+import {bendOf,dampOf,grownTo,hairsAlong} from './grown.js'
 import {loadedInside} from './inside.js'
 import {log} from './mathx.js'
+import {draw,purposes as P} from './random.js'
+import {giveOf,slides} from './roots.js'
 import {valuesOf} from './settings.js'
-import {mmBetween,piece} from './loc.js'
+import {piece} from './loc.js'
 const {ceil,floor,hypot,max,min,sqrt}=Math
 
 /** Distance of the points on a hair [mm], fewest and most pieces of a hair. A coil of 4C hair of 6.3 mm gets 12 of them. Hair that is longer than 240 mm before anything holds it gets longer pieces. */
 const grain=.5,fewest=24,most=480
-/** Grip of a coil or a twist in full order, per mm of hair, against that of one hold. Hairs that lie side by side in a twist carry each other by friction although none is wound round another.
- * @source assumption: one hold per 10 mm, the same free length at which a piece starts to count as half locked */
-const twistHolds=.1
-
-/** Where a loc first holds the hair that stands in each hole.
- * @param {import('./loc.js').Loc} loc @param {number} [more] - holds that a hair passes before the place that counts: 0 = the first one, 1 = one hold further on, on average
+/** Where a loc first holds the hair that stands in each hole: at its last winding before the skin, or nearer to the skin where a coil or twist carries it.
+ * @param {import('./loc.js').Loc} loc @param {number} [more] - holds that a hair passes before the place that counts: 0 = the first one, 1 = the second one
  * @returns {{mm:Float64Array,loose:Uint8Array,place:Float64Array}} hair from the skin to that place [mm], the whole hair when nothing holds it there (then `loose` = 1), 0 for an empty hole; `place` = where on the loc that is, in the axis of `loc.at` [mm]
- * @equation holds along the hair from the skin to the place = -ln(chance of this hair): the first hold of a hair whose holds lie at random; the same draw decides whether a hair that falls stays in the loc
+ * @equation windings: read from the list of the loc; a hook gives way and does not count. Coil or twist: it grips a hair where the order x `twistHolds` along it, from the skin on, adds up to -ln(chance of this hair), and the next time one unit further on
  */
 export function firstHolds(loc,more=0){
- const n=loc.size,sum=new Float64Array(n+1),mm=new Float64Array(loc.count),place=new Float64Array(loc.count),loose=new Uint8Array(loc.count),{clock:c}=loc,first=loc.at(0);for(let i=0;i<n;i++)sum[i+1]=sum[i]+piece*(loc.holds[i]+twistHolds*max(0,loc.order[i]))
+ const n=loc.size,sum=new Float64Array(n+1),mm=new Float64Array(loc.count),place=new Float64Array(loc.count),loose=new Uint8Array(loc.count),{clock:c,laws:{twistHolds}}=loc,first=loc.at(0);for(let i=0;i<n;i++)sum[i+1]=sum[i]+piece*twistHolds*max(0,loc.order[i])
  const upTo=x=>{const q=min(n,max(0,(x-first)/piece)),i=min(n-1,floor(q));return sum[i]+(q-i)*(sum[i+1]-sum[i])}
  for(let k=0;k<loc.count;k++){
   const long=loc.lengthOf(k);if(!(long>0))continue
-  const tip=loc.tipOf(k),top=loc.rootOf(k),run=loc.run[k],s=c.speed[k],old=c.generation[k]===0&&loc.first[k]>0&&c.born[k]<0,edge=old?max(tip,min(top,run)):tip,high=upTo(top);let left=more-log(max(1e-300,loc.chance[k])),x=NaN
-  // Hair that grew since day 0 is `speed` mm per mm of the average hair, what stood there before is 1.
-  const grown=s*(high-upTo(edge));if(left<=grown)x=find(sum,high-left/s,first);else if(edge>tip&&(left-=grown)<=upTo(edge)-upTo(tip))x=find(sum,upTo(edge)-left,first)
-  if(x>=tip){mm[k]=mmBetween(x,top,s,old,run);place[k]=x}else{mm[k]=long;loose[k]=1;place[k]=tip}
+  const tip=loc.tipOf(k),top=loc.rootOf(k),high=upTo(top),low=upTo(tip),by=-log(draw(loc.seed,P.hold,loc.who[k],c.generation[k])),holds=loc.lastWindings(k,more+1)
+  for(let i=0;i<=more&&high-by-i>low;i++)holds.push(find(sum,high-by-i,first))
+  const x=holds.sort((a,b)=>b-a)[more];if(x>=tip){mm[k]=loc.mmOn(k,x,top);place[k]=min(x,top)}else{mm[k]=long;loose[k]=1;place[k]=tip}
  }
  return {mm,loose,place}
 }
@@ -47,11 +45,12 @@ function find(sum,value,first){let a=0,b=sum.length-1;while(b-a>1){const m=(a+b)
 /** The root hairs of a grown loc.
  * @param {object} h - guide of the loc: line, L, box, p, n, care @param {object} s - settings of the case @param {object} [o] - `count` = holes, `block` = solved hair; without them they are looked up, and `insideFor(valuesOf(s))` has to be done before; `fixed` = true leads every hair on to its second hold, where the loc has it for good
  * @returns {BufferGeometry} position: N + 1 points per hair from its hole on; labIndex: place of each point along the guide, counted in its joints;
- *  userData: hairs, N, packed = one place per point, lengths = length of the line of each hair (0 = empty hole), freeMask = 1 for hairs that nothing holds, follicles = direction out of the skin at each hole, diameters [mm]
+ *  userData: hairs, N, packed = one place per point, lengths = length of the line of each hair (0 = empty hole), freeMask = 1 for hairs that nothing holds, follicles = direction out of the skin at each hole, diameters [mm];
+ *   hidden = hair of each that lies in the loc beyond the end of its line [mm]; force = slow, straight pull at which that part begins to slide out [N], as wet as the hair of the case is today: Infinity with a knot, 0 for a hair that nothing holds; give = how far the hair gives until then, because its coils in the loc are drawn straight [mm]. See `slide`, `slidesOn` and `giveOf` in roots.js
  * @limits the line has a point every 0.5 mm, so it is up to 1 % shorter than the hair in a coil of 4C hair. A hair that has no second hold is fixed at its tip
  */
 export function rootHairs(h,s,{count=footprint(h,s).hairs,block=loadedInside(valuesOf(s)),fixed=false}={}){
- const {loc,records}=grownTo(h,s,count),{mm:first,loose}=firstHolds(loc),mm=fixed?firstHolds(loc,1).mm:first,N=max(fewest,min(most,ceil(mm.reduce((a,x)=>max(a,x),0)/grain))),points=new Float32Array(3*count*(N+1)),joint=new Float32Array(count*(N+1)),lengths=new Float64Array(count),diameters=new Float32Array(count),last=h.line.length-1;let free=0
+ const {loc,records}=grownTo(h,s,count),{mm:first,loose,place}=firstHolds(loc),mm=fixed?firstHolds(loc,1).mm:first,N=max(fewest,min(most,ceil(mm.reduce((a,x)=>max(a,x),0)/grain))),points=new Float32Array(3*count*(N+1)),joint=new Float32Array(count*(N+1)),lengths=new Float64Array(count),{force,give,hidden}=heldBy(loc,fixed?firstHolds(loc,1):{mm:first,loose,place},s),diameters=new Float32Array(count),last=h.line.length-1;let free=0
  for(let k=0;k<count;k++){diameters[k]=sqrt(records.wide[k]*records.thin[k])/1000;for(let i=0;i<=N;i++)for(let c=0;c<3;c++)points[3*(k*(N+1)+i)+c]=records.position[3*k+c]}
  hairsAlong(h,s,count,{block,every:grain,want:()=>false,stubs:k=>mm[k]},x=>{
   const k=x.hole,a=3*k*(N+1),end=min(mm[k],(x.count-1)*x.step)/x.step;let sum=0
@@ -64,9 +63,18 @@ export function rootHairs(h,s,{count=footprint(h,s).hairs,block=loadedInside(val
  })
  for(let k=0;k<count;k++)if(!(lengths[k]>0))loose[k]=0;else free+=loose[k]
  const g=new BufferGeometry();g.setAttribute('position',new BufferAttribute(points,3));g.setAttribute('labIndex',new BufferAttribute(joint,1))
- g.userData={hairs:count,N,packed:true,grown:true,sections:1,segments:N*count,freeMask:loose,freeEnds:free,follicles:Float32Array.from(records.normal),diameters,lengths,excursions:[],maxMismatch:0};return g
+ g.userData={hairs:count,N,packed:true,grown:true,sections:1,segments:N*count,freeMask:loose,freeEnds:free,hidden,force,give,follicles:Float32Array.from(records.normal),diameters,lengths,excursions:[],maxMismatch:0};return g
 }
 
+/** What holds the outer part of every hair that stands in the skin, from its hold on: see `rootHairs`. */
+function heldBy(loc,{mm,loose,place},s){
+ const n=loc.count,damp=dampOf(s),bend=bendOf(s),{curvature}=coil(loc.values),hidden=new Float64Array(n),give=new Float64Array(n),force=Float64Array.from(loc.grips(Array.from({length:n},(_,k)=>[k,place[k],0])),r=>slides(r===Infinity?1e300:r,loc,damp))
+ for(let k=0;k<n;k++){
+  if(!(mm[k]>0)||loose[k]){force[k]=0;continue}
+  const i=max(0,min(loc.size-1,floor((place[k]-loc.at(0))/piece)));hidden[k]=max(0,loc.lengthOf(k)-mm[k]);give[k]=giveOf(hidden[k],force[k],{curvature,contour:loc.contour[i],packing:loc.packing[i],bend,damp})
+ }
+ return {force,give,hidden}
+}
 /** How far up a loc the hairs of its root end: below that it is a net of single hairs, above it is one body.
  * @param {object} h - guide of the loc @param {object} s - settings of the case @param {number} share - share of the hairs that are fixed below that height [share]
  * @returns {number} height over the skin along the loc [mm], 0 when the loc has no hair in the skin

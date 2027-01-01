@@ -138,15 +138,15 @@ test('a loc that is made of single hairs is calm in the hand and comes home, how
  await insideFor(valuesOf(hairBase))
  for(const day of [0,100,365,400])for(const id of ['L01.06','R01.06']){
   const sim=new Simulation(engine,'pair').open({...hairBase,'hair.on':true,ageDays:day}),h=sim.find(id),first=shape(sim,id),index=Math.round((h.line.length-1)/2),lost=()=>sim.living.lost().length,name=`${id} on day ${day}`
-  const {scalp}=sim.living,shortest=scalp.rootsUnder(scalp.locs.get(id).strand).contour.reduce((a,b)=>Math.min(a,b))
-  // Caught once is not held: a hair that is caught right above the skin must not pull like a stiff wire.
-  assert.ok(shortest>1,`${name}: a root hair of ${shortest} mm`)
+  const {scalp}=sim.living,long=[...scalp.rootsUnder(scalp.locs.get(id).strand).contour].sort((a,b)=>a-b)
+  // Caught once is not held: a hair that is caught right above the skin must not pull like a stiff wire. Two tangles within the first mm are possible, but rare.
+  assert.ok(long[0]>.5&&long.filter(mm=>mm<1).length<=.005*long.length,`${name}: root hairs of ${long.slice(0,5).map(mm=>mm.toFixed(2))} mm`)
   pull(sim,id,index,12)
   const rod=sim.solver.byId.get(id),piece=h.L/(h.line.length-1),stem=rod.stem*piece,reach=fixedBelow(h,sim.settings,choices.reach);assert.ok(Math.abs(stem-reach)<piece,`${name}: stem of ${stem} mm, root hairs up to ${reach} mm`)
   // It goes home by its weight and by its own spring: no faster than both together would drive it, the spring as the first swing of a beam that is held at one end.
-  let long=0,mass=0,bend=0;for(let j=rod.stem+1;j<=rod.n;j++){long+=rod.long[j];mass+=rod.mass[j]}
+  let reachOut=0,mass=0,bend=0;for(let j=rod.stem+1;j<=rod.n;j++){reachOut+=rod.long[j];mass+=rod.mass[j]}
   for(let k=rod.stem;k<rod.n;k++)bend+=rod.stiff[k]*(k===rod.stem?rod.long[k+1]/2:(rod.long[k]+rod.long[k+1])/2)/(rod.n-rod.stem)
-  const swing=3.516/long**2*Math.sqrt(bend/(mass/long)),gone=lost()
+  const swing=3.516/reachOut**2*Math.sqrt(bend/(mass/reachOut)),gone=lost()
   // And it must not start up by itself: no step is much larger than the one before.
   let last=shape(sim,id),steps=0,fastest=0,start=0,before=Infinity
   while(sim.playing&&steps<4000){

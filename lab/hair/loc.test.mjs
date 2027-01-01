@@ -3,10 +3,11 @@ import assert from 'node:assert/strict'
 import {Loc} from './loc.js'
 import {lawList,laws} from './laws.js'
 import {Life} from './life.js'
+import {checkTangles,sameLoc} from './test-tools.mjs'
 import {usual} from './variables.js'
 
 const count=240,make=(o={})=>{const n=o.count??count;return new Loc({seed:5,id:3,values:usual,count:n,run:Float64Array.from({length:n},(_,k)=>(k*7)%9),...o})}
-const lists=['hairs','hair','volume','tips','roots','holds','order','packing','contour','held'],same=(a,b,what)=>{assert.equal(a.size,b.size,what);for(const name of lists)for(let i=0;i<a.size;i++)assert.ok(Object.is(a[name][i],b[name][i]),`${what}: ${name} of piece ${i} is ${a[name][i]}, not ${b[name][i]}`);assert.deepEqual(a.counts(),b.counts(),what)}
+const same=sameLoc
 
 test('no hair gets lost in the books: what grew stands, lies in the loc or has fallen out',()=>{
  const l=make(),begin=Array.from(l.clock.generation),had=Array.from(l.first,x=>x>0)
@@ -18,7 +19,7 @@ test('no hair gets lost in the books: what grew stands, lies in the loc or has f
 test('the hair in the pieces is the hair of the hairs',()=>{
  for(const day of [0,90,700]){
   const l=make().to(day),c=l.clock,G=c.growth;let long=0,volume=0
-  const add=(k,mm)=>{long+=mm;volume+=mm*l.area[k]};for(let k=0;k<count;k++)if(!l.out[k]&&c.generation[k]>=0&&c.born[k]<=day){const old=c.generation[k]===0&&l.first[k]>0,grown=G.at(Math.min(day,Math.max(0,c.stops[k]))) ;add(k,old?l.first[k]+grown*l.speed[k]:(grown-G.at(c.born[k]))*l.speed[k])}
+  const add=(k,mm)=>{long+=mm;volume+=mm*l.area[k]};for(let k=0;k<count;k++)if(!l.out[k]&&c.generation[k]>=0&&c.born[k]<=day){if(l.breaks[k]){add(k,l.lengthOf(k));continue}const old=c.generation[k]===0&&l.first[k]>0,grown=G.at(Math.min(day,Math.max(0,c.stops[k]))) ;add(k,old?l.first[k]+grown*l.speed[k]:(grown-G.at(c.born[k]))*l.speed[k])}
   for(const f of l.fallen)add(f.k,(f.root-f.tip)*f.speed)
   let hair=0,sum=0;for(let i=0;i<l.size;i++){hair+=l.hair[i];sum+=l.volume[i]}
   // A tip that was never cut is thinner, so the volume may be a little less than length times full thickness.
@@ -42,7 +43,7 @@ test('new growth at the skin is loose, and an old loc is not',()=>{
  assert.ok(young<.05,`holds per mm at the skin ${young}`);assert.ok(old>.15,`holds per mm in hair of about 400 days ${old}`)
 })
 test('hair that is never washed, slept on or touched never locks',()=>{
- const still={...usual,washEvery:3650,firstWash:3650,nightMoves:0,touches:0,retwistEvery:0},l=make({values:still,life:new Life({seed:5,values:still})}).to(200);let most=0;for(const p of l.body())if(p.place<-10)most=Math.max(most,p.holds);assert.ok(most<1e-6,`${most} holds per mm without any movement`)
+ const still={...usual,washEvery:3650,firstWash:3650,nightMoves:0,touches:0,headrest:0,sportHours:0,coverHours:0,flakes:0,retwistEvery:0},l=make({values:still,life:new Life({seed:5,values:still})}).to(200);let most=0;for(const p of l.body())if(p.place<-10)most=Math.max(most,p.holds);assert.ok(most<1e-6,`${most} holds per mm without any movement`)
 })
 test('every free number has its range, and its value lies in it',()=>{
  for(const l of lawList){assert.ok(l.value>=l.low&&l.value<=l.high,l.key);if(l.fits)assert.ok(l.value>=l.fits[0]&&l.value<=l.fits[1]&&l.fits[0]>=l.low&&l.fits[1]<=l.high,l.key+' lies outside what fits');assert.ok(l.now&&l.goal&&l.label,l.key)}

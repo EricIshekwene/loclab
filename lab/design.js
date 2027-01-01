@@ -62,7 +62,7 @@ export function describe(s,local={},cells=partition(s),events=[],body=guideFor){
    if(grown(s)){
      const slot={id:cell.id,seed:cell.seed,p:[p[0]*s.width,(p[1]-8)*s.depth+8,p[2]],n:normal,box:cell.box,traits,offset,local:edit}
      if(care?.has(cell.id))slot.care=care.get(cell.id)
-     return {...slot,body:body(slot,s,footprint(slot,s).hairs)}
+     return {...slot,body:body(slot,s)}
    }
    let history=growthLedger(s,cell,traits.growth,edit)
    const follicleCell={seed:(cell.seed+Math.imul(s.seed-2026,0x9e3779b1))>>>0}
@@ -95,16 +95,18 @@ function cellsOf(s,ids){
  return cells
 }
 // Locs of a case that have to grow before it can be generated, because nobody has
-// made their guides yet: section with its care, number of holes, name, place in
-// the list of sections. Whoever grows them (hair/crew.js) tells their guides.
+// made their guides yet: section with its care, name, place in the list of
+// sections. Whoever grows them (hair/crew.js) tells their guides. How many holes
+// they have comes with the guide, so nobody has to search the scalp here.
 export function ungrown(s,edits={},ids=null,events=[]){
  if(!grown(s))return []
- return sectionsOf(s,edits,events,ids?cellsOf(s,ids):undefined).map(({h,count},place)=>({h,count,name:nameOf(h,s,count),place})).filter(({name})=>!isTold(name))
+ return sectionsOf(s,edits,events,ids?cellsOf(s,ids):undefined).map(({h},place)=>({h,name:nameOf(h,s),place})).filter(({name})=>!isTold(name))
 }
 // Sections of a grown head as the growth engine gets them, each with what was
-// done to it up to today, and the number of its holes. Nothing is grown for it.
+// done to it up to today. Nothing is grown for it. `count` = number of its
+// holes, which are searched only when somebody asks.
 export function sectionsOf(s,edits={},events=[],cells=partition(s)){
- const all=[];describe(s,edits,cells,events,(h,_,count)=>{all.push({h,count});return null});return all
+ const all=[];describe(s,edits,cells,events,h=>{all.push({h,get count(){return footprint(h,s).hairs}});return null});return all
 }
 function buildInventory(E,s,edits,legacyRest,cells,events=[]){
  const options=cells?{...s,patchBoxes:cells.map(c=>c.box.slice())}:{...s,patch:false}
