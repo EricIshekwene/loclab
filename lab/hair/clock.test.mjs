@@ -8,13 +8,13 @@ const shares=c=>{const n=[0,0,0,0,0];for(let k=0;k<c.count;k++)n[c.phase(k)]++;r
 const near=(a,b,tolerance,what)=>assert.ok(Math.abs(a-b)<=tolerance,`${what}: ${a}, wanted ${b} +- ${tolerance}`)
 
 test('shares of the phases stay what the means demand, from day 0 to 10 years',()=>{
- const c=make(),sum=18+2.5+14/month+.8*2.8
+ const c=make(),wait=14/month,sum=18+2.5+.8*2.8
  for(const day of [0,30,200,1000,3650]){const s=shares(c.to(day))
-  near(s[0],18/sum,.008,`growing, day ${day}`);near(s[1]+s[2],2.5/sum,.006,`resting, day ${day}`);near(s[3],14/month/sum,.004,`ready, day ${day}`);near(s[4],.8*2.8/sum,.006,`empty, day ${day}`)}
+  near(s[0],18/sum,.008,`growing, day ${day}`);near(s[1]+s[2],(2.5-wait)/sum,.006,`resting, day ${day}`);near(s[3],wait/sum,.004,`ready, day ${day}`);near(s[4],.8*2.8/sum,.006,`empty, day ${day}`)}
 })
 test('share of resting hair and shedding meet the measured values (01-J02, 01-J11, 01-J18)',()=>{
- const c=make().to(500),s=shares(c),seen=1-s[4];near((s[1]+s[2]+s[3])/seen,.122,.02,'rest among visible hairs')
- let fallen=0;const count=k=>{if(c.falls[k]>500&&c.falls[k]<=865)fallen++};c.to(1500,count);for(let k=0;k<c.count;k++)count(k);near(fallen/c.count/seen,.58,.06,'fallen hairs per visible hair and year')
+ const c=make().to(500),s=shares(c),seen=1-s[4];near((s[1]+s[2]+s[3])/seen,.122,.006,'rest among visible hairs')
+ let fallen=0;const count=k=>{if(c.falls[k]>500&&c.falls[k]<=865)fallen++};c.to(1500,count);for(let k=0;k<c.count;k++)count(k);near(fallen/c.count/seen,.585,.03,'fallen hairs per visible hair and year')
 })
 test('speed: mean and spread over hairs, and length is exactly speed times time',()=>{
  const c=make();let a=0,b=0;for(let k=0;k<c.count;k++){a+=c.speed[k];b+=c.speed[k]**2};a/=c.count;near(a,1,.002,'mean');near(Math.sqrt(b/c.count-a*a),.075,.002,'spread')
@@ -27,8 +27,17 @@ test('one step or thirty, forward or back: the same holes, number for number',()
  same();a.to(4000).to(1000);same()
 })
 test('any day: 200 years are calculated, no limit anywhere',()=>{
- const c=make({},3000).to(200*year),g=c.generation.reduce((x,y)=>x+y,0)/c.count;near(g,200*12*month/((18+2.5+14/month+.8*2.8)*month),3,'hairs per hole in 200 years')
- near(shares(c)[0],18/23.2,.025,'growing after 200 years');assert.ok(Number.isFinite(c.made(5)))
+ const c=make({},3000).to(200*year),g=c.generation.reduce((x,y)=>x+y,0)/c.count;near(g,200*12/(18+2.5+.8*2.8),3,'hairs per hole in 200 years')
+ near(shares(c)[0],18/22.74,.025,'growing after 200 years');assert.ok(Number.isFinite(c.made(5)))
+})
+test('rest ends when the hair has fallen: the days it waits are part of it, and both together spread as asked',()=>{
+ const c=make({},20000),all=[];c.to(8000,k=>{if(c.generation[k]>0&&c.born[k]<5000)all.push((c.falls[k]-c.stops[k])/month)});const mean=all.reduce((a,x)=>a+x,0)/all.length,sd=Math.sqrt(all.reduce((a,x)=>a+(x-mean)**2,0)/all.length)
+ near(mean,2.5,.03,'rest and waiting');near(sd,1.1,.05,'their spread')
+})
+test('where hair grows for a longer time, fewer hairs rest, and its life can be told hole by hole',()=>{
+ const count=30000,at=f=>make({},count,{time:new Float64Array(count).fill(f)}).to(900),rest=c=>{const s=shares(c);return (s[1]+s[2]+s[3])/(1-s[4])},long=at(1.2),short=at(.86)
+ near(rest(long),2.5/(18*1.2+2.5),.006,'crown');near(rest(short),2.5/(18*.86+2.5),.006,'temple')
+ for(let k=0;k<3000;k++){const l=short.life(k,900).at(-1);assert.equal(l?.falls,short.generation[k]<0?undefined:short.falls[k]);assert.equal(l?.speed,short.generation[k]<0?undefined:short.speed[k])};const again=make({},count,{same:short});assert.deepEqual(again.to(2000).born,short.to(2000).born)
 })
 test('books of one hole: life() tells the same as to()',()=>{
  const c=make({season:.25},300).to(5000)

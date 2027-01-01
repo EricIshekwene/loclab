@@ -68,7 +68,7 @@ export class Loc{
   * @param {object} o
   * @param {number} o.seed - number of the head @param {number} [o.id] - number of the section @param {object} o.values - values of the person
   * @param {number} o.count - holes in the section @param {ArrayLike<number>} [o.who] - their numbers on the head @param {ArrayLike<number>} [o.wide] @param {ArrayLike<number>} [o.thin] - width and thickness of their hair [um]
-  * @param {ArrayLike<number>} [o.run] - way of every hair over the scalp to its loc [mm] @param {ArrayLike<number>} [o.area] - speed of its place and colour @param {ArrayLike<number>} [o.thick] - thickness of its hair, both against the mean of the head, see `speedsOf` in loose.js; without it the mean of these holes counts
+  * @param {ArrayLike<number>} [o.run] - way of every hair over the scalp to its loc [mm] @param {ArrayLike<number>} [o.area] - speed of its place and colour @param {ArrayLike<number>} [o.thick] - thickness of its hair @param {ArrayLike<number>} [o.time] - growing time at its place, all against the mean of the head, see `speedsOf` in loose.js; without `thick` the mean of these holes counts
   * @param {object} [o.near] - which of its holes stand near which neighbour, `bordersOf` in roots.js; without it no hair crosses to another loc
   * @param {number[]} [o.normal] - direction out of the skin @param {Life} [o.life] - habits, shared by all locs of a head @param {object[]} [o.care] - what happens to this loc on certain days, see care.js @param {object} [o.laws] - other free numbers @param {object} [o.growth] - growth of the average hair, shared by all locs
   * @param {Loc} [o.same] - the same section on day 0, made before without any care: its hairs are copied instead of being drawn again (for other habits or other laws)
@@ -76,11 +76,11 @@ export class Loc{
   * @param {object} [o.state] - `state` of the same loc, grown somewhere else; what holds for `from` holds here too
   */
  constructor(o){
-  const {seed,id=0,values,count,who,wide,thin,run,area,thick,near=null,normal=[0,0,1],life,care=[],laws={},growth,same,from:past,state=past?.state}=o
+  const {seed,id=0,values,count,who,wide,thin,run,area,thick,time,near=null,normal=[0,0,1],life,care=[],laws={},growth,same,from:past,state=past?.state}=o
   this.seed=seed;this.id=id;this.values=values;this.count=count;this.near=near;this.normal=normal;this.care=care;this.laws={...usualLaws,...laws};this.life=life??new Life({seed,values,care:care.filter(e=>e.head)});this.start=starts[values.start]??starts[0];this.#given={...o,from:undefined,state:undefined}
   for(const e of care)if(e.kind==='sleep')this.#nights.set(e.day,e);else if(e.kind!=='habits'){if(!this.#acts.has(e.day))this.#acts.set(e.day,[]);this.#acts.get(e.day).push(e)}
   this.who=who??Int32Array.from({length:count},(_,k)=>k);const w=k=>(wide?wide[k]:98)/1000,t=k=>(thin?thin[k]:58)/1000,section=Float64Array.from({length:count},(_,k)=>PI/4*w(k)*t(k));let mean=0;for(const a of section)mean+=a/count
-  this.clock=new Clock({seed,values,count,who:this.who,area,thick:thick??Float64Array.from(section,a=>sqrt(a/mean)),growth,same:(state??same)?.clock})
+  this.clock=new Clock({seed,values,count,who:this.who,area,thick:thick??Float64Array.from(section,a=>sqrt(a/mean)),time,growth,same:(state??same)?.clock})
   /** What hands have separated so far, for every neighbour: see `beginning` in roots.js. */
   this.apart=near?state?.apart?.map(copied)??beginning(near):[]
   if(state){this.#fit(state.room,state.goneRoom);state.own.forEach((l,i)=>this.#own[i].set(l));return}
@@ -104,8 +104,8 @@ export class Loc{
  copy(){
   const n=this.#s[at.fallen],room=this.size,goneRoom=max(64,n+1),[settings,ofHoles,ofPieces,ofFallen]=this.#own,own=[settings.slice(),ofHoles.slice(),new Float64Array(pieces.length*room),new Float64Array(fallen.length*goneRoom)]
   pieces.forEach((_,i)=>own[2].set(ofPieces.subarray(i*this.#room,i*this.#room+room),i*room));fallen.forEach((_,i)=>own[3].set(ofFallen.subarray(i*this.#goneRoom,i*this.#goneRoom+n),i*goneRoom))
-  const {factor,touched,...lists}=this.clock.state;for(const name of Object.keys(lists))if(name!=='day')lists[name]=lists[name].slice()
-  return {room,goneRoom,own,clock:{...lists,factor,touched:touched.map(([who,list])=>[who,[...list]])},apart:this.apart.map(copied)}
+  const {factor,time,touched,...lists}=this.clock.state;for(const name of Object.keys(lists))if(name!=='day')lists[name]=lists[name].slice()
+  return {room,goneRoom,own,clock:{...lists,factor,time,touched:touched.map(([who,list])=>[who,[...list]])},apart:this.apart.map(copied)}
  }
  /** The same loc on the same day with other things to come. @param {{life:Life,care:object[]}} o - both must be the same as before up to this day */
  with({life,care}){return new Loc({...this.#given,life,care,from:this})}
