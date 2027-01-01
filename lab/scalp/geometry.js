@@ -16,6 +16,9 @@ export const limits=[
   why:'Near a border of two head areas a layer such as the temple muscle fades out to nothing.',effect:'It is still drawn, but too thin to see.',evidence:'derived'},
  {id:'colour-range',where:'skinColour',what:'Lightness outside 15 to 60 is moved to the nearest end. Above 50 the hue of 50 is kept.',
   why:'The published palette stops at 50.',effect:'Very dark or very light settings keep the nearest known hue.',evidence:'assumption'},
+ {id:'lip-colour',where:'lipColours',what:'Lips have the chroma of the skin and a hue angle 15 degrees redder. The upper lip is 3 L* darker than the skin, the lower one 4 L* lighter.',
+  why:'For Black women the source says: redder, same chroma, same lightness on average. It gives no numbers. 15 degrees lead from the skin to the hue angle of 43 degrees measured on 1,000 Korean women. The split into a darker upper and a lighter lower lip is a habit of photos, set by eye.',
+  effect:'One usual colour. Real lips differ much from person to person, also with patches.',evidence:'assumption'},
  {id:'colour-cut',where:'labToRGB',what:'Colours that a screen cannot show are cut to 0 or 1 per channel.',
   why:'sRGB is smaller than CIELAB.',effect:'None for skin between L* 15 and 60.',evidence:'derived'},
  {id:'default-tone',where:'skinPatch, ruledSkin, layerColours',what:'Without a skinTone setting L* 30 is used.',
@@ -118,6 +121,19 @@ export function skinColour(lightness){
  const low=palette[k],high=palette[k+1],t=min(1,max(0,(light-low[0])/(high[0]-low[0])))
  const a=low[1]+(high[1]-low[1])*t,b=low[2]+(high[2]-low[2])*t
  return {lab:[light,a,b],...labToRGB(light,a,b)}
+}
+
+/** Colours of the lips that go with a skin.
+ * @param {number} lightness - L* of the skin [L*]
+ * @returns {object} {upper, lower}: each with lab [CIELAB], linear RGB [0-1] and an sRGB text [none]
+ * @equation chroma of the skin; hue angle 15 degrees redder; L* 3 darker for the upper lip, 4 lighter for the lower one
+ * @source Baras et al., 914 women, 238 of them American Black (report in Dermatology News, mdedge.com/content/lips-color-characteristics-appear-vary-ethnicity-age): lips redder than the skin round them, no difference in chroma, and only in American Black women none in lightness. Hue angle 43 degrees of 1,000 lips (PMC10776892)
+ * @limits see limits: lip-colour
+ */
+export function lipColours(lightness){
+ const {lab:[light,a,b]}=skinColour(lightness),chroma=Math.hypot(a,b),hue=Math.atan2(b,a)-15*Math.PI/180
+ const [upper,lower]=[light-3,light+4].map(l=>({lab:[l,chroma*Math.cos(hue),chroma*Math.sin(hue)],...labToRGB(l,chroma*Math.cos(hue),chroma*Math.sin(hue))}))
+ return {upper,lower}
 }
 
 /** Convert a CIELAB colour to linear RGB and to sRGB text.

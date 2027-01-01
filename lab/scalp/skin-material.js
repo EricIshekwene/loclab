@@ -14,7 +14,7 @@
 //  5. The pigment net appears only as close as a magnifier would get.
 import * as T from 'three'
 import {scalpCoordinates,scalpMovement,scalpOpening,noiseFunctions} from './shader-chunks.js'
-import {skinColour,reliefTile,pigmentTile,layerColours,layerLook,hexToLinear,layerOrder} from './geometry.js'
+import {skinColour,lipColours,reliefTile,pigmentTile,layerColours,layerLook,hexToLinear,layerOrder} from './geometry.js'
 const {min,max,sqrt}=Math
 
 /** Every fade distance, made-up number and simplification of the look.
@@ -62,8 +62,10 @@ export const limits=[
   why:'A turn of 180 degrees has no unique direction.',effect:'None, scalp skin never turns that far.',evidence:'derived'},
  {id:'stretch-look',where:'skin shader',what:'Stretched skin gets up to 60 % flatter lines and up to 8 % lighter.',
   why:'Stretch smooths skin lines. No scalp value was found.',effect:'Look only.',evidence:'assumption'},
- {id:'face-texture',where:'skin shader',what:'Colours of lids, brows, nostrils, lips and eyes come from the painted picture of this head model. It is read relative to its own plain skin (`face.plain`). Eyes and lips are found by their colour inside hand-set shapes in millimetres. By eye: eyes at 60 % of their painted brightness, beard shadow up to 11 % darker and 24 % at its dots, small openings 16 % darker taken from the white-dot pattern at 1.35 times its density, lines at 34 % of the scalp, lips with 28 % and nose with 22 % less highlight width squared.',
+ {id:'face-texture',where:'skin shader',what:'Colours of lids, brows, nostrils and eyes come from the painted picture of this head model. It is read relative to its own plain skin (`face.plain`). Eyes are found by their colour inside a hand-set shape in millimetres. By eye: eyes at 60 % of their painted brightness, beard shadow up to 11 % darker and 24 % at its dots, small openings 16 % darker taken from the white-dot pattern at 1.35 times its density, lines at 34 % of the scalp, lips with 28 % and nose with 22 % less highlight width squared.',
   why:'No measured face belongs to this model.',effect:'Works for this head only. Cheeks, ears and neck have even skin with small openings, no own drawing.',evidence:'assumption'},
+ {id:'mouth-drawn',where:'mouthAt, lipCrease, skin shader',what:'The lips are drawn from curves that were measured on the shape of this head model (line between the lips, upper and lower edge, to about 1 mm). By eye: the edge is soft over 1.4 to 2.4 mm, towards it a lip gets 22 to 28 % darker (the upper one four fifths of that), in the middle up to 13 % lighter; creases about 1.6 and 0.7 mm apart are up to 16 % darker and slope by about 0.07, gone above 0.30 mm per pixel; the line between the lips is 0.4 to 0.5 mm wide and keeps 20, 12 and 10 % of red, green and blue, with a wider shade round it and a small hollow without shine at each corner. Up to 9 mm outside the lips the painted picture and its relief fade to plain skin.',
+  why:'The painted picture has no upper lip, ragged edges and painted shine.',effect:'Works for this head only, with closed lips. Other settings of width and depth carry the lips along.',evidence:'assumption'},
  {id:'plain-tiles',where:'plainTiles',what:'Until the two patterns are made (about 0.7 s, once) the skin is drawn even, with the same mean colour and highlight width.',
   why:'The page shows the head before they are ready.',effect:'Skin lines and pigment net appear a moment later.',evidence:'derived'},
  {id:'flake-look',where:'skin shader',what:'Flakes are irregular specks where noises of 0.34, 0.13 and 0.05 mm add up high, more of them at openings, gone above 0.30 mm per pixel.',
@@ -88,8 +90,8 @@ export const limits=[
  */
 export function skinLook(settings={},variance=0){
  const {skinTone=30,skinToneSpread=2.5,oil=60,flakes=.2,poreVisibility=.7,net=1}=settings
- const wet=min(1,max(0,oil/130)),alpha=.30-.07*wet,colour=skinColour(skinTone)
- return {base:colour.linear,hex:colour.hex,tone:skinTone,spread:skinToneSpread,wet,alpha,
+ const wet=min(1,max(0,oil/130)),alpha=.30-.07*wet,colour=skinColour(skinTone),lips=lipColours(skinTone)
+ return {base:colour.linear,upperLip:lips.upper.linear,lowerLip:lips.lower.linear,hex:colour.hex,tone:skinTone,spread:skinToneSpread,wet,alpha,
   baseAlpha2:max(.006,alpha*alpha-variance),flakes,pores:poreVisibility,net}
 }
 
@@ -123,6 +125,38 @@ vFaceUv=uv;
 #endif
 `
 
+// The mouth of this head model as curves, measured on its shape. The painted
+// picture has no upper lip and ragged edges, so the lips are drawn from these.
+const mouthFunctions=/* glsl */`
+/** Where a place lies in the mouth.
+ * @param {vec3} q - place on the plain head [mm]
+ * @returns {vec4} height over the line between the lips [mm], the same as a share of the way to the edge of the lip (1 at the edge), way to that edge (positive inside) [mm], share of the way from the middle to the corner [none]
+ * @equation line -33.2 - 1.5 bow - 0.3 a^4; upper edge 14.3 (1 - a^2.6)^0.55 above it, 1.7 lower in the middle; lower edge 15.3 (1 - a^2.6)^0.5 below it, straight over the middle; a = |x| / 29.5, bow = exp(-(x / 3.4)^2)
+ * @source shape of mint.glb: deepest line between the lips and steepest edge above and below it, every 2 mm from side to side
+ * @limits see limits: mouth-drawn
+ */
+vec4 mouthAt(vec3 q){
+ float x=abs(q.x-.2),a=min(1.,x/29.5),bow=exp(-x*x/11.6),round=max(0.,1.-pow(a,2.6));
+ float height=q.z+33.2+1.5*bow+.3*a*a*a*a;
+ float upper=max(.01,14.3*pow(round,.55)-1.7*exp(-x*x/17.6)),lower=max(.01,15.3*sqrt(round)-1.5*bow);
+ float full=height>0.?upper:lower,share=abs(height)/full;
+ return vec4(height,share,(full-abs(height))*mix(1.,.5,a*a),max(a,(x-29.5)/29.5+1.));
+}
+/** Fine upright creases of the lips.
+ * @param {float} across - place along the mouth, spread towards the edges [mm]
+ * @param {float} share - way from the line between the lips to the edge, 0 to 1 [none]
+ * @returns {float} height, 0 in a crease to 1 between two [none]
+ * @equation two noises of 1.6 and 0.7 mm, narrow where they are low
+ * @source assumption: lip prints show creases 1 to 2 mm apart
+ * @limits see limits: mouth-drawn
+ */
+float lipCrease(float across,float share){
+ float drift=.5*valueNoise(vec3(across/4.,share*2.2,29.));
+ float a=valueNoise(vec3(across/.8+drift,share*2.4,3.)),b=valueNoise(vec3(across/.35-drift,share*4.2,17.));
+ return smoothstep(.12,.62,a)*.7+smoothstep(.10,.60,b)*.3;
+}
+`
+
 const skinFragmentHead=/* glsl */`
 uniform mat4 modelViewMatrix;
 uniform vec2 uGeometryToUnit;
@@ -153,11 +187,16 @@ varying float vStrain;
 #ifdef SKIN_FACE
 uniform sampler2D uFaceMap;
 uniform vec3 uFaceSkin; // plain skin in that picture
+uniform vec3 uUpperLip; // colours of the lips
+uniform vec3 uLowerLip;
 varying vec2 vFaceUv;
 #endif
 ${scalpCoordinates}
 ${scalpOpening}
 ${noiseFunctions}
+#ifdef SKIN_FACE
+${mouthFunctions}
+#endif
 vec3 skinSmooth;      // normal without fine relief, picture space
 vec3 skinSlope;       // fine relief as a slope, picture space
 float skinCurve;      // one over the bend radius of the skin [1/mm]
@@ -354,20 +393,42 @@ const skinFragmentBody=/* glsl */`
  float warm=valueNoise(P/12.+31.)-.5;
  skin*=vec3(1.+.05*warm,1.-.05*warm,1.-.10*warm);
 
- float reliefGain=uReliefScale.w*(.75+.5*patchB),alpha2=uBaseAlpha2,gloss=1.;
+ float reliefGain=uReliefScale.w*(.75+.5*patchB),alpha2=uBaseAlpha2,gloss=1.,deep=0.;
+ vec3 lipSlope=vec3(0.);
  #ifdef SKIN_FACE
  {
   // The picture holds plain skin with lids, brows, nostrils, lips and eyes. Its
   // colour is taken relative to its own plain skin, so the tone setting counts.
   vec3 paint=texture2D(uFaceMap,vFaceUv).rgb,q=vRestUnit;
   float wide=abs(q.x),front=smoothstep(-40.,-56.,q.y);
+  // Round the mouth the picture gives way to plain skin, and its relief to the shape.
+  vec4 mouth=mouthAt(q);
+  float round=front*smoothstep(-9.,-4.,mouth.z)*(1.-smoothstep(1.10,1.30,mouth.w));
+  paint=mix(paint,uFaceSkin,round);
+  normal=normalize(mix(normal,nonPerturbedNormal,round));
   skin*=mix(vec3(1.),paint/uFaceSkin,1.-scalp);
   // Eyeballs keep their own colour and are wet.
   vec2 e=vec2((wide-32.6)/12.,(q.z-33.0-.09*(wide-32.6))/(q.z>33.?4.6:4.9));
   float eyeball=max(smoothstep(.16,.24,min(paint.g,paint.b)),(1.-smoothstep(.55,.80,dot(e,e)))*(1.-smoothstep(.02,.06,paint.r)))*(1.-smoothstep(1.0,1.5,dot(e,e)))*front;
   skin=mix(skin,paint*.60,eyeball);
-  // Lips are redder than skin. They shine a little more.
-  float lips=smoothstep(1.02,1.25,(paint.b/paint.r)/(uFaceSkin.b/uFaceSkin.r))*front*smoothstep(-52.,-47.,q.z)*(1.-smoothstep(-22.,-18.,q.z))*(1.-eyeball);
+  // Lips: redder than skin, browner at the edge, with fine upright creases.
+  float edge=.7+.5*patchB,lips=front*smoothstep(-edge,edge,mouth.z+.5*(patchC-.5))*(1.-smoothstep(.97,1.02,mouth.w));
+  if(lips>0.){
+   float across=q.x*(1.-.16*mouth.y),bare=1.-smoothstep(.10,.30,pixel),up=smoothstep(-.3,.3,mouth.x);
+   vec3 lip=mix(uLowerLip,uUpperLip,up)*(skin/uSkinBase);
+   // Pinker towards the line between the lips, above all in the middle.
+   lip*=mix(vec3(1.),vec3(.78,.74,.72),smoothstep(.45,1.,mouth.y)*mix(1.,.8,up));
+   lip*=mix(vec3(1.),vec3(1.12,1.10,1.13),(1.-smoothstep(.1,.75,mouth.y))*(1.-mouth.w*mouth.w)*(1.-.6*up));
+   float crease=lipCrease(across,mouth.y),rim=1.-smoothstep(.75,1.,mouth.y);
+   lip*=1.-.16*(1.-crease)*bare*rim;
+   lipSlope=vec3(1.,0.,0.)*(lipCrease(across+.06,mouth.y)-lipCrease(across-.06,mouth.y))/.12*.07*rim*lips*bare;
+   skin=mix(skin,lip,lips);
+  }
+  // The line between the lips, and the small hollow at each corner.
+  float line=front*(1.-smoothstep(.98,1.05,mouth.w)),corner=front*exp(-((wide-30.2)*(wide-30.2)/9.+(q.z+33.4)*(q.z+33.4)/4.));
+  gloss*=1.-.85*min(1.,1.6*corner);
+  deep=min(1.,line*(.86*exp(-mouth.x*mouth.x/(.16+.1*mouth.w))+.34*exp(-mouth.x*mouth.x/3.2))+.45*corner);
+  skin*=mix(vec3(1.),vec3(.20,.12,.10),deep);
   // Beard shadow and small face openings.
   float beard=(1.-scalp)*smoothstep(-18.,-52.,q.z+.35*wide)*smoothstep(-92.,-78.,q.z)*smoothstep(-22.,-50.,q.y)*(1.-lips);
   float dots=pigmentAt(P,dx,dy,sides,uPigmentScale.x*1.35).g*(1.-smoothstep(.12,.40,pixel));
@@ -375,7 +436,7 @@ const skinFragmentBody=/* glsl */`
   skin*=mix(vec3(1.),vec3(.80,.82,.86)*(1.-.30*dots),.55*beard)*(1.-.16*dots*zone);
   alpha2=mix(alpha2,.004,eyeball);alpha2=mix(alpha2,alpha2*.72,lips);
   alpha2*=1.-.22*zone*smoothstep(-88.,-98.,q.y);
-  reliefGain*=mix(1.,.34,1.-scalp)*(1.-eyeball);
+  reliefGain*=mix(1.,.34,1.-scalp)*(1.-eyeball)*(1.-.8*lips);
  }
  #endif
 
@@ -395,7 +456,7 @@ const skinFragmentBody=/* glsl */`
  slope=(slope-N0*dot(slope,N0))*reliefGain;power*=reliefGain*reliefGain;
  // Steep furrow walls would sparkle like glass. They are flattened softly.
  slope/=sqrt(1.+6.*dot(slope,slope));
- slope+=wide3*mix(.13,.20,scalp);
+ slope+=wide3*mix(.13,.20,scalp)+lipSlope-N0*dot(lipSlope,N0);
  alpha2*=.80+.40*patchC;
  // What the pixel can no longer show becomes roughness.
  alpha2+=max(0.,power-dot(slope,slope));
@@ -419,7 +480,7 @@ const skinFragmentBody=/* glsl */`
  float hole=open.hole*seen*uPoreLook;
  // Without shine (fluid on the skin) the pits are filled and turn clear.
  skin*=1.-mix(.72,.22,uMatte)*hole;
- skinCavity=1.-.90*hole*(1.-uMatte);
+ skinCavity=(1.-.90*hole*(1.-uMatte))*(1.-.75*deep);
  slope+=open.slope*seen*mix(.5,1.,uPoreLook);
 
  // Flakes: thin pale specks, more of them round the openings.
@@ -621,6 +682,7 @@ export function createSkin({settings={},shared=scalpUniforms(),tiles=skinTiles()
  const material=new T.MeshPhysicalMaterial({color:0xffffff,roughness:.52,metalness:0,ior:1.402})
  if(face){
   material.defines={...material.defines,SKIN_FACE:1};uniforms.uFaceMap={value:face.map};uniforms.uFaceSkin={value:new T.Vector3(...face.plain)}
+  uniforms.uUpperLip={value:new T.Vector3()};uniforms.uLowerLip={value:new T.Vector3()}
   if(face.normalMap){material.normalMap=face.normalMap;material.normalScale.copy(face.normalScale)}
  }
  /** Puts the scalp code into the shader THREE builds.
@@ -700,7 +762,7 @@ export function createSkin({settings={},shared=scalpUniforms(),tiles=skinTiles()
   set(next){
    known={...next}
    const look=skinLook(next,variance)
-   uniforms.uSkinBase.value.fromArray(look.base);uniforms.uSkinTone.value=look.tone;uniforms.uToneSpread.value=look.spread;uniforms.uBaseAlpha2.value=look.baseAlpha2
+   uniforms.uSkinBase.value.fromArray(look.base);uniforms.uUpperLip?.value.fromArray(look.upperLip);uniforms.uLowerLip?.value.fromArray(look.lowerLip);uniforms.uSkinTone.value=look.tone;uniforms.uToneSpread.value=look.spread;uniforms.uBaseAlpha2.value=look.baseAlpha2
    uniforms.uWet.value=look.wet;uniforms.uFlakes.value=look.flakes;uniforms.uPoreLook.value=look.pores;uniforms.uNet.value=look.net
    uniforms.uFarPores.value=1-.075*look.pores
    return look
