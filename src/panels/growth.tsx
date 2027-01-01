@@ -50,11 +50,11 @@ function GrownGrowth({className}: {className?: string}) {
   return (
     <Card title="Growth" onClose={closePanel} className={className}>
       <div className="grid grid-cols-3 gap-1.5">
-        <Stat label="New growth" value={loc ? loc.since.toFixed(1) : '–'} unit="mm" note={loc && sinceRetwist(loc)} />
-        <Stat label="Length" value={loc ? loc.length.toFixed(0) : '–'} unit="mm" note={loc && `${loc.width.toFixed(1)} mm wide`} />
-        <Stat label="Locked" value={loc ? Math.round(100 * loc.locked) : '–'} unit="%" note={loc && `${Math.round(100 * loc.half)}% half locked`} />
+        <Stat label="New growth" value={loc ? loc.since.toFixed(1) : '–'} unit="mm" note={loc && sinceRetwist(loc)} hint="Hair that grew since the last retwist, measured as if it were pulled straight. In the loc it lies in coils, so the loc gets longer by less." />
+        <Stat label="Length" value={loc ? loc.length.toFixed(0) : '–'} unit="mm" note={loc && `${loc.width.toFixed(1)} mm wide`} hint="From the skin to its end, as the loc hangs" />
+        <Stat label="Locked" value={loc ? Math.round(100 * loc.locked) : '–'} unit="%" note={loc && `${Math.round(100 * loc.half)}% half locked`} hint="The part of the loc where hairs are held by others every 4 mm or closer. Half locked is 4 to 10 mm." />
       </div>
-      <Note className="mt-1.5">{loc ? `Loc ${loc.id} on day ${day.toLocaleString('en')}.` : 'Its hairs are being counted.'}{!selected && ' Choose another loc to see its growth.'}</Note>
+      <Note className="mt-1.5">{loc ? `Loc ${loc.id} on day ${day.toLocaleString('en')}. New growth counts as if it were pulled straight.` : 'Its hairs are being counted.'}{!selected && ' Choose another loc to see its growth.'}</Note>
 
       <Care />
 
@@ -82,9 +82,9 @@ function ShapedGrowth({className}: {className?: string}) {
   return (
     <Card title="Growth" onClose={closePanel} className={className}>
       <div className="grid grid-cols-3 gap-1.5">
-        <Stat label="Loose hair" value={row ? row.loose.toFixed(1) : '–'} unit="mm" note={row && day > 0 ? `${row.startLoose.toFixed(1)} at start` : 'at the start'} />
-        <Stat label="New growth" value={(history.produced ?? 0).toFixed(1)} unit="mm" note={row ? `${row.rate.toFixed(3)} mm/day` : ''} />
-        <Stat label="Locked in" value={locked.toFixed(1)} unit="mm" note={history.bound ? `${history.bound.toFixed(1)} by retwist` : 'by itself'} />
+        <Stat label="Loose hair" value={row ? row.loose.toFixed(1) : '–'} unit="mm" note={row && day > 0 ? `${row.startLoose.toFixed(1)} at start` : 'at the start'} hint="Between the skin and the firm part of the loc" />
+        <Stat label="New growth" value={(history.produced ?? 0).toFixed(1)} unit="mm" note={row ? `${row.rate.toFixed(3)} mm/day` : ''} hint="Hair that came out of the skin since day 0" />
+        <Stat label="Locked in" value={locked.toFixed(1)} unit="mm" note={history.bound ? `${history.bound.toFixed(1)} by retwist` : 'by itself'} hint="How much of the new growth has become firm loc" />
       </div>
       <Note className="mt-1.5">Loc {row?.id} on day {day.toLocaleString('en')}.{!selected && ' Choose another loc to see its growth.'}</Note>
 

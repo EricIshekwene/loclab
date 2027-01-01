@@ -9,6 +9,7 @@ import {createRequire} from 'node:module'
 import test from 'node:test'
 import {gunzipSync} from 'node:zlib'
 import {compact, gap} from './fixtures/compact.mjs'
+import {stageDiameters, stageLengths} from './settings.js'
 import {Simulation} from './simulation.js'
 
 createRequire(import.meta.url)('../sim-engine.js')
@@ -209,4 +210,15 @@ test('a kept case changes places with the one on screen, and nothing happens bet
   const pulled = sim.find('L01.06').line[12].slice(); sim.swapBaseline()
   assert.equal(sim.past.length, steps + 1); assert.notDeepEqual(sim.find('L01.06').line[12], pulled)
   sim.swapBaseline(); assert.deepEqual(sim.find('L01.06').line[12].map(x => +x.toFixed(9)), pulled.map(x => +x.toFixed(9)))
+})
+
+test('another head has locs as thick as its stage, and trials over many heads have any', () => {
+  const sim = new Simulation(engine, 'pair').open(), seen = new Set()
+  for (let from = 1; from < 40; from++) {
+    sim.randomize(false, 7919 * from, true)
+    const {stage, diameter, length} = sim.settings
+    assert.ok(Math.abs(diameter / stageDiameters[stage] - 1) < .17 && Math.abs(length / stageLengths[stage] - 1) < .17, JSON.stringify({stage, diameter, length}))
+    seen.add(stage)
+  }
+  assert.equal(seen.size, 5)
 })

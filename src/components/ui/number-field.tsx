@@ -92,8 +92,9 @@ function NumberField({
     } else if (event.key === "Enter") {
       // A form is only sent with what was really typed.
       if (!finish()) event.preventDefault()
-      // On a phone this puts the keyboard away.
-      if (!field.form && matchMedia("(pointer: coarse)").matches) field.blur()
+      // The number is done. The next key is for LocLab again, as in other programs for models: a 1 shows the front and is
+      // no new number. Tab still goes on from here, and on a phone this puts the keyboard away.
+      if (!field.form) field.blur()
       else requestAnimationFrame(() => { if (document.activeElement === field && typed.current === null) field.select() })
     }
   }

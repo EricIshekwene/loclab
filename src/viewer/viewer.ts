@@ -794,6 +794,13 @@ export class Viewer {
     drag.over = true
     if (!drag.waiting && drag.start) this.events.drop()
   }
+  // Where an upright piece of scalp stands, so that its middle stays where it is on the screen. A whole head turns about its own middle already.
+  upright() {
+    const hull = this.settings.patch ? this.patch.hull : null
+    if (!hull) return null
+    const own = new THREE.Vector3(hull.x, hull.y, hull.z).sub(middle)
+    return own.clone().applyQuaternion(this.model.quaternion).add(this.offsetOf()).sub(own).toArray()
+  }
   private offsetOf() { return this.model.position.clone().sub(middle).add(offset.copy(middle).applyQuaternion(this.model.quaternion)) }
   private moveHeld(drag: any, p: {x: number; y: number}) {
     if (drag.waiting || !drag.start) return

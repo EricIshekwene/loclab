@@ -3,14 +3,15 @@ import type {ReactNode} from 'react'
 import {cn} from 'cn'
 import {Hint} from './hint'
 
-export function Stat({label, value, unit, note, className}: {label: string; value: ReactNode; unit?: string; note?: ReactNode; className?: string}) {
-  return (
+export function Stat({label, value, unit, note, className, hint}: {label: string; value: ReactNode; unit?: string; note?: ReactNode; className?: string; hint?: string}) {
+  const tile = (
     <div className={cn('grid content-start gap-0.5 rounded-2xl bg-muted px-2.5 py-2.5', className)}>
       <span className="text-[11px] leading-4 text-muted-foreground">{label}</span>
       <span className="tabular text-lg leading-6 font-semibold tracking-tight">{value}{unit && <span className="ml-0.5 text-xs font-medium text-muted-foreground">{unit}</span>}</span>
       {note && <span className="tabular text-[11px] leading-4 text-muted-foreground">{note}</span>}
     </div>
   )
+  return hint ? <Hint text={hint} side="top">{tile}</Hint> : tile
 }
 export type Reading = [label: string, value: ReactNode, note?: string]
 export function Readings({rows, label}: {rows: Reading[]; label?: string}) {

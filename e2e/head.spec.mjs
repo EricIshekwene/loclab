@@ -6,8 +6,22 @@ test('head: shape', async ({app}) => {
   await app.openCard('Head')
   for (const key of ['width', 'depth']) await app.use(key)
   const seed = await app.value('seed')
-  await app.card.getByRole('button', {name: `Copy the number ${seed}`}).click()
+  await app.button('Copy the number').click()
   await expect.poll(() => app.page.evaluate(() => navigator.clipboard.readText())).toBe(String(seed))
+})
+
+// The number that was copied can be typed in again, in every view.
+test('head: its number', async ({app}) => {
+  const first = await app.value('seed')
+  for (const [view, number] of [['Two locs', 4242], ['Scalp', 777]]) {
+    await app.page.getByRole('tab', {name: view}).click(); await app.still(); await app.openCard('Head')
+    const field = app.card.getByRole('spinbutton', {name: 'Number of the head'}), before = await app.values()
+    await expect(field).toHaveValue(String(before.seed)); await field.fill(String(number)); await field.press('Enter')
+    await expect.poll(() => app.value('seed')).toBe(number); await expect(field).toHaveValue(String(number))
+    const after = await app.values(); expect(Object.keys(after).filter(key => after[key] !== before[key])).toEqual(['seed'])
+    await app.told(`Head ${number} is on screen.`).getByRole('button', {name: 'Undo'}).click(); await expect.poll(() => app.value('seed')).toBe(before.seed); await app.still()
+  }
+  expect(await app.value('seed')).toBe(first)
 })
 
 test('head: where to look', async ({app}) => {

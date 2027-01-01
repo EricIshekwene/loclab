@@ -111,7 +111,7 @@ function Everything() {
       ...openKinds(now, square).map(({kind, name, help, icon: Icon}) => ({name: `${name} on a certain day…`, icon: <Icon />, words: 'care event plan ' + help, run: () => lab.plan(kind)})),
       // What only locs of real hairs know leads to the switch for them.
       ...(growable && !ownHairs && !square ? grownKinds.filter(k => !kindsOf(now).some(o => o.kind === k.kind)) : []).map(({name, help, icon: Icon}) => ({name: `${name} on a certain day`, icon: <Icon />, card: 'needs real hairs', words: 'care event plan ' + help, run: () => lab.showSetting(switchKey, 'hair')})),
-      {name: 'Head upright', icon: <RotateCcw />, keys: 'R', words: 'tilt turn straight', run: () => void lab.call('straighten')},
+      {name: 'Head upright', icon: <RotateCcw />, keys: 'R', words: 'tilt turn straight', run: () => void lab.upright()},
     ]],
     ['Look', [
       ...sides.map(([side, name, key]) => ({name, icon: <Eye />, keys: key, words: 'view camera', run: () => lab.face(side)})),

@@ -53,6 +53,8 @@ export class Studio {
     await this.page.evaluate(async workspace => {
       const {lab} = window
       lab.stopGrowing(); lab.store.set({menu: false, dialog: ''}); lab.collect(false); lab.show(null)
+      // Randomize picks any head by chance. Here every run gets the same one.
+      lab.anyHead = () => lab.case.settings.seed
       await lab.open(workspace)
       await lab.physics(false)
       lab.setLayer('hair'); lab.leave(); lab.setTool('look')

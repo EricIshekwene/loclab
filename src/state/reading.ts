@@ -20,7 +20,7 @@ const signs: Record<string, string> = {
   'x usual': '× usual', 'x usual hair': '× usual', 'x clean hair': '× clean', 'x Earth': '× Earth', 'g a week': 'g/week', 'h a week': 'h/week', 'h a day': 'h/day',
 }
 // Shares and chances read better as a percentage, and hair grows in millimetres on every card.
-const others: Record<string, [scale: number, unit: string]> = {share: [100, '%'], chance: [100, '%'], '×100 %': [100, '%'], 'µm/day': [.001, 'mm/day']}
+const others: Record<string, [scale: number, unit: string]> = {share: [100, '%'], chance: [100, '%'], '×100 %': [100, '%'], 'µm/day': [.001, 'mm/day'], 'N/mm': [1000, 'N/m'], rad: [180 / Math.PI, '°']}
 
 // A zero is often no amount but a word. The help text of such a value starts with it: "0 = never."
 export const zeroOf = ({zero, help = ''}: Item) => zero ?? /^0 = ([^.]+)\./.exec(help)?.[1]

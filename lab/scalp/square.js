@@ -197,6 +197,7 @@ const eventsHere = (events, settings) => {
  * @limits square-cut, square-solved, square-repeat, square-lower, square-flat
  */
 export function standOf(settings, gone = [], events = []) {
+  settings = {...settings} // its roots can be asked for later, when the case has other settings
   const {seed, width, depth, ageDays: day, 'square.side': sideMm, 'square.hairMm': longest} = settings, box = boxOf(settings), slot = {id: squareId, box}, values = valuesOf(settings)
   // The roots need the phase of their hair, and the clocks need the width of the roots. The widths do not depend on the phase.
   const {area: areaMm2} = footprint(slot, {...settings, arealRoots: true, [switchKey]: true}), bare = holesAt(box, settings, {day}), who = holesOf(bare), {count} = bare

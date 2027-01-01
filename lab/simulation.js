@@ -45,7 +45,7 @@ import {PulledHairs, readPulled} from './scalp/surface-pull.js'
 import {coreOnRay, jointsOnRay, stretchOf, surfaceId, surfaceOf, surfaceUnder} from './scalp/surface.js'
 import {appearanceOf, sectionKey} from './section-key.js'
 import {matchedRows, matchedTable} from './series.js'
-import {base, crownPair, liveKeys, lockable, specs, stageCurls, stageLengths, startingLocks, stock} from './settings.js'
+import {base, crownPair, liveKeys, lockable, specs, stageCurls, stageDiameters, stageLengths, startingLocks, stock} from './settings.js'
 import {growthReport, looseTrend} from './timeline.js'
 import {encode, frame, install, meeting} from './transport.js'
 
@@ -287,14 +287,14 @@ export class Simulation {
    */
   get chosenHair() { return this.currentHair()?.id ?? (this.pulled.find(this.hair) ? this.hair : '') }
   /** All hairs that are out of their loc.
-   * @returns {object[]} entries {id, kind, owner, serial, material}: kind root, wound or loose; bending model, see `setHairMaterial` [none]
+   * @returns {object[]} entries {id, kind, owner, serial, material, gone}: kind root, wound or loose; bending model, see `setHairMaterial`; out, snapped or cut when it is no longer whole [none]
    * @equation none, bookkeeping
    * @source this file
    * @limits none
    */
   get freed() {
-    return [...this.released.map(r => ({id: r.id, kind: 'root', owner: r.owner, serial: r.serial, material: r.material})),
-      ...this.pulled.records.map(r => ({id: r.id, kind: kindNames[r.kind], owner: r.owner, serial: r.serial, material: 'illustrative'}))]
+    return [...this.released.map(r => ({id: r.id, kind: 'root', owner: r.owner, serial: r.serial, material: r.material, gone: this.living?.fate(r.id)?.state})),
+      ...this.pulled.records.map(r => ({id: r.id, kind: kindNames[r.kind], owner: r.owner, serial: r.serial, material: 'illustrative', gone: r.snaps ? 'snapped' : r.parts.length ? undefined : 'out'}))]
   }
   /** The numbers for the screen.
    * @returns {(object|null)} as `readings` in lab/scalp/host.js; for a hair from the surface of a loc: kind hair, its name, pull of the hand on it and what the pull does to it, and what the root of its loc does; null for a head that does not give way
@@ -830,7 +830,8 @@ export class Simulation {
 
   // ---- Changing the case ----------------------------------------------------
 
-  set(key, value) {
+  // A stage brings its length and its coil along, and with `thick` its thickness as well.
+  set(key, value, thick = false) {
     if (value === this.settings[key]) return
     this.checked({...this.settings, [key]: value})
     if (liveKeys.includes(key) && (key !== 'gravity' || this.playing || this.changed)) {
@@ -843,8 +844,9 @@ export class Simulation {
     this.halt(); this.mark()
     if (scalpKeys.includes(key)) { this.settings[key] = value; this.reskin(); return }
     if (key === 'stage') {
-      if (!this.locks.has('length')) this.settings.length = stageLengths[value]
-      else this.notice('Length is locked, so it stays at ' + this.settings.length + ' mm.')
+      const held = [['length', stageLengths], ...(thick ? [['diameter', stageDiameters]] : [])].filter(([name, of]) => this.locks.has(name) || (this.settings[name] = of[value], false)).map(([name]) => name)
+      if (held.length > 1) this.notice(`Length and thickness are locked, so they stay at ${this.settings.length} mm and ${this.settings.diameter} mm.`)
+      else if (held.length) this.notice(`${held[0] === 'length' ? 'Length' : 'Thickness'} is locked, so it stays at ${this.settings[held[0]]} mm.`)
       if (!this.locks.has('curl')) this.settings.curl = stageCurls[value]
     }
     const regrid = key === 'count' || key === 'pattern'
@@ -1108,8 +1110,10 @@ export class Simulation {
   }
 
   // A new head from a new seed. Locked settings keep their values.
-  randomize(onlySeed = this.scope === 'seeds') {
-    const s = this.settings, next = varied(s, this.locks, specs, shuffleSeed(s.seed), onlySeed)
+  // The next head follows from a number: from that of this head, or from any other that is given.
+  // `fitting`: thickness goes with the stage, as length always does. A loc of 42 mm that is 11 mm thick is a ball.
+  randomize(onlySeed = this.scope === 'seeds', from = this.settings.seed, fitting = false) {
+    const s = this.settings, next = varied(s, this.locks, specs, shuffleSeed(from), onlySeed, fitting ? stageDiameters : null)
     const same = s.count === next.count && s.pattern === next.pattern
     this.applyTrial({settings: next, edits: same ? this.edits : {}, pair: same ? this.pair : crownPair, locks: [...this.locks], events: eventsFor(this.care, s, next)})
   }
@@ -1870,11 +1874,13 @@ export class Simulation {
     this.position.set(0, 0, 0); this.rotation.identity()
     this.targetPosition.copy(this.position); this.targetRotation.copy(this.rotation)
   }
-  // Clear any tilt without launching the hair. The shape of the hair stays.
-  straighten(recentre = false) {
+  // Clear any tilt without launching the hair. The shape of the hair stays. `place` is where the head stands then [mm],
+  // for a piece of scalp: that turns about its own middle, so its place changes with every turn.
+  straighten(recentre = false, place = null) {
     if (!recentre && !this.playing && this.rotation.angleTo(upright) < 1e-10) return false
     this.halt(); this.settleGrowth(); this.mark()
     if (recentre) this.position.set(0, 0, 0)
+    else if (place) this.position.fromArray(place).clampLength(0, 240)
     this.rotation.identity()
     this.targetRotation.identity(); this.targetPosition.copy(this.position)
     this.resetHairFrames()

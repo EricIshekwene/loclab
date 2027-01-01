@@ -11,7 +11,7 @@ import {daysOf} from '#lab/hair/care.js'
 import {eventKinds} from '#lab/hair/events.js'
 import {switchKey} from '#lab/hair/settings.js'
 import type {Item} from './reading'
-import type {Settings} from '@/sim/protocol'
+import type {Grown, Settings} from '@/sim/protocol'
 
 export interface Where { locs?: string[]; region?: string }
 // Without an id it is still being planned.
@@ -86,10 +86,23 @@ export const placed = (kind: EventKind, {where}: CareEvent) => (where?.locs?.len
 // The first of `locs` that it can be done to. They stand in the order in which they come into question.
 export const whereFor = (kind: EventKind, locs: string[]): Where | undefined => least(kind) && locs.length >= least(kind) ? {locs: locs.slice(0, least(kind))} : undefined
 // A new one, with the usual values. New habits start from those that hold now.
-export function planOf(kind: EventKind, today: number, settings: Settings, list: CareEvent[] = [], locs: string[] = []): CareEvent {
+// New parts start from as many locs as the head has.
+export function planOf(kind: EventKind, today: number, settings: Settings, list: CareEvent[] = [], locs: string[] = [], onHead = 0): CareEvent {
   const habits = kind.kind === 'habits', now = habits ? list.findLast(e => e.kind === 'habits' && e.day <= today) : undefined, where = whereFor(kind, locs)
   return {kind: kind.kind, day: Math.max(kind.first, today), ...(where && {where}),
-    ...Object.fromEntries(kind.options.map(({key, value}) => [key, now?.[key] ?? (habits ? settings['hair.' + key] : undefined) ?? value])), ...Object.fromEntries(kind.again.map(({key}) => [key, 0]))}
+    ...Object.fromEntries(kind.options.map(({key, value}) => [key, now?.[key] ?? (habits ? settings['hair.' + key] : undefined) ?? value])), ...Object.fromEntries(kind.again.map(({key}) => [key, 0])), ...(kind.kind === 'newpart' && onHead > 0 && {count: onHead})}
+}
+// Where an act could do nothing, and why. Only acts that bring hair into a loc tell that, and only those locs are known that have been counted.
+export function idle(event: CareEvent, rows: Grown[] = []): {all: boolean; text: string} | null {
+  const acts = rows.flatMap(({id, worked}) => { const act = worked.findLast(w => w.id === event.id); return act && act.why !== undefined ? [{id, why: act.why}] : [] }), none = acts.filter(a => a.why)
+  if (!none.length) return null
+  const all = none.length === acts.length
+  return {all, text: all && none.every(a => a.why === none[0].why) ? none[0].why! : none.map(a => `${a.id}: ${a.why}`).join(' ')}
+}
+// The other parts of a loc that was split. They share its name up to the letter.
+export function partsOf(id: string, sections: string[]) {
+  const base = id.replace(/[a-z]+$/, '')
+  return sections.filter(name => name !== id && name.replace(/[a-z]+$/, '') === base)
 }
 // The days on which it comes again, up to one.
 export const againOn = (event: CareEvent, until: number): number[] => Number(event.every) > 0 && event.day < until ? (daysOf(event, until) as number[]).slice(1) : []

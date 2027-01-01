@@ -178,7 +178,8 @@ export function eventsFor(events,s,next,before=events){
 }
 // The same seed never switches between the evaluation pool and development.
 export const splitFor=seed=>seed%5===4?'evaluation':'development'
-export function varied(s,locks,specs,key,onlySeed=false){
+// `thick`: usual thickness of each stage [mm]. Then a short loc is a thin one too. Without it any length can have any thickness, which is what trials over many heads ask for.
+export function varied(s,locks,specs,key,onlySeed=false,thick=null){
  const rand=generator(key^0x4a51bef),r={...s,seed:key}
  if(onlySeed)return r
  const stage=Math.floor(rand()*5),pattern=Math.floor(rand()*3)
@@ -186,7 +187,7 @@ export function varied(s,locks,specs,key,onlySeed=false){
  if(!locks.has('pattern'))r.pattern=pattern
  for(let [k,[a,b,d]] of Object.entries(specs)){
    let t=rand();if(locks.has(k))continue
-   const n=k==='length'?presets[r.stage]*(.84+.32*t):a+(b-a)*(.05+.90*t)
+   const n=k==='length'?presets[r.stage]*(.84+.32*t):thick&&k==='diameter'?thick[r.stage]*(.84+.32*t):a+(b-a)*(.05+.90*t)
    r[k]=+clamp(quant(n,d),a,b).toFixed(3)
  }
  // The scalp of another person, from draws of its own.

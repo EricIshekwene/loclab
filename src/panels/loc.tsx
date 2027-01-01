@@ -1,5 +1,5 @@
 // Everything about the loc that was clicked.
-import {useEffect, useRef, useState} from 'react'
+import {Fragment, useEffect, useRef, useState} from 'react'
 import {ArrowLeft, ArrowRight} from 'lucide-react'
 import {tell} from '@/state/tell'
 import {fields} from '#lab/design.js'
@@ -14,6 +14,7 @@ import {Button} from '@/components/ui/button'
 import {NumberField} from '@/components/ui/number-field'
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from '@/components/ui/select'
 import {Slider} from '@/components/ui/slider'
+import {partsOf} from '@/state/events'
 import {saveJson} from '@/state/files'
 import {lab, useCase, useLab, useSettings} from '@/state/lab'
 import {hairName} from '@/state/names'
@@ -42,22 +43,25 @@ function LocDetails({className}: {className?: string}) {
   const id = useCase(c => c.selected) ?? '', growth = useCase(c => c.growth.find(g => g.id === c.selected)), grown = useCase(c => c.grown.find(g => g.id === c.selected)), settings = useSettings(), day = Number(settings.ageDays ?? 0)
   const pair = useCase(c => c.pair) ?? [], neighbours = useCase(c => c.neighbours) ?? [], other = pair.find(p => p !== id) ?? '', two = useLab(s => s.workspace === 'pair')
   const single = viewOf(useLab(s => s.workspace)).tools.includes('hair'), head = useWhole(), under = useLab(s => s.under), small = useScreen() !== 'wide'
-  const values = useCase(c => c.edits[c.selected]), now = useCase(c => c.traits), crop = !!settings.patch
+  const values = useCase(c => c.edits[c.selected]), now = useCase(c => c.traits), crop = !!settings.patch, sections = useCase(c => c.sections) ?? [], halves = partsOf(id, sections)
   if (!id || !(growth || grown)) return null
   return (
     <Card title={'Loc ' + id} onClose={closePanel} className={className}>
       {grown && <div className="grid grid-cols-2 gap-1.5">
-        <Stat label="Length" value={grown.length.toFixed(0)} unit="mm" note={`${grown.width.toFixed(1)} mm wide`} />
-        <Stat label="New growth" value={grown.since.toFixed(1)} unit="mm" note={sinceRetwist(grown)} />
-        <Stat label="Hairs in the scalp" value={whole(grown.standing)} note={`${whole(grown.growing)} growing`} />
-        <Stat label="Fell out, still inside" value={whole(grown.held)} note={`${whole(grown.lost)} lost`} />
+        <Stat label="Length" value={grown.length.toFixed(0)} unit="mm" note={`${grown.width.toFixed(1)} mm wide`} hint="From the skin to its end, as the loc hangs" />
+        <Stat label="New growth, straight" value={grown.since.toFixed(1)} unit="mm" note={sinceRetwist(grown)} hint="Hair that grew since the last retwist, measured as if it were pulled straight. In the loc it lies in coils, so the loc gets longer by less." />
+        <Stat label="Hairs in the scalp" value={whole(grown.standing)} note={`${whole(grown.growing)} growing`} hint="Hairs of this loc that stand in the skin" />
+        <Stat label="Fell out, still inside" value={whole(grown.held)} note={`${whole(grown.lost)} lost`} hint="Hairs that left the skin and are held by the others. Lost ones fell to the ground." />
+        {grown.added > 0 && <Stat className="col-span-2" label="Worked in by hand" value={whole(grown.added)} unit="hairs" note="Added, or an end that was put back. These hairs don’t grow." hint="Hairs of this loc that never stood in its own piece of skin" />}
       </div>}
       {growth && <div className="grid grid-cols-2 gap-1.5">
-        <Stat label="Length" value={growth.length.toFixed(0)} unit="mm" note={day > 0 ? `${growth.startLength.toFixed(0)} at start` : undefined} />
-        <Stat label="Loose hair" value={growth.loose.toFixed(1)} unit="mm" note={day > 0 ? `${growth.startLoose.toFixed(1)} at start` : undefined} />
-        <Stat label="Thickness" value={now ? now.diameter.toFixed(1) : '–'} unit="mm" />
-        <Stat label="Root hairs" value={whole(Number(growth.hairs))} note={`${whole(Number(growth.growing))} growing`} />
+        <Stat label="Length" value={growth.length.toFixed(0)} unit="mm" note={day > 0 ? `${growth.startLength.toFixed(0)} at start` : undefined} hint="From the skin to its end" />
+        <Stat label="Loose hair" value={growth.loose.toFixed(1)} unit="mm" note={day > 0 ? `${growth.startLoose.toFixed(1)} at start` : undefined} hint="Between the skin and the firm part of the loc" />
+        <Stat label="Thickness" value={now ? now.diameter.toFixed(1) : '–'} unit="mm" hint="Across the firm part of the loc" />
+        <Stat label="Root hairs" value={whole(Number(growth.hairs))} note={`${whole(Number(growth.growing))} growing`} hint="Hairs that hold this loc in the skin" />
       </div>}
+      {halves.length > 0 && <Note className="mt-2">This loc was split. {halves.length === 1 ? 'The other half is ' : 'The other parts are '}{halves.map((name, i) => <Fragment key={name}>{i > 0 && ', '}{name === other || !neighbours.includes(name) ? name
+        : <Hint text={two ? `Shows ${id} and ${name} beside each other` : `Makes ${name} the neighbour`} side="top"><button type="button" onClick={() => void lab.act('Opening ' + name, 'choose', id, name)} className="rounded-sm text-primary underline underline-offset-2 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">{name}</button></Hint>}</Fragment>)}.</Note>}
 
       <div className="mt-3 flex items-center gap-2">
         <span className="flex-1 text-sm">Neighbour</span>

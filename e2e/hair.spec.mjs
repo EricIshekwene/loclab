@@ -1,17 +1,23 @@
 // The Hair card, another head by chance, and the way back.
-import {expect, patterns, stageDiameters, stageLengths, stages, test} from './app.mjs'
+import {alone, expect, patterns, stageDiameters, stageLengths, stages, test} from './app.mjs'
 
 const lengths = app => app.look(() => lab.viewer.hair.locs.map(l => l.info.length))
 const some = app => app.look(() => { const {stage, length, diameter, seed} = lab.case.settings; return {stage, length, diameter, seed} })
 
+const shape = app => app.look(() => { const {stage, length, diameter} = lab.case.settings; return [stage, length, diameter] })
 test('hair: stage', async ({app}) => {
   await app.openCard('Hair')
   const group = app.card.getByRole('group', {name: 'Stage of the locs'})
   for (const [i, name] of [...stages.entries()].reverse()) {
     await group.getByRole('button', {name}).click()
-    await expect.poll(() => app.value('stage')).toBe(i)
+    await expect.poll(() => shape(app)).toEqual([i, stageLengths[i], stageDiameters[i]])
     await expect(group.getByRole('button', {name})).toHaveAttribute('aria-pressed', 'true')
   }
+  // What is locked stays as it is, and the message says so.
+  await app.button('Lock thickness').click(); await expect.poll(() => app.look(() => lab.case.locks)).toContain('diameter')
+  await group.getByRole('button', {name: stages[2]}).click(); await expect(app.told(`Thickness is locked, so it stays at ${stageDiameters[0]} mm.`)).toBeVisible()
+  await expect.poll(() => shape(app)).toEqual([2, stageLengths[2], stageDiameters[0]])
+  await app.button('Lock thickness').click(); await group.getByRole('button', {name: stages[0]}).click(); await expect.poll(() => shape(app)).toEqual([0, stageLengths[0], stageDiameters[0]])
   const lock = app.button('Lock stage')
   await lock.click(); await expect(lock).toHaveAttribute('aria-pressed', 'true')
   await app.page.getByRole('button', {name: 'Randomize'}).click(); await app.still()
@@ -144,6 +150,8 @@ test('hair: randomize', async ({app}) => {
   for (const key of await app.look(() => lab.case.locks)) expect(after[key], key).toEqual(before[key])
   expect(after.seed).not.toBe(before.seed)
   expect(changed.length).toBeGreaterThan(10)
+  // The thickness goes with the stage. Chance once made locs that were 42 mm long and 11 mm thick.
+  expect(Math.abs(after.diameter / stageDiameters[after.stage] - 1)).toBeLessThan(.17)
   // The message says how many that were, and leads to the list of them.
   const locks = await app.look(() => lab.case.locks.length), box = page.getByRole('dialog', {name: 'Locked settings'})
   await app.told(`Another head. ${locks} locked settings stayed the same.`).getByRole('button', {name: 'Which?'}).click()
@@ -159,6 +167,18 @@ test('hair: randomize', async ({app}) => {
   await expect.poll(() => app.values()).toEqual(before)
   await app.menu('Randomize'); await app.still()
   expect((await app.values()).seed).not.toBe(before.seed)
+})
+
+// Chance begins anew with every start. It once went on from the number of the head on screen, so the first new head was always the same one.
+test('hair: another head after every start', async ({browser}, {project}) => {
+  const seen = []
+  for (let i = 0; i < 2; i++) {
+    const app = await alone(browser, project, '/two-locs')
+    await app.page.getByRole('button', {name: 'Randomize'}).click(); await expect(app.told(/^Another head/)).toBeVisible({timeout: 30_000})
+    seen.push(await app.value('seed')); expect(app.trouble).toEqual([])
+    await app.context.close()
+  }
+  expect(seen[0]).not.toBe(seen[1]); for (const seed of seen) expect(seed).toBeGreaterThan(0)
 })
 
 test('hair: undo and redo', async ({app}) => {

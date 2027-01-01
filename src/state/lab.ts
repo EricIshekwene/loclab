@@ -13,7 +13,7 @@ import type {Layer} from '@/viewer/hair'
 import type {LightName} from '@/viewer/light'
 import {Viewer, type Aim, type Hit, type Tool} from '@/viewer/viewer'
 import {followAddress, showAddress} from './address'
-import {eventsOf, kindsOf, openKinds, planOf, type CareEvent} from './events'
+import {eventsOf, idle, kindsOf, openKinds, planOf, type CareEvent} from './events'
 import {reading, type Item} from './reading'
 import {keepLight, keepWhole, lightOf, markOf, markTrying, readLast, readOwn, sameStep, type Kept} from './kept'
 import {makeStore, useStore} from './store'
@@ -53,6 +53,8 @@ export interface AppState {
   spotlight: string
   // Something for a certain day that is being filled in. Without a kind it has to be chosen first.
   plan: CareEvent | {kind: ''; day?: number} | null
+  // What was added last, until its line in the list has shown itself.
+  freshCare: CareEvent['id'] | null
   menu: boolean
   dialog: '' | 'new' | 'help' | 'about' | 'finest' | 'locks'
   // Real physics is on, or on its way: time runs, and the hand can pull the hair and turn the head. Off, the hair hangs still
@@ -93,7 +95,7 @@ export interface AppState {
 }
 
 const store = makeStore<AppState>({
-  workspace: 'head', cases: {}, draft: {}, together: false, task: null, making: null, meeting: null, shapes: 0, hairs: 0, broken: '', panel: null, tall: false, page: '', spotlight: '', plan: null,
+  workspace: 'head', cases: {}, draft: {}, together: false, task: null, making: null, meeting: null, freshCare: null, shapes: 0, hairs: 0, broken: '', panel: null, tall: false, page: '', spotlight: '', plan: null,
   menu: false, dialog: '', physics: false, tool: 'look', held: 0, layer: 'hair', light: 'studio', alone: false, felt: true, shadows: true, grid: false, flat: false, finest: false,
   probes: false, trace: false, facing: 'threeQuarter', away: false, under: null, shown: null, speed: 1, span: 365, growing: false, rising: null, dropped: 0, trial: null,
 })
@@ -462,7 +464,7 @@ class Lab {
       this.underway = Object.assign({}, ...all)
       const stage = all.findLast(c => 'stage' in c), here = this.state.workspace === 'scalp' ? this.underway : without(this.underway, 'square.')
       const rest = Object.fromEntries(Object.entries(inOrder({...here}, now)).filter(([key, value]) => key !== 'stage' && value !== now[key]))
-      if (stage) await this.act('Updating the hair', 'set', 'stage', stage.stage)
+      if (stage) await this.act('Updating the hair', 'set', 'stage', stage.stage, true)
       const keys = Object.keys(rest)
       if (!keys.length) { if (!stage) await this.client.look(this.state.workspace, null).catch(() => {}); continue }
       await (keys.every(key => growthKeys.has(key)) ? this.act(doing(rest), 'grow', rest)
@@ -487,7 +489,7 @@ class Lab {
   plan(kind = '', day = this.state.plan?.day) {
     const {settings = empty, events = []} = this.case ?? {}, square = this.state.workspace === 'scalp', today = Math.round(day ?? Number(this.state.draft.ageDays ?? settings.ageDays ?? 0))
     const found = openKinds(settings, square).find(k => k.kind === kind)
-    store.set({plan: found ? planOf(found, today, settings, events, this.atHand()) : {kind: '', day}})
+    store.set({plan: found ? planOf(found, today, settings, events, this.atHand(), this.case?.sections.length) : {kind: '', day}})
     if (this.state.panel !== 'growth') this.show('growth')
   }
   // The locs that something can be done to, the one in hand first: the chosen one and those beside it, or the two on screen.
@@ -502,12 +504,21 @@ class Lab {
     return done
   }
   private kindOf(event: CareEvent) { return kindsOf(this.case?.settings ?? empty, this.state.workspace === 'scalp').find(k => k.kind === event.kind)! }
-  async addCare(event: CareEvent) {
-    const {name, single} = this.kindOf(event), {day} = event, today = Number(this.case?.settings.ageDays ?? 0)
-    if (single) { await this.apply({[single]: day}); if (!eventsOf(this.case?.settings ?? empty).some(e => e.kind === event.kind)) return }
-    else if (!await this.change(day > today ? 'Planning it' : `Growing from day ${day.toLocaleString('en')} on`, 'addEvent', event)) return
+  // The form closes with the first press, so that a second one cannot add the same thing again. What the simulator refuses stands in the form again.
+  async addCare(event: CareEvent | null) {
+    if (!event) return
     store.set({plan: null})
-    this.offerUndo(`${name} on day ${day.toLocaleString('en')}. ${day > today ? 'It happens when time gets there.' : 'The day is on the time track.'}`)
+    const {name, single} = this.kindOf(event), {day} = event, today = Number(this.case?.settings.ageDays ?? 0), on = `${name} on day ${day.toLocaleString('en')}`, sections = new Set(this.case?.sections), had = new Set(this.case?.events.map(e => e.id))
+    const done = single ? await this.apply({[single]: day}).then(() => eventsOf(this.case?.settings ?? empty).some(e => e.kind === event.kind))
+      : await this.change(day > today ? 'Planning it' : `Growing from day ${day.toLocaleString('en')} on`, 'addEvent', event)
+    if (!done) { if (!this.state.plan) store.set({plan: event}); return }
+    const added = this.case?.events.find(e => !had.has(e.id)) as CareEvent | undefined
+    store.set({freshCare: single ? event.kind : added?.id})
+    const nothing = added && idle(added, this.case?.grown), other = event.kind === 'split' ? this.case?.sections.find(id => !sections.has(id)) : undefined, half = event.where?.locs?.[0]
+    if (nothing) return this.offerUndo(nothing.all ? `${on} changed nothing. ${nothing.text}` : `${on}. ${nothing.text}`)
+    // Two locs only shows one of the halves.
+    if (other && half) return this.offerUndo(`${on}. The other half of ${half} is ${other}.`, this.state.workspace === 'pair' ? {label: 'Show both halves', onClick: () => void this.act('Opening ' + other, 'choose', half, other)} : undefined)
+    this.offerUndo(`${on}. ${day > today ? 'It happens when time gets there.' : 'The day is on the time track.'}`)
   }
   changeCare(event: CareEvent) {
     const {single} = this.kindOf(event)
@@ -522,11 +533,15 @@ class Lab {
 
   // Everything as on the very first visit.
   startOver() { return this.offer('Everything is back to the start.', this.act('Starting again', 'loadPreset', 3, true)) }
+  // Any number can be a head. Going on from the number of the last one would show the same few heads after every start.
+  anyHead = () => 1 + Math.floor(Math.random() * 2147483645)
   randomize() {
     this.stopGrowing()
     const {length} = this.case?.locks ?? [], kept = `${length} locked ${length === 1 ? 'setting' : 'settings'} stayed the same.`
-    void this.offer(length ? `Another head. ${kept}` : 'Another head.', this.act('Making another head', 'randomize'), length ? {label: 'Which?', onClick: () => store.set({dialog: 'locks'})} : undefined)
+    void this.offer(length ? `Another head. ${kept}` : 'Another head.', this.act('Making another head', 'randomize', undefined, this.anyHead(), true), length ? {label: 'Which?', onClick: () => store.set({dialog: 'locks'})} : undefined)
   }
+  // The head that belongs to a number. All other settings stay.
+  setHead(seed: number) { this.stopGrowing(); void this.offer(`Head ${seed} is on screen.`, this.act('Making another head', 'set', 'seed', seed)) }
   // Tells what was done and offers to take it back, if it really was done.
   async offer(text: string, work: Promise<unknown>, more?: Action) {
     const before = this.case?.steps
@@ -758,6 +773,16 @@ class Lab {
     void this.call('choose', id)
   }
   leave() { this.viewer.choose(''); this.viewer.extras.find(null); if (this.state.panel === 'loc') this.show(null); void this.call('deselect') }
+
+  // Takes back every turn of the head, and with `middle` also every way through the room.
+  upright(middle = false) { return this.act('Standing the head upright', 'straighten', middle, middle ? null : this.viewer.upright()) }
+  // Makes room where two locs lie inside each other, and says when there was nothing to do.
+  async makeRoom() {
+    const deep = () => this.case?.info?.clearance?.overlap ?? 0, before = deep(), mm = (value: number) => value.toFixed(value < .1 ? 2 : 1) + ' mm'
+    if (before < .005) { tell('No two locs lie inside each other, so nothing had to move.'); return }
+    await this.act('Letting the locs find room', 'settleContact')
+    this.offerUndo(deep() < .005 ? `The locs lay up to ${mm(before)} inside each other. Now they only touch.` : `The locs lay up to ${mm(before)} inside each other. Now it is at most ${mm(deep())}.`)
+  }
 
   // ---- Single hairs and pairs -----------------------------------------------------------------------
 

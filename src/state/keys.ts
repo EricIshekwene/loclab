@@ -55,7 +55,7 @@ export function useKeys() {
       } else if (key === 'v') { lab.hide(false); lab.show(state.panel === 'show' ? null : 'show') }
       else if (key === 'm') lab.hide()
       else if (key === 'f') lab.fit()
-      else if (key === 'r') void lab.act('Standing the head upright', 'straighten')
+      else if (key === 'r') void lab.upright()
       else if (key === '+' || key === '=') lab.viewer.zoom(.8)
       else if (key === '-') lab.viewer.zoom(1.25)
       else if (key.startsWith('arrow') && at.closest('canvas, [data-turns]')) lab.viewer.nudge(key === 'arrowleft' ? -1 : key === 'arrowright' ? 1 : 0, key === 'arrowup' ? 1 : key === 'arrowdown' ? -1 : 0)

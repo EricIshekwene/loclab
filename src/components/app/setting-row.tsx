@@ -69,6 +69,8 @@ function useExplained() {
 type Explained = ReturnType<typeof useExplained>
 
 export function About({item, explained: {open, over, popup, change}, beside}: {item: Item; explained: Explained; beside: RefObject<HTMLElement | null>}) {
+  // Some names say it all. Without a word to add nothing opens.
+  if (!item.help && !varies(item) && !evidenceText[item.evidence]) return <span className="text-left text-sm leading-[1.2] font-medium text-pretty">{item.label}</span>
   return (
     <Popover open={open} onOpenChange={(next, {reason}) => change(next, reason === 'trigger-press')}>
       <PopoverTrigger {...over} data-hint="" render={

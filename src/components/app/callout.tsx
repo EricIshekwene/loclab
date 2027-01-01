@@ -33,7 +33,8 @@ export function Callout({small}: {small: boolean}) {
   const held = readings?.kind === (byHair ? 'hair' : 'loc') ? readings : null, pull = held && !(byHair && held.pullN < .0005 && held.peakN > .02) ? held : null
   // A loc that is lifted hangs on the hand long before its root is pulled.
   const carried = !!pull && !byHair && pull.pullN < .0005 && pull.handN >= .0005
-  const peak = !pull && readings?.of?.id === id && readings.peakN >= .005 ? `highest pull ${grams(readings.peakN)}` : ''
+  const most = !pull && readings?.of?.id === id && readings.peakN >= .005 ? grams(readings.peakN) : '', gone = byHair && hair?.gone
+  const peak = gone ? {snapped: 'snapped', out: 'came out', cut: 'cut'}[gone] + (most && gone !== 'cut' ? ` at ${most}` : '') : most && `highest pull ${most}`
   // While the scalp is open under it, the names of the layers stand there.
   const hushed = useLab(s => s.under !== null && s.workspace === 'head') && !pull
   const card = useRef<HTMLDivElement>(null), line = useRef<SVGPolylineElement>(null), dot = useRef<HTMLSpanElement>(null)
@@ -58,8 +59,9 @@ export function Callout({small}: {small: boolean}) {
       // Never below a card, also where the spot itself lies there.
       let x = inside(side ? side > 0 ? till : from - w : spot.x - w / 2, free.left, free.right - w)
       let y = side ? inside(spot.y - h / 2, free.top, free.bottom - h) : under ? spot.y + gap : Math.max(free.top, spot.y - gap - h)
-      // On a small screen the axis figure lies within the free part, in its upper right corner.
-      if (small && x + w > width - 124 && y < 184) { if (184 + h < free.bottom) y = 184; else x = Math.max(free.left, width - 124 - w) }
+      // Never under the axis figure in the upper right corner, and the button below it.
+      const wide = small ? 124 : 140, high = small ? 184 : lab.state.away ? 188 : 140
+      if (x + w > width - wide && y < high) { if (high + h < free.bottom) y = high; else x = Math.max(free.left, width - wide - w) }
       const ends = side ? [[x + (side < 0 ? w : 0) - side * 10, y + h / 2], [x + (side < 0 ? w : 0), y + h / 2]] : [[inside(spot.x, x + 14, x + w - 14), y > spot.y ? y : y + h]]
       return () => {
         if (over) return

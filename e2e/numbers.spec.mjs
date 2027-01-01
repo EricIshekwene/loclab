@@ -37,6 +37,16 @@ test('numbers: typing', async ({app}) => {
   await field(app, 'length').focus(); await app.page.keyboard.press('Escape'); await expect(app.card).toHaveCount(0); expect(await app.value('length')).toBe(155)
 })
 
+// After Enter the field has done its work. The 1 for the front view once stood in it, and the locs were 1 mm long.
+test('numbers: a key after Enter', async ({app}) => {
+  await app.openCard('Hair'); await app.look(() => lab.face('back', true))
+  await type(app, 'length', '120'); await expect.poll(() => app.value('length')).toBe(120); await expect(field(app, 'length')).not.toBeFocused()
+  await app.page.keyboard.press('1'); await app.landed(); await app.still()
+  const {yaw, pitch} = await app.camera(), front = await app.look(async () => { lab.face('front', true); return [lab.viewer.rig.yaw, lab.viewer.rig.pitch] })
+  expect(Math.hypot(yaw - front[0], pitch - front[1])).toBeLessThan(.01)
+  expect(await app.value('length')).toBe(120); await expect(field(app, 'length')).toHaveValue('120')
+})
+
 test('numbers: the next click counts', async ({app}) => {
   // A number beyond its limit is answered with a line of its own. It must not push away what someone is just pressing.
   await app.openCard('Hair')

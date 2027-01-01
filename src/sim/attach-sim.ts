@@ -160,6 +160,8 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
     const now = sim.readings as Omit<Readings, 'of'> | null, lost = {release: 0, break: 0, cut: 0}
     if (!now) return null
     for (const {state, stubMm} of (sim.living as any).lost() as Lost[]) if (stubMm < Infinity) lost[counts[state]]++
+    // That list is about roots. A hair from the surface of a loc leaves its root where it was.
+    for (const {id, gone} of sim.freed as CaseState['released']) if (gone && id.includes('/S')) lost[counts[gone]]++
     if (now.kind === 'hair') {
       const hair = (sim.freed as CaseState['released']).find(r => r.id === now.hair)
       if (hair) pulls.set(sim, {steps: history.steps, of: {id: hair.id, kind: hair.kind, serial: hair.serial}})

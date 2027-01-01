@@ -117,6 +117,8 @@ export interface Growth {
 }
 // What a loc that is made of its own hairs says about itself. The words behind
 // each number stand above `summaryOf` in lab/hair/summary.js.
+// What came of an act that brought hair into a loc. `why` is a sentence when nothing could be done to it.
+export interface Worked {id: number | string; day: number; kind: string; hairs?: number; overlapMm?: number; wideMm?: number; why?: string | null}
 export interface Grown {
   id: string
   day: number
@@ -132,6 +134,9 @@ export interface Grown {
   held: number
   lost: number
   lostMm: number
+  // Hairs in the loc that somebody worked in: from outside, or of an end that was put back.
+  added: number
+  worked: Worked[]
   fresh: number
   // Growth of an average hair since the last retwist, or since the start.
   since: number
@@ -199,7 +204,8 @@ export interface CaseState {
   events: Care[]
   // Starting values of the active loc.
   traits: Record<string, number>
-  released: {id: string; kind: HairKind; owner: string; serial: number; material: string}[]
+  // `gone` when it is no longer whole.
+  released: {id: string; kind: HairKind; owner: string; serial: number; material: string; gone?: Lost['state']}[]
   hair: string
   gripPercent: number
   material: string
