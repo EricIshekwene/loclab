@@ -158,7 +158,7 @@ export function OneHair() {
       </>}
       {read && <Readings label={'Hair ' + read.id} rows={[
         ['Name', read.id],
-        ['Grows', read.paused ? 'resting' : `${Number(read.rate).toFixed(3)} mm/day`, read.phase ? phases[read.phase] : undefined],
+        ['Grows', read.paused ? 'not now' : `${Number(read.rate).toFixed(3)} mm/day`, read.phase ? phases[read.phase] : undefined],
         ['New since the start', mm(read.produced, 2)],
         ...(read.shed ? [['Shed', mm(read.shed, 2), `${read.generation} times`] as [string, string, string]] : []),
         ...(free ? [['Length', mm(read.length, 1)] as [string, string], ['Thickness', `${(read.diameterMm * 1000).toFixed(0)} µm`] as [string, string]] : []),

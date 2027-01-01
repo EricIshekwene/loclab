@@ -222,7 +222,9 @@ export class Studio {
   }
   async pinch(centre, from, to) {
     const session = await (this.session ??= this.context.newCDPSession(this.page)), [x, y] = centre
-    const send = (type, half) => session.send('Input.dispatchTouchEvent', {type, touchPoints: half ? [{x: x - half, y, id: 1}, {x: x + half, y, id: 2}] : []})
+    // Near the edge of the glass the fingers lie one above the other, because one beside it would not count.
+    const most = Math.max(from, to) + 2, [a, b] = x > most && x < this.page.viewportSize().width - most ? [1, 0] : [0, 1]
+    const send = (type, half) => session.send('Input.dispatchTouchEvent', {type, touchPoints: half ? [{x: x - a * half, y: y - b * half, id: 1}, {x: x + a * half, y: y + b * half, id: 2}] : []})
     await send('touchStart', from)
     for (let i = 1; i <= 12; i++) { await send('touchMove', from + (to - from) * i / 12); await this.page.waitForTimeout(16) }
     await send('touchEnd')

@@ -23,7 +23,7 @@ test('hints: what opens on demand', async ({app}) => {
   await app.physics(true); expect.soft(await silent(app), 'real physics').toEqual([]); await app.physics(false)
   await app.time.getByRole('button', {name: /Type an exact time/}).click(); await expect(page.getByRole('dialog', {name: 'Go to an exact time'})).toBeVisible(); expect.soft(await silent(app), 'exact time').toEqual([])
   await page.keyboard.press('Escape')
-  await app.look(id => lab.choose(id), id); await app.look(() => lab.show('loc')); await expect(app.card).toHaveAttribute('aria-label', 'Loc ' + id); await unfold(app); expect.soft(await silent(app), 'a loc').toEqual([])
+  await app.look(id => lab.choose(id), id); await expect.poll(() => app.look(() => lab.case.selected)).toBe(id); await app.look(() => lab.show('loc')); await expect(app.card).toHaveAttribute('aria-label', 'Loc ' + id); await unfold(app); expect.soft(await silent(app), 'a loc').toEqual([])
   for (const name of ['Try many heads', 'With and without care', 'Press two roots together', 'Hairs that touch over time', 'Hairs that cross over']) { await app.openTest(name); await unfold(app); expect.soft(await silent(app), name).toEqual([]) }
   // Locs of real hairs have cards of their own.
   await app.given({'hair.on': true, ageDays: 40}); await app.openCard('Growth'); await unfold(app); expect.soft(await silent(app), 'growth of real hairs').toEqual([])

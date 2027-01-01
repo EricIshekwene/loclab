@@ -509,14 +509,13 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
   function home(sim: Sim) {
     if (leaving !== sim || sim.position.lengthSq() || sim.rotation.angleTo(unturned) > 1e-6) return
     leaving = null
-    sim.resting = true
-    sim.runOut(); sim.touch('state')
+    sim.comeToRest()
   }
   // The same at once, for a view that goes out of sight.
   function park(sim: Sim) {
     const moves = sim.playing && !sim.resting && !!sim.living
     alive = false; leaving = null
-    if (moves) sim.resting = true
+    if (moves) sim.switchTo(true)
     sim.pause()
     if (!moves) return
     sim.targetPosition.set(0, 0, 0); sim.targetRotation.identity()

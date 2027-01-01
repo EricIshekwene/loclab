@@ -152,9 +152,11 @@ void main() {
 }`
 // Where a hair is narrower than a pixel, it takes only that share of the pixels it
 // lies on, each time others. The mean of all pictures is right, whatever lies behind.
-const byChance = (spin: string) => /* glsl */`
+// `whole` = it is there or not all along instead, in so many of the pictures. In the mean
+// of a few, single pixels would be a row of dots.
+const byChance = (spin: string, whole: string) => /* glsl */`
 flat in float vStart;
-bool left_() { return vCover < 1. && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))) + vStart + ${spin}) >= vCover; }
+bool left_() { return vCover < 1. && fract((${whole} ? 0. : 52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715)))) + vStart + ${spin}) >= vCover; }
 `
 
 const uniforms = () => ({...shared(), ...changedUniforms(), ...plotUniforms()})
@@ -166,7 +168,8 @@ ${ribbon('1.15', 'uPixels / max(1e-3, isOrthographic ? 1. : -view.z)', 'cameraPo
 ${hairPixel}
 ${ribbonPixel}
 uniform float uSpin;
-${byChance('uSpin')}
+uniform bool uMean;
+${byChance('uSpin', 'uMean')}
 layout(location = 0) out vec4 colour;
 void main() { if (left_()) discard; colour = vec4(ofRealHair(), 1.); }`,
 })
@@ -179,7 +182,7 @@ ${ribbon('1.', 'uAcross', 'world.xyz + 1e3 * vec3(viewMatrix[0][2], viewMatrix[1
   fragmentShader: /* glsl */`
 #include <packing>
 in float vCover;
-${byChance('0.')}
+${byChance('0.', 'false')}
 layout(location = 0) out vec4 colour;
 void main() { if (left_()) discard; colour = packDepthToRGBA(gl_FragCoord.z); }`,
 })

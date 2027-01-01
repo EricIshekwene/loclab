@@ -51,7 +51,9 @@ test('sizes: every button can be reached', async ({app}, {project}) => {
       const {inside, fills} = await app.framed()
       expect.soft(inside, `${where}: the hair is whole`).toBeGreaterThan(.97)
       expect.soft(fills, `${where}: the hair uses the room`).toBeGreaterThan(.8)
-      expect.soft(await share(app), `${where}: the share of the screen for the hair`).toBeGreaterThan(card ? .2 : .4)
+      // The model is as large as it can be without leaving the free part when it is turned. That takes more from a small phone.
+      const least = size[0] < 400 && size[1] < 700 ? [.33, .16] : [.4, .2]
+      expect.soft(await share(app), `${where}: the share of the screen for the hair`).toBeGreaterThan(least[card ? 1 : 0])
     }
   }
 })

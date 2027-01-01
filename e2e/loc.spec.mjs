@@ -122,9 +122,10 @@ test('loc: one hair', async ({app}) => {
   await expect.poll(() => app.look(() => lab.case.gripPercent)).toBe(1)
   await page.keyboard.press('End')
   await expect.poll(() => app.look(() => lab.case.gripPercent)).toBe(100)
+  // It may hang still already. Another kind of hair hangs in another way.
+  const tip = () => app.look(() => lab.viewer.extras.along(lab.case.hair, 1, -1)), first = await tip()
   await app.choose('Bending model', 'A hair switch')
   await expect.poll(() => app.look(() => lab.case.material)).toBe('switchHair')
-  const tip = () => app.look(() => lab.viewer.extras.along(lab.case.hair, 1, -1)), first = await tip()
   await expect.poll(tip, 'a hair that is out hangs by itself').not.toEqual(first)
   // It is in the hand of somebody, so physics is on. From here it goes off and on again as well.
   const playing = () => app.look(() => lab.case.playing); await expect(app.hand).toBeVisible()

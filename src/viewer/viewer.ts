@@ -6,7 +6,7 @@ import type {Level, Pose, Row, Settings, Strands} from '@/sim/protocol'
 import type {Wanted} from '@/sim/client'
 import {CameraRig, directions, lens, type Direction, type Insets, type View} from './camera'
 import {Extras} from './extras'
-import {feltReady, loadFelt} from './felt'
+import {feltComes, feltReady, loadFelt} from './felt'
 import {HairLayer, layers, type Layer} from './hair'
 import {Hull} from './hull'
 import {frameUniforms} from './hair-materials'
@@ -37,6 +37,8 @@ export interface Aim { ray: Ray; tolerance: number; pixel: number; skin: number 
 export interface Grip { kind: Tool | 'loc'; id?: string; index?: number; aim?: Aim }
 export interface Events {
   want(jobs: Wanted[]): void
+  // The hairs of a loc of real hairs where it is cut through.
+  ends?(key: string, at: number[]): Promise<Float32Array[]>
   tap(hit: Hit | null, event: PointerEvent, aim: Aim): void
   // A drag that changes the simulation. `hold` answers with the start point.
   hold(grip: Grip): Promise<any>
@@ -186,6 +188,7 @@ export class Viewer {
     this.model.add(this.patch.group, this.window.group)
     this.window.onhairs = gone => { this.hair.setCutOut(gone); this.sheltered = false }
     // The hairs of a picture bring the same shade and the same openings once more.
+    this.hair.onends = (key, at) => { this.paintFelt(); return (this.events.ends?.(key, at) ?? Promise.resolve([])).catch(() => []).finally(() => setTimeout(() => this.redraw())) }
     this.hair.onopenings = () => { if (!this.taking) this.opening.ask(this.hair.complete) }
     this.skins.onchange = () => { if (this.skins.opened) this.opening.done(this.hair.complete); this.hair.shadowChanged = true; if (this.peeks) this.lookUnder(); this.redraw() }
     this.scene.add(this.model, this.lights.group, this.floor.group)
@@ -237,7 +240,7 @@ export class Viewer {
     this.strands = message
     this.settings = message.settings
     // Locs that are not made of their own hairs have a painted surface.
-    if (!message.settings['hair.on'] && !message.rows.some(r => r.plot)) loadFelt(this.slow ? 2 : this.hair.anisotropy, () => { frameUniforms.uFelted.value = this.painted; this.invalidate() })
+    if (!message.settings['hair.on'] && !message.rows.some(r => r.plot)) this.paintFelt()
     this.hair.setStrands(message)
     this.sheltered = false
     this.arrange()
@@ -537,6 +540,8 @@ export class Viewer {
   }
   // The same direction, fitted to the free area again.
   reframe() { const {to} = this.rig.destination; if (this.hair.locs.length || this.headLoaded) this.fly(this.survey().whole(to.yaw, to.pitch), this.idle) }
+  // The picture of curled hairs is painted when something needs it for the first time.
+  private paintFelt() { loadFelt(this.slow ? 2 : this.hair.anisotropy, () => { frameUniforms.uFelted.value = this.painted; this.invalidate() }) }
   // The painted curls on the surface of the locs. Without them only hairs that
   // the simulator made are drawn.
   setFelt(on: boolean) { this.painted = on; frameUniforms.uFelted.value = on && feltReady(); this.invalidate() }
@@ -1063,6 +1068,7 @@ export class Viewer {
     const {renderer, rig, model} = this
     // Points inside one pixel, evenly spread, so edges become smooth.
     frameUniforms.uFeltFine.value = still ? .3 : 1
+    frameUniforms.uMean.value = still
     if (still) {
       // Without a graphics card it is the number of lines that takes long, not
       // that of pixels. So a picture of many thin lines is drawn once with four
@@ -1150,7 +1156,7 @@ export class Viewer {
     if (part < 1) haze.raf = requestAnimationFrame(this.fade)
   }
 
-  get settled() { return this.gathered >= this.frames && !this.aside && (this.bare || this.hair.complete) && this.dressed && (!!this.head || !!this.settings.patch) }
+  get settled() { return this.gathered >= this.frames && !this.aside && (this.bare || this.hair.complete && !this.hair.asking && !feltComes()) && this.dressed && (!!this.head || !!this.settings.patch) }
   // Resolves when everything in view is finished and smooth.
   async whenSettled() {
     while (!this.settled) {

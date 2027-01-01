@@ -40,7 +40,9 @@ test('loader: new hair comes once, and as a whole', async ({app}) => {
   await app.page.waitForTimeout(2500)
   const {texts, steps, shares, unfinished, shown, build, now} = await watched(app)
   expect(unfinished, 'pictures with a part of the hair').toBe(0); expect(shown, 'how often new hair came').toBe(1); expect(now, 'hair made again later').toBe(build)
-  expect(texts).toEqual(['Growing to day 200']); expect(steps).toEqual(expect.arrayContaining(['Working out how the hair lies', 'Drawing the hair of both locs']))
+  // The first steps can be over before the card is there.
+  const known = ['Working out how the hair lies', 'Moving apart hairs that overlap', 'Drawing the hair of both locs', 'Adding light and shadow']
+  expect(texts).toEqual(['Growing to day 200']); expect(steps.filter(step => step && !known.includes(step))).toEqual([]); expect(steps).toContain(known[2])
   expect(shares.every((share, i) => !i || share >= shares[i - 1]), 'it never goes back').toBe(true)
 })
 

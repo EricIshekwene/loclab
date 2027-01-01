@@ -147,6 +147,7 @@ export class SimClient {
   // The exact root hairs of a loc, and the path of one of them in a pose.
   exact(key: string): Promise<Exact> { return this.askBuilder(key, ticket => ({kind: 'exact', key, ticket})) }
   path(key: string, serial: number): Promise<number[][]> { return this.askBuilder(key, ticket => ({kind: 'path', key, serial, ticket})) }
+  ends(key: string, at: number[]): Promise<Float32Array[]> { return this.askBuilder(key, ticket => ({kind: 'ends', key, at, ticket})) }
   keepPose(key: string, pose: string, x: Float32Array) { this.builders[this.homeOf(key)].worker.postMessage({kind: 'pose', key, pose, x} satisfies ToBuilder, [x.buffer]) }
   forgetPoses() { for (const {worker} of this.builders) worker.postMessage({kind: 'forget-poses'} satisfies ToBuilder) }
   stop() { this.sim.terminate(); for (const builder of this.builders) builder.end() }

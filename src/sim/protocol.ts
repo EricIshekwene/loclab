@@ -255,6 +255,8 @@ export type ToBuilder =
   | {kind: 'path'; key: string; serial: number; ticket: number}
   | {kind: 'pose'; key: string; pose: string; x: Float32Array}
   | {kind: 'forget-poses'}
+  // All hairs of a loc of real hairs at places where it is cut through, in mm along it: see `endsAt` in lab/hair/drawing.js.
+  | {kind: 'ends'; key: string; at: number[]; ticket: number}
   | {kind: 'build'; jobs: {id: string; key: string; level: Level; stock: Level; order: number}[]; received: number}
 export type FromBuilder =
   | {kind: 'section'; key: string; level: Level; section: Section; stored: boolean}

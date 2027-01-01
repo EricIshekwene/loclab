@@ -5,7 +5,9 @@ import {loadEngine} from '../engine.js'
 import {Simulation} from '../simulation.js'
 import {footprint} from '../follicles.js'
 import {insideAll} from './inside.js'
-import {drawGrown} from './drawing.js'
+import {drawGrown, endsAt} from './drawing.js'
+import {endsOfHairs, faceAt} from '../scalp/cut-face.js'
+import {endsOn} from '../../src/viewer/ends.ts'
 
 let block, engine
 before(async () => { block = await insideAll(); engine = await loadEngine() })
@@ -62,4 +64,27 @@ test('without a mat the loc is filled from its root on', () => {
   const {h, drawing} = loc({ageDays: 365}, 'mid'), list = rings(drawing, h)
   assert.equal(drawing.body.mat, 0); assert.equal(drawing.body.closed, 0)
   assert.ok(list.filter(x => x.z > 8 && x.z < h.L - 15).every(x => x.r > 1.5))
+})
+
+test('a cut shows every hair that runs through it, also those that are too deep to be drawn', () => {
+  const settings = {'hair.on': true, ageDays: 200}, sim = new Simulation(engine, 'pair')
+  sim.open(settings)
+  const h = sim.strands.find(x => x.id === 'L01.06'), count = footprint(h, sim.settings).hairs, joints = h.radii.length - 1, heights = [14, 40]
+  const full = drawGrown(h, sim.settings, 'full', {block, count, shade: () => null}), near = drawGrown(h, sim.settings, 'near', {block, count, shade: () => null}), lists = endsAt(h, sim.settings, heights, {block, count})
+  heights.forEach((z, i) => {
+    const face = faceAt(near.core.place, z / h.L * joints), ends = endsOn(lists[i], face)
+    // Full detail draws all hairs, so its hairs have to end in the same places.
+    const drawn = endsOfHairs(full.strands, z / h.L * joints, face)
+    assert.equal(ends.length, drawn.length)
+    for (const d of drawn) assert.ok(Math.min(...ends.map(e => Math.hypot(e.x - d.x, e.y - d.y))) < .01, 'a hair of the full drawing ends beside all of them')
+    assert.ok(endsOfHairs(near.strands, z / h.L * joints, face).length < .8 * ends.length, 'from further away the inside is not drawn')
+    // An end is never smaller than the hair is across, and up to four times as long where the hair leans.
+    ends.forEach(({a, b, tone}, k) => {
+      const A = lists[i][12 * k + 6] / 2, B = lists[i][12 * k + 7] / 2
+      assert.ok(b > B - 1e-6 && b <= a && a < 4 * A + 1e-6 && a * b < 4 * A * B + 1e-9, `${a} x ${b} for a hair of ${A} x ${B}`); assert.ok(tone.every(t => t > 0 && t <= 255))
+    })
+    // As much of the cut is hair as of the loc around it (Delesse 1848). Long slanting cuts through single hairs are shortened, so it is a little less.
+    const j = z / h.L * joints, a = Math.floor(j), at = list => list[a] + (j - a) * (list[a + 1] - list[a]), share = ends.reduce((sum, {a, b}) => sum + Math.PI * a * b, 0) / (Math.PI * at(near.body.wide) ** 2)
+    assert.ok(share > .6 * at(h.inside.packing) && share < 1.05 * at(h.inside.packing), `hair covers ${share.toFixed(3)} of the cut, and the loc is ${at(h.inside.packing).toFixed(3)} hair`)
+  })
 })

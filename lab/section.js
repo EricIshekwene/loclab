@@ -18,7 +18,7 @@ import {rootedFibres} from './groom.js'
 import {openingBuffers, openingsOf} from './scalp/openings.js'
 import {woundCount, woundHairs, woundRadius, woundWidth} from './winding.js'
 import {Hairs, loose, packHairs, root, wound} from './strands.js'
-import {drawGrown, sketchGrown} from './hair/drawing.js'
+import {drawGrown, endsAt, sketchGrown} from './hair/drawing.js'
 import {on as grown} from './hair/grown.js'
 import {loadedInside} from './hair/inside.js'
 import {valuesOf} from './hair/settings.js'
@@ -260,6 +260,10 @@ function scalpShade({points: p, stride, steps: N, count, normals: follicles, wid
 }
 
 // ---- All together --------------------------------------------------------------
+
+/** All hairs of a loc of the growth engine where it is cut through, see `endsAt` in lab/hair/drawing.js. Its solved blocks have to be loaded before.
+ * @param {any} h @param {any} s @param {number[]} heights */
+export const endsOf = (h, s, heights) => endsAt(h, s, heights, {block: loadedInside(valuesOf(s)), count: footprint(h, s).hairs})
 
 /** `paths` puts the root hairs somewhere else, for a pose that another solver
  * worked out: the centre line of every hair, three numbers for each point.

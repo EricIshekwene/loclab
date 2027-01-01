@@ -1,5 +1,6 @@
-// The picture of felted hair for the surface of a loc that is not made of its own
-// hairs. It is painted once, in a worker, when the first of them is shown.
+// The picture of felted hair: the surface of a loc that is not made of its own hairs,
+// and what one sees between the ends where a loc is cut. It is painted once, in a
+// worker, when the first of them is shown.
 import * as THREE from 'three'
 import {Hired} from '@/sim/hire'
 import {feltMm, feltSize} from '../../lab/felt.js'
@@ -8,6 +9,7 @@ import PaintWorker from './scalp-shade.worker?worker'
 
 let ready = false, asked = false
 export const feltReady = () => ready
+export const feltComes = () => asked && !ready
 
 export function loadFelt(anisotropy: number, done: () => void) {
   if (asked) return

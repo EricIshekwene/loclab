@@ -30,7 +30,8 @@ test('view: turning', async ({app}) => {
   await app.landed()
   const turned = await app.camera()
   expect(Math.abs(turned.yaw - before.yaw)).toBeGreaterThan(.1)
-  expect(turned.tall).toBeCloseTo(before.tall, 0)
+  // Only the height one looks from can take a little more room.
+  expect(Math.abs(turned.tall / before.tall - 1)).toBeLessThan(.03)
 
   // It never flips over, however far one drags.
   for (const dy of [260, -260]) for (let i = 0; i < 4; i++) await app.drag([from[0], 420 - dy / 2], [from[0], 420 + dy / 2], {steps: 6, wait: 5})

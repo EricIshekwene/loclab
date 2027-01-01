@@ -17,6 +17,8 @@ export const frameUniforms = {
   // How much finer the surface is read than one pixel needs. Then every step of
   // a smooth picture catches other hairs, and the glints of single hairs stay.
   uFeltFine: {value: 1},
+  // The picture is the mean of several, and not one of a motion.
+  uMean: {value: false},
 }
 // Values of one loc. They are set right before it is drawn.
 const locUniforms = () => ({
@@ -428,8 +430,9 @@ ${fibreLight}
 layout(location = 0) out vec4 colour;
 
 // Short curled hairs in every direction, lit one by one as far as they can be
-// told apart. Further away they turn into a rough dull surface.
-vec3 feltLight(vec4 f, vec3 N, vec3 V, vec3 A, vec3 B) {
+// told apart. Further away they turn into a rough dull surface. How light the hair
+// is stands in dye, 160 of 255 for black hair.
+vec3 feltLight(vec4 f, float dye, vec3 N, vec3 V, vec3 A, vec3 B) {
   vec2 d = f.gb * 2. - 1.;
   float sure = min(1., length(d)), angle = .5 * atan(d.y, d.x + 1e-5);
   vec3 T = normalize(A * cos(angle) + B * sin(angle));
@@ -439,7 +442,7 @@ vec3 feltLight(vec4 f, vec3 N, vec3 V, vec3 A, vec3 B) {
   vec3 g = sign(det) * (dFdx(f.a) * g1 + dFdy(f.a) * g2);
   vec3 M = normalize(abs(det) * N - .34 * g);
   vec3 albedo = vec3(.0085, .0081, .0082);
-  float open = vOpen * (.04 + .96 * f.a * f.a), tone = (f.r * 4. * 1.25 + .03) * vTone * 255. / 160.;
+  float open = vOpen * (.04 + .96 * f.a * f.a), tone = (f.r * 4. * 1.25 + .03) * dye * 255. / 160.;
   vec3 one = fibre(T, M, V, albedo, open, vShade, vBehind), other = fibre(normalize(cross(M, T)), M, V, albedo, open, vShade, vBehind);
   return mix(.5 * (one + other), one, sure) * tone;
 }
@@ -477,7 +480,7 @@ void main() {
   if (uInside && vFill < .1) discard;
   if (uInside) { colour = vec4(glow(vec3(.0011, .00098, .0009) * vOpen, N, V), 1.); return; }
   vec4 f = vec4(0.);
-  if (uFelted) { f = feltHere(); c = feltLight(f, N, V, A, B); }
+  if (uFelted) { f = feltHere(); c = feltLight(f, vTone, N, V, A, B); }
   else c = fibre(normalize(A + .5 * B), N, V, vec3(.0125, .0108, .0098) * (vTone * 255. / 160.), vOpen * .55, vShade, vBehind);
   if (uPictured) {
     vec4 s = texture(uPicture, vec2(vAt.x, vAt.y / uPictureEnd));
@@ -513,7 +516,7 @@ void main() {
   float cover = .95 * smoothstep(.26, .52, f.a) * smoothstep(.12, .42, dot(N, V));
   if (cover < .01) discard;
   vec3 A = normalize(vAxis - N * dot(vAxis, N)), B = cross(N, A);
-  colour = vec4(glow(feltLight(f, N, V, A, B), N, V), 1.) * cover;
+  colour = vec4(glow(feltLight(f, vTone, N, V, A, B), N, V), 1.) * cover;
 }`,
 })
 
@@ -531,12 +534,14 @@ ${faceLight}
 void main() {
   vec3 N = normalize(vNormal), V = normalize(cameraPosition - vWorld), c;
   if (vInk.r > 0.) c = vInk * ${brightest.toFixed(3)} * mattLight(N, vOpen, vShade, vBehind);
-  else if (uInside || !uFelted) c = vec3(.0011, .00098, .0009) * vOpen;
+  // Between the cut ends of real hairs one looks at the sides of the same hairs, a little further in. Until the picture
+  // of curled hairs is painted they are one tone: about half of what the outside of a loc sends back, 2 to 3 % of the light.
+  else if (!uFelted) c = uInside ? vec3(.0135, .0125, .0115) * mattLight(N, vOpen, vShade, vBehind) : vec3(.0011, .00098, .0009) * vOpen;
   else {
     // The same curled hairs as on the surface, a little further in, where less light gets.
     vec3 A = normalize(dFdx(vWorld) * dFdy(vAt.y) - dFdy(vWorld) * dFdx(vAt.y) + 1e-9), B = cross(N, A);
     vec2 p = (vAt - .15 * vec2(dot(V, A), dot(V, B)) / max(.35, dot(V, N))) / 13.;
-    c = .4 * feltLight(textureGrad(uFelt, p, dFdx(p) * uFeltFine, dFdy(p) * uFeltFine), N, V, A, B);
+    c = .4 * feltLight(textureGrad(uFelt, p, dFdx(p) * uFeltFine, dFdy(p) * uFeltFine), 160. / 255., N, V, A, B);
   }
   colour = vec4(glow(c, N, V), 1.);
 }`,

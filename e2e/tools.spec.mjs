@@ -26,7 +26,8 @@ async function tight(app, id, share, more = 1.06) {
     let long = 0
     for (let i = 3; i <= 3 * hit.index; i += 3) long += Math.hypot(live[i] - live[i - 3], live[i + 1] - live[i - 2], live[i + 2] - live[i - 1])
     const across = root.x + long * more * viewer.rig.density(root.depth) * (root.x < innerWidth / 2 ? 1 : -1)
-    return [[Math.max(16, Math.min(innerWidth - 16, across)), root.y + 40], across >= 16 && across <= innerWidth - 16]
+    // And 15 mm lower than the root.
+    return [[Math.max(16, Math.min(innerWidth - 16, across)), root.y + 15 * viewer.rig.density(root.depth)], across >= 16 && across <= innerWidth - 16]
   }, [id, from, more])
   if (!fits && share > .2) return tight(app, id, share - .05, more)
   expect(fits, 'the screen has room for a tight loc').toBe(true)
@@ -50,8 +51,8 @@ test('tools: pull a loc', async ({app}) => {
     await expect(label).toContainText(/^(?!0 g)[\d.]+ k?g · [\d.]+ N/)
     await expect(label).toContainText(/skin rises \d/)
     await expect.poll(away).toBeGreaterThan(8)
-    // Tight over its neighbour it does not reach the hand any more, but it points at it.
-    await expect.poll(() => beside(app, id, to)).toBeLessThan(1.5)
+    // Tight over its neighbour it does not reach the hand any more and slips through the fingers, but it points at the hand.
+    await expect.poll(() => beside(app, id, to)).toBeLessThan(4)
   })
   await pull()
   // Nothing holds it any more, so it falls and swings. Without physics it goes home, and then time stands still.

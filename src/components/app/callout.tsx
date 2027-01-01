@@ -29,8 +29,8 @@ export function Callout({small}: {small: boolean}) {
   share.current = grip / 100
   // How hard it is pulled now, and how hard it was pulled last.
   const readings = useCase(c => c.readings)
-  // A hair that has snapped or come out is no longer pulled, though a piece of it is still in the hand.
-  const held = readings?.kind === (byHair ? 'hair' : 'loc') ? readings : null, pull = held && !(held.pullN < .0005 && held.peakN > .02) ? held : null
+  // A hair that has snapped or come out is no longer pulled, though a piece of it is still in the hand. A loc that hangs slack in the hand is still held.
+  const held = readings?.kind === (byHair ? 'hair' : 'loc') ? readings : null, pull = held && !(byHair && held.pullN < .0005 && held.peakN > .02) ? held : null
   // A loc that is lifted hangs on the hand long before its root is pulled.
   const carried = !!pull && !byHair && pull.pullN < .0005 && pull.handN >= .0005
   const peak = !pull && readings?.of?.id === id && readings.peakN >= .005 ? `highest pull ${grams(readings.peakN)}` : ''

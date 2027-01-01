@@ -312,6 +312,7 @@ class Lab {
   private view(canvas: HTMLCanvasElement): Viewer {
     const viewer: Viewer = new Viewer(canvas, {
       want: jobs => this.client.build(jobs),
+      ends: (key, at) => this.client.ends(key, at),
       tap: (hit, _event, aim) => this.tap(hit, aim),
       hold: grip => {
         if (grip.aim) return this.holdHair(grip.aim)

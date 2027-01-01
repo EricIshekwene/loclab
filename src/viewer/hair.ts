@@ -12,8 +12,10 @@ import type {Bare, HairPath, Level, Lost, Row, Strands} from '@/sim/protocol'
 import type {Wanted} from '@/sim/client'
 import {GuideTable, openness} from './guides'
 import {feltOn} from './felt'
+import {endsOn} from './ends'
 import {coreMaterial, coreShadowMaterial, faceMaterial, fatesAcross, frameUniforms, guideMaterial, lineMaterial, ribbonMaterial, tuftMaterial} from './hair-materials'
 import {lightUniforms} from './light'
+import {grownBytes, keep, shareOut} from './share'
 import {plotMaterial, plotShadowMaterial, poresOf, setPlot} from './plot'
 import type {Section} from './section'
 
@@ -21,12 +23,9 @@ export type Layer = 'hair' | 'roots' | 'guides'
 // Hairs, and things shown on top of them, can be drawn apart from the rest.
 export const layers = {solid: 0, hair: 1, marks: 2, core: 3}
 // Pixels per millimetre from which the next level of detail is worth it. Locs
-// of real hairs need it sooner: each of their lines stands for several hairs,
-// and may not become wider than a pixel.
+// of real hairs need it sooner, see share.ts: each of their lines stands for
+// several hairs, and may not become wider than a pixel.
 const midFrom = 6.5, fullFrom = 12
-const grownFrom = {near: 1.7, mid: 4.2, full: 12}
-// Memory that a metre of their hair takes at each level.
-const grownBytes = {near: 25e3, mid: 41e3, full: 120e3}
 // From here on the thinnest hair is at least a pixel wide.
 const solidFrom = 18
 const detailBudget = 420e6, fewBytes = 64e6
@@ -45,6 +44,7 @@ interface Drawn {
   fates: {of: Fates; cut?: Cut; rows: number[][]; texture: THREE.DataTexture; count: number} | null
   cut?: Cut; cutOf?: Fates; faces: THREE.Mesh[] // The part of the loc that is shown, and the faces where it was cut through.
   body?: ReturnType<typeof bodyOf>
+  ends?: {name: string; lists: Float32Array[] | null} // All hairs of a loc of real hairs at the places where it is cut, once a helper has sent them.
   face: (arrays: Face, layer: number) => void
 }
 interface Face { place: Float32Array; normal: Int8Array; at: Float32Array; tone: Uint8Array; index: Uint16Array | Uint32Array }
@@ -126,6 +126,10 @@ export class HairLayer {
   private jobsKey = ''
   onshade: (() => void) | null = null
   onopenings: (() => void) | null = null
+  // Asks a helper for the hairs of a loc of real hairs where it is cut through, in mm along it. Empty when it can't be had.
+  onends: ((key: string, at: number[]) => Promise<Float32Array[]>) | null = null
+  // How many of these questions wait for an answer.
+  asking = 0
   readonly anisotropy: number
 
   constructor(anisotropy: number) {
@@ -431,14 +435,26 @@ export class HairLayer {
     const solid = (joint: number) => bodyAt(d.body!, joint, [0, 0, 0, 0])[3] >= d.radius / 2
     geometry.setDrawRange(start, solid(b) ? count : 0)
     if (!(b > a)) return
-    for (const [joint, side] of [[a, -1], [b, 1]]) {
-      if (side < 0 ? joint <= 0 : cut[1] >= d.length) continue
+    const sides = [[a, -1], [b, 1]].filter(([joint, side]) => side < 0 ? joint > 0 : cut[1] < d.length), all = body ? this.endsOf(d, sides.map(([, side]) => cut[side < 0 ? 0 : 1])) : null
+    sides.forEach(([joint, side], i) => {
       const face = faceAt(core.place, joint, side)
       // A loc of the growth engine shows the ends of its own hairs, an older one has no hairs inside.
       if (solid(joint)) d.face(cutFace(face, joint, body ? [] : endsByChance(face, {...this.stuff, seed}) as object[]) as Face, layers.core)
-      const own = endsOfHairs(strands, joint, face, rows) as object[]
+      const own = (all?.[i]?.length ? endsOn(all[i], face) : endsOfHairs(strands, joint, face, rows)) as object[]
       if (own.length) d.face(cutFace(face, joint, own, false) as Face, layers.hair)
+    })
+  }
+  // The hairs that run through a cut. A drawing has only those that can be seen from outside, so the others are asked for.
+  // Until they are here the face shows what the drawing has.
+  private endsOf(d: Drawn, at: number[]) {
+    const name = at.map(z => z.toFixed(2)).join()
+    if (d.ends?.name !== name) {
+      const mine = d.ends = {name, lists: null as Float32Array[] | null}
+      if (!this.onends || d.level === 'draft' || !at.length) return null
+      this.asking++
+      void this.onends(d.key, at).then(lists => { if (d.ends === mine && lists.length) { mine.lists = lists; d.cut = undefined } }).finally(() => { this.asking-- })
     }
+    return d.ends.lists
   }
 
   // Released hairs are drawn on their own, so their place in the loc is empty.
@@ -596,7 +612,6 @@ export class HairLayer {
     inverse.copy(frame).invert(); eye.applyMatrix4(inverse)
     const order = this.locs.slice(), few = this.strong && this.fullBytes < fewBytes ? 'full' : null
     let memory = 0
-    const grown = {near: 0, mid: 0, full: 0}
     if (this.grown) this.reckon()
     for (const loc of order) {
       // The closest point of the loc gives its size on screen. Of a loc that is in the picture,
@@ -618,16 +633,14 @@ export class HairLayer {
       loc.density = pixels / Math.max(1, Math.sqrt(loc.inView ? nearest : passing))
       if (!loc.inView || loc.info.plot) continue
       if (loc.density > this.nearFrom / keep) memory += nearRoot + nearLength * loc.info.length
-      if (this.grown) for (const level of finer) if (loc.density > grownFrom[level] / keep) grown[level] += grownBytes[level] * this.metres(loc)
     }
     // The wound hairs one by one, for all locs in view or for none.
-    const fine = memory < this.nearBudget
+    const fine = memory < this.nearBudget, shared = this.grown && !fixed && !few && !this.only ? shareOut(order.filter(l => !l.info.plot), this.nearBudget, l => this.metres(l)) : null
     for (const loc of order) {
       const now = loc.wish, from = (level: number, held: boolean) => loc.density > (held ? level / keep : level)
-      const at = finer.indexOf(now as Finer), held = (level: Finer) => at >= 0 && at <= finer.indexOf(level)
       // A square of scalp has one drawing, with every hair and every point.
       const wish: Level = loc.info.plot ? 'far' : this.only ? !this.only.ids.has(loc.id) ? 'far' : exactly(loc) ? 'full' : this.only.level
-        : fixed ?? few ?? (this.grown ? finer.find(level => grown[level] < this.nearBudget * (held(level) ? keep : 1) && from(grownFrom[level], held(level))) ?? 'far'
+        : fixed ?? few ?? (shared ? shared.get(loc) ?? 'far'
           : from(fullFrom, now === 'full') ? 'full' : from(midFrom, now === 'full' || now === 'mid') ? 'mid' : fine && from(this.nearFrom, now !== 'far') ? 'near' : 'far')
       if (wish !== now) { loc.wish = wish; this.jobsKey = '' }
       this.pick(loc)
@@ -866,12 +879,6 @@ export class HairLayer {
   }
 }
 
-// A level is kept until the view is this much further away than where it began, or
-// until its hairs need this much more memory than there is.
-const keep = 1.12
-// The levels above the lightest one, for locs of real hairs.
-const finer = ['full', 'mid', 'near'] as const
-type Finer = typeof finer[number]
 const eye = new THREE.Vector3(), point = new THREE.Vector3(), view = new THREE.Matrix4(), inverse = new THREE.Matrix4()
 const frustum = new THREE.Frustum(), sphere = new THREE.Sphere()
 const ribbonCorners = new THREE.BufferAttribute(new Float32Array([-1, 0, 1, 0, -1, 1, 1, 1]), 2)
