@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import {uniform} from '../cycles.js'
 import {defaults,normalQuantile} from './evidence.js'
 import {createBundle,limits,locWeight,straightest} from './bundle.js'
+import {readyPhase} from './strand.js'
 
 const settings=defaults(),{abs,exp,hypot,PI,sqrt,cos,sin,pow,log}=Math
 const near=(value,wanted,tolerance,text)=>assert(abs(value-wanted)<=tolerance,`${text}: ${value}, wanted ${wanted} +- ${tolerance}`)
@@ -103,8 +104,15 @@ for(const direction of [[0,0,1],[.6,0,.8],[1,0,0]]){
  const tilted=hung.bundle.settle([0,heavy,0]);assert(tilted.converged&&hypot(...tilted.shift)>.01,'a tilted head moves the loc')
  if(!direction[0]){
   assert(hung.bundle.restReport.supportN<1e-6,'hairs alone carry a loc that hangs away from the skin')
-  assert(hung.bundle.atRest[2]>=heavy&&hung.bundle.atRest[2]<1.2*heavy,`pulling hairs carry the weight and the small pushes of the others: ${hung.bundle.atRest[2]} N`)
+  assert(hung.bundle.atRest[2]>=heavy*(1-1e-12)&&hung.bundle.atRest[2]<1.2*heavy,`pulling hairs carry the weight and the small pushes of the others: ${hung.bundle.atRest[2]} N`)
  }
+}
+// Hairs that are ready to fall hang loose at rest. They come out at the first touch, and the loc must not sink for it.
+{
+ const weight=[.6*heavy,0,.8*heavy],{bundle:hung,records:{phase}}=loc(700,8,{days:30,weight}),ready=[...phase.keys()].filter(i=>phase[i]===readyPhase)
+ assert(ready.length>=3,`only ${ready.length} hairs are ready to fall`)
+ for(const i of ready){assert(abs(hung.tension[i])<1e-15,`a hair that is ready to fall carries ${hung.tension[i]} N at rest`);hung.drop(i)}
+ const left=hung.settle(weight);assert(left.converged);near(hypot(...left.shift),0,1e-4,'movement after the ready hairs are gone [mm]');near(hypot(...left.turn),0,1e-5,'turn after the ready hairs are gone [rad]')
 }
 const pressed=loc(700,8,{days:30,weight:[0,0,-heavy]}),sunk=pressed.bundle.settle([0,0,-heavy])
 assert(sunk.converged);near(hypot(...sunk.shift),0,1e-4,'a loc that stands on its roots stays where it was drawn [mm]')

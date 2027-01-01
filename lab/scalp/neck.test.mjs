@@ -136,7 +136,7 @@ test('when there is no room for another place in the skin, the loc that is left 
 
 test('a loc that is made of single hairs is calm in the hand and comes home, however short it is',async()=>{
  await insideFor(valuesOf(hairBase))
- for(const day of [0,100,365]){
+ for(const day of [0,100,365,400]){
   const sim=new Simulation(engine,'pair').open({...hairBase,'hair.on':true,ageDays:day}),h=sim.find('L01.06'),first=shape(sim),index=Math.round((h.line.length-1)/2),lost=()=>sim.living.lost().length
   const {scalp}=sim.living,shortest=scalp.rootsUnder(scalp.locs.get('L01.06').strand).contour.reduce((a,b)=>Math.min(a,b))
   // Caught once is not held: a hair that is caught right above the skin must not pull like a stiff wire.
@@ -146,7 +146,7 @@ test('a loc that is made of single hairs is calm in the hand and comes home, how
   const gone=lost();let last=shape(sim),steps=0,biggest=0
   while(sim.playing&&steps<4000){sim.integrate();const now=shape(sim),away=far(last,first);biggest=max(biggest,far(now,last)/(.3+Math.sqrt(2*9810*away)/90));last=now;steps++}
   assert.ok(!sim.playing,'the clock never stopped');assert.ok(biggest<1,`day ${day}: a step ${biggest} times as large as in a free fall`)
-  // Friction at the neck may hold it a little askew: by less than .8 degrees, which puts the tip of a loc of 78 mm a millimetre aside.
-  assert.ok(far(last,first)<.1+.014*h.L,`day ${day}: at the end ${far(last,first)} mm from its place, ${h.L} mm long`);assert.equal(lost(),gone,`day ${day}: hairs came out although nobody pulled any more`)
+  // A hair that is ready to fall carries no weight at rest. Once one did, came out at the first touch, and the loc stayed half a degree askew.
+  assert.ok(far(last,first)<.1,`day ${day}: at the end ${far(last,first)} mm from its place, ${h.L} mm long`);assert.equal(lost(),gone,`day ${day}: hairs came out although nobody pulled any more`)
  }
 })
