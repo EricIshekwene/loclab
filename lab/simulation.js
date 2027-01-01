@@ -124,7 +124,7 @@ export class Simulation {
     this.settings = this.dressed({...base, patch: this.independent})
     this.locks = this.usualLocks()
     this.edits = {}
-    // What is done to the head on certain days, see lab/hair/events.js. Only locs of the growth engine know it.
+    // What is done to the head on certain days, see lab/hair/events.js. Who takes notice of it: `heedsCare`.
     this.events = []
     this.touched = new WeakMap() // grown locs whose hairs a hand has taken today, see `handled`
     this.pair = crownPair.slice()
@@ -834,14 +834,14 @@ export class Simulation {
   // ---- Care on certain days --------------------------------------------------
 
   /** Everything that is done to this head on certain days: the list of the case, and what hands did to single hairs since the head was last grown, as events of today.
-   * @returns {object[]} list as `checkEvents` in lab/hair/events.js gives it; empty for locs of the older kind [none]
+   * @returns {object[]} list as `checkEvents` in lab/hair/events.js gives it [none]
    * @equation none, bookkeeping
    * @source `lost` in lab/scalp/host.js
-   * @limits none
+   * @limits locs of the older kind carry the list along, what hands did to their hairs is only in the scalp's diary
    */
   get care() {
     const {living, settings: s, events} = this, lost = grown(s) && living ? living.lost().filter(e => e.stubMm < Infinity) : []
-    if (!lost.length) return grown(s) ? events : []
+    if (!lost.length) return events
     const groups = new Map()
     for (const {owner, serial, state, stubMm, kept} of lost) {
       const out = state === 'out', name = [owner, out, kept].join()
@@ -852,6 +852,13 @@ export class Simulation {
     }
     return checkEvents([...events, ...groups.values()])
   }
+  /** Whether the hair of this view takes notice of what is done on certain days.
+   * @returns {boolean} true for locs that are made of their own hairs; the square of scalp always does [none]
+   * @equation none, bookkeeping
+   * @source this file
+   * @limits none
+   */
+  get heedsCare() { return grown(this.settings) }
   /** Before a head is grown again: what hands did to its hairs goes into the list, so that it stays done, and the scalp begins a new diary. What the next head cannot know is dropped.
    * @param {object} next - settings of the head that comes [as in lab/settings.js]
    * @returns {undefined} changes events and living
@@ -860,11 +867,10 @@ export class Simulation {
    * @limits none
    */
   keepCare(next = this.settings) {
-    if (!grown(this.settings)) return
     const {care} = this, kept = eventsFor(care, this.settings, next), gone = care.length - kept.length
     if (gone) this.notice(gone + (gone > 1 ? ' entries of the care list name' : ' entry of the care list names') + ' locs or hairs that this head does not have, so ' + (gone > 1 ? 'they are' : 'it is') + ' gone. Undo brings the list back.')
     this.events = gone ? checkEvents(kept) : care
-    this.living?.forget()
+    if (grown(this.settings)) this.living?.forget()
   }
   /** Sets the whole list of what is done to this head on certain days. One step to undo. Entries of later days wait for their day.
    * @param {object[]} list - events, see lab/hair/events.js [none]
@@ -875,7 +881,7 @@ export class Simulation {
    */
   setEvents(list) {
     const {settings: s} = this
-    if (!grown(s)) throw Error('Care on a certain day needs locs that are made of their own hairs.')
+    if (!this.heedsCare) throw Error('Care on a certain day needs locs that are made of their own hairs.')
     const events = checkEvents(list)
     careOf(events, partition(s), () => 1) // names a loc that is not on this head
     if (sameValue(events, this.events)) return

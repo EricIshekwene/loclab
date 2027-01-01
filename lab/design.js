@@ -25,7 +25,7 @@ function generator(k){
    return ((n^n>>>14)>>>0)/4294967296
  }
 }
-// `events` = what is done to the head on certain days (lab/hair/events.js). Only locs of the growth engine know it.
+// `events` = what is done to the head on certain days (lab/hair/events.js). Only locs of the growth engine take notice of it.
 export function describe(s,local={},cells=partition(s),events=[],body=guideFor){
  const care=grown(s)&&events.length?careOf(until(events,dayOf(s)),partition(s),h=>footprint(h,s).hairs):null
  const global=generator(s.seed^0x6afe4a2)
@@ -142,11 +142,13 @@ function buildInventory(E,s,edits,legacyRest,cells,events=[]){
  return inv
 }
 // What was done on certain days still counts on another head, but a loc is only
-// known within its parting and a single hair only on its own head.
+// known within its parting and a single hair only on its own head. Locs of the
+// older kind keep the list without taking notice of it: the hair of the square
+// does, and so do the locs as soon as they are made of their own hairs.
 export function eventsFor(events,s,next){
- if(!grown(next))return []
+ if(!events.length)return []
  const regrid=s.count!==next.count||s.pattern!==next.pattern,grid=regrid?null:partition(next),holes=(id,s)=>footprint(grid.find(h=>h.id===id),s).hairs
- return events.filter(({where,holes:named})=>!where?.locs||!regrid&&(!named||s.seed===next.seed&&grown(s)&&holes(where.locs[0],s)===holes(where.locs[0],next)))
+ return events.filter(({where,holes:named})=>!where?.locs||!regrid&&(!named||s.seed===next.seed&&grown(s)&&grown(next)&&holes(where.locs[0],s)===holes(where.locs[0],next)))
 }
 // The same seed never switches between the evaluation pool and development.
 export const splitFor=seed=>seed%5===4?'evaluation':'development'
