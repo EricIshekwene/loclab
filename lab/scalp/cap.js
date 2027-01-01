@@ -99,17 +99,19 @@ export class Cap{
   * @param {number} u - side coordinate [rad]
   * @param {number} v - front to back coordinate [rad]
   * @returns {object} {point [mm], normal [none]}, the same object every time
-  * @equation normal = Pu x Pv from differences over 0.04 rad
+  * @equation normal = Pu x Pv from differences over 0.04 rad, over 0.02 rad at the edge of the head map
   * @source none, geometry
   * @limits see limits: cap-map-edge
   */
  look(u,v){
   const {surface,frame}=this,{point,normal,a,b}=frame,[low,high]=this.reach.u,[first,last]=this.reach.v,x=[0,0,0],y=[0,0,0]
-  surface(hold(u+.02,low,high),hold(v,first,last),a);surface(hold(u-.02,low,high),hold(v,first,last),b)
+  // First to the edge of the map, then to both sides of it: so one of the two places always lies inside.
+  u=hold(u,low,high);v=hold(v,first,last)
+  surface(hold(u+.02,low,high),v,a);surface(hold(u-.02,low,high),v,b)
   for(let k=0;k<3;k++)x[k]=a[k]-b[k]
-  surface(hold(u,low,high),hold(v+.02,first,last),a);surface(hold(u,low,high),hold(v-.02,first,last),b)
+  surface(u,hold(v+.02,first,last),a);surface(u,hold(v-.02,first,last),b)
   for(let k=0;k<3;k++)y[k]=a[k]-b[k]
-  this.across(x,y,normal);surface(hold(u,low,high),hold(v,first,last),point)
+  this.across(x,y,normal);surface(u,v,point)
   return frame
  }
  /** Squared distance of two points.

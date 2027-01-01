@@ -42,6 +42,20 @@ const asked=F=>{let low=0,high=40;while(high-low>1e-9){const s=(low+high)/2;sett
  assert(count>100);found['places near ears and neck that were looked at']=count
  under('largest glide where the scalp is tied down, mm',still,0)
 }
+// ---- a place outside the head map glides with the nearest place on its edge, however far outside it is
+{
+ const cap=make({slideTaper:()=>1}),[low,high]=cap.reach.u,[first,last]=cap.reach.v,edge=[0,0,0]
+ cap.turn.set([.02,-.03,.01])
+ let outside=0,apart=0
+ for(let u=low-.5;u<high+.5;u+=.11)for(let v=first-.5;v<last+1;v+=.13){
+  if(u>=low&&u<=high&&v>=first&&v<=last)continue
+  cap.slide(min(max(u,low),high),min(max(v,first),last),edge);cap.slide(u,v,out);outside++
+  assert(out.every(Number.isFinite),`the glide at ${u.toFixed(2)}, ${v.toFixed(2)} is not a number`)
+  apart=max(apart,hypot(...out.map((x,k)=>x-edge[k])))
+ }
+ assert(outside>200);found['places outside the head map that were looked at']=outside
+ under('glide outside the head map against its edge, mm',apart,0)
+}
 // ---- moment is the slope of the energy, stiffness the slope of the moment
 {
  const cap=make()

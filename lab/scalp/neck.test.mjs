@@ -34,6 +34,22 @@ test('after a hard pull the clock runs until all is calm, then it stops without 
  assert.ok(sim.living.scalp.quiet,'the skin must be calm')
 })
 
+test('a loc low at the back of the head: the clock ends by itself too, and the skin is balanced less often while it only creeps',()=>{
+ // Its piece of skin reaches past the head map. Once the glide there was not a number, and the clock ran on for its full 40 s.
+ const sim=new Simulation(engine,'pair').open();sim.showPair(['R06.05','R06.04'])
+ const first=shape(sim,'R06.05'),{scalp}=sim.living;pull(sim,'R06.05',6,25)
+ let steps=0,balances=0,solved=scalp.solved
+ while(sim.playing&&steps<3700){
+  sim.integrate();steps++
+  if(scalp.solved===solved)continue
+  solved=scalp.solved;balances++;assert.ok(Number.isFinite(scalp.went),`movement of the skin after ${steps} steps: ${scalp.went}`)
+  for(const level of scalp.next)assert.ok(level.data.every(Number.isFinite),`a place of the skin is nowhere after ${steps} steps`)
+ }
+ assert.ok(scalp.quiet,'the skin must be calm');assert.ok(steps<2700,`the clock ran for ${steps/90} s`)
+ assert.ok(balances<steps/choices.every/1.5,`${balances} balances in ${steps} steps`)
+ const away=far(shape(sim,'R06.05'),first);assert.ok(away<.4,`at the end the loc is ${away} mm away from its place`)
+})
+
 test('a moment in the middle of a swing, saved and opened again, goes on number for number',()=>{
  const sim=new Simulation(engine,'pair').open()
  sim.play();pull(sim,'L01.06',5,18)
