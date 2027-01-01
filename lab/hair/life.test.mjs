@@ -16,7 +16,7 @@ test('longer and harder washing rubs more and presses harder, but less than in p
  assert.equal(sleeping(usual,{hours:3.75}).rubs,sleeping(usual).rubs/2)
 })
 test('everything else that happens in a day comes with its length and its strength',()=>{
- const [walk]=strokesOf.moving({minutes:10,what:0}),[run]=strokesOf.moving({minutes:10,what:1});assert.ok(run.kPa>4*walk.kPa&&run.rubs>walk.rubs);assert.equal(strokesOf.scratching(3)[0].rubs,3*strokesOf.scratching(1)[0].rubs);assert.equal(strokesOf.leaning(4,usual)[0].at,'back')
+ const [walk]=strokesOf.moving({minutes:10,what:0}),[run]=strokesOf.moving({minutes:10,what:1});assert.ok(run.g>4*walk.g&&run.rubs>walk.rubs);assert.equal(strokesOf.scratching(3)[0].rubs,3*strokesOf.scratching(1)[0].rubs);assert.equal(strokesOf.leaning(4,usual)[0].at,'back')
  assert.ok(sweat({minutes:45,what:1})>.6&&sweat({minutes:45,what:1})<1);assert.ok(sweat({minutes:45,what:0})<.15);assert.equal(mist(50),0);assert.ok(mist(95)>mist(75))
 })
 test('habits come again after their interval, and a wash always comes before a retwist',()=>{

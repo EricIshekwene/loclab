@@ -13,8 +13,8 @@ import {slide} from './roots.js'
 export const scales={start:7,bare:1.5,perStroke:3e-5,low:1e-5,high:1.3e-4}
 /** Share of the hairs of a loc of 700 hairs that lie in its outer skin, and wear of the hairs inside against those. @source 08-J12 (.13 to .32) and 08-J13 (0 to .3), both assumptions of the report */
 export const outside={share:.22,inside:.1}
-/** What takes the scales off besides a cotton pillow: the friction work of a stroke, and grip squared for how rough the thing is. @source the square is an assumption */
-export const wearOf=s=>s.rubs*s.kPa/4.5*s.reach/13*(s.grip/1.7)**2
+/** What takes the scales off besides a cotton pillow: the friction work of a stroke, and grip squared for how rough the thing is. For a loc that swings it is what 1 kPa for each g would do; days.c knows its weight. @source the square is an assumption */
+export const wearOf=s=>s.rubs*(s.g??s.kPa)/4.5*s.reach/13*(s.grip/1.7)**2
 /** Sun: strength left in hair that lies outside = e^(-perDose x dose), dose in 10,000 langleys (418 MJ/m2). `perHour` = langleys of an hour outdoors, mean over the year and the day; `lit` = share of the outer hairs on which it falls.
  * @source 08-C13 (fitted to four groups of hair that lay in the sun for ten weeks); perHour from the same paper: 35,200 langleys in ten weeks of summer and 10,200 in winter, 324 a day, twelve hours; lit is an assumption (a round loc under others shows the sky about a third) */
 export const sun={perDose:.103,perHour:27,lit:1/3}

@@ -27,7 +27,7 @@ enum {SUM,MADE,ENDS=4};
 // A day: how far its water wets the hair (0 to 1), how the hair is twisted at its end (0 = not, else number of the way + 1), friction of hair on hair against the usual one, what the sun takes from hair that lies outside (as the exponent of e),
 // hours after which a loc of 8 mm is dry again, share of grease and dirt that the wash takes out, how far damp air wets the hair, lime that hard water leaves (share of the weight of the hair), way from the skin over which the water fades (0 = it reaches all of the loc) [mm], how often hands and collars pull at the loc against the usual, strokes.
 // A stroke: how many, how hard, share of it that works in a coil, way along the hair over which it fades, is it one of the night, is the hair wet, and how much it wears the outside of a loc against one that rubs over cotton at night.
-enum {WET,TWIST,SLICK,SUN,DRIES,SOAP,MIST,LIME,SEEPS,TUGS,STROKES,RUBS=0,PRESS,SLIDE,FADE,ATNIGHT,ISWET,WEARS,STROKE,DAYSIZE=STROKES+8*STROKE};
+enum {WET,TWIST,SLICK,SUN,DRIES,SOAP,MIST,LIME,SEEPS,TUGS,STROKES,RUBS=0,PRESS,SLIDE,FADE,ATNIGHT,ISWET,WEARS,SWINGS,BENDS,STROKE,DAYSIZE=STROKES+8*STROKE};
 // A way of twisting: order, hair per mm of loc, share of the shortening in water that it keeps away, share of it that water opens, loc below the new growth that is twisted too [mm], combings that it equals for the loose hair,
 // share of its flatness that a loc keeps, how far the loc is pulled through the same place and splits, gel and what never washes out that come with it, loc beside the skin that the tool leaves loose [mm], part of the squeeze that the rest of the loc keeps when it is drawn through its own root.
 enum {TOORDER,TOCOIL,TOSTEADY,TOOPENS,TOREACH,TOCOMB,TOROUND,TOGAP,TOGEL,TOFILM,TOLEAVES,TOSQUEEZE,WAY};
@@ -749,21 +749,24 @@ static void live(const number *day,int weekly){
  number *force=part(FORCE),*wetForce=part(WETFORCE),*mess=part(MESS),*deep=part(DEEP),*keep=part(KEEP),*gain=part(GAIN),*open=part(OPEN),*space=part(ROOM),*rubbed=part(RUBBED),*gel=part(GEL),*dampNight=part(DAMPNIGHT),*dampDay=part(DAMPDAY);int anyWet=0;
  const number since=S[SINCE]-S[DAMPSINCE],before=S[DAMP]>0&&since<8?S[DAMP]:0,dries=day[WET]>0?day[DRIES]:0;const int damp=before>0||dries>0;
  // 1. Strokes that reach each piece: how far it gives way decides how much of a stroke works on its hairs. A free end goes along with what rubs it.
- //    Two things make the hairs inside move against each other. What presses squeezes the piece, the less the closer it is packed. And what rubs over a loc bends it, however firm it is: its hairs are sheared by half its width over the radius of the bend (`KNEADS`).
+ //    Two things make the hairs inside move against each other. What presses squeezes the piece, the less the closer it is packed. And what rubs over a loc bends it, however firm it is: its hairs are sheared by half its width over the radius of the bend (`KNEADS`, and `BENDS` = the square of how far this stroke bends it against a roll in bed).
+ //    A loc that swings (`SWINGS`) presses with its own weight: in kPa for each g 9.81 x mass per mm [g] over half its width, with the mass = 1.3 mg x area of its hair, and its width from that area and the packing.
  number far=0;for(int i=n-1;i>=0;i--){const number l=inPiece[i]>0?hair[i]/inPiece[i]/contour[i]:0;deep[i]=far+l/2;far+=l;force[i]=wetForce[i]=rubbed[i]=0;}
  const number wet=day[WET],mist=day[MIST],seeps=day[SEEPS];number *soaked=part(SOAKED);if(seeps>0)pieces2(i,n){const number w=wet*power(-deep[i]/seeps);soaked[i]=w>mist?w:mist;}else pieces2(i,n)soaked[i]=wet>mist?wet:mist;
  if(wet>0)pieces2(i,n)gel[i]*=1-.95*soaked[i];
  if(damp)drying(n,before,since,dries);
  // At night the root lies where it grows. The further out, the more a loc lies where locs hang, at the sides and the back.
  number *night=part(NIGHTS);pieces2(i,n)night[i]=S[HANGS]+(S[NIGHT]-S[HANGS])*power(-deep[i]/S[HANGAT]);
+ const number *volume=part(VOLUME);number *weighs=open;int hung=-1; // the list `open` is free until step 3
  for(const number *s=day+STROKES;s<day+DAYSIZE&&s[RUBS]>0;s+=STROKE){
-  const number rubs=s[RUBS]*S[OWN],rub=s[WEARS]*S[OWN],atNight=s[ATNIGHT]>0?1:0,press=s[PRESS],slide=s[SLIDE],fade=s[FADE],q2=S[SQUASH]*S[SQUASH],k2=S[KNEADS]*S[KNEADS],isWet=s[ISWET];anyWet|=isWet>0;
+  const number rubs=s[RUBS]*S[OWN],rub=s[WEARS]*S[OWN],atNight=s[ATNIGHT]>0?1:0,press=s[PRESS],slide=s[SLIDE],fade=s[FADE],q2=S[SQUASH]*S[SQUASH],k2=S[KNEADS]*S[KNEADS]*s[BENDS],isWet=s[ISWET];anyWet|=isWet>0;
   if(fade>0)pieces2(i,n)keep[i]=power(-deep[i]/fade);else pieces2(i,n)keep[i]=1;
-  const number stuck=S[GELS];
-  if(!damp||isWet>0)pieces2(i,n){const number p=packing[i],give=press/(p*p*p),g2=give*give+k2,o=order[i],share=keep[i]*(1+atNight*(night[i]-1)),f=rubs*(g2/(g2+q2)*(1-o)+slide*o)*share*(1-stuck*gel[i]);force[i]+=f*(1-isWet);wetForce[i]+=f*isWet;rubbed[i]+=rub*share;}
+  const number stuck=S[GELS];const int swings=s[SWINGS]>0;
+  if(swings!=hung){hung=swings;if(swings)pieces2(i,n){const number mm2=volume[i]*contour[i]/piece;weighs[i]=9.81*.0013*1.7724538509055159*__builtin_sqrt((mm2>0?mm2:0)*packing[i]);}else pieces2(i,n)weighs[i]=1;}
+  if(!damp||isWet>0)pieces2(i,n){const number p=packing[i],give=press*weighs[i]/(p*p*p),g2=give*give+k2,o=order[i],share=keep[i]*(1+atNight*(night[i]-1)),f=rubs*(g2/(g2+q2)*(1-o)+slide*weighs[i]*o)*share*(1-stuck*gel[i]);force[i]+=f*(1-isWet);wetForce[i]+=f*isWet;rubbed[i]+=rub*weighs[i]*share;}
   else{ // the loc is still damp from the last wash, here more and there less
-   const number soft2=S[SOFTER]*S[SOFTER],slideWet=S[SLIDEWET];const number *w=atNight>0?dampNight:dampDay;anyWet=1;
-   pieces2(i,n){const number p=packing[i],give=press/(p*p*p),g1=give*give,g2=g1+k2,s2=g1*soft2+k2,o=order[i],share=rubs*keep[i]*(1+atNight*(night[i]-1))*(1-stuck*gel[i]);force[i]+=(g2/(g2+q2)*(1-o)+slide*o)*share*(1-w[i]);wetForce[i]+=(s2/(s2+q2)*(1-o)+slideWet*o)*share*w[i];rubbed[i]+=rub*keep[i]*(1+atNight*(night[i]-1));}
+   const number soft2=S[SOFTER]*S[SOFTER],slideWet=slide*S[SLIDEWET];const number *w=atNight>0?dampNight:dampDay;anyWet=1;
+   pieces2(i,n){const number p=packing[i],give=press*weighs[i]/(p*p*p),g1=give*give,g2=g1+k2,s2=g1*soft2+k2,o=order[i],share=rubs*keep[i]*(1+atNight*(night[i]-1))*(1-stuck*gel[i]);force[i]+=(g2/(g2+q2)*(1-o)+slide*weighs[i]*o)*share*(1-w[i]);wetForce[i]+=(s2/(s2+q2)*(1-o)+slideWet*weighs[i]*o)*share*w[i];rubbed[i]+=rub*weighs[i]*keep[i]*(1+atNight*(night[i]-1));}
    // Hair keeps the shape in which it dries. A loc that lies under the head while it dries gets flat, as long as it is not locked.
    if(atNight>0){number *flat=part(FLAT);const number hold2=S[PACKHOLD]*S[PACKHOLD],most_=S[FLATTENS],at=S[FLATAT];pieces2(i,n){const number h=holds[i];flat[i]+=(most_>flat[i]?most_-flat[i]:0)*(1-power(-rubs*night[i]*w[i]/at))*hold2/(h*h+hold2);}}
   }

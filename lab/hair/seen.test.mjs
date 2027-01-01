@@ -112,3 +112,9 @@ test('people get older: their hair grows slower, and a loc turns white from the 
  // Hair turns white when it is born, so the end of a loc keeps the colour of its time.
  assert.ok(start.white>.3&&start.white<.6,`${start.white} of the hair is white at 60`);assert.ok(middle.white>start.white+.05,`${middle.white} at 64, ${start.white} at 60`);assert.ok(middle.near>middle.far+.05,`${middle.near} near the skin, ${middle.far} at the end`)
 })
+test('an hour of sport a week does little to locs, a walk next to nothing, five hours a day a lot',()=>{
+ const ids=[one,'R01.06','L03.05','R02.12'],locked=(events,more)=>{const at=head(events,more);return 100*sum(ids.map(id=>at(id,200).loc.counts().locked))/ids.length}
+ const none=locked([],{'hair.sportHours':0}),walks=locked([{kind:'move',day:1,every:1,times:0,minutes:60,what:0}],{'hair.sportHours':0}),[hour,athlete]=[1,35].map(h=>locked([],{'hair.sportHours':h})),what=`${[none,walks,hour,athlete].map(x=>x.toFixed(1)).join(', ')} % locked without sport, with an hour of walking every day, with 1 and with 35 hours of running a week`
+ // A loc of a few months weighs half a gram. It can't press like a big one, and its own weight bends it far less than a head that rolls over it.
+ assert.ok(abs(walks-none)<4,what);assert.ok(hour>none-2&&hour<none+10,what);assert.ok(athlete>hour+10,what)
+})
