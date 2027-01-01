@@ -6,6 +6,7 @@
 //
 // Two ways to count days. A head that is D days old has lived through the days 0 to D - 1. What an event does "on day D" is done
 // when the head is D days old, so it comes at the end of day D - 1. A night on day D is the night that ends then.
+import {lasting} from './events.js'
 import {bell,purposes as P} from './random.js'
 import {exp,pow,rise} from './mathx.js'
 const {floor,max,min}=Math
@@ -89,17 +90,17 @@ export const byHand=v=>v.washWith===2||v.dryHow===3
 /** The habits of a person, day by day. The days are drawn one after the other from the number of the head, so every day can be asked for again. */
 export class Life{
  #lists=[null,{days:[],n:0,given:[],g:0},{days:[],n:0,given:[],g:0}];#kept=new Map()
- /** @param {{seed:number,values:object,care?:object[]}} o - `care` = checked events of the whole head: after a wash or a retwist of the whole head the next one is counted from there; `habits` changes the habits from its day on */
+ /** @param {{seed:number,values:object,care?:object[]}} o - `care` = checked events of the whole head: after a wash or a retwist of the whole head the next one is counted from there; what `lasting` names changes values of the person from its day on */
  constructor({seed,values,care=[]}){
   this.seed=seed;this.values=values;this.spans=[{from:0,values}]
   /** Times in which something goes on every day: lice that itch, a cover that is worn. */
   this.spells=care.filter(e=>e.kind==='lice').map(e=>({from:e.day,to:e.day+7*e.weeks,scratches:20}))
   for(const e of care){
-   if(e.kind==='habits'){const {washEvery,retwistEvery,retwistBy,nightCover,separateBy}=e,now={...this.spans.at(-1).values,washEvery,retwistEvery,retwistBy,nightCover,separateBy};if(this.spans.at(-1).from===e.day)this.spans.pop();this.spans.push({from:e.day,values:now})}
+   if(lasting[e.kind]){const now={...this.spans.at(-1).values};for(const key of lasting[e.kind])if(e[key]!==undefined)now[key]=e[key];if(this.spans.at(-1).from===e.day)this.spans.pop();this.spans.push({from:e.day,values:now})}
    else if(e.kind==='wash')this.#lists[1].given.push(e.day-1);else if(e.kind==='retwist'||e.kind==='interlock')this.#lists[2].given.push(e.day-1)
   }
  }
- /** Values of the person on a day, with the habits of that time. */
+ /** Values of the person on a day, with the habits and the surroundings of that time. */
  at(day){let i=this.spans.length-1;while(i&&this.spans[i].from>day)i--;return this.spans[i].values}
  /** Days of a habit up to `day`: the first one, then one after every interval, which changes by 15 % from time to time (assumption). `own` = it comes from the habit, not from an event.
   * When habits change, the interval that is running takes the new length; what is overdue then is done on that day.

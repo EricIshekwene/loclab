@@ -3,7 +3,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {pool,treatments,weakened} from './agents.js'
-import {eventKinds} from './events.js'
+import {eventKinds,lasting} from './events.js'
 import {Life} from './life.js'
 import {Loc} from './loc.js'
 import {plotOf} from './roots.js'
@@ -38,7 +38,7 @@ test('every value of a person changes what becomes of a loc',()=>{
 const starts={usual:{day:200,values:{}},open:{day:700,values:{separateBy:0,retwistEvery:0}},rough:{day:1800,values:{separateBy:0,retwistEvery:0,friction:3}}},begun=Object.fromEntries(Object.entries(starts).map(([name,{day,values}])=>[name,made(values).to(day).copy()]))
 /** Goes on with one of them: what happens today, and what comes of it after some days. */
 function goOn(name,list,days=30){
- const {day,values}=starts[name],care=list.map(e=>({day,...e})),l=made(values,care,{state:structuredClone(begun[name])});for(const e of l.care)if(e.day===day&&e.kind!=='habits')l.happen(e)
+ const {day,values}=starts[name],care=list.map(e=>({day,...e})),l=made(values,care,{state:structuredClone(begun[name])});for(const e of l.care)if(e.day===day&&!lasting[e.kind])l.happen(e)
  const now=made(values,care,{state:l.copy()});return {now,later:l.to(day+days)}
 }
 /** Where an option only matters under certain conditions: another loc, something done before it, or a value of its own. `tries` = several such values: a hand that is far too weak or far too strong does the same either way, so the option has to matter for one of them. */
@@ -54,7 +54,7 @@ test('every event does something to a loc, and so does every choice it offers; n
  for(const k of things){
   const {on='usual',before=[],with:own={}}=cases[k.kind]??{},run=(o,from=on,first=before)=>goOn(from,[...first,ofKind(k,o)]),one=run(own);checkTangles(one.now,k.kind);checkTangles(one.later,k.kind)
   for(const l of [one.now,one.later]){const {far}=books(l);assert.ok(far<.01,`${k.kind}: ${far} mm of hair of one hole are missing`)}
-  const without=before.length?goOn(on,before):none[on];if(k.kind!=='habits'&&alike(one.now,without.now)&&alike(one.later,without.later))dead.push(k.kind)
+  const without=before.length?goOn(on,before):none[on];if(!lasting[k.kind]&&alike(one.now,without.now)&&alike(one.later,without.later))dead.push(k.kind)
   for(const o of k.options){if(!o.ready||ofHead.includes(`${k.kind} ${o.key}`))continue
    const {on:from=on,with:more={},tries=[{}],before:first=before,other=o.key==='every'?7:o.key==='times'?2:o.options?((own[o.key]??o.value)+1)%o.options.length:o.value===0?min(o.max,max(o.step,10*o.step)):2*o.value<=o.max?2*o.value:o.min}=cases[k.kind+' '+o.key]??{},same=o.key!=='times'&&from===on&&first===before
    const matters=tries.some(x=>{
@@ -92,6 +92,8 @@ test('what is known about a loc before and after comes out',()=>{
  // Care.
  const kept=(e,day)=>{const l=made({retwistEvery:0},[{...ofKind(eventKinds.find(k=>k.kind==='retwist')),day:60},{...ofKind(eventKinds.find(k=>k.kind===e)),day:95}]).to(day),g=l.clock.growth;let sum=0,long=0;for(const p of l.body())if(p.place>=g.at(60)&&p.place<g.at(95)-4){sum+=p.order*p.long;long+=p.long}return sum/long}
  const lasts=e=>{const fresh=kept(e,95);let low=95,high=300;while(high-low>2){const day=floor((low+high)/2);if(kept(e,day)>fresh/2)low=day;else high=day}return high-95},roll=lasts('retwist'),knot=lasts('interlock');assert.ok(knot>3*roll,`half of the order is gone after ${roll} days in a rolled root and after ${knot} in an interlocked one`)
+ // Air. A twist opens with the part of its bend that has not set, and in damp air less has. People who make locs retwist sooner there.
+ const stays=humidity=>{const of=(seed,day)=>{const l=made({retwistEvery:0,humidity,washEvery:300},[{...ofKind(eventKinds.find(k=>k.kind==='retwist')),day:60}],{seed}).to(day),g=l.clock.growth;let sum=0,long=0;for(const p of l.body())if(p.place>=g.at(20)&&p.place<g.at(60)-4){sum+=p.order*p.long;long+=p.long}return sum/long};return [11,12,13].reduce((sum,seed)=>sum+of(seed,74)/of(seed,60)/3,0)},[mild,damp]=[50,88].map(stays);assert.ok(damp<.8*mild,`of the order of a retwist ${mild} is left after two weeks, in damp air ${damp}`)
  assert.ok(held(after([{kind:'crochet'}]).now)>1.05*held(none.now),'a hook makes a loc firmer at once')
  const open=after([{kind:'combout',minutes:60}]);assert.ok(held(open.now)<.02&&open.now.counts().held===0,'what is combed out holds no longer, and the fallen hair is out');assert.ok(open.now.counts().standing===none.now.counts().standing,'the standing hair stays')
  const cut=goOn('open',[ofKind(eventKinds.find(k=>k.kind==='separate'),{tool:3,liftMm:0})]);assert.equal(cut.now.opening.left,0);assert.equal(cut.now.crossers().length,0,'scissors leave nothing that crosses');assert.ok(cut.now.opening.broke>20&&cut.now.opening.slid===0)

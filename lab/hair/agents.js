@@ -10,6 +10,17 @@ const {max,min}=Math
  * `rubs` = strokes of the towel on each place: 30 s, twice a second, two hands (assumption, 07-LIF-X05: 0 to 60 s). `pulls` = share of its coil that loose hair loses under the dryer and the comb in front of it until it gets wet again.
  * @source air 03-FRI-088 (calculated from the drying of a bundle: 10 h) and FRI-084, 085 (people who make locs: 4 to 24 h); hood FRI-086 (45 to 75 min); a towel takes about a third of the water (assumption), a blow dryer half an hour (07-LIF-W19, surface); washed in the early afternoon: assumption */
 export const drying={ways:[{name:'In the air',hours:10},{name:'Towel, then air',hours:6.5,rubs:15},{name:'Hood dryer',hours:1},{name:'Blow dryer',hours:.5,pulls:.5}],bed:8.5,soft:1/.45}
+/** Stiffness of hair in air of some humidity, against the usual 50 %: measured points, and straight lines between them [%, GPa].
+ * @source 06-fibre FIB-057, textured hair of one person, read from a figure to .1 GPa. The point at 40 % (3.7) is left out, because it lies below its neighbours by no more than that */
+const stiffIn=[[20,4.2],[30,4],[50,3.8],[60,3.8],[71,3.25],[82,2.9],[96,2.1],[100,1.65]]
+const read=(points,x)=>{const i=max(1,points.findIndex(([at],i)=>i&&at>=x)),[a,p]=points[i-1],[b,q]=points[i]??points.at(-1);return p+(q-p)*min(1,max(0,(x-a)/(b-a)))}
+export const airStiff=humidity=>read(stiffIn,humidity)/stiffIn[2][1]
+/** Hair keeps the shape in which it dries. Share of it that is left after a day in air of some humidity [%, share].
+ * @source 03-FRI-091, calculated from the law that Wortmann, Stapels and Chandra (2010) measured on single untreated hairs in air of 15 to 82 %. Water takes all of it (FRI-092), and so does air from which hair takes up a quarter of its weight: about 98 % (derived) */
+const keptIn=[[15,.76],[45,.74],[65,.66],[74,.55],[82,.49],[98,0],[100,0]]
+/** How fast strokes open a twist in air of some humidity, against the usual 50 %: hair springs back with the part of its bend that has not set.
+ * @source that it opens in proportion to this part is an assumption. Professionals say that humid air shortens the time between two retwists (06-C08) */
+export const loosens=humidity=>(1-read(keptIn,humidity))/(1-read(keptIn,50))
 /** Hair on a head [hairs], to share out what somebody puts on all of it: 650 cm2 of scalp. */
 const area=650,perMm=4.47e-3*1.3e-3
 /** Weight of product on hair, as a share of the weight of that hair. @param {number} grams - for the whole head @param {number} mm - hair of each hair that gets it @param {number} density - hairs per cm2 */

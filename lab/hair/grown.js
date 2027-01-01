@@ -23,6 +23,7 @@ import {countHoles,holeRecords,unitField,unitsInside} from '../scalp/follicle.js
 import {countedBy,headOf} from './holes.js'
 import {Schedule} from './care.js'
 import {Clock,phases} from './clock.js'
+import {lasting} from './events.js'
 import {Life} from './life.js'
 import {laws} from './laws.js'
 import {Loc,startsOf} from './loc.js'
@@ -122,7 +123,7 @@ const none=Object.freeze([])
 function goOn(loc,life,care){
  const day=loc.day,done=l=>l.filter(e=>e.day<=day),a=done(loc.care),b=done(care),more=b.slice(a.length),before=day>0?loc.life.on(day-1):null
  if(a.length>b.length||JSON.stringify(a)!==JSON.stringify(b.slice(0,a.length))||more.some(e=>e.day<day||e.kind==='sleep'||before?.washed&&e.kind==='wash'||before?.retwisted&&(e.kind==='retwist'||e.kind==='interlock')))return null
- const next=loc.with({life,care});for(const e of more)if(e.kind!=='habits')next.happen(e);return next
+ const next=loc.with({life,care});for(const e of more)if(!lasting[e.kind])next.happen(e);return next
 }
 /** A section leaves a mark every 30 days, later every twentieth part of its age, when its loc goes on from that day. So the day of the last mark is always near, and no loc stands beside a copy of itself. It keeps so many marks at most, and so many bytes: `mostBytes`, or 1.25 times the newest one when that is more. */
 const firstMarks=30,mostMarks=6,mostBytes=2.4e6,weight=({own,clock,off})=>[...own,...Object.values(clock)].reduce((sum,list)=>sum+(list.byteLength??0),off?weight(off.was):0)

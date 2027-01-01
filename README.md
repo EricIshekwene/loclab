@@ -19,7 +19,7 @@ All three show the same head. What you change in one view is there in the next.
 
 **Let the hair grow.** Drag the time track or type an exact day. Retwists, separations and everything you planned stand on the same track. There is no last day. While hair is made, the last picture lies blurred behind a card that says what is being worked out and how far it is. Then the finished hair is there, all of it at once.
 
-**Plan care for a day.** In the card Growth, add a wash, a retwist, rain, a night, a cut, a hat, bleach, swimming, two locs that become one and more, 42 kinds in all. Each has its own values and a place on the head, tells what is known about it and who says so, and can come again every few days.
+**Plan care for a day.** In the card Growth, add a wash, a retwist, rain, a night, a cut, a hat, bleach, swimming, two locs that become one and more, 43 kinds in all. Each has its own values and a place on the head, tells what is known about it and who says so, and can come again every few days.
 
 **Change the hair and the head.** Every setting has one line that says what it does and where its value comes from. Lock what should stay, press **Randomize**, and undo it right beside the button. **Apply changes together** collects several changes and makes the hair once.
 

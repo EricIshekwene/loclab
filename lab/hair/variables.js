@@ -117,8 +117,8 @@ export const variables=Object.freeze([
  row('Life','sunHours','Outdoors a day','h',1.8,[0,16,.1],{spread:{law:'logbell',sd:.6},evidence:measured,ids:'08-C13 for what it does',...sources.outdoors,
   help:'Sun weakens and bleaches the outer hairs. People in the United States spend 7.6 % of the day outdoors on average; how much that differs between people is an assumption.'}),
  // ------------------------------------------------------------ what surrounds the head
- row('Surroundings','humidity','Humidity of the air','%',50,[5,100,1],{spread:{law:'bell',sd:12},evidence:assumption,ids:'03-FRI-093, 02-COI-081',...sources.damp,
-  help:'Damp air slowly opens twists. Above about 60 % hair takes up so much water from the air that a twist slowly goes back into its own coil. That is measured on free hair; how little a loc feels of it is an assumption.'}),
+ row('Surroundings','humidity','Humidity of the air','%',50,[5,100,1],{spread:{law:'bell',sd:12},evidence:assumption,ids:'03-FRI-093, 02-COI-081, FIB-057',...sources.damp,
+  help:'Damp air slowly opens twists. Above about 60 % hair takes up so much water from the air that a twist slowly goes back into its own coil. That is measured on free hair; how little a loc feels of it is an assumption. Hair is a tenth stiffer in air of 20 % than at 50 %, and a fifth softer at 80 %. A retwist opens twice as fast at 85 %, because hair keeps less of the shape in which it has dried.'}),
  row('Surroundings','hardWater','Hard water','share',.3,[0,1,.05],{spread:{law:'even',low:0,high:1},evidence:measured,ids:'03-FRI-112, 113',...sources.hardWater,
   help:'Lime makes locs dull and heavier. 1 = very hard: each wash leaves lime, up to 0.8 % of the weight of the hair. It holds lint. It was not seen to change how much force combing takes.'}),
  row('Surroundings','dust','Lint and dust','x usual',1,[0,50,.1],{spread:{law:'logbell',sd:.7},evidence:assumption,ids:'08-G01, G05',...sources.nobody,help:'How much lint gets into the locs. Work with wool, towels, wood or plaster brings many times more.'}),

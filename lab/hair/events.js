@@ -8,6 +8,7 @@
 // the option of that name has one of these numbers, and a form need not show it otherwise.
 // Habits (a wash every n days, a cover at night) are values of the person and make their own events; a single event of the same kind
 // on the same day takes their place, and after a wash or a retwist of the whole head the next one is counted from there.
+// Two kinds are no acts but change such values from their day on (`lasts`): new habits and other surroundings. Their options have the names of the values.
 // The first sentence of every `help` says in at most nine words what a thing does, because that alone is shown at first. What else is known follows behind it.
 // A help text that begins with "0 = word." names what nothing at all stands for, and the sentence after it is the first one.
 // Where a number comes from: `who`, `source`, `url` in words (sources.js), `ids` = rows of the research files behind it. `fact` = what is
@@ -34,6 +35,8 @@ const part=choice('part','Part of the loc',['All of it','New growth','All but th
 const again=[number('every','Again every','days',0,0,3650,1,'input',[S.choice],'0 = only once. Days until it comes again.'),number('times','How often','',0,0,10000,1,'input',[S.choice],'0 = for ever. How often it comes in all. Only counts when it comes again.')]
 /** Hair that is worked in, and how: names in the order of `kinds` and `ways` in added.js. */
 const brought=choice('hair','Hair',['Tightly curled human hair','Straight human hair','Synthetic hair with grip','Smooth synthetic hair','A finished loc'],0,assumption,[S.fibres],'Smooth hair slides out more easily. The first and the last are like the hair of this head.'),worked=choice('how','How',['With a hook','Braided in','Wrapped round'],0,professional,[S.attaching],'Only a hook ties both hairs at once. A shop calls that "most secure and long-lasting", a shop writes. What is braided or wrapped in is easier to take out again.')
+/** A value of the person as an option, with its range, its source and what is said about it. */
+const ofPerson=key=>{const {label,unit,value,min,max,step,evidence,who,source,url,ids,help}=variables.find(v=>v.key===key);return number(key,label,unit,value,min,max,step,evidence,[{who,source,url},ids],help)}
 /** For what a hand does: tools that pull, not scissors. */
 const byHand={tool:[0,1,2]}
 /** What is known about a loc before and after such a thing, or that nobody knows it. */
@@ -71,10 +74,11 @@ export const eventKinds=Object.freeze([
  kind('Care','trimfuzz','Trim loose ends','Cuts hair that stands out from the loc.',[number('mm','Shorter than','mm',2,.5,20,.5,'input',[S.choice],'How much of each loose end stays.'),...again],{...unknown('How much hair it takes was never measured.')}),
  kind('Care','closetip','Close the end','Hooks the end through itself until it is round.',[],{...unknown('How firm such an end is was never measured.')}),
  kind('Care','brush','Brush or comb over the locs','Takes lint off and roughens the surface. Loose hair is combed, locked hair is not.',[number('strokes','Strokes','',30,1,1000,1,'input',[S.choice],'How often the brush goes over the locs.'),...again],{...fact('Hair of this kind that is combed every day breaks about once in four months.',derived,[S.combed,'08-B05, B06'])}),
+ kind('Changes','surroundings','Other surroundings','Air, sun and water change from this day on.',['humidity','sunHours','dust','hardWater'].map(ofPerson),{where:'head',lasts:true,...fact('In air of 65 % humidity half of the shape that hair got by drying was gone after 43 minutes, at 90 % after 4 minutes.',measured,[S.damp,'03-FRI-093'])}),
  kind('Changes','habits','New habits','Changes the care from this day on.',[
   number('washEvery','Washed every','days',14,1,3650,1,professional,[S.washing,'07-D01, W01 to W10'],'Days from one wash to the next.'),number('retwistEvery','Retwisted every','weeks',5,0,520,1,professional,[S.retwist,'06-P10, P12, P19'],'0 = never again. Weeks from one retwist to the next.'),
   choice('retwistBy','Retwisted by',['Palm roll','Comb twist','Interlock'],0,'input',[S.choice],'How new growth is worked into the locs.'),choice('nightCover','Sleeps on',['Cotton','Satin or silk','Satin bonnet'],1,'input',[S.choice],'What the hair rubs on at night.'),
-  choice('separateBy','Roots separated',['Never','With a retwist','After every wash too','Every day'],1,'input',[S.separateHabit,'06-S16, S17'],'How often neighbouring roots are drawn apart.')],{where:'head',...fact('Somebody who separated the roots after every wash had single locs after six months without a retwist.',professional,[S.separateHabit,'06-T16'])}),
+  choice('separateBy','Roots separated',['Never','With a retwist','After every wash too','Every day'],1,'input',[S.separateHabit,'06-S16, S17'],'How often neighbouring roots are drawn apart.')],{where:'head',lasts:true,...fact('Somebody who separated the roots after every wash had single locs after six months without a retwist.',professional,[S.separateHabit,'06-T16'])}),
  kind('Changes','start','Start locs','Makes locs out of loose hair. What is locked already stays as it is.',[choice('how','How',starts,0,professional,[S.starting,'05-L01 to L05'],'How loose hair is made into locs.'),when({how:[0,1,3,6,7]},number('gel','Gel','g',20,0,80,1,assumption,[S.startGel,'05-T40'],'Gel that holds fresh coils and twists. For the whole head. Only coils, twists and palm rolls take some.')),number('count','Number of locs','',0,0,800,1,'input',[S.choice],'0 = as now. Another number parts the whole head anew. That is done as with new parts.')],{...fact('Backcombing takes 20 to 30 % of the length, a start with a hook 10 to 20 %.',professional,[S.starting,'05-L01, L03'])}),
  kind('Changes','combine','Combine locs','Makes neighbouring locs one from now on. Two or more that stand side by side. Each keeps its name and its hairs.',[choice('how','How',['With a hook','Twisted round each other'],0,professional,[S.joining,'06-J14'],'A hook ties them at once. It draws hair of one through the other. Without it they only grow together, as far as they find loose ends.'),number('upToMm','From the skin up to','mm',0,0,1500,1,professional,[S.joining,'06-J13, J14, J16'],'0 = all along. How far from the skin they join. A short stretch makes one root with two locs on it.')],{where:'locs',...fact('Left to itself a pair needs 12 to 18 months until it is one; twisted together, 6 to 12; with a hook it is one at once.',professional,[S.joining,'06-J14'])}),
  kind('Changes','split','Split a loc','Makes two locs out of one. It is divided along its length. Each half keeps the hairs of its own half of the root. What holds the halves together slides out, breaks or is cut. Locs that somebody combined come apart where they met.',[
@@ -108,6 +112,8 @@ export const eventKinds=Object.freeze([
 ])
 /** The same list by name. */
 export const eventKind=Object.freeze(Object.fromEntries(eventKinds.map(k=>[k.kind,k])))
+/** The kinds that change values of the person from their day on, and which ones. */
+export const lasting=Object.freeze(Object.fromEntries(eventKinds.filter(k=>k.lasts).map(k=>[k.kind,Object.freeze(k.options.map(o=>o.key))])))
 
 /** Checks a list of events, fills in what was left out and sorts it by day. Never changes the list that is given.
  * @param {object[]} list - events as described above

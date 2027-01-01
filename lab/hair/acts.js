@@ -80,6 +80,7 @@ export const acts={
  // ---------------------------------------------------------------- life
  sleep(){}, // the strokes of this night take the place of the usual ones, see `#days` in loc.js
  habits(){}, // life.js
+ surroundings(){}, // life.js
  lice(){}, // life.js: weeks of scratching
  move(l,e){l.act({wet:sweat(e),seeps:sweatMm,strokes:strokesOf.moving(e)})},
  hat(l,e){l.act({strokes:strokesOf.covered(e)})},

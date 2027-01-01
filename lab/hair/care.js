@@ -5,6 +5,7 @@
 // change on one loc leaves all others as they are.
 import {adjacent} from '../grid.js'
 import {regionAt} from './areas.js'
+import {lasting} from './events.js'
 const {ceil,floor,max,min}=Math
 /** Kinds with which somebody separates the roots, or may do so by habit. */
 const parts=new Set(['separate','retwist','interlock','wash'])
@@ -35,12 +36,12 @@ export function careOf(events,sections,holes){
  return out
 }
 /** The acts of one loc by day. An event comes once, or again every `every` days, `times` times or for ever when that is 0. Some go on by themselves until they are over: a fungus breaks hairs every two weeks until it is healed, and beads come off again.
- * Nothing is worked out in advance, so there is no last day. Nights and habits are no acts: they change what a day brings (loc.js, life.js). */
+ * Nothing is worked out in advance, so there is no last day. Nights, habits and surroundings are no acts: they change what a day brings (loc.js, life.js). */
 export class Schedule{
  #list
  /** @param {object[]} care - list of one loc, or of a case, in its order */
  constructor(care){
-  this.#list=care.filter(e=>e.kind!=='sleep'&&e.kind!=='habits').flatMap(e=>{
+  this.#list=care.filter(e=>e.kind!=='sleep'&&!lasting[e.kind]).flatMap(e=>{
    const every=e.every??0,own={e,first:e.day,every,times:every?e.times||Infinity:1}
    return e.kind==='fungus'?[{...own,every:fungusDays,times:max(1,ceil(7*e.weeks/fungusDays))}]:e.kind==='beads'&&e.forDays>0?[own,{...own,first:e.day+e.forDays,e:{...e,off:true}}]:[own]
   })
