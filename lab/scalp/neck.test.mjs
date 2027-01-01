@@ -133,10 +133,10 @@ test('when there is no room for another place in the skin, the loc that is left 
     const now=against()
     assert.ok(hypot(...there.map((x,k)=>now[k]-x))<.02,'the root of the first loc went from '+there+' to '+now)
    }
-   // Its next pull starts from there, and brings it home.
+   // Its next pull starts from there, and brings it home. The skin creeps back slowly after 14.8 N: 0.24 mm are left after 10 s, 0.12 after 13 and 0.02 after 27.
    pull(sim,'L01.06',6,5,15)
    assert.ok(scalp.sites.has('loc:L01.06'))
-   for(let i=0;i<900;i++)sim.integrate()
+   for(let i=0;i<1200;i++)sim.integrate()
    assert.ok(hypot(...root(sim).shift)<.2,'the root of the first loc is still '+hypot(...root(sim).shift)+' mm off')
   }
   assert.ok(far(after[0],after[2])<1,'the first loc jumped by '+far(after[0],after[2])+' mm when its place was given up')

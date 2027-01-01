@@ -74,6 +74,10 @@ test('a saved case opens as the same body, and the drawing notices that two locs
  const [a,c]=[now,again].map(sim=>guides(sim,ids)[0]);assert.deepEqual(c.part,a.part);assert.deepEqual(c.line,a.line);assert.equal(sectionKey(c,again.settings),sectionKey(a,now.settings));assert.notEqual(sectionKey(a,now.settings),sectionKey(guides(loose,ids)[0],loose.settings))
 })
 test('opened again they are two locs, each on its own line',async()=>{
- const ids=pairs[0],loose=await open(ids,[],200),now=await open(ids,[combine(ids,{day:150,how:1}),{kind:'split',day:180,where:{locs:ids},tool:3}],200),h=guides(now,ids),was=guides(loose,ids)
- for(const [i,g] of h.entries()){assert.equal(g.part,undefined);assert.ok(apart(g.line.at(-1),was[i].line.at(-1))<5,`the tip of ${ids[i]} is ${apart(g.line.at(-1),was[i].line.at(-1))} mm from where it was before`)}
+ // The tool has cost both of them hair: they are a sixth lighter and a third softer than before, so they hang a little differently (5 and 11 mm at the tips). As they are drawn they lie where they lay.
+ const ids=pairs[0],events=[combine(ids,{day:150,how:1}),{kind:'split',day:180,where:{locs:ids},tool:3}]
+ for(const [hangs,most] of [[true,15],[false,5]]){
+  const [loose,now]=await Promise.all([[],events].map(async list=>{const sim=new Simulation(engine,'pair').open({...hairBase,'hair.on':true,ageDays:1,hangs});sim.showPair(ids);sim.setEvents(list);await sim.grow({ageDays:200});return sim})),h=guides(now,ids),was=guides(loose,ids)
+  for(const [i,g] of h.entries()){const tip=g.line.at(-1),[own,other]=[was[i],was[1-i]].map(w=>apart(tip,w.line.at(-1)));assert.equal(g.part,undefined);assert.ok(own<most&&own<other,`the tip of ${ids[i]} is ${own} mm from where it was before, and ${other} mm from where the other one was`)}
+ }
 })

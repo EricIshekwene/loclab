@@ -100,9 +100,10 @@ test('no loc hangs between the eye and a window, and the locs around it stay who
   const {point,normal,toward,halfWidth,reach}=view,along=cross(normal,toward),eye=mix(normal,1,toward,1).map(x=>x/hypot(...mix(normal,1,toward,1)))
   const shown=new Map(locs.map(h=>[h.id,hangsOver(h.flat,h.r,view,h.id===id)])),place=(x,y,z)=>point.map((p,k)=>p+x*along[k]+y*toward[k]+z*normal[k]),sights=[]
   for(let i=-4;i<=4;i++){for(let k=0;k<4;k++)sights.push(place(2.2*i,.05,-.3-1.6*k));for(let k=1;k<4;k++)sights.push(place(2.2*i,4*k,-5.5))}
-  // The first 12 mm are a flat fan of root hairs that one sees through.
-  const blocked=end=>sights.filter(o=>locs.some(h=>h.line.some((p,j)=>j+1<h.line.length&&(j+1)*h.step>12&&j*h.step<end(h)&&apart(o,eye,p,h.line[j+1])<h.r))).length/sights.length
-  assert.ok(blocked(h=>h.L)>=hung,id+' was free before');assert.ok(blocked(h=>shown.get(h.id))<.08,id+' is still covered: '+blocked(h=>shown.get(h.id)))
+  // The first 12 mm are a flat fan of root hairs that one sees through. The last piece counts as far as it is drawn.
+  const tip=(h,j,end)=>mix(h.line[j],max(0,1-(end-j*h.step)/h.step),h.line[j+1],min(1,(end-j*h.step)/h.step))
+  const blocked=end=>sights.filter(o=>locs.some(h=>h.line.some((p,j)=>j+1<h.line.length&&(j+1)*h.step>12&&j*h.step<end(h)&&apart(o,eye,p,tip(h,j,end(h)))<h.r))).length/sights.length
+  assert.ok(blocked(h=>h.L)>=hung,id+' was free before');assert.ok(blocked(h=>shown.get(h.id))<.02,id+' is still covered: '+blocked(h=>shown.get(h.id)))
   // The same space once more, by the way to each of its walls.
   const walls=[[[0,0],mix(toward,cos(funnel.back),normal,-sin(funnel.back)),0],[[0,reach],mix(toward,-cos(funnel.front),normal,sin(funnel.front)),1],[[halfWidth,0],mix(along,-cos(funnel.side),normal,sin(funnel.side)),1],[[-halfWidth,0],mix(along,cos(funnel.side),normal,sin(funnel.side)),1]].map(([[x,y],n,wide])=>({from:place(x,y,0),n,wide}))
   const inFront=(p,r)=>dot(minus(p,point),normal)>0&&walls.every(w=>dot(minus(p,w.from),w.n)>-r*w.wide)

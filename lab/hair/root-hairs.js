@@ -12,7 +12,7 @@
 import {BufferAttribute,BufferGeometry} from 'three'
 import {footprint} from '../follicles.js'
 import {coil} from './fibre.js'
-import {bendOf,dampOf,grownTo,hairsAlong} from './grown.js'
+import {bendOf,dampOf,grownTo,guideFor,hairsAlong} from './grown.js'
 import {loadedInside} from './inside.js'
 import {log} from './mathx.js'
 import {draw,purposes as P} from './random.js'
@@ -75,13 +75,23 @@ function heldBy(loc,holds,first,s){
  }
  return {force,give,hidden,opens}
 }
+/** Shares of the hairs for which the guide of every loc tells `fixedBelow`, so that nobody has to grow the loc again for it: .6 is as far down as a hand can hold it, .95 is where it is one body (lab/scalp). */
+const shares=[.6,.95]
+/** How far up a loc the hairs of its root end, for its guide.
+ * @param {object} S - the loc, see `grownTo` @param {number[]} [list] - shares of the hairs that are fixed below that height [share]
+ * @returns {number[]} height over the skin along the loc for each share [mm], 0 when the loc has no hair in the skin
+ * @equation the value at the share in the sorted list of the heights of all second holds
+ */
+export function fixedIn({loc,shape:S},list=shares){
+ const {mm,place}=firstHolds(loc,1),{loose}=firstHolds(loc),heights=[]
+ for(let k=0;k<loc.holes;k++){if(!(mm[k]>0)||loose[k])continue;const q=min(S.n,max(0,place[k]/piece-S.first)),i=min(S.n-1,floor(q));heights.push(S.s[i]+(q-i)*(S.s[i+1]-S.s[i]))}
+ heights.sort((a,b)=>a-b);return list.map(share=>heights.length?heights[floor(share*(heights.length-1))]:0)
+}
 /** How far up a loc the hairs of its root end: below that it is a net of single hairs, above it is one body.
  * @param {object} h - guide of the loc @param {object} s - settings of the case @param {number} share - share of the hairs that are fixed below that height [share]
  * @returns {number} height over the skin along the loc [mm], 0 when the loc has no hair in the skin
- * @equation the value at `share` in the sorted list of the heights of all second holds
+ * @equation see `fixedIn`
  */
 export function fixedBelow(h,s,share){
- const {loc,shape:S}=grownTo(h,s,footprint(h,s).hairs),{mm,place}=firstHolds(loc,1),{loose}=firstHolds(loc),heights=[]
- for(let k=0;k<loc.holes;k++){if(!(mm[k]>0)||loose[k])continue;const q=min(S.n,max(0,place[k]/piece-S.first)),i=min(S.n-1,floor(q));heights.push(S.s[i]+(q-i)*(S.s[i+1]-S.s[i]))}
- return heights.length?heights.sort((a,b)=>a-b)[floor(share*(heights.length-1))]:0
+ const count=footprint(h,s).hairs,k=shares.indexOf(share);return k<0?fixedIn(grownTo(h,s,count),[share])[0]:guideFor(h,s,count).fixed[k]
 }

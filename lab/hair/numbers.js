@@ -357,7 +357,7 @@ within('levers.js',[['','',14,'The other places that stand for a whole head, and
 within('even.js',[['','',4,'Outermost place and first columns of the grid as in lab/grid.js, and a number that stands for "never"',computing]])
 within('person.js',[['','',4,'Heads that are kept aside (9001 to 9112), tries, largest number of a head',computing]])
 within('record.js',[['','',1,'Rounding',computing]])
-within('root-hairs.js',[['','',5,'Points of a guide line, rounding',computing]])
+within('root-hairs.js',[['','',7,'Points of a guide line, rounding, the two shares of the root hairs whose heights every guide keeps (0.6 and 0.95, asked for by the scalp)',computing]])
 within('settings.js',[['','',1,'Rounding',computing]])
 within('square.js',[['','',17,'Number of a head, points of a hair, smooth curve through points, rounding',computing]])
 within('summary.js',[['','',1,'Rounding',computing]])

@@ -306,7 +306,7 @@ const settings={
   spread:evenLog(1,10,'1 to 10 times its loose hairs, an assumption'),
   who:'nobody: no loc was ever bent in a test',
   rows:['07-W04'],
-  note:'How much stiffer a loc 7 mm thick is than the same hairs side by side when they slide freely. Glued solid it would be some hundred times. What comes on top of the loose hairs is the felt between them. It grows faster with the thickness than they do, so a thinner loc gets less of it and a thicker one more. With 2, a loc 7 mm thick stands up by itself to about 10 cm and falls over when it is longer.'},
+  note:'How much stiffer a loc 7 mm thick is than the same hairs side by side when they slide freely. Glued solid it would be some hundred times. What comes on top of the loose hairs is the felt between them. It grows faster with the thickness than they do, so a thinner loc gets less of it and a thicker one more. With 2, a loc 7 mm thick stands up by itself to about 10 cm and falls over when it is longer. A loc made of real hairs does not use this number: there it follows from how firmly the hairs hold each other.'},
  locFriction:{group:'The loc itself',title:'Friction of a loc on the scalp',unit:'ratio',value:.3,min:0,max:1,step:.05,kind:'assumption',
   spread:even(.2,.45,'0.2 to 0.45, an assumption'),
   who:'nobody for a loc. Nearest: helmet lining on the scalp of 5 cadaver heads',

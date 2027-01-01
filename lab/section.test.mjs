@@ -10,9 +10,9 @@ import {Simulation} from './simulation.js'
 createRequire(import.meta.url)('../sim-engine.js')
 const engine = globalThis.LabEngine, sum = list => list.reduce((a, b) => a + b, 0)
 
-// How far the holes lean apart in two drawings [degrees].
+// How far the holes lean apart in two drawings [degrees]. By the way between the tips of both directions: that is exactly 0 for equal ones, the arc of a cosine is not.
 function lean(a, b, count) {
-  const all = Array.from({length: count}, (_, k) => Math.acos(Math.min(1, sum([0, 1, 2].map(q => a[3 * k + q] * b[3 * k + q])))) * 180 / Math.PI).sort((x, y) => x - y)
+  const all = Array.from({length: count}, (_, k) => 2 * Math.asin(Math.min(1, Math.hypot(...[0, 1, 2].map(q => a[3 * k + q] - b[3 * k + q])) / 2)) * 180 / Math.PI).sort((x, y) => x - y)
   return all[count >> 1]
 }
 
