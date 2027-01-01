@@ -17,7 +17,7 @@ async function hair(app, not = []) {
     for (let ring = 0; ring < 40; ring++) for (let i = 0; i < Math.max(1, 6 * ring); i++) {
       const turn = 2 * Math.PI * i / Math.max(1, 6 * ring), x = Math.round(middle.x + 4 * ring * Math.cos(turn)), y = Math.round(middle.y + 4 * ring * Math.sin(turn))
       if (document.elementFromPoint(x, y) !== canvas) continue
-      const aim = viewer.aimAt(x, y, touch, viewer.pick(x, y)?.distance), found = await lab.ask('hairAt', aim.ray, aim.tolerance, aim.pixel)
+      const aim = viewer.aimAt(x, y, touch, viewer.pick(x, y)), found = await lab.ask('hairAt', aim.ray, aim.tolerance, aim.pixel, aim.skin)
       if (found && !found.free && !not.includes(found.serial)) return {x, y, id: found.id, serial: found.serial}
     }
     return null
@@ -32,7 +32,7 @@ async function over(app, serial) {
     for (const place of line.slice(1).reverse()) {
       const at = viewer.locate(place), x = Math.round(at.x), y = Math.round(at.y)
       if (!at.inside || document.elementFromPoint(x, y) !== canvas) continue
-      const aim = viewer.aimAt(x, y, touch, viewer.pick(x, y)?.distance), found = await lab.ask('hairAt', aim.ray, aim.tolerance, aim.pixel)
+      const aim = viewer.aimAt(x, y, touch, viewer.pick(x, y)), found = await lab.ask('hairAt', aim.ray, aim.tolerance, aim.pixel, aim.skin)
       if (found?.serial === serial) return {x, y, id: found.id, serial}
     }
     return null

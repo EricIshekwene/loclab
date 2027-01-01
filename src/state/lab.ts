@@ -495,7 +495,7 @@ class Lab {
     this.pointing = true
     for (let asked: Aim | null | undefined; asked !== this.aim;) {
       asked = this.aim
-      const found = asked && await this.ask('hairAt', asked.ray, asked.tolerance, asked.pixel).catch(() => null) as FoundHair | null
+      const found = asked && await this.ask('hairAt', asked.ray, asked.tolerance, asked.pixel, asked.skin).catch(() => null) as FoundHair | null
       this.pointed = performance.now()
       if (found || this.lit) this.viewer.point(this.aim && found ? found.line : null)
       this.lit = this.aim && found ? found.id : ''
@@ -507,7 +507,7 @@ class Lab {
   // A click takes one hair out of its loc, so that it can be looked at and
   // pulled. Nothing has to be chosen before.
   private async pickHair(aim: Aim) {
-    const found = await this.call('hairAt', aim.ray, aim.tolerance, aim.pixel) as FoundHair | null | undefined
+    const found = await this.call('hairAt', aim.ray, aim.tolerance, aim.pixel, aim.skin) as FoundHair | null | undefined
     if (!found) { if (found === null) toast('No hair there. Zoom in a little and press right on a hair.'); return }
     if (found.free) await this.call('selectHair', found.id)
     else {
@@ -520,7 +520,7 @@ class Lab {
   // A drag takes the hair under the pointer right where it is touched.
   private async holdHair(aim: Aim) {
     void this.point(null)
-    const held = await this.call('pullHair', aim.ray, aim.tolerance, aim.pixel) as {id: string; index: number; at: number[]} | null | undefined
+    const held = await this.call('pullHair', aim.ray, aim.tolerance, aim.pixel, aim.skin) as {id: string; index: number; at: number[]} | null | undefined
     if (!held) return null
     this.grip = {id: held.id, index: held.index}
     return held.at
