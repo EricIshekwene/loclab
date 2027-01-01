@@ -62,6 +62,14 @@ export const testLength=50
  */
 export const rootKeys=['wide','thin','holdFactor','phase','weak','rootLength']
 
+/** Phase of a hair that is ready to fall. The others are 0 growing, 1 shrinking and 2 resting.
+ * @returns {number} number of the phase [none]
+ * @equation none, a name
+ * @source follicle.js, `settlePhase`
+ * @limits none
+ */
+export const readyPhase=3
+
 // Below this pull the tent law is made straight, so that it has a finite slope at zero.
 const tentStart=1e-5
 /** Smallest and largest force unit of the look-up tables.
@@ -282,7 +290,7 @@ export function hairLaw(records,settings,options={}){
   axial[i]=fibre.modulus*area[i]
   yieldN[i]=fibre.yieldStress*area[i]
   coilN[i]=coilScale(bending[i],restRatio,settings.curlRadius)
-  hold[i]=records.phase[i]===3?fixed.holdReady*poreDraw(records,i,0x3c6ef372,round_):middle[records.phase[i]]*records.holdFactor[i]
+  hold[i]=records.phase[i]===readyPhase?fixed.holdReady*poreDraw(records,i,0x3c6ef372,round_):middle[records.phase[i]]*records.holdFactor[i]
   // A root gives in proportion to its own length. A resting one is short.
   const part=(records.rootLength?.[i]??(records.phase[i]>1?fixed.clubLength:fixed.rootLength))/fixed.rootLength // not a limit: roots without a length of their own get the usual one
   const slide=slipLaw(hold[i],first20mN*part,settings.slipAtRelease*part)

@@ -5,6 +5,14 @@ const line = (app, id) => app.look(id => [...lab.viewer.hair.find(id).live], id)
 const apart = (a, b) => Math.max(...a.map((v, i) => Math.abs(v - b[i])))
 const pair = app => app.look(() => lab.case.pair)
 const tool = app => app.look(() => lab.state.tool)
+// How far the middle line of a loc runs past a place on the screen, as a share of its own radius there.
+const beside = (app, id, [x, y]) => app.look(([id, x, y]) => {
+  const {viewer} = lab, {live, info} = viewer.hair.find(id), at = Array.from({length: live.length / 3}, (_, i) => viewer.locate(live.subarray(3 * i, 3 * i + 3)))
+  return Math.min(...at.slice(1).map((b, i) => {
+    const a = at[i], dx = b.x - a.x, dy = b.y - a.y, t = Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / (dx * dx + dy * dy || 1)))
+    return Math.hypot(a.x + t * dx - x, a.y + t * dy - y) / (info.radius * viewer.rig.density(a.depth))
+  }))
+}, [id, x, y])
 // Grab a loc at a share of its length and draw it so far to the side that it is
 // tight: `more` times as far from its root as it is long up to the hand, on the
 // side where the screen has more room. Where a narrow screen ends before that,
@@ -12,7 +20,7 @@ const tool = app => app.look(() => lab.state.tool)
 async function tight(app, id, share, more = 1.06) {
   const from = await app.on(id, share)
   const [to, fits] = await app.look(([id, [x, y], more]) => {
-    const {viewer} = lab, {live} = viewer.hair.find(id), hit = viewer.pick(x, y, 0), root = viewer.locate(live.subarray(0, 3))
+    const {viewer} = lab, {live} = viewer.hair.find(id), hit = viewer.pick(x, y), root = viewer.locate(live.subarray(0, 3))
     let long = 0
     for (let i = 3; i <= 3 * hit.index; i += 3) long += Math.hypot(live[i] - live[i - 3], live[i + 1] - live[i - 2], live[i + 2] - live[i - 1])
     const across = root.x + long * more * viewer.rig.density(root.depth) * (root.x < innerWidth / 2 ? 1 : -1)
@@ -38,8 +46,8 @@ test('tools: pull a loc', async ({app}) => {
     await expect(label).toContainText(/^(?!0\.0+ N)[\d.]+ N · [\d.]+ k?g/)
     await expect(label).toContainText(/skin up \d/)
     await expect.poll(away).toBeGreaterThan(8)
-    // The place that was grabbed is under the hand.
-    await expect.poll(() => app.look(([x, y]) => lab.viewer.pick(x, y)?.id, to)).toBe(id)
+    // The loc is under the hand, also where the other one hangs in front of it.
+    await expect.poll(() => beside(app, id, to)).toBeLessThan(1)
   })
   await pull()
   // Nothing holds it any more, so it swings home by itself. Then time stands still.

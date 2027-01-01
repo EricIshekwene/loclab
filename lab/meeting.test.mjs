@@ -6,7 +6,8 @@ import {createRequire} from 'node:module'
 import {Simulation} from './simulation.js'
 
 createRequire(import.meta.url)('../sim-engine.js')
-const fresh = () => { const sim = new Simulation(globalThis.LabEngine, 'pair', {scalp: false}); sim.open(); return sim }
+// The numbers of the older version belong to locs of 130 kg/m³. A new case starts from 230.
+const fresh = () => { const sim = new Simulation(globalThis.LabEngine, 'pair', {scalp: false}); sim.open({density: 130}); return sim }
 const hairs = sim => [sim.carried, sim.owners().map(h => h.feed?.xyz)]
 
 test('in one go or in pieces: the same numbers, and those of the version before the redesign', () => {

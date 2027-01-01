@@ -127,7 +127,14 @@ export class Host{
     * @source `most` in index.js
     * @limits none
     */
-   get most(){return host.scalp.most}
+   get most(){return host.scalp.most},
+   /** How far the skin has moved so far, there and back counted together.
+    * @returns {number} at every place at most this far since the case was opened; only grows [mm]
+    * @equation none, passes the question on
+    * @source `blend` in index.js
+    * @limits none
+    */
+   get swept(){return host.scalp.swept}
   }
  }
 
@@ -139,14 +146,15 @@ export class Host{
   * @param {object[]} options.plots - pieces of scalp with single hairs, see `plant` in index.js [rad]
   * @param {object} options.settings - all settings of the case [as in lab/settings.js]
   * @param {number} options.gravity - weight under which the locs came to rest [m/s2]
+  * @param {number} options.density - density of the dry locs when they came to rest [kg/m3]
   * @param {(object|null)} options.saved - result of `snapshot`, or null for rest [none]
   * @returns {undefined} fills scalp
   * @equation none, bookkeeping
   * @source index.js
   * @limits none
   */
- plant({strands,plots=[],settings,gravity,saved=null}){
-  const old=this.scalp,scalp=createScalp({settings:scalpOf(settings),width:settings.width,depth:settings.depth,seed:settings.seed,day:settings.ageDays,gravity,drawn:this.hairs,ledger:old?.ledger,cuts:old?.cuts})
+ plant({strands,plots=[],settings,gravity,density=settings.density,saved=null}){
+  const old=this.scalp,scalp=createScalp({settings:scalpOf(settings),width:settings.width,depth:settings.depth,seed:settings.seed,day:settings.ageDays,gravity,density,drawn:this.hairs,ledger:old?.ledger,cuts:old?.cuts})
   if(old)scalp.inherit(old)
   scalp.plant(strands,plots)
   this.scalp=scalp;this.slipMm=0;this.revision++
@@ -183,7 +191,7 @@ export class Host{
  // ---- Time ----------------------------------------------------------------
 
  /** Lets one step of a running case pass for skin and roots.
-  * @param {object} world - {strands, head: {position, quaternion}, gravity, hand} at the start of the step, see `step` in index.js [mm, none, m/s2]
+  * @param {object} world - {strands, head: {position, quaternion}, gravity, density, hand} at the start of the step, see `step` in index.js [mm, none, m/s2, kg/m3]
   * @param {object[]} released - single hairs; those that are lost are taken out or shortened [none]
   * @returns {object[]} what gave in this step, see `take`
   * @equation see `Scalp.step`

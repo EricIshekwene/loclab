@@ -18,7 +18,7 @@
 // already hangs on the hairs. `weight` finds that small stretch once, and all
 // movement is measured from the drawn pose.
 import {constantsOf} from './evidence.js'
-import {gramForce,hairLaw,makeTies} from './strand.js'
+import {gramForce,hairLaw,makeTies,readyPhase} from './strand.js'
 
 const {abs,cos,hypot,max,min,pow,sin,sqrt}=Math
 const fixed=constantsOf()
@@ -424,14 +424,15 @@ export function createBundle({records,anchors,contour,chord=null,settings,sheetG
   * @param {number[]} force - weight of the loc and other steady loads [N]
   * @param {number[]} moment - their moment about the neck centre [N mm]
   * @returns {object} {stretchMm, supportN}: largest stretch of a hair under the weight; part of the weight the hairs cannot carry in this pose [mm, N]
-  * @equation offset_i = J_i xi with sum f_i(drawn distance + offset_i) J_i = weight, J = direction and arm x direction
+  * @equation offset_i = J_i xi with sum f_i(drawn distance + offset_i) J_i = weight, J = direction and arm x direction; J = 0 for a hair that is ready to fall
   * @source scalp plan, rule "rest state is the pose we see"
-  * @limits bundle-rest-support
+  * @limits bundle-rest-support, bundle-ready-loose
   */
  function hang(force,moment){
   const load=[...force,...moment],xi=new Float64Array(6),J=new Float64Array(6*count)
   place()
-  for(let i=0,j=0;i<count;i++,j+=3)J.set([way[j],way[j+1],way[j+2],arm[j+1]*way[j+2]-arm[j+2]*way[j+1],arm[j+2]*way[j]-arm[j]*way[j+2],arm[j]*way[j+1]-arm[j+1]*way[j]],6*i)
+  // A hair that is ready to fall has slid out until it was slack: it keeps its row of zeros.
+  for(let i=0,j=0;i<count;i++,j+=3)if(records.phase[i]!==readyPhase)J.set([way[j],way[j+1],way[j+2],arm[j+1]*way[j+2]-arm[j+2]*way[j+1],arm[j+2]*way[j]-arm[j]*way[j+2],arm[j]*way[j+1]-arm[j+1]*way[j]],6*i)
   /** Fills the stretch of all hairs for one small movement and adds up what is missing.
    * @param {Float64Array} at - three shifts and three angles [mm, rad]
    * @returns {number} size of the missing load [N]
@@ -703,6 +704,7 @@ export const limits=[
  {id:'bundle-straight',where:'createBundle, place',what:'A hair pulls along the straight line from its pore to its end. It does not press on other hairs.',why:'Contact between 700 hairs is beyond a live model.',effect:'Friction and bunching among the root hairs are missing. They would spread the load over neighbours.',evidence:'assumption'},
  {id:'bundle-origin',where:'createBundle, settle',what:'The built-in solver needs the place of the neck (`anchors.origin`), which the shared plan did not list.',why:'Moments need an arm.',effect:'Without it `law` and `fail` with your own solver still work, `settle` stops with a message.',evidence:'derived'},
  {id:'bundle-rest-support',where:'createBundle, hang, hangLimit',what:'The weight may hide at most 3 mm of stretch in the drawn pose, found in at most 80 steps, each cut at most 12 times. What the hairs cannot carry is held by a constant push from outside. `restReport.supportN` gives its size.',why:'A loc that lies on the head or on its neighbours is not held by its hairs alone.',effect:'The drawn pose is always the balance at rest. The constant push also stands for bent roots, whose own shape is not known.',evidence:'assumption'},
+ {id:'bundle-ready-loose',where:'createBundle, hang',what:'A hair that is ready to fall carries nothing while the loc rests. It pulls only once the loc has moved away from the drawn pose.',why:'Its root holds 0 to 5 mN. Under the steady weight of a loc it slides out by the tenth of a millimetre that makes it slack. How fast such a root slides was never measured.',effect:'Such a hair comes out at the first touch without moving the loc. When it still had a share of the weight, up to 4 of 5 mN on one straight hair, a one-year loc came to rest half a degree beside its place.',evidence:'assumption'},
  {id:'bundle-push',where:'push',what:'Hairs that are squeezed shorter than their rest shape push back with the same coil law, down to a span of zero.',why:'A loc stands up on its roots, so squeezed hairs do push. No test was found.',effect:'700 hairs push with at most 0.09 N at fresh roots and 0.24 N after 90 days of growth. The loc sinks onto the skin at 0.03 to 0.07 N, about the weight of a dry loc. The skin solver gets no pushes unless it asks for them. There a loc whose weight presses towards the scalp would sink through the skin: give it `atRest` plus the pull of the hand, not the weight. After the hand lets go, such a loc is brought back by `settle`, not by the skin solver.',evidence:'assumption'},
  {id:'bundle-standing',where:'stand, balance, tangent',what:'Every hair also resists a sideways shift of the neck like a thin rod held at both ends. This stiffness is worked out once for the drawn pose.',why:'Without it a loc that presses towards the scalp would fall over at once. Hairs leave the skin at a fixed angle.',effect:'Matters for untouched locs only (forces under about 0.1 N). A loc that a hand pulls is ruled by the pull along the hairs. The skin solver can add `standing` to its own neck.',evidence:'derived'},
  {id:'bundle-seat',where:'createBundle, balance, tangent',what:'When the neck has sunk to the level of the pores, the skin pushes back by the pressing law of the crown, on six pads that stand for the flat round end of the loc. They slide sideways freely. The radius is worked out from the hair ends when it is not given.',why:'Without it a pressed loc would sink through the scalp.',effect:'One thickness (5.76 mm) for the whole head. Used by the built-in solver only.',evidence:'assumption'},
