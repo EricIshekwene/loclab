@@ -90,7 +90,11 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
   const postPose = (pose: Pose) => post(pose, [...(pose.lines ? [pose.lines.buffer] : []), ...(pose.skin?.levels.flatMap(g => g ? [g.data.buffer] : []) ?? [])] as Transferable[])
 
   // Two locs whose hairs still have to meet. They come on the page when that is done, so that their hair is drawn only once.
-  let held: Sim | null = null
+  let held: Sim | null = null, toldShare: number | null = null
+  function tellMeeting() {
+    const share = held && Math.floor(100 * held.met) / 100
+    if (share !== toldShare) { toldShare = share; post({kind: 'meeting', share}) }
+  }
   function show(sim: Sim, strands: any[], settings: Settings, preview: boolean) {
     build++
     if (!preview) held = null
@@ -108,6 +112,7 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
     const message: Strands = {kind: 'strands', workspace: sim.workspace as Workspace, build, preview, anew, settings: {...settings}, pair: sim.pair.slice(), rows, lines, starts, pose}
     post(message, [lines.buffer, starts.buffer])
     sent.pose = sim.revision.pose
+    tellMeeting()
     // The hairs are made for locs in their places. Where the skin or a loc has moved, they follow it from the first picture on.
     if (!preview && sim.living && (sim.living.scalp?.moved || sim.changed || !sim.staticPose)) postPose(poseOf(sim, true, true))
   }
@@ -178,7 +183,7 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
   }
   function report(sim: Sim) {
     // The page still shows the hair before. Places of other guides would pull it out of shape.
-    if (held === sim) { reportValues(sim); return }
+    if (held === sim) { reportValues(sim); tellMeeting(); return }
     if (sent.pose !== sim.revision.pose) { sent.pose = sim.revision.pose; postPose(poseOf(sim, true)) }
     if (sent.state !== sim.revision.state) { sent.state = sim.revision.state; const state = stateOf(sim); told.set(sim, state); post(state) }
   }
@@ -237,6 +242,7 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
     post({kind: 'view', workspace: sim.workspace as Workspace})
     if (!sim.due) show(sim, shown(sim), sim.settings, false)
     sent = {...sent, state: -1, pose: sim.revision.pose}
+    tellMeeting()
   }
   // Brings a view to the front. It takes over the head of the view before it.
   async function present(workspace: Workspace, ticket: number, change?: Settings) {
@@ -266,7 +272,7 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
   }
 
   // Opens a saved case or trial plan in the view that it belongs to. When something in it is wrong, nothing has changed.
-  async function openFile(record: any, ticket: number): Promise<Opened | null> {
+  async function openFile(record: any, ticket: number, moving = false): Promise<Opened | null> {
     if (/^LocLab\.Study/.test(String(record?.version))) {
       const guess = record.workspace === 'pair' ? 'pair' : 'head', view = checkedStudy(record, guess).workspace as Workspace
       if (view !== guess) checkedStudy(record, view)
@@ -285,6 +291,7 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
     if (last) park(last)
     const opened = history.open(last, sim, () => !head ? sim.restore(record) : known ? sim.adopt(head as Sim) : sim.open({}, head as Sim)) as Partial<Opened>
     sims.set(view, sim)
+    if (moving && !head) { sim.play(); rest(sim) }
     if (sim !== last) front(sim)
     report(sim)
     return head ? {view, study: false} : {...opened, view, study: false}
@@ -306,8 +313,6 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
 
   async function handle(message: ToSim) {
     if (message.kind === 'start') {
-      builders = message.ports
-      crew = new Crew(builders)
       guides = {address: message.guides}
       try {
         engine = await headData(message.scalp).then(loadEngine)
@@ -332,9 +337,10 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
       if (!solved && wantsGrown(message)) await (opens(message) ? loadGuides() : loadSolved())
       anew = message.kind !== 'call' || remakes.has(message.method)
       if (message.kind === 'open' || message.kind === 'file') {
-        const opened = message.kind === 'file' ? await openFile(message.record, message.ticket) : void await present(message.workspace, message.ticket, message.change)
+        const opened = message.kind === 'file' ? await openFile(message.record, message.ticket, message.moving) : void await present(message.workspace, message.ticket, message.change)
         if (await meet()) report(showing!)
         answer(opened)
+        if (showing?.playing) void run()
         if (early && showing) { early = false; await breathe(); sent.state = -1; report(showing) }
         // These 4 MB would hold up the head, so they come after it.
         void loadSolved().catch(() => {})
@@ -385,10 +391,13 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
         throw error
       }
       history.fresh = null
-      if (wasLooking && before === build && held !== now) { looking = false; show(now, shown(now), now.settings, false) }
+      // A look that came to nothing ends here. A question leaves it as it is.
+      if (wasLooking && before === build && held !== now && remakes.has(method)) { looking = false; show(now, shown(now), now.settings, false) }
       // Its new values count at once, its hair when it is finished.
-      if (now.awaiting) { reportValues(now); await meet() }
+      if (now.awaiting && remakes.has(method)) { reportValues(now); tellMeeting(); await meet() }
       report(now); answer(value)
+      // A question holds the hairs up for one piece at most, also when the page asks one thing after another.
+      if (now.awaiting && queue.length && !looking) { anew = !!held; if (now.settleGrowth(24)) report(now); else tellMeeting() }
       if (now.playing) run()
       void getReady()
     } catch (error) {
@@ -406,13 +415,13 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
     }
     return true
   }
-  // The same until something else is asked for. Says whether it has come to an end now. Questions only hold it
-  // up for one piece each, so it also ends while the page asks one thing after another.
+  // The same until something else is asked for. Says whether it has come to an end now.
   async function meet() {
-    const sim = showing, newer = () => queue.some(m => m.kind !== 'call' || remakes.has(m.method))
-    for (let first = true; sim?.awaiting && sim === showing && !looking && (first ? !newer() : !queue.length); first = false) {
+    const sim = showing
+    while (sim?.awaiting && sim === showing && !looking && !queue.length) {
       await breathe()
-      if ((first ? !newer() : !queue.length) && sim.settleGrowth(24)) return true
+      if (!queue.length && sim.settleGrowth(24)) return true
+      tellMeeting()
     }
     return false
   }
@@ -455,6 +464,8 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
   const queue: ToSim[] = []
   port.onmessage = ({data}: MessageEvent<ToSim | Stop | Helper>) => {
     if (data.kind === 'stop') { if (data.skip) skipping = true; else stopping = true; return }
+    // The helpers are known at once: one of them may be replaced while the start still waits for its turn.
+    if (data.kind === 'start') { builders = data.ports; crew = new Crew(builders) }
     if (data.kind === 'helper') {
       builders[data.index]?.close(); builders[data.index] = data.port; crew.replace(data.index, data.port)
       // It needs the guides of its locs. Those that are growing come when they are done.
@@ -533,6 +544,8 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
       while (showing?.playing) {
         const sim: Sim = showing, now = performance.now(), passed = Math.min(.1, (now - clock) / 1000)
         clock = now
+        // While a slider moves, other hair is on show. Time waits until that is over.
+        if (looking) { await work; await new Promise(resolve => setTimeout(resolve, 25)); continue }
         owed = Math.min(owed + passed, 3 / 90)
         const known = sent.pose === sim.revision.pose && sent.state === sim.revision.state
         let steps = 0

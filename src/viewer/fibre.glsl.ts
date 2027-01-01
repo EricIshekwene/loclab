@@ -13,6 +13,7 @@ uniform int uSpan;    // Columns per part.
 uniform int uRow;
 uniform float uJoints; // The last joint of this row.
 uniform bool uMoved;
+uniform float uSwell;  // How many times as thick as its hairs were made the loc is shown.
 
 vec3 turned(vec4 q, vec3 p) { return p + 2. * cross(q.xyz, cross(q.xyz, p) + q.w * p); }
 vec3 joint(int part, int i) { return texelFetch(uGuides, ivec2(part * uSpan + i, uRow), 0).xyz; }

@@ -24,7 +24,7 @@ const lines = app => app.page.evaluate(() => {
   const card = document.querySelector('[aria-label="Under the skin"]'), svg = card.parentElement.previousElementSibling, {width, height} = lab.viewer.rig
   return [...card.querySelectorAll('[data-layer]')].map((row, i) => {
     const g = svg.children[i], box = row.getBoundingClientRect(), points = g.querySelector('polyline').getAttribute('points').split(' ').map(p => p.split(',').map(Number)), {point} = lab.viewer.layerNames.find(l => l.layer === row.dataset.layer), at = lab.viewer.locate(point)
-    return {layer: row.dataset.layer, text: row.innerText, seen: g.style.visibility === 'visible', from: points[0], to: points.at(-1), row: [card.getBoundingClientRect().left, box.top + box.height / 2], at: [at.x, at.y], inside: at.x > 0 && at.x < width && at.y > 0 && at.y < height}
+    return {layer: row.dataset.layer, text: row.innerText, seen: getComputedStyle(g).visibility === 'visible', from: points[0], to: points.at(-1), row: [card.getBoundingClientRect().left, box.top + box.height / 2], at: [at.x, at.y], inside: at.x > 0 && at.x < width && at.y > 0 && at.y < height}
   })
 })
 // A line for every name: it starts on the layer, ends at the name, and crosses no other.

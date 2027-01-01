@@ -27,6 +27,18 @@ test('full: first look', async ({app}) => {
   await expect(app.page.getByText('134 locs')).toBeVisible({visible: !app.phone})
 })
 
+// The head of today can have other locs than it has started with.
+test('full: new parts change how many locs there are', async ({app}) => {
+  await app.given({'hair.on': true, count: 30, ageDays: 24}); await app.openCard('Hair')
+  const today = app.card.getByText('locs today')
+  expect(await locs(app)).toBe(30); await expect(today).toHaveCount(0)
+  await app.look(() => lab.addCare({kind: 'newpart', day: 12, count: 50, pattern: 0})); await app.still()
+  expect(await app.look(() => lab.case.events.map(e => e.kind))).toEqual(['newpart'])
+  expect(await locs(app)).toBe(50); await expect(today).toHaveText('50 locs today'); expect(await app.value('count')).toBe(30)
+  await app.look(() => lab.undo()); await app.still()
+  expect(await locs(app)).toBe(30); await expect(today).toHaveCount(0)
+})
+
 // Full detail of 134 locs is 1,690 MB. From here nobody can see it.
 test('full: as much hair as the picture can show', async ({app}) => {
   await app.finished()

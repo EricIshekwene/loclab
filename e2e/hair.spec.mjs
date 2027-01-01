@@ -21,14 +21,24 @@ test('hair: stage', async ({app}) => {
 test('hair: sliders', async ({app}) => {
   await app.openCard('Hair')
   for (const key of ['length', 'diameter', 'growth']) await app.use(key)
-  // While the slider moves, the locs follow. The setting changes at the end.
-  const before = await app.value('length'), size = () => app.look(() => lab.viewer.hair.locs[0].info.length)
-  const long = await size(), row = app.row('length'), thumb = await row.locator('[data-slot="slider-thumb"]').boundingBox(), track = await row.locator('[data-slot="slider-track"]').boundingBox(), y = track.y + track.height / 2
-  await app.drag([thumb.x + thumb.width / 2, y], [track.x + track.width * .9, y], async () => {
-    await expect.poll(size).toBeGreaterThan(long * 1.3)
-    expect(await app.value('length')).toBe(before)
+  // While the slider moves, the hair on screen follows: the locs get longer and thicker. The setting changes at the end, and then the true hair comes.
+  const seen = () => app.look(() => {
+    const [{live, info, swell}] = lab.viewer.hair.locs
+    let length = 0
+    for (let i = 3; i < live.length; i += 3) length += Math.hypot(live[i] - live[i - 3], live[i + 1] - live[i - 2], live[i + 2] - live[i - 1])
+    return {length, diameter: 2 * info.radius * swell}
   })
-  await expect.poll(() => app.value('length')).toBeGreaterThan(before * 1.3)
+  for (const key of ['length', 'diameter']) {
+    const before = await app.value(key), size = async () => (await seen())[key]
+    const was = await size(), row = app.row(key), thumb = await row.locator('[data-slot="slider-thumb"]').boundingBox(), track = await row.locator('[data-slot="slider-track"]').boundingBox(), y = track.y + track.height / 2
+    await app.drag([thumb.x + thumb.width / 2, y], [track.x + track.width * .9, y], async () => {
+      await expect.poll(size).toBeGreaterThan(was * 1.3)
+      expect(await app.value(key)).toBe(before)
+      expect(await app.look(() => lab.viewer.veiled)).toBe(false)
+    })
+    await expect.poll(() => app.value(key)).toBeGreaterThan(before * 1.3)
+    await app.still(); expect(await size()).toBeGreaterThan(was * 1.3)
+  }
   // Nonsense changes nothing, and too much becomes the most that is possible.
   const now = await app.value('length')
   await app.type('length', 'abc'); expect(await app.value('length')).toBe(now)

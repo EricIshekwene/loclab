@@ -48,12 +48,18 @@ function Parting({children}: {children?: ReactNode}) {
   )
 }
 
+// New parts can give a head more or fewer locs than it has started with.
+function LocsToday() {
+  const today = useCase(c => c.sections.length), start = useCase(c => Number(c.settings.count)), busy = useLab(s => !!s.making)
+  return !busy && today && today !== start ? <p className="mb-2 text-xs text-muted-foreground"><b className="tabular font-medium text-foreground">{today} locs today</b>, because of new parts. The head started with {start}.</p> : null
+}
+
 // Locs that grow from day 0, hair by hair.
 function GrownHair() {
   const pair = useLab(s => s.workspace === 'pair')
   return <>
     <GrownRows on="hair" />
-    {!pair && <SettingRow name="count" />}
+    {!pair && <><SettingRow name="count" /><LocsToday /></>}
     <Folds holds={{...grownFolds('hair'), ...lies, Parting: ['pattern', 'scatter']}}><GrownMore on="hair" /><HowTheyLie /><Parting><SettingRow name="scatter" /></Parting></Folds>
   </>
 }

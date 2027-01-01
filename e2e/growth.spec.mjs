@@ -42,6 +42,27 @@ test('growth: time', async ({app}) => {
   await page.keyboard.press('Escape'); await expect(box).toBeHidden()
 })
 
+test('growth: time while physics is on', async ({app}) => {
+  // A loc is still swinging when somebody takes the slider. The look ahead stays until the hand lets go, and time waits for it.
+  await app.physics(true)
+  const [x, y] = await app.on('L01.06', .7), end = () => app.look(() => { const {live} = lab.viewer.hair.locs[0]; return [...live.slice(-3)] }), still = await end()
+  await app.drag([x, y], [x - 120, y - 30], {wait: 30}, () => app.page.waitForTimeout(400))
+  const apart = (a, b) => Math.hypot(...a.map((v, i) => v - b[i])), swings = await end()
+  expect(apart(swings, still)).toBeGreaterThan(5)
+  const line = await track(app)
+  await app.drag(line.thumb, line.to(.4), async () => {
+    await expect.poll(() => app.look(() => lab.state.draft.ageDays > 100 && !lab.client.waiting.size)).toBe(true)
+    const shown = await end()
+    for (let i = 0; i < 6; i++) { await app.page.waitForTimeout(120); expect(apart(await end(), shown)).toBeLessThan(.01) }
+  })
+  await expect.poll(() => day(app)).toBeGreaterThan(100); await app.still()
+  // Physics stays on with the new hair, and goes off when somebody switches it off.
+  expect(await app.look(() => [lab.state.physics, lab.case.playing])).toEqual([true, true])
+  await app.page.keyboard.press('Control+z'); await at(app, 0); await app.still()
+  expect(await app.look(() => lab.state.physics)).toBe(true)
+  await app.physics(false)
+})
+
 test('growth: the length of today', async ({app}) => {
   // The track has a name at both ends.
   const names = await card(app).locator('.touch-none').locator('xpath=ancestor::*[2]').locator('[aria-hidden] > span').allInnerTexts()
@@ -84,9 +105,10 @@ test('growth: let it run', async ({app}) => {
 // After a long way the hairs of both locs are laid around each other. That takes seconds, and it
 // is done in short parts, so LocLab answers meanwhile, and a newer day does not wait for it.
 test('growth: hairs that meet', async ({app}) => {
-  const {page} = app, grow = days => app.look(days => { void lab.apply({ageDays: days}) }, days), meeting = () => app.look(() => lab.case.settling && lab.state.making?.step === 'work')
+  const {page} = app, grow = days => app.look(days => { void lab.apply({ageDays: days}) }, days), meeting = () => app.look(() => lab.state.meeting !== null && lab.state.making?.step === 'work')
   // The new day is there, and the hairs of both locs find their way around each other. They are shown when that is done.
-  await grow(730); await page.waitForFunction(() => lab.case.settling && Number(lab.case.settings.ageDays) === 730 && lab.state.making?.step === 'work', null, {polling: 20, timeout: 40_000}); await expect(app.loader).toContainText('Growing to day 730')
+  await grow(730); await page.waitForFunction(() => lab.state.meeting > 0 && Number(lab.case.settings.ageDays) === 730 && lab.state.making?.step === 'work', null, {polling: 20, timeout: 40_000})
+  await expect(app.loader).toContainText('Growing to day 730'); await expect(app.loader).toContainText('Moving apart hairs that overlap')
   const waits = await app.look(async () => {
     const waits = []
     while (waits.length < 5) { const asked = performance.now(); await lab.ask('growthOf', lab.case.pair[0]); waits.push(performance.now() - asked) }

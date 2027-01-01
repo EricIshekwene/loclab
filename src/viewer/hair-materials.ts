@@ -20,7 +20,7 @@ export const frameUniforms = {
 }
 // Values of one loc. They are set right before it is drawn.
 const locUniforms = () => ({
-  uRow: {value: 0}, uJoints: {value: 1}, uMoved: {value: false}, uRadius: {value: 4}, uTint: {value: 0},
+  uRow: {value: 0}, uJoints: {value: 1}, uMoved: {value: false}, uSwell: {value: 1}, uRadius: {value: 4}, uTint: {value: 0},
   uCut: {value: new THREE.Vector2(-1e4, 1e5)}, // The first and the last joint that is there. A loc can end at a cut.
   uGrown: {value: false}, // Drawn from nothing but its own hairs, see lab/hair/drawing.js.
   uOval: {value: 1}, // Short side of a hair divided by its long side.
@@ -97,6 +97,7 @@ Point look(vec3 p, float at, uvec2 rest, float share) {
   float k = o.kind != 0 ? 1. : share < 0. ? smoothstep(0., 1.75, at) : share;
   if (uMoved) {
     vec4 q = turn(at);
+    away *= mix(1., uSwell, k);
     vec3 bent = turned(q, away);
     away = mix(away, bent, k);
     t = normalize(mix(t, turned(q, t), k));
@@ -394,7 +395,7 @@ const corePlace = /* glsl */`
   vec3 axis = normalize(joint(0, min(i + 1, last)) - joint(0, i));
   if (uMoved) {
     vec4 q = turn(j);
-    p = along(1, j) + turned(q, p - along(0, j)); n = turned(q, n); axis = turned(q, axis);
+    p = along(1, j) + uSwell * turned(q, p - along(0, j)); n = turned(q, n); axis = turned(q, axis);
   }
 `
 const coreMain = (lift: string) => /* glsl */`

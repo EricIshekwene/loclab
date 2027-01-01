@@ -23,18 +23,18 @@ export function useLoading() {
 }
 
 export function Loader() {
-  const making = useLab(s => s.making), rising = useLab(s => s.rising), hairs = useLab(s => s.hairs), locs = useLab(s => s.shown?.locs), workspace = useLab(s => s.workspace)
+  const making = useLab(s => s.making), rising = useLab(s => s.rising), meeting = useLab(s => s.meeting), hairs = useLab(s => s.hairs), locs = useLab(s => s.shown?.locs), workspace = useLab(s => s.workspace)
   const plot = useCase(c => c.plot?.hairs), opened = !!useCase(c => c.kind), [most, setMost] = useState(0)
-  // Growing takes most of the time where locs have to grow. Nothing tells beforehand how long it takes.
-  const {step = 'work', grown = false, text = ''} = making ?? {}, before = grown ? .7 : .05
-  const now = step === 'light' ? .97 : step === 'hair' ? before + (.95 - before) * hairs : rising ? .7 * (rising.day - rising.from) / Math.max(1, rising.to - rising.from) : 0
+  // Growing takes most of the time where locs have to grow, and after a long time so does the way of their hairs past each other. Nothing tells beforehand how long it takes.
+  const {step = 'work', grown = false, met = false, text = ''} = making ?? {}, before = grown ? .7 : met ? .6 : .05
+  const now = step === 'light' ? .97 : step === 'hair' ? before + (.95 - before) * hairs : rising ? .7 * (rising.day - rising.from) / Math.max(1, rising.to - rising.from) : meeting !== null ? .05 + .55 * meeting : 0
   const share = Math.max(most, now)
   useEffect(() => { if (now > most) setMost(now) }, [now, most])
   // It lies over the middle of the model.
   const {x, y} = lab.viewer?.rig.centre ?? {x: 0, y: 0}
   const of = workspace === 'scalp' ? plot ? `${plot.toLocaleString('en')} single hairs` : 'the single hairs' : workspace === 'pair' ? 'the hair of both locs' : `the hair of ${locs ?? 'all'} locs`
   const doing = step === 'light' ? 'Adding light and shadow' : step === 'hair' ? `Drawing ${of}`
-    : rising ? `Growing every hair: day ${rising.day.toLocaleString('en')} of ${rising.to.toLocaleString('en')}` : opened ? 'Working out how the hair lies' : 'Starting the simulator'
+    : rising ? `Growing every hair: day ${rising.day.toLocaleString('en')} of ${rising.to.toLocaleString('en')}` : meeting !== null ? 'Moving apart hairs that overlap' : opened ? 'Working out how the hair lies' : 'Starting the simulator'
   return (
     <div data-slot="loader" className="pointer-events-none absolute top-1/2 left-1/2" style={{translate: `calc(-50% + ${Math.round(x)}px) calc(-50% + ${Math.round(y)}px)`}}>
       <div className="floating pointer-events-auto grid w-72 animate-in gap-2.5 rounded-3xl px-4 pt-3.5 pb-4 duration-300 fade-in-0 zoom-in-95">

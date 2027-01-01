@@ -85,7 +85,7 @@ test('start: the first moments', async ({browser}, {project}) => {
   }, {until: 'commit'}), {page} = app
   await expect(page.getByText('Opening LocLab')).toBeVisible()
   go()
-  await expect(page.getByRole('status').filter({hasText: /Starting the simulator|Shaping the locs/})).toBeVisible()
+  await expect(page.getByRole('status').filter({hasText: 'Opening the full head'})).toBeVisible(); await expect(app.loader).toContainText('Drawing the hair of')
   await expect(page.getByText('Opening LocLab')).toHaveCount(0)
   await page.waitForFunction(() => window.lab?.viewer, null, {timeout: 30_000})
   const grounds = await app.look(async () => {
@@ -132,8 +132,12 @@ test('start: locs of real hairs', async ({browser}, {project}) => {
     expect(app.trouble).toEqual([])
     await app.context.close()
   }
-  // Without the file the locs grow here, and are the same.
-  expect(heads[0]).toHaveLength(134); expect(heads[1]).toEqual(heads[0])
+  // Without the file the locs grow here, and are the same. The sine and the logarithm of this browser and of Node, which
+  // made the file, can differ in their last digit, so the numbers agree to a hundredth of a micrometre and the keys do not.
+  const words = ({key, ...loc}) => JSON.parse(JSON.stringify(loc, (_, x) => typeof x === 'number' ? 0 : x)), numbers = ({key, ...loc}) => JSON.stringify(loc).match(/-?\d+(\.\d+)?(e-?\d+)?/g).map(Number)
+  expect(heads[0]).toHaveLength(134); expect(heads[1].map(words)).toEqual(heads[0].map(words))
+  const [a, b] = heads.map(head => head.flatMap(numbers))
+  expect(a.length).toBe(b.length); expect(Math.max(...a.map((x, i) => Math.abs(x - b[i])))).toBeLessThan(1e-5)
 })
 
 // Addresses from earlier versions still open the same case.

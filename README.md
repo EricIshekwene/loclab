@@ -17,33 +17,36 @@ All three show the same head. What you change in one view is there in the next.
 
 ## What you can do
 
-**Let time pass.** Drag the time track, type an exact day, or press Space and watch. Retwists, separations and everything you planned stand on the same track. There is no last day. Growing shows how far it has come and can be stopped.
+**Let the hair grow.** Drag the time track or type an exact day. Retwists, separations and everything you planned stand on the same track. There is no last day. While hair is made, the last picture lies blurred behind a card that says what is being worked out and how far it is. Then the finished hair is there, all of it at once.
 
-**Plan care for a day.** In the card Growth, add a wash, a retwist, rain, a night, a cut, a hat, bleach, swimming, two locs that become one and more, 38 kinds in all. Each has its own values and a place on the head, tells what is known about it and who says so, and can come again every few days.
+**Plan care for a day.** In the card Growth, add a wash, a retwist, rain, a night, a cut, a hat, bleach, swimming, two locs that become one and more, 42 kinds in all. Each has its own values and a place on the head, tells what is known about it and who says so, and can come again every few days.
 
 **Change the hair and the head.** Every setting has one line that says what it does and where its value comes from. Lock what should stay, press **Randomize**, and undo it right beside the button. **Apply changes together** collects several changes and makes the hair once.
 
-**Pull.** Press P for a loc or H for a hair, then drag. The label shows the force, and how far the skin rises. A loc swings home when you let go. A hair comes out by its root, snaps, or stays.
+**Switch on real physics.** The hair hangs still until you press the play button beside the time track. Then it moves in real time, and a small bar says what your hand can do: pull a loc, pull a hair, turn the head. The label shows the force, and how far the skin rises. A loc swings home when you let go. A hair comes out by its root, snaps, or stays.
 
 **Look under the skin.** Open the scalp at the root of a loc. Every layer down to the bone has its name, its thickness and a line to it.
 
 [![The scalp cut open at the root of one loc, with the names of its layers](media/under-the-skin.jpg)](media/under-the-skin.jpg)
 
-**Look around.** Drag beside the hair to turn the head around the point you grabbed. Scroll to go closer to the pointer. F brings everything back, the small axis figure turns to each side, M hides all panels. Four kinds of light: studio, window, sun, flash.
+**Look around.** It works as in a CAD program. Drag, and the model turns around its own middle, which stays in the middle of the screen. Close up it turns around the surface in front of you. Scroll to go closer to the pointer. The view never gets inside the head. F brings everything back. The small axis figure turns to each side with a click, and turns the model when you drag it. M hides all panels. Four kinds of light: studio, window, sun, flash.
+
+**Ask what something does.** Rest the pointer on any button, number or line.
 
 **Test.** The card Tests holds five experiments: try many heads, compare the same head with and without care, press two roots together, follow the hairs of two locs that touch over time, and find hairs that cross a parting.
 
 | Key | What it does |
 | --- | --- |
-| Space | Let the hair grow, or stop |
+| Space | Real physics on or off. While locs grow: stop |
 | 1 2 3 4 5, 0 | Front, crown, back, left side, right side, three-quarter view |
 | F | Bring everything back into view |
-| P, H | Pull a loc, pull a hair |
+| P, H | Pull a loc, pull a hair. Both switch real physics on |
 | V | What to show |
 | M | Hide all panels, or bring them back |
 | Ctrl K | Search every setting and command |
 | Ctrl Z, Ctrl Y | Undo, redo |
-| Esc | Put the tool down, let go of the loc, close the card |
+| Arrow keys, + − | Turn the model, go closer or further away |
+| Esc | Real physics off, let go of the loc, close the card. While locs grow: stop |
 
 On a phone or tablet one finger turns the view, two fingers move it and zoom.
 
@@ -61,7 +64,9 @@ What the picture leaves out or assumes:
 - Deep inside a loc of real hairs, where no light gets in, a dark body stands for the hairs. From far away every second hair is drawn, a little wider.
 - Which stretch of a hair lies in the shadow of another is decided by chance, with the right share.
 - An older loc is drawn 2 to 4 % smaller than its weight counts.
-- The first look shows the shapes of the locs. Their single hairs fill in within seconds.
+- Hair that is not complete is never shown as the result. While you drag the time track, the hairs of the last day are only laid along the new shape of their loc.
+- With real physics off, every loc lies along a line that is in balance. It was not let fall to get there.
+- The neck is drawn down to the floor. The head that LocLab uses was cut off there, and the simulator knows nothing of this part.
 - A still picture is the average of 24. Without a graphics card it is the average of 6, or one picture with four times the pixels for a whole head.
 
 Forces are values of a model. LocLab shows no limit for what is safe or harmful, because nobody has measured one for a scalp with locs.

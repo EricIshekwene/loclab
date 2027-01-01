@@ -13,7 +13,7 @@ import type {LightName} from '@/viewer/light'
 import {Viewer, type Aim, type Hit, type Tool} from '@/viewer/viewer'
 import {followAddress, showAddress} from './address'
 import {eventsOf, kindsOf, openKinds, planOf, type CareEvent} from './events'
-import {keepLight, keepWhole, lightOf, markOf, markTrying, readLast, readOwn, type Kept} from './kept'
+import {keepLight, keepWhole, lightOf, markOf, markTrying, readLast, readOwn, sameStep, type Kept} from './kept'
 import {makeStore, useStore} from './store'
 import {lastDay, spanFor, widerSpan} from './time'
 import {canPull, layerIn, moves, viewOf} from './views'
@@ -25,7 +25,7 @@ export type PanelName = 'hair' | 'head' | 'growth' | 'tools' | 'tests' | 'loc' |
 export interface Task { text: string; since: number; share?: number; stop?(): void }
 // Hair that is being made, from the request until its picture is on the page: first the simulator works, then
 // the hairs are drawn, and light and shadow come last. `grown`: locs had to grow for it, which takes longest.
-export interface Making { text: string; step: 'work' | 'hair' | 'light'; grown: boolean }
+export interface Making { text: string; step: 'work' | 'hair' | 'light'; grown: boolean; met?: boolean }
 
 export interface AppState {
   workspace: Workspace
@@ -36,6 +36,8 @@ export interface AppState {
   together: boolean
   task: Task | null
   making: Making | null
+  // The hairs of two locs still overlap, and their new hair waits for the end of that: how far they are.
+  meeting: number | null
   // Shares of the locs that have a shape, and that have all their hairs.
   shapes: number
   hairs: number
@@ -87,7 +89,7 @@ export interface AppState {
 }
 
 const store = makeStore<AppState>({
-  workspace: 'head', cases: {}, draft: {}, together: false, task: null, making: null, shapes: 0, hairs: 0, broken: '', panel: null, page: '', spotlight: '', plan: null,
+  workspace: 'head', cases: {}, draft: {}, together: false, task: null, making: null, meeting: null, shapes: 0, hairs: 0, broken: '', panel: null, page: '', spotlight: '', plan: null,
   menu: false, dialog: '', physics: false, tool: 'look', held: 0, layer: 'hair', light: 'studio', alone: false, felt: true, shadows: true, grid: false, flat: false, finest: false,
   probes: false, trace: false, facing: 'threeQuarter', away: false, under: null, shown: null, speed: 1, span: 365, growing: false, rising: null, dropped: 0, trial: null,
 })
@@ -213,6 +215,10 @@ class Lab {
         if (at && this.queue.length) this.client.stopGrowing(true)
         else if (at && this.ending) { this.ending = false; this.client.stopGrowing() }
       },
+      meeting: share => {
+        store.set(({making}) => ({meeting: share, making: share !== null && making && !making.met ? {...making, met: true} : making}))
+        if (share === null && !this.makers && !this.viewer.veiled) this.made()
+      },
       failed: (key, level, error) => { console.error('Hair could not be made', key, level, error); viewer.hair.failed(key, level); this.missing('Some of the hair could not be made') },
       notices: list => list.forEach(n => (n.kind === 'warning' ? warn : tell)(n.text)),
     })
@@ -234,16 +240,16 @@ class Lab {
     try {
       if (own) markTrying(true)
       const opened = own && await this.reopen(own)
-      if (opened) tell(opened.whole ? 'Your case is back. Undo starts from here.' : 'Your case is back. What you had pulled is at rest again.')
+      if (opened) tell(!opened.whole ? 'Your case is back. What you had pulled is at rest again.' : own!.behind ? 'Your case is back, without what moved in its last seconds. Undo starts from here.' : 'Your case is back. Undo starts from here.')
       if (!opened || this.state.workspace !== own!.view) { const {workspace} = this.state; await this.client.open(workspace, opened ? undefined : change); this.front = workspace }
       if (this.case) this.first = markOf(this.case)
       markTrying(false)
     } finally { this.openings-- }
   }
   // A case that the browser has kept. Hair that is made in another way by now no longer fits a whole case. Its light part always does.
-  private async reopen({file, light, camera, look}: Kept): Promise<{whole: boolean} | null> {
+  private async reopen({file, light, camera, look, moving}: Kept): Promise<{whole: boolean} | null> {
     let opened: Opened | null = null
-    try { opened = file ? await this.client.file(file) : null } catch { /* the light part is next */ }
+    try { opened = file ? await this.client.file(file, moving) : null } catch { /* the light part is next */ }
     const whole = !!opened
     try { opened ??= await this.client.file(light) } catch { return null }
     if (!opened) return null
@@ -267,7 +273,16 @@ class Lab {
   // What the case was when it was kept, and when it came on screen.
   private marked = ''
   private first = ''
-  private rest() { clearTimeout(this.resting); this.resting = setTimeout(() => void this.keepAll(), 1000) }
+  // Since when something is new, and how long the last file took [ms].
+  private newSince = 0
+  private cost = 0
+  // It waits for a quiet moment. While physics runs there is none, so then it takes one every few seconds.
+  private rest(least = 0) {
+    const now = performance.now()
+    this.newSince ||= now
+    clearTimeout(this.resting)
+    this.resting = setTimeout(() => void this.keepAll(), Math.max(least, Math.min(1000, this.newSince + 5000 + 40 * this.cost - now)))
+  }
   // False while the case is as it was opened: looking at LocLab doesn't replace the last case.
   private keep() {
     const state = this.case
@@ -278,15 +293,18 @@ class Lab {
     return true
   }
   private async keepAll() {
-    const {task, growing, rising} = this.state
-    if (task || growing || rising || this.applying || this.openings) { if (this.case) this.rest(); return }
+    const {task, growing, rising, draft, meeting} = this.state
+    // A file needs hairs that have met. Whatever is asked after it would wait for them as well.
+    if (task || growing || rising || meeting !== null || this.applying || this.openings || Object.keys(draft).length) { if (this.case) this.rest(1000); return }
+    this.newSince = 0
     if (!this.keep()) return
-    const mark = markOf(this.case!), {layer, trace, probes} = this.state
+    const mark = markOf(this.case!), {layer, trace, probes} = this.state, asked = performance.now()
     if (mark === this.marked) return
     const file = await this.client.call(this.state.workspace, 'snapshot', {camera: this.viewer.rig.record(), display: layer === 'guides' ? 'guide' : layer, trace, showProbes: probes}).catch(() => null)
-    if (!file || !this.case || markOf(this.case) !== mark) return
+    if (!file || !this.case || !sameStep(markOf(this.case), mark)) return
     this.marked = mark
     keepWhole(mark, file)
+    this.cost = performance.now() - asked
   }
   // The picture is not complete. Said once, and it stays until somebody has read it.
   private missing(what: string) { warn(`${what}, so the picture is not complete. Reload the page to try again. Your case comes back.`, {id: 'missing', duration: Infinity}) }
@@ -368,7 +386,7 @@ class Lab {
   private makers = 0
   private step(step: Making['step']) { const {making} = this.state; if (making && making.step !== step) store.set({making: {...making, step}}) }
   // The picture of the hair is on the page. It can still be that of an older request.
-  private made() { if (this.makers) this.step('work'); else store.set({making: null}) }
+  private made() { if (this.makers || this.state.meeting !== null) this.step('work'); else store.set({making: null}) }
   // A quick action without a progress line. A failure still tells why.
   async call(method: string, ...args: unknown[]): Promise<any> {
     await this.begun

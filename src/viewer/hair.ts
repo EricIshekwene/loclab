@@ -60,6 +60,7 @@ interface Loc {
   base: Drawn | null; detail: Drawn | null; shown: Drawn | null
   kept: Drawn | null  // What was on screen before a picture in full detail.
   moved: boolean; stale: boolean
+  swell: number  // While a slider moves: how many times as thick it is shown as it is.
   centre: THREE.Vector3; reach: number
   density: number; inView: boolean; order: number; wish: Level
   sight: number  // Which of its pieces lie in the picture, one bit for each.
@@ -150,11 +151,11 @@ export class HairLayer {
     rows.forEach((info, row) => {
       let loc = this.byId.get(info.id)
       if (!loc) {
-        loc = {id: info.id, row, info, key: '', live: line(row), rest: line(row), open: null, base: null, detail: null, shown: null, kept: null, moved: false,
+        loc = {id: info.id, row, info, key: '', live: line(row), rest: line(row), open: null, base: null, detail: null, shown: null, kept: null, moved: false, swell: 1,
           stale: true, centre: new THREE.Vector3(), reach: 1, density: 0, inView: true, order: 0, wish: 'far', sight: 0, failed: new Set()}
         this.byId.set(info.id, loc)
       }
-      Object.assign(loc, {row, info, live: line(row), stale: true})
+      Object.assign(loc, {row, info, live: line(row), stale: true, swell: 1})
       if (loc.key !== info.key) { loc.key = info.key; loc.failed.clear() }
       loc.rest = line(row)
       this.enclose(loc)
@@ -192,15 +193,17 @@ export class HairLayer {
     this.shadowChanged = true
   }
   // The middle lines and the thickness of all locs, as far as they are there.
-  bodies() { return {lines: this.locs.map(l => this.there(l, l.live)), radii: this.locs.map(l => l.info.radius)} }
+  bodies() { return {lines: this.locs.map(l => this.there(l, l.live)), radii: this.locs.map(l => l.info.radius * l.swell)} }
 
   // A look ahead: lays the hairs on screen along the guides of other values, such as those of a later day. They are
-  // stretched for that or pushed together. False when there are other locs then.
+  // stretched for that or pushed together, and a loc that will be thicker swells. False when there are other locs then.
   lead({rows, lines, starts}: Strands) {
     if (rows.length !== this.locs.length || rows.some((row, i) => row.id !== this.locs[i].id)) return false
     const out = new Float32Array(3 * this.locs.reduce((sum, l) => sum + l.info.joints, 0))
     let to = 0
-    this.locs.forEach(({info: {joints}}, row) => {
+    this.locs.forEach((loc, row) => {
+      const {joints, radius} = loc.info
+      loc.swell = rows[row].radius / radius
       const from = 3 * starts[row], last = starts[row + 1] - starts[row] - 1
       for (let j = 0; j < joints; j++) {
         const at = j / (joints - 1) * last, i = Math.min(Math.floor(at), last - 1), f = at - i, k = from + 3 * i
@@ -230,7 +233,7 @@ export class HairLayer {
     const low = [Infinity, Infinity, Infinity], high = [-Infinity, -Infinity, -Infinity]
     for (let i = 0; i < live.length; i++) { const k = i % 3; if (live[i] < low[k]) low[k] = live[i]; if (live[i] > high[k]) high[k] = live[i] }
     loc.centre.set((low[0] + high[0]) / 2, (low[1] + high[1]) / 2, (low[2] + high[2]) / 2)
-    loc.reach = Math.hypot(high[0] - low[0], high[1] - low[1], high[2] - low[2]) / 2 + info.radius * 2 + 14
+    loc.reach = Math.hypot(high[0] - low[0], high[1] - low[1], high[2] - low[2]) / 2 + info.radius * loc.swell * 2 + 14
   }
 
   private remove(loc: Loc) {
@@ -251,7 +254,7 @@ export class HairLayer {
     for (const loc of this.locs) {
       if (!loc.stale) continue
       loc.stale = false
-      loc.moved = this.table.write(loc.row, loc.shown?.rest ?? loc.rest, loc.live, loc.open, loc.shown?.section.body, this.cuts.get(loc.id)?.[1], loc.shown?.length)
+      loc.moved = this.table.write(loc.row, loc.shown?.rest ?? loc.rest, loc.live, loc.open, loc.shown?.section.body, this.cuts.get(loc.id)?.[1], loc.shown?.length, loc.swell)
       // The guide layer always needs the live line, also while an older drawing is up.
       if (loc.shown && loc.shown.rest.length !== loc.live.length) loc.moved = false
     }
@@ -354,7 +357,7 @@ export class HairLayer {
     const row = (u: Record<string, THREE.IUniform>) => {
       const cut = this.cuts.get(loc.id)
       if (cut) { const [a, b] = this.jointsOf(cut, drawn.length, drawn.rest.length / 3); u.uCut.value.set(a || -1e4, cut[1] < drawn.length ? b : 1e5) } else u.uCut.value.set(-1e4, 1e5)
-      u.uRow.value = loc.row; u.uJoints.value = drawn.rest.length / 3 - 1; u.uMoved.value = loc.moved; u.uRadius.value = loc.info.radius; u.uOval.value = section.body?.flat ?? 1; u.uGrown.value = !!section.body
+      u.uRow.value = loc.row; u.uJoints.value = drawn.rest.length / 3 - 1; u.uMoved.value = loc.moved; u.uSwell.value = loc.swell; u.uRadius.value = loc.info.radius * loc.swell; u.uOval.value = section.body?.flat ?? 1; u.uGrown.value = !!section.body
       // Of a loc of real hairs only the outline lights up: its hairs are what one wants to see.
       if (u.uTint) u.uTint.value = (this.lit.get(loc.id) ?? 0) * (section.body ? .18 : 1)
       if (u.uFeltAt) feltOn(loc.info.radius, loc.info.length, loc.row, u.uFeltAt.value)

@@ -19,6 +19,8 @@ export interface Listener {
   view?(workspace: Workspace): void
   // Locs are growing: the day that all of them have reached, first and last day. Null when they are done.
   progress?(at: {day: number; from: number; to: number} | null): void
+  // How far the hairs of two locs are on their way past each other, while their new hair waits for that.
+  meeting?(share: number | null): void
 }
 // `stock` is the finished level that would do instead of a draft, if it is there.
 export interface Wanted { id: string; key: string; level: Level; stock: Level; order: number }
@@ -100,6 +102,7 @@ export class SimClient {
     else if (m.kind === 'ready') { if (m.error) this.broken(m.error); else this.began() }
     else if (m.kind === 'notices') this.listener.notices(m.notices)
     else if (m.kind === 'view') this.listener.view?.(m.workspace)
+    else if (m.kind === 'meeting') this.listener.meeting?.(m.share)
     else if (m.kind === 'progress') { this.growing = m.ticket; this.listener.progress?.({day: m.day, from: m.from, to: m.to}) }
     else {
       if (m.ticket === this.growing) { this.growing = -1; this.listener.progress?.(null) }
@@ -119,8 +122,8 @@ export class SimClient {
   }
 
   open(workspace: Workspace, change?: Settings) { return this.ask(ticket => ({kind: 'open', workspace, change, ticket})) }
-  // Null when somebody stopped it.
-  file(record: unknown): Promise<Opened | null> { return this.ask(ticket => ({kind: 'file', record, ticket})) }
+  // Null when somebody stopped it. `moving`: it was written while physics was on, so what is in the air swings home.
+  file(record: unknown, moving = false): Promise<Opened | null> { return this.ask(ticket => ({kind: 'file', record, moving, ticket})) }
   call(workspace: Workspace, method: string, ...args: unknown[]) { return this.ask(ticket => ({kind: 'call', workspace, method, args, ticket})) }
   // Show other settings without applying them. `null` goes back to the case.
   look(workspace: Workspace, change: Settings | null) { return this.ask(ticket => ({kind: 'look', workspace, change, ticket})) }

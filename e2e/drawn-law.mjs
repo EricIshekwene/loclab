@@ -67,7 +67,7 @@ uniform mat4 modelMatrix, viewMatrix, projectionMatrix; uniform vec3 cameraPosit
   }
   const points = open(place), count = points.length / 4, one = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1])
   for (const name of ['modelMatrix', 'viewMatrix', 'projectionMatrix']) gl.uniformMatrix4fv(u(name), false, one)
-  gl.uniform1i(u('isOrthographic'), 1); gl.uniform1f(u('uPixels'), 10); gl.uniform1f(u('uRadius'), 4); gl.uniform2f(u('uCut'), -1e4, 1e5); gl.uniform1f(u('uGain'), 1); gl.uniform1i(u('uRow'), 0); gl.uniform1f(u('uJoints'), joints - 1); gl.uniform1i(u('uSpan'), span); gl.uniform1i(u('uMoved'), moved)
+  gl.uniform1i(u('isOrthographic'), 1); gl.uniform1f(u('uPixels'), 10); gl.uniform1f(u('uRadius'), 4); gl.uniform1f(u('uSwell'), 1); gl.uniform2f(u('uCut'), -1e4, 1e5); gl.uniform1f(u('uGain'), 1); gl.uniform1i(u('uRow'), 0); gl.uniform1f(u('uJoints'), joints - 1); gl.uniform1i(u('uSpan'), span); gl.uniform1i(u('uMoved'), moved)
   gl.uniform2f(u('uUnitToMm'), 1, 1); gl.uniform1i(u('uFateCount'), rows)
   picture('uGuides', open(guides), 3 * span, open(guides).length / 12 / span); picture('uFates', open(fates), across, open(fates).length / 4 / across); picture('uShadow', new Float32Array(4), 1, 1)
   levels.forEach((g, k) => { picture('uScalpField' + k, g ? open(g.data) : new Float32Array(16), g?.nu ?? 2, g?.nv ?? 2); gl.uniform4f(u('uScalpBounds' + k), ...(g ? [g.u0, g.v0, g.du, g.dv] : [0, 0, 0, 0])) })

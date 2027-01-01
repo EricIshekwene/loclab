@@ -78,6 +78,13 @@ function bounds(geometry){
 // The material tracker needs every witness before reduction to one
 // candidate grip per pair. It can reject an empty replacement follicle.
 export function scanContacts(pair,geometry,observe){
+ const steps=scanning(pair,geometry,observe)
+ let step
+ do step=steps.next();while(!step.done)
+ return step.value
+}
+// The same, a few hairs at a time. The result does not depend on when it goes on.
+export function* scanning(pair,geometry,observe){
  if(!pair[0]?.id||!pair[1]?.id||pair[0].id===pair[1].id)throw Error('Choose two different sections.')
  const A=bounds(geometry[0]),B=bounds(geometry[1])
  const scan={owners:pair.map(t=>t.id),hairs:[A.live,B.live],emptyPores:[A.hairs-A.live,B.hairs-B.live],segments:[A.N*A.live,B.N*B.live],
@@ -89,8 +96,8 @@ export function scanContacts(pair,geometry,observe){
  if(!Number.isSafeInteger(size[0]*size[1]*size[2]))throw Error('Root positions out of range.')
  // Clip the spatial index to the common box. A linear taper has extreme
  // extents at its endpoints. Each edge is inserted into every bin it spans.
- function visit({p,f,hairs,N,empty},fn){
-   for(let k=0;k<hairs;k++)if(!empty[k])for(let t=0;t<N;t++){
+ function visit({p,f,N,empty},fn,from,to){
+   for(let k=from;k<to;k++)if(!empty[k])for(let t=0;t<N;t++){
      const h=k*(N+1)+t,i=6*h
      const r=Math.abs(f[h*8+3]),s=Math.abs(f[h*8+11])
      const x=min(p[i]-r,p[i+6]-s),X=max(p[i]+r,p[i+6]+s)
@@ -111,8 +118,9 @@ export function scanContacts(pair,geometry,observe){
    let list=bins.get(key)
    if(!list)bins.set(key,list=[])
    list.push(h)
- })
- visit(A,(key,h,serialA,edgeA)=>{
+ },0,B.hairs)
+ yield
+ const meet=(key,h,serialA,edgeA)=>{
    const list=bins.get(key)
    if(!list)return
    for(const j of list){
@@ -131,7 +139,8 @@ export function scanContacts(pair,geometry,observe){
      hits.set(id,{a:hairId(pair[0],serialA),b:hairId(pair[1],serialB),
        serialA,serialB,edgeA,edgeB,...hit,edgeContacts:prior?.edgeContacts??1})
    }
- })
+ }
+ for(let k=0;k<A.hairs;k+=16){visit(A,meet,k,min(A.hairs,k+16));yield}
  // Prefer shallow overlaps for the first experiment.
  scan.pairs=[...hits.values()].sort((a,b)=>a.overlapMm-b.overlapMm||a.serialA-b.serialA||a.serialB-b.serialB)
  return scan

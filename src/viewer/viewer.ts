@@ -431,7 +431,7 @@ export class Viewer {
       const line = now ? loc.live : loc.rest, end = what === 'roots' ? 3 : line.length
       for (let i = 0; i < end; i += 9) around(loc, i, 5, put, line)
     }
-    if (!this.settings.patch && what === 'all') for (const q of [[0, 0, -147], [0, -76, -130], [0, 95, -125], [80, 0, -146], [-80, 0, -146], [0, -108, 0], [0, 110, 40], [0, 8, 160], [84, 0, 0], [-84, 0, 0]]) put(q[0], q[1], q[2])
+    if (!this.settings.patch && what === 'all') for (const q of [[0, -12, -147], [0, -86, -61], [0, 118, -146], [66, 107, -146], [-66, 107, -146], [89, 75, -132], [-89, 75, -132], [0, -108, 0], [0, 110, 40], [0, 8, 160], [84, 0, 0], [-84, 0, 0]]) put(q[0], q[1], q[2])
     // The pieces of scalp down to their lower corners.
     else if (this.settings.patch && what === 'all') {
       const wide = Number(this.settings.width ?? 1), long = Number(this.settings.depth ?? 1)

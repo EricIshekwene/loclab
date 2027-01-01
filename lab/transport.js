@@ -1,7 +1,7 @@
 // Quasi-static continuation at the dates actually visited. All arclengths
 // and offsets in mm. A new generation has no reference on the old chain.
 import {production} from './follicles.js'
-import {scanContacts,witness} from './parting/contacts.js'
+import {scanning,witness} from './parting/contacts.js'
 import {deficit,pitchMm,curlWindow} from './tufts.js'
 import {shell} from './head-data.js'
 import {surfaceGuard} from './skin-correction.js'
@@ -194,7 +194,7 @@ function neighbourList(pair,rows){
  const buffer=.055
  const [a,b]=rows,surfaces=rows.map(r=>ribbon(r))
  let anchors,candidates,hits
- return visit=>{
+ return function*(visit){
    let refresh=!anchors
    for(const [k,r] of rows.entries()){
      const p=surfaces[k].attributes.position.array,x=r.x,n=3*(r.N+1)
@@ -207,7 +207,7 @@ function neighbourList(pair,rows){
    if(refresh){
      anchors=rows.map(r=>r.x.slice())
      candidates=[];hits=[]
-     scanContacts(pair,rows.map(r=>ribbon(r,buffer+.00001)),(ka,kb,ea,eb)=>{
+     yield* scanning(pair,rows.map(r=>ribbon(r,buffer+.00001)),(ka,kb,ea,eb)=>{
        candidates.push(ka,kb,ea,eb)
        return false
      })
@@ -304,20 +304,24 @@ function push(row,k,e,t,delta,scale){
  }
 }
 function at(p,j,t,k){return p[j*3+k]*(1-t)+p[(j+1)*3+k]*t}
-// The hairs of two locs from one date to the next. It can stop after every pass
-// and go on later. The result does not depend on that.
+// The hairs of two locs from one date to the next. It stops after every small
+// part and goes on later. The result does not depend on that. After every pass
+// it tells how deep hairs still lie in each other.
 export function* meeting(before,after){
  const stats={from:before[0].day,day:after[0].day,owners:after.map(r=>r.id),carried:0,renewed:0,previouslyEmpty:0,
    sweeps:0,frictionSteps:0,tangentialCorrectionMm:0,status:'unresolved'}
- const rows=after.map((row,i)=>advection(before[i],row,stats))
+ const rows=[]
+ for(const [i,row] of after.entries()){rows.push(advection(before[i],row,stats));yield}
  for(const [i,r] of rows.entries()){
    r.moved=new Uint8Array(r.hairs).fill(1);r.clear=new Uint8Array(r.hairs)
    refit(r)
+   yield
    scalp(r,after[i],true)
+   yield
  }
  const adaptive=rows.some(r=>r.windows),limit=adaptive?256:2
  const [a,b]=rows
- const scan=adaptive?neighbourList(after,rows):fn=>scanContacts(after,rows.map(r=>ribbon(r)),fn)
+ const scan=adaptive?neighbourList(after,rows):fn=>scanning(after,rows.map(r=>ribbon(r)),fn)
  let stalls=0
  const delta=[0,0,0]
  stats.residuals=[]
@@ -330,7 +334,7 @@ export function* meeting(before,after){
    }
    const pairs=new Set()
    let edges=0,peakMm=0,sumSquaredMm2=0,friction=0,sliding=0
-   scan((ka,kb,ea,eb,{alpha:t,beta:u,overlapMm:depth})=>{
+   yield* scan((ka,kb,ea,eb,{alpha:t,beta:u,overlapMm:depth})=>{
      pairs.add(ka*b.hairs+kb);edges++
      peakMm=max(peakMm,depth);sumSquaredMm2+=max(0,depth)**2
      if(pass===limit||depth<=0)return
@@ -376,10 +380,10 @@ export function* meeting(before,after){
    }
    rows.forEach((r,i)=>scalp(r,after[i],true))
    stats.sweeps++
-   yield
+   yield result
  }
  if(adaptive){
-   const audit=scanContacts(after,rows.map(r=>ribbon(r)))
+   const audit=yield* scanning(after,rows.map(r=>ribbon(r)))
    const r=stats.remaining
    if(audit.edgeContacts!==r.edges||audit.pairs.length!==r.pairs||
        abs((audit.pairs.at(-1)?.overlapMm||0)-r.peakMm)>1e-7)
