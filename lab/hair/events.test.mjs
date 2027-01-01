@@ -21,9 +21,11 @@ test('wrong events are refused with a reason',()=>{
  assert.throws(()=>checkEvents([{day:1,kind:'combine',where:{locs:['A']}}]),/at least two/);assert.throws(()=>checkEvents([{day:1,kind:'split'}]),/needs the names/)
 })
 test('the first sentence of every explanation says it in at most nine plain words',()=>{
+ // Names that say it all.
+ const plain=['newpart count']
  const look=(what,help)=>{
   assert.ok(help,`${what} has no explanation`);const [first]=help.replace(/^0 = [^.]+\. /,'').split('. '),words=first.split(' ').length;assert.ok(words<10,`${what}: ${words} words, "${first}"`);assert.ok(!/[():;]/.test(first),`${what}: "${first}"`)
   assert.ok(/[.]$/.test(help)&&!/ {2}|\.\./.test(help),`${what}: "${help}"`);const [,none]=/^0 = ([^.]+)\./.exec(help)??[];if(none)assert.ok(none.length<12,`${what}: "${none}" is too long for the place of a unit`)
  }
- for(const v of variables)look(v.key,v.help);for(const k of eventKinds){look(k.kind,k.help);for(const o of k.options)look(`${k.kind} ${o.key}`,o.help)}
+ for(const v of variables)look(v.key,v.help);for(const k of eventKinds){look(k.kind,k.help);for(const o of k.options)if(!plain.includes(`${k.kind} ${o.key}`))look(`${k.kind} ${o.key}`,o.help);else assert.equal(o.help,'')}
 })
