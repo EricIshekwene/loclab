@@ -39,7 +39,7 @@ export function Card({title, note, back, onClose, action, children, className, l
         {action}
         <Button variant="ghost" size="icon-sm" className="rounded-full" onClick={onClose} aria-label={'Close ' + title[0].toLowerCase() + title.slice(1)}><X /></Button>
       </header>
-      <div className={cn('scroller min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pt-1 pb-5', more && 'fading')}>
+      <div className={cn('scroller @container min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pt-1 pb-5', more && 'fading')}>
         {note && <p className="mb-2 text-xs leading-relaxed text-muted-foreground">{note}</p>}
         {children}
         <div ref={end} aria-hidden className="h-px" />

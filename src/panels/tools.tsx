@@ -9,6 +9,7 @@ import {Button} from '@/components/ui/button'
 import {ToggleGroup, ToggleGroupItem} from '@/components/ui/toggle-group'
 import {lab, useCase, useLab, useSettings} from '@/state/lab'
 import {saveMotion} from '@/state/files'
+import {hairName} from '@/state/names'
 import {canPull, tied, viewOf} from '@/state/views'
 import type {Tool} from '@/viewer/viewer'
 import {OneHair} from './loc'
@@ -67,7 +68,7 @@ function Motion() {
     </ToggleGroup>
     <Note className="mt-1.5 mb-1">{playing ? speed < .97 ? `The hair moves. This computer runs it at ${Math.max(1, Math.round(speed * 100))}% of real speed.` : 'The hair moves, in real time.' : 'The hair holds its shape. Pulling still works.'}</Note>
     <SettingRow name="gravity" />
-    <Button variant="secondary" size="sm" className="w-full" onClick={() => void lab.call('earth')}>Let it hang under Earth’s gravity</Button>
+    <Button variant="secondary" size="sm" className="w-full" onClick={() => void lab.call('earth')}>Let the hair hang</Button>
   </>
 }
 
@@ -87,9 +88,9 @@ function SquareTools({className}: {className?: string}) {
       <Pulls of={tools.filter(t => viewOf('scalp').tools.includes(t.tool))} />
       <Title>What the pull does</Title>
       <PullReadings />
-      <Folds holds={{Gravity: ['gravity'], [handScalp.title]: keysOf(handScalp)}}>
+      <Folds holds={{Motion: ['gravity'], [handScalp.title]: keysOf(handScalp)}}>
         <More title="One single hair"><OneHair /></More>
-        <More title="Gravity"><Motion /><Note className="mt-2">Hairs that stand in the skin keep their shape. Gravity acts on the hair in your hand and on hairs that are out.</Note></More>
+        <More title="Motion"><Motion /><Note className="mt-2">Hairs that stand in the skin keep their shape. Gravity acts on the hair in your hand and on hairs that are out.</Note></More>
         {living && <More title={handScalp.title}><ScalpGroups fold={handScalp} /></More>}
         <More title="Recording"><Recording /></More>
       </Folds>
@@ -104,7 +105,7 @@ function LocTools({className}: {className?: string}) {
   return (
     <Card title="Tools" onClose={closePanel} className={className}>
       <Pulls of={pulls} />
-      <Title>Gravity</Title>
+      <Title>Motion</Title>
       <Motion />
 
       <Folds holds={{[locScalp.title]: ['stiffness', 'damping', 'density', ...keysOf(locScalp)], [handScalp.title]: keysOf(handScalp)}}>
@@ -119,7 +120,6 @@ function LocTools({className}: {className?: string}) {
         </More>}
         <More title={locScalp.title}>
           <SettingRow name="stiffness" /><SettingRow name="damping" /><SettingRow name="density" />
-          <Note>These three are guesses. They have not been measured on real locs.</Note>
           {living && <div className="mt-3"><ScalpGroups fold={locScalp} /></div>}
         </More>
         {living && <More title={handScalp.title}><ScalpGroups fold={handScalp} /></More>}
@@ -168,7 +168,7 @@ function PullReadings() {
   const hair = r.kind === 'hair' || (r.kind === 'none' && byHair), held = r.kind !== 'none', now = (text: string) => held ? text : '–'
   const rows: Reading[] = [
     ['Pull now', now(force(r.pullN))],
-    ['Highest pull', r.peakN > 0 ? force(r.peakN) : '–'],
+    ['Highest pull', r.of && r.peakN > 0 ? force(r.peakN) : '–', r.of && !held ? r.of.kind ? hairName(r.of as Parameters<typeof hairName>[0]) : r.of.id : undefined],
     ['Skin rises', now(mm(r.liftMm, 2))],
     ['Skin slides', now(mm(r.slideMm, 2))],
     ...(hair ? [

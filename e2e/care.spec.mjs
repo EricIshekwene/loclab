@@ -19,7 +19,7 @@ async function plan(app, name) {
   await chooser(app).getByRole('button', {name, exact: true}).click()
   await expect(form(app)).toHaveAccessibleName('Add: ' + name.toLowerCase())
 }
-const onDay = async (place, day) => { const field = place.getByRole('textbox', {name: 'On day'}); await field.fill(String(day)); await field.press('Tab') }
+const onDay = async (place, day) => { const field = place.getByRole('spinbutton', {name: 'On day'}); await field.fill(String(day)); await field.press('Tab') }
 const pick = async (app, place, name, option) => { await place.getByRole('combobox', {name}).click(); await app.page.getByRole('option', {name: option, exact: true}).click() }
 const done = async app => { await form(app).getByRole('button', {name: 'Add', exact: true}).click(); await expect(form(app)).toHaveCount(0); await app.still() }
 
@@ -28,7 +28,7 @@ test('care: a day, a place and its values', async ({app}) => {
   const before = await loc(app)
   await plan(app, 'Wash')
   // It starts on the day on screen, with the usual values.
-  await expect(form(app).getByRole('textbox', {name: 'On day'})).toHaveValue('120'); await expect(form(app)).toContainText('· today')
+  await expect(form(app).getByRole('spinbutton', {name: 'On day'})).toHaveValue('120'); await expect(form(app)).toContainText('· today')
   await onDay(form(app), 60); await expect(form(app)).toContainText('About 2 months · 60 days ago')
   await pick(app, form(app), 'Where', 'Crown')
   // Enter in a field takes its value and adds the wash.
@@ -116,9 +116,9 @@ test('care: new habits', async ({app}) => {
   const before = await loc(app)
   await plan(app, labelOf('habits'))
   // It starts from what the head is used to.
-  await expect(app.row('habits.washEvery').first().getByRole('textbox')).toHaveValue('7')
+  await expect(app.row('habits.washEvery').first().getByRole('spinbutton')).toHaveValue('7')
   await onDay(form(app), 50)
-  const field = form(app).locator('[data-setting="habits.washEvery"]').getByRole('textbox')
+  const field = form(app).locator('[data-setting="habits.washEvery"]').getByRole('spinbutton')
   await field.fill('50'); await field.press('Tab'); await done(app)
   expect((await list(app))[0]).toMatchObject({kind: 'habits', day: 50, washEvery: 50})
   expect((await loc(app)).washes).toBeLessThan(before.washes / 1.5)
@@ -134,10 +134,10 @@ test('care: from the menu and from a typed time', async ({app}) => {
   // A day that was typed, without going there.
   await time(app).getByRole('button', {name: /^Day/}).click()
   const box = page.getByRole('dialog', {name: 'Go to an exact time'})
-  await box.getByRole('textbox', {name: 'Time'}).fill('33')
+  await box.getByRole('spinbutton', {name: 'Time'}).fill('33')
   await box.getByRole('button', {name: 'Add care on this day…'}).click(); await expect(box).toBeHidden()
   await chooser(app).getByRole('button', {name: 'Interlock', exact: true}).click()
-  await expect(form(app).getByRole('textbox', {name: 'On day'})).toHaveValue('33')
+  await expect(form(app).getByRole('spinbutton', {name: 'On day'})).toHaveValue('33')
   await done(app)
   expect(await list(app)).toEqual([expect.objectContaining({kind: 'interlock', day: 33})]); expect(await app.value('ageDays')).toBe(80)
 })
@@ -171,9 +171,11 @@ test('care: by keyboard, and what a screen reader meets', async ({app}) => {
   for (let i = 0; i < 12 && await focused() !== 'Night'; i++) await page.keyboard.press('Tab')
   await page.keyboard.press('Enter')
   await expect(form(app)).toBeFocused(); await faults(app, 'the form')
-  await page.keyboard.press('Tab'); await expect(form(app).getByRole('textbox', {name: 'On day'})).toBeFocused()
-  await page.keyboard.type('0'); await page.keyboard.press('Enter'); await app.still()
-  // The first night ends on day 1, and Enter adds it.
+  await page.keyboard.press('Tab'); await expect(form(app).getByRole('spinbutton', {name: 'On day'})).toBeFocused()
+  // The first night ends on day 1. A day that was changed is only said first, and the next Enter adds it.
+  await page.keyboard.type('0'); await page.keyboard.press('Enter')
+  await expect(form(app).getByRole('alert')).toHaveText('The least here is 1.'); await faults(app, 'the form with a word about its day')
+  expect(await list(app)).toEqual([]); await page.keyboard.press('Enter'); await app.still()
   expect(await list(app)).toEqual([expect.objectContaining({kind: 'sleep', day: 1})])
   expect(await focused()).toBe('Add care on a certain day')
   await line(app, 'Night', 1).focus(); await page.keyboard.press('Enter')

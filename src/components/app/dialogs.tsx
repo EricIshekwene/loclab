@@ -1,12 +1,15 @@
-import type {MouseEvent, ReactNode} from 'react'
-import {stageDiameters, stageLengths, stages} from '#lab/settings.js'
+import {useState, type MouseEvent, type ReactNode} from 'react'
+import {patterns, stageDiameters, stageLengths, stages} from '#lab/settings.js'
 import {Button} from '@/components/ui/button'
 import {Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle} from '@/components/ui/dialog'
 import {Kbd} from '@/components/ui/kbd'
 import {keys} from '@/state/keys'
-import {lab, useLab} from '@/state/lab'
+import {lab, useLab, useSettings} from '@/state/lab'
+import {reading} from '@/state/reading'
 import {Ask} from './ask'
 import {StageMark} from './marks'
+import {itemOf, LockButton} from './setting-row'
+import {Note} from './stats'
 
 const close = () => lab.store.set({dialog: ''})
 // An offline file carries the licences inside.
@@ -37,8 +40,26 @@ function Finest() {
   )
 }
 
+// What Randomize keeps. Who unlocks something still sees it here, so that nothing moves under the hand.
+function Locks() {
+  const [keys] = useState(() => lab.case?.locks ?? []), settings = useSettings()
+  const named: Record<string, [string, string[]]> = {stage: ['Stage', stages], pattern: ['Parting pattern', patterns]}
+  if (!keys.length) return <Note>Nothing is locked. Randomize draws every value anew. The lock beside a setting keeps it.</Note>
+  return <>
+    <ul className="scroller -mx-2 grid max-h-[min(50dvh,24rem)] overflow-y-auto">
+      {keys.map(key => {
+        const item = itemOf(key), value = Number(settings[key] ?? 0), [label, options] = named[key] ?? [item.label, item.options]
+        return <li key={key} className="flex items-center gap-3 rounded-2xl px-2 py-1 hover:bg-muted">
+          <span className="flex-1 text-pretty">{label}</span><span className="tabular text-muted-foreground">{options ? options[value] : reading(item).text(value)}</span><LockButton name={key} label={label} />
+        </li>
+      })}
+    </ul>
+    <Button variant="secondary" onClick={() => void lab.call('lockAll', false)}>Unlock all</Button>
+  </>
+}
+
 export function Dialogs() {
-  const begin = (stage: number, everything = false) => { close(); void lab.act('Making the head', 'loadPreset', stage, everything).then(() => { lab.face('threeQuarter'); lab.offerUndo('A new head. Your old case is one undo away.') }) }
+  const begin = (stage: number, everything = false) => { close(); void lab.offer('A new head. Your old case is one undo away.', lab.act('Making the head', 'loadPreset', stage, everything).then(() => lab.face('threeQuarter'))) }
   return <>
     <Finest />
     <Box name="new" title="New head" text="Pick how far the locs have come. Every other setting goes back to its usual value for that stage." wide>
@@ -51,13 +72,18 @@ export function Dialogs() {
       </div>
       <Button variant="secondary" onClick={() => begin(3, true)}>Back to the very first case</Button>
     </Box>
+    <Box name="locks" title="Locked settings" text="Randomize keeps these values. A new head starts with gravity, the weight and stiffness of a loc, the shape of the head, and the hand and its tools locked, because those are conditions of a test.">
+      <Locks />
+    </Box>
     <Box name="help" title="How LocLab works" text="The head is always in the middle. Everything you change shows on it.">
       <ul className="grid gap-2 leading-relaxed">
         <li><b className="font-semibold">Look around.</b> Drag to turn, scroll or pinch to zoom, drag with the right button or two fingers to shift. The view turns around the spot where you start. Double-click to go closer to a spot.</li>
         <li><b className="font-semibold">Work on a loc.</b> Click it to see its name and size. Drag it to pull it.</li>
         <li><b className="font-semibold">Pull a single hair.</b> Open Scalp and drag a hair. In Two locs, choose “Pull a hair” in Tools first.</li>
         <li><b className="font-semibold">Let it grow.</b> Drag along the time track, press play, or click the day and type a time.</li>
-        <li><b className="font-semibold">Try many heads.</b> Lock what should stay the same, then press Randomize.</li>
+        <li><b className="font-semibold">Make another head by chance.</b> Lock what should stay the same, then press Randomize.</li>
+        <li><b className="font-semibold">Keep your case.</b> A case is the head with everything that you have set and done. This browser remembers the last one. “Save this case” in the menu puts it into a file.</li>
+        <li><b className="font-semibold">Names of the locs.</b> L and R are the left and the right side as you see the face. The first number counts from the middle outward, the second from the forehead back.</li>
       </ul>
       <dl className="grid gap-1.5 border-t border-line pt-4">
         {[[lab.keyName + 'K', 'Search everything'], [lab.keyName + 'Z', 'Undo'], ...keys].map(([key, what]) => (
@@ -68,7 +94,7 @@ export function Dialogs() {
     <Box name="about" title="What the model can and can’t tell you" text="LocLab simulates locs on a head, so that ideas for their care can be tried on many kinds of locs before they reach a person.">
       <div className="grid gap-3 leading-relaxed text-muted-foreground">
         <p><b className="font-semibold text-foreground">Measured.</b> Growth rates, hairs per cm² and the share of resting hairs come from published studies of scalp hair. Each of these settings names its source.</p>
-        <p><b className="font-semibold text-foreground">Estimated.</b> How quickly hair locks, loosens and marries, and how stiff and heavy a loc is. Nobody has measured these on real locs yet. They carry the word “estimate”.</p>
+        <p><b className="font-semibold text-foreground">Estimated.</b> How quickly hair locks, loosens and marries, and how stiff and heavy a loc is. Nobody has measured these on real locs yet. They carry the mark “est.”.</p>
         <p><b className="font-semibold text-foreground">Not shown.</b> A clean part, a pull or a test here is not proof that something is safe on a person. The model does not find knots, and it marks no crossing as solved.</p>
         <p><b className="font-semibold text-foreground">Drawn, not simulated.</b> With “Real hairs only” in the Hair card, every line on the locs is a hair of the simulator. Hairs too deep inside to be seen are left out, and from far away every second hair is drawn, a little wider. Without it, the small curls on the surface are a painted texture, which “What to show” (press V) can hide. Whether one hair lies in the shadow of another is decided by chance, with the right share.</p>
         <p className="border-t border-line pt-3">Works without internet: <a className="underline underline-offset-2 hover:text-primary" href="https://github.com/EricIshekwene/loclab/raw/refs/heads/main/LocLab.html">full head</a> and <a className="underline underline-offset-2 hover:text-primary" href="https://github.com/EricIshekwene/loclab/raw/refs/heads/main/TwoLocs.html">two locs</a> as one file each. LocLab is built with <a className="underline underline-offset-2 hover:text-primary" href="/licences.txt" target="_blank" rel="noreferrer" onClick={licences}>the free work of others</a>.</p>

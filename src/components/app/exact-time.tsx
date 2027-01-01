@@ -3,13 +3,14 @@ import {useState} from 'react'
 import {CalendarPlus} from 'lucide-react'
 import {durationAmount, resolveDuration} from '#lab/duration.js'
 import {Button} from '@/components/ui/button'
-import {NumberField, NumberFieldInput} from '@/components/ui/number-field'
+import {NumberField} from '@/components/ui/number-field'
 import {PopoverClose, PopoverTitle} from '@/components/ui/popover'
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from '@/components/ui/select'
 import {useSquare} from '@/panels/square'
 import {openKinds} from '@/state/events'
 import {lab, useSetting, useSettings} from '@/state/lab'
 import {about, checkpoints, inWords, spanFor} from '@/state/time'
+import {Said} from './setting-row'
 
 type Unit = 'days' | 'weeks' | 'months' | 'years'
 const units: {value: Unit; label: string}[] = [{value: 'days', label: 'days'}, {value: 'weeks', label: 'weeks'}, {value: 'months', label: 'months'}, {value: 'years', label: 'years'}]
@@ -17,22 +18,21 @@ export const goTo = (days: number) => { lab.stopGrowing(); if (days > lab.state.
 
 export function ExactTime() {
   const now = Number(useSetting('ageDays') ?? 0), cared = openKinds(useSettings(), useSquare()).length > 0
-  const [unit, setUnit] = useState<Unit>('days'), [typed, setTyped] = useState<number | null>(null)
+  const [unit, setUnit] = useState<Unit>('days'), [typed, setTyped] = useState<number | null>(null), [said, say] = useState('')
   const amount = typed ?? durationAmount(now, unit), {days, error} = resolveDuration(amount, unit)
-  const go = (n: number) => { setTyped(null); goTo(n) }
+  const go = (n: number) => { setTyped(null); say(''); goTo(n) }
   return (
     <form className="grid gap-3" onSubmit={e => { e.preventDefault(); if (days !== undefined) go(days) }}>
       <PopoverTitle className="font-semibold">Go to an exact time</PopoverTitle>
       <div className="flex gap-2">
-        <NumberField value={amount} min={0} step={unit === 'days' ? 1 : .5} onValueChange={setTyped} className="flex-1" format={{maximumFractionDigits: 3}} allowOutOfRange>
-          <NumberFieldInput aria-label="Time" aria-invalid={!!error} autoFocus onFocus={e => e.currentTarget.select()} />
-        </NumberField>
+        <NumberField value={amount} min={0} step={unit === 'days' ? 1 : .5} digits={3} typing={setTyped} set={setTyped} say={say} className="flex-1 rounded-4xl" aria-label="Time" aria-invalid={!!error} autoFocus />
         <Select items={units} value={unit} onValueChange={value => setUnit(value as Unit)}>
           <SelectTrigger className="w-28" aria-label="Unit"><SelectValue /></SelectTrigger>
           <SelectContent>{units.map(u => <SelectItem key={u.value} value={u.value}>{u.label}</SelectItem>)}</SelectContent>
         </Select>
         <PopoverClose render={<Button type="submit" disabled={days === undefined}>Go</Button>} />
       </div>
+      <Said text={said} />
       <p className="tabular text-xs text-muted-foreground" role={error ? 'alert' : undefined}>
         {error ? <span className="text-destructive">{error}</span> : unit === 'days' ? about(days!) : `Day ${days!.toLocaleString('en')}. A month is 365.2425 ÷ 12 days here.`}
       </p>

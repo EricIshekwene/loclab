@@ -8,7 +8,7 @@ import {
 } from 'lucide-react'
 import {eventKinds} from '#lab/hair/events.js'
 import {switchKey} from '#lab/hair/settings.js'
-import type {Item} from '@/components/app/setting-row'
+import type {Item} from './reading'
 import type {Settings} from '@/sim/protocol'
 
 export interface Where { locs?: string[]; region?: string }

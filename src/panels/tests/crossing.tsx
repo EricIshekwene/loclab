@@ -16,9 +16,10 @@ export function CrossingPage() {
   const settings = useSettings(), pair = useCase(c => c.pair) ?? [], released = useCase(c => c.released), settling = useCase(c => c.settling), day = Number(settings.ageDays ?? 0)
   const [list, setList] = useState<Entry[] | null>(null), [shown, setShown] = useState(''), rooted = !!settings.arealRoots, both = pair.join(' and ')
   const single = viewOf(useLab(s => s.workspace)).tools.includes('hair')
+  useEffect(() => setList(null), [pair.join()])
+  // While hair moves, the last list stays until the next one is there.
   useEffect(() => {
     let live = true
-    setList(null)
     void lab.run('Following every hair', () => lab.ask('crossings')).then(found => { if (live) setList((found as Entry[] | undefined) ?? []) })
     return () => { live = false }
   }, [settings, pair.join(), released, settling])

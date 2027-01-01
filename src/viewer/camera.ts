@@ -48,6 +48,8 @@ export class CameraRig {
   // Pixels per millimetre at a distance in front of the camera.
   density(distance = this.distance) { return this.height / (2 * distance * tan(this.opening / 2)) }
   get busy() { return !!this.flight || abs(this.wheel.left) > 1e-3 || abs(this.glide.yaw) + abs(this.glide.pitch) > 1e-4 || this.shifting }
+  // How far the middle of what is free lies from the middle of the canvas, in pixels of the page.
+  get offset() { return this.shift }
   private get shifting() { const g = this.goal(); return abs(g.x - this.shift.x) + abs(g.y - this.shift.y) > .5 }
   private goal() { const {left, right, top, bottom} = this.insets; return {x: (left - right) / 2, y: (top - bottom) / 2} }
 
@@ -189,6 +191,17 @@ export class CameraRig {
     for (let i = 0; i < points.length; i += 3) { const z = spot.set(points[i], points[i + 1], points[i + 2]).applyQuaternion(back).z; near = min(near, z); deep = max(deep, z) }
     const middle = (near + deep) / 2
     return {yaw, pitch, target: new THREE.Vector3(x, y, middle).applyQuaternion(orient(yaw, pitch)), distance: clamp(far - middle, 20, 60000), lens: this.camera.fov}
+  }
+
+  // Do all points lie in the free area, from where the camera is or is on its way to?
+  sees(points: Float32Array, room = 4) {
+    const {insets, width, height} = this, {to} = this.destination, back = orient(to.yaw, to.pitch).invert(), zoom = height / to.tall * to.distance, middle = this.goal()
+    for (let i = 0; i < points.length; i += 3) {
+      const p = spot.set(points[i], points[i + 1], points[i + 2]).sub(to.target).applyQuaternion(back), depth = to.distance - p.z
+      const x = width / 2 + middle.x + zoom * p.x / depth, y = height / 2 + middle.y - zoom * p.y / depth
+      if (depth <= 0 || x < insets.left - room || x > width - insets.right + room || y < insets.top - room || y > height - insets.bottom + room) return false
+    }
+    return true
   }
 
   // The ray under a point of the canvas, in pixels. The small shifts of a smooth

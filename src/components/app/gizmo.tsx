@@ -11,7 +11,7 @@ import {Hint} from './hint'
 
 const sides: [Direction, string, string, [number, number, number], string?][] = [
   ['front', 'F', 'Front', [0, -1, 0], '1'], ['back', 'B', 'Back', [0, 1, 0], '3'], ['left', 'L', 'Left side', [-1, 0, 0], '4'],
-  ['right', 'R', 'Right side', [1, 0, 0], '5'], ['crown', 'T', 'Crown', [0, 0, 1], '2'],
+  ['right', 'R', 'Right side', [1, 0, 0], '5'], ['crown', 'C', 'Crown', [0, 0, 1], '2'],
 ]
 const opposite: Partial<Record<Direction, Direction>> = {front: 'back', back: 'front', left: 'right', right: 'left'}
 const nameOf = (side?: Direction) => sides.find(s => s[0] === side)?.[2]

@@ -55,7 +55,7 @@ const drawn = [
     help: 'Width of each loc.'},
   {key: 'length', group: 'hair', label: 'Length', unit: 'mm', min: 30, max: 250, step: 1, evidence: design,
     help: 'Length of each loc on day 0.'},
-  {key: 'growth', group: 'hair', label: 'Loose at the root', unit: 'mm', min: 4, max: 18, step: .5, evidence: design,
+  {key: 'growth', group: 'hair', label: 'Loose hair at the start', unit: 'mm', min: 4, max: 18, step: .5, evidence: design,
     help: 'Hair between the scalp and the locked part on day 0.'},
   {key: 'gravity', group: 'motion', label: 'Gravity', unit: 'm/s²', min: 0, max: 19.62, step: .01, evidence: measured,
     source: 'Standard gravity is 9.81 m/s².', help: 'Pull towards the ground. 9.81 is Earth.', live: true},
@@ -93,7 +93,7 @@ const drawn = [
     help: 'Resistance to bending. Not calibrated on real locs.', live: true},
   {key: 'damping', group: 'material', label: 'Damping', min: 0, max: 1, step: .01, evidence: assumption,
     help: 'How quickly a swing dies out. Not calibrated on real locs.', live: true},
-  {key: 'density', group: 'material', label: 'Weight', unit: 'kg/m³', min: 40, max: 300, step: 1, evidence: assumption,
+  {key: 'density', group: 'material', label: 'Density', unit: 'kg/m³', min: 40, max: 300, step: 1, evidence: assumption,
     help: 'Mass of a dry loc for its size, with the air in it. It follows from what one seller of locs writes. Nobody has published a weighed loc.', live: true},
 ]
 

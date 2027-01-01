@@ -43,7 +43,7 @@ export function PlanPage() {
     const record = await lab.call('studyRecord')
     if (record) saveJson(`LocLab-study-${record.input.seed}-${record.scope}-${record.scope === 'growth' ? 'B' + record.block : 'R' + (record.round || 0)}-${workspace}`, record)
   }
-  const go = (index: number) => void lab.act(`Opening ${label(plan!.cases[index])}`, 'openTrial', index).then(() => lab.offerUndo(`This is ${label(plan!.cases[index])}. It starts upright, with nothing pulled.`))
+  const go = (index: number) => void lab.offer(`This is ${label(plan!.cases[index])}. It starts upright, with nothing pulled.`, lab.act(`Opening ${label(plan!.cases[index])}`, 'openTrial', index))
   const open = async (index: number) => {
     const why = await lab.call('trialWarnings', index) as string[] | undefined
     if (why?.length) setAsking({index, why}); else if (why) go(index)

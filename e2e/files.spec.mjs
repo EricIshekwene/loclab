@@ -26,8 +26,9 @@ test('files: picture', async ({app}) => {
   const {name, body} = await app.file(() => app.menu('Save a picture'))
   expect(name).toBe(`LocLab-${await app.value('seed')}.png`)
   expect(body.subarray(1, 4).toString()).toBe('PNG')
-  const canvas = await app.look(() => { const {width, height} = lab.viewer.renderer.domElement; return {width, height} })
-  expect({width: body.readUInt32BE(16), height: body.readUInt32BE(20)}).toEqual(canvas)
+  // As large as the view, less what the bars take on one side only, so that the hair is in its middle.
+  const view = await app.look(() => { const {insets: {left, right, top, bottom}, width, height} = lab.viewer.rig, fine = lab.viewer.renderer.domElement.width / width; return {width: fine * (width - Math.abs(left - right)), height: fine * (height - Math.abs(top - bottom))} })
+  expect(Math.abs(body.readUInt32BE(16) - view.width)).toBeLessThanOrEqual(2); expect(Math.abs(body.readUInt32BE(20) - view.height)).toBeLessThanOrEqual(2)
   // There is hair in it, and a light page around it.
   const tones = await app.look(async bytes => {
     const image = await createImageBitmap(new Blob([Uint8Array.from(atob(bytes), c => c.charCodeAt(0))])), sheet = new OffscreenCanvas(image.width, image.height).getContext('2d')
@@ -38,6 +39,24 @@ test('files: picture', async ({app}) => {
     return {dark: 4 * dark / data.length, light: 4 * light / data.length}
   }, body.toString('base64'))
   expect(tones.dark).toBeGreaterThan(.02); expect(tones.light).toBeGreaterThan(.5)
+})
+
+test('files: picture beside a card', async ({app}) => {
+  // The card is not in the picture, so neither is the room that it takes. The hair stands in the middle.
+  await app.openCard('Hair'); await app.finished()
+  const {body} = await app.file(() => app.menu('Save a picture'))
+  const {width, height, left, right, top, bottom} = await app.look(async bytes => {
+    const image = await createImageBitmap(new Blob([Uint8Array.from(atob(bytes), c => c.charCodeAt(0))])), sheet = new OffscreenCanvas(image.width, image.height).getContext('2d')
+    sheet.drawImage(image, 0, 0)
+    const {data} = sheet.getImageData(0, 0, image.width, image.height), box = {left: 1e9, right: 0, top: 1e9, bottom: 0}
+    for (let i = 0; i < data.length; i += 4) if (data[i] + data[i + 1] + data[i + 2] < 180) {
+      const x = i / 4 % image.width, y = Math.floor(i / 4 / image.width)
+      box.left = Math.min(box.left, x); box.right = Math.max(box.right, x); box.top = Math.min(box.top, y); box.bottom = Math.max(box.bottom, y)
+    }
+    return {width: image.width, height: image.height, ...box}
+  }, body.toString('base64'))
+  expect(Math.abs((left + right) / 2 / width - .5), 'from side to side').toBeLessThan(.06)
+  expect(Math.abs((top + bottom) / 2 / height - .5), 'from top to bottom').toBeLessThan(.08)
 })
 
 test('files: save', async ({app}) => {

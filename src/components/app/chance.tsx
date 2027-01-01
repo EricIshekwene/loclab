@@ -16,14 +16,14 @@ export function Chance({small = false}: {small?: boolean}) {
   if (small) return (
     <div className="flex items-center">
       {steps}
-      <Button variant="ghost" size="icon" className="rounded-full" onClick={() => void lab.randomize()} aria-label="Randomize"><Dices className="size-5 text-primary" /></Button>
+      <Button variant="ghost" size="icon" className="rounded-full" onClick={() => lab.randomize()} aria-label="Randomize"><Dices className="size-5 text-primary" /></Button>
     </div>
   )
   return (
     <div className="pointer-events-auto flex items-center gap-2">
       {steps && <div className="floating flex h-11 animate-in items-center rounded-full px-1 fade-in-0">{steps}</div>}
       <Hint side="top" text={`Another head by chance. ${locked ? `${locked} locked settings stay as they are.` : 'Lock a setting to keep it.'}`}>
-        <Button variant="ghost" className="floating h-11 gap-2 rounded-full px-4 hover:bg-muted" onClick={() => void lab.randomize()} aria-label="Randomize">
+        <Button variant="ghost" className="floating h-11 gap-2 rounded-full px-4 hover:bg-muted" onClick={() => lab.randomize()} aria-label="Randomize">
           <Dices className="size-5 text-primary" />Randomize
         </Button>
       </Hint>

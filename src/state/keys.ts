@@ -1,6 +1,6 @@
 // Keys for everything that is done often. They rest while you type.
 import {useEffect} from 'react'
-import {toast} from 'sonner'
+import {tell} from './tell'
 import type {Direction} from '@/viewer/camera'
 import {lab} from './lab'
 import {canPull, tied, viewOf} from './views'
@@ -22,7 +22,7 @@ export function useKeys() {
     const press = (e: KeyboardEvent) => {
       if (e.key === 'Tab') clicked = null
       const {state} = lab, at = e.target as HTMLElement, mod = e.metaKey || e.ctrlKey, key = e.key.toLowerCase()
-      const typing = at.matches('input:not([type=range]), textarea, [contenteditable]') || !!at.closest('[role=listbox], [role=menu]'), back = !typing || at.dataset.done !== undefined
+      const typing = at.matches('input:not([type=range]), textarea, [contenteditable]') || !!at.closest('[role=listbox], [role=menu]'), back = !typing || at.dataset.slot === 'number-field' && at.dataset.typing === undefined
       if (mod && key === 'k') { e.preventDefault(); lab.store.set({menu: !state.menu}); return }
       if (mod && key === 'z' && back) { e.preventDefault(); if (e.shiftKey) lab.redo(); else lab.undo(); return }
       if (mod && key === 'y' && back) { e.preventDefault(); lab.redo(); return }
@@ -41,7 +41,7 @@ export function useKeys() {
       else if (key === 'p' || key === 'h') {
         const tool = key === 'p' ? 'pull' : 'hair'
         if (!viewOf(state.workspace).tools.includes(tool)) return
-        if (canPull(tool, state.workspace, lab.case?.settings)) lab.setTool(state.tool === tool ? 'look' : tool); else toast(tied)
+        if (canPull(tool, state.workspace, lab.case?.settings)) lab.setTool(state.tool === tool ? 'look' : tool); else tell(tied)
       } else if (key === 'v') { lab.hide(false); lab.show(state.panel === 'show' ? null : 'show') }
       else if (key === 'm') lab.hide()
       else if (key === 'f') lab.fit()

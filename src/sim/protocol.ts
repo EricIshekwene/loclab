@@ -42,6 +42,8 @@ export interface Lost { owner: string; serial: number; state: 'out' | 'snapped' 
 // these numbers says what is good or bad for a person.
 export interface Readings {
   kind: 'none' | 'loc' | 'hair' | 'press' | 'twist'
+  // Names of what is in the hand.
+  loc: string; hair: string
   // Pull of the hand now, and the largest since it took hold.
   pullN: number; peakN: number
   // How the skin rises and slides, how the root of the loc turns.
@@ -53,9 +55,10 @@ export interface Readings {
   slipping: boolean; gripMm: number
   // One hair: how much its coil has opened, how far its fibre is stretched and how far its root has slid.
   coilMm: number; stretchMm: number; slipMm: number
-  // Hairs lost in this case so far.
+  // What the largest pull was measured on, until the next step: a loc, or a hair with its kind and number.
+  of: {id: string; kind?: HairKind; serial?: number} | null
+  // Hairs that are missing today or stand shorter, because a hand took them.
   lost: {release: number; break: number; cut: number}
-  [key: string]: unknown
 }
 
 // A new set of guides to draw. Hairs are generated for exactly this pose.
@@ -92,7 +95,6 @@ export interface Pose {
   // Null means: the same as before.
   lost: Lost[] | null
   bare: Bare[] | null
-  readings: Readings | null
 }
 
 export interface Growth {
@@ -183,8 +185,6 @@ export interface CaseState {
   grown: Grown[]
   // What is done to a grown head on certain days, in the order it is done.
   events: Care[]
-  // How long they are on average today, all locs on show. In mm.
-  long: number | null
   // Starting values of the active loc.
   traits: Record<string, number>
   released: {id: string; kind: HairKind; owner: string; serial: number; material: string}[]

@@ -79,7 +79,7 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
       targetPosition: sim.targetPosition.toArray(), targetQuaternion: sim.targetRotation.toArray(),
       probes: sim.probes.map((p: any) => ({id: p.id, owner: p.owner, line: p.line})),
       hairs: sim.hairLines() as HairPath[], crossing: sim.crossing?.line ?? null, speed,
-      skin: living?.skin ?? null, lost: told ? lost : null, bare: bared ? bare : null, readings: sim.readings as Readings | null,
+      skin: living?.skin ?? null, lost: told ? lost : null, bare: bared ? bare : null,
       pieces: living?.pieces.map((p: any) => ({id: p.id, kind: p.kind, owner: p.owner, serial: p.serial, line: p.line, radiusMm: p.radius, bulb: p.bulb})) ?? [],
     }
   }
@@ -139,6 +139,20 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
       earlier: earlier[census]?.length ?? 0,
     }
   }
+  // The scalp only counts lost hairs while something moves, and it keeps the largest pull for the next
+  // loc as well. So the hairs are counted in their list, and a pull is told together with what was pulled.
+  const counts = {out: 'release', snapped: 'break', cut: 'cut'} as const, pulls = new WeakMap<Sim, {steps: number; of: Readings['of']}>()
+  function readingsOf(sim: Sim): Readings | null {
+    const now = sim.readings as Omit<Readings, 'of'> | null, lost = {release: 0, break: 0, cut: 0}
+    if (!now) return null
+    for (const {state, stubMm} of (sim.living as any).lost() as Lost[]) if (stubMm < Infinity) lost[counts[state]]++
+    if (now.kind === 'hair') {
+      const hair = (sim.freed as CaseState['released']).find(r => r.id === now.hair)
+      if (hair) pulls.set(sim, {steps: history.steps, of: {id: hair.id, kind: hair.kind, serial: hair.serial}})
+    } else if (now.kind !== 'none') pulls.set(sim, {steps: history.steps, of: {id: now.loc}})
+    const last = pulls.get(sim)
+    return {...now, lost, of: last?.steps === history.steps ? last.of : null}
+  }
   function stateOf(sim: Sim): CaseState {
     const {settings: s} = sim, plot = sim instanceof Square ? plotOf(sim) : null, own = s[switchKey] === true && !plot
     return {
@@ -147,10 +161,10 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
       staticPose: sim.staticPose, playing: sim.playing && !sim.resting, changed: sim.changed, ticks: sim.ticks, steps: history.steps, canUndo: sim.canUndo, canRedo: sim.canRedo,
       held: sim.grip?.kind ?? '', info: sim.info, peaks: sim.peaks,
       carried: sim.carried && {...sim.carried, residuals: undefined}, settling: !!sim.awaiting,
-      growth: own || plot ? [] : sim.pair.map((id: string) => sim.growthOf(id)), grown: own ? sim.pair.map((id: string) => grownOf(sim, id)) : [], events: sim.events as Care[], long: own ? sim.strands.reduce((sum: number, h: any) => sum + h.L, 0) / sim.strands.length : null, traits: plot ? {} : sim.traitsOf(),
+      growth: own || plot ? [] : sim.pair.map((id: string) => sim.growthOf(id)), grown: own ? sim.pair.map((id: string) => grownOf(sim, id)) : [], events: sim.events as Care[], traits: plot ? {} : sim.traitsOf(),
       released: sim.freed as CaseState['released'],
       hair: sim.chosenHair, gripPercent: sim.gripPercent, material: sim.material, scope: sim.scope, baseline: !!sim.baseline,
-      plan: plot ? null : sim.planState(), recorded: sim.recording?.frames.length ?? 0, readings: sim.readings as Readings | null,
+      plan: plot ? null : sim.planState(), recorded: sim.recording?.frames.length ?? 0, readings: readingsOf(sim),
     }
   }
   function report(sim: Sim) {

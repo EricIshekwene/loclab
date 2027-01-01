@@ -43,7 +43,8 @@ export function ticksFor(span: number, room: number): Tick[] {
   const most = Math.max(2, Math.floor(room / 64))
   const [step, name] = steps.find(([s]) => span / s <= most) ?? [span / most, (n: number) => Math.round(n * span / most / year) + ' y']
   const out: Tick[] = []
-  for (let n = 1; n * step < span * .985; n++) {
+  // Every length of the track ends on a whole number of months or years, so its end has a name too.
+  for (let n = 1; n * step < span * 1.005; n++) {
     const text = name(n), months = /^(\d+) mo$/.exec(text)
     out.push({day: Math.round(n * step), text: months && Number(months[1]) % 12 === 0 ? Number(months[1]) / 12 + ' y' : text})
   }

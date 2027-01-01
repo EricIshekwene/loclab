@@ -6,16 +6,18 @@ import {ChevronDown, Plus, Trash2, X} from 'lucide-react'
 import {cn} from 'cn'
 import {regionAt} from '#lab/hair/areas.js'
 import {regions} from '#lab/hair/events.js'
-import {useGrown} from '@/panels/grown'
+import {switchKey} from '#lab/hair/settings.js'
+import {useGrowable, useGrown} from '@/panels/grown'
 import {useSquare} from '@/panels/square'
 import {Button} from '@/components/ui/button'
-import {NumberField, NumberFieldInput} from '@/components/ui/number-field'
+import {NumberField} from '@/components/ui/number-field'
 import {Popover, PopoverContent, PopoverTitle, PopoverTrigger} from '@/components/ui/popover'
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from '@/components/ui/select'
 import {eventsOf, inPlace, kindsOf, openKinds, type CareEvent, type EventKind, type Where} from '@/state/events'
 import {lab, useCase, useLab, useSettings} from '@/state/lab'
 import {about} from '@/state/time'
-import {reading, SettingRow, ValueLine} from './setting-row'
+import {reading} from '@/state/reading'
+import {Said, SettingRow, ValueLine} from './setting-row'
 import {Note, Title, whole} from './stats'
 
 export const useEvents = () => { const settings = useSettings(), square = useSquare(), list = useCase(c => c.events) as CareEvent[] | undefined; return eventsOf(settings, list, square) }
@@ -25,8 +27,8 @@ const onDay = (day: number) => `Day ${whole(day)}`
 // Its values in a few words, for the line in the list.
 function inShort({options}: EventKind, event: CareEvent) {
   return options.map(item => {
-    const value = Number(event[item.key] ?? item.value), {show, unit} = reading(item)
-    return item.options ? item.options[value] : item.key === 'hairs' ? `${whole(value)} ${value === 1 ? 'hair' : 'hairs'}` : `${show(value).toLocaleString('en')}${unit && unit !== '%' ? ' ' : ''}${unit}`
+    const value = Number(event[item.key] ?? item.value)
+    return item.options ? item.options[value] : item.key === 'hairs' ? `${whole(value)} ${value === 1 ? 'hair' : 'hairs'}` : reading(item).text(value)
   }).join(' · ')
 }
 
@@ -68,16 +70,17 @@ function Place({kind, where, set}: {kind: EventKind; where: Where | undefined; s
 // ---- Day, place and values ---------------------------------------------------------
 
 function Fields({kind, event, set, remove}: {kind: EventKind; event: CareEvent; set(change: Partial<CareEvent>): void; remove?(): void}) {
-  const now = Number(useCase(c => c.settings.ageDays) ?? 0), {day} = event
+  // The words under the day go along while another one is typed.
+  const now = Number(useCase(c => c.settings.ageDays) ?? 0), [typed, setTyped] = useState<number | null>(null), [said, say] = useState(''), day = Math.max(kind.first, Math.round(typed ?? event.day))
+  useEffect(() => setTyped(null), [event.day])
   return (
     <div className="grid gap-1">
       <div className="flex h-9 items-center gap-2 pointer-coarse:h-11">
         <span className="flex-1 text-sm font-medium">On day</span>
-        <NumberField value={day} min={kind.first} step={1} largeStep={30} className="w-24" onValueCommitted={typed => { if (typed !== null && Math.round(typed) !== day) set({day: Math.max(kind.first, Math.round(typed))}) }}>
-          <NumberFieldInput aria-label="On day" onFocus={e => e.currentTarget.select()} className="h-8 text-right pointer-coarse:h-10" />
-        </NumberField>
-        {remove && <Button variant="ghost" size="icon-sm" className="-mr-1.5 rounded-full" onClick={remove} aria-label={`Remove ${kind.name.toLowerCase()} on day ${day}`}><Trash2 /></Button>}
+        <NumberField value={event.day} min={kind.first} grid={1} typing={setTyped} say={say} set={next => { setTyped(null); set({day: next!}) }} aria-label="On day" className="h-8 w-24 text-right pointer-coarse:h-10" />
+        {remove && <Button variant="ghost" size="icon-sm" className="-mr-1.5 rounded-full" onClick={remove} aria-label={`Remove ${kind.name.toLowerCase()} on day ${event.day}`}><Trash2 /></Button>}
       </div>
+      <Said text={said} />
       <p className="tabular text-xs text-muted-foreground">
         {about(day)[0].toUpperCase() + about(day).slice(1)}{day > now ? ' · still to come' : day === now ? ' · today' : ` · ${whole(now - day)} ${now - day === 1 ? 'day' : 'days'} ago`}
       </p>
@@ -122,7 +125,7 @@ function CareRow({event}: {event: CareEvent}) {
 
 // First what it should be, then when, where and how.
 function Plan() {
-  const plan = useLab(s => s.plan)!, settings = useSettings(), square = useSquare(), kind = useKind(plan.kind), kinds = openKinds(settings, square), close = () => lab.store.set({plan: null})
+  const plan = useLab(s => s.plan)!, settings = useSettings(), square = useSquare(), grown = useGrown(), missing = useGrowable() && !grown && !square, kind = useKind(plan.kind), kinds = openKinds(settings, square), close = () => lab.store.set({plan: null})
   const box = 'grid gap-2 rounded-2xl border border-primary/45 p-3 outline-none'
   // The keyboard goes on inside the form, and the card shows it from its top when it does not fit below.
   const place = useRef<HTMLElement | null>(null), enter = (el: HTMLElement | null) => { place.current = el }
@@ -143,6 +146,7 @@ function Plan() {
           </button>
         ))}
       </div>
+      {missing && <Note>A wash, rain, a night or a cut changes locs of real hairs only. <button type="button" onClick={() => lab.showSetting(switchKey, 'hair')} className="rounded-sm text-primary underline underline-offset-2 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">Turn on “Real hairs only”</button> in the Hair card for them.</Note>}
     </div>
   )
   const event = plan as CareEvent

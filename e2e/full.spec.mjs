@@ -140,7 +140,7 @@ test('full: the floor stays put', async ({app}) => {
 test('full: a newer change replaces an unfinished one', async ({app}) => {
   const {page} = app
   await app.openCard('Hair')
-  const field = app.row('length').getByRole('textbox'), slow = []
+  const field = app.row('length').getByRole('spinbutton'), slow = []
   for (const length of [120, 80, 100]) { await field.fill(String(length)); await field.press('Enter'); await page.waitForTimeout(400) }
   // The interface answers while the head is being made.
   for (const name of ['Growth', 'Head', 'Hair']) { const t = Date.now(); await app.openCard(name); slow.push(Date.now() - t) }

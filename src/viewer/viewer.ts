@@ -393,6 +393,8 @@ export class Viewer {
   }
   // Bring everything back into view from where the camera is now.
   fit(now = false) { const {to} = this.rig.destination; this.fly(this.rig.frame(this.points(), to.yaw, to.pitch), now) }
+  // Is all that is on show in the picture, from wherever it is looked at?
+  sees() { return this.rig.sees(this.points()) }
   // Does the view still hold what is on show, without much empty space around it?
   holds() {
     const {to} = this.rig.destination, best = this.rig.frame(this.points(), to.yaw, to.pitch), size = 2 * best.distance * Math.tan(best.lens / 360 * Math.PI) / to.tall
@@ -942,7 +944,8 @@ export class Viewer {
     renderer.info.reset()
     const height = this.size.height * this.ratio
     this.hair.update(rig.camera, height, model.matrixWorld, still ? 1 : this.quality, this.fixedLevel, this.scale * this.finer)
-    this.floor.update(rig.pitch, rig.density(), !this.settings.patch)
+    // No shadow on the ground before something stands on it.
+    this.floor.update(rig.pitch, rig.density(), !this.settings.patch && this.headLoaded)
     // The studio turns with the viewer, so the light is good from all sides.
     if (this.lights.follow(rig.yaw, rig.pitch)) this.hair.shadowChanged = true
     // The first shapes already cast the shadows of the finished locs.
@@ -1052,8 +1055,8 @@ export class Viewer {
   }
   // The view as a file, with every generated point of every hair. With `full`
   // false it is the picture on screen.
-  async photo(options: {scale?: number; clear?: boolean; full?: boolean; progress?(share: number): void; stopped?(): boolean} = {}): Promise<Blob | null> {
-    const {scale = 1, clear = false, full = true, progress = () => {}, stopped = () => false} = options
+  async photo(options: {scale?: number; clear?: boolean; full?: boolean; free?: boolean; progress?(share: number): void; stopped?(): boolean} = {}): Promise<Blob | null> {
+    const {scale = 1, clear = false, full = true, free = false, progress = () => {}, stopped = () => false} = options
     // Hair can still be on its way. Somebody who doesn't want to wait for it gets an answer at once.
     const there = this.whenSettled().then(() => true)
     while (!await Promise.race([there, new Promise(r => setTimeout(r, 100))])) if (stopped()) return null
@@ -1068,9 +1071,11 @@ export class Viewer {
     const data = new Uint8Array(4 * w * h)
     this.renderer.readRenderTargetPixels(target, 0, 0, w, h, data)
     target.dispose()
-    const canvas = new OffscreenCanvas(w, h), context = canvas.getContext('2d')!, image = context.createImageData(w, h)
-    for (let y = 0; y < h; y++) image.data.set(data.subarray(4 * w * (h - 1 - y), 4 * w * (h - y)), 4 * w * y)
-    context.putImageData(image, 0, 0)
+    // `free`: only what lies around the middle of the free part, so that open cards don't push the head to one side.
+    const {offset, width} = this.rig, x = free ? 2 * Math.round(offset.x * w / width) : 0, y = free ? 2 * Math.round(offset.y * w / width) : 0
+    const canvas = new OffscreenCanvas(w - Math.abs(x), h - Math.abs(y)), context = canvas.getContext('2d')!, image = context.createImageData(w, h)
+    for (let row = 0; row < h; row++) image.data.set(data.subarray(4 * w * (h - 1 - row), 4 * w * (h - row)), 4 * w * row)
+    context.putImageData(image, -Math.max(0, x), -Math.max(0, y))
     return canvas.convertToBlob({type: 'image/png'})
   }
 

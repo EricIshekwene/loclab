@@ -84,7 +84,7 @@ test('hair: together', async ({app}) => {
   await change()
   await pill.getByRole('button', {name: 'Drop them'}).click()
   await expect(pill).toContainText('Change what you like')
-  await expect(app.row('length').getByRole('textbox')).toHaveValue(String(start.length))
+  await expect(app.row('length').getByRole('spinbutton')).toHaveValue(String(start.length))
   await change()
   // The pill stays when the card is closed.
   await app.button('Close hair').click()
@@ -134,7 +134,18 @@ test('hair: randomize', async ({app}) => {
   for (const key of await app.look(() => lab.case.locks)) expect(after[key], key).toEqual(before[key])
   expect(after.seed).not.toBe(before.seed)
   expect(changed.length).toBeGreaterThan(10)
-  await app.told('Another head').getByRole('button', {name: 'Undo'}).click()
+  // The message says how many that were, and leads to the list of them.
+  const locks = await app.look(() => lab.case.locks.length), box = page.getByRole('dialog', {name: 'Locked settings'})
+  await app.told(`Another head. ${locks} locked settings stayed the same.`).getByRole('button', {name: 'Which?'}).click()
+  await expect(box).toContainText('Length'); await expect(box).toContainText('Gravity')
+  await expect(box.getByRole('button', {name: /^Lock /, pressed: true})).toHaveCount(locks)
+  // One of them can be unlocked right there. It stays in the list until that is closed.
+  await box.getByRole('button', {name: 'Lock length', exact: true}).click()
+  await expect.poll(() => app.look(() => lab.case.locks)).not.toContain('length')
+  await expect(box.getByRole('button', {name: 'Lock length', exact: true})).toHaveAttribute('aria-pressed', 'false')
+  await box.getByRole('button', {name: 'Unlock all'}).click(); await expect.poll(() => app.look(() => lab.case.locks)).toEqual([])
+  await page.keyboard.press('Escape'); await expect(box).toBeHidden()
+  await page.keyboard.press('Control+z')
   await expect.poll(() => app.values()).toEqual(before)
   await app.menu('Randomize'); await app.still()
   expect((await app.values()).seed).not.toBe(before.seed)
@@ -147,7 +158,8 @@ test('hair: undo and redo', async ({app}) => {
   await app.type('length', 190); await app.type('length', 205)
   await undo.click(); await reads(190)
   await redo.click(); await reads(205)
-  await expect(redo).toBeHidden()
+  // With nothing to take forward it keeps its place, so that Randomize does not move.
+  await expect(redo).toBeDisabled()
   await page.evaluate(() => document.activeElement.blur())
   await page.keyboard.press('Control+z'); await reads(190)
   await app.still(); await page.keyboard.press('Control+z'); await reads(start)

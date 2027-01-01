@@ -66,7 +66,7 @@ test('sizes: the label of a loc', async ({app}, {project}) => {
     await label.getByRole('button', {name: 'Details'}).click(); await expect(app.card).toHaveAttribute('aria-label', 'Loc ' + id)
     await page.waitForTimeout(350); await app.landed()
     expect.soft(await wrong(app), `${size.join(' × ')}, the card of a loc`).toEqual([])
-    // Beside another card the label of a small screen only has its name, and leads to the card of the loc.
+    // Beside another card it still leads to the card of the loc.
     await app.openCard('Hair'); await page.waitForTimeout(350); await app.landed()
     expect.soft(await wrong(app), `${size.join(' × ')}, a loc beside a card`).toEqual([])
     await label.getByRole('button', {name: /details/i}).click(); await expect(app.card).toHaveAttribute('aria-label', 'Loc ' + id)

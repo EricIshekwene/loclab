@@ -80,7 +80,7 @@ function ShapedGrowth({className}: {className?: string}) {
   return (
     <Card title="Growth" onClose={closePanel} className={className}>
       <div className="grid grid-cols-3 gap-1.5">
-        <Stat label="Loose at root" value={row ? row.loose.toFixed(1) : '–'} unit="mm" note={row && day > 0 ? `${row.startLoose.toFixed(1)} at start` : 'at the start'} />
+        <Stat label="Loose hair" value={row ? row.loose.toFixed(1) : '–'} unit="mm" note={row && day > 0 ? `${row.startLoose.toFixed(1)} at start` : 'at the start'} />
         <Stat label="New growth" value={(history.produced ?? 0).toFixed(1)} unit="mm" note={row ? `${row.rate.toFixed(3)} mm/day` : ''} />
         <Stat label="Locked in" value={locked.toFixed(1)} unit="mm" note={history.bound ? `${history.bound.toFixed(1)} by retwist` : 'by itself'} />
       </div>
@@ -106,7 +106,8 @@ function ShapedGrowth({className}: {className?: string}) {
           <SettingRow name="wearDays" disabled={!on('coherentRoots')} />
           <SettingRow name="mixMm" disabled={!on('coherentRoots')} />
           {locking?.enabled && <Note className="mt-1">
-            {locking.allowSharedRoots ? `${whole(locking.transmittingPairs)} of ${whole(locking.linkedPairs)} neighbouring pairs hold each other at the root. These are estimates of the model, not proven knots.` : 'Neighbours cannot marry in this case.'}
+            {!locking.allowSharedRoots ? 'Neighbours cannot marry in this case.' : !locking.linkedPairs ? 'No neighbouring locs are linked at the root today.'
+              : `${whole(locking.transmittingPairs)} of ${whole(locking.linkedPairs)} linked pairs of neighbours hold each other at the root. These are estimates of the model, not proven knots.`}
           </Note>}
           {holding.length > 0 && <Holding holding={holding} />}
         </More>
@@ -120,7 +121,7 @@ function ShapedGrowth({className}: {className?: string}) {
           {row && day > 0 && trend.length > 1 && <LoosePlot points={trend} events={events} />}
           {row && <Readings label={'Growth of loc ' + row.id} rows={[
             ['Length of the loc', mm(row.length), `${row.startLength.toFixed(1)} at start`],
-            ['Loose at the root', mm(row.loose), `${row.startLoose.toFixed(1)} at start`],
+            ['Loose hair at the root', mm(row.loose), `${row.startLoose.toFixed(1)} at start`],
             ['New hair, along the hair', mm(history.produced ?? 0)],
             ['New hair, along the loc', mm(history.added ?? 0)],
             ['Locked by itself', mm(history.natural ?? 0)],
@@ -169,8 +170,7 @@ const Doi = ({id}: {id: string}) => <a href={'https://doi.org/' + id} target="_b
 // draw is kept back for the final comparison.
 export async function nextGrowth(settings: Record<string, unknown>) {
   const now = Number(settings.productionKey ?? 0), next = now + 1
-  await lab.apply({productionKey: next % 5 === 0 ? next + 1 : next})
-  lab.offerUndo('The same head, with other hairs resting and other speeds. Day 0 stays the same.')
+  await lab.offer('The same head, with other hairs resting and other speeds. Day 0 stays the same.', lab.apply({productionKey: next % 5 === 0 ? next + 1 : next}))
 }
 
 function Holding({holding}: {holding: Summary['holding']}) {

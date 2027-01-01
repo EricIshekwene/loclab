@@ -96,11 +96,11 @@ test('grown: what a loc says about itself', async ({app}) => {
   await app.look(id => { lab.choose(id); lab.show('loc') }, loc.id)
   await expect(app.card).toContainText(`${loc.held.toLocaleString('en')}`)
   await app.unfold('Values of this loc only')
-  await expect(app.card.getByRole('textbox')).toHaveCount(2)
+  await expect(app.card.getByRole('spinbutton')).toHaveCount(2)
   await expect(app.button('One single hair')).toHaveCount(0)
-  // A phone shows the numbers on the label when no card lies beside it.
+  // The label of a phone only has room for the length.
   await app.look(() => lab.show(null))
-  await expect(app.page.getByRole('group', {name: `Loc ${loc.id}`})).toContainText(`${Math.round(loc.length)} mm · ${loc.fresh.toFixed(1)} mm loose`)
+  await expect(app.page.getByRole('group', {name: `Loc ${loc.id}`})).toContainText(`${Math.round(loc.length)} mm${app.phone ? '' : ` · ${loc.fresh.toFixed(1)} mm loose`}`)
 })
 
 test('grown: locs that grow together', async ({app}) => {
@@ -136,7 +136,7 @@ test('grown: retwists on the time track', async ({app}) => {
   await expect(marks).toHaveCount(days.length)
   await expect(marks.first()).toHaveAccessibleName(`Usual retwist on day ${days[0]}`)
   await marks.first().click()
-  const about = app.page.getByRole('dialog', {name: `Usual retwist on day ${days[0]}`}), field = about.locator('[data-setting="hair.retwistEvery"]').getByRole('textbox')
+  const about = app.page.getByRole('dialog', {name: `Usual retwist on day ${days[0]}`}), field = about.locator('[data-setting="hair.retwistEvery"]').getByRole('spinbutton')
   await field.fill('8'); await field.press('Enter'); await app.still()
   expect(await app.value('hair.retwistEvery')).toBe(8)
   const later = await retwists(app, 366)

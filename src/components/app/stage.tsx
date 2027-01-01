@@ -7,7 +7,7 @@ import type {Start} from '@/state/links'
 
 export function Stage({workspace, change, trials, ready}: Start & {ready(): void}) {
   const canvas = useRef<HTMLCanvasElement>(null)
-  const locs = useCase(c => c.settings.count), crop = useCase(c => !!c.settings.patch), day = useCase(c => c.settings.ageDays), plot = useCase(c => c.plot)
+  const locs = useCase(c => c.sections.length), crop = useCase(c => !!c.settings.patch), day = useCase(c => c.settings.ageDays), plot = useCase(c => c.plot)
   useEffect(() => {
     if (!lab.start(canvas.current!, workspace, change)) return
     ready()

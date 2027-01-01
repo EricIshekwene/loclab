@@ -1,12 +1,13 @@
 // Everything about the loc that was clicked.
 import {useEffect, useState} from 'react'
 import {ArrowLeft, ArrowRight} from 'lucide-react'
-import {toast} from 'sonner'
+import {tell} from '@/state/tell'
 import {fields} from '#lab/design.js'
 import {Card, closePanel, Folds, More} from '@/components/app/panel'
+import {Line, Said} from '@/components/app/setting-row'
 import {force, mm, Note, Readings, Stat, whole} from '@/components/app/stats'
 import {Button} from '@/components/ui/button'
-import {NumberField, NumberFieldInput} from '@/components/ui/number-field'
+import {NumberField} from '@/components/ui/number-field'
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from '@/components/ui/select'
 import {Slider} from '@/components/ui/slider'
 import {saveJson} from '@/state/files'
@@ -17,7 +18,7 @@ import {useSquare} from './square'
 import {Ties} from './ties'
 
 const own: [key: string, name: string, unit: string, digits: number][] = [
-  ['length', 'Length at the start', 'mm', 1], ['diameter', 'Thickness', 'mm', 2], ['growth', 'Loose at the start', 'mm', 1], ['rate', 'Growth rate', 'mm/day', 3],
+  ['length', 'Length at the start', 'mm', 1], ['diameter', 'Thickness', 'mm', 2], ['growth', 'Loose hair at the start', 'mm', 1], ['rate', 'Growth rate', 'mm/day', 3],
   ['u', 'Root, sideways', '%', 1], ['v', 'Root, front to back', '%', 1],
 ]
 
@@ -46,7 +47,7 @@ function LocDetails({className}: {className?: string}) {
       </div>}
       {growth && <div className="grid grid-cols-2 gap-1.5">
         <Stat label="Length" value={growth.length.toFixed(0)} unit="mm" note={day > 0 ? `${growth.startLength.toFixed(0)} at start` : undefined} />
-        <Stat label="Loose at root" value={growth.loose.toFixed(1)} unit="mm" note={day > 0 ? `${growth.startLoose.toFixed(1)} at start` : undefined} />
+        <Stat label="Loose hair" value={growth.loose.toFixed(1)} unit="mm" note={day > 0 ? `${growth.startLoose.toFixed(1)} at start` : undefined} />
         <Stat label="Thickness" value={now ? now.diameter.toFixed(1) : '–'} unit="mm" />
         <Stat label="Root hairs" value={whole(Number(growth.hairs))} note={`${whole(Number(growth.growing))} growing`} />
       </div>}
@@ -81,7 +82,7 @@ const none: Record<string, number> = {}
 // A loc that grows hair by hair can only be given another place. All else follows from its hairs.
 const places = ['u', 'v']
 function Own({id, values = none, now, only}: {id: string; values?: Record<string, number>; now?: Record<string, number>; only?: string[]}) {
-  const [typed, setTyped] = useState<Record<string, number | null>>({})
+  const [typed, setTyped] = useState<Record<string, number | null>>({}), [said, say] = useState<[key: string, why: string]>(['', ''])
   useEffect(() => setTyped({}), [id, values])
   const next = {...values, ...typed}, changed = Object.keys(typed).some(k => typed[k] !== (values[k] ?? null))
   const apply = () => void lab.act('Changing loc ' + id, 'adjust', id, Object.fromEntries(Object.entries(next).filter(([, v]) => v !== null && v !== undefined)))
@@ -89,15 +90,13 @@ function Own({id, values = none, now, only}: {id: string; values?: Record<string
     <form className="grid gap-1" onSubmit={e => { e.preventDefault(); apply() }}>
       {own.filter(([key]) => !only || only.includes(key)).map(([key, name, unit, digits]) => {
         const [low, high] = (fields as Record<string, number[]>)[key]
-        return (
-          <label key={key} className="flex items-center gap-2 text-sm">
-            <span className="flex-1">{name}</span>
-            <NumberField value={next[key] ?? null} min={low} max={high} step={10 ** -digits} format={{maximumFractionDigits: 4}} onValueChange={v => setTyped(t => ({...t, [key]: v}))}>
-              <NumberFieldInput className="h-8 w-20 text-right" aria-label={`${name}, ${unit}`} placeholder={now?.[key]?.toFixed(digits)} />
-            </NumberField>
-            <span className="w-12 text-xs text-muted-foreground">{unit}</span>
-          </label>
-        )
+        const take = (v: number | null) => setTyped(t => ({...t, [key]: v}))
+        return <div key={key}>
+          <Line name={<span className="text-sm leading-[1.2]">{name}</span>} unit={unit}
+            field={<NumberField value={next[key] ?? null} optional min={low} max={high} step={10 ** -digits} digits={4} unit={unit} typing={take} set={take} say={why => say([key, why])}
+              className="h-8 px-2 text-right pointer-coarse:h-10" aria-label={`${name}, ${unit}`} placeholder={now?.[key]?.toFixed(digits)} />} />
+          {said[0] === key && <Said text={said[1]} />}
+        </div>
       })}
       <div className="mt-2 grid grid-cols-2 gap-1.5">
         <Button type="submit" size="sm" disabled={!changed}>Apply to {id}</Button>
@@ -115,7 +114,7 @@ export function OneHair() {
   const day = useCase(c => c.settings.ageDays), playing = useCase(c => c.playing), build = useCase(c => c.settings)
   // The numbers here are those of the hairs that come from the scalp.
   const current = released.find(r => r.id === hair && r.owner === selected && r.kind === 'root'), [number, setNumber] = useState(1), [read, setRead] = useState<Record<string, any> | null>(null)
-  const mine = released.filter(r => r.owner === selected && r.kind === 'root')
+  const mine = released.filter(r => r.owner === selected && r.kind === 'root'), [said, say] = useState('')
   useEffect(() => { if (current) setNumber(current.serial + 1) }, [current?.id])
   useEffect(() => { let live = true; void lab.call('hairReadings', number - 1).then(r => { if (live) setRead(r ?? null) }); return () => { live = false } }, [number, selected, hair, day, grip, material, released, build])
   const total = read?.total ?? 1, step = (by: number) => setNumber(n => (n - 1 + by + total) % total + 1)
@@ -125,10 +124,11 @@ export function OneHair() {
       <div className="flex items-center gap-1.5">
         <span className="flex-1 text-sm">Hair</span>
         <Button variant="ghost" size="icon-sm" className="rounded-full" onClick={() => step(-1)} aria-label="Previous hair"><ArrowLeft /></Button>
-        <NumberField value={number} min={1} max={total} step={1} onValueCommitted={v => { if (v) setNumber(Math.round(v)) }}><NumberFieldInput className="h-8 w-18 text-right" aria-label={`Hair number, 1 to ${total}`} /></NumberField>
+        <NumberField value={number} min={1} max={total} grid={1} set={typed => setNumber(typed!)} say={say} className="h-8 w-18 text-right pointer-coarse:h-10" aria-label={`Hair number, 1 to ${total}`} />
         <Button variant="ghost" size="icon-sm" className="rounded-full" onClick={() => step(1)} aria-label="Next hair"><ArrowRight /></Button>
         <span className="tabular text-xs text-muted-foreground">of {whole(total)}</span>
       </div>
+      <Said text={said} />
       <div className="grid grid-cols-2 gap-1.5">
         <Button variant="secondary" size="sm" onClick={show}>Show it</Button>
         <Button variant="secondary" size="sm" onClick={() => { lab.setTool('hair'); if (!square) { lab.viewer.focus(selected, true); lab.away() } }}>Pick by hand</Button>
@@ -162,16 +162,17 @@ export function OneHair() {
 
 // Two ways to lose a hair without a hand on it: pulled along its own direction until something gives, or cut.
 function Lose({serial}: {serial: number}) {
-  const [stays, setStays] = useState(5)
-  const cut = () => void lab.call('cutHair', {serial, arcMm: stays}).then((r: {forceN: number; arcMm: number} | undefined) => { if (r) toast(`Hair ${serial + 1} is cut. ${r.arcMm.toFixed(1)} mm of it stay on the head. The blade pressed with ${force(r.forceN)}.`) })
-  return (
+  const [stays, setStays] = useState(5), [said, say] = useState('')
+  const cut = () => void lab.call('cutHair', {serial, arcMm: stays}).then((r: {forceN: number; arcMm: number} | undefined) => { if (r) tell(`Hair ${serial + 1} is cut. ${r.arcMm.toFixed(1)} mm of it stay on the head. The blade pressed with ${force(r.forceN)}.`) })
+  return <>
     <div className="flex items-center gap-1.5">
       <Button variant="secondary" size="sm" className="flex-1" onClick={() => void lab.call('pluck', serial)}>Pluck it</Button>
       <Button variant="secondary" size="sm" className="flex-1" onClick={cut}>Cut it to</Button>
-      <NumberField value={stays} min={.1} max={1000} step={.5} format={{maximumFractionDigits: 1}} onValueCommitted={v => { if (v) setStays(v) }}><NumberFieldInput className="h-8 w-16 text-right" aria-label="Length that stays on the head, mm" /></NumberField>
+      <NumberField value={stays} min={.1} max={1000} step={.5} digits={1} unit="mm" set={typed => setStays(typed!)} say={say} className="h-8 w-16 text-right pointer-coarse:h-10" aria-label="Length that stays on the head, mm" />
       <span className="text-xs text-muted-foreground">mm</span>
     </div>
-  )
+    <Said text={said} />
+  </>
 }
 const phases: Record<string, string> = {anagen: 'growing phase', catagen: 'ending phase', telogen: 'resting phase', ready: 'ready to fall', empty: 'empty', paused: 'paused'}
 

@@ -36,10 +36,10 @@ another view, says so.
 | Inspect this loc | Click a loc: its label, then "Details" | loc: details |
 | Root | Label or card of the loc: "Zoom to its root" | loc: closer |
 | Fit loc | Card of the loc: "Show the whole loc" | loc: closer |
-| Dismiss selection | X on the label, or Esc | loc: details |
+| Dismiss selection | X on the label ("Let go of this loc"), or Esc | loc: details |
 | Play | Card "Tools": Moving, or Space | tools: motion |
 | Static | Card "Tools": Still, and "Back to rest" | tools: motion |
-| Earth | Card "Tools": "Let it hang under Earth's gravity" | tools: motion |
+| Earth | Card "Tools": "Let the hair hang" | tools: motion |
 | Tabs Hair, Growth, Vary, Inspect, Trials | Cards Hair, Head, Growth, Tools, Tests, and the card of a loc | start: cards |
 | Reset all | Card "Hair": "Reset everything" | hair: start again |
 | Presets, Apply | Menu "New head…" | hair: new head |
@@ -153,7 +153,17 @@ another view, says so.
 | Light of a studio, a window, the sun or a camera flash | Card "What to show", menu | view: light |
 | Only the picture, without any panel | M, card "What to show", menu. Esc or a tap brings the panels back | view: only the picture |
 | Small phones, phones on their side, tablets and laptops | The bars, the cards and the view arrange themselves | sizes: every button can be reached |
-| Find everything by name | Menu under "LocLab", Ctrl or ⌘ K | start: help |
+| Find everything by name | Menu under "LocLab", Ctrl or ⌘ K. It opens with a short list, everything else comes by typing | start: help |
+| A word while LocLab loads, and no floor before the head is there | The page itself | start: the first moments |
+| Messages that never cover the head or a card | Lower right, on small screens above the bars | start: messages |
+| Numbers with a decimal comma or with their unit, and a sentence when a number lies beyond a limit | Every number field | numbers: typing |
+| Each typed number is one step of undo, arrow keys and Page keys change it | Every number field | numbers: one undo for each |
+| A card that scrolls under a finger without moving a slider | Every slider on a touch screen | numbers: a finger that scrolls |
+| Which settings "Randomize" leaves alone, and a way to unlock them | "Which?" in the message after "Randomize", menu "Locked settings" | hair: randomize |
+| Mean length of the hair on the day shown | Line under the logo, also while time is dragged or runs | growth: the length of today |
+| Hair that gets longer stays in the picture | By itself, unless one spot is looked at closely | view: longer hair stays in the picture |
+| The highest pull of the last try | Label of the loc or hair that was pulled, until the next step | tools: the highest pull |
+| A saved picture with the head in the middle while a card is open | Menu "Save a picture" | files: picture beside a card |
 | Locs of nothing but their own hairs, grown day by day | Card "Hair": "Real hairs only" | grown: switch |
 | Their settings for the person, the hair, growth and care | Cards "Hair", "Head" and "Growth" | grown: every setting has a place |
 | What such a loc is made of | Card of the loc | grown: what a loc says about itself |
