@@ -9,6 +9,7 @@ import '../../sim-engine.js'
 import {Simulation} from '../simulation.js'
 import {hairSquare,locStiffness} from './carry.js'
 import {defaults} from './evidence.js'
+import {springOf} from './grip.js'
 import {Rod,Rods,atHome,carryAcross,choices,firmness,limits,strain} from './rods.js'
 
 const {abs,atan2,cos,hypot,max,min,sin,sqrt,PI}=Math
@@ -93,6 +94,8 @@ test('a loc keeps the length of every piece, also in a violent jerk',()=>{
 // ---- Several rods, and the ground ----
 
 const usual={gravity:9.81,stiffness:.52,damping:.4,density:230},open={run:work=>work(),touch:()=>0,rest:()=>0}
+/** Settings of a loc whose hairs lie loosely side by side and have only a share of their usual stiffness. */
+const limp=share=>({locBend:1,hairModulus:share*defaults().hairModulus})
 /** A flat floor at z = 0. */
 const floor={run:work=>work(),touch(p,r){const deep=r-p[2];if(!(deep>0))return 0;p[2]+=deep;return deep},rest:(p,r)=>max(0,r-p[2])}
 const guide=(id,line,r=3.7)=>({id,line:line.map(p=>p.slice()),rest:line.map(p=>p.slice()),L:0,r})
@@ -105,11 +108,11 @@ test('the slider keeps the meaning of its two ends',()=>{
 test('a loc that is pressed on another dents it as deep as the law says',()=>{
  // A stiff one that cannot give way, and a limp one on top. Without the pull of the earth only the hand presses.
  const light={...usual,gravity:0},under=guide('A',level(10,45)),over=guide('B',Array.from({length:21},(_,i)=>[2.5,(i-10)*5,7.5]))
- const rods=rodsOf([under,over],{settings:light,base:light,scalp:{locBend:.05}}),A=rods.byId.get('A')
+ const rods=rodsOf([under,over],{settings:light,base:light,scalp:limp(.05)}),A=rods.byId.get('A')
  for(let k=A.stem;k<A.n;k++)A.stiff[k]=1e7
  const goal=[2.5,0,7.5-.9]
  for(let i=0;i<200;i++)rods.step(1/90,undefined,undefined,{id:'B',index:10,target:goal})
- const dent=7.4-(over.line[10][2]-under.line[1][2]),{stiff,soft,deep}=choices.locs,push=stiff*(dent-soft/2)*(1+(dent/deep)**2),hand=choices.hand.stiff*(over.line[10][2]-goal[2])
+ const dent=7.4-(over.line[10][2]-under.line[1][2]),{stiff,soft,deep}=choices.locs,push=stiff*(dent-soft/2)*(1+(dent/deep)**2),hand=springOf((10-rods.byId.get('B').stem)*5,defaults()).stiff*(over.line[10][2]-goal[2])
  assert.ok(dent>.5&&dent<.9,'dent '+dent)
  near(hand,push,.03,'push of the hand and push of the other loc [N]')
 })
@@ -118,7 +121,7 @@ test('friction holds a loc on a slope until the slope is too steep',()=>{
  // Weight that leans sideways, on a loc that is limp, straight by nature and lies on a floor with its whole weight.
  const bare={...usual,gravity:0}
  const slide=(lean,mu)=>{
-  const line=level(12,60,3.7),h=guide('A',line),q=[sin(-lean/2),0,0,cos(lean/2)],rods=rodsOf([h],{ground:floor,base:bare,scalp:{locBend:.02,locFriction:mu}})
+  const line=level(12,60,3.7),h=guide('A',line),q=[sin(-lean/2),0,0,cos(lean/2)],rods=rodsOf([h],{ground:floor,base:bare,scalp:{...limp(.02),locFriction:mu}})
   rods.reset(undefined,q,true)
   for(let i=0;i<90;i++)rods.step(1/90,undefined,q)
   return abs(h.line.at(-1)[1])
@@ -229,6 +232,39 @@ test('the pull that once made the loc jump by 107 mm in one step: calm in the ha
  assert.ok(far(last,first)<4,'after 4 s only the skin still creeps, the tip is '+far(last,first)+' mm away')
  sim.pause()
  assert.ok(far(copy(sim),last)<1e-6,'stopping the clock must not move it')
+})
+
+test('a held loc answers to a movement of its neck as it says it will',()=>{
+ // The neck gets a clamp instead of its root hairs. It is moved and turned by a little to both sides, the loc finds its balance with it, and what it puts on the clamp changes.
+ const id='R01.06',t=1/30,apart=[0,0,0]
+ for(const [index,way,mm] of [[10,[1,0,.5],25],[12,[1,0,.5],60],[3,[1,0,.5],20],[3,[0,1,1],5]]){
+  const sim=new Simulation(engine,'pair').open(),at=sim.hold({kind:'loc',id,index}).slice(),u=unit(way)
+  for(let i=1;i<=35;i++){sim.drag(at.map((x,c)=>x+u[c]*mm*min(1,i/15)));sim.integrate()}
+  const {solver}=sim,rod=solver.byId.get(id),grab=solver.held.get(rod),told=solver.answer(id,t),{neck}=rod,keep=['x','across','pull','shift','turn'].map(k=>[k,Array.from(rod[k])]),from=Object.fromEntries(keep),hard=1e6
+  const after=([a,b,c,d],[w,x,y,z])=>[a*w-b*x-c*y-d*z,a*x+b*w+c*z-d*y,a*y-b*z+c*w+d*x,a*z+b*y-c*x+d*w]
+  const load=moved=>{
+   for(const [k,list] of keep)rod[k].set(list)
+   const goal=after([1,...moved.slice(3).map(x=>x/2)],from.turn)
+   rod.neck={origin:neck.origin,rest:neck.rest,push(shift,turn,push,hold){
+    const [w,...left]=after(goal,[turn[0],-turn[1],-turn[2],-turn[3]])
+    hold.fill(0);for(let k=0;k<3;k++){hold[7*k]=hard;hold[7*(k+3)]=100*hard;push[k]=hard*(from.shift[k]+moved[k]-shift[k]);push[3+k]=200*hard*left[k]/w}
+   }}
+   let way=1;for(let k=0;k<60&&way>1e-10;k++){rod.gather(t,choices.fade*sim.settings.damping);solver.stand(rod);solver.touch(rod);solver.tie(rod);solver.grip(rod,grab,true);rod.work();way=rod.move()}
+   assert.ok(way<1e-8,'the loc finds its balance');return Array.from(rod.gives)
+  }
+  solver.ground.run(()=>{
+   const change=Array.from({length:6},(_,c)=>{const h=c<3?1e-3:1e-4,q=s=>Array.from({length:6},(_,k)=>k===c?s*h:0),plus=load(q(1)),minus=load(q(-1));return plus.map((x,r)=>(minus[r]-x)/(2*h))})
+   // Turned first one way and then the other, or the other way round, a body ends in two poses. The mean of both is the change that an energy has.
+   for(const [b,rows,cols] of [[0,0,0],[1,0,3],[2,3,3]]){
+    let most=0,off=0
+    for(let r=rows;r<rows+3;r++)for(let c=cols;c<cols+3;c++){const real=(change[c][r]+change[r][c])/2;most=max(most,abs(real));off=max(off,abs(real-told[6*r+c]))}
+    apart[b]=max(apart[b],off/most)
+   }
+  })
+  rod.neck=neck
+ }
+ console.log(`answer of a held loc against small differences, largest gap as a share of the largest part: moving ${(100*apart[0]).toFixed(1)} %, between moving and turning ${(100*apart[1]).toFixed(1)} %, turning ${(100*apart[2]).toFixed(1)} %`)
+ assert.ok(apart[0]<.02&&apart[1]<.06&&apart[2]<.06,'differences: '+apart)
 })
 
 test('every cut and assumption of this file is written down',()=>{

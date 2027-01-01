@@ -5,8 +5,8 @@
 // How? A loc is a row of straight pieces. Between two pieces sits a joint that knows its
 // natural bend and its natural twist, and answers with a turning load when it is bent away
 // from them (discrete elastic rods, Bergou et al. 2008). Weight, inertia, bending and fixed
-// lengths of one loc make one band of equations, which is solved in one go. Skin and hand are
-// springs in the same band, so nothing ever flies off. Where locs touch each other, the forces
+// lengths of one loc make one band of equations, which is solved in one go. Skin and hand
+// (grip.js) are springs in the same band, so nothing ever flies off. Where locs touch each other, the forces
 // between them are found for the whole group at once (coupling.js), and every loc gets its share.
 //
 // The natural bend is worked out backwards. The drawn pose is the pose in which the loc
@@ -21,6 +21,7 @@
 import {constantsOf} from './evidence.js'
 import {hairSquare,locStiffness} from './carry.js'
 import {balance,push} from './coupling.js'
+import {pullOf,slipAt,springOf} from './grip.js'
 
 const {abs,atan2,ceil,cos,exp,floor,max,min,round,sin,sqrt,PI}=Math
 const fixed=constantsOf()
@@ -35,13 +36,13 @@ const wide=5,reach=13,row=reach+1
 const middle=[0,8,53]
 
 /** Numbers of this file that are choices, not measurements.
- * @returns {object} {parts: pieces of time in one step of the loc engine [none]; rounds: how often a piece of time is solved again with the new shape and the new contacts [none]; close: a rod that moves less than this in a round is done [mm]; turn: largest turn of a piece in one round [rad]; twist: stiffness against twisting over stiffness against bending [ratio]; fade: how long a bend goes on giving way at damping 1 [s]; sway: share of its speed that a loc loses per second at damping 1 [1/s]; air: drag of the air on a round rod [ratio]; airDensity [t/mm3]; stem: part of a loc that belongs to its neck when the scalp does not say how long it is, on top of the outgrowth [mm]; hand: {stiff: spring between hand and loc [N/mm], most: its strongest pull [N], rope: spring of a tight hair between hand and loc [N/mm]}; skin and locs: {stiff: push per dent [N/mm], soft: dent up to which the push starts gently [mm], deep: dent at which the push has doubled [mm]}; slip: way within a piece of time at which friction has reached half of its limit [mm]; between: friction between two locs [ratio]; near: how far around a loc contacts are looked for, on top of its way [mm]; room: way that a loc may move against its neighbours before it is listed again [mm]; ball: pieces of a loc that lie in one ball when near locs are looked for [none]; apart: locs that are further from each other than this are left out until one has moved by a third of it [mm]; guard: distance below which two places are followed within a step [mm]; next: share of its last move that a loc moves in the next round when it touches nothing, its square [1/mm], and share when it touches something [share]; sleep: {way: distance from its place [mm], speed [mm/s], turn: turn of its root [rad], touch: dent by another loc that wakes it [mm], stay: speed below which a loc stays where it is when its clock is stopped [mm/s]}}
+ * @returns {object} {parts: pieces of time in one step of the loc engine [none]; rounds: how often a piece of time is solved again with the new shape and the new contacts [none]; close: a rod that moves less than this in a round is done [mm]; turn: largest turn of a piece in one round [rad]; twist: stiffness against twisting over stiffness against bending [ratio]; fade: how long a bend goes on giving way at damping 1 [s]; sway: share of its speed that a loc loses per second at damping 1 [1/s]; air: drag of the air on a round rod [ratio]; airDensity [t/mm3]; stem: part of a loc that belongs to its neck when the scalp does not say how long it is, on top of the outgrowth [mm]; skin and locs: {stiff: push per dent [N/mm], soft: dent up to which the push starts gently [mm], deep: dent at which the push has doubled [mm]}; slip: way within a piece of time at which friction has reached half of its limit [mm]; between: friction between two locs [ratio]; near: how far around a loc contacts are looked for, on top of its way [mm]; room: way that a loc may move against its neighbours before it is listed again [mm]; ball: pieces of a loc that lie in one ball when near locs are looked for [none]; apart: locs that are further from each other than this are left out until one has moved by a third of it [mm]; guard: distance below which two places are followed within a step [mm]; next: share of its last move that a loc moves in the next round when it touches nothing, its square [1/mm], and share when it touches something [share]; sleep: {way: distance from its place [mm], speed [mm/s], turn: turn of its root [rad], touch: dent by another loc that wakes it [mm], stay: speed below which a loc stays where it is when its clock is stopped [mm/s]}}
  * @equation none, choices
  * @source this file
- * @limits rod-time, rod-rounds, rod-turn, rod-twist, rod-fade, rod-stem, rod-hand, rod-touch, rod-slip, rod-sleep
+ * @limits rod-time, rod-rounds, rod-turn, rod-twist, rod-fade, rod-stem, rod-touch, rod-slip, rod-sleep
  */
 export const choices={parts:2,rounds:8,close:.002,turn:.7,twist:.7,fade:.0875,sway:1.5,air:1.1,airDensity:1.2e-12,stem:6.6,
- hand:{stiff:5,most:30,rope:2},skin:{stiff:2,soft:.1,deep:2},locs:{stiff:.3,soft:.2,deep:2},slip:.002,between:.34,near:1,room:1,ball:6,apart:12,guard:.3,next:[.02,.4,.1],
+ skin:{stiff:2,soft:.1,deep:2},locs:{stiff:.3,soft:.2,deep:2},slip:.002,between:.34,near:1,room:1,ball:6,apart:12,guard:.3,next:[.02,.4,.1],
  sleep:{way:.02,speed:.5,turn:.0035,touch:.02,stay:2}}
 
 /** Everything this module cuts, freezes, fills in or assumes.
@@ -55,21 +56,22 @@ export const limits=[
  {id:'rod-turn',where:'Rod.move, choices.turn',what:'No piece turns by more than 0.7 rad in one round. A longer move is shortened as a whole.',why:'The equations are straight lines around the present shape.',effect:'None on the result, as long as 8 rounds are enough. After a very violent jerk the loc arrives one or two steps late.',evidence:'derived'},
  {id:'rod-twist',where:'choices.twist',what:'A loc resists twisting 0.7 times as much as bending.',why:'Nobody has measured it for a loc. 0.7 is the value of a solid round rod that gets thinner under a pull by 0.43 of what it gets longer.',effect:'How far a loc winds up when its root or its tip is turned is a guess.',evidence:'assumption'},
  {id:'rod-fade',where:'Rod.gather, Rods.piece, choices.fade, choices.sway',what:'A bend goes on giving way for 0.0875 s times the damping setting, and a loc loses 1.5 times the setting of its speed per second to all the rest. The setting starts at 0.4. The drag of the air comes on top, with the published drag of a smooth round rod.',why:'How fast a loc stops swinging was never measured. A single hair loses little when it bends (3 % per radian of phase), so most of it must be hairs that rub on each other inside the loc.',effect:'A loc swings two or three times after a pull. That number is a guess.',evidence:'assumption'},
- {id:'rod-stem',where:'Rod.constructor, Rods.constructor, choices.stem',what:'The first part of a loc, the outgrowth and 6.6 mm more, moves as one stiff body with its neck.',why:'There it is still a tent of single hairs. The scalp works them out (site.js, bundle.js).',effect:'The first 16 mm of a loc turn, but do not bend.',evidence:'assumption'},
- {id:'rod-hand',where:'Rods.reachFor, Rods.grip, choices.hand',what:'A hand is a spring of 5 N/mm at one place of the loc, 30 N at most. It has no fingers. A target that is further from the root than the loc is long is moved back to where the loc is tight, and one under the skin is moved out of it.',why:'The grip of a hand on a loc was measured as a pull at which it slips, not as a shape.',effect:'At 10 N the loc lies 2 mm behind the hand. The hand does not stop the loc from turning about the place where it is held.',evidence:'assumption'},
- {id:'rod-pull',where:'Rods.pass',what:'While a hand holds a loc, its neck follows the scalp and the pull on the root is worked out there, from the place of the hand and the stretch of the loc (index.js, carry.js).',why:'A pulled loc is tight. A rod that does not stretch would turn a tenth of a millimetre into many newtons.',effect:'A hand that only bends a loc near its root loads the root a little less than it should.',evidence:'derived'},
+ {id:'rod-stem',where:'stiffPart, Rod.constructor, Rods.constructor, choices.stem',what:'The first part of a loc, the outgrowth of the first day and 6.6 mm more, moves as one stiff body with its neck. Its root hairs end there.',why:'There it is still a tent of single hairs. The scalp works them out (site.js, bundle.js).',effect:'The first 16 mm of a loc turn, but do not bend.',evidence:'assumption'},
+ {id:'rod-hand',where:'Rods.outside, Rods.handAt, Rods.grip, Rods.slide',what:'A hand holds one point of a loc through a spring: the stretch of the loc between stem and hand and, when the hand holds only hairs of it, those hairs (grip.js). It has no fingers, no width and no weight. A place inside the head is moved out of it.',why:'The grip of a hand on a loc was measured as a pull at which it slips, not as a shape.',effect:'At 14.8 N a loc that is held 50 mm from its stem lies 2 mm behind the hand. The hand does not stop the loc from turning about the place where it is held. Real fingers hold 10 to 16 mm of it and would bend it less sharply.',evidence:'assumption'},
+ {id:'rod-pull',where:'Rods.pass',what:'A loc that a hand turns about itself, and one that has no part that bends, follows its neck. What they do to their root is worked out by the scalp alone, from the place of the hand and the stretch of the loc (index.js, carry.js).',why:'The twist of the loc between hand and root is not yet in the grip of the hand.',effect:'While a hand turns a loc, the push of its bend reaches the root up to 1/30 s late.',evidence:'derived'},
  {id:'rod-touch',where:'Rods.look, Rods.stale, Rods.pair, Rods.meet, Rods.stand, Rods.touch, choices.locs, choices.skin',what:'Locs are round. Two of them push each other apart with 0.3 N per mm of overlap, the skin pushes with 2 N per mm; softer in the first 0.2 and 0.1 mm, and more and more beyond 2 mm. Pieces that could touch are kept in a list. Once per step every loc is looked at that has moved more than 1 mm against its neighbours since it was listed, or three times its way in a step. Places that are nearer than 0.3 mm are followed within a step.',why:'How hard it is to squeeze a loc was never measured.',effect:'Two locs overlap by 0.4 mm in the picture when 0.1 N press them together, and by 1.9 mm at 1 N. A squeezed loc is not drawn flat.',evidence:'assumption'},
  {id:'rod-surface',where:'surfaces, widest, Rods.meet',what:'Two straight pieces of locs touch in one place: where their surfaces lie deepest in each other. Pieces are about 5 mm long.',why:'Two round, straight pieces that are not parallel have one such place.',effect:'Two locs that lie side by side carry their push at a few places, one for every piece, and not along a line.',evidence:'derived'},
  {id:'rod-slip',where:'rub, choices.slip, choices.between',what:'Friction between two locs is 0.34 times the push, taken over from the older engine; hair on hair was measured at 0.15 dry and 0.34 wet. On the skin it is the setting locFriction. It grows with the way and has reached half its size after 0.002 mm in 1/180 s.',why:'A loc is rougher than a hair, and nobody has measured by how much. A friction that sticks at once would make resting locs tremble.',effect:'A loc that leans on another creeps down until it falls asleep: by a tenth of a millimetre per second at a fifth of the largest friction, by 0.7 mm per second at two thirds.',evidence:'assumption'},
  {id:'rod-sleep',where:'Rods.doze, Rods.follow, Rods.meet, choices.sleep',what:'A loc that moves slower than 0.5 mm/s and does not change its speed is no longer worked out. It wakes when a hand takes it, when another loc dents it by more than it did at rest and 0.02 mm, when its root moves by more than 0.02 mm in a step or has turned by 0.2 degrees, or when the push on its neck has changed.',why:'Of 134 locs most stand still most of the time.',effect:'A loc within 0.02 mm of its place goes exactly there. One that rests on others, or on skin that still creeps, stops creeping.',evidence:'derived'},
  {id:'rod-rest',where:'Rod.settle, Rods.meet, Rods.stand, Rods.leans',what:'The drawn pose counts as the pose at rest: the natural bend of every joint is the one with which weight and stiffness are in balance there. What touches in that pose carries nothing. Two locs never have to be further apart than they are drawn.',why:'The pose comes from the generator, which does not say what carries what.',effect:'When a loc is taken away, the ones that lie on it in the drawing do not sink. After a change of growth or thickness the locs have another natural bend.',evidence:'assumption'},
- {id:'rod-length',where:'Rod.end, Rod.gather',what:'A loc does not get longer. After every piece of time each piece has exactly its length again.',why:'The stretch of a loc was never measured. It is in the pull that the scalp works out (setting locPull, an assumption).',effect:'At 14.8 N a loc of 150 mm would be about 5 mm longer than it is drawn.',evidence:'assumption'},
+ {id:'rod-length',where:'Rod.end, Rod.gather',what:'A loc does not get longer. After every piece of time each piece has exactly its length again. In the grip of a hand its stretch is counted as a part of the hand.',why:'The stretch of a loc was never measured (setting locPull, an assumption). One spring at the hand gives the same pull as a loc that stretches all along.',effect:'At 14.8 N a loc of 150 mm would be about 5 mm longer than it is drawn.',evidence:'assumption'},
  {id:'rod-fold',where:'strain',what:'Two neighbouring pieces can never lie flat on each other. The bending load grows without end before that.',why:'The formula divides by 1 + the cosine of the bend.',effect:'None: pieces of 5 mm of a loc of 8 mm cannot fold in reality either.',evidence:'derived'},
  {id:'rod-rounds',where:'Rods.piece, Rods.choose, choices.rounds, choices.close, choices.next',what:'A piece of time is solved up to eight times, each time with the new shapes and contacts, until no joint would move by more than 0.002 mm in the next round. How far that would be is taken from the last move m: 0.02 m + 0.4 m^2 for a loc that touches nothing, 0.1 m + 0.4 m^2 after the first round for one that touches something, m itself later and for a loc in a hand or with a free neck.',why:'The equations are straight lines around the present shape. In a hard pull on the full head the second move was 0.5 % of the first in the middle, and less than 3 % in nine of ten cases.',effect:'In about 1 of 200 cases a loc that touches another is up to 0.015 mm off for 1/180 s. In 330 pieces of time of a hard pull none was left with more than 0.03 mm.',evidence:'derived'},
- {id:'rod-stiffness',where:'Rods.fit, firmness',what:'The stiffness against bending comes from the hairs in the cut and the setting locBend (see `locStiffness` in carry.js). The slider of the case multiplies it by 0.34 to 2.8. A wet loc weighs more but bends like a dry one. The slider for the density changes the weight only.',why:'No one has bent a loc and wrote down the force.',effect:'How far a loc hangs down between two supports, and how fast it swings, are guesses. The drawn pose is not touched by that.',evidence:'assumption'},
+ {id:'rod-stiffness',where:'Rods.fit, firmness',what:'The stiffness against bending comes from the hairs in the cut, from the thickness of the loc and from the setting locBend (see `locStiffness` in carry.js). The slider of the case multiplies it by 0.34 to 2.8. A wet loc weighs more, and its hairs bend more easily. The slider for the density changes the weight only.',why:'No one has bent a loc and wrote down the force.',effect:'How far a loc hangs down between two supports, and how fast it swings, are guesses. The drawn pose is not touched by that.',evidence:'assumption'},
  {id:'rod-links',where:'Rods.tie, Rods.together',what:'Locs that have grown together are held by the soft springs of the older engine, which never tear.',why:'What married locs bear was never measured.',effect:'Two married locs cannot be pulled apart.',evidence:'assumption'},
  {id:'rod-place',where:'Rods.homeward, Rods.placeOf, Rods.clip, Rods.park, choices.sleep.stay',what:'When the clock of a case that stands still is stopped by something else, a loc faster than 2 mm/s goes to its place in one step. A slower one stays where it is. Locs that were spread by hand stay as if clips held them.',why:'Without time no loc can hang in the air.',effect:'A loc jumps home when a setting is changed in the second after a pull.',evidence:'derived'},
- {id:'rod-neck',where:'Rod.take, Rod.moveNeck',what:'Only a loc that a hand has held moves its own neck. The roots of all others stand firmly on the skin. Where the hairs of a neck would tip over, the part of their stiffness that is negative is left out for that round.',why:'The 700 root hairs of every loc cannot all be worked out 180 times per second.',effect:'A loc that nobody has held swings a little stiffer than one that was held.',evidence:'derived'},
+ {id:'rod-answer',where:'Rods.answer',what:'How a held loc answers to a movement of its neck is worked out without the change of its bends on the way, and without the turning arms of the small forces that bend the loc at its stem.',why:'Only the pull in the loc is large.',effect:'The skin looks for its balance with a stiffness of the loc that differs from the true one by up to 1 % for moving the neck and 5 % for turning it (4 pulls of 0.4 to 14.8 N). The loc itself is worked out again right after.',evidence:'derived'},
+ {id:'rod-neck',where:'Rod.take, Rod.moveNeck',what:'Only a loc that a hand holds or has held moves its own neck. The roots of all others stand firmly on the skin. Where the hairs of a neck would tip over, the part of their stiffness that is negative is left out for that round.',why:'The 700 root hairs of every loc cannot all be worked out 180 times per second.',effect:'A loc that nobody has held swings a little stiffer than one that was held.',evidence:'derived'},
  {id:'rod-mend',where:'Rods.mend',what:'When a number of a loc stops being a number, the loc goes back to where it was at the start of the step, without speed. It is counted in `mended`.',why:'One fault must not spread over the whole case.',effect:'The loc stands still for one step.',evidence:'derived'},
 ]
 
@@ -286,13 +288,36 @@ function solveSix(S,b){
 
 // ---------------------------------------------------------------- one loc
 
+/** First part of a loc, which moves with its neck as one stiff body.
+ * @param {number[][]} rest - points of the loc at rest [mm]
+ * @param {number} stemMm - length that belongs to the neck [mm]
+ * @returns {object} {stem: number of its last joint [none], arc: its length [mm]}
+ * @equation it ends at the joint nearest to `stemMm`, but behind the first piece
+ * @source this file
+ * @limits rod-stem
+ */
+export function stiffPart(rest,stemMm){
+ const n=rest.length-1
+ /** Length of one piece.
+  * @param {number} j - its outer joint [none]
+  * @returns {number} length [mm]
+  * @equation distance of two neighbouring points
+  * @source geometry
+  * @limits none
+  */
+ const long=j=>sqrt((rest[j][0]-rest[j-1][0])**2+(rest[j][1]-rest[j-1][1])**2+(rest[j][2]-rest[j-1][2])**2)
+ let stem=1,arc=long(1)
+ while(stem<n&&arc+long(stem+1)/2<=stemMm)arc+=long(++stem)
+ return {stem,arc}
+}
+
 /** One loc as a rod. */
 export class Rod{
  /** Makes the rod of a loc in its resting pose. `fit` gives it weight and stiffness.
   * @param {object} strand - guide: id, L, line, rest, r, radii [mm]
   * @param {number} stemMm - length that belongs to the neck of the scalp [mm]
   * @returns {Rod} the loc at rest, still without weight and stiffness
-  * @equation the stem ends at the joint nearest to `stemMm`, but behind the first piece
+  * @equation see `stiffPart` for the stem
   * @source this file
   * @limits rod-stem
   */
@@ -311,13 +336,12 @@ export class Rod{
    for(let c=0;c<3;c++)this.rest[3*j+c]=rest[j][c]
    if(j)this.long[j]=sqrt((rest[j][0]-rest[j-1][0])**2+(rest[j][1]-rest[j-1][1])**2+(rest[j][2]-rest[j-1][2])**2)
   }
-  let stem=1,at=this.long[1]
-  while(stem<n&&at+this.long[stem+1]/2<=stemMm)at+=this.long[++stem]
+  const {stem}=stiffPart(rest,stemMm)
   this.stem=stem;this.free=n-stem
   this.band=new Float64Array(wide*this.free*row);this.side=new Float64Array(wide*this.free)
   // A free neck: its movement, how it is tied to the first rows of the band, and its own six equations.
   this.neck=null;this.shift=new Float64Array(3);this.turn=Float64Array.of(1,0,0,0);this.matrix=new Float64Array(9);this.middle=new Float64Array(3);this.extra=new Float64Array(6)
-  this.edge=new Float64Array(60);this.core=new Float64Array(36);this.hold=new Float64Array(36);this.load=new Float64Array(6);this.push=new Float64Array(6);this.six=null;this.root=new Float64Array(36)
+  this.edge=new Float64Array(60);this.core=new Float64Array(36);this.hold=new Float64Array(36);this.load=new Float64Array(6);this.push=new Float64Array(6);this.gives=new Float64Array(6);this.six=null;this.root=new Float64Array(36)
   // path: no joint has moved further than this since the rod was made. worked: are its equations solved?
   this.path=0;this.worked=false
   this.x.set(this.rest)
@@ -479,15 +503,19 @@ export class Rod{
  /** Writes the equations of the rod in the pose x: inertia, bending, twisting, tension and fixed lengths.
   * @param {number} dt - length of the piece of time [s]
   * @param {number} fade - how long a bend goes on giving way [s]
+  * @param {boolean} alone - true leaves out what holds a free neck, so that only the loc itself is in the equations [none]
   * @returns {undefined} fills band and side
   * @equation m (x - goal) / dt^2 = - slope of energy - fade x speed of bending - tension; |piece| = its length; the matrix leaves out how the slopes of the bends change. A free neck adds six equations: push of its hairs + everything that the stem gets = 0
   * @source Bergou et al. 2008, equation 3; implicit Euler with one linear solve per round (Baraff and Witkin 1998)
   * @limits rod-time, rod-fade, rod-length
   */
- gather(dt,fade){
+ gather(dt,fade,alone=false){
   const {x,across,n,stem,long,mass,stiff,own,was,goal,pull,band:A,side:b,neck,middle:mid,edge:E,core:C,load:L}=this,rate=1/(dt*dt),late=fade/dt
   A.fill(0);b.fill(0);this.worked=false
-  if(neck){E.fill(0);C.fill(0);neck.push(this.shift,this.turn,this.push,this.hold,false);L.set(this.push)}
+  if(neck){
+   E.fill(0);C.fill(0);L.fill(0)
+   if(!alone){neck.push(this.shift,this.turn,this.push,this.hold,false);L.set(this.push)}
+  }
   for(let k=stem;k<n;k++){
    strain(x,across,k)
    const at=wide*(k-stem-1),q=3*k,bend=stiff[k],turn=bend*choices.twist,B=bend*(1+late),T=turn*(1+late)
@@ -591,12 +619,33 @@ export class Rod{
  }
  /** Solves the six equations of a free neck together with those of the loc.
   * @returns {undefined} load becomes shift and turn of the neck in this round; side becomes the solution of the loc with it; six and root stay for `give` and `lean` [mm, rad]
-  * @equation (C + hold - E^T A^-1 E) d = L - E^T A^-1 b, then A^-1 b - A^-1 E d; A = band of the loc, already factored, C = core, L = load
+  * @equation (C + hold - E^T A^-1 E) d = L - E^T A^-1 b, then A^-1 b - A^-1 E d; A = band of the loc, already factored, C = core, L = load; see `reduce`
   * @source elimination of one block (Schur complement)
   * @limits rod-neck
   */
  workNeck(){
-  const {band,side:b,free,edge:E,core:C,hold,load:L,six:W,root:S,neck}=this,count=wide*free,rows=min(10,count) // not a limit: a loc with one free piece has five rows
+  const {side:b,free,core:C,hold,load:L,six:W,root:S,neck}=this,count=wide*free
+  this.reduce()
+  for(let k=0;k<36;k++)S[k]=C[k]+hold[k]
+  if(!factorSix(S)){
+   // The hairs would tip over in this pose: leave out what can be negative.
+   this.tipped=(this.tipped??0)+1 // not a limit: counts from 0
+   neck.push(this.shift,this.turn,this.push,hold,true)
+   for(let k=0;k<36;k++)S[k]=C[k]+hold[k]
+   // Still not? Then the neck stays where it is in this round.
+   if(!factorSix(S)){S.fill(0);for(let k=0;k<36;k+=7)S[k]=1e30}
+  }
+  solveSix(S,L)
+  for(let a=0;a<6;a++)for(let g=0,s=a*count;g<count;g++)b[g]-=W[s+g]*L[a]
+ }
+ /** Takes the joints of the loc out of the equations of its free neck. What is left says how the loc answers when the neck moves.
+  * @returns {undefined} core becomes the stiffness of the loc as its neck feels it, load what it puts on the neck in this pose; six holds A^-1 E for `workNeck`, `give` and `lean` [N/mm, N, N mm]
+  * @equation C - E^T A^-1 E and L - E^T A^-1 b, as in `workNeck`; side holds A^-1 b already, or nothing when only the stiffness is asked for
+  * @source elimination of one block (Schur complement)
+  * @limits none
+  */
+ reduce(){
+  const {band,side:b,free,edge:E,core:C,load:L,six:W}=this,count=wide*free,rows=min(10,count) // not a limit: a loc with one free piece has five rows
   for(let a=0;a<6;a++){
    const w=W.subarray(a*count,(a+1)*count)
    w.fill(0)
@@ -609,17 +658,6 @@ export class Rod{
    for(let g=0;g<rows;g++)sum-=(E[6*g+a]*W[c*count+g]+E[6*g+c]*W[a*count+g])/2
    C[6*a+c]=C[6*c+a]=sum
   }
-  for(let k=0;k<36;k++)S[k]=C[k]+hold[k]
-  if(!factorSix(S)){
-   // The hairs would tip over in this pose: leave out what can be negative.
-   this.tipped=(this.tipped??0)+1 // not a limit: counts from 0
-   neck.push(this.shift,this.turn,this.push,hold,true)
-   for(let k=0;k<36;k++)S[k]=C[k]+hold[k]
-   // Still not? Then the neck stays where it is in this round.
-   if(!factorSix(S)){S.fill(0);for(let k=0;k<36;k+=7)S[k]=1e30}
-  }
-  solveSix(S,L)
-  for(let a=0;a<6;a++)for(let g=0,s=a*count;g<count;g++)b[g]-=W[s+g]*L[a]
  }
  /** How a place of the loc hangs on its unknowns.
   * @param {object} one - a touching place, as `Rods.meet` writes it: {A, i, s, B, j, u} = both locs, their pieces and the shares along them [none]
@@ -716,13 +754,13 @@ export class Rod{
   for(let g=0;g<count;g++)side[g]+=b[g]
  }
  /** Moves the rod to the solution of its equations.
-  * @returns {number} largest move of a joint [mm]
-  * @equation see `gather`; no piece turns by more than `choices.turn` in one round
-  * @source linear algebra
+  * @returns {number} largest move of a joint [mm]; a free neck leaves in `gives` what the loc puts on it, counted like the loads of the scalp: in the resting pose it is the resting load [N, N mm]
+  * @equation see `gather`; no piece turns by more than `choices.turn` in one round; gives = extra of `take` - push of everything that holds the neck, after the move
+  * @source linear algebra; balance of a neck without mass
   * @limits rod-turn
   */
  move(){
-  const {x,across,n,stem,pull,side:b,free,long,neck,load:d,middle:mid}=this
+  const {x,across,n,stem,pull,side:b,free,long,neck,load:d,middle:mid,gives,extra,push,hold}=this
   if(!free)return 0
   if(!this.worked)this.work()
   this.worked=false
@@ -740,6 +778,7 @@ export class Rod{
   }
   const share=bend>choices.turn?choices.turn/bend:1,ends=[x[3*stem],x[3*stem+1],x[3*stem+2]]
   if(neck){
+   for(let r=0;r<6;r++){let sum=extra[r]-push[r];for(let c=0;c<6;c++)sum+=hold[6*r+c]*share*d[c];gives[r]=sum}
    const {shift,turn:q}=this,a=share*d[3]/2,e=share*d[4]/2,f=share*d[5]/2,[w,u,v,z]=q,size=1/sqrt((1+a*a+e*e+f*f)*(w*w+u*u+v*v+z*z))
    for(let c=0;c<3;c++)shift[c]+=share*d[c]
    q[0]=size*(w-a*u-e*v-f*z);q[1]=size*(u+a*w+e*z-f*v);q[2]=size*(v+e*w+f*u-a*z);q[3]=size*(z+f*w+a*v-e*u)
@@ -1161,7 +1200,7 @@ export class Rods{
    this.untwist(rod,at);this.roll(rod,h.roll??null) // not a limit: a loc without a saved twist has none
    if(!rod.awake)this.lie(rod)
   }
-  this.fresh=true;this.paired=false;this.was=this.still
+  this.fresh=true;this.paired=false;this.was=this.still;this.ran=false
  }
  /** Decides from place and speed of a loc whether it sleeps. What it did in the step before is forgotten.
   * @param {Rod} rod - the loc [none]
@@ -1194,7 +1233,7 @@ export class Rods{
   * @limits none
   */
  checkpoint(){
-  this.fresh=true;this.paired=false
+  this.fresh=true;this.paired=false;this.ran=false
   for(const rod of this.rods){
    const {strand:h,n,stem,across}=rod
    this.arise(rod,rod.settled)
@@ -1264,7 +1303,7 @@ export class Rods{
   * @param {number} dt - length of the step [s]
   * @param {number[]} position - place of the head at its end [mm]
   * @param {number[]} quaternion - turn of the head at its end [none]
-  * @param {(object|object[]|null)} grab - what a hand does, or several: {id, index, target, ropes}: loc, joint and place of the hand; ropes = tight hairs between hand and loc, {arm, within}, instead of a grip [none, none, mm]
+  * @param {(object|object[]|null)} grab - what a hand does, or several: {id, index, target, rope}: loc, joint and place of the hand; rope = hairs between hand and loc when the hand holds only them, see `springOf` in grip.js [none, none, mm]
   * @returns {undefined} moves the guides
   * @equation see `Rod.gather`; the head and the roots move evenly within the step
   * @source this file
@@ -1293,11 +1332,12 @@ export class Rods{
   const all=moving||!this.still&&(changed||(this.fresh||runs)&&this.leans)
   this.fresh=false;this.was=this.still
   this.held=new Map()
-  for(const one of grab?[grab].flat():[])if(Number.isFinite(one.index)&&one.index>0&&one.target?.length===3&&one.target.every(Number.isFinite)&&this.byId.has(one.id))this.held.set(this.byId.get(one.id),one)
+  // slid: what has slipped through the fingers in this piece of time; all: in the pieces before it. slips: may it slip at all?
+  for(const one of grab?[grab].flat():[])if(Number.isFinite(one.index)&&one.index>0&&one.target?.length===3&&one.target.every(Number.isFinite)&&this.byId.has(one.id))this.held.set(this.byId.get(one.id),{...one,slid:0,all:0,slips:!!facade?.slips?.(one.id)})
   for(const rod of rods){
    if(all||this.held.has(rod)||runs&&!rod.settled||!rod.awake&&facade?.stirs?.(rod.id)){rod.awake=true;rod.settled=false}
-   // A loc that moves by itself leads its neck. A held one, and one without a neck of its own, follows its root.
-   const neck=rod.awake&&rod.free&&!this.held.has(rod)?facade?.neckOf?.(rod.id)??null:null // not a limit: a head that does not give way has no necks
+   // A loc that moves by itself or in a hand leads its neck. One without a neck of its own, and one that is turned by a hand, follows its root.
+   const neck=rod.awake&&rod.free?facade?.neckOf?.(rod.id)??null:null // not a limit: a head that does not give way has no necks
    if(neck){rod.take(neck);rod.shifts=false}
    else{rod.neck=null;this.follow(rod,facade?.rootOf(rod.id)??still)} // not a limit: a root that has not moved
   }
@@ -1313,9 +1353,11 @@ export class Rods{
     }
     this.piece(t,share,{from,to:this.head},fade)
    }
+   for(const [rod,grab] of this.held)if(rod.neck)facade.pulls?.(rod.id,this.pullOn(rod,grab))
    for(const rod of rods)if(rod.neck){const {neck,shift,turn,matrix}=rod;neck.put(shift,turn);rod.seat=seatOf({origin:neck.origin,shift,matrix})}
    this.inSkin=this.sunkIn()
    this.doze()
+   this.ran=true
   }
   this.position=Array.from(position);this.turn=Array.from(quaternion)
   if(moving)this.head={matrix:matrixOf(quaternion),origin:position.map((x,k)=>x+middle[k])}
@@ -1576,7 +1618,8 @@ export class Rods{
    rod.due=rod.free?Infinity:0;rod.leaning=false
    this.feel(rod,t,share)
   }
-  const goals=new Map(Array.from(this.held,([rod,grab])=>[rod,this.reachFor(rod,grab)])),busy=this.busy??=[]
+  const {held}=this,busy=this.busy??=[]
+  for(const grab of held.values()){grab.all+=grab.slid;grab.slid=0}
   for(let round=0;round<choices.rounds;round++){
    this.meet()
    this.choose(busy)
@@ -1586,15 +1629,15 @@ export class Rods{
     this.stand(rod)
     this.touch(rod)
     this.tie(rod)
-    if(goals.has(rod))this.grip(rod,this.held.get(rod),goals.get(rod))
+    if(held.has(rod))this.grip(rod,held.get(rod))
     rod.work()
    }
    this.together(busy)
    for(const rod of busy){
-    const way=rod.move()
+    const way=max(rod.move(),rod.neck&&held.has(rod)?this.slide(rod,held.get(rod)):0) // not a limit: what still moves, the loc or the place in the hand
     // How far would it move in the next round? A loc comes nearer to its goal with the square of its move, one that touches something a little slower, see rod-rounds.
     const [own,square,beside]=choices.next
-    rod.due=rod.neck||goals.has(rod)||rod.leaning&&round?way:(rod.leaning?beside:own)*way+square*way*way
+    rod.due=rod.neck||held.has(rod)||rod.leaning&&round?way:(rod.leaning?beside:own)*way+square*way*way
    }
   }
   for(const rod of rods){
@@ -1821,52 +1864,119 @@ export class Rods{
    rod.spring(piece,side>0?s:u,K,load)
   }
  }
- /** Where the hand holds its loc: the place it wants, but not further from the root than the loc is long, and not under the skin.
+ // ---- The hand ----
+
+ /** Where a hand can be that reaches for a place inside the head: on the skin.
+  * @param {string} id - loc that it holds [none]
+  * @param {number} index - joint in the hand, also between two joints [none]
+  * @param {number[]} target - place that it reaches for [mm]
+  * @returns {number[]} that place, moved out of the skin by the radius of the loc [mm]
+  * @equation see `support` in sim-engine.js
+  * @source the ground of the locs
+  * @limits none
+  */
+ outside(id,index,target){
+  const rod=this.byId.get(id),place=target.slice()
+  this.ground.run(()=>this.ground.touch(place,rod.r[min(rod.n,ceil(index))],-1)) // not a limit: the hand cannot hold a point behind the tip
+  return place
+ }
+ /** How a hand pulls at its loc in the pose that the loc has now.
   * @param {Rod} rod - the loc [none]
   * @param {object} grab - what the hand does
   * @param {number} grab.index - joint in the hand, also between two joints [none]
   * @param {number[]} grab.target - place of the hand [mm]
-  * @param {(object[]|null)} grab.ropes - tight hairs between hand and loc, or null for a hand on the loc itself, see `step` [mm]
-  * @returns {number[]} the place [mm]
-  * @equation root + (target - root) min(1, reach / distance)
-  * @source `substep` in sim-engine.js
+  * @param {(object|null)} grab.rope - hairs between loc and hand when the hand holds only them, see `springOf` in grip.js; null for fingers on the loc itself [mm, mm/N, N]
+  * @param {number} grab.slid - what has slipped in this piece of time [mm]
+  * @param {number} grab.all - what had slipped in this step before [mm]
+  * @returns {object} {j, s, way, far, gap, stiff, most, pull, slope}: piece of the loc in the hand and share along it [none]; way from there to the hand and its length [mm]; gap = how far the held place lies behind the hand, beyond the length of the hairs [mm]; spring of the hand and its largest pull, see `springOf` [N/mm, N]; pull and how fast it grows with the gap, see `pullOf` [N, N/mm]
+  * @equation gap = distance, or max(0, distance - length of the hairs - what has slipped): hairs that slip get longer, a loc that slips is held further out
+  * @source grip.js
   * @limits rod-hand
   */
- reachFor(rod,{index,target,ropes=null}){
-  const {x,long,n,stem}=rod,at=min(n,index),last=min(n,ceil(at)) // not a limit: the hand cannot hold a point behind the tip
-  let reach=0
-  for(let j=stem+1;j<=last;j++)reach+=long[j]*(j===last?at-last+1:1)
-  if(ropes)return target.slice()
-  const root=[x[3*stem],x[3*stem+1],x[3*stem+2]],far=sqrt((target[0]-root[0])**2+(target[1]-root[1])**2+(target[2]-root[2])**2),scale=far>reach?reach/far:1
-  const goal=root.map((r,c)=>r+scale*(target[c]-r))
-  this.ground.touch(goal,rod.r[last],-1)
-  return goal
+ handAt(rod,{index,target,rope=null,slid=0,all=0}){ // not a limit: fingers on the loc itself, and nothing has slipped yet
+  const {x,n,long,stem}=rod,at=min(n,index),j=max(1,ceil(at)),s=at-j+1,i=3*j
+  let free=0
+  for(let k=stem+1;k<=j;k++)free+=long[k]*(k===j?s:1)
+  const {long:hair,stiff,most}=springOf(free,this.scalp,rope),way=[0,1,2].map(c=>target[c]-x[i-3+c]-s*(x[i+c]-x[i-3+c])),far=sqrt(way[0]**2+way[1]**2+way[2]**2)
+  const gap=rope?max(0,far-hair-all-slid):far,[pull,slope]=pullOf(gap,stiff,most,[0,0])
+  return {j,s,way,far,gap,stiff,most,pull,slope}
  }
  /** Closes the hand on a loc.
   * @param {Rod} rod - the loc, its equations are written [none]
-  * @param {object} grab - what the hand does
-  * @param {number} grab.index - joint in the hand, also between two joints [none]
-  * @param {(object[]|null)} grab.ropes - tight hairs between hand and loc, or null for a hand on the loc itself, see `step` [mm]
-  * @param {number[]} goal - result of `reachFor` [mm]
-  * @returns {undefined} adds springs to its equations
-  * @equation spring between the held place and the goal, never stronger than `choices.hand.most`; a rope pulls only when it is tight
-  * @source this file
+  * @param {object} grab - what the hand does [as in `handAt`]
+  * @param {boolean} exact - true for the stiffness at this very pull, false for one with which a round never goes too far [none]
+  * @returns {undefined} adds the spring of the hand to its equations
+  * @equation force = pull x direction to the hand; stiffness along it = pull / gap, or its slope when `exact`; across it = pull / distance. The pull stops growing at the limit: with its slope of 0 a round would throw the loc far beyond the balance
+  * @source grip.js; secant instead of tangent for a law that bends down (established)
   * @limits rod-hand
   */
- grip(rod,{index,ropes=null},goal){
-  const {x,n,stem}=rod,at=min(n,index),j=max(stem+1,ceil(at)),s=at-j+1,i=3*j,{stiff,most,rope}=choices.hand // not a limit: the hand holds a place on the loc
-  if(j>n||s<=0&&j===stem+1)return
-  for(const {arm,within} of ropes??[{arm:[0,0,0],within:0}]){
-   const way=goal.map((g,c)=>g-x[i-3+c]-s*(x[i+c]-x[i-3+c])-arm[c]),far=sqrt(way[0]**2+way[1]**2+way[2]**2)
-   if(far<=within)continue
-   if(!ropes){const k=min(stiff,most/far);K[0]=K[2]=K[5]=k;K[1]=K[3]=K[4]=0;for(let c=0;c<3;c++)load[c]=k*way[c]}
-   else{
-    const pull=min(most,rope*(far-within)),[p,q,r]=way.map(w=>w/far),k=pull<most?rope:0,side=pull/far // not a limit: `most` stands in rod-hand
-    K[0]=k*p*p+side*(1-p*p);K[1]=(k-side)*p*q;K[2]=k*q*q+side*(1-q*q);K[3]=(k-side)*p*r;K[4]=(k-side)*q*r;K[5]=k*r*r+side*(1-r*r)
-    load[0]=pull*p;load[1]=pull*q;load[2]=pull*r
-   }
-   rod.spring(j,s,K,load)
+ grip(rod,grab,exact=false){
+  const {j,s,way,far,gap,stiff,pull,slope}=this.handAt(rod,grab)
+  // The stem of a loc that does not lead its neck stands still.
+  if(!rod.neck&&(j<=rod.stem||j===rod.stem+1&&!s)||grab.rope&&!gap)return
+  const along=gap?exact?slope:pull/gap:stiff,side=far?pull/far:stiff,k=along-side,[p,q,r]=way.map(w=>far?w/far:0)
+  K[0]=side+k*p*p;K[1]=k*p*q;K[2]=side+k*q*q;K[3]=k*p*r;K[4]=k*q*r;K[5]=side+k*r*r
+  for(let c=0;c<3;c++)load[c]=side*way[c]
+  rod.spring(j,s,K,load)
+ }
+ /** Lets a loc slip through the fingers, or the held hairs out of the loc, as far as the pull is too strong for the hand.
+  * @param {Rod} rod - the loc after a round; it leads its neck [none]
+  * @param {object} grab - what the hand does, as in `handAt`; changed in place
+  * @param {boolean} grab.slips - false keeps the fingers closed [none]
+  * @returns {number} how far it has slipped in this round, there or back [mm]
+  * @equation way = gap - `slipAt`; of a loc only the part of it that points along the loc to its tip, so a loc that is held across the pull does not slip. Within one piece of time a loc that has slipped too far comes back, never further than it was at its start
+  * @source grip.js
+  * @limits rod-hand, scalp-hurry
+  */
+ slide(rod,grab){
+  if(!grab.slips)return 0
+  const {j,far,gap,way,stiff,most}=this.handAt(rod,grab),over=gap-slipAt(stiff,most),old=grab.slid
+  if(!(old>0)&&over<=0)return 0
+  if(grab.rope)grab.slid=max(0,old+over)
+  else{
+   const {x,n,long}=rod,i=3*j,along=(way[0]*(x[i]-x[i-3])+way[1]*(x[i+1]-x[i-2])+way[2]*(x[i+2]-x[i-1]))/(far*long[j])
+   grab.slid=max(0,old+over*max(0,along))
+   grab.index=min(n,grab.index+(grab.slid-old)/long[j])
   }
+  return abs(grab.slid-old)
+ }
+ /** What the scalp has to know about a hand on a loc that leads its neck, after a step.
+  * @param {Rod} rod - the loc [none]
+  * @param {object} grab - what the hand does [as in `handAt`]
+  * @returns {object} {index, target, rope, gap}: where and how the hand held at the end of the step, see `handAt` [none, mm]; force: of the hand on the loc [N]; tension: pull in the loc right before the hand [N]; load: what the loc puts on its neck, see `move` of a rod [N, N mm]; slipMm: what has slipped in the step [mm]
+  * @equation force = pull x direction; a hand on the stem pulls at the neck itself
+  * @source this file
+  * @limits none
+  */
+ pullOn(rod,grab){
+  const {j,way,far,gap,pull}=this.handAt(rod,grab),{index,target,rope=null,slid,all}=grab // not a limit: fingers on the loc itself
+  return {index,target:target.slice(),rope:rope&&{...rope,length:rope.length+all+slid},gap,force:way.map(w=>far?w/far*pull:0),tension:j-1>rod.stem?rod.pull[j-1]:pull,load:rod.gives.slice(),slipMm:all+slid} // not a limit: a hand right at the held place pulls in no direction
+ }
+ /** How a held loc answers when its neck moves, with the hand in it.
+  * @param {string} id - name of the loc [none]
+  * @param {number} t - time in which the neck moves; the loc is as heavy and as tough as it is within that time [s]
+  * @returns {(Float64Array|null)} 6 x 6 stiffness, by rows: a movement (shift, turn) of the neck changes what the loc puts on it by -stiffness times that movement [N/mm, N, N mm]; null for a loc that no hand holds, that does not lead its neck, or that has not moved since the case was opened or saved
+  * @equation all joints of the loc taken out of its equations, see `reduce`; the equations leave out that the arm of a pull turns along with the neck, which adds (f . a) 1 - (f a^T + a f^T) / 2 for a pull f at arm a. Counted are the pull of the first free piece, and what a hand pulls at the stem itself
+  * @source elimination of one block (Schur complement); second derivative of the energy of a pull at an arm, as in `pointPull` of grip.js
+  * @limits rod-answer
+  */
+ answer(id,t){
+  const rod=this.byId.get(id),grab=this.held.get(rod)
+  if(!this.ran||!rod?.neck||!grab)return null
+  rod.gather(t,choices.fade*this.settings.damping,true)
+  this.stand(rod);this.touch(rod);this.tie(rod)
+  this.grip(rod,grab,true)
+  factor(rod.band,wide*rod.free);rod.reduce()
+  const {x,stem,pull,middle:m}=rod,out=rod.core.slice(),{j,s,way,far,pull:hand}=this.handAt(rod,grab),i=3*stem,d=3*j,first=[0,1,2].map(c=>x[i+3+c]-x[i+c]),size=sqrt(first[0]**2+first[1]**2+first[2]**2)
+  const pulls=[[first.map(w=>w/size*pull[stem+1]),[0,1,2].map(c=>x[i+c]-m[c])]]
+  if(j<=stem&&far)pulls.push([way.map(w=>w/far*hand),[0,1,2].map(c=>x[d-3+c]+s*(x[d+c]-x[d-3+c])-m[c])])
+  // A hand on the first free piece pulls with a share of its force at the last joint of the stem.
+  if(j===stem+1&&far)pulls.push([way.map(w=>w/far*hand*(1-s)),pulls[0][1]])
+  for(const [f,a] of pulls){
+   const along=f[0]*a[0]+f[1]*a[1]+f[2]*a[2]
+   for(let r=0;r<3;r++)for(let c=0;c<3;c++)out[6*(3+r)+3+c]+=(r===c?along:0)-(f[r]*a[c]+a[r]*f[c])/2 // not a limit: ones on the diagonal
+  }
+  return out
  }
 
  // ---- Rest ----

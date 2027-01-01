@@ -75,7 +75,7 @@ for(let n=0;n<8;n++){
 {
  const {pulled,record,at,middle,way}=take(Math.floor(.31*surface.from.length)),{place}=pulled.grab(record,0,middle,h.line)
  const plan=mm=>pulled.plan(record,place.map((x,a)=>x+mm*way[a]),{h,settings,lifts:()=>.008,readings:still})
- const slack=plan(0);assert.equal(slack.snag.id,record.id);assert.ok(slack.loc.ropes.every(r=>r.within>=0))
+ const slack=plan(0);assert.equal(slack.snag.id,record.id);assert.equal(slack.hand,null,'a slack hair does not ask for the neck of its loc');assert.ok(!slack.loc||slack.loc.rope.length>=hypot(...slack.loc.target.map((x,a)=>x-h.line[slack.loc.index][a]))-.5,'a slack hair pulls at its loc')
  const tight=plan(40);assert.equal(tight.loc.id,h.id);assert.ok(tight.hand&&tight.hand.kind==='loc'&&tight.hand.rope.limitN>0&&tight.hand.rope.limitN<2*record.hair.soundN,'rope of '+tight.hand?.rope.limitN)
  assert.ok(tight.hand.rope.length<hypot(...tight.hand.target.map((x,a)=>x-h.line[tight.hand.index][a])),'the loc does not have to come along')
  const weak=pulled.plan({...record,hair:{...record.hair,breakN:.004,soundN:.004}},place.map((x,a)=>x+40*way[a]),{h,settings,lifts:()=>.008,readings:still});assert.equal(weak.hand,null);assert.equal(weak.loc,null);assert.ok(weak.snag.slide[1]>0,'a hair that cannot carry the loc must give')

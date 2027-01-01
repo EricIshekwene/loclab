@@ -67,8 +67,8 @@ export const limits=[
   why:'Points would flip in and out otherwise.',effect:'Dent forces are within about 6 % for tips of 10 mm and more, up to 8 % at 2 mm depth. A 3 mm tip needs cells of 0.35 mm; on 1.4 mm cells it can be 25 % off.',evidence:'derived'},
  {id:'skin-tip-shape',where:'tipForces, coverSkin',what:'A tip is a round rod that stands on the skin. One tip at a time. No radius of the edge given means a sharp edge.',
   why:'Enough for a finger, a comb tooth and a retwist tool.',effect:'A tool that lies flat on the skin is wrong.',evidence:'assumption'},
- {id:'skin-leash',where:'bodyForces, bodyStiffness',what:'Above maxN the hand slips along the loc at constant pull. Without maxN it never slips.',
-  why:'The grip limit is one number.',effect:'The caller has to move the grip by leashSlipMm.',evidence:'assumption'},
+ {id:'skin-leash',where:'bodyForces, bodyStiffness',what:'Above maxN the hand slips along the loc at constant pull. Without maxN it never slips. A leash with a law of its own pulls as that law says.',
+  why:'The grip limit is one number.',effect:'The caller has to move the grip by leashSlipMm. With a law of its own the loc engine does that.',evidence:'assumption'},
  {id:'skin-bow',where:'bodyForces, bodyStiffness',what:'The loc beyond the neck resists a turn of the neck like one spring, the same in all directions.',
   why:'The solver knows the neck only. The loc itself moves in the loc engine.',effect:'Bending that is spread unevenly along the loc is not seen.',evidence:'derived'},
  {id:'skin-moment',where:'bear, momentOn',what:'While a neck on a spring looks for its balance, the turning load of its loc pushes on its lean and its winding (see turn.js). It is the asked moment in the pose in which it was given: at the start of the step, or at rest for the load of the resting pose.',why:'A moment with a fixed direction has no energy when its body turns, and the neck would not find its balance. What a loc really does lies on both sides: a hanging one turns its neck back, a standing one tips it further.',effect:'Within one step the moment turns along with about half of the turn of the neck: 1 % at 1 degree. At the end of a movement nothing is left of it.',evidence:'derived'},
@@ -1111,9 +1111,9 @@ export class SkinSheet{
  }
  /** Forces on the necks that do not come from the pull of hairs: dead loads, the leash to the hand, the twist, the bow of the loc and the spring of standing roots.
   * @returns {undefined} adds to the residual of the bodies, sets leashN and leashSlipMm of the report
-  * @equation leash tension = min(maxN, k max(0, distance - length)); twist moment = k (angle - winding); bow moment = -k (turn left over against the asked turn); spring force = -S (movement - at)
+  * @equation leash tension = min(maxN, k max(0, distance - length)), or its law at distance - length, see `Taut` in grip.js; twist moment = k (angle - winding); bow moment = -k (turn left over against the asked turn); spring force = -S (movement - at)
   * @source PLAN.md L13, 07-H20 for the grip; winding: turn.js
-  * @limits above maxN the hand slides along the loc at constant pull; the caller moves the grip by leashSlipMm
+  * @limits skin-leash
   */
  bodyForces(){
   const {bodies,residual,arm,report}=this
@@ -1126,7 +1126,8 @@ export class SkinSheet{
    if(leash){
     const l=leash.local,rx=M[0]*l[0]+M[1]*l[1]+M[2]*l[2],ry=M[3]*l[0]+M[4]*l[1]+M[5]*l[2],rz=M[6]*l[0]+M[7]*l[1]+M[8]*l[2]
     const x=leash.point[0]-body.origin[0]-body.shift[0]-rx,y=leash.point[1]-body.origin[1]-body.shift[1]-ry,z=leash.point[2]-body.origin[2]-body.shift[2]-rz
-    const long=sqrt(x*x+y*y+z*z),free=leash.stiffness*max(0,long-leash.length),most=leash.maxN??Infinity,tension=min(most,free)
+    const long=sqrt(x*x+y*y+z*z),{law=null}=leash,over=long-leash.length,free=law?law.pull(over):leash.stiffness*max(0,over),most=leash.maxN??Infinity,tension=min(most,free)
+    body.leashHard=law?law.slope:leash.stiffness
     if(tension>0){
      const f=tension/long
      body.leashNow=long
@@ -1134,7 +1135,7 @@ export class SkinSheet{
      residual[b]+=pull[0];residual[b+1]+=pull[1];residual[b+2]+=pull[2]
      residual[b+3]+=(ry*pull[2]-rz*pull[1])/arm;residual[b+4]+=(rz*pull[0]-rx*pull[2])/arm;residual[b+5]+=(rx*pull[1]-ry*pull[0])/arm
      report.leashN=max(report.leashN,tension)
-     if(free>most)report.leashSlipMm=max(report.leashSlipMm,(free-most)/leash.stiffness)
+     if(free>most&&!law)report.leashSlipMm=max(report.leashSlipMm,(free-most)/leash.stiffness)
     }
    }
    if(body.twist){
@@ -1572,7 +1573,7 @@ export class SkinSheet{
  /** Stiffness of leash, twist, bow and spring, and the part that comes from turning loaded arms.
   * @param {boolean} careful - true lifts that part until it is not negative [none]
   * @returns {undefined} adds to core
-  * @equation leash as for a hair with F' = k or 0; twist k m m^T - moment x dm/d(turn), m = `mine` of turn.js; bow k 1; spring S; bend = sym(f r^T) - (f . r) 1
+  * @equation leash as for a hair with F' = k, 0 or the slope of its law; twist k m m^T - moment x dm/d(turn), m = `mine` of turn.js; bow k 1; spring S; bend = sym(f r^T) - (f . r) 1
   * @source derived from the energy of leash, twist and hairs
   * @limits second derivatives of the bow left out; they change steps, not the balance
   */
@@ -1583,7 +1584,7 @@ export class SkinSheet{
    const size=sqrt(pull[0]**2+pull[1]**2+pull[2]**2)
    if(leash&&size>0){
     const l=leash.local,R=body.matrix,rx=(R[0]*l[0]+R[1]*l[1]+R[2]*l[2])/arm,ry=(R[3]*l[0]+R[4]*l[1]+R[5]*l[2])/arm,rz=(R[6]*l[0]+R[7]*l[1]+R[8]*l[2])/arm
-    const x=pull[0]/size,y=pull[1]/size,z=pull[2]/size,held=size<(leash.maxN??Infinity)?leash.stiffness:0
+    const x=pull[0]/size,y=pull[1]/size,z=pull[2]/size,held=size<(leash.maxN??Infinity)?body.leashHard:0
     const across=size/body.leashNow,along=held-across
     M[0]=across+along*x*x;M[1]=M[3]=along*x*y;M[2]=M[6]=along*x*z;M[4]=across+along*y*y;M[5]=M[7]=along*y*z;M[8]=across+along*z*z
     for(let c=0;c<6;c++){
@@ -1793,16 +1794,17 @@ export class SkinSheet{
  /** Finds the balance of everything that acts on the skin after a time step.
   * If it does not find it, `converged` is false, `reason` says why and time does not move on: call again to continue from where it stopped, or from the last balance when the end was worse than the start.
   * @param {number} dt - time since the last solve; 0 = at once, Infinity = fully eased [s]
+  * @param {boolean} again - with dt = 0: the end of the last step once more, for example without a hair that has failed in it. No time passes for the skin, and the cap keeps mass and damping of that step [none]
   * @returns {object} report, the same object every time: {converged, reason, newton, cg, residualN: sum of the left-over forces, limitN: its limit, balanceN: size of the missing total force, tipForce: force of the skin on the tip, tipSlipShare: share of the push that slides, tipSquashMm, barN: push of the bars on the skin, all points together, gripGap, leashN: largest pull of a hand, leashSlipMm, slipping, tiesOutside, tiesMoved} [none, N, mm]
   * @equation kappa f_elastic(taken e - gone) + past = loads, the law of relaxation() over one step dt (see beginStep)
   * @source PLAN.md L7
-  * @limits skin has no mass; dt = 0 and Infinity leave out the mass and damping of the cap as well
+  * @limits skin has no mass; dt = 0 and Infinity leave out the mass and damping of the cap as well, unless `again` is set
   */
- solve(dt=0){
+ solve(dt=0,again=false){
   if(!(dt>=0))throw new Error('solve needs a time step of zero or more seconds')
   const {report}=this
   report.newton=0;report.cg=0;report.eased=0;report.converged=false;report.reason=''
-  this.beginStep(dt);this.strainKnown=false
+  this.beginStep(dt,again);this.strainKnown=false
   this.damp=0
   const began=this.foresee()
   let left=began,limit=this.allowed(),rounds=0,before=left,share=.1,careful=false,jump=0,fits=true,mix=1,regrips=0,gapBefore=Infinity
@@ -1846,7 +1848,10 @@ export class SkinSheet{
   report.gripGap=this.tip?this.gripGap():0
   report.slipping=report.tipSlipShare>.999||report.leashSlipMm>0
   if(report.converged)this.endStep()
-  else if(!(left<began))this.goBack()
+  else{
+   if(!(left<began))this.goBack()
+   if(again&&this.scalpCap)this.scalpCap.finish()
+  }
   return report
  }
  /** Returns to the last shape that was in balance. Used when a solve failed and ended worse than it began, for example when a load has no balance at all.
@@ -1859,7 +1864,7 @@ export class SkinSheet{
   const {e,kept,bodies,scalpCap}=this
   e.set(kept)
   for(let i=0;i<bodies.length;i++){bodies[i].shift.set(bodies[i].shiftKept);bodies[i].turn.set(bodies[i].turnKept)}
-  if(scalpCap)scalpCap.turn.set(scalpCap.old)
+  if(scalpCap)scalpCap.back()
   this.evaluate()
  }
  /** Remembers the present shape as one that is in balance.
@@ -2042,18 +2047,19 @@ export class SkinSheet{
  }
  /** Sets the time law, the cap and the tip for a new step.
   * @param {number} dt - time step [s]
+  * @param {boolean} again - the cap goes back to the start of its last step instead of beginning a new one [none]
   * @returns {undefined} fills kappa, past, taken and gone
   * @equation force: c = exp(-dt/t1), m = a (t1/dt)(1 - c), kappa = 1 - a + m, past = c memory - m f_elastic(old); shape: c = exp(-dt/t2), taken = 1 - b (1 - c), gone = c crept; a, t1, b, t2 as in relaxedShare
   * @source PLAN.md L7; exact decay of each part, straight change of force and end value of the movement over the step (established)
   * @limits none
   */
- beginStep(dt){
+ beginStep(dt,again=false){
   const {time,ease,memory,elasticOld,past,crept,gone}=this,x=dt/time.forceTime
   ease.force=exp(-x);ease.creep=exp(-dt/time.creepTime)
   ease.gain=time.force*(x===0?1:x===Infinity?0:-expm1(-x)/x)
   this.kappa=1-time.force+ease.gain;this.taken=1-time.creep*(1-ease.creep)
   for(let i=0;i<past.length;i++){past[i]=ease.force*memory[i]-ease.gain*elasticOld[i];gone[i]=ease.creep*crept[i]}
-  if(this.scalpCap)this.scalpCap.begin(dt)
+  if(this.scalpCap){if(again)this.scalpCap.again();else this.scalpCap.begin(dt)}
   for(const body of this.bodies)this.bear(body)
   this.pose()
   if(!this.tip){this.tipKnown=false;this.grip.fill(0);this.sliding.fill(0);this.hold.fill(0)}
@@ -2196,7 +2202,7 @@ export class SkinSheet{
   * @returns {object} {stretch, shear, floor, ties, bar, leash, twist, bow, spring, tip, cap, total} [N mm]
   * @equation integrals of the laws L1 to L6; hairs by 64-point quadrature of the law from the rest extension
   * @source the same laws as the forces, written out a second time
-  * @limits for checks, not for speed; slipping friction and a slipping hand are losses and are not counted
+  * @limits for checks, not for speed; slipping friction and a slipping hand are losses and are not counted; a leash with a law of its own counts as a straight spring
   */
  energy(){
   const {element,shape,strained:e,L,elementCount,idle,bodies,scalpCap}=this,{rest,normal,area,count}=this.mesh,law=this.lawAt(0)
@@ -2365,7 +2371,7 @@ export class SkinSheet{
 function neckAt({origin,bar=null,axis,out}){
  const matrix=Float64Array.of(1,0,0,0,1,0,0,0,1)
  return {origin:Array.from(origin),bar,lay:new Turn({axis,out}),shift:new Float64Array(3),turn:Float64Array.of(1,0,0,0),force:[0,0,0],moment:[0,0,0],steady:false,borne:new Float64Array(3),leash:null,twist:null,bow:null,spring:null,springForce:new Float64Array(6),pass:new Float64Array(3),
-  matrix,tied:matrix,coil:new Float64Array(9),wind:new Float64Array(3),knot:new Float64Array(7),shiftStart:new Float64Array(3),turnStart:Float64Array.of(1,0,0,0),shiftKept:new Float64Array(3),turnKept:Float64Array.of(1,0,0,0),pull:new Float64Array(3),bend:new Float64Array(9),leashNow:1}
+  matrix,tied:matrix,coil:new Float64Array(9),wind:new Float64Array(3),knot:new Float64Array(7),shiftStart:new Float64Array(3),turnStart:Float64Array.of(1,0,0,0),shiftKept:new Float64Array(3),turnKept:Float64Array.of(1,0,0,0),pull:new Float64Array(3),bend:new Float64Array(9),leashNow:1,leashHard:0}
 }
 
 /** Adds a scaled symmetric 3 x 3 block.
