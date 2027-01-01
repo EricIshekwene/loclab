@@ -1870,7 +1870,7 @@ export class Simulation {
   }
   /** The hair that a pointer touches on the screen, whichever loc it belongs to and wherever it runs: from the scalp into a loc, wound round a loc or loose on its surface.
    * @param {object} pointer - {origin, direction}: pointer in head axes [mm, none]
-   * @param {object} reach - {tolerance, pixel}: how far beside the pointer a hair may be; size of a pixel of the screen there [mm]
+   * @param {object} reach - {tolerance, pixel, skin}: how far beside the pointer a hair may be; size of a pixel of the screen there; how far away the pointer meets skin that is drawn, Infinity when it meets none, missing for the skin of the whole head [mm]
    * @returns {(object|null)} {h, kind, serial, index, f, pulled, at, surface, move}: guide of its loc; root, wound or loose; number of the hair, on the surface of the loc number of the free stretch; number of the point nearest to the pointer [none]; the released hair from the scalp when it is one already, or what `lines` in lab/scalp/surface-pull.js says of one that was pulled out of the surface; for a stretch in its drawn place: the place under the pointer [mm], the list of `surfaceFor` and how the loc has moved, see `movement` in lab/scalp/drawn.js; null when there is none
    * @equation the hair with the best `fit` in front of the skin and in front of the bodies of the locs
    * @source lab/scalp/drawn.js, lab/scalp/surface.js
@@ -1883,7 +1883,7 @@ export class Simulation {
       return {h, shown, surface, move, joints: jointsOnRay(surface, h.line, ray, reach.tolerance)}
     })
     // The skin and the bodies of the locs hide what lies behind them.
-    const sight = both.reduce((far, {surface, move, joints}) => joints ? min(far, coreOnRay(surface, move, ray, joints)) : far, skinOnRay(living.scalp, ray) + 1.5)
+    const sight = both.reduce((far, {surface, move, joints}) => joints ? min(far, coreOnRay(surface, move, ray, joints)) : far, (reach.skin ?? skinOnRay(living.scalp, ray)) + 1.5)
     let best = null, score = Infinity
     // When the pointer covers a hair, another one can only win in front of it.
     const covered = () => score < 1e7, near = () => covered() ? narrow : reach, view = () => covered() ? min(sight, score) : sight
@@ -1923,13 +1923,14 @@ export class Simulation {
    * @param {object} ray - {origin, direction}: pointer in head axes [mm, none]
    * @param {number} tolerance - how far beside the pointer a hair may be [mm]
    * @param {number} pixel - size of a pixel of the screen at that distance [mm]
+   * @param {(number|undefined)} skin - how far away the pointer meets skin that is drawn. Two locs stand on two pieces of scalp: what hangs behind the rest of the head can be seen there [mm]
    * @returns {(object|null)} {id, kind, owner, serial, free, line, index}: the hair; root, wound or loose; whether it is out of its loc already; its points as they are drawn, on the surface of a loc those of the free stretch; the number of the one nearest to the pointer [none, mm]; null when the pointer touches no hair
    * @equation none, the search of `pullHair`
    * @source `findHair`
    * @limits as `findHair`
    */
-  hairAt(ray, tolerance, pixel = 0) {
-    const {living} = this, found = living && this.independent && this.findHair(ray, {tolerance, pixel})
+  hairAt(ray, tolerance, pixel = 0, skin = undefined) {
+    const {living} = this, found = living && this.independent && this.findHair(ray, {tolerance, pixel, skin})
     if (!found) return null
     const {h, kind, serial, index, f, pulled, surface, move} = found, owner = h.id
     if (pulled) return {id: pulled.record.id, kind, owner, serial, free: true, line: pulled.line, index}
@@ -1949,18 +1950,19 @@ export class Simulation {
    * @param {object} ray - {origin, direction}: pointer in head axes [mm, none]
    * @param {number} tolerance - how far beside the pointer a hair may be [mm]
    * @param {number} pixel - size of a pixel of the screen at that distance; a hair within it counts as covered by the pointer [mm]
+   * @param {(number|undefined)} skin - how far away the pointer meets skin that is drawn, see `hairAt` [mm]
    * @returns {(object|null)} {id, kind, owner, serial, index, arcMm, at}: the hair; root, wound or loose; number of the held point, length from its pore, or from the place where it leaves the loc, to the hand, place of the hand [none, mm]; null when the pointer touches no hair
    * @equation none, it puts the parts together
    * @source this file
    * @limits case-hair-alone, case-one-hand; works on the two locs of the view with two locs
    */
-  pullHair(ray, tolerance, pixel = 0) {
+  pullHair(ray, tolerance, pixel = 0, skin = undefined) {
     const {living} = this
     if (!living) throw Error('This head does not give way. Single hairs are pulled on the living scalp.')
     if (!this.independent) throw Error('Single hairs are pulled in the view with two locs or on the Scalp.')
     this.settleGrowth()
     this.letGo()
-    const found = this.findHair(ray, {tolerance, pixel})
+    const found = this.findHair(ray, {tolerance, pixel, skin})
     if (!found) return null
     let {h, kind, serial, index, f} = found
     if (!f && !found.pulled && this.others().length + this.pulled.records.length >= freeHairLimit) throw Error('Put back one of the ' + freeHairLimit + ' released hairs first.')

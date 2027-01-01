@@ -105,13 +105,15 @@ export class Lights {
   readonly group = new THREE.Group()
   readonly key = new THREE.DirectionalLight()
   private readonly rim = new THREE.DirectionalLight()
-  private readonly fill = new THREE.DirectionalLight()
+  // The weak light comes from a large pale surface, such as a wall. A wide area leaves
+  // no streak on the skin, so the skin gets this light evenly spread over its own side.
+  private readonly fill = new THREE.LightProbe()
   private readonly sky = new THREE.HemisphereLight()
   private room = rooms.studio
 
   constructor(shadowSize: number) {
     this.sky.position.set(0, 0, 1)
-    this.group.add(this.key, this.key.target, this.rim, this.rim.target, this.fill, this.fill.target, this.sky)
+    this.group.add(this.key, this.key.target, this.rim, this.rim.target, this.fill, this.sky)
     for (const [lamp, size] of [[this.key, shadowSize], [this.rim, shadowSize / 2]] as const) {
       lamp.castShadow = true
       lamp.shadow.mapSize.set(size, size)
@@ -127,9 +129,8 @@ export class Lights {
   // Which lamps there are.
   use(name: LightName) {
     const room = this.room = rooms[name], u = lightUniforms
-    for (const [light, {light: c}, uniform] of [[this.key, room.key, u.uKey], [this.rim, room.rim, u.uRim], [this.fill, room.fill, u.uFill]] as const) {
-      light.color.setRGB(c.x, c.y, c.z); uniform.value.copy(c).divideScalar(Math.PI)
-    }
+    for (const [light, {light: c}] of [[this.key, room.key], [this.rim, room.rim]] as const) light.color.setRGB(c.x, c.y, c.z)
+    for (const [{light: c}, uniform] of [[room.key, u.uKey], [room.rim, u.uRim], [room.fill, u.uFill]] as const) uniform.value.copy(c).divideScalar(Math.PI)
     this.sky.color.setRGB(room.sky.x, room.sky.y, room.sky.z); this.sky.groundColor.setRGB(room.ground.x, room.ground.y, room.ground.z)
     u.uSky.value.copy(room.sky).divideScalar(Math.PI); u.uGround.value.copy(room.ground).divideScalar(Math.PI)
     u.uLampSize.value.set(room.key.size, room.rim.size, room.fill.size)
@@ -147,12 +148,13 @@ export class Lights {
     if (now === this.turned) return false
     this.turned = now
     const turn = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), yaw).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -up))
-    for (const [light, {from}, uniform] of [
-      [this.key, room.key, lightUniforms.uKeyFrom], [this.rim, room.rim, lightUniforms.uRimFrom], [this.fill, room.fill, lightUniforms.uFillFrom],
-    ] as const) {
+    for (const [light, {from}, uniform] of [[this.key, room.key, lightUniforms.uKeyFrom], [this.rim, room.rim, lightUniforms.uRimFrom]] as const) {
       uniform.value.copy(from).applyQuaternion(turn)
       light.position.copy(this.key.target.position).addScaledVector(uniform.value, 700)
     }
+    const from = lightUniforms.uFillFrom.value.copy(room.fill.from).applyQuaternion(turn), share: number[] = []
+    THREE.SphericalHarmonics3.getBasisAt(from, share)
+    this.fill.sh.coefficients.forEach((c, i) => c.copy(room.fill.light).multiplyScalar(share[i]))
     return true
   }
 
@@ -163,7 +165,7 @@ export class Lights {
     lightUniforms.uSingle.value = hair > 0
     if (hair) lightUniforms.uReach.value.set(Math.max(.03, 3 * radius * lightUniforms.uShadowTexel.value), 1.4 * hair + 1, .06, .04)
     else lightUniforms.uReach.value.set(.7, 28, .7, .5)
-    for (const lamp of [this.key, this.rim, this.fill]) { lamp.target.position.copy(centre); lamp.target.updateMatrixWorld() }
+    for (const lamp of [this.key, this.rim]) { lamp.target.position.copy(centre); lamp.target.updateMatrixWorld() }
     for (const {shadow: {camera}} of [this.key, this.rim]) {
       camera.left = camera.bottom = -radius; camera.right = camera.top = radius
       camera.near = 700 - radius * 1.6; camera.far = 700 + radius * 1.6

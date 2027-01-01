@@ -72,6 +72,8 @@ export const limits=[
   why:'Share of people with flakes was measured (08 C06, T06), size was not.',effect:'Look only.',evidence:'assumption'},
  {id:'tissue-look',where:'tissue shader',what:'Fibre bundles, fat lobes, vessels, webs and marrow are drawn from noise. Lobe spacing follows 01 L108 (2.2 mm). Vessels are typical, not mapped: 60 % of the places every 6.5 mm have one of 0.4 to 0.9 mm. Slopes are cut at 0.9. Roughness grows where the surface turns between pixels, up to 0.8. Lamp light wraps 42, 26 and 20 % (red, green, blue) round edges. The pit darkens by up to 28 % towards its floor. Detail smaller than two pixels fades out.',
   why:'No picture of a cut dark scalp may be copied.',effect:'A teaching picture.',evidence:'assumption'},
+ {id:'bone-top',where:'boneTop',what:'The bare outer face of the skull is drawn from noise, with one small hole in about 23 mm2 and faint grooves. The seams between the bones of the skull are not shown, also where the window lies over one.',
+  why:'No source with numbers for the holes was looked for, and the seams run differently in every person and close with age.',effect:'Look of the bone only.',evidence:'assumption'},
  {id:'tissue-moves',where:'tissue shader, root shader',what:'Skin, fat and galea move by the same amount, averaged over a circle of 1.2 times the depth. In the loose layer the movement falls in a straight line to zero at the lining of the bone. The head radius in that circle is fixed at 92 mm.',
   why:'The physics gives one movement per place of the skin. The first three layers are bound together and glide on the loose one (01).',effect:'Shear inside the fat is not shown. How far the lift reaches down was never measured: the loose layer may open more, or the fat may stretch more, than drawn.',evidence:'assumption'},
  {id:'root-look',where:'root shader',what:'Roots are drawn like frosted glass rods with a dark hair inside, at most 94 % as dark as the hair. The clearness (0.16 mm) and the colours of sheath, bulb, papilla, gland and muscle are chosen by eye.',
@@ -1135,17 +1137,43 @@ float marrowAt(float share){
  * @limits none
  */
 float wallFor(float filled){return .330+filled*(-.724+filled*(.689-.353*filled));}
+/** Look of the outer face of the skull where the scalp was taken off: smooth, warm white, with the small holes that vessels go through.
+ * @param {vec2} q - place on the bone [mm]
+ * @returns {Tissue} colour, slope, roughness [none]
+ * @equation three sizes of soft patches, one hole in 45 % of the cells of 3.2 mm, 0.12 to 0.34 mm wide, and faint grooves of vessels
+ * @source 08 X01 for the colour; holes and grooves are common on the vault of the skull, their number and size here are chosen by eye
+ * @limits see limits: bone-top
+ */
+Tissue boneTop(vec2 q){
+ vec2 w=q+.8*warp(q*.45,81.),grain=vec2(.94*q.x+.34*q.y,-.34*q.x+.94*q.y);
+ float patches=.6*two(w*.30,82.)+.4*two(w*.85,83.),fine=mix(.5,two(q*5.5,84.),keep(.18)),lines=mix(.5,two(vec2(grain.x*.55,grain.y*6.),85.),keep(.16));
+ Tissue t;
+ t.colour=uLayer[8]*(.90+.08*fine+.07*lines)*mix(vec3(1.03,1.01,.99),vec3(1.,.88,.80),smoothstep(.38,.72,patches));
+ // Blood shines through where the bone is thin over a vein.
+ t.colour=mix(t.colour,t.colour*vec3(.93,.66,.58),.42*smoothstep(.60,.80,two(w*.55+9.,86.)));
+ float vein=1.-smoothstep(.0,.045,abs(.7*two(w*.42,87.)+.3*two(w*1.1,88.)-.5));
+ t.colour*=1.-.10*vein*keep(.5);
+ vec4 hole=cellNoise(q/3.2,89.,.9);
+ float wide=.06+.11*hole.w,rim=hole.x*3.2,soft=max(.03,.7*tissuePixel),in_=step(.55,hole.z)*(1.-smoothstep(wide-.5*soft,wide+.5*soft,rim));
+ t.colour=mix(t.colour,t.colour*vec3(.96,.84,.76),.6*step(.55,hole.z)*(1.-smoothstep(wide,wide+.28,rim)));
+ t.colour=mix(t.colour,vec3(.17,.040,.030),.9*in_*keep(.35));
+ vec3 wave=slopeNoise(w*.5,90.);
+ t.slope=.035*wave.yz;t.rough=mix(uLayerRough[8],.36,.5);
+ return t;
+}
 /** Look of the skull.
  * @param {vec2} q - place on the cut face [mm]
  * @param {float} share - depth inside the bone, 0 outer to 1 inner face [none]
  * @param {float} thick - thickness of the bone [mm]
+ * @param {float} above - 1 on the outer face of the bone seen from above, 0 on an upright face [none]
  * @returns {Tissue} colour, slope, roughness [none]
  * @equation rounded spaces of 1.5 and 0.7 mm between random walls. Together they fill the share given by \`marrowAt\`:
  *  1 - (1 - large)(1 - small), with small = 0.35 of the whole
  * @source 08 X01; parts see geometry.js limits: skull-parts
  * @limits see limits: tissue-look
  */
-Tissue skullAt(vec2 q,float share,float thick){
+Tissue skullAt(vec2 q,float share,float thick,float above){
+ if(above>.5)return boneTop(q);
  vec2 w=q+.55*warp(q*.7,63.)+.18*warp(q*2.6,64.),in1,in2,mid1,mid2;
  vec3 large=spaceAt(w/1.5,65.,in1,mid1),small=spaceAt(w/.7+3.7,66.,in2,mid2);
  // A space has one depth, that of its middle, so it is round also where the spaces get rare.
@@ -1229,7 +1257,7 @@ Tissue tissueAt(out vec2 q){
   blend(t,l,s);
  }
  s=smoothstep(-soft,soft,d-lining);
- if(s>0.)blend(t,skullAt(q,(d-lining)/max(.1,skull-lining),max(.1,skull-lining)),s);
+ if(s>0.)blend(t,skullAt(q,(d-lining)/max(.1,skull-lining),max(.1,skull-lining),above),s);
  return t;
 }
 `
@@ -1275,12 +1303,13 @@ function movingDepth(shared,name,head,share,uniforms={}){
  * @param {object} [options.settings={}] - scalp settings, skinTone is used [L*]
  * @param {object} [options.shared=scalpUniforms()] - uniforms shared with the skin [none]
  * @param {function} [options.extend=null] - gets the finished shader for further changes [none]
+ * @param {string} [options.name=''] - tells apart materials with a different `extend` [none]
  * @returns {object} {material, depthMaterial, uniforms, set, dispose} [none]
  * @equation layer from depth and local thickness; borders made wavy by noise; relief from the picture-space slope of a height
  * @source 01-layers thickness; 08 X01, X12 to X15, K10 colours; see layerLook in geometry.js
  * @limits see limits: tissue-look, tissue-moves
  */
-export function createTissue({settings={},shared=scalpUniforms(),extend=null}={}){
+export function createTissue({settings={},shared=scalpUniforms(),extend=null,name=''}={}){
  const uniforms={...shared,uLayer:{value:layerOrder.map(()=>new T.Vector3())},uLayerTwo:{value:layerOrder.map(()=>new T.Vector3())},uLayerRough:{value:layerOrder.map(name=>layerLook[name].rough)}}
  const material=new T.MeshPhysicalMaterial({color:0xffffff,roughness:.4,ior:1.38,side:T.DoubleSide})
  const attributes='attribute vec3 aCut;attribute vec4 aNear;attribute vec4 aFar;\n'
@@ -1328,7 +1357,7 @@ export function createTissue({settings={},shared=scalpUniforms(),extend=null}={}
   * @source three 0.179 shader parts
   * @limits none
   */
- material.customProgramCacheKey=()=>'scalp-tissue'+(extend?'-more':'')
+ material.customProgramCacheKey=()=>'scalp-tissue'+(extend?'-'+(name||extend.toString().length):'')
  const depthMaterial=movingDepth(shared,'tissue',attributes,'aCut.z,aNear.w,aFar.x')
  const api={material,depthMaterial,uniforms,
   /** Apply the skin tone to the outer skin.
@@ -1384,12 +1413,13 @@ ${noiseFunctions}
  * @param {object} [options.shared=scalpUniforms()] - uniforms shared with the skin [none]
  * @param {number[]} [options.hair=[.0125,.0085,.0065]] - linear colour of the hair [none]
  * @param {function} [options.extend=null] - gets the finished shader for further changes [none]
+ * @param {string} [options.name=''] - tells apart materials with a different `extend` [none]
  * @returns {object} {material, depthMaterial, uniforms, set, setDepths, dispose} [none]
  * @equation sight line at distance h from the middle line passes sqrt(R^2-h^2) - sqrt(r^2-h^2) of sheath; clearness exp(-path/0.16 mm)
  * @source 08 picture 26 (fresh grafts), 03-follicle sizes
  * @limits see limits: root-look, tissue-moves
  */
-export function createRoots({settings={},shared=scalpUniforms(),hair=[.0125,.0085,.0065],extend=null}={}){
+export function createRoots({settings={},shared=scalpUniforms(),hair=[.0125,.0085,.0065],extend=null,name=''}={}){
  const uniforms={...shared,uRootSkin:{value:new T.Vector3()},uRootHair:{value:new T.Vector3(...hair)},uRootDepths:{value:new T.Vector2(4.6,5.6)}}
  const material=new T.MeshPhysicalMaterial({color:0xffffff,roughness:.33,ior:1.4,side:T.DoubleSide})
  const attributes='attribute vec3 aOffset;attribute vec3 aAxis;attribute vec2 aAlong;attribute float aCore;attribute float aPart;attribute float aDepth;uniform vec2 uRootDepths;\n'
@@ -1452,7 +1482,7 @@ export function createRoots({settings={},shared=scalpUniforms(),hair=[.0125,.008
   * @source three 0.179 shader parts
   * @limits none
   */
- material.customProgramCacheKey=()=>'scalp-roots'+(extend?'-more':'')
+ material.customProgramCacheKey=()=>'scalp-roots'+(extend?'-'+(name||extend.toString().length):'')
  const depthMaterial=movingDepth(shared,'roots',attributes,'aDepth,uRootDepths.x,uRootDepths.y',{uRootDepths:uniforms.uRootDepths})
  const api={material,depthMaterial,uniforms,
   /** Apply the skin tone to the upper end of the roots.

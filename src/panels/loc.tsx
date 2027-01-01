@@ -1,9 +1,10 @@
 // Everything about the loc that was clicked.
 import {useEffect, useState} from 'react'
 import {ArrowLeft, ArrowRight} from 'lucide-react'
+import {toast} from 'sonner'
 import {fields} from '#lab/design.js'
 import {Card, closePanel, Folds, More} from '@/components/app/panel'
-import {mm, Note, Readings, Stat, whole} from '@/components/app/stats'
+import {force, mm, Note, Readings, Stat, whole} from '@/components/app/stats'
 import {Button} from '@/components/ui/button'
 import {NumberField, NumberFieldInput} from '@/components/ui/number-field'
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from '@/components/ui/select'
@@ -136,6 +137,7 @@ export function OneHair() {
           <Button variant="secondary" size="sm" onClick={() => { void lab.call('putHairBack', read!.id); lab.setTool('look') }}>Put it back</Button>
         </> : <Button size="sm" className="col-span-2" disabled={empty} onClick={() => void lab.takeHair(number - 1)}>Take it out and pull it</Button>}
       </div>
+      {!empty && <Lose serial={number - 1} />}
       {empty && <Note>No hair stands in this hole today. Its next one comes when time goes on.</Note>}
       {free && <>
         <div className="grid gap-1">
@@ -154,6 +156,20 @@ export function OneHair() {
         ...(free ? [['Length', mm(read.length, 1)] as [string, string], ['Thickness', `${(read.diameterMm * 1000).toFixed(0)} µm`] as [string, string]] : []),
       ]} />}
       {mine.length > 1 && <Note>{mine.length} hairs {square ? 'are' : 'of this loc are'} out: {mine.map(r => r.serial + 1).join(', ')}.</Note>}
+    </div>
+  )
+}
+
+// Two ways to lose a hair without a hand on it: pulled along its own direction until something gives, or cut.
+function Lose({serial}: {serial: number}) {
+  const [stays, setStays] = useState(5)
+  const cut = () => void lab.call('cutHair', {serial, arcMm: stays}).then((r: {forceN: number; arcMm: number} | undefined) => { if (r) toast(`Hair ${serial + 1} is cut. ${r.arcMm.toFixed(1)} mm of it stay on the head. The blade pressed with ${force(r.forceN)}.`) })
+  return (
+    <div className="flex items-center gap-1.5">
+      <Button variant="secondary" size="sm" className="flex-1" onClick={() => void lab.call('pluck', serial)}>Pluck it</Button>
+      <Button variant="secondary" size="sm" className="flex-1" onClick={cut}>Cut it to</Button>
+      <NumberField value={stays} min={.1} max={1000} step={.5} format={{maximumFractionDigits: 1}} onValueCommitted={v => { if (v) setStays(v) }}><NumberFieldInput className="h-8 w-16 text-right" aria-label="Length that stays on the head, mm" /></NumberField>
+      <span className="text-xs text-muted-foreground">mm</span>
     </div>
   )
 }

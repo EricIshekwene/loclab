@@ -38,17 +38,22 @@ export async function openShelf(): Promise<Shelf | null> {
     db.createObjectStore('uses')
   }
   const db = await done(open)
-  db.onversionchange = () => db.close()
   const known = new Set((await done(db.transaction('uses').objectStore('uses').getAllKeys())) as string[])
   const used = new Set<string>()
+  // A newer LocLab in another tab, or somebody who clears the storage: this one goes on without it.
+  const lost = () => { known.clear(); used.clear() }
+  db.onversionchange = () => { db.close(); lost() }
+  db.onclose = lost
 
   return {
     has: (key, level) => known.has(key + '/' + level),
     async find(key, level) {
       const id = key + '/' + level
-      const section = await done(db.transaction('sections').objectStore('sections').get(id)).catch(() => null)
+      let section: Section | null = null
+      // A storage that is closed by now says so at once.
+      try { section = await done(db.transaction('sections').objectStore('sections').get(id)) ?? null } catch { /* It is made again. */ }
       if (section) used.add(id); else known.delete(id)
-      return section ?? null
+      return section
     },
     async keep(key, level, section, bytes) {
       const id = key + '/' + level, change = db.transaction(['sections', 'uses'], 'readwrite', {durability: 'relaxed'})

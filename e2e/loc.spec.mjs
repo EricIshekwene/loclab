@@ -26,7 +26,8 @@ test('loc: details', async ({app}) => {
   await options.filter({hasText: next}).first().click(); await app.still()
   expect(await app.look(() => lab.case.pair)).toEqual([id, next])
   expect(await chosen(app)).toBe(id)
-  // Put it down: on its label, with Esc, or by clicking beside it.
+  // Put it down: on its label, with Esc, or by clicking beside it. On a phone the label is short while the card is open.
+  if (app.phone) await app.card.getByRole('button', {name: `Close loc ${id}`}).click()
   await label(app, id).getByRole('button', {name: 'Let go of this loc'}).click()
   await expect.poll(() => chosen(app)).toBe('')
   await expect(app.card).toBeHidden()
@@ -47,8 +48,12 @@ test('loc: closer', async ({app}) => {
   expect(root.tall).toBeLessThan(start.tall * .5)
   await app.press('Show the whole loc'); await app.landed()
   expect((await app.camera()).tall).toBeGreaterThan(root.tall * 1.5)
+  // From the label as well. On a phone it is short while the card is open.
+  if (app.phone) { await app.card.getByRole('button', {name: `Close loc ${id}`}).click(); await app.landed() }
   await label(app, id).getByRole('button', {name: 'Zoom to the root'}).click(); await app.landed()
-  expect((await app.camera()).tall).toBeCloseTo(root.tall, 0)
+  // Without the card there is more room, so the root can be shown larger.
+  const {tall} = await app.camera()
+  if (app.phone) expect(tall).toBeLessThan(root.tall); else expect(tall).toBeCloseTo(root.tall, 0)
   // The way back: both locs whole, as large as the screen allows.
   expect((await app.framed()).inside).toBeLessThan(.9)
   await page.getByRole('button', {name: 'Fit', exact: true}).click()
@@ -108,8 +113,29 @@ test('loc: one hair', async ({app}) => {
   expect(name).toMatch(new RegExp(`^LocLab-${id}-.*\\.json$`)); expect(json.version).toBe('LocLab.Fibre.1')
 
   // Back into the loc. Then a second one by hand.
-  await fold.getByRole('button', {name: 'Put it back'}).click(); await app.still()
-  expect(await released()).toEqual([])
+  await fold.getByRole('button', {name: 'Put it back'}).click(); await expect.poll(released).toEqual([])
   await fold.getByRole('button', {name: 'Pick by hand'}).click(); await app.landed()
   expect(await app.look(() => lab.state.tool)).toBe('hair')
+})
+
+test('loc: pluck or cut one hair', async ({app}) => {
+  await details(app)
+  const fold = await app.unfold('One single hair'), number = fold.getByRole('textbox', {name: /^Hair number/}), lost = () => app.look(() => lab.case.readings.lost)
+  const long = serial => app.look(async serial => { const {line} = await lab.ask('showHair', serial); return line.slice(1).reduce((sum, p, i) => sum + Math.hypot(...p.map((v, k) => v - line[i][k])), 0) }, serial)
+  await number.fill('30'); await number.press('Enter')
+  const before = await long(29), stays = fold.getByRole('textbox', {name: 'Length that stays on the head, mm'})
+  expect(before).toBeGreaterThan(20)
+  await stays.fill('12'); await stays.press('Enter'); await fold.getByRole('button', {name: 'Cut it to'}).click()
+  await expect(app.told('Hair 30 is cut. 12.0 mm of it stay on the head.')).toBeVisible(); await app.still()
+  expect(await long(29)).toBeCloseTo(12, 0)
+  // More than there is can not stay.
+  await stays.fill('900'); await stays.press('Enter'); await fold.getByRole('button', {name: 'Cut it to'}).click()
+  await expect(app.told(/This hair is [\d.]+ mm long/)).toBeVisible()
+  await fold.getByRole('button', {name: 'Next hair'}).click(); await expect(number).toHaveValue('31')
+  await fold.getByRole('button', {name: 'Pluck it'}).click()
+  await expect(app.told(/ (came out by its root|snapped .* mm above the skin) at /)).toBeVisible(); await app.still()
+  const {release, break: snapped, cut} = await lost()
+  expect(cut).toBe(1); expect(release + snapped).toBe(1)
+  await app.openCard('Tools'); await app.press('Put back'); await app.still()
+  expect(await lost()).toMatchObject({release: 0, break: 0, cut: 0}); expect(await long(29)).toBeCloseTo(before, 0)
 })

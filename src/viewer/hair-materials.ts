@@ -2,13 +2,13 @@ import * as THREE from 'three'
 import {fibreLight, guideTable, hairShine} from './fibre.glsl'
 import {lightUniforms} from './light'
 import {scalpShader, scalpUniforms} from './scalp'
+import {brightest, faceLight} from '../../lab/scalp/cut-face.js'
 
 // Values that every hair material reads, set once per frame.
 export const frameUniforms = {
   uGuides: {value: null as THREE.Texture | null},
   uSpan: {value: 1},
   uPixels: {value: 1},   // Picture height divided by the view's opening: pixels per mm at 1 mm.
-  uSize: {value: new THREE.Vector2(1, 1)},
   uRootsOnly: {value: false},
   uGlow: {value: new THREE.Color(0xd97757)},
   // The felted surface between the simulated hairs, see lab/felt.js.
@@ -21,6 +21,7 @@ export const frameUniforms = {
 // Values of one loc. They are set right before it is drawn.
 const locUniforms = () => ({
   uRow: {value: 0}, uJoints: {value: 1}, uMoved: {value: false}, uRadius: {value: 4}, uTint: {value: 0},
+  uCut: {value: new THREE.Vector2(-1e4, 1e5)}, // The first and the last joint that is there. A loc can end at a cut.
   uGrown: {value: false}, // Drawn from nothing but its own hairs, see lab/hair/drawing.js.
   uOval: {value: 1}, // Short side of a hair divided by its long side.
   uFeltAt: {value: new THREE.Vector4(2, 12, 0, 0)}, // Repeats around and along, and where the picture starts.
@@ -179,6 +180,8 @@ float partOf(vec4 fate, float i) { return fate.x < 0. ? -1. : i <= fate.z ? 0. :
 `
 
 export const outside = 'gl_Position = vec4(2., 2., 2., 1.);'
+// A loc that ends at a cut is drawn only up to there. Every pixel knows its joint.
+const beyond = (joint: string) => `if (${joint} < uCut.x || ${joint} > uCut.y) discard;`
 
 // Hairs that are thinner than a pixel: lines that are as opaque as the part of
 // the pixel that they cover.
@@ -194,7 +197,7 @@ uniform vec3 uLow, uBox;
 out float vPart, vCover;
 #if CHANGED
 flat out vec4 vGap;
-out float vAt;
+out float vAt, vJoint;
 #endif
 ${strandCommon}
 ${fateCheck}
@@ -208,6 +211,9 @@ void main() {
 #endif
   Point o = look(uLow + uBox * a.xyz, a.w * uJoints, pack.zw, part);
   vPart = part;
+#if CHANGED
+  vJoint = o.at;
+#endif
   if (uRootsOnly && o.kind != 0) { vCover = 0.; vEven = vAlong = vFace = vEye = vec3(0.); vGets = vec2(0.); vBreadth = 1.; ${outside} return; }
   vec4 world = modelMatrix * vec4(o.p, 1.), view = viewMatrix * world;
   gl_Position = projectionMatrix * view;
@@ -221,11 +227,13 @@ ${hairPixel}
 in float vPart, vCover;
 #if CHANGED
 flat in vec4 vGap;
-in float vAt;
+in float vAt, vJoint;
+uniform vec2 uCut;
 #endif
 layout(location = 0) out vec4 colour;
 void main() {
 #if CHANGED
+  ${beyond('vJoint')}
   // Between a stump and the rest of its hair is a gap. What was pulled out of the
   // surface of the loc is gone too. The end of each piece of line knows about it.
   if (vPart > 1.001 || abs(vPart - round(vPart)) > .001 || (vGap.x >= 0. && vAt > vGap.z && vAt < -vGap.w)) discard;
@@ -281,10 +289,13 @@ uniform vec3 uLow, uBox;
 in vec4 place0, place1;
 in uvec2 pack0, pack1;
 #endif
-uniform vec2 uSize;
 uniform int uFirst;
 out vec3 vRight;
 out float vRidge, vCover, vWide;
+#if CHANGED
+out float vJoint;
+uniform vec2 uCut;
+#endif
 ${strandCommon}
 ${fateCheck}
 struct Made { vec3 p; float at; uvec2 rest; };
@@ -309,6 +320,10 @@ void main() {
   if (what > 127u || (uRootsOnly && !root) || part > 1.5) { ${outside} return; }
   Made b = TO, m = a;
   if (end) m = b;
+#if CHANGED
+  vJoint = m.at;
+  if (max(a.at, b.at) < uCut.x || min(a.at, b.at) > uCut.y) { ${outside} return; }
+#endif
   Point o = now(m, part);
   // Drawn out by a pull, a root hair no longer runs in the direction it was made in.
   if (root && (uMoved || uScalpBounds0.z > 0.)) {
@@ -342,9 +357,16 @@ void main() {
   fragmentShader: /* glsl */`
 ${hairPixel}
 ${ribbonPixel}
+#if CHANGED
+in float vJoint;
+uniform vec2 uCut;
+#endif
 layout(location = 0) out vec4 colour;
 void main() {
   if (vCover <= 0.) discard;
+#if CHANGED
+  ${beyond('vJoint')}
+#endif
   if (!uGrown) {
     float glint = exp(-7. * (vRidge + .22) * (vRidge + .22));
     colour = vec4(vEven * mix(1., (.50 + .50 * roundness()) * (.80 + .55 * glint), seen()), 1.) * vCover;
@@ -397,6 +419,7 @@ uniform float uFeltFine;
 uniform vec4 uFeltAt;
 uniform float uTint;
 uniform vec3 uGlow;
+uniform vec2 uCut;
 ${fibreLight}
 layout(location = 0) out vec4 colour;
 
@@ -445,6 +468,7 @@ uniform float uPictureEnd;
 uniform bool uInside; // The dark inside of a loc of real hairs: hardly any light gets here.
 void main() {
   vec3 N = normalize(vNormal), V = normalize(cameraPosition - vWorld), A = normalize(vAxis - N * dot(vAxis, N)), B = cross(N, A), c;
+  ${beyond('vJoint')}
   // Where one sees through the hairs, there is no closed inside.
   if (uInside && vFill < .1) discard;
   if (uInside) { colour = vec4(glow(vec3(.0011, .00098, .0009) * vOpen, N, V), 1.); return; }
@@ -477,6 +501,7 @@ export const tuftMaterial = () => new THREE.ShaderMaterial({
   fragmentShader: /* glsl */`
 ${coreCommon}
 void main() {
+  ${beyond('vJoint')}
   vec4 f = feltHere();
   vec3 N = normalize(vNormal), V = normalize(cameraPosition - vWorld);
   // Seen from the side this surface would stand beside the loc as a thin veil.
@@ -485,6 +510,31 @@ void main() {
   if (cover < .01) discard;
   vec3 A = normalize(vAxis - N * dot(vAxis, N)), B = cross(N, A);
   colour = vec4(glow(feltLight(f, N, V, A, B), N, V), 1.) * cover;
+}`,
+})
+
+// Where a loc was cut through: the ends of its hairs, and between them the hairs that
+// lie a little deeper. Its shape comes from lab/scalp/cut-face.js, `at` are mm on it.
+export const faceMaterial = () => new THREE.ShaderMaterial({
+  glslVersion: THREE.GLSL3,
+  uniforms: {...shared(), uInside: {value: false}},
+  vertexShader: `out vec3 vInk;\n${coreMain('vInk = tone.rgb;')}`,
+  fragmentShader: /* glsl */`
+in vec3 vInk;
+uniform bool uInside;
+${coreCommon}
+${faceLight}
+void main() {
+  vec3 N = normalize(vNormal), V = normalize(cameraPosition - vWorld), c;
+  if (vInk.r > 0.) c = vInk * ${brightest.toFixed(3)} * mattLight(N, vOpen, vShade, vBehind);
+  else if (uInside || !uFelted) c = vec3(.0011, .00098, .0009) * vOpen;
+  else {
+    // The same curled hairs as on the surface, a little further in, where less light gets.
+    vec3 A = normalize(dFdx(vWorld) * dFdy(vAt.y) - dFdy(vWorld) * dFdx(vAt.y) + 1e-9), B = cross(N, A);
+    vec2 p = (vAt - .15 * vec2(dot(V, A), dot(V, B)) / max(.35, dot(V, N))) / 13.;
+    c = .4 * feltLight(textureGrad(uFelt, p, dFdx(p) * uFeltFine, dFdy(p) * uFeltFine), N, V, A, B);
+  }
+  colour = vec4(glow(c, N, V), 1.);
 }`,
 })
 
@@ -516,18 +566,20 @@ export const guideMaterial = () => new THREE.ShaderMaterial({
   vertexShader: /* glsl */`
 precision highp int;
 in vec2 ring;    // Place along the guide from 0 to 1, and around it.
-in vec4 loc;     // Row, last joint, radius, unused.
+in vec4 loc;     // Row, last joint, radius, last joint that is there.
 uniform highp sampler2D uGuides;
 uniform int uSpan;
 out vec3 vNormal, vWorld;
 flat out float vRow;
 vec3 now(int row, int i, int last) { return texelFetch(uGuides, ivec2(uSpan + clamp(i, 0, last), row), 0).xyz; }
+// A direction that this guide never runs along.
+float aside(int row, int i) { return texelFetch(uGuides, ivec2(uSpan + i, row), 0).w; }
 void main() {
   int row = int(loc.x), last = int(loc.y);
-  float at = ring.x * loc.y;
+  float at = ring.x * loc.w;
   int i = min(int(at), last - 1);
   vec3 a = now(row, i, last), b = now(row, i + 1, last), p = mix(a, b, at - float(i));
-  vec3 t = normalize(now(row, i + 2, last) - now(row, i - 1, last)), u = normalize(cross(t, abs(t.z) < .9 ? vec3(0., 0., 1.) : vec3(1., 0., 0.))), v = cross(t, u);
+  vec3 t = normalize(now(row, i + 2, last) - now(row, i - 1, last)), u = normalize(cross(t, vec3(aside(row, 0), aside(row, 1), aside(row, 2)))), v = cross(t, u);
   vec3 n = cos(ring.y) * u + sin(ring.y) * v;
   vec4 world = modelMatrix * vec4(p + n * loc.z, 1.);
   vNormal = mat3(modelMatrix) * n; vWorld = world.xyz; vRow = loc.x;

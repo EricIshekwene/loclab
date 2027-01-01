@@ -9,14 +9,20 @@ const sides: Record<string, Direction> = {'1': 'front', '2': 'crown', '3': 'back
 export const keys: [string, string][] = [
   ['Space', 'Let the hair grow, or stop'], ['1 2 3 4 5', 'Front, crown, back, left side, right side'], ['0', 'Three-quarter view'], ['F', 'Bring everything back into view'],
   ['P H', 'Pull a loc, pull a hair'], ['V', 'What to show'], ['M', 'Hide all panels, or bring them back'],
-  ['+ −', 'Zoom'], ['Arrow keys', 'Turn the view'], ['R', 'Stand the head upright'], ['Esc', 'Put the tool down, let go of the loc, close the card'],
+  ['+ −', 'Zoom'], ['Arrow keys', 'Turn the view'], ['R', 'Stand the head upright'], ['?', 'This help'], ['Esc', 'Put the tool down, let go of the loc, close the card'],
 ]
+
+// A control that was clicked keeps the focus. Space only belongs to it when the keyboard has brought it there.
+const controls = 'button, a, [role=tab], [role=switch], [role=menuitem]'
+let clicked: Element | null = null
 
 export function useKeys() {
   useEffect(() => {
+    const point = (e: PointerEvent) => { clicked = (e.target as Element).closest(controls) }
     const press = (e: KeyboardEvent) => {
+      if (e.key === 'Tab') clicked = null
       const {state} = lab, at = e.target as HTMLElement, mod = e.metaKey || e.ctrlKey, key = e.key.toLowerCase()
-      const typing = at.matches('input:not([type=range]), textarea, [contenteditable]'), back = !typing || at.dataset.done !== undefined
+      const typing = at.matches('input:not([type=range]), textarea, [contenteditable]') || !!at.closest('[role=listbox], [role=menu]'), back = !typing || at.dataset.done !== undefined
       if (mod && key === 'k') { e.preventDefault(); lab.store.set({menu: !state.menu}); return }
       if (mod && key === 'z' && back) { e.preventDefault(); if (e.shiftKey) lab.redo(); else lab.undo(); return }
       if (mod && key === 'y' && back) { e.preventDefault(); lab.redo(); return }
@@ -28,8 +34,9 @@ export function useKeys() {
         else if (lab.case?.selected) lab.leave(); else if (state.panel) lab.show(null)
         return
       }
-      const slider = at.matches('input[type=range]'), control = at.closest('button, a, [role=tab], [role=switch], [role=menuitem]')
-      if (key === ' ' && !control && !slider) { if (state.growing || state.rising) lab.stopHere(); else void lab.grow() }
+      const control = at.closest<HTMLElement>(controls)
+      if (key === ' ' && (!control || control === clicked)) { control?.blur(); if (state.growing || state.rising) lab.stopHere(); else void lab.grow() }
+      else if (key === '?') lab.store.set({dialog: 'help'})
       else if (sides[key]) lab.face(sides[key])
       else if (key === 'p' || key === 'h') {
         const tool = key === 'p' ? 'pull' : 'hair'
@@ -46,6 +53,7 @@ export function useKeys() {
       e.preventDefault()
     }
     addEventListener('keydown', press)
-    return () => removeEventListener('keydown', press)
+    addEventListener('pointerdown', point, true)
+    return () => { removeEventListener('keydown', press); removeEventListener('pointerdown', point, true) }
   }, [])
 }

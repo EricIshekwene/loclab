@@ -23,9 +23,10 @@ export class GuideTable {
   // `rest` is the pose that the drawn hairs were generated in, `live` the pose
   // to show. `body` says how wide a loc of real hairs is at each joint, how fast
   // light dies between them, how far the end of the loc or of its mat is, and
-  // whether there is hair on all sides. Returns whether the two poses differ.
-  write(row: number, rest: Float32Array, live: Float32Array | null, open: Float32Array | null, body: {wide: Float32Array; dark: Float32Array; ahead?: Float32Array; full?: Float32Array} | null = null) {
-    const {data, span} = this, n = rest.length / 3, base = row * span * 16, mid = base + 4 * span, end = base + 8 * span, last = base + 12 * span
+  // whether there is hair on all sides. Where the loc was cut through, light gets in
+  // too: `end` of its `length`, in mm. Returns whether the two poses differ.
+  write(row: number, rest: Float32Array, live: Float32Array | null, open: Float32Array | null, body: {wide: Float32Array; dark: Float32Array; ahead?: Float32Array; full?: Float32Array} | null = null, end = Infinity, length = 0) {
+    const {data, span} = this, n = rest.length / 3, base = row * span * 16, mid = base + 4 * span, turns = base + 8 * span, last = base + 12 * span
     let moved = false
     const now = live && live.length === rest.length ? live : rest
     for (let i = 0; i < n; i++) {
@@ -36,9 +37,10 @@ export class GuideTable {
       }
       data[base + 4 * i + 3] = open ? open[Math.min(i, open.length - 1)] : 1
       const j = body ? Math.min(i, body.wide.length - 1) : 0
-      data[last + 4 * i] = body?.wide[j] ?? 0; data[last + 4 * i + 1] = body?.dark[j] ?? 0; data[last + 4 * i + 2] = body?.ahead?.[j] ?? 0; data[last + 4 * i + 3] = body?.full?.[j] ?? 0
+      data[last + 4 * i] = body?.wide[j] ?? 0; data[last + 4 * i + 1] = body?.dark[j] ?? 0; data[last + 4 * i + 2] = Math.min(body?.ahead?.[j] ?? 0, Math.max(0, end - i / (n - 1) * length)); data[last + 4 * i + 3] = body?.full?.[j] ?? 0
     }
-    if (moved) this.twist(rest, now, n, end)
+    if (moved) this.twist(rest, now, n, turns)
+    aside(now, n).forEach((v, k) => { data[mid + 4 * k + 3] = v })
     this.texture.value.needsUpdate = true
     return moved
   }
@@ -65,6 +67,22 @@ export class GuideTable {
     }
   }
   dispose() { this.texture.value.dispose() }
+}
+
+// The direction that a guide comes least close to. Seen from there its tube can be
+// wrapped in rings without a pinch, wherever the guide bends to.
+const ways = [[1, 0, 0], [0, 1, 0], [0, 0, 1], [1, 1, 0], [1, -1, 0], [1, 0, 1], [1, 0, -1], [0, 1, 1], [0, 1, -1], [1, 1, 1], [1, 1, -1], [1, -1, 1], [-1, 1, 1]].map(w => w.map(v => v / Math.hypot(...w)))
+function aside(line: Float32Array, n: number) {
+  let best = ways[0], least = Infinity
+  for (const way of ways) {
+    let close = 0
+    for (let i = 1; i < n && close < least; i++) {
+      const x = line[3 * i] - line[3 * i - 3], y = line[3 * i + 1] - line[3 * i - 2], z = line[3 * i + 2] - line[3 * i - 1]
+      close = Math.max(close, Math.abs(x * way[0] + y * way[1] + z * way[2]) / (Math.hypot(x, y, z) || 1))
+    }
+    if (close < least) { least = close; best = way }
+  }
+  return best
 }
 const r = new THREE.Vector3(), l = new THREE.Vector3(), r0 = new THREE.Vector3(), l0 = new THREE.Vector3()
 const delta = new THREE.Quaternion(), last = new THREE.Quaternion(), stepA = new THREE.Quaternion(), stepB = new THREE.Quaternion()
@@ -113,9 +131,9 @@ class Crowd {
   }
 }
 
-// How open each joint is to the light around it, from 0 to 1.
-export function openness(lines: Float32Array[], radii: number[]) {
-  const crowd = new Crowd(lines, radii, 13)
+// How open each joint is to the light around it, from 0 to 1. `bodies` are the same locs as far as they are there.
+export function openness(lines: Float32Array[], radii: number[], bodies = lines) {
+  const crowd = new Crowd(bodies, radii, 13)
   return lines.map((line, id) => {
     const out = new Float32Array(line.length / 3)
     for (let i = 0; i < out.length; i++) out[i] = Math.exp(-2.6 * crowd.taken(line[3 * i], line[3 * i + 1], line[3 * i + 2], 26, id))

@@ -46,8 +46,8 @@ test('tools: pull a loc', async ({app}) => {
     await expect(label).toContainText(/^(?!0\.0+ N)[\d.]+ N · [\d.]+ k?g/)
     await expect(label).toContainText(/skin up \d/)
     await expect.poll(away).toBeGreaterThan(8)
-    // The loc is under the hand, also where the other one hangs in front of it.
-    await expect.poll(() => beside(app, id, to)).toBeLessThan(1)
+    // Tight over its neighbour it does not reach the hand any more, but it points at it.
+    await expect.poll(() => beside(app, id, to)).toBeLessThan(1.5)
   })
   await pull()
   // Nothing holds it any more, so it swings home by itself. Then time stands still.
@@ -66,8 +66,12 @@ test('tools: pull a loc', async ({app}) => {
   // Without a tool: click it, then drag it. The other loc turns the view.
   await app.button('Close tools').click()
   await app.tap(await app.on(id, .55)); await expect(label).toBeVisible()
-  const spot = await app.on(id, .55), camera = await app.camera()
-  await app.drag(spot, [spot[0] + 40, spot[1] - 20], () => expect.poll(async () => apart(await line(app, id), start)).toBeGreaterThan(5))
+  const spot = await app.on(id, .55), camera = await app.camera(), near = [spot[0] + 40, spot[1] - 20]
+  await app.drag(spot, near, async () => {
+    await expect.poll(away).toBeGreaterThan(5)
+    // As long as it is not tight, the loc stays under the hand.
+    await expect.poll(() => beside(app, id, near)).toBeLessThan(1)
+  })
   expect((await app.camera()).yaw).toBe(camera.yaw)
   const far = await app.on(other, .7)
   await app.drag(far, [far[0] + 40, far[1]]); await app.landed()
@@ -101,7 +105,7 @@ test('tools: pull a hair', async ({app}) => {
       for (let dx = -40; dx <= 40; dx += 5) {
         const x = p.x + dx, y = p.y
         if (!p.inside || y < 150 || y > innerHeight * .7 || document.elementFromPoint(x, y) !== canvas) continue
-        const aim = viewer.aimAt(x, y, false), found = await lab.ask('hairAt', aim.ray, aim.tolerance / 4, aim.pixel)
+        const aim = viewer.aimAt(x, y, false, viewer.pick(x, y)), found = await lab.ask('hairAt', aim.ray, aim.tolerance / 4, aim.pixel, aim.skin)
         if (found && !found.free) return {x, y, id: found.id, serial: found.serial, owner: found.owner}
       }
     }
@@ -128,6 +132,35 @@ test('tools: pull a hair', async ({app}) => {
   await expect.poll(() => app.look(() => lab.case.released.length)).toBe(1)
   await page.getByRole('button', {name: 'Put this tool down'}).click()
   expect(await tool(app)).toBe('look')
+})
+
+test('tools: hairs everywhere on a loc', async ({app}) => {
+  // Wherever one sees a loc there is a hair to take, also where it hangs behind the head: this view draws only two pieces of the scalp.
+  let hidden = null
+  for (const side of ['threeQuarter', 'front', 'left', 'back', 'right']) {
+    await app.look(side => lab.face(side, true), side); await app.still()
+    const {asked, none, behind} = await app.look(async () => {
+      const {viewer} = lab, canvas = viewer.renderer.domElement, none = []
+      let asked = 0, behind = null
+      for (const {live, info} of viewer.hair.locs) for (let i = 4; i < live.length / 3 - 2; i += 3) for (const beside of [-.6, 0, .6]) {
+        const p = viewer.locate(live.subarray(3 * i, 3 * i + 3)), x = p.x + beside * info.radius * viewer.rig.density(p.depth), {y} = p
+        if (!p.inside || document.elementFromPoint(x, y) !== canvas) continue
+        const hit = viewer.pick(x, y, 0), aim = viewer.aimAt(x, y, false, hit)
+        if (hit?.kind !== 'loc') continue
+        asked++
+        if (!await lab.ask('hairAt', aim.ray, aim.tolerance, aim.pixel, aim.skin)) none.push([info.id, i, beside])
+        else if (!behind && !await lab.ask('hairAt', aim.ray, aim.tolerance, aim.pixel)) behind = [x, y]
+      }
+      return {asked, none, behind}
+    })
+    expect(asked, side).toBeGreaterThan(20); expect(none, side).toEqual([])
+    if (behind) hidden ??= [side, behind]
+  }
+  // One of those that hang behind the head, in the hand.
+  expect(hidden).not.toBeNull()
+  const [side, [x, y]] = hidden
+  await app.look(side => lab.face(side, true), side); await app.still(); await app.page.keyboard.press('h')
+  await app.drag([x, y], [x + 30, y - 20], {steps: 10, wait: 30}, () => expect(app.page.getByRole('group', {name: /^(Hair|Wound hair|Loose hair) [\d,]+$/})).toContainText(/ N · /))
 })
 
 test('tools: motion', async ({app}) => {

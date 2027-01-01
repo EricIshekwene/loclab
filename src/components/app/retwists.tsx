@@ -17,9 +17,9 @@ export function Retwists({span, room, place}: {span: number; room: number; place
   // What is done to the whole head on a certain day moves the next ones. It has its own mark.
   const care = useCase(c => c.events), days = useMemo(() => new Life({seed: Number(seed), values: valuesOf(settings), care: care?.filter(e => !e.where)}).before(span + 1, true).retwists as number[], [seed, weeks, span, care])
   // Marks need room to be hit, also beside something that somebody planned, and dots need room to be told apart.
-  const each = room / Math.max(1, days.length), planned = marksOf(useEvents(), span, room), free = (day: number) => planned.every(p => Math.abs(p.day - day) * room / span >= 23)
+  const each = room / Math.max(1, days.length), planned = marksOf(useEvents(), span, room), free = (day: number, px: number) => planned.every(p => Math.abs(p.day - day) * room / span >= px)
   if (each < 7) return null
-  return days.map(day => each >= 26 && free(day) ? <Mark key={day} day={day} left={place(day)} />
+  return days.filter(day => free(day, 15)).map(day => each >= 26 && free(day, 23) ? <Mark key={day} day={day} left={place(day)} />
     : <span key={day} aria-hidden className="absolute top-0.5 size-1.5 -translate-x-1/2 rounded-full bg-primary/60" style={{left: place(day)}} />)
 }
 

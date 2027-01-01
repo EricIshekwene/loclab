@@ -1,7 +1,8 @@
 // The page's side of the simulation. Everything heavy runs in workers: one for
 // the simulator and a few that turn guides into hairs.
-import type {CaseState, Exact, FromBuilder, FromSim, Level, Notice, Pose, Settings, Stop, Strands, ToBuilder, ToSim, Workspace} from './protocol'
+import type {CaseState, Exact, FromBuilder, FromSim, Helper, Level, Notice, Opened, Pose, Settings, Stop, Strands, ToBuilder, ToSim, Workspace} from './protocol'
 import type {Section} from '@/viewer/section'
+import {Hired} from './hire'
 import scalpUrl from '@/generated/scalp.bin?url'
 import SimWorker from './sim.worker?worker'
 import BuilderWorker from './builder.worker?worker'
@@ -13,6 +14,8 @@ export interface Listener {
   section(key: string, level: Level, section: Section, stored: boolean): void
   failed(key: string, level: Level, error: string): void
   notices(notices: Notice[]): void
+  // A file or a step back has brought another view to the front.
+  view?(workspace: Workspace): void
   // Locs are growing: the day that all of them have reached, first and last day. Null when they are done.
   progress?(at: {day: number; from: number; to: number} | null): void
 }
@@ -21,11 +24,12 @@ export interface Wanted { id: string; key: string; level: Level; stock: Level; o
 
 export class SimClient {
   readonly ready: Promise<void>
-  readonly builders: Worker[]
+  readonly builders: Hired[]
   // How many finished locs came from storage instead of being made again.
   restored = 0
   private readonly sim: Worker
-  private readonly waiting = new Map<number, {resolve(value: any): void; reject(error: Error): void}>()
+  // `of`: the worker that was asked, if it was not the simulator.
+  private readonly waiting = new Map<number, {resolve(value: any): void; reject(error: Error): void; of?: number}>()
   private readonly listener: Listener
   private readonly homes = new Map<string, number>()
   // Answers so far from each worker. A worker then knows which of its finished
@@ -45,27 +49,36 @@ export class SimClient {
     const count = workers || Math.max(2, Math.min(12, cores > 8 ? cores - 2 : cores))
     this.sim = new SimWorker({name: 'simulation'})
     this.sim.onmessage = e => this.receive(e.data)
-    this.sim.onerror = e => this.broken(e.message || 'The simulator stopped.')
+    this.sim.onerror = e => { console.error(e.message); this.broken('The simulator stopped, because something went wrong inside it.') }
     const ports: MessagePort[] = []
     for (let i = 0; i < count; i++) this.received.push(0)
-    this.builders = Array.from({length: count}, (_, i) => {
-      const worker = new BuilderWorker({name: 'hair ' + (i + 1)}), {port1, port2} = new MessageChannel()
-      worker.onmessage = (e: MessageEvent<FromBuilder>) => {
-        const m = e.data
-        if (m.kind === 'answer') { this.settle(m.ticket, m.value, m.error); return }
-        this.received[i]++
-        if (m.kind === 'section') { if (m.stored) this.restored++; this.listener.section(m.key, m.level, m.section, m.stored) }
-        else this.listener.failed(m.key, m.level, m.error)
-      }
-      worker.postMessage({kind: 'port', port: port1}, [port1])
-      ports.push(port2)
-      return worker
-    })
+    this.builders = Array.from({length: count}, (_, i) => new Hired({
+      make: () => new BuilderWorker({name: 'hair ' + (i + 1)}),
+      brief: (worker, again) => {
+        const {port1, port2} = new MessageChannel()
+        worker.onmessage = (e: MessageEvent<FromBuilder>) => {
+          const m = e.data
+          if (m.kind === 'answer') { this.settle(m.ticket, m.value, m.error); return }
+          this.received[i]++
+          if (m.kind === 'section') { if (m.stored) this.restored++; this.listener.section(m.key, m.level, m.section, m.stored) }
+          else this.listener.failed(m.key, m.level, m.error)
+        }
+        worker.postMessage({kind: 'port', port: port1}, [port1])
+        if (!again) { ports.push(port2); return }
+        this.received[i] = 0
+        for (const [ticket, {of}] of [...this.waiting]) if (of === i) this.settle(ticket, undefined, 'A part of LocLab had to start again. Try it once more.')
+        // The simulator sends it the guides of its locs, and the page then asks for what is missing.
+        this.send({kind: 'helper', index: i, port: port2}, [port2])
+      },
+      gone: () => this.broken('A part of LocLab could not be loaded. Check the connection, then reload the page.'),
+    }))
     // It loads the head by itself, because the page's own thread is busy at the start.
     this.send({kind: 'start', scalp: new URL(scalpUrl, location.href).href, ports}, ports)
   }
 
   private failure: string | null = null
+  // False when the simulator does not answer any more.
+  get alive() { return !this.failure }
   onbroken: ((message: string) => void) | null = null
   private broken(message: string) {
     this.failure = message
@@ -73,7 +86,7 @@ export class SimClient {
     this.waiting.clear()
     this.onbroken?.(message)
   }
-  private send(message: ToSim | Stop, transfer: Transferable[] = []) { this.sim.postMessage(message, transfer) }
+  private send(message: ToSim | Stop | Helper, transfer: Transferable[] = []) { this.sim.postMessage(message, transfer) }
 
   private receive(m: FromSim) {
     if (m.kind === 'strands') {
@@ -85,6 +98,7 @@ export class SimClient {
     else if (m.kind === 'state') this.listener.state(m)
     else if (m.kind === 'ready') { if (m.error) this.broken(m.error); else this.began() }
     else if (m.kind === 'notices') this.listener.notices(m.notices)
+    else if (m.kind === 'view') this.listener.view?.(m.workspace)
     else if (m.kind === 'progress') { this.growing = m.ticket; this.listener.progress?.({day: m.day, from: m.from, to: m.to}) }
     else {
       if (m.ticket === this.growing) { this.growing = -1; this.listener.progress?.(null) }
@@ -103,7 +117,9 @@ export class SimClient {
     return new Promise((resolve, reject) => { this.waiting.set(ticket, {resolve, reject}); this.send(build(ticket)) })
   }
 
-  open(workspace: Workspace, change?: Settings, own = false) { return this.ask(ticket => ({kind: 'open', workspace, change, own, ticket})) }
+  open(workspace: Workspace, change?: Settings) { return this.ask(ticket => ({kind: 'open', workspace, change, ticket})) }
+  // Null when somebody stopped it.
+  file(record: unknown): Promise<Opened | null> { return this.ask(ticket => ({kind: 'file', record, ticket})) }
   call(workspace: Workspace, method: string, ...args: unknown[]) { return this.ask(ticket => ({kind: 'call', workspace, method, args, ticket})) }
   // Show other settings without applying them. `null` goes back to the case.
   look(workspace: Workspace, change: Settings | null) { return this.ask(ticket => ({kind: 'look', workspace, change, ticket})) }
@@ -116,18 +132,18 @@ export class SimClient {
   build(jobs: Wanted[]) {
     const lists: Wanted[][] = this.builders.map(() => [])
     for (const job of jobs) lists[this.homeOf(job.key)].push(job)
-    this.builders.forEach((worker, i) => worker.postMessage({kind: 'build', jobs: lists[i], received: this.received[i]}))
+    this.builders.forEach(({worker}, i) => worker.postMessage({kind: 'build', jobs: lists[i], received: this.received[i]}))
   }
   // The worker that has the guides of a loc. A pose is named after a #.
   private homeOf(key: string) { return this.homes.get(key.split('#')[0]) ?? 0 }
   private askBuilder(key: string, build: (ticket: number) => ToBuilder): Promise<any> {
-    const ticket = ++this.ticket
-    return new Promise((resolve, reject) => { this.waiting.set(ticket, {resolve, reject}); this.builders[this.homeOf(key)].postMessage(build(ticket)) })
+    const ticket = ++this.ticket, of = this.homeOf(key)
+    return new Promise((resolve, reject) => { this.waiting.set(ticket, {resolve, reject, of}); this.builders[of].worker.postMessage(build(ticket)) })
   }
   // The exact root hairs of a loc, and the path of one of them in a pose.
   exact(key: string): Promise<Exact> { return this.askBuilder(key, ticket => ({kind: 'exact', key, ticket})) }
   path(key: string, serial: number): Promise<number[][]> { return this.askBuilder(key, ticket => ({kind: 'path', key, serial, ticket})) }
-  keepPose(key: string, pose: string, x: Float32Array) { this.builders[this.homeOf(key)].postMessage({kind: 'pose', key, pose, x} satisfies ToBuilder, [x.buffer]) }
-  forgetPoses() { for (const worker of this.builders) worker.postMessage({kind: 'forget-poses'} satisfies ToBuilder) }
-  stop() { this.sim.terminate(); for (const worker of this.builders) worker.terminate() }
+  keepPose(key: string, pose: string, x: Float32Array) { this.builders[this.homeOf(key)].worker.postMessage({kind: 'pose', key, pose, x} satisfies ToBuilder, [x.buffer]) }
+  forgetPoses() { for (const {worker} of this.builders) worker.postMessage({kind: 'forget-poses'} satisfies ToBuilder) }
+  stop() { this.sim.terminate(); for (const builder of this.builders) builder.end() }
 }

@@ -198,20 +198,31 @@ export interface CaseState {
   readings: Readings | null
 }
 export interface Notice { text: string; kind: 'info' | 'warning' }
+// What makes a head, without what hands did to it. It is small and always at hand, so it can be kept in the moment in which the page goes away.
+export const lightFormat = 'LocLab.Light.1'
+export interface Light { version: typeof lightFormat; view: Workspace; settings: Settings; locks: string[]; edits: CaseState['edits']; pair: string[]; events: Care[] }
+// What a file says about the screen, and the view that it belongs to. A trial plan leaves the case as it is.
+export interface Opened { view: Workspace; study: boolean; camera?: any; display?: string; trace?: boolean; showProbes?: boolean }
 
 export type ToSim =
   // `scalp` is the address of the head's data. Without it locs have nothing to lie on.
   | {kind: 'start'; scalp: string | null; ports: MessagePort[]}
-  // The views show one head. With `own` a view keeps the case that it had before.
-  | {kind: 'open'; workspace: Workspace; change?: Settings; own?: boolean; ticket: number}
+  // All views show one head, so a view takes over the head of the one before it.
+  | {kind: 'open'; workspace: Workspace; change?: Settings; ticket: number}
+  // A saved case, the light part of one, or a trial plan. It opens in the view that it belongs to. When something in it is wrong, nothing changes.
+  | {kind: 'file'; record: unknown; ticket: number}
   | {kind: 'call'; workspace: Workspace; method: string; args: unknown[]; ticket: number}
   | {kind: 'look'; workspace: Workspace; change: Settings | null; ticket: number}
   | {kind: 'drag'; workspace: Workspace; target: unknown}
 // Read at once, before everything that waits. What is growing stays on the day that it has reached. With `skip` it
 // makes room for something newer: the change counts with its full time, but its locs are only finished with the next one.
 export type Stop = {kind: 'stop'; skip?: boolean}
+// Another worker has taken the place of one that draws hairs. Read at once as well, because somebody can be waiting for the old one.
+export type Helper = {kind: 'helper'; index: number; port: MessagePort}
 export type FromSim =
   | Strands | Pose | CaseState
+  // A file or a step back has brought another view to the front.
+  | {kind: 'view'; workspace: Workspace}
   | {kind: 'answer'; ticket: number; value?: any; error?: string; notices: Notice[]}
   // Something happened while time was running, for example a hair came out.
   | {kind: 'notices'; workspace: Workspace; notices: Notice[]}

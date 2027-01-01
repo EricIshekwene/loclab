@@ -1,0 +1,343 @@
+{
+ "full head, day 0": {
+  "L01.04": [
+   {
+    "position": "13794:d50aa22be4644268ad450b78",
+    "normal": "13794:af044eb542529c094e5c70b7",
+    "uv": "13794:cb29375ead5e867a0390fac5",
+    "color": "13794:a49922922048bff6feac0c8d",
+    "labIndex": "13794:ae85ac44a94f387b7c682b2a",
+    "index": "78876:961c645c17dbd68cf4a19d45"
+   },
+   {
+    "position": "151200:ef81ebe9755c83de342e8718",
+    "uv": "151200:8a7bffc67237b0adae2cd470",
+    "labIndex": "151200:ac5c880500086f3b09603750",
+    "flow": "151200:f0cdc0dd6f7712392c211e5e",
+    "color": "151200:f12387c518611716cb158bdf",
+    "index": "449280:c5b8b79061d90177ddca207e"
+   },
+   {
+    "position": "67846:d6f0f0daa3726e9801bde43e",
+    "color": "67846:9ae3165dc9be3ce435b55d6d",
+    "labIndex": "67846:2514cd4a1e5f2f39bb835417"
+   },
+   {
+    "position": "151200:ef81ebe9755c83de342e8718",
+    "color": "151200:f12387c518611716cb158bdf",
+    "flow": "151200:f0cdc0dd6f7712392c211e5e",
+    "labIndex": "151200:ac5c880500086f3b09603750",
+    "index": "149760:d12432fb75168c865d8623a4"
+   },
+   {
+    "position": "148599:18247a624424e52fba0f2b21",
+    "color": "148599:13b9b0c7aece530fb5433292",
+    "flow": "148599:93e61ba245f8a8866b1cab7f",
+    "labIndex": "148599:b9e5cadb1c35de0180726ace",
+    "index": "296724:461477d3f36d3d4fd9ee2fb2"
+   }
+  ],
+  "L05.07": [
+   {
+    "position": "15378:886ed094034d22834abb0810",
+    "normal": "15378:a1a487c805653b214f3e8505",
+    "uv": "15378:80123968bf23317d04ed44bd",
+    "color": "15378:fb58ed84d61e796f79a20637",
+    "labIndex": "15378:94de797bf455da114d1af012",
+    "index": "87948:fceb633be633af0804a99757"
+   },
+   {
+    "position": "172200:f04670c7ef6623e174fc9d60",
+    "uv": "172200:c47b28ffa3d1299200faa56e",
+    "labIndex": "172200:b873e36906dfa21e612985c4",
+    "flow": "172200:35a9af12f57e865664c12990",
+    "color": "172200:7c5ec7b0ebb4d2bdbd534d04",
+    "index": "511680:fc4956652b3f3ddfb5a303cc"
+   },
+   {
+    "position": "75894:192eeeb4a7af24f612802458",
+    "color": "75894:54051f4ab5795856d8d161a4",
+    "labIndex": "75894:74d3d9a23611e6eeb4d0ff39"
+   },
+   {
+    "position": "172200:f04670c7ef6623e174fc9d60",
+    "color": "172200:7c5ec7b0ebb4d2bdbd534d04",
+    "flow": "172200:35a9af12f57e865664c12990",
+    "labIndex": "172200:b873e36906dfa21e612985c4",
+    "index": "170560:895041d710531b3ff7db03b6"
+   },
+   {
+    "position": "157275:d5e39a04490c3bb05ccec86c",
+    "color": "157275:9a6d87d077dc2287829d120e",
+    "flow": "157275:e9cc3dab1694bd958f5bfecc",
+    "labIndex": "157275:f8383f162fb4b8196c5786e9",
+    "index": "314100:3cd3883bf8f74498125d944e"
+   }
+  ],
+  "R04.02": [
+   {
+    "position": "15312:2d05a2a8bf121fa30b2c9318",
+    "normal": "15312:a0b98f2c628f3ccf2c0172a4",
+    "uv": "15312:9cd59ea6eca785049ab9e4a9",
+    "color": "15312:cd16aec8ef753f8fca28769b",
+    "labIndex": "15312:ae6afd2cce6300ee82bcaf89",
+    "index": "87570:40cbae56fabc89c096fe3330"
+   },
+   {
+    "position": "152040:425bf77bdcdb38cd9d630f92",
+    "uv": "152040:e569a5783addb1963f70d061",
+    "labIndex": "152040:5562f5defce038e1bdd44857",
+    "flow": "152040:6baccf48968ce714e866974f",
+    "color": "152040:bed782a18850bb95816408f5",
+    "index": "451776:f0b372a6e3de5ba3b850e3ce"
+   },
+   {
+    "position": "65968:d6098670c4abbfc78210f918",
+    "color": "65968:d2bde47fcdb25c896ed6d08a",
+    "labIndex": "65968:cc14319619d8717efd09a5fb"
+   },
+   {
+    "position": "152040:425bf77bdcdb38cd9d630f92",
+    "color": "152040:bed782a18850bb95816408f5",
+    "flow": "152040:6baccf48968ce714e866974f",
+    "labIndex": "152040:5562f5defce038e1bdd44857",
+    "index": "150592:232c22436a0d8ce60e6a724b"
+   },
+   {
+    "position": "163560:62a2284feb707781b469c7b2",
+    "color": "163560:37cbc3ab78de788d7b95fef4",
+    "flow": "163560:8ae0ecf36c999a188de6d2fb",
+    "labIndex": "163560:29c1c4b1d6785b124ecc754b",
+    "index": "326650:5800dd1c92269325bee4a39f"
+   }
+  ]
+ },
+ "two locs of the first stage, day 0": {
+  "L01.06": [
+   {
+    "position": "4950:1a54f98c32757d19fc190b22",
+    "normal": "4950:c555feea6ca0d14a80bab81e",
+    "uv": "4950:c846e175bfc398495ac71244",
+    "color": "4950:294f5b57e3666b6387b26c28",
+    "labIndex": "4950:08f355029a0761cf521742b0",
+    "index": "28224:c9e07701fa87574f583bc885"
+   },
+   {
+    "position": "147840:6eb46d7f22df91c06602ec08",
+    "uv": "147840:f3ff5cb471859a6fef2133ea",
+    "labIndex": "147840:0e190583e224ac279178a0ad",
+    "flow": "147840:f5be5d72a2bfb4e6f5db7ec3",
+    "color": "147840:d89bf3b0d263196a3b03134a",
+    "index": "439296:5bb516c0c4ec7145dd65ec7d"
+   },
+   {
+    "position": "23638:cf712a770fba4af16187ca2e",
+    "color": "23638:001b30edcdc16e3ec6f14703",
+    "labIndex": "23638:5a910017fa43836aa3c3d0ba"
+   },
+   {
+    "position": "147840:6eb46d7f22df91c06602ec08",
+    "color": "147840:d89bf3b0d263196a3b03134a",
+    "flow": "147840:f5be5d72a2bfb4e6f5db7ec3",
+    "labIndex": "147840:0e190583e224ac279178a0ad",
+    "index": "146432:5231aa240d08c466e1ff41d1"
+   },
+   {
+    "position": "48600:5522cbf442eacce3a095d058",
+    "color": "48600:bf54a94025d12ecbb6f777d6",
+    "flow": "48600:448dfe34cfa3776f94c67dd1",
+    "labIndex": "48600:3878b33821f4c8890cbefc4c",
+    "index": "96768:64d9a3e19bed71d468e0d6ba"
+   }
+  ],
+  "R01.06": [
+   {
+    "position": "4466:590dd313a7a63e3a9b43fbd9",
+    "normal": "4466:350836995987b094a49a6be7",
+    "uv": "4466:6f076512b5b240793f31a392",
+    "color": "4466:9eb54a4c269debfb2e1e0528",
+    "labIndex": "4466:59f52ee51e6bd8206bd59c19",
+    "index": "25452:98d68395752a647b04d2f6bd"
+   },
+   {
+    "position": "147000:7c7a83b1c4d089e2a884852a",
+    "uv": "147000:3a733bfdd83558aea3571258",
+    "labIndex": "147000:ff49b5f9cb705c5cb7122820",
+    "flow": "147000:98ee29171aed79c4a457eae7",
+    "color": "147000:249c90548ffc74c1e13a7267",
+    "index": "436800:a34bab0209690761bc4b94c1"
+   },
+   {
+    "position": "22004:4a66b0af2d6cdb79591b4531",
+    "color": "22004:9311146897c6a287dde0617f",
+    "labIndex": "22004:eb7ae89f3ff8e312122489d7"
+   },
+   {
+    "position": "147000:7c7a83b1c4d089e2a884852a",
+    "color": "147000:249c90548ffc74c1e13a7267",
+    "flow": "147000:98ee29171aed79c4a457eae7",
+    "labIndex": "147000:ff49b5f9cb705c5cb7122820",
+    "index": "145600:48458e881c8227f76dd1f14f"
+   },
+   {
+    "position": "44863:87648772fd4d9f698fde1ede",
+    "color": "44863:8b39ed5afcd7d6532faa55ed",
+    "flow": "44863:3c67f170254b80d1c59481ef",
+    "labIndex": "44863:1ed90eee11b31bd2d391323a",
+    "index": "89284:35d71768e5488e8a7e80259e"
+   }
+  ]
+ },
+ "two long locs of the last stage, day 30": {
+  "L01.06": [
+   {
+    "position": "24684:e7747a12a50d38d070a87158",
+    "normal": "24684:f71cf87c9c73a3d83fbffbd4",
+    "uv": "24684:6525fa5ba39b57d570981710",
+    "color": "24684:f48ab8709a992fa2722c3c40",
+    "labIndex": "24684:5be99fd667d4bc7b6df590ef",
+    "index": "141246:50adc27b9cc5e6a42b4675af"
+   },
+   {
+    "position": "188672:b4e8135cc690ca2b53d036be",
+    "uv": "188672:dfbe7ddc7cce6491a69e3f31",
+    "labIndex": "188672:9fd651f188cc8de982e1af27",
+    "flow": "188672:33b1bc052952991e37a292cf",
+    "color": "188672:86e86f47c6ad9d2829e08a08",
+    "index": "561792:4858840bed265a86ec375157"
+   },
+   {
+    "position": "107638:9b2424d0869081769847d3dc",
+    "color": "107638:07b609ce59aaf2b6a9ee96f0",
+    "labIndex": "107638:1b9516bc33ae4b49c7f7d8a7"
+   },
+   {
+    "position": "188672:b4e8135cc690ca2b53d036be",
+    "color": "188672:86e86f47c6ad9d2829e08a08",
+    "flow": "188672:33b1bc052952991e37a292cf",
+    "labIndex": "188672:9fd651f188cc8de982e1af27",
+    "index": "187264:9f7bdd48afc9d0ad135f5b64"
+   },
+   {
+    "position": "265914:6541dc987cc687c2c4683674",
+    "color": "265914:403aef61bb3db9dc35c65301",
+    "flow": "265914:794bb6fb8e2c0f6e5dc5539d",
+    "labIndex": "265914:ffcc00975e28a10543d9e06f",
+    "index": "531354:deb5948bd9d4fea214f8da77"
+   }
+  ],
+  "R01.06": [
+   {
+    "position": "22308:2e245e01cf8929328dddf4b0",
+    "normal": "22308:b6e3153bf59e780fdd36c348",
+    "uv": "22308:ed84492a79bc758f2871e201",
+    "color": "22308:b9e7111532df0427261517c4",
+    "labIndex": "22308:bdb7a462c6897715bc4565ee",
+    "index": "127638:8892159ad39be9b3210dddc4"
+   },
+   {
+    "position": "187600:7650954d0f4c1c675a2c807d",
+    "uv": "187600:59e60850af78925488190278",
+    "labIndex": "187600:d513edff1af7a13fcd3c8cfa",
+    "flow": "187600:9141a0b3524905bda1b00923",
+    "color": "187600:d93588316341217e85b7979d",
+    "index": "558600:fff4fad733045f2b883ef4dc"
+   },
+   {
+    "position": "99178:db9c96ae950c9157f5f3b69a",
+    "color": "99178:c8446f8ee91dc8aec35bd650",
+    "labIndex": "99178:4975a27d2f2111f36c3ed2e5"
+   },
+   {
+    "position": "187600:7650954d0f4c1c675a2c807d",
+    "color": "187600:d93588316341217e85b7979d",
+    "flow": "187600:9141a0b3524905bda1b00923",
+    "labIndex": "187600:d513edff1af7a13fcd3c8cfa",
+    "index": "186200:9e16f956e02b3cdfe775ec98"
+   },
+   {
+    "position": "247416:917dcdbdff16965476f3e9bc",
+    "color": "247416:e1746fa0521b67bc610871f2",
+    "flow": "247416:62e2b12d7f395a4d95e356ac",
+    "labIndex": "247416:cd849926c59338e61d6eee70",
+    "index": "494344:d24eb4279cf1ef329b9e5a59"
+   }
+  ]
+ },
+ "two locs without the newer rules": {
+  "L01.06": [
+   {
+    "position": "17710:302f92876b02c483aae7a3d4",
+    "normal": "17710:3321fc60aea72596948a99e1",
+    "uv": "17710:7eb38c85e0119ef7319ac960",
+    "color": "17710:6d81700d4491aac286cd01ee",
+    "labIndex": "17710:7aed0117592b0f3abe5a817c",
+    "index": "101304:f66cb65f33b0a81a0387321c"
+   },
+   {
+    "position": "148680:959109f677d995419df1075d",
+    "uv": "148680:062a63d24690509241469e7c",
+    "labIndex": "148680:9565329f07bdfe2751e7346c",
+    "flow": "148680:e88b3708cf2f370c4c8a19e3",
+    "color": "148680:03af980e464e3bff7a8ad483",
+    "index": "441792:1d53f622fa576d0f28827e9b"
+   },
+   {
+    "position": "76916:43746d7d2e08678e27d63322",
+    "color": "76916:2e4cad01d1af068a5f5a1b37",
+    "labIndex": "76916:a8e6d2ad8fd1c532b788528f"
+   },
+   {
+    "position": "148680:959109f677d995419df1075d",
+    "color": "148680:03af980e464e3bff7a8ad483",
+    "flow": "148680:e88b3708cf2f370c4c8a19e3",
+    "labIndex": "148680:9565329f07bdfe2751e7346c",
+    "index": "147264:1ef1191bdaf3de8874db86c0"
+   },
+   {
+    "position": "185150:bceb1fac910bbf3829d6276d",
+    "color": "185150:7a700bbfb617cbb90fa41e82",
+    "flow": "185150:291adca2ee77ed84ec360259",
+    "labIndex": "185150:ae2a3c758a9eabc89df6fcf4",
+    "index": "369840:aab746ecf6647b8cb294d581"
+   }
+  ],
+  "R01.06": [
+   {
+    "position": "15950:cb49573dbcd58c8c2cc62bad",
+    "normal": "15950:c63b982a152bda81bf54ea46",
+    "uv": "15950:b0ee1c3859cfeca34db19db1",
+    "color": "15950:124e1fc1fd59673514ab2c62",
+    "labIndex": "15950:d5e6778a6d940c3e969250c8",
+    "index": "91224:9fb4b36b6a7cf6aace243dca"
+   },
+   {
+    "position": "148680:58d4963a25b9813f6432560d",
+    "uv": "148680:062a63d24690509241469e7c",
+    "labIndex": "148680:c17f4c639679b61740ff8105",
+    "flow": "148680:ec2f05f785e09751fb6ecd60",
+    "color": "148680:6aee92a543d915112a7bfffb",
+    "index": "441792:1d53f622fa576d0f28827e9b"
+   },
+   {
+    "position": "70560:0ed8d305f2a3872ddc2c8646",
+    "color": "70560:c9722d5eac3ecce1a4d518b7",
+    "labIndex": "70560:725a01432a3ae81887816a2a"
+   },
+   {
+    "position": "148680:58d4963a25b9813f6432560d",
+    "color": "148680:6aee92a543d915112a7bfffb",
+    "flow": "148680:ec2f05f785e09751fb6ecd60",
+    "labIndex": "148680:c17f4c639679b61740ff8105",
+    "index": "147264:1ef1191bdaf3de8874db86c0"
+   },
+   {
+    "position": "171825:7495fb6c5d4adb39eaf0953e",
+    "color": "171825:01cd6e5c51c56244486dc1f9",
+    "flow": "171825:ee985d81fce00b052962ed85",
+    "labIndex": "171825:f3eb2644f901d94565dbfa25",
+    "index": "343176:8bc480db5c63417e1ce0cf2e"
+   }
+  ]
+ }
+}

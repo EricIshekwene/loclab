@@ -64,11 +64,11 @@ export function App({start}: {start: Start}) {
         <Stage {...start} ready={() => setReady(true)} />
         {ready && <>
           {!alone && <Guard className="absolute bottom-40 left-1/2 -translate-x-1/2"><Callout small={small} /></Guard>}
-          <div inert={alone} style={{'--sheet': sheet + 'px', '--card': card + 'px'} as CSSProperties}
+          <div inert={alone} style={{'--sheet': sheet + 'px', '--side': card + 'px'} as CSSProperties}
             className={cn('pointer-events-none absolute inset-0 flex flex-col', small ? 'p-3 pb-[max(.75rem,env(safe-area-inset-bottom))]' : 'p-5', low && 'pl-[max(.75rem,env(safe-area-inset-left))]', alone && 'invisible')}>
             <header className={cn('grid items-start', small ? 'grid-cols-[2.75rem_1fr] gap-2' : 'grid-cols-[1fr_auto_1fr] gap-3')}>
               <MenuButton small={small} />
-              <div className={cn('grid justify-items-center gap-2', low && Panel && 'ml-[calc(var(--card)+1rem)]')}><Views /><Guard><ToolPill /></Guard></div>
+              <div className={cn('grid justify-items-center gap-2', low && Panel && 'ml-[calc(var(--side)+1rem)]')}><Views /><Guard><ToolPill /></Guard></div>
             </header>
             <div className={cn('absolute flex flex-col items-end gap-2', small ? 'top-16 right-2' : 'top-5 right-5')}>
               <Gizmo />
@@ -78,10 +78,10 @@ export function App({start}: {start: Start}) {
             {!phone && (
               <div className={cn('absolute flex items-start', low ? 'inset-y-3 gap-2' : 'top-26 bottom-30 left-5 gap-3')}>
                 {low ? <div className="pt-13"><Rail bare /></div> : <Rail />}
-                {Panel && <Guard key={panel}><Panel className="max-h-full w-(--card) slide-in-from-left-2" /></Guard>}
+                {Panel && <Guard key={panel}><Panel className="max-h-full w-(--side) slide-in-from-left-2" /></Guard>}
               </div>
             )}
-            <footer className={cn('mt-auto grid gap-2', low && (Panel ? 'ml-[calc(var(--card)+4.25rem)]' : 'ml-15'))}>
+            <footer className={cn('mt-auto grid gap-2', low && (Panel ? 'ml-[calc(var(--side)+4.25rem)]' : 'ml-15'))}>
               {low && <ScaleBar className="visible" />}
               <ProgressPill />
               <Guard><CollectPill /></Guard>

@@ -5,7 +5,7 @@
 // nothing else is on its way, the last one begins at once.
 export class Turns {
   private readonly start: () => boolean
-  private timer = 0
+  private timer: ReturnType<typeof setTimeout> | undefined
   private at = Infinity
   private begun = 0
   private free = 0
@@ -21,8 +21,8 @@ export class Turns {
     if (at >= this.at) return
     clearTimeout(this.timer)
     this.at = at
-    this.timer = window.setTimeout(() => {
-      this.timer = 0; this.at = Infinity; this.more = false
+    this.timer = setTimeout(() => {
+      this.timer = undefined; this.at = Infinity; this.more = false
       this.begun = performance.now()
       this.busy = this.start()
     }, at - now)

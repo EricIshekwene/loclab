@@ -87,7 +87,7 @@ export function sectionOf(h,s,expected){
  for(let k=0;k<count;k++){let x=0,y=0,z=0;for(let c=0;c<3;c++){const d=records.position[3*k+c]-h.p[c];x+=d*a[c];y+=d*b[c];z+=d*n[c]}at[2*k]=x;at[2*k+1]=y;rise[k]=z}
  let area=0;for(let k=0;k<count;k++)area+=PI/4*records.wide[k]*records.thin[k]/1e6/count
  const given={seed:s.seed,id:number(h.id),values:v,count,who:holesOf(records),wide:records.wide,thin:records.thin,run:runs(at,count,usualHalf(count,area),pulled(v)),...speedsOf(records,scalp,v,s.seed),plot:plotOf(records,h.box,around(h,s)),stiff:bendOf(s)/slide.bend,normal:n,life:lifeOf(s.seed,v,[])}
- S={records,given,at,axes:{side:a,along:b,out:n},dip:bowl(at,rise,count),first:new Loc(given),locs:[],marks:[],every:firstMarks,loc:null,shape:null}
+ S={records,given,at,axes:{side:a,along:b,out:n},dip:bowl(at,rise,count),first:new Loc(given),locs:[],marks:[],loc:null,shape:null}
  while(kept.size>=room)kept.delete(kept.keys().next().value);kept.set(key,S);return S
 }
 /** Number of a section from its name (L01.06, R01.06 …), so that every loc has draws of its own on every parting. */
@@ -112,17 +112,24 @@ function goOn(loc,life,care){
  if(a.length>b.length||JSON.stringify(a)!==JSON.stringify(b.slice(0,a.length))||more.some(e=>e.day<day||e.kind==='sleep'||before?.washed&&e.kind==='wash'||before?.retwisted&&(e.kind==='retwist'||e.kind==='interlock')))return null
  const next=loc.with({life,care});for(const e of more)if(e.kind!=='habits')next.happen(e);return next
 }
-/** Days between the marks of a section at first. When it has too many of them, or they take too much memory [bytes], every second one goes and the days between them double. */
+/** A section leaves a mark every 30 days, later every tenth part of its age. It keeps so many of them at most, and so many bytes: `mostBytes`, or 1.25 times the newest one when that is more. */
 const firstMarks=30,mostMarks=6,mostBytes=2.4e6,weight=({own,clock})=>[...own,...Object.values(clock)].reduce((sum,list)=>sum+(list.byteLength??0),0)
 /** Care up to a day as a text: two lists that agree so far lead to the same loc on that day. */
 const pastOf=(care,day)=>{const list=care.filter(e=>e.day<=day);return list.length?JSON.stringify(list):''}
-/** Grows a loc of a section to a day and leaves marks on the way: copies of itself, evenly spread over its life, from which an earlier day or another past is near. */
+/** Takes marks away until few enough are left. The first to go is the one without which the days after it get least further away, for each byte that it takes. A day of an old loc is more work than one of a young loc, so the way from day a to day b counts as b² - a². */
+function thin(S){
+ const bytes=S.marks.map(m=>weight(m.state)),most=max(mostBytes,1.25*bytes.at(-1))
+ while(S.marks.length>1&&(S.marks.length>mostMarks||bytes.reduce((a,b)=>a+b)>most)){
+  let least=Infinity,at=0;S.marks.forEach(({day},i)=>{const before=S.marks[i-1]?.day??0,after=S.marks[i+1]?.day??1.6*day+30,loss=(after-day)*(day*day-before*before)/bytes[i];if(loss<least){least=loss;at=i}})
+  S.marks.splice(at,1);bytes.splice(at,1)
+ }
+}
+/** Grows a loc of a section to a day and leaves marks on the way: copies of itself, from which an earlier day or another past is near. */
 function growTo(S,x,day){
  const {loc}=x;if(loc.day<day)x.shape=null
  while(loc.day<day){
-  const next=(floor(loc.day/S.every)+1)*S.every;loc.to(min(day,next));if(loc.day!==next)break
-  S.marks=[...S.marks.filter(m=>m.day!==next),{day:next,past:pastOf(loc.care,next),state:loc.copy()}].sort((a,b)=>a.day-b.day)
-  while(S.marks.length>1&&(S.marks.length>mostMarks||S.marks.reduce((sum,m)=>sum+weight(m.state),0)>mostBytes)){S.every*=2;S.marks=S.marks.filter(m=>m.day%S.every===0)}
+  const every=firstMarks*max(1,floor(loc.day/10/firstMarks)),next=(floor(loc.day/every)+1)*every;loc.to(min(day,next));if(loc.day!==next)break
+  S.marks=[...S.marks.filter(m=>m.day!==next),{day:next,past:pastOf(loc.care,next),state:loc.copy()}].sort((a,b)=>a.day-b.day);thin(S)
  }
 }
 /** The loc of a section on `day`. One that is further already stays as it is, up to the day `most`.

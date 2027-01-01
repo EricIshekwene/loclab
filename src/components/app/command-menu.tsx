@@ -1,7 +1,7 @@
 // Everything in one place, by name. Opens from the LocLab button or a key.
 import {useState, type ReactNode} from 'react'
 import {
-  CalendarPlus, Camera, Clapperboard, CornerUpLeft, CornerUpRight, Dices, Eye, EyeOff, FlaskConical, FolderOpen, Focus, GitCompareArrows, HandHelping, Info, Keyboard, Pause, Play, Replace, RotateCcw, Save, ScanFace, SlidersHorizontal, Sprout, ZoomIn, ZoomOut, Lightbulb,
+  CalendarPlus, Camera, Clapperboard, CornerUpLeft, CornerUpRight, Dices, Eye, EyeOff, FlaskConical, FolderOpen, Focus, GitCompareArrows, HandHelping, History, Info, Keyboard, Pause, Play, Replace, RotateCcw, Save, ScanFace, SlidersHorizontal, Sprout, ZoomIn, ZoomOut, Lightbulb,
 } from 'lucide-react'
 import {defaultFilter} from 'cmdk'
 import {switchKey} from '#lab/hair/settings.js'
@@ -67,7 +67,7 @@ export function CommandMenu() {
 }
 // Only there while the menu is open.
 function Everything() {
-  const growing = useLab(s => s.growing), playing = useCase(c => c.playing), undo = useCase(c => c.canUndo), redo = useCase(c => c.canRedo), baseline = useCase(c => c.baseline), sections = useCase(c => c.sections) ?? [], living = useLiving()
+  const growing = useLab(s => s.growing), playing = useCase(c => c.playing), undo = useCase(c => c.canUndo), redo = useCase(c => c.canRedo) || lab.state.dropped > 0, {last} = lab, baseline = useCase(c => c.baseline), sections = useCase(c => c.sections) ?? [], living = useLiving()
   const now = useSettings(), ownHairs = now[switchKey] === true, growable = now[switchKey] !== undefined, square = useLab(s => s.workspace === 'scalp')
   const together = useLab(s => s.together), state = useLab(s => s), here = viewOf(state.workspace), {tool, layer: shown} = state
   const [search, setSearch] = useState(''), typed = search.trim()
@@ -77,6 +77,7 @@ function Everything() {
     ['This case', [
       !square && {name: 'New head…', icon: <Sprout />, words: 'start over reset preset stage starter budding teen mature rooted', run: () => lab.store.set({dialog: 'new'})},
       {name: 'Open a file…', icon: <FolderOpen />, words: 'load file json study', run: chooseFile},
+      !!last && {name: 'Open your last case', icon: <History />, card: `${viewOf(last.view).name}, day ${Number(last.light.settings.ageDays).toLocaleString('en')}`, words: 'recent earlier before closed visit', run: () => void lab.openLast()},
       {name: 'Save this case', icon: <Save />, words: 'file json download export', run: () => void saveCase()},
       {name: 'Save a picture', icon: <Camera />, words: 'png image screenshot photo', run: () => void savePicture()},
       {name: 'Save the last motion', icon: <Clapperboard />, words: 'recording replay', run: () => void saveMotion()},

@@ -8,11 +8,12 @@ import * as looks from '../../lab/scalp/skin-material.js'
 import {hairCode, setHairStates} from '../../lab/scalp/geometry.js'
 import {scalpOf} from '../../lab/scalp/settings.js'
 import {sightShader} from '../../lab/scalp/sight.js'
+import {Hired} from '@/sim/hire'
 import type {Lost, Settings} from '@/sim/protocol'
 import {lightUniforms, softShadow} from './light'
 import {scalpUniforms} from './scalp'
 import type {Openings} from './section'
-import type {Pattern, Piece, PieceAsk, PoreMap, ToScalp} from './scalp.worker'
+import type {Pattern, Piece, PieceAsk, PoreMap, ToScalp, Window, WindowAsk} from './scalp.worker'
 import ScalpWorker from './scalp.worker?worker'
 
 // Darkening where hair lies close over the scalp, see scalp-shade.ts.
@@ -80,9 +81,20 @@ export class Skins {
   readonly piece = createSkin({shared: this.unit, tiles: plainTiles(), extend: studio(false), name: 'piece'})
   readonly tissue = createTissue({shared: this.unit, extend: studio(false)})
   readonly roots = createRoots({shared: this.unit, extend: studio(false)})
+  // The same for a window in the head, which lies in the shade of the hair. Made when the first one opens.
+  private inHead: {tissue: Look; roots: Roots} | null = null
+  get window() {
+    if (!this.inHead) {
+      this.inHead = {tissue: createTissue({shared: this.unit, extend: studio(true), name: 'window'}), roots: createRoots({shared: this.unit, extend: studio(true), name: 'window'})}
+      for (const look of Object.values(this.inHead)) look.set(this.settings)
+    }
+    return this.inHead
+  }
   private head: Skin | null = null
   private tiles: object | null = null
-  private readonly worker = new ScalpWorker({name: 'scalp'})
+  private readonly helper: Hired
+  // The newest question of each kind, for a worker that has to start again.
+  private readonly asked = new Map<ToScalp['kind'], ToScalp>()
   private settings: Record<string, number> = {}
   private whole: Settings = {}
   private seed = 2026
@@ -90,28 +102,44 @@ export class Skins {
   private map: PoreMap | null = null
   private owners: {id: string; phase: Uint8Array}[] = []
   private lost: Lost[] = []
-  private ticket = {pores: 0, pieces: 0}
-  private done = {pores: 0, pieces: 0}
+  private ticket = {pores: 0, pieces: 0, window: 0}
+  private done = {pores: 0, pieces: 0, window: 0}
   onchange: (() => void) | null = null
   onpieces: ((pieces: Piece[]) => void) | null = null
+  onwindow: ((window: Window) => void) | null = null
+  // The skin stays plain, because the worker can't be had.
+  onmissing: (() => void) | null = null
 
   constructor() {
     for (const look of [this.piece]) this.shade(look)
-    this.worker.onmessage = ({data}: MessageEvent) => {
-      if (data.kind === 'patterns') {
-        this.tiles = tilesOf(data.relief, data.pigment)
-        this.piece.setTiles(this.tiles); this.head?.setTiles(this.tiles)
-      } else {
-        this.done[data.kind as 'pores' | 'pieces'] = data.ticket
-        if (data.ticket !== this.ticket[data.kind as 'pores' | 'pieces']) return
-        if (data.kind === 'pieces') this.onpieces?.(data.pieces)
-        else { this.map = data.map; this.mark(); this.piece.setPores(this.map); this.head?.setPores(this.map) }
-      }
-      this.onchange?.()
-    }
-    this.ask({kind: 'patterns'})
+    this.asked.set('patterns', {kind: 'patterns'})
+    this.helper = new Hired({
+      make: () => new ScalpWorker({name: 'scalp'}),
+      brief: worker => {
+        worker.onmessage = e => this.receive(e)
+        for (const [kind, message] of this.asked) if (kind === 'patterns' ? !this.tiles : this.done[kind] !== this.ticket[kind]) worker.postMessage(message)
+      },
+      gone: () => { this.tiles ??= plainTiles(); this.done = {...this.ticket}; this.onmissing?.(); this.onchange?.() },
+    })
   }
-  private ask(message: ToScalp) { this.worker.postMessage(message) }
+  private receive({data}: MessageEvent) {
+    if (data.kind === 'patterns') {
+      this.tiles = tilesOf(data.relief, data.pigment)
+      this.piece.setTiles(this.tiles); this.head?.setTiles(this.tiles)
+    } else {
+      const kind = data.kind as 'pores' | 'pieces' | 'window'
+      this.done[kind] = data.ticket
+      if (data.ticket !== this.ticket[kind]) return
+      if (kind === 'pieces') this.onpieces?.(data.pieces)
+      else if (kind === 'window') this.onwindow?.(data.window)
+      else { this.map = data.map; this.mark(); this.piece.setPores(this.map); this.head?.setPores(this.map) }
+    }
+    this.onchange?.()
+  }
+  private ask(message: ToScalp) {
+    this.asked.set(message.kind, message)
+    if (!this.helper.over) this.helper.worker.postMessage(message); else if (message.kind !== 'patterns') this.done[message.kind] = message.ticket
+  }
   private shade(look: Skin) { look.uniforms.uRootShade = shadeUniforms.uShade; look.uniforms.uRootShadeOn = shadeUniforms.uShaded }
 
   // `plain` is the colour of even skin in the picture of the face.
@@ -126,7 +154,7 @@ export class Skins {
   set(settings: Settings, width: number, depth: number) {
     this.settings = numbers(settings); this.whole = settings; this.seed = Number(settings.seed ?? 2026); this.day = Number(settings.ageDays ?? 0)
     this.unit.uGeometryToUnit.value.set(1 / width, 1 / depth)
-    for (const look of [this.piece, this.tissue, this.roots, this.head]) look?.set(this.settings)
+    for (const look of this.all) look?.set(this.settings)
   }
   // The openings of all root hairs that are drawn, by loc.
   setOpenings(list: {id: string; openings: Openings}[]) {
@@ -157,7 +185,13 @@ export class Skins {
 
   // The holes of grown locs and of single hairs belong to the head. Those of the older locs are counted for each loc.
   askPieces(pieces: PieceAsk[], single: boolean) { this.ask({kind: 'pieces', ticket: ++this.ticket.pieces, settings: this.settings, whole: single || this.whole['hair.on'] ? this.whole : null, seed: this.seed, day: this.day, pieces}) }
+  // A window in the scalp of the whole head. Null: none is wanted any more, also if one is on its way.
+  askWindow(window: WindowAsk | null) {
+    if (window) this.ask({kind: 'window', ticket: ++this.ticket.window, settings: this.settings, whole: this.whole['hair.on'] ? this.whole : null, seed: this.seed, day: this.day, window})
+    else this.done.window = ++this.ticket.window
+  }
   get opened() { return this.done.pores === this.ticket.pores }
-  get settled() { return !!this.tiles && this.opened && this.done.pieces === this.ticket.pieces }
-  dispose() { this.worker.terminate(); for (const look of [this.piece, this.tissue, this.roots, this.head]) look?.dispose() }
+  get settled() { return !!this.tiles && this.opened && this.done.pieces === this.ticket.pieces && this.done.window === this.ticket.window }
+  dispose() { this.helper.end(); for (const look of this.all) look?.dispose() }
+  private get all() { return [this.piece, this.tissue, this.roots, this.head, this.inHead?.tissue, this.inHead?.roots] }
 }

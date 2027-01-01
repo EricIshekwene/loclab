@@ -4,6 +4,7 @@ import {readFileSync} from 'node:fs'
 import {createRequire} from 'node:module'
 import test from 'node:test'
 import {adjacent, partition} from './grid.js'
+import {insideAll} from './hair/inside.js'
 import {Simulation} from './simulation.js'
 
 createRequire(import.meta.url)('../sim-engine.js')
@@ -84,4 +85,40 @@ test('while one hair from the scalp is pulled in a still case, the locs only ans
   assert.ok(farthest(shapes(sim), rest) < .2)
   sim.releasePulls()
   assert.ok(farthest(shapes(sim), rest) < 1e-6)
+})
+
+// A pull up, held for a moment and let go. Once a loc jumped by 22 mm in the hand and by 107 mm when it was let go.
+for (const [name, settings, index, reach, runs] of [
+  ['an older loc', {}, 6, 14, false],
+  ['an older loc while time runs', {}, 6, 14, true],
+  ['a loc of its own hairs after a year', {'hair.on': true, ageDays: 365}, 4, 12, false],
+]) test(`${name} swings home after a pull without a jump, and can be pulled again`, async () => {
+  await insideAll()
+  const sim = new Simulation(engine, 'pair').open(settings), [h, other] = sim.owners()
+  const line = id => structuredClone(sim.find(id).line), apart = (a, b) => Math.max(...a.map((p, i) => Math.hypot(...p.map((v, k) => v - b[i][k]))))
+  const start = line(h.id), beside = line(other.id)
+  if (runs) sim.play()
+  let last = start, largest = 0
+  const step = () => { sim.integrate(); const now = line(h.id), far = apart(now, last); last = now; largest = Math.max(largest, far); return far }
+  const pull = () => {
+    const at = sim.hold({kind: 'loc', id: h.id, index})
+    for (let i = 1; i <= 45; i++) { sim.drag(at.map((v, k) => v + h.n[k] * reach * i / 45)); step() }
+    for (let i = 0; i < 20; i++) step()
+    return apart(last, start)
+  }
+  const away = pull()
+  assert.ok(away > reach, `the loc follows the hand, ${away.toFixed(1)} mm`)
+  assert.ok(largest < 5, `largest step in the hand ${largest.toFixed(2)} mm`)
+  // Nothing that swings or falls home is faster than a free fall from as high. A quarter more for the springs of the loc.
+  sim.letGo(); largest = 0
+  const lately = []
+  for (let i = 0; i < (runs ? 540 : 3600) && sim.playing; i++) { lately.push(step()); if (lately.length > 90) lately.shift() }
+  const fall = Math.sqrt(2 * 9810 * away) / 90
+  assert.ok(largest < 1.25 * fall, `largest step on the way home ${largest.toFixed(2)} mm, a fall ${fall.toFixed(2)} mm`)
+  assert.ok(Math.max(...lately) < .05, `in the last second it still moves ${Math.max(...lately).toFixed(3)} mm a step`)
+  assert.ok(apart(last, start) < .4, `it ends ${apart(last, start).toFixed(3)} mm off`); assert.ok(apart(line(other.id), beside) < .05)
+  // In a still case time stops by itself. The next pull starts it again.
+  assert.equal(sim.playing, runs)
+  assert.ok(Math.abs(pull() - away) < .1 * away)
+  sim.letGo()
 })

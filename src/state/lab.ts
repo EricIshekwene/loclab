@@ -5,12 +5,15 @@ import {toast} from 'sonner'
 import {relations} from '#lab/scalp/evidence.js'
 import {setting} from '#lab/settings.js'
 import {SimClient} from '@/sim/client'
-import type {CaseState, HairKind, Settings, Strands, Workspace} from '@/sim/protocol'
+import type {CaseState, HairKind, Opened, Settings, Strands, Workspace} from '@/sim/protocol'
+import {wordsFor} from '@/sim/words'
 import type {Direction, Insets} from '@/viewer/camera'
 import type {Layer} from '@/viewer/hair'
 import type {LightName} from '@/viewer/light'
 import {Viewer, type Aim, type Hit, type Tool} from '@/viewer/viewer'
+import {followAddress, showAddress} from './address'
 import {eventsOf, kindsOf, openKinds, planOf, type CareEvent} from './events'
+import {keepLight, keepWhole, lightOf, markOf, markTrying, readLast, readOwn, type Kept} from './kept'
 import {makeStore, useStore} from './store'
 import {lastDay, spanFor, widerSpan} from './time'
 import {canPull, viewOf} from './views'
@@ -65,6 +68,8 @@ export interface AppState {
   growing: boolean
   // Locs that are made of their own hairs are on their way to a day: the day that all of them have reached.
   rising: {day: number; from: number; to: number} | null
+  // Changes that undo has taken back before their turn came. Redo brings them back.
+  dropped: number
   // The setup of a root contact trial that came with a file.
   trial: {amplitudeMm: number; friction: number; steps: number; compare: boolean} | null
 }
@@ -72,7 +77,7 @@ export interface AppState {
 const store = makeStore<AppState>({
   workspace: 'head', cases: {}, draft: {}, together: false, task: null, shapes: 0, hairs: 0, broken: '', panel: null, page: '', spotlight: '', plan: null,
   menu: false, dialog: '', tool: 'look', held: 0, layer: 'hair', light: 'studio', alone: false, felt: true, shadows: true, grid: false, flat: false, finest: false,
-  probes: false, trace: false, facing: 'threeQuarter', away: false, speed: 1, span: 365, growing: false, rising: null, trial: null,
+  probes: false, trace: false, facing: 'threeQuarter', away: false, speed: 1, span: 365, growing: false, rising: null, dropped: 0, trial: null,
 })
 export const useLab = <R,>(pick: (state: AppState) => R) => useStore(store, pick)
 const empty: Settings = {}
@@ -114,6 +119,8 @@ function inOrder(change: Settings, now: Settings) {
   return change
 }
 
+// The place and the size of the square only count in the Scalp view.
+const without = (settings: Settings, start: string) => Object.fromEntries(Object.entries(settings).filter(([key]) => !key.startsWith(start)))
 const placeOf = (settings: Settings) => [settings['square.u'], settings['square.v']].join()
 
 class Lab {
@@ -143,7 +150,11 @@ class Lab {
   start(canvas: HTMLCanvasElement, workspace: Workspace, change?: Settings) {
     if (this.started) return true
     this.started = true
+    // After a reload everything is as it was.
+    const found = readOwn(), own = found === 'broke' ? null : found
+    if (own) workspace = own.view; else this.last = readLast()
     store.set({workspace})
+    followAddress(workspace, view => void this.open(view, undefined, true))
     try { this.viewer = this.view(canvas) } catch (error) {
       console.warn(error)
       store.set({broken: 'This browser can’t draw in 3D right now. LocLab needs WebGL 2. Turn on hardware acceleration in the settings of the browser, or open LocLab in another one.'})
@@ -171,7 +182,9 @@ class Lab {
         // The hair that is pointed at moves on while time runs.
         if (this.aim && pose.lines && performance.now() - this.pointed > 180) void this.point(this.aim)
       },
-      state: state => this.receive(state),
+      state: state => { this.receive(state); this.rest() },
+      // While the page asks for views itself, what it hears about them is older than what it has asked for.
+      view: workspace => { if (!this.openings && workspace !== this.state.workspace) this.enter(workspace); if (!this.openings) this.front = workspace },
       section: (key, level, section) => {
         const before = viewer.hair.complete
         viewer.add(key, level, section)
@@ -185,14 +198,82 @@ class Lab {
         // A newer change takes the place of the one that is still growing.
         if (at && this.queue.length) this.client.stopGrowing(true)
       },
-      failed: (key, level, error) => { console.error('Hair could not be made', key, level, error); viewer.hair.failed(key, level) },
+      failed: (key, level, error) => { console.error('Hair could not be made', key, level, error); viewer.hair.failed(key, level); this.missing('Some of the hair could not be made') },
       notices: list => list.forEach(n => (n.kind === 'warning' ? toast.warning : toast)(n.text)),
     })
     this.client.onbroken = message => store.set({broken: message})
     if (workspace === 'head') this.fetchHead()
-    this.begun = this.run('Starting the simulator', () => this.client.ready.then(() => this.client.open(workspace, change)))
+    this.front = workspace
+    this.begun = this.run('Starting the simulator', () => this.client.ready.then(() => this.begin(own, change))
+      .then(() => { if (found === 'broke') toast.warning('Your case could not be opened again, so this is a new one. The old one waits in the menu.') })
+      .catch(error => store.set({broken: wordsFor(error)})))
+    addEventListener('pagehide', () => { this.keep(); if (!this.state.broken) markTrying(false) })
+    document.addEventListener('visibilitychange', () => { if (document.hidden) this.keep() })
     return true
   }
+  // The first case: the one from before a reload, or a new one in the view that is asked for by now.
+  private async begin(own: Kept | null, change?: Settings) {
+    this.openings++
+    this.sent = true
+    try {
+      if (own) markTrying(true)
+      const opened = own && await this.reopen(own)
+      if (opened) toast(opened.whole ? 'Your case is back. Undo starts from here.' : 'Your case is back. What you had pulled is at rest again.')
+      if (!opened || this.state.workspace !== own!.view) { const {workspace} = this.state; await this.client.open(workspace, opened ? undefined : change); this.front = workspace }
+      if (this.case) this.first = markOf(this.case)
+      markTrying(false)
+    } finally { this.openings-- }
+  }
+  // A case that the browser has kept. Hair that is made in another way by now no longer fits a whole case. Its light part always does.
+  private async reopen({file, light, camera, look}: Kept): Promise<{whole: boolean} | null> {
+    let opened: Opened | null = null
+    try { opened = file ? await this.client.file(file) : null } catch { /* the light part is next */ }
+    const whole = !!opened
+    try { opened ??= await this.client.file(light) } catch { return null }
+    if (!opened) return null
+    const {layer, ...rest} = look
+    this.setLayer(layer); this.setView(rest)
+    if (camera) this.lookLike(camera as Parameters<Lab['lookLike']>[0])
+    store.set({span: spanFor(Number(light.settings.ageDays))})
+    return {whole}
+  }
+  // The last case of an earlier visit, for the menu.
+  last: Kept | null = null
+  async openLast() {
+    const {last} = this
+    if (!last) return
+    await this.run('Opening your last case', async () => { if (await this.reopen(last)) this.offerUndo('Your last case is open.'); else throw Error('Your last case can’t be opened any more.') })
+  }
+
+  // ---- Keeping the case ---------------------------------------------------------
+
+  private resting: ReturnType<typeof setTimeout> | undefined
+  // What the case was when it was kept, and when it came on screen.
+  private marked = ''
+  private first = ''
+  private rest() { clearTimeout(this.resting); this.resting = setTimeout(() => void this.keepAll(), 1000) }
+  // False while the case is as it was opened: looking at LocLab doesn't replace the last case.
+  private keep() {
+    const state = this.case
+    if (!state || this.openings) return false
+    const mark = markOf(state), {layer, light, felt, shadows, grid, flat} = this.state
+    if (mark === this.first) return false
+    keepLight({view: state.workspace, time: Date.now(), mark, camera: this.viewer.rig.record(), look: {layer, light, felt, shadows, grid, flat}, light: lightOf(state)})
+    return true
+  }
+  private async keepAll() {
+    const {task, growing, rising} = this.state
+    if (task || growing || rising || this.applying || this.openings) { if (this.case) this.rest(); return }
+    if (!this.keep()) return
+    const mark = markOf(this.case!), {layer, trace, probes} = this.state
+    if (mark === this.marked) return
+    const file = await this.client.call(this.state.workspace, 'snapshot', {camera: this.viewer.rig.record(), display: layer === 'guides' ? 'guide' : layer, trace, showProbes: probes}).catch(() => null)
+    if (!file || !this.case || markOf(this.case) !== mark) return
+    this.marked = mark
+    keepWhole(mark, file)
+  }
+  // The picture is not complete. Said once, and it stays until somebody has read it.
+  private missing(what: string) { toast.warning(`${what}, so the picture is not complete. Reload the page to try again. Your case comes back.`, {id: 'missing', duration: Infinity}) }
   private fetchHead() { void this.viewer.loadHead().catch(() => store.set({broken: 'The head could not be loaded. Check the connection, then reload the page.'})) }
   private view(canvas: HTMLCanvasElement): Viewer {
     const viewer: Viewer = new Viewer(canvas, {
@@ -213,7 +294,9 @@ class Lab {
         return () => { store.set({shapes: first, hairs}); for (const put of then) put?.() }
       },
       shown: () => { if (viewer.hair.progress.first === 1) for (const go of this.shownWaiters.splice(0)) go() },
-      trouble: message => store.set({broken: message}),
+      // The simulator still works, so the whole case is kept for the next page.
+      trouble: message => { store.set({broken: message}); void this.keepAll() },
+      missing: what => this.missing(what),
     })
     return viewer
   }
@@ -244,14 +327,14 @@ class Lab {
     this.tasks.push(task); store.set({task: this.tasks[0]})
     const tell = (news: Partial<Task>) => { const next = {...task, ...news}; this.tasks[this.tasks.indexOf(task)] = next; task = next; store.set({task: this.tasks[0]}) }
     try { return await job(tell) }
-    catch (error) { toast.warning(error instanceof Error ? error.message : String(error)); return undefined }
+    catch (error) { toast.warning(wordsFor(error)); return undefined }
     finally { this.tasks.splice(this.tasks.indexOf(task), 1); store.set({task: this.tasks[0] ?? null}) }
   }
   // A quick action without a progress line. A failure still tells why.
   async call(method: string, ...args: unknown[]): Promise<any> {
     await this.begun
     try { return await this.client.call(this.state.workspace, method, ...args) }
-    catch (error) { toast.warning(error instanceof Error ? error.message : String(error)); return undefined }
+    catch (error) { toast.warning(wordsFor(error)); return undefined }
   }
   // Like call, but the one who asks deals with a failure.
   async ask(method: string, ...args: unknown[]): Promise<any> { await this.begun; return this.client.call(this.state.workspace, method, ...args) }
@@ -284,29 +367,36 @@ class Lab {
   }
 
   private queue: Settings[] = []
+  // What is being applied right now, and what undo has taken out of the queue.
+  private underway: Settings = empty
+  private dropped: Settings[] = []
   private applying = false
+  private applied: Promise<void> = Promise.resolve()
+  // Done when nothing is waiting any more, also when something else is being applied now.
   apply(change: Settings) {
-    store.set(s => ({draft: {...s.draft, ...change}}))
+    this.dropped = []
+    store.set(s => ({draft: {...s.draft, ...change}, dropped: 0}))
     if (this.state.together) return Promise.resolve()
     this.queue.push(change)
     return this.flush()
   }
+  private flush() { if (!this.applying) this.applied = this.work(); return this.applied }
   // Changes that arrive while the simulator is busy are applied in one go.
-  private async flush() {
-    if (this.applying) return
+  private async work() {
     this.applying = true
     while (this.queue.length) {
       const all = this.queue.splice(0), now = this.case?.settings ?? empty
-      const stage = all.findLast(c => 'stage' in c)
-      const rest = Object.fromEntries(Object.entries(inOrder(Object.assign({}, ...all), now)).filter(([key, value]) => key !== 'stage' && value !== now[key]))
+      this.underway = Object.assign({}, ...all)
+      const stage = all.findLast(c => 'stage' in c), here = this.state.workspace === 'scalp' ? this.underway : without(this.underway, 'square.')
+      const rest = Object.fromEntries(Object.entries(inOrder({...here}, now)).filter(([key, value]) => key !== 'stage' && value !== now[key]))
       if (stage) await this.act('Updating the hair', 'set', 'stage', stage.stage)
       const keys = Object.keys(rest)
       if (!keys.length) { if (!stage) await this.client.look(this.state.workspace, null).catch(() => {}); continue }
       await (keys.every(key => growthKeys.has(key)) ? this.act(doing(rest), 'grow', rest)
         : keys.length === 1 ? this.act(doing(rest), 'set', keys[0], rest[keys[0]]) : this.act(doing(rest), 'setTogether', rest))
     }
-    this.applying = false
-    store.set({draft: empty})
+    this.applying = false; this.underway = empty
+    if (!this.state.together) store.set({draft: empty})
   }
   collect(on: boolean) { if (!on) this.forget(); store.set({together: on}) }
   applyCollected() {
@@ -361,9 +451,25 @@ class Lab {
   offerUndo(text: string) { this.offer = {steps: this.case?.steps, id: toast(text, {action: {label: 'Undo', onClick: () => this.undo()}})} }
   private offer: {steps?: number; id: string | number} | null = null
   private endOffer() { if (this.offer) { toast.dismiss(this.offer.id); this.offer = null } }
-  // A change that is still on its way can be taken back as well.
-  undo() { this.stopGrowing(); if (this.case?.canUndo || this.applying) void this.act('Going back', 'undo') }
-  redo() { this.stopGrowing(); if (this.case?.canRedo) void this.act('Going forward', 'redo') }
+  // The newest change goes first, also when it is still waiting for its turn or on its way.
+  undo() {
+    this.stopGrowing()
+    const waiting = this.queue.pop()
+    if (waiting) { this.dropped.push(waiting); store.set({draft: Object.assign({}, this.underway, ...this.queue), dropped: this.dropped.length }); return }
+    if (this.case?.canUndo || this.applying) void this.step('Going back', 'undo')
+  }
+  redo() {
+    this.stopGrowing()
+    const waiting = this.dropped.pop()
+    if (waiting) { this.queue.push(waiting); store.set(s => ({draft: {...s.draft, ...waiting}, dropped: this.dropped.length})); void this.flush(); return }
+    if (this.case?.canRedo) void this.step('Going forward', 'redo')
+  }
+  // What can only be seen in another view brings that view to the front.
+  private async step(text: string, method: 'undo' | 'redo') {
+    const {workspace} = this.state
+    await this.act(text, method)
+    if (this.state.workspace !== workspace && this.state.workspace === this.front) toast(`That step was made in the view “${viewOf(this.front).name}”.`)
+  }
 
   // ---- Time -----------------------------------------------------------------------------
 
@@ -374,7 +480,7 @@ class Lab {
   async grow() {
     if (this.state.growing || !this.case) return
     const {span} = this.state, last = lastDay(this.case.settings)
-    let day = Number(this.case.settings.ageDays), before = performance.now()
+    let day = Number(this.case.settings.ageDays), before = performance.now(), reached: number | null = null
     if (day >= span * .98) day = 0
     store.set({growing: true})
     const speed = span / 14
@@ -382,14 +488,15 @@ class Lab {
       const now = performance.now()
       day = Math.min(span, day + speed * Math.min(1.2, (now - before) / 1000)); before = now
       const ageDays = Math.min(Math.round(day), last)
-      store.set({draft: {ageDays}})
+      store.set(s => ({draft: {...s.draft, ageDays}}))
+      reached = ageDays
       try { await this.client.look(this.state.workspace, {ageDays}) } catch { break }
       await this.shapesShown()
       if (ageDays === last) break
     }
-    const ageDays = this.state.draft.ageDays
     store.set({growing: false})
-    if (typeof ageDays === 'number') await this.apply({ageDays})
+    // Another view can be on screen by now. It shows the same head, on the day that it has reached.
+    if (reached !== null) await this.apply({ageDays: reached})
   }
   stopGrowing() { if (this.state.growing) store.set({growing: false}) }
   // Stops what runs through time, on the day that it has reached.
@@ -405,18 +512,38 @@ class Lab {
 
   // ---- Workspaces and files ----------------------------------------------------------------
 
-  // Another view of the same head. A file brings a case of its own (`own`).
-  async open(workspace: Workspace, change?: Settings, own = false) {
-    if (workspace === this.state.workspace && !change) return
-    const view = viewOf(workspace)
-    this.stopGrowing(); this.endOffer()
-    store.set(s => ({workspace, draft: empty, page: '', plan: null, panel: s.panel === 'loc' || (s.panel && s.panel !== 'show' && !view.panels.includes(s.panel)) ? null : s.panel}))
+  // How many requests for a view are on their way, whether the first one has been sent, and the view that the simulator has on screen.
+  private openings = 0
+  private sent = false
+  private front: Workspace = 'head'
+  // The page goes to another view. `back`: the browser's history is there already.
+  private enter(workspace: Workspace, back = false) {
+    const view = viewOf(workspace), {growing, draft, together} = this.state
+    this.endOffer()
+    // Collected changes and a time that is running come along.
+    const kept = !together ? growing && 'ageDays' in draft ? {ageDays: draft.ageDays} : empty : workspace === 'scalp' ? draft : without(draft, 'square.')
+    store.set(s => ({workspace, draft: kept, page: '', plan: null, panel: s.panel === 'loc' || (s.panel && s.panel !== 'show' && !view.panels.includes(s.panel)) ? null : s.panel}))
     this.setTool(view.first)
     if (workspace === 'head' && !this.viewer.headLoaded) this.fetchHead()
-    await this.run(view.opening, () => this.client.open(workspace, change, own))
-    const day = Number(this.case?.settings.ageDays ?? 0)
-    store.set({span: spanFor(day)})
+    showAddress(workspace, back)
   }
+  // Another view of the same head.
+  async open(workspace: Workspace, change?: Settings, back = false) {
+    if (workspace === this.state.workspace && !change) return
+    this.enter(workspace, back)
+    this.stopGrowing()
+    // The first request takes the view that is asked for when it is sent.
+    if (!this.sent) { await this.begun; return }
+    this.openings++
+    const done = await this.run(viewOf(workspace).opening, () => this.client.open(workspace, change).then(() => true))
+    this.openings--
+    if (done) this.front = workspace
+    // It can't be shown, and nobody has gone on to another one.
+    else if (this.state.workspace === workspace && this.front !== workspace) this.enter(this.front)
+    store.set({span: spanFor(Number(this.case?.settings.ageDays ?? 0))})
+  }
+  // A saved case, or a trial plan. When something in it is wrong, nothing changes.
+  openRecord(record: unknown) { return this.begun.then(() => this.client.file(record)) }
 
   // ---- The 3D view -----------------------------------------------------------------------------
 
@@ -495,7 +622,7 @@ class Lab {
     this.pointing = true
     for (let asked: Aim | null | undefined; asked !== this.aim;) {
       asked = this.aim
-      const found = asked && await this.ask('hairAt', asked.ray, asked.tolerance, asked.pixel).catch(() => null) as FoundHair | null
+      const found = asked && await this.ask('hairAt', asked.ray, asked.tolerance, asked.pixel, asked.skin).catch(() => null) as FoundHair | null
       this.pointed = performance.now()
       if (found || this.lit) this.viewer.point(this.aim && found ? found.line : null)
       this.lit = this.aim && found ? found.id : ''
@@ -507,7 +634,7 @@ class Lab {
   // A click takes one hair out of its loc, so that it can be looked at and
   // pulled. Nothing has to be chosen before.
   private async pickHair(aim: Aim) {
-    const found = await this.call('hairAt', aim.ray, aim.tolerance, aim.pixel) as FoundHair | null | undefined
+    const found = await this.call('hairAt', aim.ray, aim.tolerance, aim.pixel, aim.skin) as FoundHair | null | undefined
     if (!found) { if (found === null) toast('No hair there. Zoom in a little and press right on a hair.'); return }
     if (found.free) await this.call('selectHair', found.id)
     else {
@@ -520,7 +647,7 @@ class Lab {
   // A drag takes the hair under the pointer right where it is touched.
   private async holdHair(aim: Aim) {
     void this.point(null)
-    const held = await this.call('pullHair', aim.ray, aim.tolerance, aim.pixel) as {id: string; index: number; at: number[]} | null | undefined
+    const held = await this.call('pullHair', aim.ray, aim.tolerance, aim.pixel, aim.skin) as {id: string; index: number; at: number[]} | null | undefined
     if (!held) return null
     this.grip = {id: held.id, index: held.index}
     return held.at

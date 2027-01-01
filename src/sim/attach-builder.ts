@@ -23,7 +23,7 @@ export function attachBuilder(port: Port, breathe: () => Promise<void>) {
   let forgotten = 0, current = ''
   const post = (message: Exclude<FromBuilder, {kind: 'answer'}>, transfer: Transferable[] = []) => { sent.push(message.key + message.level); port.postMessage(message, transfer) }
   const sources = new Map<string, {h: any; settings: Settings}>()
-  let jobs: Job[] = [], busy = false, wake: (() => void) | null = null
+  let jobs: Job[] = [], asked = 0, busy = false, wake: (() => void) | null = null
   let shelf: Shelf | null = null, grower: ReturnType<typeof help> | null = null
   // Storage that does not answer must not hold the hair up.
   const opening = Promise.race([openShelf().then(s => { shelf = s }, () => {}), new Promise(resolve => setTimeout(resolve, 400))])
@@ -83,6 +83,7 @@ export function attachBuilder(port: Port, breathe: () => Promise<void>) {
     while (forgotten < data.received) { sent.shift(); forgotten++ }
     const underway = new Set(sent).add(current)
     jobs = data.jobs.filter(j => !underway.has(j.key + j.level)).sort((a, b) => a.order - b.order)
+    asked++
     wake?.()
     work()
   }
@@ -112,14 +113,23 @@ export function attachBuilder(port: Port, breathe: () => Promise<void>) {
       }
       const [job] = jobs.splice(i, 1)
       current = job.key + job.level
-      try { await make(job) }
-      catch (error) { post({kind: 'failed', key: job.key, level: job.level, error: error instanceof Error ? error.message : String(error)}) }
+      try { await make(job); tries.delete(job.key + job.level) } catch (error) { again(job, error) }
       current = ''
       await breathe()
     }
     busy = false
     // All hair is on screen. When nothing new comes, put it on the shelf.
     if (shelf) rest = setTimeout(store, 1500)
+  }
+  // The connection or the storage can fail for a moment, so everything gets a second and a third try.
+  const tries = new Map<string, number>()
+  function again(job: Job, error: unknown) {
+    const name = job.key + job.level, tried = (tries.get(name) ?? 0) + 1
+    tries.set(name, tried)
+    if (tried > 2) { post({kind: 'failed', key: job.key, level: job.level, error: error instanceof Error ? error.message : String(error)}); return }
+    const list = asked
+    // A newer list names it again if it is still wanted.
+    setTimeout(() => { if (list === asked) { jobs.push(job); wake?.(); work() } }, 400 * tried)
   }
   async function store() {
     if (storing || busy) return

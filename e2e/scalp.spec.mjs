@@ -17,7 +17,7 @@ async function hair(app, not = []) {
     for (let ring = 0; ring < 40; ring++) for (let i = 0; i < Math.max(1, 6 * ring); i++) {
       const turn = 2 * Math.PI * i / Math.max(1, 6 * ring), x = Math.round(middle.x + 4 * ring * Math.cos(turn)), y = Math.round(middle.y + 4 * ring * Math.sin(turn))
       if (document.elementFromPoint(x, y) !== canvas) continue
-      const aim = viewer.aimAt(x, y, touch, viewer.pick(x, y)?.distance), found = await lab.ask('hairAt', aim.ray, aim.tolerance, aim.pixel)
+      const aim = viewer.aimAt(x, y, touch, viewer.pick(x, y)), found = await lab.ask('hairAt', aim.ray, aim.tolerance, aim.pixel, aim.skin)
       if (found && !found.free && !not.includes(found.serial)) return {x, y, id: found.id, serial: found.serial}
     }
     return null
@@ -32,7 +32,7 @@ async function over(app, serial) {
     for (const place of line.slice(1).reverse()) {
       const at = viewer.locate(place), x = Math.round(at.x), y = Math.round(at.y)
       if (!at.inside || document.elementFromPoint(x, y) !== canvas) continue
-      const aim = viewer.aimAt(x, y, touch, viewer.pick(x, y)?.distance), found = await lab.ask('hairAt', aim.ray, aim.tolerance, aim.pixel)
+      const aim = viewer.aimAt(x, y, touch, viewer.pick(x, y)), found = await lab.ask('hairAt', aim.ray, aim.tolerance, aim.pixel, aim.skin)
       if (found?.serial === serial) return {x, y, id: found.id, serial}
     }
     return null
@@ -61,13 +61,15 @@ test('scalp: pull a hair', async ({app}) => {
   test.setTimeout(200_000)
   const {page} = app
   let spot = await hair(app)
+  // So far in millimetres on every screen: twice as far, and many a hair comes out by its root.
+  const up = 2.3 * await app.look(() => { const {viewer} = lab; return viewer.rig.density(viewer.locate(viewer.hair.locs[0].info.root).depth) })
   if (!app.phone) {
     await page.mouse.move(spot.x - 3, spot.y); await page.mouse.move(spot.x, spot.y)
     await expect.poll(() => app.look(() => lab.viewer.renderer.domElement.style.cursor)).toBe('grab')
   }
   let peak = 0
   for (const again of [false, true]) {
-    await app.drag([spot.x, spot.y], [spot.x + 8, spot.y - 60], {steps: 6, wait: 60}, async () => {
+    await app.drag([spot.x, spot.y], [spot.x + up / 8, spot.y - up], {steps: 6, wait: 60}, async () => {
       await expect(label(app, spot.serial)).toContainText(/ N · .*Hair \d+ · skin up \d+\.\d mm/)
       const {kind, pullN, coilMm} = await app.look(() => lab.case.readings)
       expect(kind).toBe('hair'); expect(pullN).toBeGreaterThan(0); expect(coilMm).toBeGreaterThanOrEqual(0); peak = Math.max(peak, pullN)
@@ -84,7 +86,8 @@ test('scalp: pull a hair', async ({app}) => {
   const first = await hair(app)
   await app.tap([first.x, first.y]); await expect.poll(async () => (await out(app)).length).toBe(1)
   const [one] = await out(app), next = await hair(app, [spot.serial, first.serial])
-  await app.tap([next.x, next.y])
+  // Two quick taps at one spot would go closer.
+  await page.waitForTimeout(450); await app.tap([next.x, next.y])
   await expect.poll(async () => { const list = await out(app); return list.length === 1 && list[0] !== one }).toBe(true)
   await app.openCard('Tools'); await app.press('Undo all pulls')
   await expect.poll(() => out(app)).toEqual([])
@@ -153,6 +156,21 @@ test('scalp: one hair by its number', async ({app}) => {
   const {name, json} = await app.file(() => app.button('Save this hair').click())
   expect(name).toBe(`LocLab-${named(serial + 1).replace('/', '-')}.json`); expect(JSON.stringify(json)).toContain(named(serial + 1))
   await app.press('Put it back'); await expect.poll(() => out(app)).toEqual([])
+
+  // Without a hand on it: cut to a length, then plucked.
+  const length = app.card.getByRole('textbox', {name: 'Length that stays on the head, mm'})
+  const long = () => app.look(async serial => { const {line} = await lab.ask('showHair', serial); return line.slice(1).reduce((sum, p, i) => sum + Math.hypot(...p.map((v, k) => v - line[i][k])), 0) }, serial + 1), before = await long()
+  await length.fill('2.5'); await length.press('Enter'); await app.press('Cut it to')
+  await expect(app.told(`Hair ${serial + 2} is cut. 2.5 mm of it stay on the head.`)).toBeVisible()
+  expect(before).toBeGreaterThan(3); expect(await long()).toBeCloseTo(2.5, 1)
+  await app.press('Previous hair'); await expect(field).toHaveValue(String(serial + 1)); await app.press('Pluck it')
+  await expect(app.told(new RegExp(`^Hair ${serial + 1} (came out by its root|snapped .* mm above the skin) at `))).toBeVisible()
+  const {lost} = await app.look(() => lab.case.readings)
+  expect(lost.cut).toBe(1); expect(lost.release + lost.break).toBe(1)
+  expect(await plot(app)).toMatchObject({hairs: hairs - lost.release, holes})
+  // Lost is lost, until they are put back.
+  await app.press('Put back')
+  expect(await plot(app)).toMatchObject({hairs, holes}); expect(await long()).toBeCloseTo(before, 1)
 })
 
 for (const [name, folds] of [['Hair', ['Thickness and color']], ['Head', ['Exact place']], ['Growth', ['How long hairs grow and rest', 'What changes their speed']]]) {

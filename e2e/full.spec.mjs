@@ -27,6 +27,24 @@ test('full: first look', async ({app}) => {
   await expect(app.page.getByText('134 locs')).toBeVisible({visible: !app.phone})
 })
 
+// Full detail of 134 locs is 1,690 MB. From here nobody can see it.
+test('full: as much hair as the picture can show', async ({app}) => {
+  await app.finished()
+  const {levels, bytes, locs: all} = await app.look(() => lab.viewer.stats())
+  expect(all).toBe(134)
+  expect(Object.keys(levels)).not.toContain('full')
+  expect(bytes).toBeLessThan(450e6)
+  // The page goes on while the picture is drawn once more.
+  const longest = await app.look(async () => {
+    const {viewer} = lab
+    let last = performance.now(), most = 0, on = true
+    const tick = () => { const now = performance.now(); most = Math.max(most, now - last); last = now; if (on) setTimeout(tick, 0) }
+    tick(); viewer.invalidate(); await viewer.whenSettled(); on = false
+    return most
+  })
+  expect(longest, 'ms that the page stood still').toBeLessThan(700)
+})
+
 test('full: only locs are pulled', async ({app}) => {
   const {page} = app
   await app.openCard('Tools')
@@ -44,7 +62,7 @@ test('full: only locs are pulled', async ({app}) => {
   const id = await inFront(app)
   await details(app, id)
   await expect(app.card.getByRole('button', {name: 'One single hair'})).toHaveCount(0)
-  await app.button(`Close loc ${id.toLowerCase()}`, false).or(app.card.getByRole('button', {name: /^Close/})).first().click(); await app.landed()
+  await app.button(`Close loc ${id}`, false).or(app.card.getByRole('button', {name: /^Close/})).first().click(); await app.landed()
   await page.keyboard.press('p'); expect(await app.look(() => lab.state.tool)).toBe('pull')
   const from = await app.on(id, .6), line = () => app.look(id => [...lab.viewer.hair.find(id).live], id), start = await line()
   await app.drag(from, [from[0] + 50, from[1] + 10], async () => {
@@ -59,6 +77,7 @@ test('full: neighbours', async ({app}) => {
   await details(app, id)
   // Any of its neighbours.
   await app.card.getByRole('combobox', {name: 'Neighbour'}).click()
+  await expect(page.getByRole('option').nth(2)).toBeVisible()
   const names = (await page.getByRole('option').allInnerTexts()).map(t => t.trim()); expect(names.length).toBeGreaterThan(2)
   const near = names.at(-1); await page.getByRole('option', {name: near}).click()
   await expect.poll(() => app.look(() => [...lab.case.pair].sort())).toEqual([id, near].sort())

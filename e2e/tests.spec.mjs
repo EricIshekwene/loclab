@@ -58,7 +58,8 @@ test('tests: many heads', async ({app}) => {
 
 test('tests: change over to a kept case', async ({app}) => {
   await app.openTest('Try many heads')
-  await expect(app.button('Change over')).toBeDisabled()
+  // Opening a trial keeps the case from before by itself, and the page may have seen one already.
+  await expect(app.button('Change over')).toBeEnabled({enabled: await app.look(() => lab.case.baseline)})
   const first = await app.value('length')
   await app.button('Keep this case').click()
   await expect(app.button('Change over')).toBeEnabled()
