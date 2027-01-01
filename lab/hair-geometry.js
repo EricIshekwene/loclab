@@ -30,6 +30,9 @@ export function geometry(pos, idx, uv, colors) {
 
 // The centre line of one loc in fine steps, with the radius and a frame at
 // each ring. Everything around the shaft hangs on these rings.
+// A loc is thinner where it starts. Root hairs end at .38 to .73 of its radius
+// (`finish` in groom.js), so the first ring has .58 of it, and five radii on it is full.
+const waist = .42
 export function shaftOf(h, s, {root = false, guide = false} = {}) {
   s = {...s, ...h.traits}
   const R = rng(h.seed ^ 0x2342), p = h.line.map(vector), curve = new T.CatmullRomCurve3(p)
@@ -57,6 +60,10 @@ export function shaftOf(h, s, {root = false, guide = false} = {}) {
       // transition width is local, so a long loose interval stays fibrous.
       const neck = min(s.growth * .56, max(3, h.r * 1.6))
       r *= smooth((dist - s.growth + neck) / max(2.1, neck * 1.22))
+      // And it starts as thin as the bundle of root hairs that runs into it. The
+      // fallen hairs that make a loc thicker than its roots gather further on.
+      // A loc of the growth engine brings its own thickness.
+      if (!h.inside) r *= 1 - waist * (1 - smooth((dist - s.growth * .6) / (5 * h.r)))
     }
     if (!guide && s.arealRoots && h.history?.bound > 0) {
       const tightening = smooth(h.history.bound / 5) * (1 - smooth((h.history.day - h.history.serviceDay) * h.history.rate / 15))

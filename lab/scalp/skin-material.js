@@ -1086,20 +1086,75 @@ Tissue muscleAt(vec2 q){
  t.slope=.45*exp(-6.*bundle.y)*keep(.6)*inward;t.rough=uLayerRough[6];
  return t;
 }
+/** Hollow spaces between random walls, with rounded corners. Each space knows its middle, so it can be there or not as a whole.
+ * @param {vec2} p - place in cells [none]
+ * @param {float} layer - number of the pattern [none]
+ * @param {vec2} inward - receives the direction away from the walls [none]
+ * @param {vec2} middle - receives the way to the middle of the space, in cells [none]
+ * @returns {vec3} distance to the walls, and two random numbers of the space [none]
+ * @equation -ln(sum of exp(-9 d)) / 9 over the walls around, a soft smallest distance
+ * @source assumption, a pattern generator only
+ * @limits searches the 9 cells around
+ */
+vec3 spaceAt(vec2 p,float layer,out vec2 inward,out vec2 middle){
+ vec2 base=floor(p),part=p-base,cell=vec2(0.);
+ float first=1e9,sum=1e-6;
+ middle=vec2(0.);inward=vec2(0.);
+ for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
+  vec2 c=vec2(x,y),at=c+.5+(hash32(base+c,layer).xy-.5)*.9-part;
+  float d=dot(at,at);
+  if(d<first){first=d;middle=at;cell=c;}
+ }
+ for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
+  vec2 c=cell+vec2(x,y),at=c+.5+(hash32(base+c,layer).xy-.5)*.9-part,gap=at-middle;
+  if(dot(gap,gap)<1e-5)continue;
+  vec2 n=normalize(gap);
+  float w=exp(-9.*dot(.5*(middle+at),n));
+  inward-=n*w;sum+=w;
+ }
+ inward/=sum;
+ return vec3(-log(sum)/9.,hash32(base+cell,layer+17.).xy);
+}
 // Skull: smooth outer and inner plate, spongy middle with red marrow.
+/** Share of the cut face of the bone that is marrow, at a depth.
+ * @param {float} share - depth inside the bone, 0 outer to 1 inner face [none]
+ * @returns {float} 0 to 1 [none]
+ * @equation 0.801 exp(-((share - 0.488) / 0.342)^2), without the tiny canals of the two plates, which lie below 0.1 to 0.3
+ * @source Alexander et al. 2017, ARL-TR-7962, table 12: parietal bone of four men, 76 to 86 years old
+ * @limits see geometry.js limits: skull-parts
+ */
+float marrowAt(float share){
+ float d=(share-.488)/.342,holes=.801*exp(-d*d);
+ return holes*smoothstep(.10,.30,holes);
+}
+/** How far from the middle of a wall a space must begin, so that the spaces fill a given share of the face.
+ * @param {float} filled - share of the spaces, 0 to 1 [none]
+ * @returns {float} distance as \`spaceAt\` counts it, in cells [none]
+ * @equation cubic fitted to 600,000 random places in the pattern of \`spaceAt\`
+ * @source calculated, off by at most 0.011 cells
+ * @limits none
+ */
+float wallFor(float filled){return .330+filled*(-.724+filled*(.689-.353*filled));}
 /** Look of the skull.
  * @param {vec2} q - place on the cut face [mm]
  * @param {float} share - depth inside the bone, 0 outer to 1 inner face [none]
+ * @param {float} thick - thickness of the bone [mm]
  * @returns {Tissue} colour, slope, roughness [none]
- * @equation holes where a noise is above 0.5, only in the middle part
+ * @equation rounded spaces of 1.5 and 0.7 mm between random walls. Together they fill the share given by \`marrowAt\`:
+ *  1 - (1 - large)(1 - small), with small = 0.35 of the whole
  * @source 08 X01; parts see geometry.js limits: skull-parts
  * @limits see limits: tissue-look
  */
-Tissue skullAt(vec2 q,float share){
- float f=share+.10*(two(q*.55,61.)-.5),sponge=smoothstep(.27,.33,f)*(1.-smoothstep(.71,.78,f));
- vec2 w=q+.30*warp(q*1.3,63.);
- vec3 big=slopeNoise(w*1.25,65.),small=slopeNoise(w*2.7,66.);
- float field=.45*big.x+.55*small.x,hole=smoothstep(.47,.56,field)*sponge,lines=mix(.5,two(vec2(q.x*1.2,q.y*13.),67.),keep(.08));
+Tissue skullAt(vec2 q,float share,float thick){
+ vec2 w=q+.55*warp(q*.7,63.)+.18*warp(q*2.6,64.),in1,in2,mid1,mid2;
+ vec3 large=spaceAt(w/1.5,65.,in1,mid1),small=spaceAt(w/.7+3.7,66.,in2,mid2);
+ // A space has one depth, that of its middle, so it is round also where the spaces get rare.
+ float f=share+.07*(two(q*.5,61.)-.5),soft=max(.04,.8*tissuePixel),much=marrowAt(f+1.0*mid1.y/thick),few=.35*marrowAt(f+.5*mid2.y/thick);
+ // The two faces of the bone stay closed.
+ float face=.3*(1.-smoothstep(.02,.14,min(share,1.-share))),most=1.-(1.-much)/(1.-.35*much);
+ float wall=wallFor(most)+.16*(two(q*1.3,62.)-.5)+face,rim=wallFor(few)+face;
+ float a=mix(most,smoothstep(wall-.5*soft/1.5,wall+.5*soft/1.5,large.x),keep(.9)),b=mix(few,smoothstep(rim-.5*soft/.7,rim+.5*soft/.7,small.x),keep(.45));
+ float sponge=marrowAt(f)/.8,hole=1.-(1.-a)*(1.-b),lines=mix(.5,two(vec2(q.x*1.2,q.y*13.),67.),keep(.08));
  vec4 pit=cellNoise(q/1.3,68.,1.);
  float speck=(1.-smoothstep(.02,.06,pit.x*1.3))*step(.6,pit.z)*(1.-sponge);
  Tissue t;
@@ -1107,7 +1162,7 @@ Tissue skullAt(vec2 q,float share){
  t.colour=mix(t.colour,uLayer[8]*vec3(.97,.82,.70),.5*sponge);
  t.colour=mix(t.colour,uLayerTwo[8]*(.45+.55*two(q*3.1,70.)),.92*hole);
  t.colour*=1.-.16*speck;
- t.slope=-.55*sponge*smoothstep(.42,.50,field)*(1.-smoothstep(.53,.62,field))*keep(.4)*(.45*1.25*big.yz+.55*2.7*small.yz);
+ t.slope=-.9*keep(.4)*(a>b?in1*a*(1.-a):in2*b*(1.-b));
  t.rough=mix(uLayerRough[8],.34,hole);
  return t;
 }
@@ -1174,7 +1229,7 @@ Tissue tissueAt(out vec2 q){
   blend(t,l,s);
  }
  s=smoothstep(-soft,soft,d-lining);
- if(s>0.)blend(t,skullAt(q,(d-lining)/max(.1,skull-lining)),s);
+ if(s>0.)blend(t,skullAt(q,(d-lining)/max(.1,skull-lining),max(.1,skull-lining)),s);
  return t;
 }
 `
