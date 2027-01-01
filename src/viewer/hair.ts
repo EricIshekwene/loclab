@@ -3,7 +3,7 @@
 // finished drawings along when the guides move.
 import * as THREE from 'three'
 import {pieces} from '../../lab/section.js'
-import {bodyAt, bodyOf, bodyRange, cutFace, endsByChance, endsOfHairs, faceAt, looseAt} from '../../lab/scalp/cut-face.js'
+import {bodyAt, bodyOf, bodyRange, cutFace, endsByChance, endsOfHairs, faceAt, looseAt, ringSize} from '../../lab/scalp/cut-face.js'
 import {constantsOf, defaults} from '../../lab/scalp/evidence.js'
 import {gapsOf} from '../../lab/scalp/gaps.js'
 import {scalpOf} from '../../lab/scalp/settings.js'
@@ -36,13 +36,17 @@ const nearRoot = .55e6, nearLength = 7.4e3
 // and for a millimetre of a loc whose hairs have not been made yet.
 const fullPoint = 24, fullRing = 1208, fullLength = 46e3
 
-interface Part { object: THREE.Line | THREE.Mesh; geometry: THREE.BufferGeometry; cuts: Uint32Array; batch: number; ribbon: boolean; packed: boolean }
+interface Part {
+  object: THREE.Line | THREE.Mesh; geometry: THREE.BufferGeometry; cuts: Uint32Array; batch: number; ribbon: boolean; packed: boolean
+  piece: number; steps: number // Of a ribbon in full detail: how long its pieces are [mm], and in how many steps each of them bends now.
+}
 interface Drawn {
   key: string; level: Level; rest: Float32Array; length: number; radius: number; parts: Part[]; core: THREE.Mesh; tufts: THREE.Mesh | null; section: Section
   bytes: number; seen: number; picture: THREE.Texture | null
   pores: THREE.Texture | null // Of a square of scalp: the hole of each hair.
   fates: {of: Fates; cut?: Cut; rows: number[][]; texture: THREE.DataTexture; count: number} | null
   cut?: Cut; cutOf?: Fates; faces: THREE.Mesh[] // The part of the loc that is shown, and the faces where it was cut through.
+  bare?: boolean // Hairs were taken out at its root, so one sees where it begins.
   body?: ReturnType<typeof bodyOf>
   ends?: {name: string; lists: Float32Array[] | null} // All hairs of a loc of real hairs at the places where it is cut, once a helper has sent them.
   face: (arrays: Face, layer: number) => void
@@ -299,14 +303,14 @@ export class HairLayer {
         const cuts = s.cuts.slice(b * wide, (b + 1) * wide), first = cuts[0]
         if (cuts[2 * shares] - first < 2) continue
         const g = new THREE.InstancedBufferGeometry()
-        g.setAttribute('corner', ribbonCorners); g.setIndex(ribbonIndex)
+        g.setAttribute('corner', ribbons[0].corner); g.setIndex(ribbons[0].index)
         g.setAttribute('place0', new THREE.InterleavedBufferAttribute(place, 4, 4 * first))
         g.setAttribute('place1', new THREE.InterleavedBufferAttribute(place, 4, 4 * (first + 1)))
         g.setAttribute('pack0', new THREE.InterleavedBufferAttribute(pack, 2, 2 * first))
         g.setAttribute('pack1', new THREE.InterleavedBufferAttribute(pack, 2, 2 * (first + 1)))
         g.boundingSphere = bound
         const object = new THREE.Mesh(g, section.plot ? this.plotLook(false) : this.look(true, false, 0))
-        parts.push({object, geometry: g, cuts, batch: b, ribbon: true, packed: false})
+        parts.push({object, geometry: g, cuts, batch: b, ribbon: true, packed: false, piece: pieceOf(s.place, first, cuts[2 * shares]), steps: 1})
       }
     } else {
       // The hairs near the scalp are the first batch. They are thinner than a
@@ -319,11 +323,11 @@ export class HairLayer {
         const cuts = s.cuts.slice(b * wide, (b + 1) * wide), first = cuts[0] - end
         if (cuts[2 * shares] - cuts[0] < 2) continue
         const g = new THREE.InstancedBufferGeometry()
-        g.setAttribute('corner', ribbonCorners); g.setIndex(ribbonIndex)
+        g.setAttribute('corner', ribbons[0].corner); g.setIndex(ribbons[0].index)
         g.setAttribute('pack0', new THREE.InterleavedBufferAttribute(rest, 4, 4 * first))
         g.setAttribute('pack1', new THREE.InterleavedBufferAttribute(rest, 4, 4 * (first + 1)))
         g.boundingSphere = bound
-        parts.push({object: new THREE.Mesh(g, this.look(true, true, 0)), geometry: g, cuts, batch: b, ribbon: true, packed: true})
+        parts.push({object: new THREE.Mesh(g, this.look(true, true, 0)), geometry: g, cuts, batch: b, ribbon: true, packed: true, piece: 0, steps: 1})
       }
       for (let b = 0; b < lines; b++) {
         const cuts = s.cuts.slice(b * wide, (b + 1) * wide)
@@ -332,7 +336,7 @@ export class HairLayer {
         g.setAttribute('pack', pack); g.setIndex(index)
         g.boundingSphere = bound
         const object = new THREE.Line(g, this.look(false, true, 0))
-        parts.push({object, geometry: g, cuts, batch: b, ribbon: false, packed: true})
+        parts.push({object, geometry: g, cuts, batch: b, ribbon: false, packed: true, piece: 0, steps: 1})
       }
     }
     const g = new THREE.BufferGeometry()
@@ -424,18 +428,22 @@ export class HairLayer {
 
   // Fits a drawing to the part of its loc that is there: which rings of its body are drawn, and the faces at the cuts.
   private trim(loc: Loc, d: Drawn) {
-    const cut = this.cuts.get(loc.id), of = this.fates.get(loc.id) ?? whole
-    if (cut === d.cut && (!cut || of === d.cutOf)) return
-    d.cut = cut; d.cutOf = of
+    const cut = this.cuts.get(loc.id), of = this.fates.get(loc.id) ?? whole, {core, strands, body} = d.section
+    // A loc of real hairs begins where they have come together, as wide as it goes on. Where the hairs in front of that are gone,
+    // together with their skin, it is a face with hairs in it and not the closed end of a dark body.
+    const bare = !!body && d.level !== 'draft' && this.cutOut.some(c => c.id === loc.id && c.serials.length > 0)
+    if (cut === d.cut && bare === !!d.bare && (!(cut || bare) || of === d.cutOf)) return
+    d.cut = cut; d.bare = bare; d.cutOf = of
     this.unface(d)
-    const {core, strands, body} = d.section, {geometry} = d.core
-    if (!cut) { geometry.setDrawRange(0, Infinity); return }
-    const [a, b] = this.jointsOf(cut, d.length, d.rest.length / 3), {start, count} = bodyRange(core.place, a, b), seed = loc.row + 1, {rows} = this.fateTable(loc, d)
+    const {geometry} = d.core
+    if (!cut && !bare) { geometry.setDrawRange(0, Infinity); return }
+    const points = d.rest.length / 3, [from, b] = this.jointsOf(cut ?? [0, d.length], d.length, points), a = bare ? Math.max(from, beginOf(core.place)) : from
+    const {start, count} = bodyRange(core.place, a, b), seed = loc.row + 1, {rows} = this.fateTable(loc, d)
     // Close to the skin a loc is only a bundle of hairs. What fills its middle there is not cut, it is left out.
-    const solid = (joint: number) => bodyAt(d.body!, joint, [0, 0, 0, 0])[3] >= d.radius / 2
+    const form = d.body ??= bodyOf(core), solid = (joint: number) => bodyAt(form, joint, [0, 0, 0, 0])[3] >= d.radius / 2
     geometry.setDrawRange(start, solid(b) ? count : 0)
     if (!(b > a)) return
-    const sides = [[a, -1], [b, 1]].filter(([joint, side]) => side < 0 ? joint > 0 : cut[1] < d.length), all = body ? this.endsOf(d, sides.map(([, side]) => cut[side < 0 ? 0 : 1])) : null
+    const sides = [[a, -1], [b, 1]].filter(([joint, side]) => side < 0 ? joint > 0 : !!cut && cut[1] < d.length), all = body ? this.endsOf(d, sides.map(([joint, side]) => side < 0 ? joint * d.length / (points - 1) : cut![1])) : null
     sides.forEach(([joint, side], i) => {
       const face = faceAt(core.place, joint, side)
       // A loc of the growth engine shows the ends of its own hairs, an older one has no hairs inside.
@@ -674,6 +682,9 @@ export class HairLayer {
           // The root hairs are the first batch. Hairs on the surface can be in any. At a cut all of them end.
           p.object.material = d.section.plot ? this.plotLook(!!fates) : this.look(p.ribbon, p.packed, inPicture, !!cut || (!!fates && (p.batch === 0 || fates.bare.length > 0)))
           if (d.section.plot) p.object.customDepthMaterial = this.plotLook(!!fates, true)
+          // From near the pieces of a hair bend, in steps of about 7 pixels. Without a graphics card in two steps at most, and only once the picture stands still.
+          const steps = p.piece && (this.strong || frameUniforms.uMean.value) ? Math.max(1, Math.min(this.strong ? ribbons.length : 2, Math.round(p.piece * inPicture / 7))) : 1
+          if (steps !== p.steps) { p.steps = steps; p.geometry.setAttribute('corner', ribbons[steps - 1].corner); p.geometry.setIndex(ribbons[steps - 1].index) }
           const c = p.cuts
           // Hairs that are stored from the inside to the outside: the outer ones stay.
           const outer = inOrder && p.batch > 0
@@ -698,7 +709,7 @@ export class HairLayer {
     for (const loc of this.order) {
       const d = loc.shown
       if (!d || !loc.inView) continue
-      for (const p of d.parts) all.push([p.object, p.ribbon ? 2 * (p.geometry as THREE.InstancedBufferGeometry).instanceCount : p.geometry.drawRange.count])
+      for (const p of d.parts) all.push([p.object, p.ribbon ? 2 * p.steps * (p.geometry as THREE.InstancedBufferGeometry).instanceCount : p.geometry.drawRange.count])
       if (d.tufts) all.push([d.tufts, 2e4])
       for (const f of d.faces) if (f.layers.isEnabled(layers.hair)) all.push([f, 1e3])
     }
@@ -879,10 +890,26 @@ export class HairLayer {
   }
 }
 
+// The joint at which the hairs of a loc have come together: the first ring of its body that is at least half as wide as the rings behind it.
+// Before that the body is only a thin stem between them, see `tube` in lab/hair/drawing.js.
+function beginOf(place: Float32Array) {
+  const n = ringSize(place), rings = Math.min(40, place.length / 4 / n), half = Math.floor((n - 1) / 2), wide = Array.from({length: rings}, (_, k) => { const a = 4 * n * k, b = a + 4 * half; return Math.hypot(place[a] - place[b], place[a + 1] - place[b + 1], place[a + 2] - place[b + 2]) })
+  const k = wide.findIndex((w, i) => w > .5 * Math.max(...wide.slice(i, i + 8)))
+  return k > 0 ? place[4 * n * k + 3] : 0
+}
+
 const eye = new THREE.Vector3(), point = new THREE.Vector3(), view = new THREE.Matrix4(), inverse = new THREE.Matrix4()
 const frustum = new THREE.Frustum(), sphere = new THREE.Sphere()
-const ribbonCorners = new THREE.BufferAttribute(new Float32Array([-1, 0, 1, 0, -1, 1, 1, 1]), 2)
-const ribbonIndex = new THREE.BufferAttribute(new Uint16Array([0, 1, 2, 2, 1, 3]), 1)
+// A piece of a hair as a ribbon: two corners at its start and two at its end, and where it bends in steps, two more after each step.
+const ribbons = [1, 2, 3, 4].map(steps => ({
+  corner: new THREE.BufferAttribute(Float32Array.from({length: 4 * (steps + 1)}, (_, i) => i % 2 ? Math.floor(i / 4) / steps : i % 4 - 1), 2),
+  index: new THREE.BufferAttribute(Uint16Array.from({length: 6 * steps}, (_, i) => 2 * Math.floor(i / 6) + [0, 1, 2, 2, 1, 3][i % 6]), 1),
+}))
+// How far two points of a hair lie apart, in the middle of some of them [mm].
+function pieceOf(place: Float32Array, from: number, to: number) {
+  const some = Array.from({length: 63}, (_, i) => { const a = 4 * Math.floor(from + (i + .5) / 63 * (to - from - 1)); return Math.hypot(place[a + 4] - place[a], place[a + 5] - place[a + 1], place[a + 6] - place[a + 2]) })
+  return some.sort((a, b) => a - b)[31]
+}
 // A loc whose hairs are all where they belong.
 const whole: Fates = {roots: new Map(), bare: []}
 export {lightUniforms}

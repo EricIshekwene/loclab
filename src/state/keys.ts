@@ -18,6 +18,7 @@ let byKeys = false
 // What only stands there because the pointer rests on something does not take the keys for itself: a name, and an explanation that does not hold the focus.
 const passing = (e: Element) => e.matches('[data-slot=tooltip-content]') || e.matches('[data-slot=popover-content]') && !e.contains(document.activeElement)
 const windows = '[role=dialog][data-open], [role=alertdialog][data-open]', notes = '[data-slot=tooltip-content][data-open], [data-slot=popover-content][data-open]'
+const lists = '[role=listbox], [role=menu]'
 const all = (what: string) => [...document.querySelectorAll(what)]
 
 export function useKeys() {
@@ -27,6 +28,8 @@ export function useKeys() {
     const press = (e: KeyboardEvent) => {
       if (e === done) return
       done = e
+      // Without a picture there is nothing to work on.
+      if (!lab.viewer) return
       const {state} = lab, at = e.target as HTMLElement, mod = e.metaKey || e.ctrlKey, key = e.key.toLowerCase()
       if (key === 'tab' || key.startsWith('arrow') && at.closest(controls)) byKeys = true
       const typing = at.matches('input:not([type=range]), textarea, [contenteditable]') || !!at.closest('[role=listbox], [role=menu]'), back = !typing || at.dataset.slot === 'number-field' && at.dataset.typing === undefined
@@ -63,8 +66,19 @@ export function useKeys() {
       else return
       e.preventDefault()
     }
-    // At Escape such a name goes, and nobody behind it would hear of the key.
-    const first = (e: KeyboardEvent) => { if (e.key === 'Escape' && all(notes).some(passing)) press(e) }
+    // At Escape such a name goes, and nobody behind it would hear of the key. So a window below it gets one of its own,
+    // unless this one took back what was being typed there, or closed a list that was open in it.
+    const first = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e === done || !all(notes).some(passing)) return
+      if (!all(windows).some(w => !passing(w))) { press(e); return }
+      const at = e.target as HTMLElement, typing = at.dataset.typing
+      if (all(lists).length) return
+      requestAnimationFrame(() => {
+        if (typing !== at.dataset.typing) return
+        done = new KeyboardEvent('keydown', {key: 'Escape', code: 'Escape', bubbles: true, cancelable: true})
+        ;(document.activeElement ?? document.body).dispatchEvent(done)
+      })
+    }
     addEventListener('keydown', first, true)
     addEventListener('keydown', press)
     addEventListener('pointerdown', point, true)

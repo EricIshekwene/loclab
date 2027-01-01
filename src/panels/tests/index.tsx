@@ -2,7 +2,6 @@
 // The card starts as a short list. Each test has a page of its own.
 import type {ComponentType} from 'react'
 import {ChevronRight, Columns3, Dices, Minimize2, Route, Unlink, type LucideProps} from 'lucide-react'
-import {switchKey} from '#lab/hair/settings.js'
 import {Card, closePanel} from '@/components/app/panel'
 import {Note} from '@/components/app/stats'
 import {Button} from '@/components/ui/button'
@@ -27,7 +26,7 @@ export const pages: Test[] = [
 // What stands in place of a test that does not know the locs on screen.
 const NotYet = () => <>
   <Note>This test works with the older kind of locs only, not with real hairs yet.</Note>
-  <Button variant="secondary" size="sm" className="mt-3 w-full" onClick={() => void lab.offer('These are the older locs.', lab.apply({[switchKey]: false}))} hint="Switches “Real hairs only” off. You can undo it.">Change to the older locs</Button>
+  <Button variant="secondary" size="sm" className="mt-3 w-full" onClick={() => void lab.realHairs(false)} hint="Switches “Real hairs only” off. You can undo it.">Change to the older locs</Button>
 </>
 
 export function TestsPanel({className}: {className?: string}) {

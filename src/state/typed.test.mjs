@@ -1,7 +1,7 @@
 // Numbers as people type them in different countries.
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {fitNumber, nearly, readNumber} from './typed.ts'
+import {fitNumber, nearly, readNumber, readTime} from './typed.ts'
 
 test('a comma is a decimal comma unless a large number can be meant', () => {
   for (const [text, max, expected] of [
@@ -30,6 +30,11 @@ test('a length can be typed in another unit, and a comma between thousands count
   for (const [text, limits, expected] of [['12 cm', mm, 120], ['12cm', mm, 120], ['0,12 m', mm, 120], ['120000 µm', mm, 120], ['120000um', mm, 120], ['0.24 mm', um, 240], ['1,200', mm, 1200], ['1,200', {unit: 'mm', min: 0, max: 250}, 1.2]]) assert.equal(readNumber(text, limits), expected, text)
   // Only lengths have other units.
   assert.equal(readNumber('12 cm', {unit: '%'}), null)
+})
+test('a time can be typed with its unit', () => {
+  for (const [text, amount, unit] of [['4 weeks', 4, 'weeks'], ['4w', 4, 'weeks'], ['4 wk', 4, 'weeks'], ['1 week', 1, 'weeks'], ['2 months', 2, 'months'], ['2mo', 2, 'months'], ['1,5 years', 1.5, 'years'], ['1.5 yr.', 1.5, 'years'], ['10 Days', 10, 'days'], ['1,500 d', 1500, 'days']])
+    assert.deepEqual(readTime(text), {amount, unit}, text)
+  for (const text of ['4', '', 'weeks', '4 hours', '4 weeksx', 'four weeks', '1,2,3 days']) assert.equal(readTime(text), null, text)
 })
 test('one slip in a longer word is forgiven', () => {
   for (const [typed, word] of [['lenght', 'length'], ['lengh', 'length'], ['lengthh', 'length'], ['gravty', 'gravity'], ['gravitty', 'gravity'], ['thikness', 'thickness'], ['randm', 'randomize'], ['hari', 'hair']]) assert(nearly(typed, word), typed)

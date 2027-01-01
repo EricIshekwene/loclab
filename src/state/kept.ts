@@ -46,13 +46,18 @@ export function markTrying(on: boolean) { const [own] = stores(); try { if (on) 
 /** The last case of an earlier visit. */
 export function readLast(): Kept | null { const last = stores()[1]; return last ? read(last) : null }
 
-/** Keeps the light part. It is small enough for the last moment of a page. */
+// The last case is the one that was changed last. Another tab may have changed its own after this one, and leaving this one doesn't make it newer.
+function laterElsewhere(time: number) {
+  try { const other = JSON.parse(stores()[1]?.getItem(about) ?? 'null') as Kept | null; return !!other && other.time > time && JSON.parse(other.mark)[0][0] !== page } catch { return false }
+}
+/** Keeps the light part. It is small enough for the last moment of a page. `time` is when the case was changed last. False where the browser keeps nothing for a reload. */
 export function keepLight(kept: Omit<Kept, 'file'>) {
-  const text = JSON.stringify(kept)
-  for (const store of stores()) try { store.setItem(about, text) } catch { /* A full or forbidden storage: then a reload starts anew. */ }
+  const text = JSON.stringify(kept), [own, last] = stores(), put = (store?: Storage) => { try { store!.setItem(about, text); return true } catch { return false } }
+  if (!laterElsewhere(kept.time)) put(last)
+  return put(own)
 }
 /** Keeps the whole case. Where it does not fit, the light part has to do. */
-export function keepWhole(mark: string, file: object) {
-  const text = mark + '\n' + JSON.stringify(file)
-  for (const store of stores()) try { store.setItem(whole, text) } catch { try { store.removeItem(whole) } catch { /* as above */ } }
+export function keepWhole(mark: string, file: object, time: number) {
+  const text = mark + '\n' + JSON.stringify(file), [own, last] = stores()
+  for (const store of laterElsewhere(time) ? [own] : [own, last]) try { store?.setItem(whole, text) } catch { try { store.removeItem(whole) } catch { /* as above */ } }
 }

@@ -34,6 +34,33 @@ async function tight(app, id, share, more = 1.04) {
   return [from, to]
 }
 
+// The simulator can be in the middle of a long step. Until it was done, the label told a force although nobody pulled any more.
+test('tools: letting go is heard at once', async ({app}) => {
+  const {page} = app, [id] = await pair(app), label = page.getByRole('group', {name: 'Loc ' + id})
+  await page.keyboard.press('p'); await expect(app.hand).toBeVisible()
+  const [from, to] = await tight(app, id, .55)
+  await app.drag(from, to, async () => {
+    await expect(label).toContainText(/skin rises \d/)
+    await app.look(() => { const {sim} = lab.client; window.late = []; window.hear = sim.onmessage; sim.onmessage = e => { window.late.push(e) } })
+  })
+  await expect(label).toContainText(/highest pull \d/); await expect(label).not.toContainText('skin rises')
+  await app.look(() => { const {sim} = lab.client; sim.onmessage = window.hear; for (const e of window.late) window.hear(e) })
+  await expect(label).toContainText(/highest pull \d/)
+})
+
+// The label lay over the locs, which are small on a phone.
+test('tools: on a small screen the bar tells the force', async ({app}) => {
+  if (!app.phone) return
+  const [id] = await pair(app), label = app.page.getByRole('group', {name: 'Loc ' + id})
+  await app.page.keyboard.press('p'); await app.hand.evaluate(e => Promise.all(e.getAnimations().map(a => a.finished)))
+  const bar = await app.hand.boundingBox(), [from, to] = await tight(app, id, .55)
+  await app.drag(from, to, async () => {
+    await expect(label).toContainText(/ g · [\d.]+ N/); await expect(label).toHaveCount(1); const box = await label.boundingBox()
+    expect(Math.abs(box.y - bar.y)).toBeLessThan(3); expect(box.height).toBeCloseTo(bar.height, 0)
+  })
+  await expect(app.hand).toBeVisible()
+})
+
 test('tools: pull a loc', async ({app}) => {
   // After a hard pull the skin takes up to 40 s to sink back.
   test.setTimeout(150_000)
@@ -113,7 +140,12 @@ test('tools: hairs lost', async ({app}) => {
   const [id] = await pair(app), lost = () => app.look(() => { const l = lab.case.readings?.lost; return l ? l.release + l.break + l.cut : 0 })
   await app.page.keyboard.press('p')
   const [from, to] = await tight(app, id, .5, 1.3)
-  await app.drag(from, to, {steps: 14, wait: 40}, () => expect.poll(lost).toBeGreaterThan(0))
+  await app.drag(from, to, {steps: 14, wait: 40}, async () => {
+    await expect.poll(lost).toBeGreaterThan(0)
+    // The hand hears of it while it pulls, not only afterwards.
+    await expect(app.page.getByRole('group', {name: 'Loc ' + id})).toContainText(/\d hairs? lost/)
+  })
+  await expect(app.told(/lost \d+ hairs?.*Highest pull/)).toBeVisible()
   await app.openCard('Tools')
   await expect(app.card).toContainText(/Hairs lost: [\d,]+/)
   // At rest again they are still gone. More may have come out while the loc fell back.
@@ -269,6 +301,8 @@ test('tools: the head', async ({app}) => {
   const fold = await app.unfold('Turn or move the head'), turned = async () => 1 - Math.abs((await pose()).turn[3]), moved = async () => Math.hypot(...(await pose()).place)
   // Where the two locs grow on the screen.
   const roots = () => app.look(() => lab.viewer.hair.locs.map(({live}) => { const p = lab.viewer.locate(live.subarray(0, 3)); return [p.x, p.y] }))
+  // How many degrees the last joints of each loc hang beside straight down.
+  const slant = () => app.look(() => lab.viewer.hair.locs.map(({live}) => { const a = live.length - 39, [x, y, z] = [0, 1, 2].map(k => live[live.length - 3 + k] - live[a + k]); return Math.atan2(Math.hypot(x, y), -z) * 180 / Math.PI })), hung = await slant()
   await fold.getByRole('button', {name: 'Turn the head'}).click(); await app.still(); await app.landed()
   const stood = await roots()
   await expect(app.card).toContainText('A drag turns the head now.'); await expect(app.card.getByText('Real physics', {exact: true})).toHaveCount(1)
@@ -289,6 +323,9 @@ test('tools: the head', async ({app}) => {
   await page.evaluate(() => document.activeElement.blur())
   await page.keyboard.press('r'); await expect.poll(turned).toBeLessThan(1e-6)
   await page.keyboard.press('Escape'); expect(await tool(app)).toBe('look')
+  // The locs hang straight down again, with physics and after it. They once stayed in the slant of the turned head.
+  await app.physics(false)
+  await expect.poll(async () => Math.max(...(await slant()).map((angle, i) => Math.abs(angle - hung[i]))), {message: 'degrees from where the end of a loc hung'}).toBeLessThan(.5)
 })
 
 test('tools: two locs', async ({app}) => {

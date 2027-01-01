@@ -772,7 +772,8 @@ export class Simulation {
       if (!scalp.records.has(h.id) && !this.hairs.has(this.keyOf(rest))) { this.shapeOf(rest); return true }
       const shown = independent && this.drawnFrom.find(b => b.id === h.id)
       if (shown && !this.hairs.has(this.keyOf(shown))) { this.shapeOf(shown); return true }
-      if (shown && !this.surfaces.has(this.keyOf(shown))) { this.surfaceFor(shown); return true }
+      // A loc of real hairs has no painted surface whose hairs could be taken.
+      if (shown && !grown(this.settings) && !this.surfaces.has(this.keyOf(shown))) { this.surfaceFor(shown); return true }
       if (scalp.prepareLoc(h.id)) return true
       if (independent && scalp.prepare(null, h.id)) return true
     }
@@ -2654,7 +2655,7 @@ export class Simulation {
       background: own(s.patch ? this.inventory.filter(h => !this.pair.includes(h.id)) : []), head: this.head(), ticks: this.ticks, camera,
       crossing: this.crossing, probes: placed ? this.probesAtHome() : this.probes, archive: [...this.archive],
       metrics: {...this.engine.metrics(this.strands, this.facade), clearance: clearance(this.strands)}, peaks: this.peaks, display, trace: traced,
-      ...(this.living ? {scalp: this.living.toJSON(), pulled: this.pulled.records} : {}), ...(placed ? {settling: true} : {}),
+      ...(this.living ? {scalp: this.living.toJSON(), pulled: this.pulled.records} : {}), ...(placed ? {settling: true} : this.living && this.playing && !exact ? {moving: true} : {}),
     }
   }
 

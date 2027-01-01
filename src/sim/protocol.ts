@@ -72,6 +72,8 @@ export interface Readings {
   of: {id: string; kind?: HairKind; serial?: number} | null
   // Hairs that are missing today or stand shorter, because a hand took them.
   lost: {release: number; break: number; cut: number}
+  // Hairs that came out or snapped since the hand took hold of this loc.
+  gave: number
 }
 
 // A new set of guides to draw. Hairs are generated for exactly this pose.

@@ -25,17 +25,18 @@ export function Layers({screen}: {screen: Screen}) {
   const [boneUp, setBoneUp] = useState(false), labels = useMemo(() => boneUp ? found.toReversed() : found, [found, boneUp])
   useEffect(() => {
     if (under === null) return
-    let over = false, shown = found
+    let over = false
     const place = () => {
-      const {viewer} = lab, all = viewer.layerNames, now = all === found ? labels : all
-      if (all !== shown) { shown = all; setFound(all) }
+      const {viewer} = lab, all = viewer.layerNames
+      // The names come together with the first picture that shows their layers.
+      if (all !== found) return () => { if (!over) setFound(all) }
       if (all.length > 1 && !viewer.rig.busy && !viewer.dragging) {
         const rise = viewer.locate(all[0].point).y - viewer.locate(all.at(-1)!.point).y
         if (Math.abs(rise) > 6) setBoneUp(rise > 0)
       }
       const box = card.current, rows = box ? [...box.querySelectorAll('[data-layer]')] : []
-      if (!box || !lines.current || rows.length !== now.length) return
-      const left = box.getBoundingClientRect().left, seen = viewer.facesCut(), spots = viewer.layerSpots(now), drawn = spots.map((spot, i) => {
+      if (!box || !lines.current || rows.length !== labels.length) return
+      const left = box.getBoundingClientRect().left, seen = viewer.facesCut(), spots = viewer.layerSpots(labels), drawn = spots.map((spot, i) => {
         const row = rows[i].getBoundingClientRect(), y = row.top + row.height / 2
         return seen && spot.inside && spot.x < left ? {spot, ends: [[left - (wide ? 14 : 8), y], [left, y]]} : null
       })
@@ -50,7 +51,7 @@ export function Layers({screen}: {screen: Screen}) {
         })
       }
     }
-    place()?.()
+    if (lab.viewer.layerNames === found) place()?.(); else lab.viewer.invalidate()
     const stop = lab.onFrame(place)
     return () => { over = true; stop() }
   }, [under, found, labels, wide])

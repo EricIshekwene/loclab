@@ -34,3 +34,14 @@ for (const [name, settings, most] of [['an older loc', {ageDays: 40}, 0], ['a lo
       assert.ok(drawn < stats.drawn, `${level} is lighter than full detail`)
     }
   })
+
+// Its loops are up to 14 mm long. On a shorter loc they began below the root, where there is nothing.
+test('the loose hairs of a very short loc stay on it', async () => {
+  await insideAll()
+  const sim = new Simulation(engine, 'pair').open({'hair.on': true, 'hair.coilRise': .05, ageDays: 200})
+  for (const h of sim.owners()) {
+    assert.ok(h.L < 14, `${h.id} is ${h.L} mm long`)
+    const {points, joint, starts} = sim.surfaceFor(h), last = h.line.length - 1
+    assert.ok(starts.length > 20); assert.ok(points.every(Number.isFinite)); assert.ok(joint.every(j => j >= 0 && j <= last))
+  }
+})

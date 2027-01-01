@@ -77,6 +77,20 @@ test('access: an explanation', async ({app}) => {
   await app.look(() => lab.store.set({plan: null}))
 })
 
+// A tip that stood open over a window took the key for itself.
+test('access: one Esc for a window under a tip', async ({app}) => {
+  if (app.phone) return
+  const {page} = app, box = page.getByRole('dialog', {name: 'Go to an exact time'}), tip = page.locator('[data-slot=tooltip-content][data-open]')
+  const open = async () => { await app.time.getByRole('button', {name: /Type an exact time/}).click(); await expect(box).toBeVisible() }
+  await open(); await box.getByRole('button', {name: 'Watch the hair grow'}).hover(); await expect(tip).toBeVisible()
+  await page.keyboard.press('Escape'); await expect(box).toBeHidden(); await expect(tip).toHaveCount(0)
+  // What can't be taken as it was typed goes first, and the window stays.
+  const field = box.getByRole('spinbutton', {name: 'Time'})
+  await open(); await field.fill('abc'); await box.getByRole('button', {name: 'Watch the hair grow'}).hover(); await expect(tip).toBeVisible()
+  await page.keyboard.press('Escape'); await expect(field).toHaveValue('0'); await page.waitForTimeout(300); await expect(box).toBeVisible()
+  await page.keyboard.press('Escape'); await expect(box).toBeHidden()
+})
+
 test('access: keyboard only', async ({app}) => {
   test.skip(app.phone, 'a phone has no keyboard')
   const {page} = app, focused = () => page.evaluate(() => { const e = document.activeElement; return e === document.body ? '' : e.getAttribute('aria-label') || e.textContent.trim() })

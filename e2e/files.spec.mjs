@@ -81,6 +81,42 @@ test('files: save', async ({app}) => {
   await page.keyboard.press('Escape')
 })
 
+// The day on screen was only looked at while time ran, and the file got the one before it.
+test('files: save while the hair grows', async ({app}) => {
+  await app.watchGrowth()
+  await expect.poll(() => app.look(() => lab.state.draft.ageDays ?? 0), {timeout: 30_000}).toBeGreaterThan(8)
+  const {name, json} = await app.file(() => app.menu('Save this case')), day = await app.look(() => lab.case.settings.ageDays)
+  expect(day).toBeGreaterThan(8); expect(json.settings.ageDays).toBe(day); expect(name).toContain(`-day-${day}.json`)
+  await expect(app.told('Time has stopped on that day.')).toBeVisible()
+  expect(await app.look(() => lab.state.growing)).toBe(false)
+})
+
+// Physics is off after a file was opened. Locs that were on their way when it was saved used to hang in the air then.
+test('files: hair that still moves', async ({app}) => {
+  test.setTimeout(150_000)
+  const [id] = await app.look(() => lab.case.pair), line = () => app.look(id => [...lab.viewer.hair.find(id).live], id), apart = (a, b) => Math.max(...a.map((v, i) => Math.abs(v - b[i])))
+  const start = await line()
+  await app.look(() => document.activeElement.blur()); await app.page.keyboard.press('p'); await expect(app.hand).toBeVisible()
+  const from = await app.on(id, .7)
+  await app.drag(from, [from[0] + (from[0] < await app.look(() => innerWidth / 2) ? -60 : 60), from[1] - 30], async () => { await expect.poll(async () => apart(await line(), start), {timeout: 30_000}).toBeGreaterThan(12) })
+  const {json: record} = await app.file(() => app.menu('Save this case'))
+  expect(record.moving).toBe(true)
+  await app.physics(false); await app.still()
+  await choose(app, 'swing.json', JSON.stringify(record)); await expect(app.told('swing.json is open.')).toBeVisible({timeout: 60_000})
+  expect(await app.look(() => lab.state.physics)).toBe(false)
+  await expect.poll(async () => apart(await line(), start), {timeout: 60_000}).toBeLessThan(1)
+  await expect.poll(() => app.look(() => lab.case.playing)).toBe(false)
+
+  // A file that is refused changes nothing, so physics stays on.
+  await app.physics(true); await expect.poll(() => app.look(() => lab.case.playing)).toBe(true)
+  await choose(app, 'torn.json', JSON.stringify({...record, strands: record.strands.map(s => ({...s, line: s.line.map(([x, y, z]) => [x + 3, y, z])}))}))
+  await expect(app.page.locator('[data-sonner-toast][data-type="warning"]').first()).toContainText('Nothing was changed.')
+  const ticks = await app.look(() => lab.case.ticks)
+  expect(await app.look(() => lab.state.physics)).toBe(true); await expect(app.hand).toBeVisible()
+  await app.look(() => lab.ask('hold', {kind: 'loc', id: lab.case.pair[0], index: 12})); await expect.poll(() => app.look(() => lab.case.ticks)).toBeGreaterThan(ticks)
+  await app.look(() => lab.ask('letGo')); await app.physics(false); await app.still()
+})
+
 test('files: grown locs', async ({app}) => {
   await app.given({'hair.on': true, 'hair.retwistEvery': 0, ageDays: 50}, 80_000)
   await app.look(() => lab.addCare({kind: 'wash', day: 20}))

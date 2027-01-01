@@ -131,11 +131,12 @@ void main() {
   vec4 fate = fateOf(first + 1);
   float part = partOf(fate, float(first)), open;
   if (pack0.y >> 24 > 127u || part > .5) { ${outside} return; }
-  Point o;
-  if (end) o = standing(place1, pack1, who, open); else o = standing(place0, pack0, who, open);
-  if (uRootsOnly && o.out_.z > 2.) { ${outside} return; }
   // A stump ends where the hair was cut, also between two points.
-  if (end && part == 0. && fate.z < float(first + 1)) { int also; float light; o.p = mix(standing(place0, pack0, also, light).p, o.p, fate.z - float(first)); }
+  float s = corner.y * (part == 0. && fate.z < float(first + 1) ? fate.z - float(first) : 1.);
+  Point o;
+  if (s <= 0.) o = standing(place0, pack0, who, open); else if (s >= 1.) o = standing(place1, pack1, who, open);
+  else { float before; Point a = standing(place0, pack0, who, before); o = bend(a, standing(place1, pack1, who, open), s); open = mix(before, open, s); }
+  if (uRootsOnly && o.out_.z > 2.) { ${outside} return; }
   mat3 room = mat3(modelMatrix);
   vec4 world = modelMatrix * vec4(o.p, 1.), view = viewMatrix * world;
   vec3 aim = isOrthographic ? vec3(0., 0., 1.) : normalize(-view.xyz), right = cross(mat3(viewMatrix) * room * o.t, aim);

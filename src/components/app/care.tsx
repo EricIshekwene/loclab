@@ -6,7 +6,6 @@ import {ChevronDown, Plus, Repeat, Trash2, X} from 'lucide-react'
 import {cn} from 'cn'
 import {regionAt} from '#lab/hair/areas.js'
 import {regions} from '#lab/hair/events.js'
-import {switchKey} from '#lab/hair/settings.js'
 import {useGrowable, useGrown} from '@/panels/grown'
 import {useSquare} from '@/panels/square'
 import {Button} from '@/components/ui/button'
@@ -18,6 +17,7 @@ import {againOn, common, eventsOf, idle, inPlace, kindsOf, openKinds, placed, us
 import {lab, useCase, useLab, useSettings} from '@/state/lab'
 import {about} from '@/state/time'
 import {reading} from '@/state/reading'
+import {BothDays} from './both-days'
 import {Hint} from './hint'
 import {More, OneOf} from './panel'
 import {reveal} from './reveal'
@@ -135,12 +135,15 @@ function Fields({kind, event, set, remove}: {kind: EventKind; event: CareEvent; 
 function Editor({kind, event}: {kind: EventKind; event: CareEvent}) {
   const [shown, setShown] = useState(event)
   useEffect(() => setShown(event), [event.id, event.day, JSON.stringify(event)])
-  return <Fields kind={kind} event={shown} remove={() => void lab.removeCare(event)} set={change => {
-    const next = {...shown, ...change}
-    if (change.where === undefined && 'where' in change) delete next.where
-    setShown(next)
-    void lab.changeCare(next).then(done => { if (!done) setShown(event) })
-  }} />
+  return <div className="grid gap-2">
+    <Fields kind={kind} event={shown} remove={() => void lab.removeCare(event)} set={change => {
+      const next = {...shown, ...change}
+      if (change.where === undefined && 'where' in change) delete next.where
+      setShown(next)
+      void lab.changeCare(next).then(done => { if (!done) setShown(event) })
+    }} />
+    <BothDays day={shown.day} />
+  </div>
 }
 
 // ---- The list in the card -----------------------------------------------------------
@@ -205,7 +208,8 @@ function Plan() {
         <div className="flex items-center"><p className="flex-1 text-sm font-medium">What is done?</p><Button variant="ghost" size="icon-sm" className="-my-1 -mr-1.5 rounded-full" onClick={close} aria-label="Add nothing" hint="Close this list"><X /></Button></div>
         {choices(first)}
         {groups.length > 0 && <OneOf className="-mb-2">{groups.map(group => { const list = rest.filter(k => k.group === group); return <More key={group} title={group} holds={list.map(k => k.name).join(', ')}>{choices(list)}</More> })}</OneOf>}
-        {missing && <Note>A wash, rain, a night or a cut changes locs of real hairs only. <button type="button" onClick={() => lab.showSetting(switchKey, 'hair')} className="rounded-sm text-primary underline underline-offset-2 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">Turn on “Real hairs only”</button> in the Hair card for them.</Note>}
+        {missing && <div className="grid justify-items-start gap-2 pt-1"><Note>A wash, rain, a night or a cut works on locs of real hairs only. Those are new locs, which start short on day 0.</Note>
+          <Button variant="secondary" size="sm" onClick={() => void lab.realHairs(true)} hint="Undo brings these locs back">Change to real hairs</Button></div>}
       </div>
     )
   }

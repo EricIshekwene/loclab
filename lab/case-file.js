@@ -151,7 +151,7 @@ export function checkedPose(o, independent, guides) {
   // Stiffness and weight can change after the locs were made. Older files don't say so.
   const {stiffness, density} = o.formedWith ?? settings, formedWith = {stiffness, density}
   checkedSettings({...settings, ...formedWith})
-  check(o.settling == null || typeof o.settling === 'boolean')
+  check(o.settling == null || typeof o.settling === 'boolean'); check(o.moving == null || typeof o.moving === 'boolean')
   check(['unlocked', 'seeds', 'growth'].includes(o.scope ?? 'unlocked'))
   check((o.independentPair === true) === independent && (!independent || settings.patch))
 

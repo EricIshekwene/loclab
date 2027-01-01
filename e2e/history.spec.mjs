@@ -118,6 +118,21 @@ test('history: reload and the browser’s Back', async ({browser}, {project}) =>
   await app.context.close()
 })
 
+// The tab that was left last used to become the last case, even if nobody had touched it since.
+test('history: the last case of two tabs', async ({browser}, {project}) => {
+  test.setTimeout(200_000)
+  const app = await alone(browser, project, '/two-locs'), first = app.page
+  const kept = length => app.page.waitForFunction(length => JSON.parse(localStorage.getItem('loclab-case') ?? '{}').light?.settings.length === length, length, {timeout: 20_000})
+  await begun(app); await app.fine(.4); await app.still(); await app.given({length: 90}); await kept(90)
+  const second = app.page = await app.context.newPage()
+  await second.goto('/two-locs?test'); await begun(app); await app.fine(.4); await app.still(); await app.given({length: 60}); await kept(60)
+  await second.goto('about:blank'); await first.goto('about:blank')
+  await second.goto('/?test'); await begun(app); await app.fine(.4); await app.still()
+  await app.menu(/^Open your last case/, 'last case'); await expect(app.told('Your last case is open.')).toBeVisible({timeout: 60_000}); await app.still()
+  expect(await app.look(() => [lab.state.workspace, lab.case.settings.length])).toEqual(['pair', 60])
+  await app.context.close()
+})
+
 test('history: a view chosen before the first one is there', async ({browser}, {project}) => {
   const app = await alone(browser, project, '/')
   await app.page.getByRole('tab', {name: 'Two locs'}).click()

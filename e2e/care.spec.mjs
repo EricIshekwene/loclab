@@ -55,6 +55,34 @@ test('care: a day, a place and its values', async ({app}) => {
   await expect(app.card).toContainText('Nothing besides the habits below.')
 })
 
+// "Turn on" only led to the switch. And nobody knew that it puts other locs on the head.
+test('care: a wash needs locs of real hairs', async ({app}) => {
+  await app.openCard('Growth'); await app.button('Add care on a certain day').click()
+  await expect(chooser(app)).toContainText('Those are new locs, which start short on day 0.')
+  const change = chooser(app).getByRole('button', {name: 'Change to real hairs'})
+  await change.click(); await expect(app.told('New locs, grown hair by hair. They start short on day 0.')).toBeVisible(); await app.still()
+  expect(await app.value('hair.on')).toBe(true)
+  // The list is still open, now with all that can be done to them.
+  await expect(change).toHaveCount(0); await expect(chooser(app).getByRole('button', {name: 'Wash', exact: true})).toBeVisible()
+  await app.look(() => lab.undo()); await app.still(); expect(await app.value('hair.on')).toBe(false)
+})
+
+// What a retwist does could only be seen by typing two days, one after the other.
+test('care: the day before, and the day itself', async ({app}) => {
+  const {page} = app, both = async (name, day, title = name) => {
+    await mark(app, name).click(); const box = page.getByRole('dialog', {name: title, exact: true}), [before, after] = [box.getByRole('button', {name: `Before day ${day - 1}`}), box.getByRole('button', {name: `After day ${day}`})]
+    await before.click(); await app.still(); expect(await app.value('ageDays')).toBe(day - 1); await expect(before).toHaveAttribute('aria-pressed', 'true')
+    // The window stays, so that one can go back and forth.
+    await after.click(); await app.still(); expect(await app.value('ageDays')).toBe(day); await expect(after).toHaveAttribute('aria-pressed', 'true'); await expect(before).toHaveAttribute('aria-pressed', 'false')
+    await page.keyboard.press('Escape'); await expect(box).toHaveCount(0)
+  }
+  await app.given({serviceDay: 90}); await both('Retwist on day 90', 90, 'Retwist')
+  // The habit of a grown head has its own marks.
+  await app.given({...on, ageDays: 0, serviceDay: -1}); await app.look(() => lab.setSpan(91))
+  const day = Number((await time(app).getByRole('button', {name: /^Usual retwist on day/}).first().getAttribute('aria-label')).match(/\d+/)[0])
+  await both(`Usual retwist on day ${day}`, day)
+})
+
 // Nobody saw that a repair had found nothing to do. It stood in the list and on the time track like everything else.
 test('care: nothing came of it', async ({app}) => {
   await app.given({...on, ageDays: 40}); await app.openCard('Growth')

@@ -157,8 +157,9 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
   // loc as well. So the hairs are counted in their list, and a pull is told together with what was pulled.
   const counts = {out: 'release', snapped: 'break', cut: 'cut'} as const, pulls = new WeakMap<Sim, {steps: number; of: Readings['of']}>()
   function readingsOf(sim: Sim): Readings | null {
-    const now = sim.readings as Omit<Readings, 'of'> | null, lost = {release: 0, break: 0, cut: 0}
+    const now = sim.readings as Omit<Readings, 'of' | 'gave'> | null, lost = {release: 0, break: 0, cut: 0}
     if (!now) return null
+    const {since} = sim.living as any, gave = now.kind === 'loc' || now.kind === 'twist' ? since.release + since.break : 0
     for (const {state, stubMm} of (sim.living as any).lost() as Lost[]) if (stubMm < Infinity) lost[counts[state]]++
     // That list is about roots. A hair from the surface of a loc leaves its root where it was.
     for (const {id, gone} of sim.freed as CaseState['released']) if (gone && id.includes('/S')) lost[counts[gone]]++
@@ -167,7 +168,7 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
       if (hair) pulls.set(sim, {steps: history.steps, of: {id: hair.id, kind: hair.kind, serial: hair.serial}})
     } else if (now.kind !== 'none') pulls.set(sim, {steps: history.steps, of: {id: now.loc}})
     const last = pulls.get(sim)
-    return {...now, lost, of: last?.steps === history.steps ? last.of : null}
+    return {...now, lost, gave, of: last?.steps === history.steps ? last.of : null}
   }
   // What a loc holds is counted hair by hair. At the very first opening that comes right after the head is there.
   let early = true
@@ -293,10 +294,14 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
     const known = sims.get(view), sim = known ?? make(view), head = light ? checkedHead(record) : null
     const next = head ? {settings: sim.dressed({...head.settings, patch: sim.settings.patch}) as Settings, edits: head.edits, pair: head.pair, events: head.care} : coming(sim, 'restore', [record])
     if (!await crew.before(sim, next, watch(sim, ticket))) { (last ?? sim).notice('Stopped. The case is as it was.'); return null }
+    // A file that is refused changes nothing, so physics goes on.
+    const went = last?.playing && !last.resting && !!last.living
     if (last) park(last)
-    const opened = history.open(last, sim, () => !head ? sim.restore(record) : known ? sim.adopt(head as Sim) : sim.open({}, head as Sim)) as Partial<Opened>
+    let opened: Partial<Opened>
+    try { opened = history.open(last, sim, () => !head ? sim.restore(record) : known ? sim.adopt(head as Sim) : sim.open({}, head as Sim)) as Partial<Opened> } catch (error) { if (went) { wake(true); live(last!) } throw error }
     sims.set(view, sim)
-    if (moving && !head) { sim.play(); rest(sim) }
+    // Hair that was on its way when the file was made comes to rest here.
+    if ((moving || record.moving) && !head) { sim.play(); rest(sim) }
     if (sim !== last) front(sim)
     report(sim)
     return head ? {view, study: false} : {...opened, view, study: false}

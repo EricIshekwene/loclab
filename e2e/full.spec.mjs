@@ -81,8 +81,9 @@ test('full: the camera never gets into the head', async ({app}) => {
   }
 })
 
-// Each step of a slider costs about a second here. Only the newest one counts.
+// Each step of a slider costs about a second here. Only the newest one counts. All hair of the new day takes about 45 s on the phone size.
 test('full: the time slider does not fall behind', async ({app}) => {
+  test.setTimeout(200_000)
   const [x, y, wide] = await app.time.getByRole('slider', {name: 'Time'}).evaluate(e => { const r = e.closest('[data-hint]').getBoundingClientRect(); return [r.x, r.y + r.height / 2, r.width] })
   await app.look(() => { const {viewer} = lab, {lookAt} = viewer; window.looks = 0; viewer.lookAt = message => { window.looks++; lookAt.call(viewer, message) } })
   await app.drag([x + 1, y], [x + .5 * wide, y], {steps: 40, wait: 25})
@@ -91,7 +92,7 @@ test('full: the time slider does not fall behind', async ({app}) => {
   await expect.poll(() => app.look(() => lab.state.making?.step), {timeout: 40_000}).toBe('hair')
   expect(Date.now() - start, 'ms until the hairs are begun').toBeLessThan(15_000)
   expect(await app.look(() => { delete lab.viewer.lookAt; return window.looks })).toBeLessThan(10)
-  await app.still(); expect(Math.abs(await app.value('ageDays') - 183)).toBeLessThan(8)
+  await app.still(150_000); expect(Math.abs(await app.value('ageDays') - 183)).toBeLessThan(8)
 })
 
 test('full: only locs are pulled', async ({app}) => {
@@ -125,7 +126,7 @@ test('full: only locs are pulled', async ({app}) => {
 test('full: a loc from the side goes over the face', async ({app}) => {
   test.setTimeout(150_000)
   await app.look(() => lab.face('front', true)); await app.landed()
-  await app.page.keyboard.press('p'); await expect.poll(() => app.look(() => lab.case.playing)).toBe(true)
+  await app.page.keyboard.press('p'); await expect.poll(() => app.look(() => lab.case.playing)).toBe(true); await app.landed()
   // A loc that hangs beside the face, and a place over the face beside the eye.
   const {id, from, to} = await app.look(() => {
     const {viewer} = lab, found = []

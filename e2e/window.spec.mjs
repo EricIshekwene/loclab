@@ -107,3 +107,13 @@ test('window: in the middle of the view, and only on the full head', async ({app
   await tab('Full head')
   expect(await state(app)).toEqual({open: false, layers: [], cuts: 0, hairs: 0})
 })
+
+// The hairs whose skin was taken out are not drawn. Behind them one looked at the dark inside of a loc of real hairs, as at a black plate.
+test('window: a loc of real hairs begins with its own hairs', async ({app}) => {
+  await app.given({'hair.on': true, count: 30, ageDays: 24}, 80_000); await app.finished()
+  const id = await app.look(() => lab.viewer.nearest?.() ?? lab.viewer.hair.locs[0].info.id)
+  await open(app, typeof id === 'string' ? id : '')
+  const rows = await app.look(() => lab.viewer.hair.cutOut.filter(c => c.serials.length).map(({id}) => { const loc = lab.viewer.hair.find(id), {level, faces, ends} = loc.detail ?? loc.base; return {id, level, faces: faces.length, hairs: Math.max(0, ...(ends?.lists ?? []).map(l => l.length)) / 12} }))
+  expect(rows.length, 'locs with hairs taken out').toBeGreaterThan(0)
+  for (const {id, level, faces, hairs} of rows) if (level !== 'draft') { expect(faces, `${id}: faces`).toBeGreaterThan(0); expect(hairs, `${id}: hairs in its face`).toBeGreaterThan(30) }
+})
