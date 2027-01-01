@@ -26,7 +26,7 @@ export const regions=Object.freeze(['front','crown','left side','right side','ba
 const comesAway=choice('away','Comes away',['What the loc does not hold','All of it','Nothing at first'],0,'input',[S.choice],'"Nothing at first": it lies in the loc like a hair that fell by itself, and drops out within two weeks if nothing holds it.')
 /** Options that many kinds share. */
 const starts=variables.find(v=>v.key==='start').options
-const part=choice('part','Where',['All of it','New growth','All but the new growth','The ends'],0,'input',[S.choice],'New growth = the 40 mm beside the skin, ends = the last 50 mm.')
+const part=choice('part','Part of the loc',['All of it','New growth','All but the new growth','The ends'],0,'input',[S.choice],'New growth = the 40 mm beside the skin, ends = the last 50 mm.')
 const again=[number('every','Again every','days',0,0,3650,1,'input',[S.choice],'0 = only once.'),number('times','How often','',0,0,10000,1,'input',[S.choice],'0 = for ever. Only counts when it comes again.')]
 /** What is known about a loc before and after such a thing, or that nobody knows it. */
 const fact=(text,evidence,source)=>({fact:Object.freeze({text,evidence,...from(source)})}),unknown=text=>fact(text,assumption,[S.nobody])

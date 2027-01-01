@@ -5,6 +5,7 @@
 // roots.js (what a hand draws apart). Where one of them takes a number of its own, it says where that comes from.
 import {conditioned,drying,heated,hotAir,lime,pool,products,rootPull,tension,treat,treatments,washes} from './agents.js'
 import {strokesOf,sweat,sweatMm,washing} from './life.js'
+import {hookedPerMm} from './loc.js'
 import {exp,pow} from './mathx.js'
 import {draw,purposes as P} from './random.js'
 import {slide,tools} from './roots.js'
@@ -136,9 +137,9 @@ const tipMm=15
 const opened=8
 /** Windings with each neighbour that a pass of a hook makes by mistake, for each loose hair near the skin. @source a patent application on loc tools says that hooks catch hair of the next loc (06-J20); how often is an assumption */
 const caught=.02
-/** What a hook makes between two locs when it makes them one: windings for each loose part of a hair, and more for each mm of it, as many as in a loc that was started with a hook (`starts` in loc.js); and loops of held hair that it draws through the other loc, one in so many mm of hair.
+/** What a hook makes between two locs when it makes them one: windings for each loose part of a hair, and more for each mm of it, as many as in a loc that was started with a hook (`hookedPerMm` in loc.js); and loops of held hair that it draws through the other loc, one in so many mm of hair.
  * @source with a hook two locs are one at once (06-J14): one loop in 100 mm of hair is the assumption that gives this, more than a hand pulls with (6 N) everywhere along two locs that were locked before */
-const hooked=1,hookedPerMm=.2,hookedLoops=.01
+const hooked=1,hookedLoops=.01
 /** Strokes of a bead over the same place in a day. @source assumption */
 const beadRubs=200
 /** What is left of a hair that a fungus breaks [mm]. @source "black dot" ringworm: hair breaks at the skin; the length is an assumption */
