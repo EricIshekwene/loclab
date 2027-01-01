@@ -29,7 +29,7 @@ const starts=variables.find(v=>v.key==='start').options
 const part=choice('part','Part of the loc',['All of it','New growth','All but the new growth','The ends'],0,'input',[S.choice],'New growth = the 40 mm beside the skin, ends = the last 50 mm.')
 const again=[number('every','Again every','days',0,0,3650,1,'input',[S.choice],'0 = only once.'),number('times','How often','',0,0,10000,1,'input',[S.choice],'0 = for ever. Only counts when it comes again.')]
 /** Hair that is worked in, and how: names in the order of `kinds` and `ways` in added.js. */
-const brought=choice('hair','Hair',['Tightly curled human hair','Straight human hair','Synthetic hair with grip','Smooth synthetic hair','A finished loc'],0,assumption,[S.fibres],'The first and the last are like the hair of this head. Smooth hair slides out more easily.'),worked=choice('how','How',['With a hook','Braided in','Wrapped round'],0,professional,[S.extending],'Only a hook ties the hairs of both at once.')
+const brought=choice('hair','Hair',['Tightly curled human hair','Straight human hair','Synthetic hair with grip','Smooth synthetic hair','A finished loc'],0,assumption,[S.fibres],'The first and the last are like the hair of this head. Smooth hair slides out more easily.'),worked=choice('how','How',['With a hook','Braided in','Wrapped round'],0,professional,[S.attaching],'Only a hook ties the hairs of both at once: "most secure and long-lasting", a shop writes. What is braided or wrapped in is easier to take out again.')
 /** What is known about a loc before and after such a thing, or that nobody knows it. */
 const fact=(text,evidence,source)=>({fact:Object.freeze({text,evidence,...from(source)})}),unknown=text=>fact(text,assumption,[S.nobody])
 

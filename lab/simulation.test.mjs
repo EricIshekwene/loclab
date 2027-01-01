@@ -15,8 +15,8 @@ import {Simulation} from './simulation.js'
 createRequire(import.meta.url)('../sim-engine.js')
 const engine = globalThis.LabEngine
 const recorded = JSON.parse(gunzipSync(readFileSync(new URL('./fixtures/before-split.json.gz', import.meta.url))))
-// Locs weighed 130 kg/m³ then. A new case starts from 230, which changes how they hang.
-const then = {density: 130}
+// Locs weighed 130 kg/m³ then, hair stood with 194 per cm² and grew .339 mm a day. A new case starts from other numbers, which changes how they hang and how long they get. The locs stayed in the lines that the generator drew.
+const then = {density: 130, fibreDensity: 194, rate: .339, hangs: false}
 const run = (sim, steps) => { for (let i = 0; i < steps; i++) sim.integrate() }
 
 const scenarios = {
@@ -93,6 +93,9 @@ for (const [workspace, steps] of Object.entries(scenarios)) {
       }, workspace === 'head' ? 9 : 1)
       // That build stretched the test strand between two locs without limit when they moved. Now it keeps its length, see crossing.test.mjs, so there only its ends are compared.
       if (sim.link && gap(sim.link.ends[0].toArray(), sim.owners()[0].line[1]).size) for (const {crossing} of [before, now]) crossing.line = [crossing.line.slice(0, 3), crossing.line.slice(-3)].flat()
+      // The only setting that did not exist then. Every old file gets it in this way.
+      assert.equal(now.settings.hangs, false)
+      delete now.settings.hangs
       const worst = gap(before, now)
       // Browsers and Node round the last digit of a sine differently. Both
       // sides are stored to 1e-6, carried hair paths to 1e-3.
@@ -142,9 +145,12 @@ test('looking at another day changes nothing in the case', () => {
     assert.deepEqual(now.strands.map(h => h.line), sim.strands.map(h => h.rest))
     assert.ok(past.strands.every(h => h._start && h._mat && h.line.length))
     assert.deepEqual(gap(before, picture(sim)), {size: 0, path: ''})
-    // The previewed day is exactly what growing to it generates.
+    // The previewed locs are as long and as thick as the ones that growing to this day generates. They have had less time to find their place, see lab/scalp/hang.test.mjs.
     const other = started(workspace, {ageDays: 90})
-    assert.deepEqual(past.strands.map(h => h.line), other.strands.map(h => h.line))
+    assert.deepEqual(past.strands.map(h => [h.id, h.L, h.radii, h.line.length, h.line[0]]), other.strands.map(h => [h.id, h.L, h.radii, h.line.length, h.line[0]]))
+    // Without hanging, a preview is exactly what growing generates.
+    const [drawn, grown] = [30, 90].map(ageDays => started(workspace, {ageDays, hangs: false}))
+    assert.deepEqual(drawn.look({ageDays: 90}).strands.map(h => h.line), grown.strands.map(h => h.line))
   }
 })
 
@@ -170,6 +176,37 @@ test('a saved case opens again with the same pose, hairs and settings', () => {
   assert.deepEqual(gap(kept, picture(other)), {size: 0, path: ''})
 })
 
+test('a file of the same head opens while the locs on screen still come to rest', () => {
+  const sim = new Simulation(engine, 'pair').open(), view = {camera: {center: [0, 0, 0], height: 90, yaw: .3, pitch: .2}}
+  sim.play()
+  const [x, y, z] = sim.hold({kind: 'loc', id: 'R01.06', index: 20})
+  for (let i = 1; i <= 30; i++) { sim.drag([x + 2 * i, y, z + i]); sim.integrate() }
+  sim.letGo(); run(sim, 30)
+  const file = JSON.parse(JSON.stringify(sim.snapshot(view))), places = file.strands.map(h => h.line)
+  sim.comeToRest(); run(sim, 20)
+  assert.ok(sim.playing && sim.resting, 'the locs are still on their way home')
+  sim.restore(file)
+  assert.deepEqual(sim.strands.map(h => h.line), places)
+})
+
+test('a loc that stands a little beside its root is put onto it, one that stands elsewhere is refused', () => {
+  const sim = new Simulation(engine, 'pair').open(), view = {camera: {center: [0, 0, 0], height: 90, yaw: .3, pitch: .2}}
+  const fileWith = way => {
+    const file = JSON.parse(JSON.stringify(sim.snapshot(view)))
+    for (const p of [...file.strands[1].line, ...file.probes[1].line]) p[0] += way
+    return file
+  }
+  const right = sim.strands[1].line.map(p => p.slice()), other = new Simulation(engine, 'pair').open()
+  // So far stood the loc in a file that LocLab had written itself and then refused.
+  other.restore(fileWith(.0004))
+  assert.ok(other.strands[1].line.every((p, i) => p.every((x, k) => Math.abs(x - right[i][k]) < 1e-9)))
+  // And what is saved from there opens as well.
+  const again = JSON.parse(JSON.stringify(other.snapshot(view)))
+  new Simulation(engine, 'pair').open().restore(again)
+  assert.deepEqual(again.strands[1].line[0], JSON.parse(JSON.stringify(sim.snapshot(view))).strands[1].line[0])
+  assert.throws(() => other.restore(fileWith(.08)), /do not stand on its scalp/)
+})
+
 test('after day 0 the hairs of two older locs are led past each other, from day 0 on', () => {
   const sim = started('pair')
   assert.equal(sim.settleGrowth(), false); assert.equal(sim.carried, null)
@@ -185,10 +222,12 @@ test('after day 0 the hairs of two older locs are led past each other, from day 
 })
 
 test('sections keep their name until something changes them', () => {
-  const sim = started('head'), first = structuredClone(sim.sections)
+  const sim = started('head'), first = structuredClone(sim.sections), {stiffness} = sim.settings
   sim.set('stiffness', .9)
   sim.set('slack', 9)
   assert.deepEqual(sim.sections, first)
+  // Stiffer locs would hang in wider arches once they are laid anew.
+  sim.set('stiffness', stiffness)
   sim.adjust('L01.06', {diameter: 9})
   const changed = sim.sections.filter((s, i) => s.key !== first[i].key).map(s => s.id)
   // Neighbours that touch the thicker loc move with it. Most of the head stays as it was.

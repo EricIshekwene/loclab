@@ -7,7 +7,7 @@ export const timeDefaults={
 }
 export const timeBounds={
   separationDay:[-1,maxElapsedDays,1],ageDays:[0,maxElapsedDays,1],rate:[0,.6,.001],projection:[.1,1,.01],
-  rateSpread:[0,.5,.01],serviceDay:[-1,maxElapsedDays,1],capture:[0,1,.01],idlePct:[0,100,1],hairSpreadPct:[0,65,1],fibreDensity:[80,250,1]
+  rateSpread:[0,.5,.01],serviceDay:[-1,maxElapsedDays,1],capture:[0,1,.01],idlePct:[0,100,1],hairSpreadPct:[0,65,1],fibreDensity:[40,340,1]
 }
 
 function bounded(key,value){

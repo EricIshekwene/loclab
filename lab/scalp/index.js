@@ -16,7 +16,7 @@
 // statement about what is good or bad for a person.
 import {pointPull,springOf,Taut} from './grip.js'
 import {Cap} from './cap.js'
-import {hairSquare,headMap,locLoad,locStiffness,pullWay,wetDensity} from './carry.js'
+import {hairSquare,headMap,locLoad,locStiffness,ownStiffness,ownWeight,pullWay,wetDensity} from './carry.js'
 import {checkSettings,constantsOf} from './evidence.js'
 import {rootRecords} from './follicle.js'
 import {createLedger} from './ledger.js'
@@ -276,7 +276,7 @@ export class Scalp{
   */
  loadOf(loc,line,gravity,density,speeding,held=0,shift=loc.shift){
   const h=loc.strand,radii=h.radii??h.line.map(()=>h.r),neck=loc.origin.map((x,k)=>x+shift[k]) // not a limit: guides of old cases have one radius
-  return locLoad({line,radii,neck,gravity,density:wetDensity(this.settings.wetness,density/1000),speeding,map:this.built.map,held})
+  return locLoad({line,radii,neck,gravity,density:wetDensity(this.settings.wetness,density/1000),speeding,map:this.built.map,held,own:ownWeight(h,this.settings)})
  }
  /** Places and forces that the last two balances saw, for the swing of the locs.
   * @param {object[]} strands - guides now [mm]
@@ -351,12 +351,8 @@ export class Scalp{
    if(kind==='loc'){
     this.seat(place);this.thin(place)
     const loc=this.locs.get(place.id)
-    // Its neck goes on from where it lay, carried along by the gliding scalp.
-    if(loc.stays){
-     const {shift,turn,glide}=loc.stays,now=this.built.cap.slide(loc.uv[0],loc.uv[1],[0,0,0]),{body}=place.site
-     for(let k=0;k<3;k++)body.shift[k]=shift[k]+now[k]-glide[k]
-     body.turn.set(turn);loc.stays=null
-    }
+    // Its neck goes on from where it lies at this moment: the gliding scalp has carried it along, and the way to the last balance may not be walked to its end yet.
+    if(loc.stays){place.site.body.shift.set(loc.shift);place.site.body.turn.set(loc.turn);loc.stays=null}
     // Its hairs hang in it as the last hand has left them.
     if(loc.held){place.site.bundle.ties.relax(loc.held);loc.held=null}
    }
@@ -693,7 +689,7 @@ export class Scalp{
   * @param {number} index - number of the point in the hand [none]
   * @param {number[]} g - weight per mass in head axes [m/s2]
   * @returns {undefined} fills took of the place, once, and bow of its neck
-  * @equation bow moment = K (turn of the loc beyond its root hairs - turn of the neck), both since the hand took hold; K = 2 B / l, B from `locStiffness` times the slider of the case, l = length of the piece whose direction is read
+  * @equation bow moment = K (turn of the loc beyond its root hairs - turn of the neck), both since the hand took hold; K = 2 B / l, B from `locStiffness`, or from the hairs of the loc half way along l (`ownStiffness`), times the slider of the case, l = length of the piece whose direction is read
   * @source a beam of length l that carries one moment all along turns its chord by M l / (2 B) against its end (established)
   * @limits scalp-bow, carry-soft-loc
   */
@@ -706,7 +702,8 @@ export class Scalp{
    loc.before??=this.loadOf(loc,h.line,g,this.dense,null) // not a limit: the first touch counts
    place.took={point:h.line[min(h.line.length-1,Math.round(index))].slice(),moment:loc.before.moment.slice(),turn:Array.from(body.turn),way,long} // not a limit: the hand cannot hold a point behind the tip
   }
-  body.bow={stiffness:2*this.firm*locStiffness({radius:h.r,square:hairSquare(this.settings),density:this.restDensity/1000},this.settings)/long,turn:turnAfter(turnBetween(place.took.way,way),place.took.turn)}
+  const own=ownStiffness(h,this.settings),stiff=own?own(min(h.line.length-1,Math.round((topArc+long/2)/step))):locStiffness({radius:h.r,square:hairSquare(this.settings),density:this.restDensity/1000},this.settings) // not a limit: the number of the nearest joint
+  body.bow={stiffness:2*this.firm*stiff/long,turn:turnAfter(turnBetween(place.took.way,way),place.took.turn)}
  }
  /** Load on the root of a loc that a hand holds.
   * @param {object} place - entry of `sites` [none]

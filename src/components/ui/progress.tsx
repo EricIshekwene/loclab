@@ -44,7 +44,8 @@ function ProgressIndicator({
   return (
     <ProgressPrimitive.Indicator
       data-slot="progress-indicator"
-      className={cn("h-full bg-primary transition-all", className)}
+      // The number beside it is always right, so the bar doesn't lag behind it.
+      className={cn("h-full bg-primary", className)}
       {...props}
     />
   )

@@ -32,7 +32,8 @@ test('a tangle stays the same pair of hairs at the same place since the day on w
  assert.ok(same>.3*before.size,`${same} of ${before.size} are still there`)
 })
 test('every hair of a loc can be asked what it is tangled with, and the other hair says the same',()=>{
- const s={...base,ageDays:160},rows=recordOf(one,s),{loc}=grownTo(one,s);const called=x=>`${x.hole} ${x.generation} ${x.part}`;let own=0,out=0;const known=new Map();assert.equal(new Set(rows.map(called)).size,rows.length,'every hair has a name of its own');for(const r of rows){const t=tanglesOf(one,s,r);assert.ok(t,`${r.id} ${r.generation} ${r.part}`);assert.equal(t.standing,!['fallen','broken off'].includes(r.state));known.set(called(r),t)}
+ // Nobody separates the roots and nobody retwists, so that there are tangles with the neighbours too.
+ const s={...base,ageDays:160,'hair.retwistEvery':0,'hair.separateBy':0},rows=recordOf(one,s),{loc}=grownTo(one,s);const called=x=>`${x.hole} ${x.generation} ${x.part}`;let own=0,out=0;const known=new Map();assert.equal(new Set(rows.map(called)).size,rows.length,'every hair has a name of its own');for(const r of rows){const t=tanglesOf(one,s,r);assert.ok(t,`${r.id} ${r.generation} ${r.part}`);assert.equal(t.standing,!['fallen','broken off'].includes(r.state));known.set(called(r),t)}
  for(const [key,t] of known){let was=-1;for(const x of t.tangles){
   assert.ok(x.mm>=was-1e-9,'from the root end to the tip');was=x.mm;assert.ok(x.height>=0&&x.since>=0&&x.since+x.days===160)
   if(!x.with){assert.ok(loc.plot.ids.includes(x.to));out++;continue}

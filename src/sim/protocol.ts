@@ -8,6 +8,14 @@ export type Level = 'draft' | 'far' | 'near' | 'mid' | 'full' | 'core'
 export const remakes = new Set(['set', 'setTogether', 'grow', 'adjust', 'redrawLengths', 'randomize', 'loadPreset', 'setEvents', 'addEvent', 'removeEvent', 'undo', 'redo', 'swapBaseline'])
 // These settings act on motion only. They need no new hair.
 export const motionKeys = new Set(['gravity', 'stiffness', 'damping', 'density'])
+// Settings of the scalp that give the hairs on screen another shape: single hairs leave the skin in another way or get another
+// width, and locs hang in another way (`hangKeys` in lab/scalp/hang.js). All others say how firmly something holds, or what the skin looks like.
+const shaping = {
+  square: new Set(['exitBlend', 'exitScatter', 'directionScatter', 'unitDensity', 'follicleTurn', 'hairWide', 'hairThin', 'hairSpread']),
+  locs: new Set(['hairWide', 'hairThin', 'hairSpread', 'hairModulus', 'weakShare', 'wetness', 'locBend']),
+}
+/** Does a change of this setting give other hair, so that the picture of now has to wait for a new one? */
+export const redraws = (key: string, workspace: Workspace) => !key.startsWith('scalp.') || shaping[workspace === 'scalp' ? 'square' : 'locs'].has(key.slice(6))
 
 // One loc as the viewer needs it. `key` names its exact hairs.
 export interface Row {
@@ -132,6 +140,8 @@ export interface Grown {
   resting: number
   empty: number
   held: number
+  // Outer ends of hairs that broke, which lie in the loc too.
+  parts: number
   lost: number
   lostMm: number
   // Hairs in the loc that somebody worked in: from outside, or of an end that was put back.

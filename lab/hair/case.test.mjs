@@ -8,11 +8,13 @@ import {footprint,production} from '../follicles.js'
 import {rootsOf} from '../scalp/roots.js'
 import {sectionKey} from '../section-key.js'
 import {surface} from './agents.js'
+import {coil} from './fibre.js'
 import {grownTo,livesOf} from './grown.js'
 import {insideFor} from './inside.js'
 import {firstHolds,rootHairs} from './root-hairs.js'
 import {slide} from './roots.js'
 import {valuesOf} from './settings.js'
+import {usual} from './variables.js'
 const {abs,max,min}=Math
 
 const engine=await loadEngine(),camera={center:[0,0,0],height:200,pitch:0,yaw:0};await insideFor(valuesOf(hairBase))
@@ -97,8 +99,14 @@ test('every root hair says what draws the rest of it out of the loc, and how far
 })
 /** Friction of the hair of a piece against clean, healthy hair. */
 const tightAt=(loc,i)=>loc.rough[i]*(1-surface.oils*loc.oil[i])*(1-surface.films*loc.residue[i]/(loc.residue[i]+surface.filmAt))
-/** Drag of the hair of hole k between its tip and a place, in tangles: the law of days.c once more, piece by piece. */
-function drags(loc,k,to){let sum=0;const tip=loc.tipOf(k);for(let i=0;i<loc.size;i++)sum+=max(0,min(to,loc.at(i+1))-max(tip,loc.at(i)))*tightAt(loc,i)*slide.drag*(loc.packing[i]/slide.at)**slide.power*min(1,loc.curled[i])**surface.curlDrag;return sum}
+/** What a winding and a mm of drag hold in hair of this curl, against the usual one. */
+const byCurl=q=>surface.curlLeast+(1-surface.curlLeast)*q**surface.curlDrag
+/** Drag of the hair of hole k between its tip and a place, in tangles: the law of days.c once more, piece by piece. Hair that has left the strands drags through its neighbours, hair that lies side by side in them is held by the grip of the twist. */
+function drags(loc,k,to){
+ let sum=0;const tip=loc.tipOf(k),own=coil(loc.values).curvature/coil(usual).curvature
+ for(let i=0;i<loc.size;i++){const mm=max(0,min(to,loc.at(i+1))-max(tip,loc.at(i))),o=loc.order[i],free=1-o*o*(3-2*o);if(mm>0)sum+=mm*tightAt(loc,i)*(slide.drag*(free*loc.packing[i]/slide.at)**slide.power*byCurl(own*loc.curled[i])+loc.laws.twistHolds*o)}
+ return sum
+}
 test('what a hole does on any day is what the loc has counted, also after hairs were pulled out or shed',()=>{
  const sim=open(300);sim.setEvents([{kind:'pluck',day:50,hairs:150,where:{locs:['L01.06']}},{kind:'shed',day:90,share:30},{kind:'childbirth',day:120},{kind:'pluck',day:300,holes:[4,8],where:{locs:['L01.06']}}]);const h=sim.find('L01.06'),s=sim.settings,count=footprint(h,s).hairs,life=livesOf(h,s,count)
  for(const day of [300,60,200,0,51,50,299]){

@@ -11,7 +11,7 @@ import {draws, extra} from './design.js'
 import {rootDefaults, wearBounds} from './wear.js'
 import {timeBounds} from './growth.js'
 import {hasScalp, scalpBase, scalpGroups, scalpKeys, scalpSettings, startLocks} from './scalp/settings.js'
-import {hairBase, hairKeys, hairSettings, hasHair} from './hair/settings.js'
+import {hairBase, hairKeys, hairSettings, hasHair, withTwins} from './hair/settings.js'
 import {regions as places, squareKeys, squareSettings} from './scalp/square-settings.js'
 
 export const crownPair = ['L01.06', 'R01.06']
@@ -21,23 +21,28 @@ export const stageCurls = [.8, .63, .46, .3, .21]
 export const stageDiameters = [6, 7, 7.5, 8, 9]
 export const patterns = ['Aligned', 'Staggered', 'Uneven']
 
+const {rate, fibreDensity} = withTwins({'hair.growthSpeed': hairBase['hair.growthSpeed'], 'hair.density': hairBase['hair.density']}), twinsOfPerson = {rate, fibreDensity}
 // The complete set of values a new case starts from.
 export const base = {
   ...extra, ...rootDefaults,
   balancedOverhang: true, naturalLocking: true, joinRoots: true, cohesion: 1, cycling: true, productionKey: 0,
   fieldGrowth: true, coherentRoots: true, organicShaft: true, refinePose: true, taperRoot: true, arealRoots: true,
-  idlePct: 12, hairSpreadPct: 24, fibreDensity: 194, count: 134, stage: 3, diameter: 8, length: 151, growth: 9,
+  // Every loc hangs down to rest by its own weight (lab/scalp/hang.js). Cases from before keep the lines that were drawn.
+  hangs: true,
+  idlePct: 12, hairSpreadPct: 24, count: 134, stage: 3, diameter: 8, length: 151, growth: 9,
   gravity: 9.81, seed: 2026, variation: .75, part: .35, bend: .5, patch: false, width: 1, depth: 1, frizz: .65,
   cross: false, finish: .7, curl: .3, tip: .45, pattern: 0, lengthSpread: .75, diameterSpread: .75,
   // Density of a dry loc with the air in it, as `locDensity` in lab/scalp/evidence.js. Cases from before 2027 were saved with 130.
   stiffness: .52, damping: .4, density: 230,
+  // Speed of growth and hairs per cm² are those of the person, in the words of the older locs. Cases from before 2027 were saved with 0.339 and 194.
+  ...twinsOfPerson,
 }
 
 // Files from before these options existed keep the behaviour they were saved with.
 export const olderFileDefaults = {
   ...draws, balancedOverhang: false, naturalLocking: false, joinRoots: true, cohesion: 1, cycling: false,
   wearDays: 7, mixMm: 6, productionKey: 0, fieldGrowth: false, coherentRoots: false, organicShaft: false,
-  refinePose: false, taperRoot: false, arealRoots: false,
+  refinePose: false, taperRoot: false, arealRoots: false, hangs: false,
 }
 
 export const stock = (stage, patch = false) => ({
@@ -94,7 +99,7 @@ const drawn = [
   {key: 'damping', group: 'material', label: 'Damping', min: 0, max: 1, step: .01, evidence: assumption,
     help: 'How quickly a swing dies out. Not calibrated on real locs.', live: true},
   {key: 'density', group: 'material', label: 'Density', unit: 'kg/m³', min: 40, max: 300, step: 1, evidence: assumption,
-    help: 'Mass of a dry loc for its size, with the air in it. It follows from what one seller of locs writes. Nobody has published a weighed loc.', live: true},
+    help: 'Mass of a dry loc for its size, with the air in it. It follows from what one seller of locs writes. Nobody has published a weighed loc. A loc made of real hairs weighs what its hairs weigh.', live: true},
 ]
 
 const loussouarn = 'Loussouarn et al. 2016, DOI 10.1684/ejd.2015.2726'
@@ -132,7 +137,7 @@ export const settings = [...drawn, ...growing]
 // others, under names like `scalp.skinStretch`. See lab/scalp/evidence.js.
 export {hasScalp, scalpBase, scalpGroups, scalpKeys, scalpSettings}
 // So has the growth engine, under names like `hair.growthSpeed`. See lab/hair/variables.js.
-export {hairBase, hairKeys, hairSettings, hasHair}
+export {hairBase, hairKeys, hairSettings, hasHair, withTwins}
 // And of the square in the view of the scalp, see lab/scalp/square-settings.js.
 export {places, squareKeys, squareSettings}
 export const setting = Object.fromEntries([...settings, ...scalpSettings, ...hairSettings, ...squareSettings].map(item => [item.key, item]))

@@ -14,7 +14,7 @@ import {pillShown} from './tool-pill'
 export const command = lab.keyName
 
 export function MenuButton({small = false}: {small?: boolean}) {
-  const shown = useLab(s => s.shown), plot = useCase(c => c.plot)
+  const shown = useLab(s => s.shown), plot = useCase(c => c.plot), coming = useLab(s => s.coming !== null)
   return (
     <div className="pointer-events-auto flex flex-col items-start gap-1.5">
       <Hint text="Open, save, search and everything else" keys={command + 'K'}>
@@ -22,7 +22,8 @@ export function MenuButton({small = false}: {small?: boolean}) {
           <Logo className="size-7" />{!small && <>LocLab<ChevronDown className="text-muted-foreground" /></>}
         </Button>
       </Hint>
-      {(shown || plot) && !small && (
+      {/* While another view opens these would still be the locs of the one before. */}
+      {(shown || plot) && !coming && !small && (
         <p className="tabular rounded-full bg-background/90 px-3 py-0.5 text-xs text-muted-foreground">
           {plot ? `${sizeOf(plot)} · ${whole(plot.hairs)} hairs` : `${shown!.locs} locs · about ${Math.round(shown!.longMm)} mm long today`}
         </p>

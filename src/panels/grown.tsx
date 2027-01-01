@@ -17,7 +17,7 @@ const rows = hairSettings as (Item & {panel: string})[], name = (key: string) =>
 // Which of the engine's cards are on which card here.
 const cards: Record<string, Where> = {Head: 'head', Hair: 'hair', Growth: 'growth', Life: 'growth', Care: 'growth', Surroundings: 'growth'}
 // The first day belongs to the hair, whatever card the engine puts it on.
-const firstDay = ['start', 'startMm', 'startUneven'].map(name)
+const firstDay = ['start', 'startMm', 'startUneven', 'startAreas', 'startAbove'].map(name)
 export const cardOf = (key: string): Where => firstDay.includes(key) ? 'hair' : cards[rows.find(r => r.key === key)?.panel ?? ''] ?? 'growth'
 
 const layout: Record<Where, {top: string[]; folds: Fold[]}> = {
@@ -26,7 +26,7 @@ const layout: Record<Where, {top: string[]; folds: Fold[]}> = {
     folds: [
       {title: 'Shape of the coils', keys: ['coilRise', 'curlSpread', 'curlAlong', 'flipChance'].map(name)},
       {title: 'Thickness and color', keys: ['newHairMm', 'thinning', 'whiteShare'].map(name)},
-      {title: 'Before the locs', keys: ['startUneven', 'before', 'beforeMm'].map(name)},
+      {title: 'Before the locs', keys: ['startUneven', 'startAreas', 'startAbove', 'before', 'beforeMm'].map(name)},
       {title: 'Grip and water', keys: ['friction', 'waterUptake'].map(name)},
     ],
   },
@@ -77,11 +77,12 @@ export const countsOf = (g: Grown): Reading[] => [
   ['Hairs in the scalp', whole(g.standing), `${whole(g.growing)} growing`],
   ['Holes without a hair', whole(g.empty), `of ${whole(g.holes)}`],
   ['Fell out, still in the loc', whole(g.held)],
+  ['Ends that broke off, still in the loc', whole(g.parts)],
   ['Fell out and lost', whole(g.lost)],
   ...(g.added ? [['Worked in by hand', `${whole(g.added)} hairs`, 'added or put back'] as Reading] : []),
   ['Grown since the start', mm(g.grown), 'average hair, pulled straight'],
   ['New since the last retwist', mm(g.since), 'pulled straight'],
-  ['Of that, not held by others', mm(g.fresh)],
+  ['Loose hair at the root', mm(g.fresh), 'pulled straight'],
   ['Free hair between two holds', mm(g.free)],
   ['Locked', share(g.locked), 'under 4 mm free'],
   ['Half locked', share(g.half), '4 to 10 mm'],

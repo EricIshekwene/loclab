@@ -35,7 +35,8 @@ export const limits=[
  {id:'carry-map',where:'headMap',what:'The head is read once into a map of radii and directions with 97 x 121 places. Between them the map is straight. A place beyond the map counts as its edge.',why:'The question "how far is this point from the skin" is asked thousands of times per second.',effect:'The skin is off by 0.01 mm on average and by up to 0.6 mm at the sharpest edges. Below the ears and on the neck there is no map: a loc there never counts as touching.',evidence:'derived'},
  {id:'carry-crop',where:'headMap',what:'In the view with two locs the head ends where the drawn piece of scalp ends. A loc next to the piece hangs free. Below the piece the head is solid.',why:'The loc engine lets locs hang past the piece as well, because nothing else is there.',effect:'A loc pulled right under the piece goes round its edge. On a full head the same loc would lie on the head and could be pulled sideways and up only.',evidence:'derived'},
  {id:'carry-touch',where:'locLoad',what:'A loc lies on the head where its surface is closer than 0.9 mm to the skin. There the head takes the whole part of the load that presses into it, and nothing sideways.',why:'The engine keeps a small gap and has no contact forces that could be read.',effect:'Friction between a resting loc and the head is left out, so its root carries a little too much. The weight of a whole dry loc is about 0.02 N.',evidence:'assumption'},
- {id:'carry-other-locs',where:'locLoad',what:'A loc that lies on other locs is treated as if it hung free of them.',why:'The engine does not tell which loc carries which.',effect:'Lower locs get too little load and upper ones too much, by at most the weight of one loc.',evidence:'assumption'},
+ {id:'carry-other-locs',where:'locLoad',what:'A loc that lies on other locs is treated as if it hung free of them.',why:'At rest every loc carries its own weight, see `hang-alone` in hang.js. What locs push on each other while they move is not handed to the scalp.',effect:'Lower locs get too little load and upper ones too much, by at most the weight of one loc.',evidence:'assumption'},
+ {id:'carry-own-hairs',where:'ownWeight, ownStiffness',what:'A loc of real hairs takes its weight and its stiffness from its own hairs. The sliders for the weight of a loc (`density`) and for its felt (`locBend`) do nothing to it. Water makes it as much heavier, and as much softer, as it does to any other loc.',why:'The growth of the loc already says how much hair lies at every place and how firmly it is held there.',effect:'Two locs of the same thickness can weigh and bend differently. How stiff the felt in such a loc is was never measured either, see lab/hair/bending.js.',evidence:'assumption'},
  {id:'carry-soft-loc',where:'locStiffness, usualRadius',what:'How stiff a loc is against bending is a guess: its hairs side by side, and the felt between them, which makes a loc 7 mm thick `locBend` times as stiff as its hairs alone. At 4 mm that is 1.3 times, at 12 mm 3.9 times.',why:'Nobody has bent a loc in a test. That felt grows with the fourth power of the thickness, and loose hairs with the second, follows from the theory of beams.',effect:'It decides how far the root turns along when a hand lifts a slack loc, and whether a thick and long loc stands by its own stiffness. Under a pull of more than about 0.1 N the pull decides.',evidence:'assumption'},
  {id:'carry-held-slack',where:'locLoad',what:'A loc that hangs slack between root and hand loads its root with the weight from the root to its lowest point only.',why:'The hand carries the rest.',effect:'The small sideways pull of the sagging part, a few thousandths of a newton, is left out.',evidence:'derived'},
  {id:'carry-way',where:'pullWay',what:'The shortest way round the head is found with 40 points that are pulled tight 60 times.',why:'There is no formula for a real head.',effect:'The way is at most about 1 mm too long on 200 mm.',evidence:'derived'},
@@ -99,6 +100,35 @@ export function headMap({surface,middle,reach,width=1,depth=1,boxes=null}){
  return {columns,rows,reach,radius,normal,placeOf,height}
 }
 
+/** What the pieces of a loc weigh that knows its own hairs.
+ * @param {object} h - guide of the loc; inside.mass = dry weight per mm at every joint, from lab/hair/bending.js [g/mm]
+ * @param {object} settings - scalp settings: wetness [share]
+ * @returns {(Function|null)} weight per length of the piece that ends at joint j, with its water [kg/mm]; null for a loc that is only known by its thickness
+ * @equation mean of both ends of the piece x (1 + (w - 1) wetness), w = weight of a soaked loc over that of a dry one
+ * @source the hairs of the loc, what products have left on it and its beads, see `gramsAt` in lab/hair/bending.js; wetWeight in evidence.js
+ * @limits carry-own-hairs
+ */
+export function ownWeight(h,settings){
+ const m=h.inside?.mass
+ if(!m)return null
+ const water=1e-3*(1+(fixed.wetWeight-1)*settings.wetness)
+ return j=>(m[j]+m[j-1])/2*water
+}
+/** How stiff the pieces of a loc are that knows its own hairs.
+ * @param {object} h - guide of the loc; inside.bend = stiffness against bending at every joint, dry, from lab/hair/bending.js [N mm2]
+ * @param {object} settings - scalp settings: hairModulus, wetness, weakShare [GPa, share, share]
+ * @returns {(Function|null)} bending moment per curvature at joint j, as wet as it is now [N mm2]; null for a loc that is only known by its thickness
+ * @equation B dry x modulus of the hair now / modulus of dry hair
+ * @source `bendingAt` in lab/hair/bending.js; `fibreState` in strand.js
+ * @limits carry-own-hairs
+ */
+export function ownStiffness(h,settings){
+ const b=h.inside?.bend
+ if(!b)return null
+ const soft=fibreState(settings).modulus/fibreState({...settings,wetness:0}).modulus
+ return j=>b[j]*soft
+}
+
 /** Force and turning load that a loc puts on its root in the pose it has now.
  * @param {object} options - the loc and the world around it [see below]
  * @param {number[][]} options.line - points of the loc from the pore to the tip [mm]
@@ -110,12 +140,13 @@ export function headMap({surface,middle,reach,width=1,depth=1,boxes=null}){
  * @param {(object|null)} options.map - result of `headMap`; null leaves the head out [none]
  * @param {number} options.held - number of the point in a hand, 0 for none [none]
  * @param {number} options.from - first point whose weight counts [none]
+ * @param {(Function|null)} options.own - result of `ownWeight`; null weighs the loc by its thickness and its density [kg/mm]
  * @returns {object} {force, moment, weightN, resting}: load on the root [N, N mm], weight of the loc [N], points that lie on the head [none]
  * @equation F = sum m (g - a), half of the mass of every piece at each of its ends, less at every touching point the part of the sum so far that presses into the skin; M = sum (x - neck) x f
  * @source statics of a hanging chain; frictionless support; the same masses as in rods.js
  * @limits carry-touch, carry-other-locs, carry-held-slack; with a hand on the loc the moment is not known from here, only the force is
  */
-export function locLoad({line,radii,neck,gravity,density,speeding=null,map=null,held=0,from=1}){
+export function locLoad({line,radii,neck,gravity,density,speeding=null,map=null,held=0,from=1,own=null}){
  const force=[0,0,0],moment=[0,0,0],n=[0,0,0],last=line.length-1
  let weightN=0,resting=0,end=last
  const g=hypot(...gravity)
@@ -180,7 +211,7 @@ export function locLoad({line,radii,neck,gravity,density,speeding=null,map=null,
  for(let j=last;j>=from;j--){
   const p=line[j],q=line[j-1],long=hypot(p[0]-q[0],p[1]-q[1],p[2]-q[2]),r=(radii[j]+radii[j-1])/2
   // Mass in kg from mm3 and g/cm3; force in N from m/s2.
-  const mass=PI*r*r*long*density*1e-6
+  const mass=own?own(j)*long:PI*r*r*long*density*1e-6
   weightN+=mass*g
   if(j>end)continue
   pull(p,j,mass/2)

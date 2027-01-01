@@ -64,7 +64,7 @@ function spaceFor(places){
  if(places>room){
   room=max(16,2*places) // not a limit: it only grows
   const [f,next,y,then,step,g]=Array.from({length:6},()=>new Float64Array(3*room))
-  space={f,next,y,then,step,g,R:new Float64Array(9*room),press:new Float64Array(room),live:new Int32Array(room),S:new Float64Array(9*room*room)}
+  space={f,next,y,then,step,g,R:new Float64Array(9*room),press:new Float64Array(room),wide:new Uint8Array(room)}
  }
  return space
 }
@@ -141,31 +141,156 @@ function heldAt(one,y,q,press,law){
  return sum
 }
 
-/** Solves a small system of equations whose matrix is symmetric and positive.
- * @param {Float64Array} S - n x n numbers by rows, the lower half is read; becomes its factor [none]
- * @param {Float64Array} g - right side; becomes the solution [none]
- * @param {number} n - number of equations [none]
- * @returns {undefined} changes S and g
- * @equation S = L L^T, L y = g, L^T x = y
- * @source linear algebra (Cholesky)
+// Work space of `resolve`: all matrices of one solution lie in `numbers`, one behind the other.
+let numbers=new Float64Array(1<<16),top=0
+/** Gives room for a matrix in the work space.
+ * @param {number} size - how many numbers it has [none]
+ * @returns {number} where it starts in `numbers`; it is filled with zeros [none]
+ * @equation none, bookkeeping
+ * @source this file
  * @limits none
  */
-function positive(S,g,n){
- for(let i=0;i<n;i++){
-  const p=i*n
-  for(let j=0;j<=i;j++){
-   const q=j*n
-   let sum=S[p+j]
-   for(let k=0;k<j;k++)sum-=S[p+k]*S[q+k]
-   S[p+j]=i===j?sqrt(sum):sum/S[q+j]
+function roomFor(size){
+ if(top+size>numbers.length){const old=numbers;numbers=new Float64Array(2*(top+size));numbers.set(old.subarray(0,top))}
+ const at=top
+ numbers.fill(0,at,at+size);top+=size
+ return at
+}
+/** Writes the equations of the places that touch one loc as one full block.
+ * @param {object} part - the loc [see below]
+ * @param {number[]} part.own - numbers of its touching places [none]
+ * @param {Float64Array} part.block - its matrix, 3 x places squared numbers by rows [mm/N]
+ * @param {number} size - sum of the unknowns of its places [none]
+ * @param {Uint8Array} wide - unknowns of every place: 0, 1 or 3 [none]
+ * @param {Float64Array} R - 9 numbers per place: root of its stiffness, see `resolve` [root of N/mm]
+ * @returns {object} {list: its places that have unknowns; at: where the block starts in `numbers`; stride: length of a row of it} [none]
+ * @equation R^T M R, lower half
+ * @source `balance`
+ * @limits none
+ */
+function blockOf({own,block},size,wide,R){
+ const at=roomFor(size*size),all=3*own.length
+ let row=0
+ for(let p=0;p<own.length;p++){
+  const c=own[p],m=wide[c]
+  let column=0
+  for(let q=0;m&&q<=p;q++){
+   const d=own[q],n=wide[d]
+   for(let i=0;i<m;i++)for(let j=0;j<n;j++){
+    let sum=0
+    for(let k=0;k<3;k++){const left=R[9*c+3*k+i];if(left)for(let e=0;e<3;e++)sum+=left*block[(3*p+k)*all+3*q+e]*R[9*d+3*e+j]}
+    numbers[at+(row+i)*size+column+j]=sum
+   }
+   column+=n
   }
-  let sum=g[i]
-  for(let k=0;k<i;k++)sum-=S[p+k]*g[k]
-  g[i]=sum/S[p+i]
+  row+=m
  }
- for(let i=n-1;i>=0;i--){
-  const x=g[i]/=S[i*n+i]
-  for(let k=0;k<i;k++)g[k]-=S[i*n+k]*x
+ return {list:own.filter(c=>wide[c]),at,stride:size}
+}
+/** Solves the equations of a group. Its matrix is a sum of full blocks, one for every loc, and every touching place
+ * lies in the blocks of its two locs. Two locs at a time become one: the places between them are taken out, and what
+ * is left is the block of both together. So places of locs that are far from each other never meet.
+ * @param {object[]} parts - one per loc: own, its touching places, and block, its matrix, 3 x places squared numbers by rows [none, mm/N]
+ * @param {Uint8Array} wide - unknowns of every place: 0, 1 or 3 [none]
+ * @param {Float64Array} R - 9 numbers per place: root of its stiffness, 3 rows; of a place with one unknown only the first column counts [root of N/mm]
+ * @param {Float64Array} g - right side, 3 numbers per place; becomes the solution [root of N mm]
+ * @returns {undefined} changes g
+ * @equation (1 + R^T M R) g' = g with M = sum of the blocks; L L^T = front of two blocks, as far as the places between both go
+ * @source Cholesky's method taken front by front (Duff and Reid, ACM Transactions on Mathematical Software 9, 1983); the pair that leaves the smallest block comes first (minimum degree)
+ * @limits none
+ */
+function resolve(parts,wide,R,g){
+ const count=wide.length,many=parts.length,homes=new Int32Array(2*count).fill(-1),near=parts.map(()=>new Map()),total=new Float64Array(many),alone=parts.map(()=>false)
+ top=0
+ parts.forEach(({own},a)=>{for(const c of own)if(wide[c]){total[a]+=wide[c];if(homes[2*c]<0)homes[2*c]=a;else homes[2*c+1]=a}})
+ for(let c=0;c<count;c++){
+  const a=homes[2*c],b=homes[2*c+1]
+  if(a<0)continue
+  if(b<0){alone[a]=true;continue}
+  near[a].set(b,(near[a].get(b)??0)+wide[c]);near[b].set(a,(near[b].get(a)??0)+wide[c]) // not a limit: counts from 0
+ }
+ const blocks=parts.map((part,a)=>blockOf(part,total[a],wide,R))
+ const fronts=[],where=new Int32Array(count),seen=new Uint8Array(count)
+ /** Makes one block of two and takes the places out that lie between them, or the places of one loc that touch nothing else.
+  * @param {number} a - number of the first block; it becomes the block of both [none]
+  * @param {(number|null)} b - number of the second one, which is gone afterwards; null for one block alone [none]
+  * @returns {undefined} changes blocks and adds to fronts
+  * @equation F = 1 + R^T M R for the places that go, without the 1 for those that stay; L L^T = F as far as the first go; what stays = F - L L^T
+  * @source Cholesky's method, see `resolve`
+  * @limits none
+  */
+ const merge=(a,b)=>{
+  const X=blocks[a],Y=b===null?null:blocks[b],between=[],rest=[] // not a limit: one block alone
+  if(Y){for(const c of Y.list)seen[c]=1;for(const c of X.list)(seen[c]?between:rest).push(c);for(const c of between)seen[c]=0;for(const c of Y.list)if(seen[c]){rest.push(c);seen[c]=0}} // not a limit: marks, which are taken off again
+  else for(const c of X.list)(homes[2*c+1]<0?between:rest).push(c)
+  const places=between.concat(rest)
+  let size=0,out=0
+  places.forEach((c,k)=>{where[c]=size;size+=wide[c];if(k<between.length)out=size})
+  const F=roomFor(size*size)
+  for(const block of Y?[X,Y]:[X]){
+   let row=0
+   for(const c of block.list){
+    for(let i=0;i<wide[c];i++,row++){
+     const r=where[c]+i
+     let column=0
+     for(const d of block.list){
+      if(column>row)break
+      for(let j=0;j<wide[d]&&column<=row;j++,column++){const k=where[d]+j;numbers[F+(r>k?r*size+k:k*size+r)]+=numbers[block.at+row*block.stride+column]}
+     }
+    }
+   }
+  }
+  const N=numbers
+  for(let i=0;i<size;i++){
+   const p=F+i*size,end=i<out?i+1:out
+   if(i<out)N[p+i]+=1
+   for(let j=0;j<end;j++){
+    const q=F+j*size
+    let sum=N[p+j]
+    for(let k=0;k<j;k++)sum-=N[p+k]*N[q+k]
+    N[p+j]=i===j?sqrt(sum):sum/N[q+j]
+   }
+   for(let j=out;j<=i;j++){
+    const q=F+j*size
+    let sum=0
+    for(let k=0;k<out;k++)sum+=N[p+k]*N[q+k]
+    N[p+j]-=sum
+   }
+  }
+  fronts.push({places,F,size,out})
+  blocks[a]={list:rest,at:F+out*size+out,stride:size}
+  if(Y)blocks[b]=null
+ }
+ alone.forEach((own,a)=>{if(own)merge(a,null)})
+ for(;;){
+  let least=Infinity,a=-1,b=-1
+  for(let x=0;x<many;x++)for(const [y,w] of near[x])if(y>x){const left=total[x]+total[y]-2*w;if(left<least){least=left;a=x;b=y}}
+  if(a<0)break
+  merge(a,b)
+  total[a]=least
+  near[a].delete(b);near[b].delete(a)
+  for(const [y,w] of near[b]){near[y].delete(b);const sum=(near[a].get(y)??0)+w;near[a].set(y,sum);near[y].set(a,sum)} // not a limit: counts from 0
+  near[b].clear()
+ }
+ const line=[]
+ for(const {places,F,size,out} of fronts){
+  line.length=0
+  for(const c of places)for(let i=0;i<wide[c];i++)line.push(3*c+i)
+  for(let i=0;i<size;i++){
+   const p=F+i*size,end=min(i,out) // not a limit: the rows of the places that stay end with the last one that goes
+   let sum=g[line[i]]
+   for(let k=0;k<end;k++)sum-=numbers[p+k]*g[line[k]]
+   g[line[i]]=i<out?sum/numbers[p+i]:sum // not a limit: the places that stay wait for a later front
+  }
+ }
+ for(let f=fronts.length-1;f>=0;f--){
+  const {places,F,size,out}=fronts[f]
+  line.length=0
+  for(const c of places)for(let i=0;i<wide[c];i++)line.push(3*c+i)
+  for(let i=size-1;i>=0;i--){
+   const p=F+i*size,x=i<out?g[line[i]]/=numbers[p+i]:g[line[i]],end=i<out?i:out // not a limit: the places that stay are known already
+   for(let k=0;k<end;k++)g[line[k]]-=numbers[p+k]*x
+  }
  }
 }
 
@@ -178,7 +303,7 @@ function positive(S,g,n){
  * @param {number} list.x - direction from the second to the first loc, with y and z [none]
  * @param {number} list.need - distance of the middle lines at which the surfaces touch [mm]
  * @param {number} list.stiff - 0 for a contact; spring of two locs that have grown together, with ref = at without load [N/mm]
- * @param {Float64Array} M - give of the group: 3 x places squared numbers by rows; way of one place against the other per force on another place [mm/N]
+ * @param {(Float64Array|object[])} M - give of the group: way of one place against the other per force on another place, 3 x places squared numbers by rows; or the same as a sum over its locs, see `Rod.give`: {own, block} with the places that touch a loc and its part of the matrix for them [mm/N]
  * @param {object} law - {locs: as `law` in `push`, mu: friction between two locs [ratio], slip: way at which friction has reached half of its limit [mm]}
  * @returns {number} how often the forces were improved [none]; fills force
  * @equation f = F(y), y = free + M f. Newton's method: f' = R g, (1 + R M R) g = lead + R (y - free) with R R = stiffness; the energy (y - free).f / 2 + sum of `heldAt` must fall
@@ -186,16 +311,31 @@ function positive(S,g,n){
  * @limits couple-rounds, couple-straight
  */
 export function balance(list,M,law){
- const count=list.length,size=3*count,{f,next,y,then,step,g,R,press,live,S}=spaceFor(count)
+ const count=list.length,size=3*count,{f,next,y,then,step,g,R,press,wide:widths}=spaceFor(count),wide=widths.subarray(0,count),parts=Array.isArray(M)?M:[{own:list.map((_,c)=>c),block:M}]
  /** Where the places go under forces.
   * @param {Float64Array} forces - 3 per place [N]
   * @param {Float64Array} out - receives the ways, 3 per place [mm]
   * @returns {undefined} fills out
-  * @equation free + M f
+  * @equation free + sum of the blocks times f
   * @source `Rod.give`
   * @limits none
   */
- const move=(forces,out)=>{for(let i=0;i<size;i++){let sum=list[i/3|0].free[i%3];for(let j=0,p=i*size;j<size;j++)sum+=M[p+j]*forces[j];out[i]=sum}}
+ const move=(forces,out)=>{
+  for(let c=0;c<count;c++)for(let k=0;k<3;k++)out[3*c+k]=list[c].free[k]
+  for(const {own,block} of parts){
+   const all=3*own.length
+   for(let p=0;p<own.length;p++){
+    const a=3*own[p],r=3*p*all
+    let x=0,v=0,z=0
+    for(let q=0;q<own.length;q++){
+     const b=3*own[q],l=forces[b],m=forces[b+1],n=forces[b+2],at=r+3*q
+     if(!l&&!m&&!n)continue
+     x+=block[at]*l+block[at+1]*m+block[at+2]*n;v+=block[at+all]*l+block[at+all+1]*m+block[at+all+2]*n;z+=block[at+2*all]*l+block[at+2*all+1]*m+block[at+2*all+2]*n
+    }
+    out[a]+=x;out[a+1]+=v;out[a+2]+=z
+   }
+  }
+ }
  // Start with the forces that the places have as they lie now.
  y.fill(0,0,size)
  f.fill(0,0,size)
@@ -204,30 +344,27 @@ export function balance(list,M,law){
  let turns=0
  while(turns<choices.rounds){
   turns++
-  let n=0,energy=0
+  let energy=0
   for(let c=0;c<count;c++){
    const q=3*c,one=list[c]
    press[c]=actAt(one,y,q,law,turns>choices.again?press[c]:NaN,f)
    energy+=heldAt(one,y,q,press[c],law)
    for(let k=0;k<3;k++)energy+=f[q+k]*(y[q+k]-one.free[k])/2
-   if(!one.stiff&&!root[0]&&!root[4]&&!root[8])continue
-   live[n]=c
-   R.set(root,9*n)
-   for(let k=0;k<3;k++){let sum=lead[k];for(let e=0;e<3;e++)sum+=root[3*k+e]*(y[q+e]-one.free[e]);g[3*n+k]=sum}
-   n++
-  }
-  const wide=3*n
-  for(let a=0;a<n;a++)for(let b=0;b<=a;b++){
-   const p=3*live[a],q=3*live[b],A=9*a,B=9*b
-   for(let i=0;i<3;i++)for(let j=0;j<3;j++){
-    let sum=a===b&&i===j?1:0
-    for(let k=0;k<3;k++){const left=R[A+3*i+k];if(left)for(let e=0;e<3;e++)sum+=left*M[(p+k)*size+q+e]*R[B+3*e+j]}
-    S[(3*a+i)*wide+3*b+j]=sum
+   // Without friction a contact has one unknown, its push.
+   const open=!one.stiff&&!root[0]&&!root[4]&&!root[8],smooth=!one.stiff&&!law.mu
+   wide[c]=open?0:smooth?1:3
+   if(open)continue
+   if(smooth){
+    const s=root[0]*one.x+root[1]*one.y+root[2]*one.z,t=root[3]*one.x+root[4]*one.y+root[5]*one.z,u=root[6]*one.x+root[7]*one.y+root[8]*one.z
+    R[9*c]=s;R[9*c+3]=t;R[9*c+6]=u
+    g[q]=lead[0]*one.x+lead[1]*one.y+lead[2]*one.z+s*(y[q]-one.free[0])+t*(y[q+1]-one.free[1])+u*(y[q+2]-one.free[2])
+    continue
    }
+   R.set(root,9*c)
+   for(let k=0;k<3;k++){let sum=lead[k];for(let e=0;e<3;e++)sum+=root[3*k+e]*(y[q+e]-one.free[e]);g[q+k]=sum}
   }
-  positive(S,g,wide)
-  next.fill(0,0,size)
-  for(let a=0;a<n;a++)for(let i=0;i<3;i++)next[3*live[a]+i]=R[9*a+3*i]*g[3*a]+R[9*a+3*i+1]*g[3*a+1]+R[9*a+3*i+2]*g[3*a+2]
+  resolve(parts,wide,R,g)
+  for(let c=0;c<count;c++){const q=3*c,a=9*c,w=wide[c];for(let i=0;i<3;i++){let sum=0;for(let j=0;j<w;j++)sum+=R[a+3*i+j]*g[q+j];next[q+i]=sum}}
   move(next,then)
   // Energy along the way from the old forces to the new ones: a parabola for the locs, `heldAt` for the places.
   let slope=0,bend=0,most=0

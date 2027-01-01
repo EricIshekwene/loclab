@@ -13,7 +13,7 @@ import {checkEvents,eventKind} from './events.js'
 import {forgetTold,grownTo,guideFor,hairsAlong,isTold,nameOf} from './grown.js'
 import {insideFor} from './inside.js'
 import {looks} from './lists.js'
-import {Loc} from './loc.js'
+import {aboveOf,Loc,starts} from './loc.js'
 import {gridAt,standingOn,told} from './parting.js'
 import {crossing,rulerOf} from './roots.js'
 import {hairBase,valuesOf} from './settings.js'
@@ -38,8 +38,8 @@ test('every hair goes to the section of its root or stays with the loc that it l
    for(const name of named(l)){shed++;if(lies.has(name))there++}
   }
   assert.ok(left<.02*holes,`${left} of ${holes} holes are in no section`);assert.ok(gone<.03*mm,`${gone} of ${mm} mm went with a neighbour`);
-  // A shed hair that was only held by hair that leaves drops out, and is counted. In old locs that is rare.
-  const out=sum(news.map(({h,loc})=>loc.lost-sum(h.was.from.filter(f=>same(f.to,h.box)).map(f=>asNow(was(f.id,day)).lost))));assert.ok(there+out>=shed,`${there} of ${shed} shed hairs are there, ${out} dropped out`);assert.ok(there>(day>100?.95:.7)*shed,`${there} of ${shed} shed hairs are still there`)
+  // A shed hair that was only held by hair that leaves drops out, and is counted. In old locs that is rare; coils of three weeks hold little yet.
+  const out=sum(news.map(({h,loc})=>loc.lost-sum(h.was.from.filter(f=>same(f.to,h.box)).map(f=>asNow(was(f.id,day)).lost))));assert.ok(there+out>=shed,`${there} of ${shed} shed hairs are there, ${out} dropped out`);assert.ok(there>(day>100?.95:.5)*shed,`${there} of ${shed} shed hairs are still there`)
  }
 })
 test('a loc keeps its length when it moves; what it loses at the root is cut where it begins',()=>{
@@ -56,7 +56,8 @@ test('hair that goes to another loc takes the way there at once, and no root is 
  const list=[parts(120,70,{pattern:2})],was=head([]),now=head(list);let came=0
  for(const id of [one,'L02.05','R03.04']){
   const x=now(id,120),l=asNow(x),mine=new Set(comes(x.h).flatMap(from=>[...asNow(was(from,120)).who]));for(const k of stands(l))if(!mine.has(l.who[k])){came++;assert.equal(l.run[k],l.runNext[k],`${id}: hair ${k}`)}
-  const long=sum([...l.runNext.subarray(0,l.holes)])/l.holes;assert.ok(long>4.5&&long<7,`${id}: ${long} mm over the scalp`)
+  // The way ends at the edge of the gathered hair in the middle of the new section: shorter than the distance to the middle by the half width of a neck.
+  const less=sum(Array.from({length:l.holes},(_,k)=>Math.hypot(l.plot.x[k],l.plot.y[k])-l.runNext[k]))/l.holes;assert.ok(less>1&&less<4,`${id}: the way is ${less} mm shorter than the distance to the middle`)
  }
  assert.ok(came>1200,`${came} hairs have changed their loc`)
  // 18 days after a retwist: how far a hair gets from its hole with its first 6 mm.
@@ -71,7 +72,8 @@ test('where no loc comes to, the loose hair starts one',()=>{
  const {id}=empty.find(c=>c.id.startsWith('L02')),x=now(id,300),l=asNow(x);assert.deepEqual(l.worked.at(-1).locs,[]);assert.ok(stands(l).length>200)
  // It is as short as the loose hair was, turned like the coils with which this person once began, and it grows into a loc of its own.
  const near=asNow(now(cells.find(c=>adjacent(c,cells.find(o=>o.id===id))&&!empty.includes(c)).id,300));assert.ok(long(l)<.3*long(near),`${long(l)} and ${long(near)} mm`);assert.ok(stands(l).every(k=>l.lengthOf(k)<60));assert.ok(l.order[l.pieceAt(l.skin-5)]>.5);assert.equal(l.counts().locked,0)
-  for(const i of [-3,-8].map(x=>l.pieceAt(l.skin+x)))assert.equal(l.style[i],looks+usual['hair.start'])
+  // Under it stays the loose hair of every start. New parts are a day with a retwist, and that hair is twisted in the way of this person.
+  const above=aboveOf(starts[usual['hair.start']],valuesOf(usual));assert.ok(above>10);for(const x of [6,10])assert.equal(l.style[l.pieceAt(l.skin-above-x)],looks+usual['hair.start'],`${x} mm above the loose hair`);assert.ok(l.style[l.pieceAt(l.skin-6)]<looks)
  const later=asNow(now(id,700));assert.ok(long(later)>long(l)+40);assert.ok(later.counts().locked>.3,`${later.counts().locked} of it is locked`);assert.ok(books(later).far<1e-9)
 })
 test('two locs that come to one section are made one with a hook; locs that were one already are not',()=>{

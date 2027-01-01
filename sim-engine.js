@@ -283,7 +283,9 @@
     const N=own?own.radii.length-1:Math.ceil(L/clip(r*1.35,3.5,5)), h=L/N;
     const line=[p.slice()], radii=[r*.07];
     const style=.52+o.part*.73;
-    const bx=.86*n[0]+sign*style*(.79+.20*cos(4*a))+.33*strength*rand();
+    // A combed part runs from the forehead to the whorl (v = 0.82). Behind it nothing parts the hair, so grown locs hang straight down there, each a little to one side.
+    const behind=own?smooth((a-.45)/.5):0;
+    const bx=.86*n[0]+sign*style*(.79+.20*cos(4*a))*(1-.9*behind)+.33*strength*rand()*(1+behind);
     const by=.86*n[1]+.42+.65*sin(a)+strength*(.42*rand()+.25*sin(3*a+phase)+.18*cos(5*a+o.seed*.714));
     const bz=.86*n[2]+.04+.15*strength*rand();
     const lift=1/(sqrt(bx*bx+by*by+bz*bz)||1);
@@ -320,8 +322,8 @@
       vx=(pt[0]-prev[0])/h;vy=(pt[1]-prev[1])/h;vz=(pt[2]-prev[2])/h;
       line.push(pt);
     }
-    // Of a grown loc also what lies in the cut at every joint: hair [mm^3 per mm of loc], share of it, holds between the hairs [per mm of hair].
-    const inside=own?{inside:{area:own.area,packing:own.packing,holds:own.holds}}:{};
+    // Of a grown loc also what lies in the cut at every joint: hair [mm^3 per mm of loc], share of it, holds between the hairs [per mm of hair], dry weight [g per mm of loc] and dry stiffness against bending [N mm^2].
+    const inside=own?{inside:{area:own.area,packing:own.packing,holds:own.holds,mass:own.mass,bend:own.bend}}:{};
     return {id:s.id,p,n,seed,r,L,line,radii,...inside,...(s.traits?{traits:s.traits,offset:s.offset}:{}),box:s.box?.slice(),patch:!!o.patch,width:o.width,depth:o.depth};
   }
 

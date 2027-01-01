@@ -49,9 +49,11 @@ test('the first part of a hair alone lies where it lies in the whole hair',async
 test('length, width and hair area for the motion engine are those of the loc',async()=>{
  for(const day of days){
   const {s,h,count}=await locOn(day),g=guideFor(h,s,count),{shape,loc}=grownTo(h,s,count),step=g.length/(g.radii.length-1);assert.equal(g.area.length,g.radii.length);assert.equal(g.holds.length,g.radii.length);assert.equal(g.packing.length,g.radii.length)
-  for(const name of ['area','packing','holds'])assert.deepEqual(h.inside[name],g[name],'the strand of the motion engine carries '+name);assert.equal(h.radii.length,h.line.length);assert.equal(h.inside.area.length,h.radii.length)
+  for(const name of ['area','packing','holds','mass','bend']){assert.deepEqual(h.inside[name],g[name],'the strand of the motion engine carries '+name);assert.equal(g[name].length,g.radii.length)}assert.equal(h.radii.length,h.line.length);assert.equal(h.inside.area.length,h.radii.length)
   let sum=0,all=0;for(let i=1;i<g.area.length;i++)sum+=.5*(g.area[i]+g.area[i-1])*step;for(let i=0;i<shape.n;i++)if(shape.s[i]>shape.s[i+1])all+=loc.volume[i]*(shape.s[i]-shape.s[i+1])*shape.cont[i]/2
-  assert.ok(Math.abs(sum/all-1)<.12,`day ${day}: ${sum.toFixed(1)} mm3 along the guide, ${all.toFixed(1)} in the loc`);for(const r of g.radii)assert.ok(r>0&&r<20)
+  assert.ok(Math.abs(sum/all-1)<.12,`day ${day}: ${sum.toFixed(1)} mm3 along the guide, ${all.toFixed(1)} in the loc`);
+  const last=g.mass.length-1,grams=g.mass.reduce((a,m,i)=>a+m*step*(i&&i<last?1:.5),0);assert.ok(Math.abs(grams/loc.counts().grams-1)<1e-9,`day ${day}: ${grams} g along the guide, ${loc.counts().grams} in the loc`);for(const b of g.bend)assert.ok(b>0&&b<1e3)
+  for(const r of g.radii)assert.ok(r>0&&r<20)
  }
 })
 test('a place along the loc is found again',async()=>{
@@ -99,4 +101,18 @@ test('new growth stands over its own holes until a hand gathers it',async()=>{
    if(n)out.push(1-(sum[0]/n*at[2*x.hole]+sum[1]/n*at[2*x.hole+1])/far/far)})
   out.sort((a,b)=>a-b);assert.ok(out.length>100);return out[out.length>>1]}
  const [before,after]=[await gone(34),await gone(36)];assert.ok(before<.45,`34 days after the start: ${(100*before).toFixed(0)} % of the way`);assert.ok(after>before+.2,`a day after the first retwist: ${(100*after).toFixed(0)} %`)
+})
+test('loose hair under a new coil lies round its foot, all of it in one direction; after a retwist it goes straight to the loc',async()=>{
+ // Angle that each hair goes round the middle of the section [rad] on its way from its hole to 90 % of the height where the loc takes it.
+ const round=async day=>{const {s,h,block,count}=await locOn(day),{shape,at}=grownTo(h,s,count),{ground}=poseOf(h,grownTo(h,s,count)),out=[];hairsAlong(h,s,count,{block,every:.3},x=>{
+   if(!x.standing||Math.hypot(at[2*x.hole],at[2*x.hole+1])<4||x.mm<30)return;let sum=0,before=null
+   for(let i=0;i<x.count;i++){const p=[0,1,2].map(c=>x.points[3*i+c]),d=p.map((v,c)=>v-h.p[c]);if(ground.above(...p)>.9*shape.height&&i*x.step>2)break;const a=Math.atan2(d.reduce((q,v,c)=>q+v*ground.along[c],0),d.reduce((q,v,c)=>q+v*ground.side[c],0));if(before!==null)sum+=Math.atan2(Math.sin(a-before),Math.cos(a-before));before=a}
+   out.push(sum)});out.sort((a,b)=>a-b);assert.ok(out.length>100,`${out.length} hairs on day ${day}`);return {shape,middle:out[out.length>>1],same:out.filter(x=>x>0).length/out.length}}
+ const young=await round(20),kept=await round(36);assert.ok(young.middle>1.2&&young.same>.8,`day 20: ${(57.3*young.middle).toFixed(0)} degrees, ${(100*young.same).toFixed(0)} % in one direction`);assert.ok(young.shape.swirl>1.5&&kept.shape.swirl===0)
+ assert.ok(Math.abs(kept.middle)<.35,`after the retwist: ${(57.3*kept.middle).toFixed(0)} degrees`)
+})
+test('behind the whorl nothing parts the hair: grown locs hang straight down there',async()=>{
+ const sim=new Simulation(engine,'pair').open({...hairBase,'hair.on':true,ageDays:200}),sideways=async row=>{await sim.showPair(['L','R'].map(x=>`${x}01.${row}`));return sim.strands.slice(0,2).map(({line})=>{const d=line.at(-1).map((v,c)=>v-line[0][c]);return d[0]/Math.hypot(...d)})}
+ for(const row of ['03','05']){const [left,right]=await sideways(row);assert.ok(left<-.4&&right>.4,`row ${row} falls to both sides: ${left}, ${right}`)}
+ const back=[];for(const row of ['11','12','13'])back.push(...await sideways(row));assert.ok(back.every(x=>Math.abs(x)<.55),`behind the whorl: ${back.map(x=>x.toFixed(2)).join(', ')}`)
 })

@@ -3,8 +3,9 @@
 // Three places were measured on 427 people of African descent (crown, back at ear height, temple). Everything between them is
 // a smooth change from one to the next, and at the named places it has exactly their value.
 import {areas} from './variables.js'
-import {exp} from './mathx.js'
-const {abs,max}=Math
+import {cos,exp,rise,sin} from './mathx.js'
+import {bell,draw,purposes as P} from './random.js'
+const {PI,abs,max,sqrt}=Math
 
 /** Where the named places lie on the head map: u from the middle to the side, v from the forehead (-) over the top to the nape (+) [rad]. @source assumption, read off the head of the simulator */
 export const spots=Object.freeze([['front',0,-.95],['front',.55,-.9],['temple',1.02,-.72],['side',1.2,.3],['crown',0,.35],['crown',.5,.45],['back',0,1.35],['back',.7,1.3],['nape',0,2.05],['nape',.6,2]])
@@ -35,6 +36,20 @@ const parts=(()=>{
  * @source 01-J03, J04; growing time from the share of resting hairs at the three places, 01-A05 to A08
  */
 export function areaAt(u,v){const w=weightsAt(u,v),sum=t=>{let s=0;for(let i=0;i<w.length;i++)s+=w[i]*parts[t][i];return s};return {speed:sum('speed'),density:max(.2,sum('density')),time:sum('time')}}
+
+/** Waves from which the shorter places of a head are made up, and how many of them go round the head at most. @source assumption: then places differ that are about 5 cm apart, and a loc is the same all over */
+const waves=12,around=4
+const known=new Map()
+/** How long the hair at a place is on day 0 against the longest hair of the head: in some places more of it has broken off. Another head has its short places elsewhere.
+ * @param {number} seed - number of the head @param {number} u @param {number} v - place on the head [rad] @param {number} most - how much shorter the shortest places are [share] @returns {number} from 1 - most to 1
+ * @equation 1 - most x rise(g), g = sum of waves over the round head in random directions, standard deviation 1
+ * @limits that the crown breaks most is only said by advice pages and left out, as is the edge of the hair
+ */
+export function lengthAt(seed,u,v,most){
+ if(!(most>0))return 1;let list=known.get(seed)
+ if(!list){list=Array.from({length:waves},(_,i)=>[0,1,2].map(c=>around/sqrt(3)*bell(seed,P.lengths,i,c)).concat(2*PI*draw(seed,P.lengths,i,3)));if(known.size>200)known.clear();known.set(seed,list)}
+ const x=sin(u),y=sin(v)*cos(u),z=cos(v)*cos(u);let g=0;for(const [a,b,c,phase] of list)g+=cos(a*x+b*y+c*z+phase);return 1-most*rise(g*sqrt(2/waves),-1.6,1.6)
+}
 
 /** Name of the part of the head that a place belongs to: that of the nearest named place. The temples belong to the sides. The left side is that of the locs whose names begin with L (u < 0): left as seen from the front.
  * @returns {string} one of `regions` in events.js

@@ -8,7 +8,7 @@ import {PopoverClose, PopoverTitle} from '@/components/ui/popover'
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from '@/components/ui/select'
 import {useSquare} from '@/panels/square'
 import {openKinds} from '@/state/events'
-import {lab, useSetting, useSettings} from '@/state/lab'
+import {lab, useDay, useSettings} from '@/state/lab'
 import {about, checkpoints, inWords, spanFor} from '@/state/time'
 import {Hint} from './hint'
 import {Said} from './setting-row'
@@ -18,7 +18,7 @@ const units: {value: Unit; label: string}[] = [{value: 'days', label: 'days'}, {
 export const goTo = (days: number) => { lab.stopGrowing(false); if (days > lab.state.span * .985) lab.setSpan(spanFor(days)); void lab.apply({ageDays: days}) }
 
 export function ExactTime() {
-  const now = Number(useSetting('ageDays') ?? 0), cared = openKinds(useSettings(), useSquare()).length > 0
+  const now = useDay(), cared = openKinds(useSettings(), useSquare()).length > 0
   const [unit, setUnit] = useState<Unit>('days'), [typed, setTyped] = useState<number | null>(null), [said, say] = useState('')
   const amount = typed ?? durationAmount(now, unit), {days, error} = resolveDuration(amount, unit)
   const go = (n: number) => { setTyped(null); say(''); goTo(n) }

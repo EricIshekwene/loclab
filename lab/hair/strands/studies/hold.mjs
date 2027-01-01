@@ -9,7 +9,7 @@
 // Some hairs have a loose end: new hairs (tip loose) and fallen hairs (root end loose). At a few moments a copy of
 // the patch is dried and tested: single hairs are drawn out, its two halves are moved apart, the loc is lifted.
 import {spawn} from 'node:child_process'
-import {existsSync,mkdirSync,readFileSync,rmSync,writeFileSync} from 'node:fs'
+import {existsSync,mkdirSync,readFileSync,rmSync,writeFileSync,readdirSync,renameSync,unlinkSync} from 'node:fs'
 import {nativeProgram} from '../native.mjs'
 import {coilOf,scaleFriction,strandSolver,wetFriction} from '../solver.js'
 const {PI,abs,cos,exp,hypot,log,max,round,sin,sqrt}=Math
@@ -171,7 +171,10 @@ export async function study(wish){
  {const q=solver.reopen(state);q.tool(loc,{velocity:[0,0,0]});material(q,o.water?{...wet,...wetFriction(scaleFriction(o.friction,2.1*o.friction))}:{...dry,...scaleFriction(o.friction,2.1*o.friction)});state=(await run(q.save(),{seconds:.1,threads:o.threads},folder,'soak')).bytes}
  }
  const marks=new Set([0,30,100,300,1000].filter(n=>n<=o.rubs).concat(o.rubs)),began=performance.now()-spent*6e4
- for(let n=max(0,from);;n+=o.block){
+ // Between two moments every block of rubs is kept too, so a stopped run loses minutes and not hours.
+ const keptAt=()=>readdirSync(folder).map(f=>/^partial-(\d+)\.strands$/.exec(f)?.[1]).filter(Boolean).map(Number),last=o.resume?max(-1,...keptAt().filter(n=>n>from&&n<=o.rubs)):-1
+ if(last>=0)state=new Uint8Array(readFileSync(`${folder}/partial-${last}.strands`))
+ for(let n=max(0,from,last);;n+=o.block){
   if(marks.has(n)&&n!==from){
    const q=solver.reopen(state);writeFileSync(`${folder}/state-${n}.strands`,state);writeFileSync(`${folder}/hairs.json`,JSON.stringify({list:P.list,high:P.high,length:P.length}))
    writeFileSync(`${folder}/shape-${n}.bin`,Int16Array.from(q.x,v=>round(v*500))) // places in 1/500 mm, for pictures
@@ -182,6 +185,7 @@ export async function study(wish){
   for(const [seconds,change] of [[down,q=>({velocity:[0,0,-20],swing:[0,0,0]})],[o.block/o.beat,q=>({velocity:[0,0,0],swing:[o.reach*cos(a),o.reach*sin(a),0],frequency:o.beat,phase:-2*PI*o.beat*q.state().time})],[down,q=>({velocity:[0,0,20],swing:[0,0,0]})]]){
    const q=solver.reopen(state);q.tool(loc,change(q));const got=await run(q.save(),{seconds,threads:o.threads},folder,'rub');state=got.bytes
   }
+  const name=`${folder}/partial-${n+o.block}`;writeFileSync(name+'.tmp',state);renameSync(name+'.tmp',name+'.strands');for(const old of keptAt())if(old<n+o.block)unlinkSync(`${folder}/partial-${old}.strands`)
  }
 }
 /** Tests a patch that an earlier run saved, with another friction or with hair that dried in its present shape. Adds a line to `out`/again.jsonl. */

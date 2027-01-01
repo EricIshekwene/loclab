@@ -8,8 +8,9 @@ import {readyHair, Square} from './scalp/square.js'
 import {Simulation} from './simulation.js'
 
 createRequire(import.meta.url)('../sim-engine.js')
-// The numbers of the older version belong to locs of 130 kg/m³. A new case starts from 230.
-const fresh = () => { const sim = new Simulation(globalThis.LabEngine, 'pair', {scalp: false}); sim.open({density: 130}); return sim }
+// The numbers of the older version belong to locs of 130 kg/m³, 194 hairs per cm² and .339 mm of growth a day that lie as they were drawn. A new case starts from other ones, and its locs hang.
+const older = {density: 130, fibreDensity: 194, rate: .339, hangs: false}
+const fresh = () => { const sim = new Simulation(globalThis.LabEngine, 'pair', {scalp: false}); sim.open(older); return sim }
 const hairs = sim => [sim.carried, sim.owners().map(h => h.feed?.xyz)]
 
 test('in one go or in pieces: the same numbers, and those of the version before the redesign', () => {
@@ -59,7 +60,7 @@ test('the same case has the same hairs on every way to it', () => {
   }
   for (const [name, go] of Object.entries(ways)) { const sim = fresh(); go(sim); sim.settleGrowth(); assert.deepEqual(hairs(sim), usual, name); assert.deepEqual(scan(sim), pairs, name) }
   // Opened on that day, and the same case once more: nobody has to wait again.
-  const there = new Simulation(globalThis.LabEngine, 'pair', {scalp: false}); there.open({density: 130, ageDays: 60}); assert(there.awaiting); there.settleGrowth(); assert.deepEqual(hairs(there), usual)
+  const there = new Simulation(globalThis.LabEngine, 'pair', {scalp: false}); there.open({...older, ageDays: 60}); assert(there.awaiting); there.settleGrowth(); assert.deepEqual(hairs(there), usual)
   there.grow({ageDays: 75}); there.grow({ageDays: 60}); assert.equal(there.awaiting, null); assert.deepEqual(hairs(there), usual)
   // Looked at twice, a place that touched before is no new one.
   const again = there.part('scan'); assert.deepEqual([again.scan.pairs, again.scan.added, again.places], [pairs[0], pairs[1], pairs[1]])

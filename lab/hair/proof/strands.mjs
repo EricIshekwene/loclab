@@ -52,7 +52,7 @@ function course(values,loose,before){
 const values={...laws,...JSON.parse(process.argv[2]??'{}')},one=course(values,free),two=course(values,0,one.before),kinds={held:'hair held at both ends',tip:'young hair with a loose tip',root:'fallen hair with a loose root end'}
 console.log(`Windings per hair in ${seeds} patches of ${side*side} wet 4C coils, 3 of 10 with a loose end. ${one.before} rubs came before the first count.\n`)
 table(['kind of hair','rubs','strand physics','fast engine','difference'],Object.entries(kinds).flatMap(([key,label])=>one.rows.map(r=>[label,r.rubs,round(study[r.rubs][key]),round(r[key]),`${round(100*(r[key]/study[r.rubs][key]-1),0)} %`])))
-console.log(`\nHolds of loops alone, every end held, after 300 rubs: ${round(two.rows.at(-1).hooks,3)} per mm; the study says ${loops[0]} (pulled apart) to ${loops[1]} (lifted)\n`)
+console.log(`\nHolds of loops alone, every end held, after 300 rubs: ${round(two.rows.at(-1).hooks,4)} per mm; the study says ${loops[0]} (pulled apart) to ${loops[1]} (lifted)\n`)
 // Two patches of the study hold 90 held hairs, 18 loose tips and 20 loose root ends, so the study itself is off by chance: about the root of what was counted.
 const many={held:90,tip:18,root:20},all=r=>(45*r.held+9*r.tip+10*r.root)/64,far=Object.keys(kinds).flatMap(key=>one.rows.map(r=>({key,rubs:r.rubs,off:100*(r[key]/study[r.rubs][key]-1),luck:100/sqrt(many[key]*study[r.rubs][key])}))).sort((a,b)=>Math.abs(b.off)-Math.abs(a.off))[0]
 console.log(`Largest single difference: ${round(far.off,0)} % (${kinds[far.key]}, ${far.rubs} rubs). By chance alone the study is off there by about ${round(far.luck,0)} %.\n`)

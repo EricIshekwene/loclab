@@ -30,12 +30,15 @@ test('an extension makes a loc as much longer as was asked, as wide as it was in
  }
  assert.ok(on([longer(200,{wideMm:4})],200).worked[0].wideMm<4.3)
 })
-test('a hook ties smooth hair better than a braid does, and a rough fibre holds better than a slick one',()=>{
- const force=(hair,how)=>{const l=on([longer(200,{hair,how})],200);sound(l,`${kinds[hair].name}, ${ways[how].name}`);return bears(l,150,150+l.worked[0].overlapMm-5)}
- const [straight,grip,smooth]=[1,2,3].map(hair=>[0,1,2].map(how=>force(hair,how)));for(const [hook,braid,wrap] of [straight,grip,smooth])assert.ok(hook>2*braid&&hook>2*wrap,`hook ${hook} N, braid ${braid} N, wrapped ${wrap} N`)
- for(const how of [0,1,2])assert.ok(grip[how]>straight[how]&&straight[how]>smooth[how],`${ways[how].name}: ${grip[how]}, ${straight[how]}, ${smooth[how]} N`)
+test('a hook ties smooth hair better than a braid does, and for longer; a rough fibre holds better than a slick one',()=>{
+ const joint=(l,o)=>({force:bears(l,150,150+o-5),hairs:l.hairs[l.pieceAt(l.placeFromTip(155))],added:l.counts().added})
+ const made=(hair,how)=>{const list=[longer(200,{hair,how})],l=on(list,200),what=`${kinds[hair].name}, ${ways[how].name}`;sound(l,what);const o=l.worked[0].overlapMm,now=joint(l,o),later=joint(on(list,565),o);return {force:now.force,each:now.force/now.hairs,kept:later.added/now.added,later:later.force}}
+ const [straight,grip,smooth]=[1,2,3].map(hair=>[0,1,2].map(how=>made(hair,how)))
+ // A hook is called the most secure and longest lasting way, a braid or a wrapped end easier to take out. A braid needs about twice the hair for the same width, so what counts is how well each hair is held.
+ for(const [hook,...others] of [straight,grip,smooth]){assert.ok(hook.kept>.99,`${hook.kept} of what was hooked in is left after a year`);for(const x of others){assert.ok(hook.each>1.8*x.each,`each hair holds ${1e3*hook.each} mN with a hook, ${1e3*x.each} mN without`);assert.ok(x.kept<hook.kept&&x.kept>.7,`${x.kept} of the hairs are left after a year`)}}
+ for(const how of [0,1,2])for(const at of ['force','later'])assert.ok(grip[how][at]>straight[how][at]&&straight[how][at]>smooth[how][at],`${ways[how].name}, ${at}: ${[grip,straight,smooth].map(x=>x[how][at].toFixed(1))} N`)
  // Curly hair of the same kind as the loc holds by its own coils, however it was worked in.
- for(const hair of [0,4])for(const how of [0,1,2])assert.ok(force(hair,how)>10,`${kinds[hair].name}, ${ways[how].name}`)
+ for(const hair of [0,4])for(const how of [0,1,2])assert.ok(made(hair,how).force>10,`${kinds[hair].name}, ${ways[how].name}`)
 })
 test('two years later an extension is still there, and only the own hair has grown',()=>{
  const list=[longer(200,{hair:2})],was=on(list,200),l=on(list,930),plain=on([],930);sound(l,'two years later');assert.ok(l.counts().added>.95*was.counts().added,`${l.counts().added} of ${was.counts().added}`)

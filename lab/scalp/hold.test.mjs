@@ -121,7 +121,10 @@ test('a one-year loc: hairs that it holds weakly are drawn out instead of torn o
  let weaker=0;for(let i=0;i<N;i++){assert.ok(tension[i]<=hold.bound[i]+1e-12||hold.slid[i]>0);if(hold.drag[i]*hold.hidden[i]<strength[i])weaker++}
  assert.ok(weaker>.5*N,`${weaker} of ${N} hairs sit weaker in the loc than in the skin`)
  const one=out(),given=one.filter(x=>x>.05).length;assert.ok(given>5,`${given} hairs were drawn out`);for(let i=0;i<N;i++)near(outMm[roots.serial[i]],alive[i]?one[i]:0,1e-5,'the list of all hairs says the same')
- const back=home(),lost=sim.living.lost().length;assert.ok(far(back,first)<.5,`${far(back,first)} mm beside its place`)
+ const back=home(),gone=sim.living.lost().map(({serial})=>serial),lost=gone.length;assert.ok(lost<=.01*N,`${lost} of ${N} hairs are lost`)
+ // The few that were torn out of the skin all the same no longer hold the loc. It rests where the same loc rests when they are cut off at the skin and nobody has pulled.
+ const other=await year(),spot=other.hold({kind:'loc',id,index:4}),wait=()=>{for(let i=0;i<6;i++){other.drag(spot);other.integrate()}};wait();for(const serial of gone)other.living.scalp.cut({kind:'hair',loc:id,serial,arcMm:0});wait();other.halt()
+ const aside=far(back,other.find(id).line);assert.ok(aside<.1,`${aside} mm beside its place, without ${lost} hairs`)
  // Only a few hairs that hardly hold any more come out further, each time by less.
  const more=()=>{const before=last;last=out();return last.reduce((sum,x,i)=>sum+max(0,x-before[i]),0)};let last=one;const total=one.reduce((a,b)=>a+b)
  pull(sim,14);const second=more();assert.ok(second<.2*total,`${second} mm more in the second pull, ${total} mm in the first`)

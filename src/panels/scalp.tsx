@@ -43,8 +43,9 @@ export function ScalpGroups({fold}: {fold: Fold}) {
 }
 // What of these values one can see.
 function SeenOfHairs() {
-  const square = useLab(s => s.workspace === 'scalp'), real = !!useSetting(switchKey)
-  return <Note className="mb-2">{square || real ? 'All of these count when a hair or a loc is pulled. In the picture only the width shows. The curl that you see has its own settings.' : 'These count when a hair or a loc is pulled. The picture stays the same.'}</Note>
+  const square = useLab(s => s.workspace === 'scalp'), real = !!useSetting(switchKey), curl = 'The curl that you see has its own settings.'
+  return <Note className="mb-2">{square ? `All of these count when a hair is pulled. In the picture only the width shows. ${curl}`
+    : `These count when a hair or a loc is pulled. Stiffer or heavier hairs also make the locs hang in another way.${real ? ` The width of a hair shows from close by. ${curl}` : ''}`}</Note>
 }
 
 export function ScalpFolds() {

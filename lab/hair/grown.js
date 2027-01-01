@@ -24,10 +24,12 @@ import {emptyShare} from './areas.js'
 import {Schedule} from './care.js'
 import {Clock,phases} from './clock.js'
 import {Life} from './life.js'
+import {laws} from './laws.js'
 import {Loc,startsOf} from './loc.js'
 import {holesOf,speedsOf} from './loose.js'
 import {sortedTo} from './newparts.js'
 import {regroup} from './regroup.js'
+import {fixedIn} from './root-hairs.js'
 import {opensTo,plotOf,slide,tools} from './roots.js'
 import {valuesOf} from './settings.js'
 import {guideOf,hairsOf,runs,shapeOf} from './shape.js'
@@ -37,6 +39,8 @@ const {PI,abs,ceil,floor,hypot,max,min,round,sqrt}=Math
 
 /** Bending stiffness of the mean hair of a case, about its flat side, when it is dry [N mm2]. @equation E pi/4 a b^3, a and b = half of its width and of its thickness */
 export const bendOf=s=>{const {hairModulus:E,hairWide:w,hairThin:t}=scalpOf(s);return 1000*E*PI/4*(w/2000)*(t/2000)**3}
+/** One dry hair of this head, as the stiffness of a loc needs it, see `guideOf` in shape.js. */
+const hairOf=s=>({bend:bendOf(s),modulus:1000*scalpOf(s).hairModulus})
 /** How wet the hair of a case is today: 0 = dry, 1 = soaked. */
 export const dampOf=s=>scalpOf(s).wetness
 /** Is this a case of the growth engine? */
@@ -68,8 +72,8 @@ const placeOn=(h,s)=>JSON.stringify([s.seed,countedBy(s),h.box])
 /** What decides how many holes a section has, and so which hair a number names: two cases of the same head with the same list count their hairs alike. */
 export const countedBy=s=>{const {density,settings,width,depth}=headOf(s);return [width,depth,density,settings.unitDensity]}
 
-/** Half width a locked loc of so many hairs has [mm]; only used to say how far the hairs of a section run over the scalp before they stand up. @equation r^2 = hairs x section x 1.5 mm hair per mm of loc / 0.17 / pi */
-const usualHalf=(count,section)=>sqrt(count*section*1.5/.17/PI)
+/** Half width that a loc of so many hairs has where a hand has just gathered and twisted it [mm]; only used to say how far the hairs of a section run over the scalp before they stand up. @equation r^2 = hairs x section x 1.5 mm hair per mm of loc / `packCoil` / pi */
+const usualHalf=(count,section)=>sqrt(count*section*1.5/laws.packCoil/PI)
 /** Share of the way to the middle that hair runs flat on the scalp: all of it where the hair is gathered again and again, a third where nobody ever does. @source assumption, read off photos of retwisted and of freeform locs */
 const pulled=v=>v.start===5&&!v.retwistEvery?.3:1
 
@@ -239,11 +243,11 @@ export const isTold=name=>told.has(name)
 /** Puts a guide away that `guideFor` gives out from now on, wherever it was made. */
 export function tell(name,guide){told.delete(name);while(told.size>=mostTold)told.delete(told.keys().next().value);told.set(name,guide)}
 export function forgetTold(){told.clear()}
-/** Number of holes, length of the loc, mean half width, the locs that it has grown together with, and at every joint of the motion engine half width, hair in the cut, packing and holds, see `guideOf` in shape.js. */
+/** Number of holes, length of the loc, mean half width, the locs that it has grown together with, how far up its root hairs are fixed (`fixed`, see `fixedIn` in root-hairs.js), and at every joint of the motion engine half width, hair in the cut, packing, holds, weight and stiffness, see `guideOf` in shape.js. */
 export function guideFor(h,s,count){
  const name=nameOf(h,s);let g=told.get(name)
  if(!g){
-  const S=grownTo(h,s,count),{shape}=S,long=max(2,shape.length),wide=shape.wide.reduce((a,w)=>max(a,w),0)/2,n=max(3,min(mostJoints,ceil(long/jointMm(wide))));g=guideOf(shape,n);g={...g,holes:S.records.count,length:long,half:mean(g.radii),touched:touchedIn(S.loc)}
+  const S=grownTo(h,s,count),{shape}=S,long=max(2,shape.length),wide=shape.wide.reduce((a,w)=>max(a,w),0)/2,n=max(3,min(mostJoints,ceil(long/jointMm(wide))));g=guideOf(shape,n,hairOf(s));g={...g,holes:S.records.count,length:long,half:mean(g.radii),touched:touchedIn(S.loc),fixed:fixedIn(S)}
  }
  tell(name,g);know(placeOn(h,s),g.holes);return copied(g)
 }

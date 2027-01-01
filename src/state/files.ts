@@ -1,6 +1,8 @@
 // Opening files and handing files to the person.
+import {unchanged} from '@/sim/words'
 import {tell} from './tell'
 import {lab} from './lab'
+import {viewOf} from './views'
 
 export function save(name: string, data: Blob | string | object, type = 'application/json') {
   const blob = data instanceof Blob ? data : new Blob([typeof data === 'string' ? data : JSON.stringify(data)], {type: type + ';charset=utf-8'})
@@ -12,15 +14,16 @@ export function save(name: string, data: Blob | string | object, type = 'applica
 }
 export const saveJson = (name: string, data: object) => save(name + '.json', data)
 
-const seedOf = () => lab.case?.settings.seed ?? ''
+// The name of a file says what is in it: the head, the view and the day.
+const named = () => { const {seed = '', ageDays = 0} = lab.case?.settings ?? {}; return `LocLab-${seed}-${viewOf(lab.state.workspace).name.toLowerCase().replace(' ', '-')}-day-${ageDays}` }
 export async function saveCase() {
   const {layer, trace, probes} = lab.state
   const record = await lab.act('Saving the case', 'snapshot', {camera: lab.viewer.rig.record(), display: layer === 'guides' ? 'guide' : layer, trace, showProbes: probes})
-  if (record) saveJson(`LocLab-${seedOf()}${lab.state.workspace === 'scalp' ? '-scalp' : lab.case?.settings.patch ? '-crop' : ''}`, record)
+  if (record) saveJson(named(), record)
 }
 export async function saveMotion() {
   const record = await lab.call('motionRecord')
-  if (record) saveJson('Motion-' + record.start.settings.seed, record); else tell('Nothing has moved yet. Switch real physics on and pull something first.')
+  if (record) saveJson(named() + '-motion', record); else tell('Nothing has moved yet. Switch real physics on and pull something first.')
 }
 // A saved picture always has every point of every hair, also of those that are
 // drawn more simply on screen because they are far away.
@@ -31,27 +34,40 @@ export async function savePicture() {
     tell({share: 0, stop: () => { stopped = true }})
     return lab.viewer.photo({free: true, progress: share => tell({share}), stopped: () => stopped})
   })
-  if (blob) save(`LocLab-${seedOf()}.png`, blob)
-  else if (!stopped) tell('No picture was saved, because the view changed meanwhile.', {action: {label: 'Again', onClick: () => void savePicture()}})
+  if (blob) save(named() + '.png', blob)
+  else if (stopped) tell('Stopped. No picture was saved.')
+  else tell('No picture was saved, because the view changed meanwhile.', {action: {label: 'Again', onClick: () => void savePicture()}})
 }
 
 const largest = 268435456
+// The newest of each kind of file that this LocLab can open.
+const newest: Record<string, number> = {LocLab: 3, 'LocLab.Square': 1, 'LocLab.Study': 2, 'LocLab.Field': 1}
+// Why a file can't be opened. Empty when it looks right.
+function refusal(format: string) {
+  const [, kind, number] = /^(LocLab(?:\.[A-Za-z]+)*)\.(\d+)$/.exec(format) ?? []
+  if (!kind) return 'This is not a LocLab case or study.'
+  if (!newest[kind]) return 'This file holds results of LocLab, not a case. LocLab opens cases, trial plans and contact tests.'
+  if (Number(number) > newest[kind]) return `A newer LocLab has saved this file. ${location.protocol === 'file:' ? 'Open it in the newest one.' : 'Reload the page to get the newest one, then open it again.'}`
+  return ''
+}
 // A case, a study with trial plans or a contact trial. It opens in the view that
 // it belongs to. When something in it is wrong, nothing changes.
 export async function openFile(file: File) {
   await lab.run('Opening ' + file.name, async () => {
-    if (file.size > largest) throw Error('This file is larger than 256 MB, so it can’t be a LocLab case.')
+    const refuse = (why: string) => { throw Error(unchanged(why)) }
+    if (file.size > largest) refuse('This file is larger than 256 MB, so it can’t be a LocLab case.')
     let record: any
-    try { record = JSON.parse(await file.text()) } catch { throw Error('This file can’t be read. LocLab opens the .json files that it saved.') }
-    const version = String(record?.version ?? '')
+    try { record = JSON.parse(await file.text()) } catch { refuse('This file can’t be read. LocLab opens the .json files that it saved.') }
+    const version = String(record?.version ?? record?.format ?? ''), why = refusal(version)
+    if (why) refuse(why)
     if (version.startsWith('LocLab.Study')) {
       if (await lab.openRecord(record)) { lab.show('tests', 'plan'); tell('The trial plan is open.') }
       return
     }
     const trial = version === 'LocLab.Field.1', data = trial ? record.input : record
-    if (!data || !(version === 'LocLab.Square.1' || /^LocLab\.[23]$/.test(String(data.version ?? '')))) throw Error('This is not a LocLab case or study. Nothing was changed.')
+    if (!data?.settings || trial && refusal(String(data.version ?? ''))) refuse('Something in this file is missing, so it can’t be opened.')
     const c = record.config
-    if (trial && !(typeof c?.compare === 'boolean' && c.friction >= 0 && c.friction <= 1 && c.amplitudeMm >= 0 && c.amplitudeMm <= .24 && [4, 8, 16].includes(c.steps))) throw Error('The settings of this contact test can’t be read. Nothing was changed.')
+    if (trial && !(typeof c?.compare === 'boolean' && c.friction >= 0 && c.friction <= 1 && c.amplitudeMm >= 0 && c.amplitudeMm <= .24 && [4, 8, 16].includes(c.steps))) refuse('The settings of this contact test can’t be read.')
     const view = await lab.openRecord(data)
     if (!view) return
     if (view.camera) lab.lookLike(view.camera)

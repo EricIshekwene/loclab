@@ -13,7 +13,9 @@
 // life, more kinds of events, and new numbers for the laws of growth. 12: locs that
 // were started with a hook or a comb begin as long as they should, and hold better.
 // 13: combined locs are one round body, and the first outline of a grown loc is lighter.
-export const generatorVersion = 13
+// 15: every loc hangs down to rest by its own weight (lab/scalp/hang.js), and a loc of
+// real hairs tells how far up its root hairs are fixed.
+export const generatorVersion = 15
 
 // Settings that never reach the hair geometry of a section.
 const unrelated = ['patch', 'cross', 'slack', 'gravity', 'stiffness', 'density', 'damping']

@@ -12,7 +12,7 @@ const engine=await loadEngine(),caseOn=(day,more={})=>{const sim=new Simulation(
 test('the numbers of a loc add up on every day',()=>{
  let before=null;for(const day of [0,1,60,400]){
   const {h,s}=caseOn(day),a=summaryOf(h,s),{loc}=grownTo(h,s,a.holes);assert.equal(a.day,day);assert.equal(a.standing,a.growing+a.resting);assert.equal(a.holes,a.standing+a.empty);assert.ok(Math.abs(a.loose+a.half+a.locked-1)<1e-9)
-  assert.ok(a.fresh>=0&&a.fresh<=a.grown+1e-9,`day ${day}: ${a.fresh} mm of new growth, ${a.grown} mm have grown`);assert.equal(a.lost,loc.lost);assert.ok(a.length>0&&a.width>0&&a.grams>0);if(before)assert.ok(a.lost>=before.lost&&a.washes>=before.washes&&a.grown>before.grown);before=a
+  assert.ok(a.fresh>=0&&a.fresh<=a.grown+s['hair.startAbove']+2,`day ${day}: ${a.fresh} mm of loose hair at the root, ${a.grown} mm have grown`);assert.equal(a.lost,loc.lost);assert.equal(a.parts,loc.counts().parts);assert.ok(a.length>0&&a.width>0&&a.grams>0);if(before)assert.ok(a.lost>=before.lost&&a.washes>=before.washes&&a.grown>before.grown);before=a
  }
  assert.equal(before.stage,before.locked>=.5?'locked':before.locked+before.half>=.5?'half locked':'loose')
 })

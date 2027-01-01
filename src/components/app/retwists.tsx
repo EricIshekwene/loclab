@@ -5,7 +5,7 @@ import {Tornado} from 'lucide-react'
 import {Life} from '#lab/hair/life.js'
 import {valuesOf} from '#lab/hair/settings.js'
 import {Popover, PopoverContent, PopoverTitle, PopoverTrigger} from '@/components/ui/popover'
-import {useCase, useSetting, useSettings} from '@/state/lab'
+import {useCase, useDay, useSettings} from '@/state/lab'
 import {about} from '@/state/time'
 import {marksOf, useEvents} from './care'
 import {Hint} from './hint'
@@ -25,7 +25,7 @@ export function Retwists({span, room, place}: {span: number; room: number; place
 }
 
 function Mark({day, left}: {day: number; left: string}) {
-  const now = Number(useSetting('ageDays') ?? 0)
+  const now = useDay()
   return (
     <Popover>
       <Hint text={`Usual retwist on day ${day.toLocaleString('en')}. Click to change how often.`} side="top"><PopoverTrigger render={

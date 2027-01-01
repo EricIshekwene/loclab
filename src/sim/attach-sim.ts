@@ -12,7 +12,7 @@ import {heights, widerOf} from '../../lab/square-drawing.js'
 import {Crew, type Watch} from './growing'
 import {headOf, History, type Case, type Head, type Sim} from './history'
 import {lightFormat, motionKeys, remakes} from './protocol'
-import {wordsFor} from './words'
+import {unchanged, wordsFor} from './words'
 import type {Bare, Care, CaseState, FromSim, Grown, HairPath, Helper, Light, Lost, Opened, Plot, Pose, Readings, Row, Settings, Stop, Strands, ToSim, Workspace} from './protocol'
 
 type Port = {postMessage(message: unknown, transfer?: Transferable[]): void; onmessage: ((e: MessageEvent) => void) | null}
@@ -408,7 +408,7 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
       void getReady()
     } catch (error) {
       if (showing) report(showing)
-      answer(undefined, wordsFor(error, message.kind === 'file' ? 'This file can’t be opened, because something in it is damaged. Nothing was changed.' : undefined))
+      answer(undefined, message.kind === 'file' ? unchanged(wordsFor(error, 'This file can’t be opened, because something in it is damaged.')) : wordsFor(error))
     }
   }
 

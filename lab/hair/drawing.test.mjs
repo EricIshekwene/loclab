@@ -63,7 +63,10 @@ test('where a loc comes out of a mat, its closed body begins only where no light
 test('without a mat the loc is filled from its root on', () => {
   const {h, drawing} = loc({ageDays: 365}, 'mid'), list = rings(drawing, h)
   assert.equal(drawing.body.mat, 0); assert.equal(drawing.body.closed, 0)
-  assert.ok(list.filter(x => x.z > 8 && x.z < h.L - 15).every(x => x.r > 1.5))
+  // Half to two thirds of the loc itself, its ridges on top of that. A root that was just twisted is narrower than the locked part.
+  const {wide} = drawing.body, step = h.L / (wide.length - 1)
+  for (const {z, r} of list) if (z > 8 && z < h.L - 15) { const half = wide[Math.round(z / step)]; assert.ok(r > .4 * half && r < .9 * half, `${r.toFixed(2)} mm inside of ${half.toFixed(2)} mm, ${z.toFixed(1)} mm over the skin`) }
+  assert.ok(Math.max(...list.map(x => x.r)) > 1.5)
 })
 
 test('a cut shows every hair that runs through it, also those that are too deep to be drawn', () => {

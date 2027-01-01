@@ -8,7 +8,7 @@ import {cn} from 'cn'
 import {Button} from '@/components/ui/button'
 import {Popover, PopoverContent, PopoverTrigger} from '@/components/ui/popover'
 import {Tooltip, TooltipContent, TooltipTrigger} from '@/components/ui/tooltip'
-import {lab, useLab, useSetting, useSettings} from '@/state/lab'
+import {lab, useDay, useLab, useReached, useSettings} from '@/state/lab'
 import {pointed} from '@/state/pointer'
 import {useGrown} from '@/panels/grown'
 import {useSquare} from '@/panels/square'
@@ -55,7 +55,7 @@ function DayUnder({span, last, children}: {span: number; last: number; children:
 // row of its own, or nowhere while a card needs the room.
 export function TimeCard({beside, track: where = 'beside'}: {beside?: ReactNode; track?: 'beside' | 'below' | 'none'}) {
   const small = !!beside
-  const shown = Number(useSetting('ageDays') ?? 0), settings = useSettings(), applied = Number(settings.ageDays ?? 0)
+  const shown = useDay(), settings = useSettings(), applied = useReached()
   const square = useSquare(), grown = useGrown() || square, span = useLab(s => s.span), last = lastDay(settings)
   const [room, setRoom] = useState(500), box = useRef<HTMLDivElement>(null), dragging = useRef(false), stretch = useRef<ReturnType<typeof setInterval>>(undefined)
   useEffect(() => {
