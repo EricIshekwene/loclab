@@ -411,7 +411,7 @@ export function hairsOf(S,{block,every=.5,want=()=>true,stubs=0,way=upright,hole
   }
  }
 }
-/** Hair that a fallen hair still has [mm], and how much of its hole's hair lay before its present tip. @param {object} loc @param {{k:number,gen:number,tip:number,root:number,speed:number,old:boolean,born:number}} f - see `loc.fallen` */
-export const fallenHair=(loc,f)=>({mm:mmBetween(f.tip,f.root,f.speed,f.old,loc.run[f.k]),cut:f.old?200+max(0,f.tip-loc.run[f.k]+loc.first[f.k]):max(0,f.speed*(f.tip-f.born-loc.run[f.k]))})
+/** Hair that a fallen hair still has [mm], and how much of its hole's hair lay before its present tip. @param {object} loc @param {{k:number,gen:number,tip:number,root:number,speed:number,old:boolean,zero:number,born:number}} f - see `loc.fallen` */
+export const fallenHair=(loc,f)=>({mm:mmBetween(f.tip,f.root,f.speed,f.old,f.zero),cut:f.old?200+max(0,f.tip-f.zero+loc.first[f.k]):max(0,f.speed*(f.tip-f.born-loc.run[f.k]))})
 /** Flat skin under an upright loc. */
 const level={side:[1,0,0],along:[0,1,0],out:[0,0,1],above:(x,y,z)=>z}

@@ -15,7 +15,7 @@
 // skin, plus the way of its hair over the scalp. `left` = the first part alone, so it says when it left the skin. Near a part hair stands up
 // beside its hole, so its height there follows from `left`.
 import {draw,purposes as P} from './random.js'
-import {log} from './mathx.js'
+import {log,pow} from './mathx.js'
 const {PI,abs,floor,hypot,max,min,round,sqrt}=Math
 
 /** How fast the partners of a hair get fewer with the distance d of their holes: exp(-d / reach) [mm]. `tips` and `roots` = ends that wind, `hooks` = what a hair held at both ends touches.
@@ -29,16 +29,17 @@ export const reach={tips:.84,roots:1.4,hooks:.7}
  * `straight` = pull that takes half of the coil out of a hair, against stiffness x curvature^2. Fitted to how far 93 hairs of the study gave before they slid, see `giveOf`; a free spring of this hair needs .65 for its first small stretch
  * `friction`: `young` with the scales .18, `fallen` against them .38 (03-FRI, middle of clean dry hair). It counts while hair is moved to and fro: then a tip slips with the scales, and a root end against them (days.c, `slipTables`). `wet` = friction of wet hair against dry hair (03-FRI-032) */
 export const slide={tangle:.9e-3,drag:.44,at:.022,power:1.5,damp:.54,bend:4000*PI/4*.049*.029*.029*.029,straight:.57,friction:{young:.18,fallen:.38},wet:1.45}
-/** Force that breaks a hair with the mean cross section [N]. @source 03 and 08: 0.35 to 0.64 N for hair of people of African descent; a knot takes about a third of it (assumption). `damp` = soaked hair against dry hair, measured on tightly curled hair; a second study of one man found .97 (the same number as `wetSnapShare` in lab/scalp/strand.js) */
-export const breaks={hair:.5,knot:.35,damp:.79}
+/** Force that breaks a hair with the mean cross section [N]. @source 03 and 08: 0.35 to 0.64 N for hair of people of African descent; a knot takes about a third of it (assumption). `damp` = soaked hair against dry hair, measured on tightly curled hair; a second study of one man found .97 (the same number as `wetSnapShare` in lab/scalp/strand.js).
+ * `fast` = a hair that is loaded faster bears more: force goes with speed^`fast`. Measured on single hairs at 50 % humidity: 152 MPa at a strain rate of .0001 a second, 267 MPa at 1 (Yang et al. 2017), so (267 / 152)^(1/4) for each factor of ten. Friction changes very little with the speed (Schwartz and Knowles 1963, no number) */
+export const breaks={hair:.5,knot:.35,damp:.79,fast:.061}
 /** What roots are separated with: loc along which the hairs are loaded together [mm]. A finger hooks a whole stretch, the tail of a comb opens it strand by strand, a hook takes a few hairs at a time.
- * @source assumption: width of a finger and the slack of the hairs; "a strand of 5-8 hairs is too thick to break cleanly", so thicker ones are split first (06-S05) */
-export const tools=[{name:'Fingers',over:25},{name:'Steel comb tail',over:5},{name:'Hook',over:2}]
+ * @source assumption: width of a finger and the slack of the hairs; "a strand of 5-8 hairs is too thick to break cleanly", so thicker ones are split first (06-S05). Scissors cut what crosses between the two locs, whatever holds it */
+export const tools=[{name:'Fingers',over:25},{name:'Steel comb tail',over:5},{name:'Hook',over:2},{name:'Scissors',over:5,cuts:true}]
 const loaded=tools[0].over
 /** Two locs count as joined when the hairs between them carry so much within `loaded` [N]: a finger no longer passes easily; as one body when they carry what a hand pulls. Only words for a result, nothing is decided by them. @source 06-G07 for the words, the first number is an assumption; 06-S and 06-D for the pull of a hand, 6 to 15 N */
 export const joined={touching:1,grown:6}
-/** What a hand that separates roots pulls with [N], and how far over the skin the finger goes in [mm]. @source 6 N is the lower end of 06-S, D; "a finger between the bare scalp and the offending hairs" (06-S02): 2 mm is an assumption */
-export const hand={force:6,lift:2}
+/** What a hand that separates roots pulls with [N], and how far over the skin the finger goes in [mm]. @source 6 N is the lower end of 06-S, D; "a finger between the bare scalp and the offending hairs" (06-S02): 2 mm is an assumption. `speed` [mm/s] = that of the pulls that were solved hair by hair, see `slide` */
+export const hand={force:6,lift:2,speed:20}
 /** Most neighbours of one loc: what an entry of a tangle has room for. */
 const mostBorders=31
 
@@ -137,14 +138,16 @@ export function gripsOf(loc,R=rulerOf(loc),list=crossing(loc,R)){
 
 /** A hand goes along the parts of this loc, from the skin outward, and draws apart what crosses. Each hair slides out of the side that holds it less, or breaks if both hold it better than it is strong. Where the hairs that are loaded together carry more than the hand pulls, it stops: from there on the locs stay joined.
  * @param {object} loc - see loc.js; what has to be done to it comes back, `separate` there does it
- * @param {{force?:number,lift?:number,over?:number,damp?:number,from?:string[],gathered?:boolean}} [o] - pull [N]; height over the skin at which the finger goes in [mm]: what crosses below stays; `over` = see `tools`; `damp` = how wet the hair is, 0 to 1: it slides more easily, and breaks more easily too; `from` = only from these neighbours; `gathered` = afterwards the hair is turned to its own loc, so its ends do not come near the part again
+ * @param {{force?:number,lift?:number,over?:number,damp?:number,speed?:number,cuts?:boolean,from?:string[],gathered?:boolean}} [o] - pull [N]; height over the skin at which the finger goes in [mm]: what crosses below stays; `over`, `cuts` = see `tools`; `damp` = how wet the hair is, 0 to 1: it slides more easily, and breaks more easily too; `speed` = of the hand [mm/s]; `from` = only from these neighbours; `gathered` = afterwards the hair is turned to its own loc, so its ends do not come near the part again
  * @returns {{slid:object[],broke:object[],left:object[],closed:number[][]}} what becomes of every crossing hair; closed = neighbour, first and last piece of the hair that is turned to its own loc
  * @equation this loc knows only its own half of the hairs between two locs, so half of the pull counts against it
  */
-export function drawApart(loc,{force=hand.force,lift=hand.lift,over=loaded,damp=0,from,gathered=false}={}){
- const step=min(5,over),R=rulerOf(loc),list=crossing(loc,R,true,damp),slid=[],broke=[],left=[],closed=[]
+export function drawApart(loc,{force=hand.force,lift=hand.lift,over=loaded,damp=0,speed=hand.speed,cuts=false,from,gathered=false}={}){
+ const step=min(5,over),R=rulerOf(loc),list=crossing(loc,R,true,damp),faster=speed===hand.speed?1:pow(speed/hand.speed,breaks.fast),slid=[],broke=[],left=[],closed=[]
  loc.plot.ids.forEach((id,to)=>{
   const mine=list.filter(x=>x.to===to);if(from&&!from.includes(id)){left.push(...mine);return}
+  if(cuts){for(const x of mine)(x.height<lift?left:broke).push(x);return}
+  if(faster!==1)for(const x of mine)x.strength*=faster
   const far=highest(mine);let z=lift,stopped=false;for(;z<=far&&!stopped;){let f=0;for(const x of mine)if(x.height>=z&&x.height<z+over)f+=carries(x);if(f>force/2)stopped=true;else z+=step}
   if(stopped&&z===lift){left.push(...mine);return}
   for(const x of mine)(x.height<lift||stopped&&x.height>=z?left:min(x.force,x.ownForce)<x.strength?slid:broke).push(x)

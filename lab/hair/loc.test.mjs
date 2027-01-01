@@ -43,7 +43,7 @@ test('new growth at the skin is loose, and an old loc is not',()=>{
  assert.ok(young<.05,`holds per mm at the skin ${young}`);assert.ok(old>.15,`holds per mm in hair of about 400 days ${old}`)
 })
 test('hair that is never washed, slept on or touched never locks',()=>{
- const still={...usual,washEvery:3650,firstWash:3650,nightMoves:0,touches:0,retwistEvery:0},l=make({values:still,life:new Life({seed:5,values:still})}).to(200);let most=0;for(const p of l.body())if(p.place<-10)most=Math.max(most,p.holds);assert.ok(most<1e-6,`${most} holds per mm without any movement`)
+ const still={...usual,washEvery:3650,firstWash:3650,nightMoves:0,touches:0,headrest:0,sportHours:0,coverHours:0,flakes:0,retwistEvery:0},l=make({values:still,life:new Life({seed:5,values:still})}).to(200);let most=0;for(const p of l.body())if(p.place<-10)most=Math.max(most,p.holds);assert.ok(most<1e-6,`${most} holds per mm without any movement`)
 })
 test('every free number has its range, and its value lies in it',()=>{
  for(const l of lawList){assert.ok(l.value>=l.low&&l.value<=l.high,l.key);if(l.fits)assert.ok(l.value>=l.fits[0]&&l.value<=l.fits[1]&&l.fits[0]>=l.low&&l.fits[1]<=l.high,l.key+' lies outside what fits');assert.ok(l.now&&l.goal&&l.label,l.key)}

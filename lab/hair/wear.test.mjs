@@ -5,7 +5,7 @@ import {Loc} from './loc.js'
 import {slide} from './roots.js'
 import {books,checkTangles,sameLoc} from './test-tools.mjs'
 import {usual} from './variables.js'
-import {combing,darkOf,layersLeft,loadOf,opensHalf,scales,sun,sunOf,wearOf} from './wear.js'
+import {combing,layersLeft,loadOf,opensHalf,scales,sun,sunOf,wearOf} from './wear.js'
 
 /** A loc from the side of the head, where a night wears most. `fast` = it ages so many times faster than usual. */
 const make=({fast=1,wear={},values={},...o}={})=>new Loc({seed:5,id:3,values:{...usual,...values},count:160,normal:[1,0,0],run:Float64Array.from({length:160},(_,k)=>(k*7)%9),wear:{wearOff:fast*scales.perStroke,...wear},...o})
@@ -27,12 +27,14 @@ test('day by day, in one long step and from a copy on the way: the same loc, als
 })
 test('old ends are more worn than new growth, cotton wears more than satin, and a loc at the side more than one at the top',()=>{
  const l=make({values:{nightCover:0}}).to(5*365),end=mean(l,l.worn,2,20),root=mean(l,l.worn,l.counts().length-20,l.counts().length);assert.ok(end>5*root,`${end} layers off at the end, ${root} near the skin`);assert.ok(mean(l,l.wornIn,2,20)<.2*end)
- const satin=make({values:{nightCover:1}}).to(5*365),top=make({values:{nightCover:0},normal:[0,0,1]}).to(5*365);assert.ok(mean(satin,satin.worn,2,20)<.6*end);assert.ok(mean(top,top.worn,top.counts().length-15,top.counts().length)<.3*root)
+ const satin=make({values:{nightCover:1}}).to(5*365);assert.ok(mean(satin,satin.worn,2,20)<.6*end)
+ // Where the head does not lie at night. The rest of the day rubs everywhere, so it is left out here.
+ const quiet={nightCover:0,headrest:0,sportHours:0,flakes:0,touches:0},near=l=>mean(l,l.worn,l.counts().length-15,l.counts().length);assert.ok(near(make({values:quiet,normal:[0,0,1]}).to(5*365))<.3*near(make({values:quiet}).to(5*365)))
  // On cotton the outer hairs of the oldest ends are bare after six to ten years. Nobody measured it: that is where the assumption puts it.
  const old=make({values:{nightCover:0}}).to(8*365);assert.ok(layersLeft(mean(old,old.worn,2,20))<2.5&&layersLeft(end)>1.5,`${layersLeft(end)} layers left after 5 years, ${layersLeft(mean(old,old.worn,2,20))} after 8`)
 })
 test('sun takes strength from the outer hairs alone, and none from hair that never sees it',()=>{
- const l=make().to(5*365),dark=make({values:{sunHours:0}}).to(5*365),out=mean(l,l.sound,2,20);assert.ok(Math.abs(out/Math.exp(-5*365*sunOf(usual.sunHours))-1)<.1,`${out}`);assert.equal(mean(l,l.soundIn,2,20),1);assert.equal(mean(dark,dark.sound,2,20),1);assert.ok(darkOf(out)<1&&darkOf(1)===1)
+ const l=make().to(5*365),dark=make({values:{sunHours:0}}).to(5*365),out=mean(l,l.sound,2,20);assert.ok(Math.abs(out/Math.exp(-5*365*sunOf(usual.sunHours))-1)<.1,`${out}`);assert.equal(mean(l,l.soundIn,2,20),1);assert.equal(mean(dark,dark.sound,2,20),1);assert.ok(mean(l,l.dark,2,20)<out&&mean(dark,dark.dark,2,20)===1)
  // The source: ten weeks in the summer sun of 35,200 langleys took 38 % of the force on average (four groups), ten weeks of winter with 10,200 langleys 7 %.
  const left=dose=>Math.exp(-sun.perDose*dose);assert.ok(Math.abs(1-left(3.52)-.304)<.01);assert.ok(Math.abs(1-left(1.02)-.0998)<.005)
 })
@@ -55,7 +57,7 @@ test('where a strong pull meets a weak place, what lies beyond it goes, hairs in
  const l=make({fast:12,wear:{pulls:20}});let seen=0;for(let q=4;q<30&&seen<3;q++){
   l.to(91*q-1);const was=l.wear,standing=l.counts().standing,length=l.counts().length;l.to(91*q);if(l.wear.tornMm>was.tornMm+50){seen++;assert.ok(l.counts().standing>=standing-2);assert.ok(l.counts().length<1.1*length+2)}
  }
- assert.ok(seen>0);const length=l.counts().length;assert.ok(l.to(l.day+400).counts().length>length)
+ assert.ok(seen>0);const length=l.counts().length,{tears}=l.wear;l.to(l.day+89);assert.equal(l.wear.tears,tears);assert.ok(l.counts().length>length,'until the next strong pull it grows')
 })
 test('lint gathers with the years, less under a bonnet, and weighs nothing in the books',()=>{
  const l=make({values:{nightCover:0}}).to(3*365),b=make({values:{nightCover:2}}).to(3*365);assert.ok(mean(l,l.lint,2,30)>2*mean(b,b.lint,2,30));assert.ok(mean(l,l.lint,2,30)>.5&&mean(l,l.lint,2,30)<20)

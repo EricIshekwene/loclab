@@ -9,6 +9,7 @@
 //   empty      in 4 of 5 cycles, 2.8 months
 //
 // What was measured, on whom, and what is assumed: docs/01-clock.md. Lengths in mm, times in days, day 0 = start.
+import {tension} from './agents.js'
 import {bell,draw,purposes as P} from './random.js'
 import {cos,exp,log,pow,rise,sin} from './mathx.js'
 const {PI,abs,floor,max,min,sqrt}=Math
@@ -163,30 +164,42 @@ export class Clock{
   *  pluck       pulls `hairs` of them out, or those of `holes`; they come back as after every plucking, see `#touch`
   *  shed        sends `share` % of the growing ones to rest at once; they fall two to three months later
   *  childbirth  sends so many more to rest during the next four months that `share` points more of all hairs rest at their end
+   *  medicine    `share` % of the growing hairs come off two to four weeks after its first day, and their holes stay empty while it is taken, `weeks` long; one to three months later the next hair comes out
+  *  tension     the roots have been pulled, in sum with `load`, see `tension` in agents.js: every growing hair whose hole stands less goes to rest at once, and some of these holes never grow a hair again
+  *  bald        `share` % of the holes lose their hair within `months` and never grow another one: a scar, a bald patch, hair loss in a pattern
   * @equation childbirth: share x 4 months / (0.95 x (rest + waiting)) / share of growing hairs; 0.95 of a rest lies within four months on average
-  * @source shed 04-FEL-080, 081; childbirth 01-I07: 18.6 % at rest before, 21.5 % four months after it (116 women)
+  * @source shed 01-C01: hair rests 3 ± 1 months and then falls; childbirth 01-I07: 18.6 % at rest before, 21.5 % four months after it (116 women)
+  *  medicine https://dermnetnz.org/topics/anagen-effluvium: up to 90 % of the hair within 2 to 4 weeks, all of it back 3 to 6 months after the end. A new hair needs some weeks until it can be seen, so 1 to 3 months for the first are an assumption
   * @returns {number[]} the holes whose life changed
   */
  happen(e){
   const {seed,day,rates:r}=this,months=4*month,u=k=>draw(seed,P.pick,this.who[k],e.id??0,day),standing=k=>this.generation[k]>=0&&this.born[k]<=day&&day<this.falls[k],growing=k=>standing(k)&&day<this.stops[k],all=Array.from({length:this.count},(_,k)=>k);let hit
+  const after=(k,n=0)=>draw(seed,P.later,this.who[k],e.id??0,day+n)
   if(e.kind==='pluck')hit=this.pick(e)
+  else if(e.kind==='tension')hit=all.filter(k=>growing(k)&&tension.stands*(this.values.rootHold??1)*exp(tension.spread*bell(seed,P.tight,this.who[k]))<e.load)
+  else if(e.kind==='medicine'||e.kind==='bald')hit=all.filter(k=>this.next[k]<Infinity||standing(k)).filter(k=>u(k)<e.share/100)
   else{const wait=r.rest.mean+r.wait,mean=r.w*r.short+(1-r.w)*r.grow.mean,share=e.share/100*(e.kind==='childbirth'?months/(.95*wait)*(mean+wait)/mean:1);hit=all.filter(k=>growing(k)&&u(k)<share)}
   for(const k of hit){
-   const w=this.who[k],t={who:w,day:e.kind==='childbirth'?day+months*draw(seed,P.later,w,e.id??0,day):day,kind:e.kind==='pluck'?'pluck':'shock'};if(!this.touched.has(w))this.touched.set(w,[]);const l=this.touched.get(w);l.push(t);l.sort((a,b)=>a.day-b.day);this.#touch(k)
+   const w=this.who[k],t=e.kind==='medicine'?{who:w,day:day+14+14*after(k),kind:'drop',until:day+7*e.weeks+month*(1+2*after(k,.5))}:e.kind==='bald'?{who:w,day:day+month*(e.months??0)*after(k),kind:'close'}
+    :e.kind==='tension'?{who:w,day,kind:draw(seed,P.tight,w,1,this.generation[k])<tension.lost?'scar':'shock'}:{who:w,day:e.kind==='childbirth'?day+months*after(k):day,kind:e.kind==='pluck'?'pluck':'shock'};if(!this.touched.has(w))this.touched.set(w,[]);const l=this.touched.get(w);l.push(t);l.sort((a,b)=>a.day-b.day);this.#touch(k)
   }
   return hit
  }
  /** What hands or illness did to this hole while the present hair or gap lasts.
   * pluck: the hair comes out with its root, the next one after about 3 months (9 of 10 within 129 days).
-  * shock: a growing hair goes to rest at once.
-  * @source pluck 05-95 of the scalp notes (second-hand); shock 04-FEL-080, 081: sudden shedding 2 to 3 months later
+  * shock: a growing hair goes to rest at once. scar: the same, and the hole closes when it has fallen. close: the hair is gone at once and the hole closes.
+  * drop: a growing hair comes off at once; until the day `until` the hole stays empty, also when its hair was at rest and falls in that time.
+  * @source pluck 05-95 of the scalp notes (second-hand); shock 01-C01: sudden shedding comes when the hairs that went to rest together have rested, 2 to 3 months later
   */
  #touch(k){
   const list=this.touched.get(this.who[k]);if(!list)return
-  for(const {day,kind} of list){
+  for(const {day,kind,until} of list){
    if(day<this.born[k]||day>=this.next[k])continue
    if(kind==='pluck'&&day<this.falls[k]){this.stops[k]=min(this.stops[k],day);this.ready[k]=min(this.ready[k],day);this.falls[k]=day;this.next[k]=this.#lost(k,day+exp(log(92)+.26*bell(this.seed,P.gap,this.who[k],this.generation[k],1)))}
    else if(kind==='shock'&&day<this.stops[k]){this.stops[k]=day;this.#after(k,this.generation[k])}
+   else if(kind==='scar'){if(day<this.stops[k]){this.stops[k]=day;this.#after(k,this.generation[k])}this.next[k]=Infinity}
+   else if(kind==='close'){if(day<this.falls[k]){this.stops[k]=min(this.stops[k],day);this.ready[k]=min(this.ready[k],day);this.falls[k]=day}this.next[k]=Infinity}
+   else if(kind==='drop'){if(day<this.stops[k]){this.stops[k]=this.ready[k]=this.falls[k]=day;this.next[k]=this.#lost(k,until)}else if(this.next[k]<until)this.next[k]=this.#lost(k,until)}
   }
  }
  /** Goes to a day. Forward it only works on holes where something happens; backward it starts again from day 0, which gives the same.

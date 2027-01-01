@@ -41,7 +41,7 @@ test('every hair of a loc can be asked what it is tangled with, and the other ha
  assert.ok(own>500&&out>0);assert.equal((own+out)/2,loc.tangles,'every tangle stands on two hairs; one with a neighbour on two hairs of this loc, because as many hairs reach in as out')
  assert.equal(tanglesOf(one,s,{hole:0,generation:99}),null)
 })
-const still={washEvery:365,firstWash:365,nightMoves:0,touches:0}
+const still={washEvery:365,firstWash:365,nightMoves:0,touches:0,headrest:0,sportHours:0,coverHours:0,flakes:0}
 test('without friction, or without movement, no loc forms',()=>{
  const grown=values=>make({values:{retwistEvery:0,...values}}).to(364),usually=grown({}).counts(),slippery=grown({friction:0}),quiet=grown(still)
  assert.ok(usually.locked>.3,`${usually.locked} of the hair is locked`);assert.ok(slippery.counts().locked<.15*usually.locked,`${slippery.counts().locked} is locked without friction`)

@@ -5,7 +5,7 @@
 // change on one loc leaves all others as they are.
 import {adjacent} from '../grid.js'
 import {regionAt} from './areas.js'
-const {floor,min}=Math
+const {ceil,floor,max,min}=Math
 /** Kinds with which somebody separates the roots, or may do so by habit. */
 const parts=new Set(['separate','retwist','interlock','wash'])
 
@@ -28,9 +28,29 @@ export function careOf(events,sections,holes){
   }
   const give=(h,x)=>{if(!out.has(h.id))out.set(h.id,[]);out.get(h.id).push(Object.freeze(x))};there.forEach((h,i)=>{if(!shares||shares[i])give(h,shares?{...item,hairs:shares[i]}:item)})
   // A hand that separates a loc takes hold of its neighbours too, and each loc only knows the hairs that go out from it.
-  if(where&&parts.has(e.kind))for(const h of sections){if(there.includes(h))continue;const from=there.filter(x=>adjacent(h,x)).map(x=>x.id);if(from.length)give(h,{id:e.id,day:e.day,order:e.order,kind:'separate',from,...(e.kind==='separate'?{force:e.force,liftMm:e.liftMm,tool:e.tool}:{after:e.kind,...(e.kind!=='wash'&&{tool:1})})})}
+  if(where&&parts.has(e.kind))for(const h of sections){if(there.includes(h))continue;const from=there.filter(x=>adjacent(h,x)).map(x=>x.id);if(from.length)give(h,{id:e.id,day:e.day,order:e.order,kind:'separate',from,...(e.kind==='separate'?{force:e.force,liftMm:e.liftMm,tool:e.tool,damp:e.damp,speed:e.speed,every:e.every,times:e.times}:{after:e.kind,...(e.kind!=='wash'&&{tool:1})})})}
  }
  return out
 }
+/** The acts of one loc by day. An event comes once, or again every `every` days, `times` times or for ever when that is 0. Some go on by themselves until they are over: a fungus breaks hairs every two weeks until it is healed, and beads come off again.
+ * Nothing is worked out in advance, so there is no last day. Nights and habits are no acts: they change what a day brings (loc.js, life.js). */
+export class Schedule{
+ #list
+ /** @param {object[]} care - list of one loc, or of a case, in its order */
+ constructor(care){
+  this.#list=care.filter(e=>e.kind!=='sleep'&&e.kind!=='habits').flatMap(e=>{
+   const every=e.every??0,own={e,first:e.day,every,times:every?e.times||Infinity:1}
+   return e.kind==='fungus'?[{...own,every:fungusDays,times:max(1,ceil(7*e.weeks/fungusDays))}]:e.kind==='beads'&&e.forDays>0?[own,{...own,first:e.day+e.forDays,e:{...e,off:true}}]:[own]
+  })
+ }
+ /** First day after `day` on which something is due, Infinity when nothing is. */
+ next(day){let due=Infinity;for(const {first,every,times} of this.#list){const i=first>day?0:every?floor((day-first)/every)+1:Infinity;if(i<times)due=min(due,i?first+i*every:first)}return due}
+ /** What is due when the head is `day` days old, in the order of the list. */
+ on(day){return this.#list.filter(({first,every,times})=>day===first||day>first&&every>0&&(day-first)%every===0&&(day-first)/every<times).map(x=>x.e)}
+}
+/** Days between two times at which a fungus breaks hairs. @source assumption */
+const fungusDays=14
+/** Days up to `day` on which an event was carried out, for the marks on a time track. */
+export function daysOf(e,day){const s=new Schedule([e]),out=[];for(let d=e.day;d<=day;d=s.next(d))out.push(d);return out}
 /** The part of a list that has happened when the head is `day` days old. */
 export const until=(care,day)=>care?.filter(e=>e.day<=day)??[]

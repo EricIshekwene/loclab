@@ -25,6 +25,7 @@ function drawn(v,seed,values){
  const {spread:s}=v,who=nameNumber(v.key),u=n=>draw(seed,P.person,who,n),z=n=>bellAt(u(n)),factor=s.given?s.given(values):1
  const once=n=>s.law==='bell'?v.value*factor+s.sd*z(n):s.law==='logbell'?v.value*factor*exp(s.sd*z(n)-s.sd*s.sd/2):s.law==='even'?s.low+(s.high-s.low)*u(n)
   :s.law==='mix'?(u(1000)<s.share?s.low+(s.high-s.low)*u(n):s.else[0]+(s.else[1]-s.else[0])*u(n)):s.of(values,{bell:()=>z(n),even:()=>u(n)})
+ if(s.law==='shares'){let x=u(0)*s.shares.reduce((a,b)=>a+b,0),i=0;while(i<s.shares.length-1&&x>=s.shares[i])x-=s.shares[i++];return i}
  if(v.options)return min(v.options.length-1,floor(u(0)*v.options.length)) // every choice equally often
  let x=once(0);for(let n=1;n<=40&&(x<v.min||x>v.max);n++)x=once(n)
  x=max(v.min,min(v.max,x));return v.step===1&&v.kind==='input'?round(x):x

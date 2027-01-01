@@ -7,6 +7,7 @@ import {hairBase} from '../settings.js'
 import {footprint,production} from '../follicles.js'
 import {rootsOf} from '../scalp/roots.js'
 import {sectionKey} from '../section-key.js'
+import {surface} from './agents.js'
 import {grownTo,livesOf} from './grown.js'
 import {insideFor} from './inside.js'
 import {firstHolds,rootHairs} from './root-hairs.js'
@@ -32,7 +33,7 @@ test('care on a certain day changes the locs from that day on, and every change 
 })
 test('a list with a mistake is refused with a sentence, and the case stays as it is',()=>{
  const sim=open(50),was=print(sim),{steps}=sim
- for(const [list,words] of [[[{kind:'cut',day:-1}],/whole number/],[[{kind:'heat',day:3}],/cannot do it yet/],[[{kind:'cut',day:3,where:{locs:['L99.99']}}],/no loc called/],[[{kind:'sleep',day:3,cover:9}],/choices/]])assert.throws(()=>sim.setEvents(list),words)
+ for(const [list,words] of [[[{kind:'cut',day:-1}],/whole number/],[[{kind:'repair',day:3}],/cannot do it yet/],[[{kind:'cut',day:3,where:{locs:['L99.99']}}],/no loc called/],[[{kind:'sleep',day:3,cover:9}],/choices/]])assert.throws(()=>sim.setEvents(list),words)
  assert.equal(print(sim),was);assert.equal(sim.steps,steps);const old=new Simulation(engine,'pair').open();assert.throws(()=>old.setEvents([{kind:'wash',day:3}]),/made of their own hairs/);assert.deepEqual(old.events,[]);assert.deepEqual(old.care,[])
 })
 test('a saved case opens as it was, with its care, and grows on in the same way',()=>{
@@ -86,15 +87,17 @@ test('every root hair says what draws the rest of it out of the loc, and how far
   const sim=open(day),h=sim.strands[0],s=sim.settings,{loc}=grownTo(h,s,footprint(h,s).hairs),{force,give,hidden,freeMask,lengths}=rootHairs(h,s,{fixed}).userData,{mm,place}=firstHolds(loc,fixed?1:0),stiff=loc.stiff;let held=0,knots=0;assert.ok(stiff>.5&&stiff<1,`hair of 2.7 GPa against 4 in the study: ${stiff}`)
   for(let k=0;k<loc.count;k++){
    if(!(mm[k]>0)||freeMask[k]){assert.equal(force[k],0);assert.equal(give[k],0);continue}
-   assert.ok(abs(hidden[k]-max(0,loc.lengthOf(k)-mm[k]))<1e-9);const inside=loc.tanglesOn(k).filter(t=>t.place<=place[k]),turns=inside.filter(t=>t.kind!=='hook').length;if(force[k]===Infinity){knots++;assert.ok(inside.some(t=>t.knot));continue}
-   // At least the drag of its own length, at most all of its windings on top of it; less where the others slide off it more easily.
+   assert.ok(abs(hidden[k]-max(0,loc.lengthOf(k)-mm[k]))<1e-9);const inside=loc.tanglesOn(k).filter(t=>t.place<=place[k]),turns=inside.filter(t=>t.kind!=='hook').reduce((n,t)=>n+tightAt(loc,loc.pieceAt(t.place)),0);if(force[k]===Infinity){knots++;assert.ok(inside.some(t=>t.knot));continue}
+   // At least the drag of its own length, at most all of its windings on top of it; less where the others slide off it more easily. Grease and old product let both slide more easily.
    held++;const unit=slide.tangle*stiff*(loc.values.friction??1);assert.ok(force[k]<=unit*(max(1,turns)+drags(loc,k,place[k]))*(1+1e-9)&&force[k]>=unit*drags(loc,k,place[k])*(1-1e-9),`hole ${k}`);assert.ok(give[k]>=0&&give[k]<=hidden[k]);assert.ok(lengths[k]>=0)
   }
   assert.ok(held>.5*loc.count&&knots<.05*loc.count,`day ${day}: ${held} held, ${knots} with a knot`)
  }
 })
+/** Friction of the hair of a piece against clean, healthy hair. */
+const tightAt=(loc,i)=>loc.rough[i]*(1-surface.oils*loc.oil[i])*(1-surface.films*loc.residue[i]/(loc.residue[i]+surface.filmAt))
 /** Drag of the hair of hole k between its tip and a place, in tangles: the law of days.c once more, piece by piece. */
-function drags(loc,k,to){let sum=0;const tip=loc.tipOf(k);for(let i=0;i<loc.size;i++)sum+=max(0,min(to,loc.at(i+1))-max(tip,loc.at(i)))*slide.drag*(loc.packing[i]/slide.at)**slide.power;return sum}
+function drags(loc,k,to){let sum=0;const tip=loc.tipOf(k);for(let i=0;i<loc.size;i++)sum+=max(0,min(to,loc.at(i+1))-max(tip,loc.at(i)))*tightAt(loc,i)*slide.drag*(loc.packing[i]/slide.at)**slide.power*min(1,loc.curled[i])**surface.curlDrag;return sum}
 test('what a hole does on any day is what the loc has counted, also after hairs were pulled out or shed',()=>{
  const sim=open(300);sim.setEvents([{kind:'pluck',day:50,hairs:150,where:{locs:['L01.06']}},{kind:'shed',day:90,share:30},{kind:'childbirth',day:120},{kind:'pluck',day:300,holes:[4,8],where:{locs:['L01.06']}}]);const h=sim.find('L01.06'),s=sim.settings,count=footprint(h,s).hairs,life=livesOf(h,s,count)
  for(const day of [300,60,200,0,51,50,299]){

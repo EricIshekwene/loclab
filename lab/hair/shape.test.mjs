@@ -18,14 +18,15 @@ test('every hair of the books is drawn once, from its own hole, and as long as i
  for(const day of days){
   const {s,h,block,count}=await locOn(day),{loc,records}=grownTo(h,s,count),seen=new Set(),roots=[];let standing=0,fallen=0,true1=0,drawn=0,far=0
   hairsAlong(h,s,count,{block,every:.4},x=>{
-   const name=x.hole+'/'+x.generation;assert.ok(!seen.has(name),`day ${day}: hair ${name} comes twice`);seen.add(name);x.standing?standing++:fallen++
+   // Of a hair that broke each part is drawn.
+   const name=x.hole+'/'+x.generation+'/'+x.part;assert.ok(!seen.has(name),`day ${day}: hair ${name} comes twice`);seen.add(name);x.standing?standing++:fallen++
    let long=0,most=0;const step=x.mm/(x.count-1);for(let i=0;i<3*x.count;i++)assert.ok(Number.isFinite(x.points[i]),`day ${day}: hair ${name}`)
    for(let i=1;i<x.count;i++){const d=Math.hypot(x.points[3*i]-x.points[3*i-3],x.points[3*i+1]-x.points[3*i-2],x.points[3*i+2]-x.points[3*i-1]);long+=d;most=Math.max(most,d)}
    true1+=x.mm;drawn+=long;if(most>1.5*step)far++
    if(x.standing&&x.mm>10){const n=Math.round(10/step);let first=0;for(let i=1;i<=n;i++)first+=Math.hypot(x.points[3*i]-x.points[3*i-3],x.points[3*i+1]-x.points[3*i-2],x.points[3*i+2]-x.points[3*i-1]);roots.push(first/(n*step))}
    if(x.standing)assert.ok(Math.hypot(...[0,1,2].map(c=>x.points[c]-records.position[3*x.hole+c]))<1e-3,`day ${day}: hair ${name} does not begin at its hole`)
   })
-  const c=loc.counts(),short=c.standing+c.held-standing-fallen;assert.ok(short>=0&&short<=.05*(c.standing+c.held)+2,`day ${day}: ${short} hairs are missing, only stubble below half a millimetre may be`)
+  const c=loc.counts(),all=c.standing+c.held+c.parts,short=all-standing-fallen;assert.ok(short>=0&&short<=.05*all+2,`day ${day}: ${short} hairs are missing, only stubble below half a millimetre may be`)
   assert.ok(drawn/true1>.97&&drawn/true1<1.01,`day ${day}: drawn hair is ${(100*drawn/true1).toFixed(1)} % of the real length`);roots.sort((a,b)=>a-b);const at=p=>roots[Math.floor(p*(roots.length-1))];assert.ok(at(.05)>.9&&at(.5)>.95&&at(.95)<1.08,`day ${day}: the first 10 mm of the hairs are drawn ${[.05,.5,.95].map(p=>(100*at(p)).toFixed(0)).join(', ')} % as long as they are`);assert.ok(far<=.02*seen.size,`day ${day}: ${far} hairs with a step half as long again as the hair`)
  }
 })

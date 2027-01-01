@@ -4,7 +4,6 @@
 // Hardly anything of this was ever measured on a loc. What is measured was measured on combed hair, and the way from there to a loc
 // is a calculation with assumptions. Each number says so, with the range that is possible.
 import {coil} from './fibre.js'
-import {exp} from './mathx.js'
 import {slide} from './roots.js'
 
 /** Scale layers of a hair at the root, layers below which a hair frays and breaks, and layers that one stroke takes from a hair that lies outside. A stroke is counted in movements over a cotton pillow.
@@ -22,16 +21,14 @@ export const sun={perDose:.103,perHour:27,lit:1/3}
 /** Lint: specks for each cm of loc and stroke over cotton, and share of them that a wash takes out. @source assumption: about two specks a year on each cm of a loc that lies on cotton; nobody counted it (08-G01) */
 export const lint={perStroke:7e-5,washedOut:.05}
 /** Combing: catches for each 50 mm of loose hair, and how hard they are (share of the strength of an average hair, spread like e^(-pull / at)).
- * @equation 5 x e^(-1 / at) = .0083 breaks for each hair and combing. That is .25 breaks a month (08-B06, calculated from the lengths at which combed hair of African descent settles) with one combing a day. Five catches are an assumption: it decides how much faster weakened hair breaks (a hair with .64 of its strength, as after strong bleach, ten times) */
-export const combing={catches:5,at:.156}
+ * @equation 5 x e^(-1 / at) = .0083 breaks for each hair and combing. That is .25 breaks a month (08-B06, calculated from the lengths at which combed hair of African descent settles) with one combing a day. Five catches are an assumption: it decides how much faster weakened hair breaks (a hair with .64 of its strength, as after strong bleach, ten times). `strokes` = strokes of a brush that go over every hair once (assumption) */
+export const combing={catches:5,at:.156,strokes:10}
 /** Strongest pull of a day on one loc [N], spread like e^(-pull / mean), and share of the strength of its hairs that it bears, because they are not all taut at once. @source both assumptions. A day with more than 10 N then comes once in 60 years for one loc, and twice a year on a head of 134 */
 export const pulls={mean:1,together:.6}
 /** What sun takes from the outer hairs in one day, as the exponent of e. @param {number} hours - outdoors */
 export const sunOf=hours=>sun.perDose*sun.perHour*hours*sun.lit/10000
 /** Scale layers that are left, outside and inside, for a piece that has lost so many. */
 export const layersLeft=lost=>Math.max(0,scales.start-lost)
-/** Share of the dark colour that is left in the outer hairs of a piece. Sun bleaches as it weakens. @source the same rate for both is an assumption: old ends of dark locs look brown in photos, but nobody measured how fast that comes */
-export const darkOf=sound=>exp(-1.5*(1-sound))
 /** The loc hangs on the wet coils of its new growth. `hangs` = share of its weight that they carry, the rest lies on the head and the shoulders (assumption, .3 to 1); `wet` = weight of a wet loc against a dry one.
  * @source wet 08-F04 and 05-W03 (2.5 to 6, two claims about one head); density of hair 1.3 mg/mm3 */
 export const weight={hangs:.7,wet:2.5,newton:1.3e-6*9.81}

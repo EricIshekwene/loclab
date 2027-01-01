@@ -68,7 +68,7 @@ test('a hair that breaks leaves the asked length on the scalp and grows on; what
  const at=400,plain=make().to(at),holes=[];for(let k=0;k<count&&holes.length<24;k++)if(plain.lengthOf(k)>30&&plain.clock.phase(k)===phases.growing&&plain.clock.stops[k]>at+40)holes.push(k)
  const leftMm=holes.map((_,i)=>i%4?1.5*i:0),snap=more=>make([{day:at,kind:'snap',holes,leftMm,where:{locs:['L01.06']},...more}]).to(at),was=new Set(plain.fallen.filter(f=>f.broken).map(f=>[f.k,f.gen,f.part].join())),pieces=l=>l.fallen.filter(f=>f.broken&&!was.has([f.k,f.gen,f.part].join())),before=holes.map(k=>plain.lengthOf(k))
  for(const away of [0,1,2]){
-  const l=snap({away}),long=k=>pieces(l).filter(f=>f.k===k).reduce((s,f)=>s+mmBetween(f.tip,f.root,f.speed,f.old,l.run[k]),0);holes.forEach((k,i)=>assert.ok(Math.abs(l.lengthOf(k)-leftMm[i])<1e-9,`hole ${k}: ${l.lengthOf(k)}, asked for ${leftMm[i]}`))
+  const l=snap({away}),long=k=>pieces(l).filter(f=>f.k===k).reduce((s,f)=>s+mmBetween(f.tip,f.root,f.speed,f.old,f.zero),0);holes.forEach((k,i)=>assert.ok(Math.abs(l.lengthOf(k)-leftMm[i])<1e-9,`hole ${k}: ${l.lengthOf(k)}, asked for ${leftMm[i]}`))
   assert.equal(l.counts().standing,plain.counts().standing);assert.equal(l.lost,plain.lost,'a broken end is no lost hair');for(let k=0;k<count;k++)if(!holes.includes(k))assert.equal(l.lengthOf(k),plain.lengthOf(k))
   if(away===1)assert.equal(pieces(l).length,0);else holes.forEach((k,i)=>{const part=long(k);if(part)assert.ok(Math.abs(part-before[i]+leftMm[i])<1e-9);else assert.equal(away,0)})
   if(away===2){assert.equal(pieces(l).length,holes.length);assert.deepEqual(pieces(l).filter(f=>!f.loose).map(f=>f.k).sort(),pieces(snap({away:0})).map(f=>f.k).sort(),'the loc holds the same ones')}
@@ -84,10 +84,10 @@ test('the books of every piece of the loc are the sum of its hairs, in length an
  const events=[{day:20,kind:'cut',fromTipMm:6},{day:50,kind:'pluck',hairs:40},{day:90,kind:'snap',hairs:30,leftMm:12,away:2},{day:130,kind:'cut',fromTipMm:14},{day:131,kind:'shed',share:20}],fine=.05
  for(const long of [40,151])for(const at of [0,19,20,50,90,129,130,260,600]){
   const l=make(events,{values:{...usual,startMm:long}}).to(at),c=l.clock,mm=new Float64Array(l.size),mm3=new Float64Array(l.size)
-  // From place to place along one hair; on day 0 the hair below `run` counts as it is, above it a place is `speed` mm of hair. Its thickness goes by the way from the tip it was born with.
-  const add=(k,tip,root,speed,old,born)=>{const r=l.run[k],had=l.first[k],thin=!old||had>=(c.life(k,0).at(-1)?.generation===0?made0[k]:0)-1e-9;for(let x=tip;x<root-1e-12;){const edge=(Math.floor(x/2+1e-12)+1)*2,to=Math.min(root,edge,old&&x<r?r:Infinity,x+fine),s=old&&x<r?1:speed,m=(x+to)/2,from=old?had+(m<r?m-r:speed*(m-r)):speed*(m-born-r),i=Math.floor(m/2)-l.at(0)/2;mm[i]+=s*(to-x);mm3[i]+=s*(to-x)*l.area[k]*(thin?thickness(usual,from,0)**2:1);x=to}}
+  // From place to place along one hair; for a hair of day 0 what lies below `run` counts as it is, above it a place is `speed` mm of hair. Its thickness goes by the way from the tip it was born with.
+  const add=(k,tip,root,speed,old,born)=>{const r=l.run[k]+born,had=l.first[k],thin=!old||had>=(c.life(k,0).at(-1)?.generation===0?made0[k]:0)-1e-9;for(let x=tip;x<root-1e-12;){const edge=(Math.floor(x/2+1e-12)+1)*2,to=Math.min(root,edge,old&&x<r?r:Infinity,x+fine),s=old&&x<r?1:speed,m=(x+to)/2,from=old?had+(m<r?m-r:speed*(m-r)):speed*(m-r),i=Math.floor(m/2)-l.at(0)/2;mm[i]+=s*(to-x);mm3[i]+=s*(to-x)*l.area[k]*(thin?thickness(usual,from,0)**2:1);x=to}}
   const made0=(()=>{const c0=make([],{values:{...usual,startMm:long}}).clock;return Float64Array.from({length:count},(_,k)=>c0.made(k))})()
-  for(let k=0;k<count;k++)if(l.lengthOf(k)>0){const old=c.generation[k]===0&&l.first[k]>0&&c.born[k]<0;add(k,l.tipOf(k),l.rootOf(k),c.speed[k],old,Math.max(0,l.bornAt[k]))}
+  for(let k=0;k<count;k++)if(l.lengthOf(k)>0){const old=c.generation[k]===0&&l.first[k]>0&&c.born[k]<0;add(k,l.tipOf(k),l.rootOf(k),c.speed[k],old,old?l.moved[k]:Math.max(0,l.bornAt[k]))}
   for(const f of l.fallen)add(f.k,f.tip,f.root,f.speed,f.old,f.born)
   let far=0,wide=0;for(let i=0;i<l.size;i++){far=Math.max(far,Math.abs(mm[i]-l.hair[i]));wide=Math.max(wide,Math.abs(mm3[i]-l.volume[i]));assert.ok(l.volume[i]>-1e-9,`day ${at}: ${l.volume[i]} mm3 in piece ${i}`)}
   assert.ok(far<1e-6,`day ${at}: ${far} mm of hair are missing in a piece`);assert.ok(wide<1e-4,`day ${at}: ${wide} mm3 are missing in a piece`)

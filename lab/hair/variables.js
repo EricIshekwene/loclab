@@ -3,7 +3,7 @@
 //   kind    chance      differs from person to person and is drawn, unless somebody locks it
 //           input       somebody chooses it (day of the year, length on day 0)
 //   level   who or what gets a value of its own: person, area, loc, hair, along (the hair), day
-//   spread  how it is drawn: bell (sd), logbell (sd of the natural logarithm), even (low, high), mix (share, low, high, else), or `given`, a function of
+//   spread  how it is drawn: bell (sd), logbell (sd of the natural logarithm), even (low, high), mix (share, low, high, else), shares (of every choice), or `given`, a function of
 //           the values drawn before it. All draws stay inside min and max: a value outside is drawn again.
 //   evidence  measured     a published measurement
 //             derived      calculated from measurements, `help` or `source` says how
@@ -45,6 +45,12 @@ export const variables=Object.freeze([
   help:'Loss of cross-section through the growing phase of one hair.'}),
  row('Hair','whiteShare','White hair','share',0,[0,1,.01],{spread:{law:'given',of:(v,draw)=>{const onset=45+10*draw.bell();return rise(v.age,onset,onset+35)}},evidence:assumption,ids:'01-I06, 01-A33',...sources.maymone,
   help:'Drawn from age: starts in the mid-forties on average and takes decades. White hairs grow 10 % faster.'}),
+ row('Hair','waterUptake','Takes up water','x usual hair',1,[.2,3,.05],{spread:{law:'even',low:.6,high:1.5},evidence:assumption,ids:'03-FRI-073, 076, 081',...sources.nobody,
+  help:'Often called porosity. Hair that takes up more water dries more slowly, and rain, sweat and damp air wet it further.'}),
+ row('Hair','before','Treated before day 0','',0,[0,4,1],{options:['Never','Coloured','Bleached','Relaxed or permed','Straightened with heat'],spread:{law:'shares',shares:[.6,.12,.06,.14,.08]},evidence:assumption,ids:'08-C05, C06, C09; 03-FRI-028, 036; 02-COI-085',...sources.treated,
+  help:'What the hair on the head has behind it when the locs are started. It is weaker and rougher, and after a relaxer or much heat its curl is gone. How many people start that way was never counted, so the shares are assumptions.'}),
+ row('Hair','beforeMm','Untouched hair since then','mm',60,[0,500,1],{spread:{law:'even',low:10,high:200},evidence:'input',...sources.choice,
+  help:'New growth between the skin and the treated part on day 0. Only counts when the hair was treated.'}),
  // ------------------------------------------------------------ growth
  row('Growth','growthSpeed','Growth speed','µm/day',298,[120,480,1],{common:true,spread:{law:'bell',sd:49},evidence:measured,ids:'01-J01',...sources.loussouarn,
   help:'Mean over the head. 298 is 0.9 cm a month.'}),
@@ -80,7 +86,7 @@ export const variables=Object.freeze([
   help:'0: every hair is as long as the cut. 0.5: half of the hairs are shorter than 0.7 of it. 1: all lengths are equally common. It decides how the ends of new locs taper.'}),
  // ------------------------------------------------------------ life
  row('Life','washEvery','Washed every','days',14,[1,365,1],{common:true,spread:{law:'logbell',sd:.45},evidence:professional,ids:'07-D01, W01 to W10',...sources.washing,
-  help:'Ten advice pages for locs: 7 to 30 days. More than a third of women with 4C hair wait 14 days or longer.'}),
+  help:'And right before every retwist, which is done on clean hair. Ten advice pages for locs: 7 to 30 days. More than a third of women with 4C hair wait 14 days or longer.'}),
  row('Life','firstWash','First wash after','days',28,[1,365,1],{spread:{law:'even',low:7,high:42},evidence:professional,ids:'07-W11 to W14',...sources.firstWash,help:'After the locs were started. The advice differs widely.'}),
  row('Life','washRubs','Rubs per place in a wash','',20,[0,200,1],{spread:{law:'logbell',sd:.7},evidence:derived,ids:'07-D13',...sources.washRubs,
   help:'Two rounds of 90 seconds, twice a second, spread over the scalp. Frequency and stroke are assumed.'}),
@@ -91,12 +97,38 @@ export const variables=Object.freeze([
  row('Life','nightSlip','Share of them that moves hair','share',.5,[0,1,.05],{spread:{law:'even',low:.1,high:.9},evidence:assumption,ids:'07-X03',...sources.nobody,help:'The rest only rolls the head with the pillow.'}),
  row('Life','sideShare','Night on the side','share',.54,[0,1,.01],{spread:{law:'bell',sd:.18},evidence:measured,ids:'07-S01 to S03',...sources.sleep,help:'Back 37 % and front 7 % on average; the back takes what the side leaves.'}),
  row('Life','touches','Touches an hour','',12.7,[0,200,.1],{spread:{law:'logbell',sd:.6},evidence:measured,ids:'07-T01',...sources.touch,help:'Hands in the hair, awake.'}),
+ row('Life','sportHours','Sport','h a week',1,[0,40,.5],{spread:{law:'mix',share:.4,low:0,high:0,else:[.5,7]},evidence:assumption,ids:'07-LIF-D20, M08 to M11',...sources.moving,
+  help:'On two days of the week. Sweat wets the roots, and hanging locs swing. How much sport people do is an assumption; sweat and steps are measured.'}),
+ row('Life','coverHours','Hat, helmet or scarf','h a day',0,[0,24,.5],{spread:{law:'mix',share:.3,low:1,high:10,else:[0,0]},evidence:assumption,ids:'07-LIF-H01, M04',...sources.helmet,
+  help:'It moves on the head with every turn and rubs the roots. Only the pressure of a helmet was measured.'}),
+ row('Life','coverWhat','What is worn','',0,[0,4,1],{options:['Cap','Wool hat','Helmet','Satin scarf','Cotton turban'],spread:{law:'even',low:0,high:4},evidence:'input',...sources.choice,help:'Wool grips hair best, satin least.'}),
+ row('Life','headrest','Head on a headrest','h a day',1,[0,16,.25],{spread:{law:'even',low:0,high:3},evidence:assumption,ids:'07-LIF-S06',...sources.nobody,help:'Car, sofa, office chair. Rubs the back of the head.'}),
+ row('Life','flakes','Flaking, itchy scalp','x usual',1,[0,10,.1],{spread:{law:'logbell',sd:.5},evidence:assumption,ids:'07-LIF-T01',...sources.dandruff,
+  help:'1 = a usual scalp, 2 = dandruff: twice as many flakes come off. Flakes stay in the hair beside the skin, and an itch is scratched.'}),
  row('Life','sunHours','Outdoors a day','h',1.8,[0,16,.1],{spread:{law:'logbell',sd:.6},evidence:measured,ids:'08-C13 for what it does',...sources.outdoors,
   help:'Sun takes strength and dark colour from the hairs that lie outside. People in the United States spend 7.6 % of the day outdoors on average; how much that differs between people is an assumption.'}),
+ // ------------------------------------------------------------ what surrounds the head
+ row('Surroundings','humidity','Humidity of the air','%',50,[5,100,1],{spread:{law:'bell',sd:12},evidence:assumption,ids:'03-FRI-093, 02-COI-081',...sources.damp,
+  help:'Above about 60 % hair takes up so much water from the air that a twist slowly goes back into its own coil. That is measured on free hair; how little a loc feels of it is an assumption.'}),
+ row('Surroundings','hardWater','Hard water','share',.3,[0,1,.05],{spread:{law:'even',low:0,high:1},evidence:measured,ids:'03-FRI-112, 113',...sources.hardWater,
+  help:'1 = very hard: each wash leaves lime, up to 0.8 % of the weight of the hair. It makes locs dull and heavier and holds lint. It was not seen to change how much force combing takes.'}),
+ row('Surroundings','dust','Lint and dust','x usual',1,[0,50,.1],{spread:{law:'logbell',sd:.7},evidence:assumption,ids:'08-G01, G05',...sources.nobody,help:'Work with wool, towels, wood or plaster brings many times more.'}),
+ row('Surroundings','gravity','Gravity while it grows','x Earth',1,[0,3,.05],{kind:input,spread:{law:'even',low:1,high:1},evidence:'input',...sources.choice,help:'The weight of a loc pulls the wet coils of its new growth open. 1 = on Earth.'}),
  // ------------------------------------------------------------ care
- row('Care','start','Started as','',0,[0,5,1],{common:true,options:['Comb coils','Two-strand twists','Braids','Palm rolled','Interlocked','Left alone'],spread:{law:'even',low:0,high:5},evidence:'input',...sources.choice,help:'How the first locs were made on day 0.'}),
+ row('Care','start','Started as','',0,[0,9,1],{common:true,options:['Comb coils','Two-strand twists','Braids','Palm rolled','Interlocked','Left alone','Finger coils','Sponge coils','Backcombed','Crocheted'],spread:{law:'shares',shares:[.3,.25,.1,.08,.07,.07,.05,.02,.02,.04]},evidence:'input',...sources.choice,help:'How the first locs were made on day 0. How often each is chosen was never counted: the shares for random heads are assumptions.'}),
+ row('Care','washWith','Washed with','',1,[0,2,1],{options:['Water','Shampoo','Shampoo and conditioner'],spread:{law:'shares',shares:[.05,.65,.3]},evidence:assumption,ids:'03-FRI-032, 037; 07-LIF-W31, W33',...sources.knots,
+  help:'Shampoo takes the grease out, so clean hair grips better. Conditioner takes about 30 % of the friction between wet hairs away, and a part of it stays. How many people use what is an assumption.'}),
+ row('Care','dryHow','Dried','',0,[0,3,1],{options:['In the air','Towel, then air','Hood dryer','Blow dryer'],spread:{law:'shares',shares:[.45,.35,.1,.1]},evidence:assumption,ids:'03-FRI-084 to 088; 08-C18',...sources.drying,
+  help:'A loc of 8 mm takes about 10 hours in the air, so it is often still damp at night. Then it felts more, and where the head lies on it, it gets flat. A blow dryer pulls loose hair straight and weakens it a little each time.'}),
+ row('Care','oilWeekly','Oil','g a week',2,[0,60,.5],{spread:{law:'mix',share:.35,low:0,high:0,else:[1,8]},evidence:assumption,ids:'03-FRI-039, 08-G04',...sources.grease,
+  help:'Grease takes a quarter of the friction away, so hair slides and locks later. How much people use was never counted.'}),
  row('Care','retwistEvery','Retwisted every','weeks',5,[0,520,1],{common:true,spread:{law:'logbell',sd:.5},evidence:professional,ids:'06-P10, P12, P19',...sources.retwist,help:'0 = never. A retwist looks neat for about 10 days.'}),
  row('Care','retwistBy','Retwisted by','',0,[0,2,1],{options:['Palm roll','Comb twist','Interlock'],spread:{law:'even',low:0,high:2},evidence:'input',...sources.choice,help:'What is done with the new growth.'}),
+ row('Care','retwistGel','Gel for a retwist','g',10,[0,80,1],{spread:{law:'even',low:0,high:20},evidence:assumption,ids:'06-P18; 03-FRI-095, 096',...sources.gel,
+  help:'For the whole head. Dried gel holds the roots still until it breaks or gets wet. Not used with an interlock.'}),
+ row('Care','retwistPull','Tightness of a retwist','x usual',1,[0,3,.05],{spread:{law:'logbell',sd:.3},evidence:assumption,ids:'06-W01 to W04; 08-I01, I03',...sources.traction,
+  help:'Each retwist pulls at the roots. When tight ones follow each other too soon, hairs go to rest early and some holes close for good. No dose was ever measured, so this is no advice about what is safe.'}),
+ row('Care','rootHold','Roots stand pulling','x usual',1,[.2,3,.05],{spread:{law:'logbell',sd:.3},evidence:assumption,ids:'08-I01, I03',...sources.traction,help:'How much pulling the roots of this person stand before hair is lost. It differs a lot between people; how much is an assumption.'}),
  row('Care','separateBy','Roots separated','',1,[0,3,1],{options:['Never','With a retwist','After every wash too','Every day'],spread:{law:'even',low:0,high:3},evidence:'input',...sources.separateHabit,help:'Loose hair of neighbouring locs winds together. A hand draws it apart again, as long as it is not stronger than the hand. Never: locs grow together at the root, even when somebody retwists them.'}),
 ])
 /** The same list by name. */

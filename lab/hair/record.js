@@ -23,9 +23,9 @@ export function recordOf(h,s,count=footprint(h,s).hairs){
  for(let k=0;k<count;k++){
   const id=hairId(h,k),run=loc.run[k],own=inside.get(k);if(own){
    const past=c.life(k,day);for(const f of own.sort((a,b)=>a.gen-b.gen||b.root-a.root)){
-    const was=past.find(x=>x.generation===f.gen),first=f.old?run-loc.first[k]:run+f.born // where its own first tip would be
+    const was=past.find(x=>x.generation===f.gen),first=f.old?f.zero-loc.first[k]:run+f.born // where its own first tip would be
     const worn=f.old&&!!was&&was.speed*(g.at(min(0,was.stops))-g.at(was.born))>loc.first[k]+little // it had grown longer before day 0 than it was then
-    out.push({id,hole:k,generation:f.gen,part:f.part,state:f.broken?'broken off':'fallen',born:was?.born??null,stopped:f.broken?null:was?.stops??null,fell:f.broken?null:was?.falls??null,lengthMm:mmBetween(f.tip,f.root,f.speed,f.old,run),...size(k),cut:worn||f.tip>first+little,holdMm:null,held:!f.loose,crosses:other(f.q)})
+    out.push({id,hole:k,generation:f.gen,part:f.part,state:f.broken?'broken off':'fallen',born:was?.born??null,stopped:f.broken?null:was?.stops??null,fell:f.broken?null:was?.falls??null,lengthMm:mmBetween(f.tip,f.root,f.speed,f.old,f.zero),...size(k),cut:worn||f.tip>first+little,holdMm:null,held:!f.loose,crosses:other(f.q)})
    }
   }
   const long=loc.lengthOf(k);if(long>0)out.push({id,hole:k,generation:c.generation[k],part:loc.breaks[k],state:states[life(k).stage]??states[0],born:c.born[k],stopped:c.stops[k]<=day?c.stops[k]:null,fell:null,lengthMm:long,...size(k),cut:c.made(k)>long+little,holdMm:loose[k]?null:mm[k],held:!loose[k],crosses:other('hole '+k)})
