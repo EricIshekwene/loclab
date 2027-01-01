@@ -28,9 +28,10 @@ import {Parting} from './parting/session.js'
 import {releasePose} from './release-pose.js'
 import {fit, hairNow, hairUnder, movement, nearest, skinOnRay} from './scalp/drawn.js'
 import {choices as handed, Host, moveHand, readHost} from './scalp/host.js'
-import {careOf, until} from './hair/care.js'
+import {until} from './hair/care.js'
 import {checkEvents} from './hair/events.js'
 import {countedBy, grownTo, holesAt, livesOf, on as grown} from './hair/grown.js'
+import {changes, checkNames, gridAt, told} from './hair/parting.js'
 import {headOf, recordOf} from './hair/record.js'
 import {tanglesOf} from './hair/tangles.js'
 import {fixedBelow} from './hair/root-hairs.js'
@@ -241,7 +242,31 @@ export class Simulation {
   head() { return {position: this.position.toArray(), quaternion: this.rotation.toArray()} }
   // Every section of the head. The view with two locs makes only the hair of
   // those two, but any two neighbours can be chosen there.
-  get cells() { return this.independent ? partition(this.settings) : this.inventory }
+  get cells() { return this.independent ? this.gridOf() : this.inventory }
+  /** The sections of a head on the day of the case. They are those of the settings until something that was done parts it anew: a loc that was split, or new parts.
+   * @param {object} [of] - settings and events of a case; this case without it [none]
+   * @returns {object[]} as `partition` in lab/grid.js gives them [rad, mm]
+   * @equation none, `gridAt` in lab/hair/parting.js
+   * @source this file
+   * @limits locs of the older kind keep the parting of the settings
+   */
+  gridOf({settings, events} = this) { return grown(settings) ? gridAt(settings, events, settings.ageDays) : partition(settings) }
+  /** The chosen locs after this head has gone to another day, or after the list of what is done to it has changed. After new parts the same name can mean another place.
+   * @param {object} settings - settings then [as in lab/settings.js]
+   * @param {object[]} events - list then [none]
+   * @returns {object} {pair, selected}: as they are when both locs of the pair still stand where they stood and share a border; otherwise the two locs at the crown, and none selected [none]
+   * @equation a loc stands where it stood when the middle of its section lies within the old one of that name
+   * @source this file
+   * @limits when a loc is split, the half that keeps the name stays chosen
+   */
+  chosenThen(settings, events) {
+    const {pair, selected} = this, old = this.gridOf(), now = this.gridOf({settings, events}), at = (grid, id) => grid.find(c => c.id === id)
+    const stays = id => {
+      const a = at(old, id)?.box, b = at(now, id)?.box
+      return !!b && (!a || abs(b[0] - a[0]) <= abs(a[2]) / 2 + 1e-9 && abs(b[1] - a[1]) <= a[3] / 2 + 1e-9)
+    }
+    return pair.every(stays) && adjacent(...pair.map(id => at(now, id))) ? {pair, selected: selected && stays(selected) ? selected : ''} : {pair: crownPair.slice(), selected: ''}
+  }
   neighbours(id = this.active) {
     const {cells} = this, h = cells.find(o => o.id === id)
     return h ? cells.filter(o => adjacent(h, o)).map(o => o.id) : []
@@ -390,7 +415,10 @@ export class Simulation {
     const {due, waits} = this
     if (!due) return
     this.due = null; this.waits = false
-    if (day !== this.settings.ageDays) this.settings = {...this.settings, ageDays: day}
+    if (day !== this.settings.ageDays) {
+      const settings = {...this.settings, ageDays: day}
+      Object.assign(this, this.chosenThen(settings, this.events), {settings})
+    }
     try { this.generate(due) } finally { this.waits = waits }
     if (due.play) this.play()
   }
@@ -399,6 +427,13 @@ export class Simulation {
     // What an older change still had to do is done with this one.
     resetSections ||= !!this.due?.resetSections
     this.due = null
+    // On a head of another width a loc can be split the other way, so its halves can have other neighbours.
+    if (!resetSections && grown(this.settings) && this.events.some(changes)) {
+      const grid = this.gridOf(), [a, b] = this.pair.map(id => grid.find(c => c.id === id))
+      resetSections = !a || !b || !adjacent(a, b)
+    }
+    // Hairs are known by the number of their hole in a loc. In a loc that was made of others the same number means another hole.
+    const made = new Map(this.inventory.map(h => [h.id, h.was?.key]))
     if (this.waits && this.ungrown({settings: this.settings, edits: this.edits, pair: resetSections ? crownPair : this.pair, events: this.events}).length) { this.due = {resetSections, before}; return }
     this.carried = null
     this.awaiting = before
@@ -414,7 +449,7 @@ export class Simulation {
     if (resetSections) { this.pair = crownPair.slice(); this.selected = '' }
     this.crop()
     this.plant()
-    this.replant(resetSections)
+    this.replant(resetSections, id => made.has(id) && made.get(id) !== this.find(id)?.was?.key)
     this.probes = makeProbes(this.owners())
     anchor(this.probes, this.owners(), this.head())
     this.publish()
@@ -564,12 +599,12 @@ export class Simulation {
    * @returns {undefined} fills living
    * @equation none, bookkeeping
    * @source lab/scalp/host.js
-   * @limits a hair is known by its number in its loc; another seed, grid or density counts them anew and forgets the lost ones
+   * @limits a hair is known by its number in its loc; another seed, grid or density counts them anew and forgets the lost ones, and so does a day on which the head was parted anew
    */
   plant(saved = null) {
     const {living, settings: s} = this
     if (!living) return
-    const census = JSON.stringify([s.seed, s.count, s.pattern, s.fibreDensity, s.arealRoots, ...(grown(s) ? countedBy(s) : [])])
+    const census = JSON.stringify([s.seed, s.count, s.pattern, s.fibreDensity, s.arealRoots, ...(grown(s) ? [...countedBy(s), until(this.events, s.ageDays).filter(changes)] : [])])
     if (!saved && this.census && census !== this.census) living.forget()
     this.census = census
     living.plant({strands: this.strands, settings: s, gravity: this.generatedAt, density: this.formedWith.density, saved})
@@ -769,7 +804,7 @@ export class Simulation {
     const before = carry ? this.awaiting ?? this.owners().map(h => frame(h, this.settings, this.hairOf(h))) : null
     this.halt(); this.mark()
     this.keepCare(checked)
-    this.settings = checked
+    Object.assign(this, this.chosenThen(checked, this.events), {settings: checked})
     this.generate({before})
   }
   canCarry(partial) {
@@ -789,7 +824,8 @@ export class Simulation {
     const settings = this.checked({...this.settings, ...partial})
     // Another grid has other sections, so nothing that names one carries over.
     const regrid = settings.count !== this.settings.count || settings.pattern !== this.settings.pattern
-    return {settings, edits: regrid ? {} : this.edits, pair: regrid ? crownPair : this.pair, events: eventsFor(this.care, this.settings, settings)}
+    const events = eventsFor(this.care, this.settings, settings)
+    return {settings, edits: regrid ? {} : this.edits, pair: regrid ? crownPair : this.chosenThen(settings, events).pair, events}
   }
   // What the guides would look like at other settings, without changing the case.
   look(partial) {
@@ -799,7 +835,7 @@ export class Simulation {
     // Copies in the generated pose. The guides on screen can be these same ones.
     return {settings, strands: shown.map(h => {
       const {velocity, roll, feed, patchBoxes, ...copy} = h
-      return {...copy, line: h.rest, patch, ...boxes, _mat: h._mat, _start: h._start, _beside: h._beside}
+      return {...copy, line: h.rest, patch, ...boxes, _mat: h._mat, _start: h._start, _beside: h._beside, _touched: h._touched}
     })}
   }
 
@@ -827,6 +863,7 @@ export class Simulation {
   // Values for one loc that override the generated ones.
   adjust(id, values) {
     if (!this.find(id)) return
+    if (this.gridOf().find(c => c.id === id).cut) throw Error(id + ' came out of other locs on a later day. Own values belong to the locs that the head had on day 0.')
     this.halt(); this.mark()
     this.keepCare()
     if (Object.keys(values).length) {
@@ -851,8 +888,12 @@ export class Simulation {
    * @limits locs of the older kind carry the list along, what hands did to their hairs is only in the scalp's diary
    */
   get care() {
-    const {living, settings: s, events} = this, lost = grown(s) && living ? living.lost().filter(e => e.stubMm < Infinity) : []
-    if (!lost.length) return events
+    const {events} = this, hands = this.handsToday()
+    return hands.length ? checkEvents([...events, ...hands]) : events
+  }
+  // What hands did to single hairs of grown locs since the head was last grown, as events of today without a number.
+  handsToday() {
+    const {living, settings: s} = this, lost = grown(s) && living ? living.lost().filter(e => e.stubMm < Infinity) : []
     const groups = new Map()
     for (const {owner, serial, state, stubMm, kept} of lost) {
       const out = state === 'out', name = [owner, out, kept].join()
@@ -861,7 +902,7 @@ export class Simulation {
       const {holes, leftMm} = groups.get(name)
       holes.push(serial); leftMm?.push(stubMm)
     }
-    return checkEvents([...events, ...groups.values()])
+    return [...groups.values()]
   }
   /** Whether the hair of this view takes notice of what is done on certain days.
    * @returns {boolean} true for locs that are made of their own hairs; the square of scalp always does [none]
@@ -878,9 +919,14 @@ export class Simulation {
    * @limits none
    */
   keepCare(next = this.settings) {
-    const {care} = this, kept = eventsFor(care, this.settings, next), gone = care.length - kept.length
-    if (gone) this.notice(gone + (gone > 1 ? ' entries of the care list name' : ' entry of the care list names') + ' locs or hairs that this head does not have, so ' + (gone > 1 ? 'they are' : 'it is') + ' gone. Undo brings the list back.')
-    this.events = gone ? checkEvents(kept) : care
+    const {care} = this
+    this.listStays(care, eventsFor(care, this.settings, next))
+  }
+  // Takes over what stayed of a list, and says what is gone.
+  listStays(list, kept) {
+    const same = new Set(kept), gone = list.filter(e => !same.has(e)).length
+    if (gone) this.notice(gone + (gone > 1 ? ' entries of the care list name' : ' entry of the care list names') + ' locs or hairs that this head does not have. What was to be done to those is gone. Undo brings the list back.')
+    this.events = gone ? checkEvents(kept) : list
     if (grown(this.settings)) this.living?.forget()
   }
   /** Sets the whole list of what is done to this head on certain days. One step to undo. Entries of later days wait for their day.
@@ -888,19 +934,23 @@ export class Simulation {
    * @returns {undefined} changes the case; throws with a sentence for the person when something in the list is wrong or cannot be done yet
    * @equation none, the head grows again when anything up to today has changed
    * @source this file
-   * @limits none
+   * @limits what hands did to single hairs today came before the entries that are new today
    */
   setEvents(list) {
-    const {settings: s} = this
+    const {settings: s, events: old} = this, today = s.ageDays
     if (!this.heedsCare) throw Error('Care on a certain day needs locs that are made of their own hairs.')
     const events = checkEvents(list)
-    careOf(events, partition(s), () => 1) // names a loc that is not on this head
-    if (sameValue(events, this.events)) return
-    const again = !sameValue(until(events, s.ageDays), until(this.events, s.ageDays))
+    if (sameValue(events, old)) return
+    const again = !sameValue(until(events, today), until(old, today)), known = new Set(old.map(e => e.id)), number = max(0, ...old.map(e => e.id), ...events.map(e => e.id))
+    const hands = again ? this.handsToday().map((e, k) => ({...e, id: number + 1 + k})) : [], first = e => e.day < today || e.day === today && known.has(e.id)
+    const all = checkEvents([...events.filter(first), ...hands, ...events.filter(e => !first(e))])
+    // An entry that was there before can name a loc that is no longer there, because another one is gone. One that is new has to be right.
+    const kept = eventsFor(all, s, s, checkEvents([...old, ...hands])), places = this.chosenThen(s, kept)
+    checkNames(s, kept)
     this.halt(); this.mark()
-    this.events = events
-    if (!again) return
-    this.keepCare()
+    if (!again && kept.length === all.length) { this.events = all; return }
+    this.listStays(all, kept)
+    Object.assign(this, places)
     this.generate()
   }
   /** Adds one entry to that list.
@@ -953,9 +1003,9 @@ export class Simulation {
   handled(list) {
     const {care, settings: s} = this
     if (care === this.events) return list
-    const all = careOf(until(care, s.ageDays), partition(s), h => footprint(h, s).hairs)
+    const all = told(s, until(care, s.ageDays), h => footprint(h, s).hairs)
     return list.map(h => {
-      const own = all.get(h.id), text = own && JSON.stringify(own), known = this.touched.get(h)
+      const own = all.get(h.id)?.care, text = own && JSON.stringify(own), known = this.touched.get(h)
       if (!own || text === JSON.stringify(h.care)) return h
       if (known?.text === text) return known.guide // the same hands on the same loc: it is grown once
       const guide = {...h, care: own}
@@ -966,7 +1016,7 @@ export class Simulation {
   // Sections that share a border with a grown loc, also those that are not in the view, each with what was done to it.
   beside(h) {
     const {settings: s, edits} = this
-    return sectionsOf(s, edits, this.care, partition(s).filter(g => g.id !== h.id && adjacent(h, g))).map(x => x.h)
+    return sectionsOf(s, edits, this.care, this.gridOf().filter(g => g.id !== h.id && adjacent(h, g))).map(x => x.h)
   }
   // Trials that need the hairs of the older locs.
   olderOnly(what) { if (grown(this.settings)) throw Error(what + ' does not work with locs that are made of their own hairs yet.') }
@@ -1740,8 +1790,8 @@ export class Simulation {
   // A number only names one follicle inside the grid it was drawn on.
   regroupAll() { this.released = []; this.hair = ''; this.pulled.clear(); this.living?.forget() }
 
-  // Carry released hairs over to a new set of guides, where they still exist.
-  replant(reset) {
+  // Carry released hairs over to a new set of guides, where they still exist. `remade` tells which locs have got other holes.
+  replant(reset, remade = () => false) {
     if (this.pulled.records.length) {
       if (this.pulled.altered) this.notice('Hairs that were pulled out of the surface of a loc went back into it. Undo brings them out again.')
       this.pulled.clear()
@@ -1751,7 +1801,7 @@ export class Simulation {
     const cache = new Map(), next = []
     for (const r of this.released) {
       const h = this.find(r.owner)
-      if (reset || !h || r.serial >= footprint(h, this.settings).hairs) continue
+      if (reset || !h || remade(r.owner) || r.serial >= footprint(h, this.settings).hairs) continue
       const key = h.id + '/' + r.patch
       if (!cache.has(key)) cache.set(key, geometryFor(h, this.settings, r.patch))
       const now = production(this.settings, h, r.serial), fate = this.living?.fate(r.id) ?? null
@@ -2372,7 +2422,7 @@ export class Simulation {
     const strands = placed ? this.strands.map(h => ({...h, ...this.poseOf(h)})) : this.strands, find = id => strands.find(h => h.id === id) ?? this.find(id)
     for (const [key, group] of this.archive) anchor(group.probes, key.split(',').map(find), this.head())
     // What was done to each loc follows from the list of events.
-    const own = list => grown(s) ? list.map(({care, ...h}) => h) : list
+    const own = list => grown(s) ? list.map(({care, near, was, ...h}) => h) : list
     return {
       version: 'LocLab.3', ...(this.carried ? {feedStats: this.carried} : {}), ...(this.independent ? {independentPair: true} : {}),
       ...(this.events.length ? {events: this.events} : {}),

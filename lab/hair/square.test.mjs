@@ -53,8 +53,9 @@ test('a hair that breaks leaves a stub, and the stub grows on',()=>{
  const calm=square({day:60},20),shed=square({day:60,care:[{id:2,kind:'shed',day:10,share:40}]},20),resting=q=>[...q.phase].filter(p=>p===1||p===2||p===3).length/q.count;assert.ok(resting(shed)-resting(calm)>.25,`${resting(calm)} and ${resting(shed)} at rest`)
 })
 test('a hole lives the same life in the square as in a loc, also when the head has white hair',()=>{
+ // On the square nobody retwists, so here the retwists of the loc do not pull at its roots. What they do to single holes is tested in case.test.mjs.
  for(const more of [{},{'hair.whiteShare':.4}]){
-  const s={...settings,...more,seed,ageDays:300},h={id:'L01.06',box:[.05,.3,.2,.2],p:place(.05,.3),n:[0,0,1]},count=holesIn(h,s),{records}=sectionOf(h,s,count),life=livesOf(h,s,count),q=hairsOf({count,records,settings:{...s,'square.hairMm':200},seed,day:300});let compared=0
+  const s={...settings,'hair.retwistPull':0,...more,seed,ageDays:300},h={id:'L01.06',box:[.05,.3,.2,.2],p:place(.05,.3),n:[0,0,1]},count=holesIn(h,s),{records}=sectionOf(h,s,count),life=livesOf(h,s,count),q=hairsOf({count,records,settings:{...s,'square.hairMm':200},seed,day:300});let compared=0
   for(let k=0;k<count;k++){const l=life(k);assert.equal(q.phase[k],l.stage);if(l.generation>0&&l.phase!=='empty'){compared++;assert.equal(q.generation[k],l.generation);assert.ok(Math.abs(q.lengths[k]-l.activeMm)<1e-3)}}
   assert.ok(compared>50,`${compared} hairs of a second generation`)
  }

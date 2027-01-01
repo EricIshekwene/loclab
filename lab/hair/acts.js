@@ -3,6 +3,7 @@
 // Each function gets the loc, the event with its options (events.js) and the values of the person on that day. It works on the present
 // day. The laws behind it are in days.c, the numbers in agents.js (what lies on hair and changes it), life.js (what moves it) and
 // roots.js (what a hand draws apart). Where one of them takes a number of its own, it says where that comes from.
+import {lengthen,mend} from './added.js'
 import {conditioned,drying,heated,hotAir,lime,pool,products,rootPull,tension,treat,treatments,washes} from './agents.js'
 import {strokesOf,sweat,sweatMm,washing} from './life.js'
 import {hookedPerMm} from './loc.js'
@@ -37,7 +38,7 @@ export function strain(l,load){if(!(load>0))return;l.clock.to(l.day);const now=l
  * @equation hairs are not equally taut, so the pull on one is spread like e^(-pull n / force); it comes out when that is more than its root stands @source spread: assumption; roots: `rootPull` */
 function tug(l,force,x){
  const bears=l.strength(),top=l.skin;let at=-1,least=force;for(let i=l.pieceAt(x);i<l.size&&l.at(i)<top-2;i++)if(l.hairs[i]>.5&&bears[i]<least){least=bears[i];at=i}
- if(at>=0){l.work(p=>p.rip(l.at(at)+1));return}
+ if(at>=0){l.rip(l.at(at)+1);return}
  const c=l.clock,standing=[];for(let k=0;k<l.count;k++)if(l.lengthOf(k)>0)standing.push(k)
  const out=standing.filter(k=>draw(l.seed,P.break,l.who[k],c.generation[k],l.day)<exp(-(c.stops[k]>l.day?rootPull.growing:c.ready[k]>l.day?rootPull.resting:rootPull.ready)*standing.length/force));if(out.length)l.pluck(out,2)
 }
@@ -89,7 +90,7 @@ export const acts={
  },
  // ---------------------------------------------------------------- care
  separate(l,e,v){if(!e.after||v.separateBy>(e.after==='wash'?1:0)){const {over,cuts}=tools[e.tool??0];l.separate({force:e.force,lift:e.liftMm,over,cuts,damp:e.damp??0,speed:e.speed,from:e.from})}},
- retwist(l,e,v){if(v.separateBy>0)l.separate(forTwist);l.twist([0,1,3][e.how??0],e)},
+ retwist(l,e,v){if(v.separateBy>0)l.separate(forTwist);if(e.usual)l.retwist();else l.twist([0,1,3][e.how??0],e)},
  /** A fine hook pulls loose hair into the loc. Near the skin it now and then catches a hair of the next loc. */
  crochet(l,e,v){
   if(v.separateBy>0)l.separate(forTwist);const [from]=piecesOf(l,e.part);l.hooks(e.passes,l.at(from),l.skin,e.id??0)
@@ -104,6 +105,8 @@ export const acts={
  brush(l,e){l.act({strokes:strokesOf.brushing(e)});l.work(p=>p.comb(e.strokes/combing.strokes))},
  /** Two or more locs become one body, from the skin on. The hook takes the hair of each of them in turn and draws it through the other, so each loc does its own half. */
  combine(l,e){const to=e.upToMm>0?l.placeFromSkin(e.upToMm):l.at(0);l.join(e.with,to);if(e.how!==1)for(const id of e.with){const i=l.plot.ids.indexOf(id);l.hooks(hooked,to,l.skin,(e.id??0)+1000*(i+1),{side:i+1,perMm:hookedPerMm,loops:hookedLoops})}},
+ /** Locs that were made one come apart where they met. A loc that was always one is torn through its middle instead: that makes two locs of it, see `remade` in grown.js. */
+ split(l,e){const {over,cuts}=tools[e.tool];l.part(e.with,{force:e.force,damp:e.damp,over,cuts,upTo:e.upToMm||Infinity})},
  start(l,e){l.begin(e.how)},
  /** Beads, cuffs or rings hang on the hair where they were put, so they move away from the skin with it. Where they sit they rub. They come off again after `forDays`, see `Schedule` in care.js. */
  beads(l,e){
@@ -111,11 +114,14 @@ export const acts={
   if(l.beads.delete(id)){l.hung[i]=max(0,l.hung[i]-more);l.worn[i]+=scales.perStroke*beadRubs*e.forDays}
  },
  interlock(l,e,v){if(v.separateBy>0)l.separate(forTwist);l.twist(2,e)},
+ // ---------------------------------------------------------------- hair from outside, see added.js
+ addhair(l,e){l.aside(()=>lengthen(l,e))},
+ repair(l,e){l.aside(()=>mend(l,e))},
  // ---------------------------------------------------------------- scissors and combs
  cut(l,e){l.cut(e.fromTipMm)},
  shave(l,e){l.shave(e.leftMm)},
  /** The ends are closed with a flame: the last of them burns off, and the hair behind it melts. */
- singe(l){l.cut(3);treat(l,heated(230,5),l.pieceAt(l.placeFromTip(0)),l.pieceAt(l.placeFromTip(tipMm))+1)},
+ singe(l){l.cut(3,{keeps:false});treat(l,heated(230,5),l.pieceAt(l.placeFromTip(0)),l.pieceAt(l.placeFromTip(tipMm))+1)},
  /** Something sticks a stretch of the loc together. It rubs so much that nothing slides there any more, and it goes out as slowly as old product. */
  stuck(l,e){const a=l.pieceAt(l.placeFromTip(e.atMm+e.mm/2)),b=l.pieceAt(l.placeFromTip(max(0,e.atMm-e.mm/2)));for(let i=min(a,b);i<=max(a,b);i++){l.residue[i]+=.5;l.rough[i]*=3}},
  // ---------------------------------------------------------------- hair and body
@@ -139,7 +145,7 @@ const opened=8
 const caught=.02
 /** What a hook makes between two locs when it makes them one: windings for each loose part of a hair, and more for each mm of it, as many as in a loc that was started with a hook (`hookedPerMm` in loc.js); and loops of held hair that it draws through the other loc, one in so many mm of hair.
  * @source with a hook two locs are one at once (06-J14): one loop in 100 mm of hair is the assumption that gives this, more than a hand pulls with (6 N) everywhere along two locs that were locked before */
-const hooked=1,hookedLoops=.01
+export const hooked=1,hookedLoops=.01
 /** Strokes of a bead over the same place in a day. @source assumption */
 const beadRubs=200
 /** What is left of a hair that a fungus breaks [mm]. @source "black dot" ringworm: hair breaks at the skin; the length is an assumption */

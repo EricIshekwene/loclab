@@ -18,6 +18,13 @@ export function adjacent(a,b){
  let U=(abs(w)+abs(r))/2-abs(x-p),V=(h+s)/2-abs(y-q)
  return a.id!==b.id&&((abs(U)<1e-6&&V>.02)||(abs(V)<1e-6&&U>.02))
 }
+/** Two sections cover a common piece of scalp. */
+export const overlap=({box:a},{box:b})=>min(a[0]+abs(a[2])/2,b[0]+abs(b[2])/2)-max(a[0]-abs(a[2])/2,b[0]-abs(b[2])/2)>1e-6&&min(a[1]+a[3]/2,b[1]+b[3]/2)-max(a[1]-a[3]/2,b[1]-b[3]/2)>1e-6
+/** A section: its piece of scalp, the point in its middle and the direction out of the skin there. */
+export function sectionAt(id,box,seed){
+ const [x,y]=box,normal=surface(x+.005,y).sub(surface(x-.005,y)).cross(surface(x,y+.005).sub(surface(x,y-.005))).normalize()
+ return {id,p:surface(x,y).toArray(),n:normal.toArray(),box,seed,grid:grid(box)}
+}
 export function partition(settings){
  if(settings.count===134&&settings.pattern===0)return standard
  const {count,pattern}=settings,slots=[],cols=round(6*Math.sqrt(count/134))
@@ -39,8 +46,7 @@ export function partition(settings){
     for(let j=0;j<n;j++){
       let y=(cut(j)+cut(j+1))/2,h=cut(j+1)-cut(j)
       let row=(c===0?(j===crown?6:j===5?crown+1:j+1):j+1)
-      let box=[x,y,w,h],p=surface(x,y),normal=surface(x+.005,y).sub(surface(x-.005,y)).cross(surface(x,y+.005).sub(surface(x,y-.005))).normalize()
-      slots.push({id:(sign<0?'L':'R')+digits(c+1)+'.'+digits(row),p:p.toArray(),n:normal.toArray(),box,seed:2026+slots.length*394,grid:grid(box)})
+      slots.push(sectionAt((sign<0?'L':'R')+digits(c+1)+'.'+digits(row),[x,y,w,h],2026+slots.length*394))
     }
    })
  }

@@ -8,8 +8,9 @@ import {checkedViews, drawPlan} from './draw-study.js'
 import {sameLinks} from './felting.js'
 import {checkRecords, geometryFor} from './individual.js'
 import {validateProbes} from './probes.js'
-import {careOf} from './hair/care.js'
 import {checkEvents} from './hair/events.js'
+import {on as grown} from './hair/grown.js'
+import {checkNames, gridAt} from './hair/parting.js'
 import {completedHair, hairBase, hasHair, switchKey, wrongHair} from './hair/settings.js'
 import {completed, hasScalp, scalpKeys, wrongIn} from './scalp/settings.js'
 import {base, bounds, lockable, olderFileDefaults, specs} from './settings.js'
@@ -74,13 +75,15 @@ export function checkedCase(record, legacy = false) {
   }
   const {locks, pair} = record
   check(Array.isArray(locks) && new Set(locks).size === locks.length && locks.every(k => lockable.includes(k)))
-  check(Array.isArray(pair) && pair.length === 2 && adjacent(...pair.map(id => grid.find(h => h.id === id))))
-  if (record.events === undefined) return {settings, edits, locks, pair}
   // What is done to the head on certain days. Its own sentences say what is wrong with it. Locs of the older kind carry it along.
-  const events = checkEvents(record.events)
-  careOf(events, grid, () => 1)
-  return {settings, edits, locks, pair, events}
+  const events = record.events === undefined ? undefined : checkEvents(record.events)
+  if (events) checkNames(settings, events)
+  const today = sectionsToday(settings, events)
+  check(Array.isArray(pair) && pair.length === 2 && pair.every(id => today.some(h => h.id === id)) && adjacent(...pair.map(id => today.find(h => h.id === id))))
+  return {settings, edits, locks, pair, ...(events && {events})}
 }
+// The sections that the head has on the day of the case. Something that was done to it can have parted it anew.
+const sectionsToday = (settings, events = []) => grown(settings) ? gridAt(settings, events, settings.ageDays) : partition(settings)
 
 // A trial plan. Returns the plan rebuilt from its inputs, never the file's own cases.
 export function checkedStudy(o, workspace) {
@@ -153,7 +156,7 @@ export function checkedPose(o, independent, guides) {
 
   let inventory = guides({...settings, gravity, ...formedWith}, edits, pair, false, events)
   check(Array.isArray(o.strands) && Array.isArray(o.background) &&
-    o.strands.length === (settings.patch ? 2 : settings.count) && o.background.length === inventory.length - o.strands.length)
+    o.strands.length === (settings.patch ? 2 : sectionsToday(settings, events).length) && o.background.length === inventory.length - o.strands.length)
   const saved = new Map([...o.strands, ...o.background].map(h => [h.id, h]))
   const same = (a, b) => Number.isFinite(a) && abs(a - b) < 1e-6
   const equal = (a, b) => Array.isArray(a) && a.length === b.length && a.every((x, k) => same(x, b[k]))

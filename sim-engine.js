@@ -853,7 +853,8 @@
     const o=Object.assign({count:134,stage:3,diameter:8,length:151,growth:9,
       gravity:9.81,seed:2026,variation:.75,part:.35,bend:.5,patch:false,width:1,depth:1},settings);
     o.width=o.width||1;o.depth=o.depth||1;
-    const selected=choose(slots,o.patch?2:clip(Math.round(o.count),24,134));
+    // The list of a grown head is complete, also when it was parted anew and has more locs than on day 0.
+    const selected=slots.every(s=>s.body)?slots:choose(slots,o.patch?2:clip(Math.round(o.count),24,134));
     const strands=selected.map(s=>grow(preset(s,o),s.history,o));
     // Use the same finite support for initial spacing as for the preset
     // and subsequent motion. Legacy patch requests have no explicit boxes.

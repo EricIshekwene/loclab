@@ -9,7 +9,7 @@ const {ceil,floor,max,min}=Math
 /** Kinds with which somebody separates the roots, or may do so by habit. */
 const parts=new Set(['separate','retwist','interlock','wash'])
 
-/** Shares the events of a case among the locs of a head.
+/** Shares the events of a case among the locs of a head, as long as it is parted in one way. Where that changes, see parting.js.
  * @param {object[]} events - result of `checkEvents` @param {{id:string,box:number[]}[]} sections - all locs of the head, also those that are not shown @param {(section:object)=>number} holes - how many hair holes a section has
  * @returns {Map<string,object[]>} list of every loc that has one. `head` = the event concerns the whole head; `hairs` of `pluck` and `snap` = how many of them fall to this loc;
  *  `with` of `combine` = the neighbours that are one body with this loc from then on; `from` of `separate` = only from these neighbours, `after` = only when this person separates the roots with a `retwist`, `interlock` or `wash`
@@ -18,7 +18,8 @@ const parts=new Set(['separate','retwist','interlock','wash'])
  */
 export function careOf(events,sections,holes){
  const out=new Map();if(!events?.length)return out
- for(const {where,...e} of events){
+ // The place in the list of the whole head is left out: what is done to other locs changes nothing here.
+ for(const {where,order,...e} of events){
   if(e.kind==='cutloose')continue // only for hair that belongs to no loc
   const there=!where?sections:where.locs?where.locs.map(id=>{const h=sections.find(h=>h.id===id);if(!h)throw new Error(`There is no loc called "${id}" on this head.`);return h}):sections.filter(h=>regionAt(h.box[0],h.box[1])===where.region)
   const item=where?e:{...e,head:true};let shares=null
@@ -29,7 +30,7 @@ export function careOf(events,sections,holes){
   const give=(h,x)=>{if(!out.has(h.id))out.set(h.id,[]);out.get(h.id).push(Object.freeze(x))};if(e.kind==='combine'){for(const h of there){const own=there.filter(x=>adjacent(h,x)).map(x=>x.id);if(!own.length)throw new Error(`"${h.id}" does not stand beside the locs it should be combined with.`);give(h,{...item,with:own})}continue}
   there.forEach((h,i)=>{if(!shares||shares[i])give(h,shares?{...item,hairs:shares[i]}:item)})
   // A hand that separates a loc takes hold of its neighbours too, and each loc only knows the hairs that go out from it.
-  if(where&&parts.has(e.kind))for(const h of sections){if(there.includes(h))continue;const from=there.filter(x=>adjacent(h,x)).map(x=>x.id);if(from.length)give(h,{id:e.id,day:e.day,order:e.order,kind:'separate',from,...(e.kind==='separate'?{force:e.force,liftMm:e.liftMm,tool:e.tool,damp:e.damp,speed:e.speed,every:e.every,times:e.times}:{after:e.kind,...(e.kind!=='wash'&&{tool:1})})})}
+  if(where&&parts.has(e.kind))for(const h of sections){if(there.includes(h))continue;const from=there.filter(x=>adjacent(h,x)).map(x=>x.id);if(from.length)give(h,{id:e.id,day:e.day,kind:'separate',from,...(e.kind==='separate'?{force:e.force,liftMm:e.liftMm,tool:e.tool,damp:e.damp,speed:e.speed,every:e.every,times:e.times}:{after:e.kind,...(e.kind!=='wash'&&{tool:1})})})}
  }
  return out
 }

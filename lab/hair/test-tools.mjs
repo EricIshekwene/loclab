@@ -1,15 +1,31 @@
 // What several tests of this folder need.
 import assert from 'node:assert/strict'
+import {sectionsOf} from '../design.js'
+import {scalpBase} from '../scalp/settings.js'
+import {base} from '../settings.js'
+import {checkEvents} from './events.js'
+import {grownTo} from './grown.js'
+import {Loc} from './loc.js'
+import {hairBase} from './settings.js'
 
-/** Length of every hair of every hole [mm], from the clock on one side and from the lists of the loc on the other.
+/** Settings of the usual head, grown from its own hairs, and the same on a day. */
+export const usual={...base,...scalpBase,...hairBase,'hair.on':true},at=day=>({...usual,ageDays:day})
+/** A loc of the usual head by name, with what is done to the head, as `loc(name, day)`: what `grownTo` gives, and its guide `h`. Every list begins from nothing, so no loc of an earlier test is used again; but the loc that is given goes on growing when a later day is asked for, see `asNow`.
+ * @param {object[]} [events] - what is done, as in events.js, options may be left out @param {object} [more] - other settings of the head */
+export const head=(events=[],more={})=>{const list=checkEvents(events);return (id,day)=>{const s={...at(day),...more},h=sectionsOf(s,{},list).map(x=>x.h).find(h=>h.id===id);return h&&{...grownTo(h,s),h}}}
+/** A loc as it is now, while the kept one grows on. @param {object} x - what `head` gave @returns {Loc} */
+export const asNow=({given,loc,h})=>new Loc({...given,life:loc.life,care:h.care??[],state:loc.copy()})
+
+/** Length of every hair of every hole [mm], from the clock on one side and from the lists of the loc on the other. For hair without a hole here: what it had when it came, and what is left of it or was lost since.
  * @returns {{far:number,made:number}} far = largest difference of one hole, made = all hair that ever grew
  */
 export function books(l){
  const c=l.clock,G=c.growth;let far=0,made=0;const held=new Float64Array(l.count);for(const f of l.fallen){const r=l.run[f.k]+f.born;held[f.k]+=(f.old?Math.max(0,Math.min(f.root,r)-f.tip):0)+f.speed*Math.max(0,f.root-Math.max(f.tip,r))}
- for(let k=0;k<l.count;k++){
+ for(let k=l.holes;k<l.count;k++)far=Math.max(far,Math.abs(l.guests.mm[k-l.holes]-held[k]-l.gone[k]-l.cutOff[k]))
+ for(let k=0;k<l.holes;k++){
   let ever=0;for(const h of c.life(k,l.day)){const from=h.generation===0&&l.first[k]>0?0:Math.max(0,h.born),to=Math.min(h.stops,l.day);ever+=(h.generation===0&&l.first[k]>0?l.first[k]:0)+h.speed*Math.max(0,G.at(Math.max(from,to))-G.at(from))}
   const r=l.run[k]+l.moved[k],tip=l.tipOf(k),top=l.rootOf(k),old=c.generation[k]===0&&l.first[k]>0,stands=!l.out[k]&&c.generation[k]>=0&&c.born[k]<=l.day?(old?Math.max(0,Math.min(r,top)-tip):0)+c.speed[k]*Math.max(0,top-Math.max(tip,old?r:0)):0
-  far=Math.max(far,Math.abs(ever-stands-held[k]-l.gone[k]-l.cutOff[k]));made+=ever
+  far=Math.max(far,Math.abs(ever-stands-held[k]-l.gone[k]-l.cutOff[k]-l.elsewhere[k]));made+=ever
  }
  return {far,made}
 }

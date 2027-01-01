@@ -29,9 +29,9 @@ const grain=.5,fewest=24,most=480
  * @equation windings: read from the list of the loc; a hook gives way and does not count. Coil or twist: it grips a hair where the order x `twistHolds` along it, from the skin on, adds up to -ln(chance of this hair), and the next time one unit further on
  */
 export function firstHolds(loc,more=0){
- const n=loc.size,sum=new Float64Array(n+1),mm=new Float64Array(loc.count),place=new Float64Array(loc.count),loose=new Uint8Array(loc.count),{clock:c,laws:{twistHolds}}=loc,first=loc.at(0);for(let i=0;i<n;i++)sum[i+1]=sum[i]+piece*twistHolds*max(0,loc.order[i])
+ const n=loc.size,{holes}=loc,sum=new Float64Array(n+1),mm=new Float64Array(holes),place=new Float64Array(holes),loose=new Uint8Array(holes),{clock:c,laws:{twistHolds}}=loc,first=loc.at(0);for(let i=0;i<n;i++)sum[i+1]=sum[i]+piece*twistHolds*max(0,loc.order[i])
  const upTo=x=>{const q=min(n,max(0,(x-first)/piece)),i=min(n-1,floor(q));return sum[i]+(q-i)*(sum[i+1]-sum[i])}
- for(let k=0;k<loc.count;k++){
+ for(let k=0;k<holes;k++){
   const long=loc.lengthOf(k);if(!(long>0))continue
   const tip=loc.tipOf(k),top=loc.rootOf(k),high=upTo(top),low=upTo(tip),by=-log(draw(loc.seed,P.hold,loc.who[k],c.generation[k])),holds=loc.lastWindings(k,more+1)
   for(let i=0;i<=more&&high-by-i>low;i++)holds.push(find(sum,high-by-i,first))
@@ -66,9 +66,9 @@ export function rootHairs(h,s,{count=footprint(h,s).hairs,block=loadedInside(val
  g.userData={hairs:count,N,packed:true,grown:true,sections:1,segments:N*count,freeMask:loose,freeEnds:free,hidden,force,give,opens,follicles:Float32Array.from(records.normal),diameters,lengths,excursions:[],maxMismatch:0};return g
 }
 
-/** What holds the outer part of every hair that stands in the skin, from its hold on: see `rootHairs`. `holds`, `first` = results of `firstHolds`; a hair without the one is held by the other, or by nothing. */
+/** What holds the outer part of every hair that stands in the skin, from its hold on: see `rootHairs`. `holds`, `first` = results of `firstHolds`; a hair without the one is held by the other, or by nothing. One row for each hole of the section. */
 function heldBy(loc,holds,first,s){
- const n=loc.count,damp=dampOf(s),bend=bendOf(s),{curvature}=coil(loc.values),opens=opensAt({curvature,bend,damp}),by=k=>holds.loose[k]?first:holds,hidden=new Float64Array(n),give=new Float64Array(n),force=Float64Array.from(loc.grips(Array.from({length:n},(_,k)=>[k,by(k).place[k],0])),r=>slides(r===Infinity?1e300:r,loc,damp))
+ const n=loc.holes,damp=dampOf(s),bend=bendOf(s),{curvature}=coil(loc.values),opens=opensAt({curvature,bend,damp}),by=k=>holds.loose[k]?first:holds,hidden=new Float64Array(n),give=new Float64Array(n),force=Float64Array.from(loc.grips(Array.from({length:n},(_,k)=>[k,by(k).place[k],0])),r=>slides(r===Infinity?1e300:r,loc,damp))
  for(let k=0;k<n;k++){
   const {mm,loose,place}=by(k);if(!(mm[k]>0)||loose[k]){force[k]=0;continue}
   const i=max(0,min(loc.size-1,floor((place[k]-loc.at(0))/piece)));hidden[k]=max(0,loc.lengthOf(k)-mm[k]);give[k]=giveOf(hidden[k],force[k],{curvature,contour:loc.contour[i],packing:loc.packing[i],bend,damp})
@@ -82,6 +82,6 @@ function heldBy(loc,holds,first,s){
  */
 export function fixedBelow(h,s,share){
  const {loc,shape:S}=grownTo(h,s,footprint(h,s).hairs),{mm,place}=firstHolds(loc,1),{loose}=firstHolds(loc),heights=[]
- for(let k=0;k<loc.count;k++){if(!(mm[k]>0)||loose[k])continue;const q=min(S.n,max(0,place[k]/piece-S.first)),i=min(S.n-1,floor(q));heights.push(S.s[i]+(q-i)*(S.s[i+1]-S.s[i]))}
+ for(let k=0;k<loc.holes;k++){if(!(mm[k]>0)||loose[k])continue;const q=min(S.n,max(0,place[k]/piece-S.first)),i=min(S.n-1,floor(q));heights.push(S.s[i]+(q-i)*(S.s[i+1]-S.s[i]))}
  return heights.length?heights.sort((a,b)=>a-b)[floor(share*(heights.length-1))]:0
 }

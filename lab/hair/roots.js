@@ -119,7 +119,7 @@ export const slidesOn=(force,share)=>force===Infinity?Infinity:force*max(0,min(1
  * @limits a hair that is tangled with two neighbours comes once for each. What one of them does to it is not known to the other
  */
 export function crossing(loc,R=rulerOf(loc),all=false,damp=0){
- const out=[],dry=1+(breaks.damp-1)*damp;let mean=0;for(const a of loc.area)mean+=a/loc.count
+ const out=[],dry=1+(breaks.damp-1)*damp;let mean=0;for(let k=0;k<loc.holes;k++)mean+=loc.area[k]/loc.holes
  for(const x of loc.crossers()){
   const q=x.hair-loc.count,stands=q<0,lone=!stands&&!x.others;if(lone&&!all)continue
   const {k,gen,part,tip,root}=loc.hairAt(x.hair),run=loc.run[k],mm=(a,b)=>loc.mmOn(x.hair,a,b),skin=stands&&Number.isNaN(x.stays),holds=Number.isNaN(x.stays)?root:x.stays,outward=stands||lone||x.crosses<x.stays // the side of its tip lies in the neighbour
@@ -141,21 +141,29 @@ export function gripsOf(loc,R=rulerOf(loc),list=crossing(loc,R)){
 /** A hand goes along the parts of this loc, from the skin outward, and draws apart what crosses. Each hair slides out of the side that holds it less, or breaks if both hold it better than it is strong. Where the hairs that are loaded together carry more than the hand pulls, it stops: from there on the locs stay joined.
  * @param {object} loc - see loc.js; what has to be done to it comes back, `separate` there does it
  * @param {{force?:number,lift?:number,over?:number,damp?:number,speed?:number,cuts?:boolean,from?:string[],gathered?:boolean}} [o] - pull [N]; height over the skin at which the finger goes in [mm]: what crosses below stays; `over`, `cuts` = see `tools`; `damp` = how wet the hair is, 0 to 1: it slides more easily, and breaks more easily too; `speed` = of the hand [mm/s]; `from` = only from these neighbours; `leave` = neighbours that somebody made one body with this loc: nobody parts them, and the hairs between them do not count; `upTo` = only so far from the skin [mm]; `gathered` = afterwards the hair is turned to its own loc, so its ends do not come near the part again
- * @returns {{slid:object[],broke:object[],left:object[],closed:number[][]}} what becomes of every crossing hair; closed = neighbour, first and last piece of the hair that is turned to its own loc
+ * @returns {{slid:object[],broke:object[],left:object[],closed:number[][],open:number[]}} what becomes of every hair that crosses to one of these neighbours; closed = neighbour, first and last piece of the hair that is turned to its own loc; open = for every neighbour, how far from the skin the part is open now [mm], Infinity when nothing stopped the hand, 0 when it did not get in
  * @equation this loc knows only its own half of the hairs between two locs, so half of the pull counts against it
  */
 export function drawApart(loc,{force=hand.force,lift=hand.lift,over=loaded,damp=0,speed=hand.speed,cuts=false,from,leave=[],upTo=Infinity,gathered=false}={}){
- const step=min(5,over),R=rulerOf(loc),list=crossing(loc,R,true,damp),faster=speed===hand.speed?1:pow(speed/hand.speed,breaks.fast),slid=[],broke=[],left=[],closed=[]
+ const step=min(5,over),R=rulerOf(loc),list=crossing(loc,R,true,damp),faster=speed===hand.speed?1:pow(speed/hand.speed,breaks.fast),slid=[],broke=[],left=[],closed=[],open=loc.plot.ids.map(()=>0)
  loc.plot.ids.forEach((id,to)=>{
-  if(leave.includes(id))return;const mine=list.filter(x=>x.to===to);if(from&&!from.includes(id)){left.push(...mine);return}
-  if(cuts){for(const x of mine)(x.height<lift||x.height>upTo?left:broke).push(x);return}
+  if(leave.includes(id)||from&&!from.includes(id))return;const mine=list.filter(x=>x.to===to)
+  open[to]=upTo;if(cuts){for(const x of mine)(x.height<lift||x.height>upTo?left:broke).push(x);return}
   if(faster!==1)for(const x of mine)x.strength*=faster
-  const far=highest(mine);let z=lift,stopped=false;for(;z<=far&&!stopped;){let f=0;for(const x of mine)if(x.height>=z&&x.height<z+over)f+=carries(x);if(f>force/2)stopped=true;else z+=step}
+  const z=stopsAt(mine,{lift,over,step,force:force/2}),stopped=z<Infinity;if(stopped)open[to]=min(upTo,z===lift?0:z)
   if(stopped&&z===lift){left.push(...mine);return}
   for(const x of mine)(x.height<lift||x.height>upTo||stopped&&x.height>=z?left:min(x.force,x.ownForce)<x.strength?slid:broke).push(x)
   if(gathered)closed.push([to,stopped?R.piece(R.at(z))+1:upTo<Infinity?R.piece(R.at(upTo)):0,R.piece(R.at(lift)-1e-9)])
  })
- return {slid,broke,left,closed}
+ return {slid,broke,left,closed,open}
+}
+/** Height at which the hairs that are loaded together carry more than the hand pulls, so it stops there. Infinity when it never does. */
+function stopsAt(list,{lift,over,step,force}){const far=highest(list);for(let z=lift;z<=far;z+=step){let f=0;for(const x of list)if(x.height>=z&&x.height<z+over)f+=carries(x);if(f>force)return z}return Infinity}
+/** How far from the skin a hand opens two locs that lie side by side or are parts of one body [mm], Infinity = along all of their length, 0 = not at all. The hairs of both are counted together. @param {object[]} pair - both locs @param {string[]} ids - their names @param {{force?:number,over?:number,damp?:number,speed?:number,cuts?:boolean}} [o] - hand, as in `drawApart` */
+export function opensTo(pair,ids,{force=hand.force,over=loaded,damp=0,speed=hand.speed,cuts=false}={}){
+ if(cuts)return Infinity
+ const faster=speed===hand.speed?1:pow(speed/hand.speed,breaks.fast),list=pair.flatMap((loc,i)=>{const to=loc.plot.ids.indexOf(ids[1-i]);return crossing(loc,rulerOf(loc),true,damp).filter(x=>x.to===to)});for(const x of list)x.strength*=faster
+ return stopsAt(list,{lift:0,over,step:min(5,over),force})
 }
 
 /** Both halves of a pair: every hair that crosses between two locs, and how much they hold together.

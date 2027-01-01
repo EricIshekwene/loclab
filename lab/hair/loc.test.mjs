@@ -31,6 +31,14 @@ test('day by day gives the same loc as one long step, and the same number gives 
  same(one,make().to(150),'made again');same(one,make({same:make()}).to(150),'made from a copy of day 0')
  assert.notDeepEqual(one.counts(),make({seed:6}).to(150).counts());assert.notDeepEqual(one.counts(),make({id:4}).to(150).counts())
 })
+test('what lies beyond every tangle is counted on one by one as it is counted anew, also on hairs with more than 254 of them, with knots and after a cut',()=>{
+ // A loc that works on for many days counts on. One that is put away every evening counts all of it anew in the morning.
+ const few=60,hooked=()=>{const l=make({count:few,laws:{...laws,knots:.002}}).to(900);l.hooks(0,0,l.skin,0,{perMm:3});return l}
+ const many=l=>{const on=new Map();let knots=0;for(let j=0;j<l.tangles;j++){const x=l.tangle(j);knots+=x.knot;if(x.kind!=='hook')for(const h of [x.a,x.b])on.set(h,(on.get(h)??0)+1)}return {knots,long:[...on.values()].filter(n=>n>254).length}}
+ for(const [what,begin] of [['hooked',hooked],['hooked and cut',()=>hooked().cut(60)]]){
+  const one=begin();assert.ok(many(one).knots>5&&many(one).long>5,`${what}: ${JSON.stringify(many(one))}`);one.to(960);const daily=begin();for(let d=901;d<=960;d++)daily.to(d);same(one,daily,what);checkTangles(one)
+ }
+})
 test('there is no last day: twenty years run through and the loc keeps growing',()=>{
  const l=make({count:120});let before=0;for(const year of [1,5,10,20]){const c=l.to(365*year).counts();assert.ok(c.length>before&&Number.isFinite(c.length)&&Number.isFinite(c.width),`year ${year}`);before=c.length}
  const growth=l.skin;assert.ok(growth>2000&&growth<2400,`the average hair has made ${growth} mm`)

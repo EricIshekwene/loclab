@@ -80,7 +80,7 @@ export class Clock{
   this.seed=seed|0;this.values=values;this.count=count;this.rates=ratesOf(values);this.growth=growth??new Growth(values)
   this.who=who??Int32Array.from({length:count},(_,k)=>k);this.pulls=pulls
   this.factor=new Float64Array(count).fill(1);for(let k=0;k<count;k++)this.factor[k]=(area?area[k]:1)*(thick?pow(thick[k],values.speedThickness):1)
-  this.time=Float64Array.from(time??{length:count},x=>x??1)
+  this.time=Float64Array.from({length:count},(_,k)=>time?.[k]??1)
   this.touched=new Map();for(const t of touched){if(!this.touched.has(t.who))this.touched.set(t.who,[]);this.touched.get(t.who).push(t)}for(const l of this.touched.values())l.sort((x,y)=>x.day-y.day);this.#given=[...this.touched].map(([w,l])=>[w,[...l]])
   /** Number of the hair in its hole; day of birth, end of growth, ready, fall, next birth; own speed [mm per mm of the average hair]. */
   this.generation=new Int32Array(count);this.born=new Float64Array(count);this.stops=new Float64Array(count);this.ready=new Float64Array(count);this.falls=new Float64Array(count);this.next=new Float64Array(count);this.speed=new Float64Array(count)
@@ -166,7 +166,7 @@ export class Clock{
   *  childbirth  sends so many more to rest during the next four months that `share` points more of all hairs rest at their end
    *  medicine    `share` % of the growing hairs come off two to four weeks after its first day, and their holes stay empty while it is taken, `weeks` long; one to three months later the next hair comes out
   *  tension     the roots have been pulled, in sum with `load`, see `tension` in agents.js: every growing hair whose hole stands less goes to rest at once, and some of these holes never grow a hair again
-  *  bald        `share` % of the holes lose their hair within `months` and never grow another one: a scar, a bald patch, hair loss in a pattern
+  *  bald        `share` % of the holes lose their hair within `months` and never grow another one: a scar, a bald patch, hair loss in a pattern. With `backMonths` each of them grows one again when it has been empty for half to one and a half times as long
   * @equation childbirth: share x 4 months / (0.95 x (rest + waiting)) / share of growing hairs; 0.95 of a rest lies within four months on average
   * @source shed 01-C01: hair rests 3 ± 1 months and then falls; childbirth 01-I07: 18.6 % at rest before, 21.5 % four months after it (116 women)
   *  medicine https://dermnetnz.org/topics/anagen-effluvium: up to 90 % of the hair within 2 to 4 weeks, all of it back 3 to 6 months after the end. A new hair needs some weeks until it can be seen, so 1 to 3 months for the first are an assumption
@@ -179,8 +179,9 @@ export class Clock{
   else if(e.kind==='tension')hit=all.filter(k=>growing(k)&&tension.stands*(this.values.rootHold??1)*exp(tension.spread*bell(seed,P.tight,this.who[k]))<e.load)
   else if(e.kind==='medicine'||e.kind==='bald')hit=all.filter(k=>this.next[k]<Infinity||standing(k)).filter(k=>u(k)<e.share/100)
   else{const wait=r.rest.mean+r.wait,mean=r.w*r.short+(1-r.w)*r.grow.mean,share=e.share/100*(e.kind==='childbirth'?months/(.95*wait)*(mean+wait)/mean:1);hit=all.filter(k=>growing(k)&&u(k)<share)}
+  const bare=(who,day,days)=>days>0?{who,day,kind:'drop',until:day+days}:{who,day,kind:'close'}
   for(const k of hit){
-   const w=this.who[k],t=e.kind==='medicine'?{who:w,day:day+14+14*after(k),kind:'drop',until:day+7*e.weeks+month*(1+2*after(k,.5))}:e.kind==='bald'?{who:w,day:day+month*(e.months??0)*after(k),kind:'close'}
+   const w=this.who[k],t=e.kind==='medicine'?{who:w,day:day+14+14*after(k),kind:'drop',until:day+7*e.weeks+month*(1+2*after(k,.5))}:e.kind==='bald'?bare(w,day+month*(e.months??0)*after(k),e.backMonths>0?month*e.backMonths*(.5+after(k,.5)):0)
     :e.kind==='tension'?{who:w,day,kind:draw(seed,P.tight,w,1,this.generation[k])<tension.lost?'scar':'shock'}:{who:w,day:e.kind==='childbirth'?day+months*after(k):day,kind:e.kind==='pluck'?'pluck':'shock'};if(!this.touched.has(w))this.touched.set(w,[]);const l=this.touched.get(w);l.push(t);l.sort((a,b)=>a.day-b.day);this.#touch(k)
   }
   return hit
