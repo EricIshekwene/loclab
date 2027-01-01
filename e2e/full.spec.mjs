@@ -44,7 +44,7 @@ test('full: only locs are pulled', async ({app}) => {
   const id = await inFront(app)
   await details(app, id)
   await expect(app.card.getByRole('button', {name: 'One single hair'})).toHaveCount(0)
-  await app.button(`Close loc ${id.toLowerCase()}`, false).or(app.card.getByRole('button', {name: /^Close/})).first().click(); await app.landed()
+  await app.button(`Close loc ${id}`, false).or(app.card.getByRole('button', {name: /^Close/})).first().click(); await app.landed()
   await page.keyboard.press('p'); expect(await app.look(() => lab.state.tool)).toBe('pull')
   const from = await app.on(id, .6), line = () => app.look(id => [...lab.viewer.hair.find(id).live], id), start = await line()
   await app.drag(from, [from[0] + 50, from[1] + 10], async () => {
@@ -59,6 +59,7 @@ test('full: neighbours', async ({app}) => {
   await details(app, id)
   // Any of its neighbours.
   await app.card.getByRole('combobox', {name: 'Neighbour'}).click()
+  await expect(page.getByRole('option').nth(2)).toBeVisible()
   const names = (await page.getByRole('option').allInnerTexts()).map(t => t.trim()); expect(names.length).toBeGreaterThan(2)
   const near = names.at(-1); await page.getByRole('option', {name: near}).click()
   await expect.poll(() => app.look(() => [...lab.case.pair].sort())).toEqual([id, near].sort())

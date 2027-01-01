@@ -46,8 +46,8 @@ test('tools: pull a loc', async ({app}) => {
     await expect(label).toContainText(/^(?!0\.0+ N)[\d.]+ N · [\d.]+ k?g/)
     await expect(label).toContainText(/skin up \d/)
     await expect.poll(away).toBeGreaterThan(8)
-    // The loc is under the hand, also where the other one hangs in front of it.
-    await expect.poll(() => beside(app, id, to)).toBeLessThan(1)
+    // Tight over its neighbour it does not reach the hand any more, but it points at it.
+    await expect.poll(() => beside(app, id, to)).toBeLessThan(1.5)
   })
   await pull()
   // Nothing holds it any more, so it swings home by itself. Then time stands still.
@@ -66,8 +66,12 @@ test('tools: pull a loc', async ({app}) => {
   // Without a tool: click it, then drag it. The other loc turns the view.
   await app.button('Close tools').click()
   await app.tap(await app.on(id, .55)); await expect(label).toBeVisible()
-  const spot = await app.on(id, .55), camera = await app.camera()
-  await app.drag(spot, [spot[0] + 40, spot[1] - 20], () => expect.poll(async () => apart(await line(app, id), start)).toBeGreaterThan(5))
+  const spot = await app.on(id, .55), camera = await app.camera(), near = [spot[0] + 40, spot[1] - 20]
+  await app.drag(spot, near, async () => {
+    await expect.poll(away).toBeGreaterThan(5)
+    // As long as it is not tight, the loc stays under the hand.
+    await expect.poll(() => beside(app, id, near)).toBeLessThan(1)
+  })
   expect((await app.camera()).yaw).toBe(camera.yaw)
   const far = await app.on(other, .7)
   await app.drag(far, [far[0] + 40, far[1]]); await app.landed()

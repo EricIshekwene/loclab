@@ -173,5 +173,6 @@ another view, says so.
 | Pull it out, and put it back | Drag further. "Put back" in the card "Tools" | scalp: pull it out |
 | Where the square lies and how large it is | Card "Head": seven places, or an exact one | scalp: places |
 | One hair of the square by its number | Card "Tools", "One single hair" | scalp: one hair by its number |
+| Pluck one chosen hair, or cut it to a length | "One single hair": "Pluck it", "Cut it to" | scalp: one hair by its number; loc: pluck or cut one hair |
 | Hair and growth of the square | Cards "Hair" and "Growth" | scalp: every setting has a place |
 | What this view leaves out | Card "Hair", "What is left out here" | scalp: what is left out |
