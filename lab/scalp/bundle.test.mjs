@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import {uniform} from '../cycles.js'
 import {defaults,normalQuantile} from './evidence.js'
-import {createBundle,limits,locWeight,straightest} from './bundle.js'
+import {createBundle,leanLimit,limits,locWeight,straightest} from './bundle.js'
 import {readyPhase} from './strand.js'
 
 const settings=defaults(),{abs,exp,hypot,PI,sqrt,cos,sin,pow,log}=Math
@@ -12,13 +12,13 @@ const near=(value,wanted,tolerance,text)=>assert(abs(value-wanted)<=tolerance,`$
 /** One loc as the engine draws it: pores spread over a disc, hairs gathered into a neck.
  * @param {number} count - number of hairs [none]
  * @param {number} seed - picks the loc [none]
- * @param {object} shape - {pad, neck, high, days, phases, weight, smooth, wetness}: radius of the area of pores, radius of the neck, height of the neck, days since the last tightening, false for growing hairs only, load at rest, true for hairs drawn straight between two fingers, 1 for a soaked loc [mm, mm, mm, day, none, N, none, share]
+ * @param {object} shape - {pad, neck, high, days, phases, weight, moment, smooth, wetness}: radius of the area of pores, radius of the neck, height of the neck, days since the last tightening, false for growing hairs only, load at rest and its moment, true for hairs drawn straight between two fingers, 1 for a soaked loc [mm, mm, mm, day, none, N, N mm, none, share]
  * @returns {object} the bundle and what it was made from
  * @equation length = straight distance at a fresh neck / 0.86 x (1 + 0.1 z) + 0.256 mm x days for growing hairs; the neck rises 0.12 mm per day
  * @source read from the drawn hairs of the engine: 704 hairs, contour 12.5 +- 1.9 mm, distance 10.7 +- 1.9 mm at a fresh neck
  * @limits for tests only
  */
-function loc(count,seed,{pad=6.5,neck=3.6,days=0,high=7+.12*days,phases=true,weight=null,smooth=false,wetness=0}={}){
+function loc(count,seed,{pad=6.5,neck=3.6,days=0,high=7+.12*days,phases=true,weight=null,moment=[0,0,0],smooth=false,wetness=0}={}){
  const draw=(i,salt)=>uniform(seed,i,salt)+2**-33,array=f=>Float64Array.from({length:count},(_,i)=>f(i)),origin=[1,2,high]
  const records={u:array(i=>.1*draw(i,1)),v:array(i=>.1*draw(i,2)),position:new Float64Array(3*count),normal:new Float64Array(3*count)}
  const size=array(i=>1+settings.hairSpread*normalQuantile(draw(i,3))),point=new Float64Array(3*count)
@@ -34,7 +34,7 @@ function loc(count,seed,{pad=6.5,neck=3.6,days=0,high=7+.12*days,phases=true,wei
   const fresh=hypot(origin[0]+point[3*i]-records.position[3*i],origin[1]+point[3*i+1]-records.position[3*i+1],point[3*i+2]+high-.12*days)
   contour[i]=smooth?chord[i]*(1.03+.01*draw(i,12)):Math.max(fresh/.97,fresh/.86*(1+.1*normalQuantile(draw(i,10))))+(records.phase[i]===0?.256*days*(1+.17*normalQuantile(draw(i,11))):0)
  }
- return {records,point,origin,contour,chord,bundle:createBundle({records,anchors:{point,origin},contour,chord,settings:{...settings,wetness},weight:weight&&{force:weight}})}
+ return {records,point,origin,contour,chord,bundle:createBundle({records,anchors:{point,origin},contour,chord,settings:{...settings,wetness},weight:weight&&{force:weight,moment}})}
 }
 
 // 1. A symmetric cone, against bisection with the exact hair law.
@@ -95,17 +95,54 @@ for(const [force,moment] of [[[1,0,5],[0,1,.5]],[[.02,.01,.03],[0,0,.01]],[[.01,
  bundle.restore(here)
 }
 
-// 3. The drawn pose is the balance under the loc's own weight.
+// 3. The drawn pose is the balance under the loc's own weight, and the root hairs carry it.
 const heavy=locWeight(18e3)
+/** What holds a resting loc, added up hair by hair from the laws of a single hair and of a rod that is clamped at both ends.
+ * @param {object} made - result of `loc` [none]
+ * @returns {object} {hairs, bent, prop}: pulls and pushes of the hairs, push of the bent hairs, push of the prop, each as the load that it carries: three forces and three moments [N, N mm]
+ * @equation hairs = sum f J; bent = slope of sum 2 B / c^3 (3 u.u - 3 c u.s + c^2 s.s) by differences; prop = slope of k (1 - cos angle) by differences
+ * @source the same laws as in bundle.js, written a second time
+ * @limits for tests only
+ */
+function carried({bundle,records,point}){
+ const out={hairs:[0,0,0,0,0,0],bent:[0,0,0,0,0,0],prop:[0,0,0,0,0,0]},{restReport:{way},hairs:law,prop}=bundle,cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],dot=(a,b)=>a.reduce((s,x,k)=>s+x*b[k],0)
+ const hairs=Array.from({length:bundle.count},(_,i)=>{const d=[0,1,2].map(k=>[1,2,bundle.high][k]+point[3*i+k]-records.position[3*i+k]),c=hypot(...d);return {arm:[...point.subarray(3*i,3*i+3)],d:d.map(x=>x/c),c,B:law.bending[i]*bundle.rest[i],i}})
+ for(const {arm,d,c,i} of hairs){
+  const far=c+bundle.offset[i],squeezed=pow((1-c/bundle.contour[i])/(1-far/bundle.contour[i]),.8),f=bundle.ties.forceAt(i,far)||Math.min(0,bundle.ties.coilN[i]*(squeezed-1)),m=cross(arm,d)
+  for(let k=0;k<3;k++){out.hairs[k]+=f*d[k];out.hairs[3+k]+=f*m[k]}
+ }
+ const firm=hairs.filter(({i})=>records.phase[i]!==readyPhase),stored=q=>firm.reduce((sum,{arm,d,c,B})=>{
+  const v=cross(q.slice(3),arm).map((x,k)=>x+q[k]),along=dot(v,d),u=v.map((x,k)=>x-along*d[k]),s=cross(q.slice(3),d)
+  return sum+2*B/c**3*(3*dot(u,u)-3*c*dot(u,s)+c*c*dot(s,s))
+ },0)
+ const leaning=q=>prop.stiffness*(1-cos(hypot(...q.slice(3))))
+ for(let k=0;k<6;k++)for(const [name,energy] of [['bent',stored],['prop',leaning]]){const [plus,minus]=[1e-4,-1e-4].map(h=>energy(way.map((x,a)=>a===k?x+h:x)));out[name][k]=(plus-minus)/2e-4}
+ return out
+}
 near(heavy,.0406,.001,'weight of a dry loc of 18 cm3 [N]');near(locWeight(18e3,1)/heavy,2.2,1e-12,'a soaked loc is 2.2 times as heavy')
 for(const direction of [[0,0,1],[.6,0,.8],[1,0,0]]){
  const hung=loc(700,8,{days:30,weight:direction.map(x=>x*heavy)}),still=hung.bundle.settle(direction.map(x=>x*heavy))
  assert(still.converged);near(hypot(...still.shift),0,1e-4,'movement at the rest load [mm]')
  const tilted=hung.bundle.settle([0,heavy,0]);assert(tilted.converged&&hypot(...tilted.shift)>.01,'a tilted head moves the loc')
- if(!direction[0]){
-  assert(hung.bundle.restReport.supportN<1e-6,'hairs alone carry a loc that hangs away from the skin')
-  assert(hung.bundle.atRest[2]>=heavy*(1-1e-12)&&hung.bundle.atRest[2]<1.2*heavy,`pulling hairs carry the weight and the small pushes of the others: ${hung.bundle.atRest[2]} N`)
+ if(!direction[0])assert(hung.bundle.prop.stiffness===0&&hung.bundle.restReport.leanDeg<5,'hairs alone carry a loc that hangs straight away from the skin')
+}
+// With a moment, as a loc that hangs to one side has it. A small one the hairs hold alone; a larger one tilts them as far as they may, and the prop holds the rest.
+const resting=[]
+for(const moment of [[0,0,0],[.02,-.03,.01],[.3,.2,-.05],[-.8,.5,.1]]){
+ const weight=[.6*heavy,0,-.8*heavy],made=loc(700,8,{days:30,weight,moment});made.bundle.high=made.origin[2]
+ const {bundle:hung}=made,{restReport:report,prop}=hung,parts=carried(made),load=[...weight,...moment],size=k=>k<3?heavy:heavy*3
+ load.forEach((x,k)=>near(parts.hairs[k]+parts.bent[k]+parts.prop[k],x,1e-5*size(k),`load ${k} at rest under a moment of ${moment} N mm`))
+ for(let k=0;k<3;k++)near(parts.prop[k],0,1e-12,'the prop carries nothing of the weight')
+ assert(report.missingN<1e-9*heavy,'the resting pose was found');assert(report.leanDeg<=leanLimit*180/PI*(1+1e-8))
+ assert(prop.stiffness?abs(report.leanDeg-30)<1e-6&&prop.stiffness>0:report.leanDeg<30,'a prop is there only when the hairs would give way too far')
+ const still=hung.settle(weight,moment);assert(still.converged&&still.stable,'the resting pose is stable');near(hypot(...still.shift),0,1e-4,'movement at the rest load with a moment [mm]');near(hypot(...still.turn),0,1e-5,'turn at the rest load with a moment [rad]')
+ // Without its weight the neck goes back to where the weight has moved it from. The stretch of a hair is counted along its direction in the drawn pose, so a part of the way is missing that shrinks with the square of the way: a hundredth of the load shows that the rest is right.
+ const back=(share,{bundle:b}=loc(700,8,{days:30,weight:weight.map(x=>share*x),moment:moment.map(x=>share*x)}))=>{
+  const free=b.settle([0,0,0]),went=[...free.shift,...free.turn.map(x=>3.6*x)],way=b.restReport.way.map((x,k)=>k<3?-x:-3.6*x),size=hypot(...way);assert(free.converged&&free.stable,'the pose without weight is stable')
+  return {along:went.reduce((s,x,k)=>s+x*way[k],0)/size**2,off:hypot(...went.map((x,k)=>x-way[k]))/size}
  }
+ const whole=back(1,made),small=back(.01);assert(whole.along>.3&&whole.along<1.1,`without its weight the neck goes ${whole.along} of the way back`);near(small.off,0,.02,'the neck without a hundredth of the load against the pose in which the hairs have their shape, as a share of the way')
+ resting.push(`${report.riseMm.toFixed(1)} mm and ${report.leanDeg.toFixed(0)} degrees under ${hypot(...moment).toFixed(2)} N mm`)
 }
 // Hairs that are ready to fall hang loose at rest. They come out at the first touch, and the loc must not sink for it.
 {

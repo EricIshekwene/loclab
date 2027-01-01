@@ -7,8 +7,9 @@
 import {createBundle} from './bundle.js'
 import {SkinSheet,makeWindow} from './skin.js'
 import {hairLaw,makeTies,rootKeys} from './strand.js'
+import {coilsOf} from './turn.js'
 
-const {PI,abs,atan2,ceil,cos,exp,hypot,max,min,sin,sqrt}=Math
+const {PI,abs,ceil,cos,exp,hypot,max,min,sin,sqrt}=Math
 
 /** Numbers of this file that are choices, not measurements.
  * @returns {object} {halves: how often a step may be cut in two [none]; batch: share of the overloaded hairs that fail before the balance is found again [share]; most: failures in one step [none]; hand: stiffness of a tool that holds one hair [N/mm]; handTurn: the same against turning [N mm/rad]; bar: push per area and squash of a loc that lies on the skin [N/mm3]; spread: distance from the pore within which the skin takes up most of the pull of one hair, two SD of a bell curve [mm]; test: pull with which the give of the skin under one hair is read [N]; exact: how closely the pull is brought to the moment when a hair gives [share]; tries: balances that this may take [none]; drag: time in which a neck without a pull comes to rest on its standing hairs [s]}
@@ -100,7 +101,9 @@ export class Site{
   // What the sheet gives under one hair is not counted again in the small tent of every hair.
   this.give=this.giveAt(hairTies(center,surface))
   this.bundle=createBundle({records:{...roots,u,v,position:roots.pore},anchors:{point:local,origin:neck},contour:roots.contour,generation:roots.generation??null,settings,weight:load,sheetGive:this.give})
-  this.body=this.sheet.setBodies([{origin:neck,bar:bar&&{...bar,stiffness:choices.bar}}])[0];this.sheet.restBars()
+  // The loc points along the piece in which its root hairs end. Without that piece it is taken to stand straight on the skin.
+  const mid=3*(this.mesh.count>>1),out=this.mesh.normal.slice(mid,mid+3)
+  this.body=this.sheet.setBodies([{origin:neck,bar:bar&&{...bar,stiffness:choices.bar},axis:bar?bar.to.map((x,a)=>x-bar.from[a]):out,out}])[0];this.sheet.restBars()
   /** Pull of all hairs of the loc; hairs that are pressed together push back a little.
    * @param {Float64Array} x - distance of every hair's end from its pore [mm]
    * @param {Float64Array} f - receives the pulls [N]
@@ -111,9 +114,12 @@ export class Site{
    * @limits none
    */
   const law=(x,f,k)=>this.bundle.law(x,f,k,{push:true})
-  this.sheet.setTies({uv:roots.uv,body:new Int32Array(count),local,law})
-  this.body.spring={matrix:Float64Array.from(this.bundle.standing),at:new Float64Array(6),bias:Float64Array.from(this.bundle.support)}
+  this.sheet.setTies({uv:roots.uv,body:new Int32Array(count),local,law,coils:coilsOf({local,wide:roots.wide,thin:roots.thin},this.body.lay.axis)})
+  const {standing,support,prop}=this.bundle
+  this.body.spring={matrix:Float64Array.from(standing),at:new Float64Array(6),bias:Float64Array.from(support),prop:{stiffness:prop.stiffness,turn:prop.turn.slice()}}
   this.base=new Float64Array(6);this.sway=new Float64Array(6)
+  // Push of the standing hairs and of their prop on the neck in the drawn pose, before any hair is lost.
+  this.rested=support.map((x,i)=>x+prop.push[i])
   this.setLoad(load.force,load.moment,true)
   this.holdRest()
   this.gauge()
@@ -208,14 +214,13 @@ export class Site{
   * @limits site-rest
   */
  holdRest(){
-  const {sheet}=this,{tieCount,tieGap,tieExtension,tieForce,tieWeight,tieCell,tieInside}=sheet,nu=this.mesh.nu
+  const {sheet}=this,{tieCount,tiePull,tieWeight,tieCell,tieInside}=sheet,nu=this.mesh.nu
   sheet.evaluate()
   for(let k=0;k<tieCount;k++){
-   if(!tieInside[k]||!tieExtension[k])continue
-   const f=tieForce[k]/tieExtension[k]
+   if(!tieInside[k])continue
    for(let c=0;c<4;c++){
-    const n=3*(tieCell[k]+(c&1)+(c>>1)*nu),w=tieWeight[4*k+c]*f
-    for(let a=0;a<3;a++)this.restLoads[n+a]-=w*tieGap[3*k+a]
+    const n=3*(tieCell[k]+(c&1)+(c>>1)*nu),w=tieWeight[4*k+c]
+    for(let a=0;a<3;a++)this.restLoads[n+a]-=w*tiePull[3*k+a]
    }
   }
  }
@@ -262,7 +267,7 @@ export class Site{
   * @param {number[]} moment - turning load about the middle of the neck [N mm]
   * @param {boolean} steady - true for the load of the resting pose, false for one that was worked out for the pose now [none]
   * @returns {undefined} changes the load of the neck
-  * @equation none, bookkeeping; the constant push that held the rest of the weight in the drawn pose belongs to the spring of the neck, see `brace`
+  * @equation none, bookkeeping
   * @source this file
   * @limits none
   */
@@ -288,13 +293,13 @@ export class Site{
    }
   }
  }
- /** Push of the standing hairs on the neck, beyond the one at rest.
+ /** Push of the standing hairs and of their prop on the neck, beyond the one at rest, and the turning load that wound hairs pass on from one to the next. The skin sheet does not know where these take hold of the skin.
   * @returns {Float64Array} three forces and three moments about the middle of the neck [N, N mm]
-  * @equation force of the spring - its constant part
+  * @equation force of the spring - its force in the drawn pose - what the loc puts on top, see `lead`, + `pass` of the neck, see `tieForces` in skin.js
   * @source this file
-  * @limits while a clamp holds the neck, the push from before
+  * @limits while a clamp holds the neck, the push from before; skin-wound
   */
- get standing(){return this.clamp?this.stood:this.body.springForce.map((x,i)=>x-this.body.spring.bias[i])}
+ get standing(){const {springForce,pass}=this.body;return this.clamp?this.stood:springForce.map((x,i)=>x-this.rested[i]-this.extra[i]+(i<3?0:pass[i-3]))} // not a limit: `pass` has three numbers and belongs to the three moments
  /** Lets a hand take hold of the loc, or moves the hand.
   * @param {(object|null)} leash - {local, point, length, stiffness, maxN}: place on the loc from the middle of the neck [mm], place of the hand [mm], free length between them [mm], stiffness [N/mm], largest pull before the hand slips [N]; null lets go
   * @returns {undefined} changes the leash of the neck
@@ -310,18 +315,21 @@ export class Site{
  /** Sets the spring and the drag with which the standing hairs hold the neck during the next step.
   * @param {number} dt - length of the step; 0 or Infinity = no drag [s]
   * @returns {undefined} changes the spring of the neck; a neck that a loc leads is held at its place instead
-  * @equation force = h - S (q - b) - S T ((q - b) - r) / dt = h - S (1 + s) (q - a) with h = the constant push that held the rest of the weight in the drawn pose, s = T / dt, a = b + s r / (1 + s); S = stiffness of the standing hairs, q = movement of the neck, b = that of the skin under it, r = q - b at the start of the step, T = `choices.drag`
+  * @equation force = h - S (q - b) - S T ((q - b) - r) / dt = h - S (1 + s) (q - a) with h = push of the standing hairs in the drawn pose, s = T / dt, a = b + s r / (1 + s); S = stiffness of the standing hairs, q = movement of the neck, b = that of the skin under it, r = q - b at the start of the step, T = `choices.drag`; the prop turns with the skin: its free pose = turn of the skin x free pose at rest
   * @source a spring and a dashpot side by side (established), solved for the end of the step; T is an assumption
-  * @limits site-drag, site-standing, bundle-rest-support
+  * @limits site-drag, site-standing, bundle-rest-lean, bundle-prop
   */
  brace(dt){
   const {bundle,body,base,sway,clamp}=this
   if(!bundle)return
-  const {matrix,at,bias}=body.spring,slow=dt>0?choices.drag/dt:0
-  if(clamp){matrix.fill(0);bias.fill(0);for(let i=0;i<6;i++)matrix[7*i]=i<3?choices.hand:choices.handTurn;at.set(clamp);return}
+  const {matrix,at,bias,prop}=body.spring,slow=dt>0?choices.drag/dt:0
+  if(clamp){matrix.fill(0);bias.fill(0);prop.stiffness=0;for(let i=0;i<6;i++)matrix[7*i]=i<3?choices.hand:choices.handTurn;at.set(clamp);return}
   for(let i=0;i<6;i++)bias[i]=bundle.support[i]+this.extra[i]
   for(let i=0;i<36;i++)matrix[i]=(1+slow)*bundle.standing[i]
   for(let i=0;i<6;i++)at[i]=base[i]+slow/(1+slow)*sway[i]
+  const angle=hypot(base[3],base[4],base[5]),s=angle>1e-12?sin(angle/2)/angle:.5,w=cos(angle/2),x=s*base[3],y=s*base[4],z=s*base[5],[a,b,c,d]=bundle.prop.turn // not a limit: the series of the same law for a turn of no size
+  prop.stiffness=bundle.prop.stiffness
+  prop.turn[0]=w*a-x*b-y*c-z*d;prop.turn[1]=w*b+x*a+y*d-z*c;prop.turn[2]=w*c-x*d+y*a+z*b;prop.turn[3]=w*d+x*c-y*b+z*a
  }
  /** Remembers how far the neck has moved against the skin under it.
   * @returns {undefined} fills sway
@@ -361,10 +369,10 @@ export class Site{
   * @limits site-led, site-standing
   */
  solveLed(shift,turn,dt){
-  const {sheet,body,base,stood}=this,before=sheet.d.slice(),baseFrom=base.slice(),[w,x,y,z]=turn,size=hypot(x,y,z),scale=size>1e-12?2*atan2(w<0?-size:size,abs(w))/size:2 // not a limit: a turn of no size has no axis
+  const {sheet,body,base,stood}=this,before=sheet.d.slice(),baseFrom=base.slice()
   stood.set(this.standing)
   body.shift.set(shift);body.turn.set(turn)
-  this.clamp=Float64Array.of(...shift,scale*x,scale*y,scale*z)
+  this.clamp=Float64Array.of(...shift,...body.lay.read(turn).at)
   const fine=this.solve(dt)
   this.laid(before,baseFrom)
   return fine
@@ -392,7 +400,7 @@ export class Site{
   */
  regain(){
   const {body}=this
-  if(this.clamp){for(let i=0;i<6;i++)body.springForce[i]=this.stood[i]+this.bundle.support[i];body.spring.bias.set(this.bundle.support)}
+  if(this.clamp){for(let i=0;i<6;i++)body.springForce[i]=this.stood[i]+this.rested[i]-(i<3?0:body.pass[i-3]);body.spring.bias.set(this.bundle.support)} // not a limit: `pass` has three numbers and belongs to the three moments
   this.clamp=this.under=null;this.extra.fill(0)
  }
  /** Lays skin and neck back where they rest, as a start for the search for the balance of a stopped case.
@@ -404,7 +412,7 @@ export class Site{
  unwind(){
   const {sheet,bundle,body}=this
   sheet.unwind()
-  if(bundle){this.base.fill(0);this.sway.fill(0);body.springForce.set(body.spring.bias)}
+  if(bundle){this.base.fill(0);this.sway.fill(0);for(let i=0;i<6;i++)body.springForce[i]=this.rested[i]+this.extra[i]}
  }
  /** Sets the skin under a led neck to a time between the last two balances.
   * @param {number} part - 0 at the balance before, 1 at the last one [share]
@@ -497,6 +505,8 @@ export class Site{
    if(goal&&from){leash.point.splice(0,3,...from.point);leash.length=from.length}
    if(tipGoal&&tipFrom)for(let a=0;a<3;a++)tip.point[a]=tipFrom[a]
    if(hair)at.set(clampFrom)
+   // The pushes of the last try belong to a pose that was given up.
+   if(body)sheet.evaluate()
   }
   if(goal)this.before={point:leash.point.slice(),length:leash.length}
   this.tipBefore=tipGoal&&Array.from(tip.point)
@@ -576,13 +586,11 @@ export class Site{
   * @limits none
   */
  rootForce(){
-  const {tieCount:k,tieForce,tieExtension,tieGap}=this.sheet,force=[0,0,0]
+  const {tieCount:k,tieForce,tiePull}=this.sheet,force=[0,0,0]
   let sumN=0
   for(let i=0;i<k;i++){
-   const f=tieForce[i]
-   if(!f||!tieExtension[i])continue
-   sumN+=max(0,f) // not a limit: only pulls are added up, a hair that is pressed together pushes a little
-   for(let a=0;a<3;a++)force[a]+=f*tieGap[3*i+a]/tieExtension[i]
+   sumN+=max(0,tieForce[i]) // not a limit: only pulls are added up, a hair that is pressed together pushes a little
+   for(let a=0;a<3;a++)force[a]+=tiePull[3*i+a]
   }
   return {force,sumN,pullN:hypot(...force)}
  }
@@ -606,7 +614,7 @@ export class Site{
   */
  snapshot(){
   const {sheet,bundle,body,hair,before,tipBefore,goal=null,failed,under,clamp}=this,{leash=null,twist=null,bow=null}=body??{} // not a limit: bare skin has no neck and no hand on it
-  return {failed,hand:structuredClone({leash,twist,bow,tip:sheet.tip,before,tipBefore,goal}),sheet:sheet.snapshot(),bundle:bundle?.snapshot()??null,at:body?Array.from(body.spring.at):null,base:bundle?Array.from(this.base):null,sway:bundle?Array.from(this.sway):null,springForce:body?Array.from(body.springForce):null,force:body?body.force.slice():null,moment:body?body.moment.slice():null,steady:body?body.steady:null,
+  return {failed,hand:structuredClone({leash,twist,bow,tip:sheet.tip,before,tipBefore,goal}),sheet:sheet.snapshot(),bundle:bundle?.snapshot()??null,at:body?Array.from(body.spring.at):null,prop:bundle?{stiffness:body.spring.prop.stiffness,turn:Array.from(body.spring.prop.turn)}:null,base:bundle?Array.from(this.base):null,sway:bundle?Array.from(this.sway):null,springForce:body?Array.from(body.springForce):null,pass:body?Array.from(body.pass):null,force:body?body.force.slice():null,moment:body?body.moment.slice():null,steady:body?body.steady:null,
    clamp:clamp&&clamp.slice(),stood:this.stood.slice(),extra:this.extra.slice(),under:under&&{pose:under.pose.slice(),from:under.from.slice(),baseFrom:under.baseFrom.slice(),baseTo:under.baseTo.slice()},
    hair:hair&&{alive:hair.alive,held:hair.held,contour:hair.contour,tension:hair.tension,before:hair.before}}
  }
@@ -627,13 +635,16 @@ export class Site{
   sheet.restore(saved.sheet)
   if(!body)return
   // Fills the pulls of the hairs again. The push of the standing roots is the one of the last balance, not of the place that they hold on to since then.
-  sheet.evaluate();body.springForce.set(saved.springForce);sheet.report.leashN=saved.sheet.leashN;sheet.report.leashSlipMm=saved.sheet.leashSlipMm
+  sheet.evaluate();body.springForce.set(saved.springForce);body.pass.set(saved.pass??[0,0,0]);sheet.report.leashN=saved.sheet.leashN;sheet.report.leashSlipMm=saved.sheet.leashSlipMm // not a limit: in a file from before hairs could wind round each other none of them does
   if(!bundle)return
-  const {clamp,stood,extra,under}=saved,none=new Float64Array(6)
+  const {clamp,stood,extra,under,prop=null}=saved,none=new Float64Array(6) // not a limit: a file from before the roots carried the weight has no prop
   this.clamp=clamp?Float64Array.from(clamp):null;this.under=null;this.stood.set(stood??none);this.extra.set(extra??none) // not a limit: a file from before locs led their necks has none
   for(let i=0;i<6;i++)body.spring.bias[i]=this.clamp?0:bundle.support[i]+this.extra[i]
-  // Such a file also counted the constant push of the drawn pose as a load.
-  if(!extra)for(let a=0;a<3;a++){body.force[a]-=bundle.support[a];body.moment[a]-=bundle.support[3+a];body.springForce[a]+=bundle.support[a];body.springForce[3+a]+=bundle.support[3+a]}
+  if(prop){body.spring.prop.stiffness=prop.stiffness;body.spring.prop.turn.set(prop.turn)}
+  // A file from before the root hairs carried the weight themselves: its standing hairs pushed in another way. They start from their push at rest, and the next balance finds the rest.
+  else{if(this.clamp)body.spring.prop.stiffness=0;for(let i=0;i<6;i++)body.springForce[i]=this.rested[i]+this.extra[i]}
+  // Still older ones counted that push as a load.
+  if(!extra)this.setLoad(this.loc.load.force,this.loc.load.moment,true)
   if(!under)return
   // The points that the bar can touch were chosen in the pose of the last balance.
   const shift=body.shift.slice(),turn=body.turn.slice(),base=this.base.slice()

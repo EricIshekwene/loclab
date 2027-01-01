@@ -94,7 +94,9 @@ test('a hand that is taken away by something else leaves the loc in its place, h
   const home=far(shape(sim,id),first),same=far(shape(sim,id),shape(other,id))
   console.log(`${id} held at point ${index}, pulled ${mm} mm: ${lost.length} hairs lost, rests ${home.toFixed(3)} mm from its place, ${same.toFixed(4)} mm from where the same loc without these hairs rests`)
   assert.ok(same<.02,id+' lies '+same+' mm from where its hairs hold it')
-  assert.ok(home<(lost.length?.03*lost.length:.1),id+' lies '+home+' mm from its place')
+  // The roots carry the weight of the loc. It has moved the neck by about 4 mm out of the pose in which the hairs have their shape, and it moves it on when some of them are gone. The tightest go first, and those are the stiffest ones too.
+  const {riseMm}=sim.living.scalp.sites.get('loc:'+id).site.bundle.restReport,share=lost.length/sim.living.scalp.rootsUnder(sim.living.scalp.locs.get(id).strand).count
+  assert.ok(home<(lost.length?10*share*riseMm:.1),`${id} lies ${home} mm from its place without ${(100*share).toFixed(1)} % of its roots`)
  }
 })
 

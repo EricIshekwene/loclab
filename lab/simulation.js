@@ -1374,7 +1374,7 @@ export class Simulation {
     if (taken?.parts) pulled.put(taken.id, structuredClone(taken))
     else if (taken && !this.released.some(r => r.id === taken.id)) this.released = [...this.others(), structuredClone(taken)]
     if (snag?.first) living.begin()
-    const lost = living ? living.step({...this.bearing, hand, calm: this.solver.quiet}, this.released) : []
+    const lost = living ? living.step({...this.bearing, hand: hand && {...hand, stem: this.solver.stemOf(hand.id)}, calm: this.solver.quiet}, this.released) : []
     this.position.fromArray(p); this.rotation.fromArray(q)
     const head = this.head()
     if (living) { this.solver.still = resting; this.solver.upright = resting && this.staticPose }

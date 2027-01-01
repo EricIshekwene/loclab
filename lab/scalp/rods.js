@@ -1102,6 +1102,14 @@ export class Rods{
   * @limits rod-sleep
   */
  get quiet(){return this.rods.every(rod=>!rod.awake)}
+ /** Which part of a loc moves with its neck as one body.
+  * @param {string} id - name of the loc [none]
+  * @returns {number} number of the last joint of that part, 0 for a loc that is not here [none]
+  * @equation see `Rod`
+  * @source this file
+  * @limits rod-stem
+  */
+ stemOf(id){return this.byId.get(id)?.stem??0} // not a limit: a loc that is not here has no such part
  /** Place of a joint or of the middle of a piece.
   * @param {Rod} rod - the loc [none]
   * @param {Float64Array} x - one of its poses, 3 per joint [mm]
