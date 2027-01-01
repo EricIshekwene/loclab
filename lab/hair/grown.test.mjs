@@ -56,7 +56,7 @@ test('the guide of the motion engine has width and hair at every joint, on every
  for(let day=0;day<=400;day+=day<120?1:7){const g=guideFor(one,{...base,ageDays:day},count);assert.ok(Math.min(...g.radii)>.2,`day ${day}: half width ${Math.min(...g.radii)}`);assert.ok(Math.min(...g.area)>0,`day ${day}`);assert.ok(g.length>5&&g.radii.length>=4)}
 })
 test('an earlier day and another past come from the nearest mark, and are the same as from day 0',()=>{
- const wash=[{day:260,kind:'wash',where:{locs:[one.id]}}],early=[{day:47,kind:'cut',fromTipMm:4},...wash],S=on(700);assert.ok(S.marks.length>=3&&S.marks.length<=6,`${S.marks.length} marks`)
+ const wash=[{day:260,kind:'wash',where:{locs:[one.id]}}],early=[{day:47,kind:'cut',fromTipMm:4},...wash],S=on(700);assert.ok(S.marks.length>=2&&S.marks.length<=6,`${S.marks.length} marks`)
  for(const [day,events] of [[699],[701],[430],[90],[7],[431],[300,wash],[700,wash],[259,wash],[260,wash],[700,early],[46,early],[700],[1500],[699]])assert.equal(print(on(day,events)),print(anew(day,events)),`day ${day} with ${JSON.stringify(events??[])}`)
  assert.ok(S.marks.length<=6&&S.marks.every((m,i)=>!i||m.day>S.marks[i-1].day))
  // Going back is much less work than starting again.

@@ -21,23 +21,23 @@ const head=new Simulation(engine,'head').open({'hair.on':true,ageDays:0}),at=(da
 
 test('a head is the same whoever grows it, with cuts and pulled-out hairs',async()=>{
  const {settings,items}=some(90),rounds=[];assert.equal(items.length,18);const {day,stopped}=await growTogether({items,settings,hands,onRound:r=>rounds.push(r.day)});assert.deepEqual({day,stopped},{day:90,stopped:false});assert.ok(rounds.length>=1&&rounds.every((d,i)=>d<90&&(!i||d>rounds[i-1])),rounds.join())
- for(const {name} of items)assert.ok(isTold(name));const together=items.map(({h,count})=>guideFor(h,settings,count));forgetTold();items.forEach(({h,count},i)=>assert.deepEqual(together[i],guideFor(h,settings,count),h.id))
+ for(const {name} of items)assert.ok(isTold(name));const together=items.map(({h})=>guideFor(h,settings));forgetTold();items.forEach(({h},i)=>assert.deepEqual(together[i],guideFor(h,settings),h.id))
  // Everybody had a share, and nobody got the settings twice.
  for(let i=0;i<3;i++)assert.equal(sent.filter(m=>m.hand===i&&m.items).length,1)
 })
 test('a stop leaves all locs on one day, the same as if nobody had asked for more',async()=>{
  const {settings,items}=some(4000),{day,stopped}=await growTogether({items,settings,hands,stopped:()=>true});assert.ok(stopped&&day>=30&&day<4000,`day ${day}`)
- const s=at(day),names=items.map(({h,count})=>nameOf(h,s,count));for(const name of names)assert.ok(isTold(name));const together=items.map(({h,count})=>guideFor(h,s,count));forgetTold();items.forEach(({h,count},i)=>assert.deepEqual(together[i],guideFor(h,s,count),h.id))
+ const s=at(day),names=items.map(({h})=>nameOf(h,s));for(const name of names)assert.ok(isTold(name));const together=items.map(({h})=>guideFor(h,s));forgetTold();items.forEach(({h},i)=>assert.deepEqual(together[i],guideFor(h,s),h.id))
 })
 test('growing goes on from where the head was, and starts again for an earlier day',async()=>{
  const long=some(300);await growTogether({...long,hands});const more=some(420),rounds=[];await growTogether({...more,hands,onRound:r=>rounds.push(r)});assert.ok(rounds[0].day>=300&&rounds[0].from===rounds[0].day&&rounds[0].to===420,JSON.stringify(rounds))
- const back=some(70),{h,count}=back.items[0];await growTogether({...back,hands});const g=guideFor(h,back.settings,count);forgetTold();assert.deepEqual(g,guideFor(h,back.settings,count))
+ const back=some(70),{h}=back.items[0];await growTogether({...back,hands});const g=guideFor(h,back.settings);forgetTold();assert.deepEqual(g,guideFor(h,back.settings))
 })
 test('a whole loc comes back with every hair and goes on growing here as if it had never been away',async()=>{
- const {settings,items}=some(130,6,{seed:77}),{h,count}=items[2],s=at(130,{seed:77}),later=at(200,{seed:77});await growTogether({items,settings,hands,whole:[h.id]})
- const lists=({loc,shape})=>({day:loc.day,counts:loc.counts(),body:loc.body(),fallen:loc.fallen,hairs:Array.from({length:count},(_,k)=>[loc.lengthOf(k),loc.clock.generation[k],loc.clock.born[k],loc.clock.falls[k]]),past:loc.past,length:shape.length}),away=lists(grownTo(h,s,count)),on=lists(grownTo(h,later,count));assert.equal(away.day,130)
+ const {settings,items}=some(130,6,{seed:77}),{h}=items[2],s=at(130,{seed:77}),later=at(200,{seed:77});await growTogether({items,settings,hands,whole:[h.id]})
+ const lists=({loc,shape})=>({day:loc.day,counts:loc.counts(),body:loc.body(),fallen:loc.fallen,hairs:Array.from({length:loc.count},(_,k)=>[loc.lengthOf(k),loc.clock.generation[k],loc.clock.born[k],loc.clock.falls[k]]),past:loc.past,length:shape.length}),away=lists(grownTo(h,s)),on=lists(grownTo(h,later));assert.equal(away.day,130)
  const other=at(130,{seed:78});grownTo(items[0].h,other,footprint(items[0].h,other).hairs)// another head in between does not matter
- const alone=lists(grownTo({...h},{...s,ageDays:1},count));assert.equal(alone.day,1);assert.deepEqual(lists(grownTo(h,s,count)),away);assert.deepEqual(lists(grownTo(h,later,count)),on)
+ const alone=lists(grownTo({...h},{...s,ageDays:1}));assert.equal(alone.day,1);assert.deepEqual(lists(grownTo(h,s)),away);assert.deepEqual(lists(grownTo(h,later)),on)
 })
 test('a case that waits for its locs is the same afterwards as one that grows them itself; the day of a stop becomes its day',async()=>{
  const make=()=>new Simulation(engine,'pair').open({'hair.on':true,ageDays:20}),plain=make(),waits=make(),look=c=>({day:c.settings.ageDays,lines:c.strands.map(h=>h.line),events:c.events,steps:c.steps,past:c.past.length}),grow=async(c,stop)=>{const {day}=await growTogether({items:c.ungrown(),settings:c.settings,hands,whole:c.pair,stopped:()=>stop});c.finish(day)}

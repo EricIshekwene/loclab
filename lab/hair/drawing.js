@@ -29,7 +29,7 @@ import {thickness} from './fibre.js'
 import {grownTo, hairsAlong} from './grown.js'
 import {cos, rise, sin} from './mathx.js'
 import {draw, purposes as P} from './random.js'
-import {outline} from './shape.js'
+import {outline, pieceAt} from './shape.js'
 import {crossersOf} from './ties.js'
 import {bent} from './way.js'
 
@@ -122,18 +122,19 @@ export function drawGrown(h, s, level, {block, count, shade}) {
     const chosen = k => share >= 1 || turns[(S.site[k][0] & 3) * 4 + (S.site[k][1] & 3)] + draw(seed, P.look, loc.who[k], 34) < share * 16
     // A hair that stands in the skin has the number of its hole. One that came out has its number in the list of these hairs, at every level.
     const numbers = new Map()
-    for (const f of loc.fallen) if (f.root - f.tip > .5) {
-      numbers.set(f.gen * count + f.k, held++)
+    loc.fallen.forEach((f, q) => {
+      if (!(f.root - f.tip > .5)) return
+      numbers.set(q, held++)
       if (!chosen(f.k)) { all++; length += (f.root - f.tip) * (f.old ? 1 : f.speed) }
-    }
+    })
     // Hairs that cross to a neighbour are drawn once, where they have grown to. A guest gets the next free number.
     const ties = plan.crossing ? crossersOf(h, s, count) : null, fallen = loc.fallen
     if (ties) {
       for (const [q, led] of ties.led) if (!led) { const f = fallen[q]; all++; length += (f.root - f.tip) * (f.old ? 1 : f.speed) }
-      ties.guests.forEach((x, i) => { x.name = count + held + i; guests.push({name: x.name, id: x.id, hole: x.hole, generation: x.generation, standing: x.standing}) })
+      ties.guests.forEach((x, i) => { x.name = count + held + i; guests.push({name: x.name, id: x.id, hole: x.hole, generation: x.generation, part: x.part, standing: x.standing}) })
     }
     hairsAlong(h, s, count, {block, every: plan.every, want: chosen, stubs: first.mm, ties}, x => {
-      const {hole: k, points, places, count: n, mm, cut, step, standing, generation, guest} = x, name = guest ? guest.name : standing ? k : numbers.get(generation * count + k)
+      const {hole: k, points, places, count: n, mm, cut, step, standing, generation, guest} = x, name = guest ? guest.name : standing ? k : numbers.get(x.q)
       generated += n - 1; longest = max(longest, mm)
       if (!guest) { all++; length += mm }
       if (standing && !guest) {
@@ -260,21 +261,14 @@ function bodyOf(h, S, joints, width) {
 }
 
 /** Where a loc comes out of the mat that it forms with its neighbours, as heights over the skin [mm]: [end of the mat, place from which on no light
- * from there gets any further], zeros without a mat. At its end the loc gets much narrower within a few millimetres, and its hairs lie much closer together.
+ * from there gets any further], zeros without a mat. Its end: see `matOf` in shape.js.
  */
 function matOf(S, width) {
-  const start = S.held, wide = S.wide[start]
-  let end = 0
-  for (let j = start; j > 0 && S.s[j] < S.length; j--) {
-    if (S.wide[j] > .7 * wide) { end = S.s[j]; continue }
-    if (S.wide[j] > .6 * wide) continue
-    if (!(S.pack[j] > 2 * S.pack[start])) return [0, 0]
-    // e^-3: one twentieth is left.
-    let lost = 0, dark = end
-    for (let i = j; i > 0 && lost < 3; i--) { lost += dimming(S.pack[i], width) * (S.s[i] - dark); dark = S.s[i] }
-    return [end, dark]
-  }
-  return [0, 0]
+  if (!S.mat) return [0, 0]
+  // e^-3: one twentieth is left.
+  let lost = 0, dark = S.mat
+  for (let i = pieceAt(S, S.mat)[0]; i >= 0 && lost < 3; i--) { lost += dimming(S.pack[i], width) * (S.s[i] - dark); dark = S.s[i] }
+  return [S.mat, dark]
 }
 
 /** The closed body under the hairs. In a draft it is as wide as the loc. Under drawn hairs it only fills what no eye reaches, and the

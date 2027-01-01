@@ -35,6 +35,8 @@ export const variables=Object.freeze([
   help:'SD of the logarithm of the curvature from place to place, over about 8 mm.'}),
  row('Hair','flipChance','Coil changes direction','per turn',.3,[0,1,.05],{level:'along',spread:{law:'even',low:.1,high:.7},evidence:assumption,ids:'02-COI-016, 060, 093; CHECK-1',...sources.kamath,
   help:'Chance per turn that the coil goes on winding the other way. 0 gives long springs, 1 a zigzag.'}),
+ row('Hair','friction','Friction between hairs','x clean hair',1,[0,3,.05],{spread:{law:'logbell',sd:.12},evidence:assumption,ids:'03-FRI-028, 030, 032, 033, 036, 039',...sources.knots,
+  help:'Against clean, dry, untreated hair, whose friction is 0.18 with the scales and 0.38 against them. Natural grease or conditioner about 0.7, relaxed 1.2, bleached 1.5 to 2, after strong alkali 2.5. How much it differs between people was never measured, so that is an assumption. Without friction nothing holds.'}),
  row('Hair','density','Hairs per cm²','/cm²',167,[40,340,1],{common:true,spread:{law:'bell',sd:41},evidence:measured,ids:'01-A09 to A12, J04',...sources.loussouarn,
   help:'Visible hairs, mean over the head. Holes without a hair at the moment come on top. The crown has 1.25 times as many, the temples 0.73.'}),
  row('Hair','newHairMm','New hair reaches full thickness after','mm',70,[0,120,1],{level:'along',spread:{law:'even',low:50,high:80},evidence:measured,ids:'01-F01',...sources.hutchinson,

@@ -48,8 +48,11 @@ const headOf=s=>{const v=valuesOf(s);return {density:v.density/(1-emptyShare(v))
  * @param {{day?:number,phaseOf?:Function,refine?:boolean}} [more] - see `holeRecords` in lab/scalp/follicle.js
  */
 export const holesAt=(box,s,more={})=>holeRecords({slot:{box},...headOf(s),...more})
-/** How many holes a section has: `count` of `holesAt`. */
-export const holesIn=(h,s)=>countHoles({box:h.box,...headOf(s)})
+/** How many holes a section has: `count` of `holesAt`. To count them takes as long as half of a search, so every number is kept that was counted here or came with a guide. */
+export function holesIn(h,s){const key=placeOn(h,s);let n=counts.get(key);if(n===undefined){n=countHoles({box:h.box,...headOf(s)});know(key,n)}return n}
+const counts=new Map(),mostCounts=5400,know=(key,n)=>{while(counts.size>=mostCounts)counts.delete(counts.keys().next().value);counts.set(key,n)}
+/** A piece of scalp of one head, as a text. */
+const placeOn=(h,s)=>JSON.stringify([s.seed,countedBy(s),h.box])
 
 /** What decides how many holes a section has, and so which hair a number names: two cases of the same head with the same list count their hairs alike. */
 export const countedBy=s=>{const {density,settings,width,depth}=headOf(s);return [width,depth,density,settings.unitDensity]}
@@ -62,17 +65,20 @@ const pulled=v=>v.start===5&&!v.retwistEvery?.3:1
 const lives=new Map(),kept=new Map()
 const lifeOf=(seed,v,care)=>{const own=care.filter(e=>e.head),key=seed+JSON.stringify([v,own]);if(!lives.has(key)){while(lives.size>=8)lives.delete(lives.keys().next().value);lives.set(key,new Life({seed,values:v,care:own}))}return lives.get(key)}
 
-const keyOf=(h,s,count)=>{const scalp=scalpOf(s);return JSON.stringify([s.seed,h.id,h.box,h.p,h.n,s.width,s.depth,s.count,s.pattern,count,refined(s),valuesOf(s),scalp.unitDensity,scalp.hairWide,scalp.hairThin,scalp.hairSpread,scalp.follicleTurn])},refined=s=>!!(s.coherentRoots&&s.wearDays>0)
+const keyOf=(h,s)=>{const scalp=scalpOf(s);return JSON.stringify([s.seed,h.id,h.box,h.p,h.n,s.width,s.depth,s.count,s.pattern,refined(s),valuesOf(s),scalp.unitDensity,scalp.hairWide,scalp.hairThin,scalp.hairSpread,scalp.follicleTurn])},refined=s=>!!(s.coherentRoots&&s.wearDays>0)
 /** How many sections are kept with their holes, their locs and the marks of these: 2 to 4 MB each. */
 let room=300
 /** Keeps fewer or more sections from now on, for a worker that knows how many it works on. */
 export function keepAtMost(n){room=max(2,n);while(kept.size>room)kept.delete(kept.keys().next().value)}
-/** Everything about a section that does not change with the days: its holes, flat axes on the skin, and its loc on day 0. The last few hundred are kept. */
-export function sectionOf(h,s,count){
- const key=keyOf(h,s,count);let S=kept.get(key)
+/** Everything about a section that does not change with the days: its holes, flat axes on the skin, and its loc on day 0. The last few hundred are kept.
+ * @param {number} [expected] - number of its holes, where somebody has counted them already: a check that both mean the same hairs
+ */
+export function sectionOf(h,s,expected){
+ const key=keyOf(h,s);let S=kept.get(key)
  if(S){kept.delete(key);kept.set(key,S);return S}
  const v=valuesOf(s),scalp=scalpOf(s),fine=refined(s)
- const records=holesAt(h.box,s,{refine:fine});if(records.count!==count||!count)throw RangeError(`${h.id} has ${records.count} holes, not ${count}`)
+ const records=holesAt(h.box,s,{refine:fine}),{count}=records;if(expected!==undefined&&expected!==count||!count)throw RangeError(`${h.id} has ${count} holes, not ${expected}`)
+ know(placeOn(h,s),count)
  const n=h.n,a=across([1,0,0],n)??across([0,1,0],n),b=cross(n,a),at=new Float64Array(2*count),rise=new Float64Array(count)
  for(let k=0;k<count;k++){let x=0,y=0,z=0;for(let c=0;c<3;c++){const d=records.position[3*k+c]-h.p[c];x+=d*a[c];y+=d*b[c];z+=d*n[c]}at[2*k]=x;at[2*k+1]=y;rise[k]=z}
  let area=0;for(let k=0;k<count;k++)area+=PI/4*records.wide[k]*records.thin[k]/1e6/count
@@ -147,7 +153,7 @@ const named=['anagen','catagen','telogen','telogen','empty'],lifeAt=new WeakMap(
  */
 export function livesOf(h,s,count){
  const known=lifeAt.get(h);if(known?.s===s&&known.count===count)return known.life
- const S=sectionOf(h,s,count),acts=(h.care??none).filter(e=>e.kind==='pluck'||e.kind==='shed'||e.kind==='childbirth'),{seed,values,who}=S.given,today=dayOf(s);let clock=null,done=0
+ const S=sectionOf(h,s,count);count=S.given.count;const acts=(h.care??none).filter(e=>e.kind==='pluck'||e.kind==='shed'||e.kind==='childbirth'),{seed,values,who}=S.given,today=dayOf(s);let clock=null,done=0
  const on=day=>{
   if(!clock||clock.day>day){clock=new Clock({seed,values,count,who,growth:S.first.clock.growth,same:S.first.clock});done=0}
   if(clock.day===day&&!(done<acts.length&&acts[done].day<=day))return clock
@@ -161,20 +167,20 @@ export function livesOf(h,s,count){
  lifeAt.set(h,{s,count,life});return life
 }
 /** Everything that decides what a loc is on the day of the case. Two cases with the same name have the same loc. What is planned for later days is not in it. */
-export function nameOf(h,s,count){const day=dayOf(s),care=(h.care??none).filter(e=>e.day<=day);return `${keyOf(h,s,count)} ${day} ${care.length?JSON.stringify(care):''}`}
+export function nameOf(h,s){const day=dayOf(s),care=(h.care??none).filter(e=>e.day<=day);return `${keyOf(h,s)} ${day} ${care.length?JSON.stringify(care):''}`}
 /** Guides by name: about 2 kB each, the last 40 heads. */
 const told=new Map(),mostTold=5400
 export const isTold=name=>told.has(name)
 /** Puts a guide away that `guideFor` gives out from now on, wherever it was made. */
 export function tell(name,guide){told.delete(name);while(told.size>=mostTold)told.delete(told.keys().next().value);told.set(name,guide)}
 export function forgetTold(){told.clear()}
-/** Length of the loc, mean half width, the locs that it has grown together with, and at every joint of the motion engine half width, hair in the cut, packing and holds, see `guideOf` in shape.js. */
+/** Number of holes, length of the loc, mean half width, the locs that it has grown together with, and at every joint of the motion engine half width, hair in the cut, packing and holds, see `guideOf` in shape.js. */
 export function guideFor(h,s,count){
- const name=nameOf(h,s,count);let g=told.get(name)
+ const name=nameOf(h,s);let g=told.get(name)
  if(!g){
-  const {shape}=grownTo(h,s,count),long=max(2,shape.length),wide=shape.wide.reduce((a,w)=>max(a,w),0)/2,n=max(3,min(mostJoints,ceil(long/jointMm(wide))));g=guideOf(shape,n);g={...g,length:long,half:mean(g.radii)}
+  const S=grownTo(h,s,count),{shape}=S,long=max(2,shape.length),wide=shape.wide.reduce((a,w)=>max(a,w),0)/2,n=max(3,min(mostJoints,ceil(long/jointMm(wide))));g=guideOf(shape,n);g={...g,holes:S.given.count,length:long,half:mean(g.radii)}
  }
- tell(name,g);return copied(g)
+ tell(name,g);know(placeOn(h,s),g.holes);return copied(g)
 }
 /** A guide belongs to its case, which may change it. */
 const copied=g=>Object.fromEntries(Object.entries(g).map(([key,x])=>[key,typeof x==='object'&&x?x.slice():x]))

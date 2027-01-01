@@ -25,7 +25,7 @@ export const reach={tips:.84,roots:1.4,hooks:.7}
  * @source solved hair by hair: single hairs drawn out of the patch of the study "hold" (4C, tangled wet, drawn dry at 20 mm/s), and out of dense blocks of the study "inside"; see strands/studies/draw.md. The force depends on the length inside and on the windings, not on the direction of the scales, and a weight on the far end is passed on about one to one:
  *   so it is a drag that adds up along the hair, not a rope round a post, whose force would grow as a power of the number of windings
  * `friction`: `young` with the scales .18, `fallen` against them .38 (03-FRI, middle of clean dry hair). It counts while hair is moved to and fro: then a tip slips with the scales, and a root end against them (days.c, `slipTables`). `wet` = friction of wet hair against dry hair (03-FRI-032) */
-export const slide={tangle:.9e-3,drag:.44,at:.022,power:2,friction:{young:.18,fallen:.38},wet:1.45}
+export const slide={tangle:.9e-3,drag:.44,at:.022,power:1.5,friction:{young:.18,fallen:.38},wet:1.45}
 /** Force that breaks a hair with the mean cross section [N]. @source 03 and 08: 0.35 to 0.64 N for hair of people of African descent; a knot takes about a third of it (assumption) */
 export const breaks={hair:.5,knot:.35}
 /** What roots are separated with: loc along which the hairs are loaded together [mm]. A finger hooks a whole stretch, the tail of a comb opens it strand by strand, a hook takes a few hairs at a time.
@@ -41,17 +41,25 @@ const mostBorders=31
 
 /** Where the holes of a section stand, seen from above, and which neighbour lies behind each stretch of its border.
  * @param {{u:ArrayLike<number>,v:ArrayLike<number>,position:ArrayLike<number>,count:number}} records - holes of the section, see `holesAt` @param {number[]} box - middle and size of the section: u, v, width, height [rad] @param {{id:string,box:number[]}[]} around - its neighbours
- * @returns {{ids:string[],x:Float64Array,y:Float64Array,width:number,depth:number,sides:number[][],cells:Float64Array}} x, y = place of each hole from the middle of the section [mm]; sides = for each neighbour the side of the section (0, 1 = at the lower and upper end of x, 2, 3 = of y) and from where to where it reaches along it [mm]; cells = see `cellsOf`
+ * @returns {{ids:string[],x:Float64Array,y:Float64Array,stretch:Float64Array[],width:number,depth:number,sides:number[][],cells:Float64Array}} x, y = place of each hole from the middle of the section [mm], on a plan that is a rectangle; stretch = mm on this plan for one mm on the skin at each hole, in x and in y: 1 in the middle, and where the lines of the grid run together over the ears up to twice as much;
+ *  sides = for each neighbour the side of the section (0, 1 = at the lower and upper end of x, 2, 3 = of y), from where to where the neighbour reaches along it on the plan [mm], and how long their common border is on the skin [mm]; cells = see `cellsOf`
  * @limits the section is taken as flat and its borders as straight. What stands diagonally opposite a corner counts for one of the two sides
  */
 export function plotOf({u,v,position,count},[u0,v0,w,h],around){
- // Millimetres for each radian: the plane that fits the holes best.
- let uu=0,uv=0,vv=0;const pu=[0,0,0],pv=[0,0,0],middle=[0,0,0];let mu=0,mv=0;for(let k=0;k<count;k++){mu+=u[k]/count;mv+=v[k]/count;for(let c=0;c<3;c++)middle[c]+=position[3*k+c]/count}
- for(let k=0;k<count;k++){const a=u[k]-mu,b=v[k]-mv;uu+=a*a;uv+=a*b;vv+=b*b;for(let c=0;c<3;c++){const p=position[3*k+c]-middle[c];pu[c]+=a*p;pv[c]+=b*p}}
- const det=uu*vv-uv*uv,gu=pu.map((x,c)=>(x*vv-pv[c]*uv)/det),gv=pv.map((x,c)=>(x*uu-pu[c]*uv)/det),perU=hypot(...gu)||1,perV=hypot(...gv)||1,W=abs(w)/2,near=around.slice(0,mostBorders)
- const sides=near.map(({box:[p,q,r,s]})=>abs(W+abs(r)/2-abs(u0-p))<1e-6?[p>u0?1:0,(q-s/2-v0)*perV,(q+s/2-v0)*perV]:[q>v0?3:2,(p-abs(r)/2-u0)*perU,(p+abs(r)/2-u0)*perU])
- const x=Float64Array.from({length:count},(_,k)=>(u[k]-u0)*perU),y=Float64Array.from({length:count},(_,k)=>(v[k]-v0)*perV),width=2*W*perU,depth=h*perV
- return {ids:near.map(h=>h.id),x,y,width,depth,sides,cells:cellsOf(x,y,width,depth)}
+ const W=abs(w)/2,H=h/2,per=steps({u,v,position,count},u0,v0,W,H),[perU,perV]=per(0,0),near=around.slice(0,mostBorders),x=new Float64Array(count),y=new Float64Array(count),stretch=[new Float64Array(count),new Float64Array(count)]
+ for(let k=0;k<count;k++){const a=u[k]-u0,b=v[k]-v0,[p,q]=per(a,b);x[k]=a*perU;y[k]=b*perV;stretch[0][k]=perU/p;stretch[1][k]=perV/q}
+ const sides=near.map(({box:[p,q,r,s]})=>{
+  const across=abs(W+abs(r)/2-abs(u0-p))<1e-6,from=across?q-s/2-v0:p-abs(r)/2-u0,to=across?q+s/2-v0:p+abs(r)/2-u0,scale=across?perV:perU,half=across?H:W,first=max(from,-half),last=min(to,half),mid=(first+last)/2
+  return across?[p>u0?1:0,from*scale,to*scale,(last-first)*per(p>u0?W:-W,mid)[1]]:[q>v0?3:2,from*scale,to*scale,(last-first)*per(mid,q>v0?H:-H)[0]]
+ }),width=2*W*perU,depth=h*perV
+ return {ids:near.map(h=>h.id),x,y,stretch,width,depth,sides,cells:cellsOf(x,y,width,depth)}
+}
+/** Millimetres on the skin for a step of one radian in u and in v at a place of the section, seen from its middle: from the bent surface of second order that fits its holes best, for a few holes from the plane. */
+function steps({u,v,position,count},u0,v0,W,H){
+ const terms=count>=30?6:3,of=(a,b)=>[1,a,b,a*a,a*b,b*b].slice(0,terms),M=Array.from({length:terms},()=>new Float64Array(terms+3))
+ for(let k=0;k<count;k++){const t=of((u[k]-u0)/W,(v[k]-v0)/H);for(let i=0;i<terms;i++){for(let j=0;j<terms;j++)M[i][j]+=t[i]*t[j];for(let c=0;c<3;c++)M[i][terms+c]+=t[i]*position[3*k+c]}}
+ for(let i=0;i<terms;i++){let best=i;for(let r=i+1;r<terms;r++)if(abs(M[r][i])>abs(M[best][i]))best=r;[M[i],M[best]]=[M[best],M[i]];const d=M[i][i]||1;for(let j=i;j<terms+3;j++)M[i][j]/=d;for(let r=0;r<terms;r++)if(r!==i){const f=M[r][i];for(let j=i;j<terms+3;j++)M[r][j]-=f*M[i][j]}}
+ const at=(i,c)=>i<terms?M[i][terms+c]:0;return (a,b)=>{a/=W;b/=H;const long=f=>hypot(f(0),f(1),f(2))||1;return [long(c=>at(1,c)+2*at(3,c)*a+at(4,c)*b)/W,long(c=>at(2,c)+at(4,c)*a+2*at(5,c)*b)/H]}
 }
 /** The same for a loc of which nobody has said where it stands: a square as large as its hairs need, without neighbours, its holes strewn over it. @param {{count:number,seed:number,who:ArrayLike<number>,perCm2:number}} o */
 export function strewn({count,seed,who,perCm2}){
@@ -83,7 +91,7 @@ export const slidesOn=(force,share)=>force===Infinity?Infinity:force*max(0,min(1
 
 /** Every hair of this loc that ties it to a neighbour today: here something holds it, and there it is wound round hairs of the other loc.
  * @param {object} loc - see loc.js @param {object} [R] - result of `rulerOf`, when it is there already @param {boolean} [all] - also hairs that came out and that nothing holds here any more: they lie in the neighbour and tie nothing
- * @returns {{hair:number,hole:number,who:number,generation:number,kind:'young'|'fallen'|'over'|'hooked',to:number,q:number,skin:boolean,height:number,here:number,there:number,between:number,hidden:number,own:number,turns:number,hooks:number,outward:boolean,force:number,ownForce:number,strength:number,knot:boolean,tip:number,held:number,at:number}[]}
+ * @returns {{hair:number,hole:number,who:number,generation:number,part:number,kind:'young'|'fallen'|'over'|'hooked',to:number,q:number,skin:boolean,height:number,here:number,there:number,between:number,hidden:number,own:number,turns:number,hooks:number,outward:boolean,force:number,ownForce:number,strength:number,knot:boolean,tip:number,held:number,at:number}[]}
  *  kind: `young` = stands in the skin here, its tip or a coil of it is tangled with hairs of the neighbour; `fallen` = came out of the skin and lies in this loc, but its root end has wound round hairs of the neighbour;
  *   `over` = came out of the skin and lies in the neighbour, into which it had grown, but its root end is tangled here; `hooked` = none of its ends has wound round hairs of the neighbour, only coils of both hook into each other: they come apart when the locs are drawn apart
  *  hair = its number in the lists of the loc; to = number of the neighbour in `plot.ids`; q = its number in the list of fallen hairs, -1 for a young one; skin = nothing of its own loc holds it between the skin and the neighbour
@@ -97,9 +105,9 @@ export function crossing(loc,R=rulerOf(loc),all=false){
  const out=[],friction=loc.values.friction??1;let mean=0;for(const a of loc.area)mean+=a/loc.count
  for(const x of loc.crossers()){
   const q=x.hair-loc.count,stands=q<0,lone=!stands&&!x.others;if(lone&&!all)continue
-  const {k,gen,tip,root}=loc.hairAt(x.hair),run=loc.run[k],mm=(a,b)=>loc.mmOn(x.hair,a,b),skin=stands&&Number.isNaN(x.stays),holds=Number.isNaN(x.stays)?root:x.stays,outward=stands||lone||x.crosses<x.stays // the side of its tip lies in the neighbour
+  const {k,gen,part,tip,root}=loc.hairAt(x.hair),run=loc.run[k],mm=(a,b)=>loc.mmOn(x.hair,a,b),skin=stands&&Number.isNaN(x.stays),holds=Number.isNaN(x.stays)?root:x.stays,outward=stands||lone||x.crosses<x.stays // the side of its tip lies in the neighbour
   const there=R.height(x.crosses-run),here=skin?0:R.height(holds-run),knot=!Number.isNaN(x.knot),by=draw(loc.seed,P.cross,loc.who[k],gen,32*loc.day+x.to)
-  out.push({hair:x.hair,hole:k,who:loc.who[k],generation:gen,kind:!x.turns?'hooked':stands?'young':outward?'over':'fallen',outward,to:x.to-1,q:stands?-1:q,skin,height:stands?there:min(here,there),here,there,between:lone?0:mm(min(x.crosses,holds),max(x.crosses,holds)),hidden:lone?mm(tip,root):outward?mm(tip,x.crosses):mm(x.crosses,root),own:lone||skin?0:outward?mm(holds,root):mm(tip,holds),
+  out.push({hair:x.hair,hole:k,who:loc.who[k],generation:gen,part,kind:!x.turns?'hooked':stands?'young':outward?'over':'fallen',outward,to:x.to-1,q:stands?-1:q,skin,height:stands?there:min(here,there),here,there,between:lone?0:mm(min(x.crosses,holds),max(x.crosses,holds)),hidden:lone?mm(tip,root):outward?mm(tip,x.crosses):mm(x.crosses,root),own:lone||skin?0:outward?mm(holds,root):mm(tip,holds),
    turns:x.turns,hooks:x.hooks,force:slides(x.there,friction),ownForce:slides(x.here,friction),strength:(knot?breaks.knot:breaks.hair)*loc.area[k]/mean,knot,tip,held:holds,at:knot?x.knot+(outward?besideKnot:-besideKnot):holds+by*(x.crosses-holds)})
  }
  return out

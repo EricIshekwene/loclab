@@ -18,7 +18,7 @@ extern unsigned char __heap_base;
 // Same order as `settings`, `holes`, `pieces`, `fallen`, `ends` in loc.js.
 enum {DAY,SIZE,FROM,FALLEN,LOST,LOSTMM,CUTMM,FARTHEST,G0,NIGHT,OWN,WIDE,REST,NEWHAIR,WIND,WINDSHARE,LOOPS,LOSS,TAIL,STIR,SQUASH,PACK,PACKLOOSE,PACKCOIL,PACKLOCKED,PACKHOLD,STIFFEN,SHRINK,UNTWIST,DRAWIN,ENDFREE,HALF,
  SEED,LOC,BROAD,LONG,REACHTIPS,REACHROOTS,REACHHOOKS,SCALESWITH,SCALESAGAINST,FRICTION,WETTER,SKIN,SINCE,KNOTS,TWISTHOLDS,HOOKHOLDS,DRAG,DRAGAT,DRAGPOWER,WAYS=51,SETTINGS=96};
-enum {RUN,AREA,FIRST,BORN,STOPS,FALLS,NEXT,SPEED,GEN,OUT,FULL,BORNAT,STOPAT,GONEMM,CUTOFF,CUTAT,NATURAL,BREAKS,NAME,ACROSS,ALONG,HOLES};
+enum {RUN,AREA,FIRST,BORN,STOPS,FALLS,NEXT,SPEED,GEN,OUT,FULL,BORNAT,STOPAT,GONEMM,CUTOFF,CUTAT,NATURAL,BREAKS,NAME,ACROSS,ALONG,STRETCHX,STRETCHY,HOLES};
 enum {HAIRS,HAIR,VOLUME,HOLDS,ORD,PACKING,CONT,ADDED,STEADY,OPENS,OWNCOIL,STYLE,TURNED,LUCK,CLOSED,TANGLES,HOOKED,HOOKSUM,HOOKMADE,PIECES};
 enum {FORCE=PIECES,WETFORCE,MESS,DEEP,KEEP,GAIN,OPEN,ROOM,ALLPIECES}; // these last one day and are not kept
 enum {WHO,GENERATION,TIP,ROOT,HAIRSPEED,BIRTH,OLD,PART,AGE,BROKEN,GONES};
@@ -185,15 +185,15 @@ static int nearby(number x,number y,word r){
  return which<many?(int)C[3+n*n+from+which]:-1;
 }
 /** Hair a is wound round another one at the place x. Which one it finds there is chance: partners get fewer with the distance r as e^(-r / reach). Near the border of the section the partner may belong to the next loc. Then it gets the number of that loc, and a hair of this loc that stands
- *  where the mirror image of the partner is takes its place in the books: just as many hairs of the next loc wind round hairs of this one. In a loc hairs lie closer than on the scalp, so there the same reach takes in more of them.
+ *  where the mirror image of the partner is takes its place in the books: just as many hairs of the next loc wind round hairs of this one. In a loc hairs lie closer than on the scalp, so there the same reach takes in more of them. Hair that no hand has gathered stands over its own holes until it has drawn itself together.
  *  What stood on the head on day 0 was put into its own loc, and so was what a hand has gathered since (`CLOSED`): it holds on to hairs of its own loc alone.
  *  `who`, `row`, `c` say which draws belong to it. */
 static void tie(int a,word kind,number x,word who,word row,word c){
- const int ka=holeOf(a),i=pieceOf(x);const number area=part(VOLUME)[i]*part(CONT)[i]/(part(PACKING)[i]*piece),reach=S[REACHTIPS+kind],closer=area>0?most(1,__builtin_sqrt(S[BROAD]*S[LONG]/area)):1,left=x-hole(RUN)[ka];
- const long long closed=left<0?-1:(long long)part(CLOSED)[pieceOf(left)];word b=nothing,side=0;number px=0,py=0;
+ const int ka=holeOf(a),i=pieceOf(x);const number area=part(VOLUME)[i]*part(CONT)[i]/(part(PACKING)[i]*piece),reach=S[REACHTIPS+kind],left=x-hole(RUN)[ka];
+ const long long closed=left<0?-1:(long long)part(CLOSED)[pieceOf(left)];const number thinner=closed?area>0?S[BROAD]*S[LONG]/area:1:part(PACKING)[i]/S[PACKLOOSE],closer=thinner>1?__builtin_sqrt(thinner):1;word b=nothing,side=0;number px=0,py=0;
  for(word t=0;t<64&&b==nothing;t++){
   const word r=drawn(who,row,c+PARTNER+3*t),s=drawn(who,row,c+PARTNER+1+3*t);number dx=((s>>16)+.5)/32768-1,dy=((s&65535)+.5)/32768-1;const number d=dx*dx+dy*dy;if(d>1)continue;
-  const number far=-reach*ln(((r>>16)+.5)/65536*(((r&65535)+.5)/65536))/__builtin_sqrt(d);dx*=far;dy*=far;px=hole(ACROSS)[ka]+dx;py=hole(ALONG)[ka]+dy;side=mirror(&px,&py);if(side&&closed>>(side-1)&1)side=0;
+  const number far=-reach*ln(((r>>16)+.5)/65536*(((r&65535)+.5)/65536))/__builtin_sqrt(d);dx*=far*hole(STRETCHX)[ka];dy*=far*hole(STRETCHY)[ka];px=hole(ACROSS)[ka]+dx;py=hole(ALONG)[ka]+dy;side=mirror(&px,&py);if(side&&closed>>(side-1)&1)side=0;
   if(!side){px=hole(ACROSS)[ka]+closer*dx;py=hole(ALONG)[ka]+closer*dy;mirror(&px,&py);}
   const int k=nearby(px,py,drawn(who,row,c+PARTNER+2+3*t));if(k>=0&&k!=ka)b=hairAt(k,x);
  }
@@ -241,17 +241,33 @@ static void forget(int q){
  loosen(count+q,-1e300,1e300);const int k=(int)fell(WHO)[q],l=(int)(S[FALLEN]-=1);int *at=lastOf+k;while(*at!=q)at=olderOf+*at;*at=olderOf[q];if(l==q)return;
  const int m=(int)fell(WHO)[l];at=lastOf+m;while(*at!=l)at=olderOf+*at;*at=q;olderOf[q]=olderOf[l];each(f,GONES)F[f*goneRoom+q]=F[f*goneRoom+l];rename(count+l,count+q);
 }
-/** A fallen hair that no other hair holds drops out after two weeks. In a coil or twist it takes longer, e times for each tangle that the grip of the twist is worth, until that has opened. `days` = 1 at the end of a day, 0 when it is only asked who falls now. */
-static void drop(int days){
+/** Chance per stroke that a tangle opens because one of its hairs slides through it with its loose side, times 2^31. It depends on what holds that side: R = the tangles that it has to slide through, this one too, and the drag of the hair on the way, times the friction against the usual one;
+ *  a tip slides with its scales, a root end against them. Most strokes pull weakly and a few strongly: 1 / (1 + (e^(R / TAIL) - 1) / c). Two numbers that can be read set it: LOSS = the chance for R = 1, TAIL = tangles after which it is e times smaller. Without friction every stroke opens every tangle.
+ *  The table goes in steps of a quarter of a tangle. */
+enum {QUARTERS=1024};static word slipsTip[2][QUARTERS],slipsRoot[2][QUARTERS];static number slippery=-1;
+static void slipTables(number slick){
+ if(slick==slippery)return;
+ slippery=slick;const number mean=.5*(S[SCALESWITH]+S[SCALESAGAINST]),c=(power(1/S[TAIL])-1)*S[LOSS]/(1-S[LOSS]);
+ each(wet,2)each(n,QUARTERS){
+  const number f=S[FRICTION]*slick*(wet?S[WETTER]:1)*(n*.25+1)/(mean*S[TAIL]),tip=c/(c+power(S[SCALESWITH]*f)-1),root=c/(c+power(S[SCALESAGAINST]*f)-1);
+  slipsTip[wet][n]=n>=QUARTERS-4?0:(word)(2147483648.*tip);slipsRoot[wet][n]=n>=QUARTERS-4?0:(word)(2147483648.*root);
+ }
+}
+/** A loose hair that is wound round nothing and hooked nowhere lies in the loc until strokes have moved it out: with each stroke it slides out at one of its ends like through a tangle, against the drag of all its hair and the grip of a twist. `strokes` = also those of today. */
+static void drop(int today){
  for(int q=0;q<(int)S[FALLEN];q++){
-  if(numberOf[count+q]>0){fell(AGE)[q]=0;continue;}
-  if(days)fell(AGE)[q]+=days*power(carried(fell(TIP)[q])-carried(fell(ROOT)[q]));
-  if(fell(AGE)[q]<14)continue;
-  const int k=(int)fell(WHO)[q];const number made=away(k,fell(TIP)[q],fell(ROOT)[q],fell(HAIRSPEED)[q],fell(BIRTH)[q],(int)fell(OLD)[q]);S[LOST]+=!(fell(BROKEN)[q]>0);S[LOSTMM]+=made;hole(GONEMM)[k]+=made;forget(q--);
+  const int h=count+q;if(numberOf[h]>0){fell(AGE)[q]=0;continue;}
+  const number tip=fell(TIP)[q],root=fell(ROOT)[q];
+  if(today){
+   const int i=pieceOf((tip+root)/2);number r=4*(carried(root)-carried(tip)+along(twist,root)-along(twist,tip));const int n=r<QUARTERS-1?(int)r:QUARTERS-1;
+   fell(AGE)[q]+=(((number)slipsTip[0][n]+slipsRoot[0][n])*strokes[2*i]+((number)slipsTip[1][n]+slipsRoot[1][n])*strokes[2*i+1])/(2147483648.*4096);
+  }
+  if(fell(AGE)[q]<-ln(chance(nameOf(h),rowOf(h,1),0xfffffff0u)))continue;
+  const int k=(int)fell(WHO)[q];const number made=away(k,tip,root,fell(HAIRSPEED)[q],fell(BIRTH)[q],(int)fell(OLD)[q]);S[LOST]+=!(fell(BROKEN)[q]>0);S[LOSTMM]+=made;hole(GONEMM)[k]+=made;forget(q--);
  }
 }
 /** What becomes of a hair that a hand has just taken: 0 = what nothing holds in the loc is gone at once, 1 = all of it is gone, 2 = it lies in the loc like one that fell by itself. */
-static void handled(int away){const int q=(int)S[FALLEN]-1;if(away==1)loosen(count+q,-1e300,1e300);if(away!=2)fell(AGE)[q]=14;drop(0);}
+static void handled(int away){const int q=(int)S[FALLEN]-1;if(away==1)loosen(count+q,-1e300,1e300);if(away!=2)fell(AGE)[q]=1e300;drop(0);}
 /** The hair of hole k is pulled out of the skin now. */
 void export(pluck)(int k,int away){falls(k);handled(away);}
 /** The hair of hole k breaks at the place x, or is cut there. Its outer part is a loose hair from now on, with what holds it; what stands grows on, with a blunt end. @returns 0 when there is no hair at this place */
@@ -388,18 +404,6 @@ static void hook(int i){
   if(a!=nothing)tie((int)a,HOOK,x,who,row,c);
  }
 }
-/** Chance per stroke that a tangle opens because one of its hairs slides through it with its loose side, times 2^31. It depends on what holds that side: R = the tangles that it has to slide through, this one too, and the drag of the hair on the way, times the friction against the usual one;
- *  a tip slides with its scales, a root end against them. Most strokes pull weakly and a few strongly: 1 / (1 + (e^(R / TAIL) - 1) / c). Two numbers that can be read set it: LOSS = the chance for R = 1, TAIL = tangles after which it is e times smaller. Without friction every stroke opens every tangle.
- *  The table goes in steps of a quarter of a tangle. */
-enum {QUARTERS=1024};static word slipsTip[2][QUARTERS],slipsRoot[2][QUARTERS];static number slippery=-1;
-static void slipTables(number slick){
- if(slick==slippery)return;
- slippery=slick;const number mean=.5*(S[SCALESWITH]+S[SCALESAGAINST]),c=(power(1/S[TAIL])-1)*S[LOSS]/(1-S[LOSS]);
- each(wet,2)each(n,QUARTERS){
-  const number f=S[FRICTION]*slick*(wet?S[WETTER]:1)*(n*.25+1)/(mean*S[TAIL]),tip=c/(c+power(S[SCALESWITH]*f)-1),root=c/(c+power(S[SCALESAGAINST]*f)-1);
-  slipsTip[wet][n]=n>=QUARTERS-4?0:(word)(2147483648.*tip);slipsRoot[wet][n]=n>=QUARTERS-4?0:(word)(2147483648.*root);
- }
-}
 /** What the strokes of a day do. */
 static void live(const number *day){
  const int n=(int)S[SIZE];number *inPiece=part(HAIRS),*hair=part(HAIR),*holds=part(HOLDS),*order=part(ORD),*packing=part(PACKING),*contour=part(CONT),*luck=part(LUCK),*many=part(TANGLES),*hooks=part(HOOKED);
@@ -444,7 +448,7 @@ static void live(const number *day){
  if(day[TWIST]>0)retwist((int)day[TWIST]-1);
 }
 /** Strokes, water and twisting that somebody chose, on top of the day that is over. Nothing grows meanwhile. */
-void export(act)(void){live(D);drop(0);}
+void export(act)(void){live(D);drop(1);}
 /** Goes on until a day. Gives 0 when it is there, 1 when holes are due to get a new hair before the day `DAY`+1 is over, 2 when the list of fallen hairs is full, 3 when there are too few pieces. */
 int export(go)(number until,int hairsAreDone){
  number *born=hole(BORN),*stops=hole(STOPS),*fall=hole(FALLS),*next=hole(NEXT),*speed=hole(SPEED),*gen=hole(GEN),*out=hole(OUT),*full=hole(FULL),*run=hole(RUN),*area=hole(AREA),*inPiece=part(HAIRS),*hair=part(HAIR),*volume=part(VOLUME);

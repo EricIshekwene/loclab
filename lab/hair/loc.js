@@ -47,7 +47,7 @@ export const retwists=[{name:'Palm roll',order:.9,coil:.19,steady:0,opens:1,reac
 const settings=['day','size','from','fallen','lost','lostMm','cutMm','farthest','g0','night','own','wide','rest','newHair','wind','windShare','loops','loss','tail','stir','squash','pack','packLoose','packCoil','packLocked','packHold','stiffen','shrink','untwist','drawIn','endFree','half','seed','loc','broad','long','reachTips','reachRoots','reachHooks','scalesWith','scalesAgainst','friction','wetter','skin','since','knots','twistHolds','hookHolds','drag','dragAt','dragPower','ways']
 /** Counts that only this file keeps, behind the ways of twisting in the same list. */
 const tallies={slid:80,broke:81}
-const holes=['run','area','first','born','stops','falls','next','speed','generation','out','full','bornAt','stopAt','gone','cutOff','cutAt','natural','breaks','named','across','along']
+const holes=['run','area','first','born','stops','falls','next','speed','generation','out','full','bornAt','stopAt','gone','cutOff','cutAt','natural','breaks','named','across','along','stretchX','stretchY']
 const pieces=['hairs','hair','volume','holds','order','packing','contour','added','steady','opens','ownCoil','style','turned','luck','closed','tangled','hooked','hookSum','hookMade']
 const fallen=['k','gen','tip','root','speed','born','old','part','age','broken']
 /** Of every hair, for its tip and then for its root end: how far it is on the way to its next winding, windings it has made. Hairs are numbered: first the one that stands in each hole, then the fallen ones. */
@@ -97,7 +97,7 @@ export class Loc{
   this.#fit(now.size,64)
   for(const name of settings)this.#s[at[name]]=now[name]??0
   retwists.forEach((r,i)=>{[r.order,1+(rest-1)*r.coil,r.steady,r.opens,r.reach].forEach((x,j)=>{this.#s[at.ways+5*i+j]=x})})
-  this.run.set(run??new Float64Array(count));this.area.set(section);this.first.set(first);this.named.set(this.who);this.across.set(this.plot.x);this.along.set(this.plot.y);this.cutAt.fill(-1e18);this.#lucky(0);for(let k=0;k<count;k++)this.#hole(k)
+  this.run.set(run??new Float64Array(count));this.area.set(section);this.first.set(first);this.named.set(this.who);this.across.set(this.plot.x);this.along.set(this.plot.y);if(this.plot.stretch){this.stretchX.set(this.plot.stretch[0]);this.stretchY.set(this.plot.stretch[1])}else{this.stretchX.fill(1);this.stretchY.fill(1)}this.cutAt.fill(-1e18);this.#lucky(0);for(let k=0;k<count;k++)this.#hole(k)
   for(let i=0;i<now.size;i++){
    const old=from+i<0,o=old?this.start.order:0,twisted=old&&this.start.pulled;this.order[i]=o;this.packing[i]=L.packLoose+(L.packCoil-L.packLoose)*o;this.contour[i]=old?begun:rest;this.ownCoil[i]=old&&!twisted?begun:rest
    if(twisted){this.added[i]=o;this.steady[i]=this.start.steady;this.opens[i]=this.start.opens}
@@ -138,7 +138,7 @@ export class Loc{
  /** Lends the lists to the fast program. */
  #open(){
   const x=program??=new WebAssembly.Instance(module,{}).exports,own=this.#own,{sides,cells}=this.plot,n=own[5].length/words;x.place(this.count,this.#room,this.#goneRoom,chunk,sides.length,cells.length,n);this.#lend();for(let i=0;i<5;i++)this.#lent[i].set(own[i])
-  this.#there(5,3*sides.length).set(sides.flat());this.#there(6,cells.length).set(cells);new Uint32Array(x.memory.buffer,x.where(9),own[5].length).set(own[5]);this.#s[at.since]=this.day;this.#s[at.skin]=this.skin;this.#calls.enter(n)
+  this.#there(5,3*sides.length).set(sides.flatMap(s=>s.slice(0,3)));this.#there(6,cells.length).set(cells);new Uint32Array(x.memory.buffer,x.where(9),own[5].length).set(own[5]);this.#s[at.since]=this.day;this.#s[at.skin]=this.skin;this.#calls.enter(n)
  }
  #there(which,length){return new Float64Array(program.memory.buffer,program.where(which),length)}
  /** Finds the lists in the memory of the fast program: at the beginning, and whenever that memory has become larger. */
@@ -281,10 +281,10 @@ export class Loc{
  /** How many fallen hairs are still in the loc, and one number of the list `fallen` for hair q of it. */
  get fallenCount(){return this.#s[at.fallen]}
  fallenAt(q,name){return this.#f[fieldOf[name]*this.#goneRoom+q]}
- /** A hair by its number: 0 to count - 1 = the one that stands in this hole, from there on the fallen ones. @returns {{k:number,gen:number,tip:number,root:number,speed:number,old:boolean,stands:boolean}} hole, generation, places of its tip and of its root end */
+ /** A hair by its number: 0 to count - 1 = the one that stands in this hole, from there on the fallen ones. @returns {{k:number,gen:number,tip:number,root:number,speed:number,old:boolean,stands:boolean,part:number}} hole, generation, places of its tip and of its root end; part = how often this hair had broken before, so it tells the pieces of one hair apart */
  hairAt(h){
-  if(h<this.count)return {k:h,gen:this.clock.generation[h],tip:this.tipOf(h),root:this.rootOf(h),speed:this.clock.speed[h],old:this.#old(h),stands:true}
-  const q=h-this.count,f=name=>this.fallenAt(q,name);return {k:f('k'),gen:f('gen'),tip:f('tip'),root:f('root'),speed:f('speed'),old:f('old')>0,stands:false}
+  if(h<this.count)return {k:h,gen:this.clock.generation[h],tip:this.tipOf(h),root:this.rootOf(h),speed:this.clock.speed[h],old:this.#old(h),stands:true,part:this.breaks[h]}
+  const q=h-this.count,f=name=>this.fallenAt(q,name);return {k:f('k'),gen:f('gen'),tip:f('tip'),root:f('root'),speed:f('speed'),old:f('old')>0,stands:false,part:f('part')}
  }
  /** Hair of hair h between two places [mm]. */
  mmOn(h,a,b){const {k,tip,root,speed,old}=this.hairAt(h),from=max(a,tip),to=min(b,root);return to>from?mmBetween(from,to,speed,old,this.run[k]):0}

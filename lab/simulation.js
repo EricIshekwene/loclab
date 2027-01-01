@@ -32,6 +32,7 @@ import {careOf, until} from './hair/care.js'
 import {checkEvents} from './hair/events.js'
 import {countedBy, grownTo, holesAt, livesOf, on as grown} from './hair/grown.js'
 import {headOf, recordOf} from './hair/record.js'
+import {tanglesOf} from './hair/tangles.js'
 import {fixedBelow} from './hair/root-hairs.js'
 import {hairBase} from './hair/settings.js'
 import {summaryOf} from './hair/summary.js'
@@ -935,6 +936,18 @@ export class Simulation {
   hairsOf(id = this.active) {
     if (!grown(this.settings)) throw Error('Only locs that are made of their own hairs can list them.')
     return recordOf(this.handled([this.find(id)])[0], this.settings)
+  }
+  /** What one single hair is wound round or hooked into, where along it and since when.
+   * @param {string} id - name of the loc [none]
+   * @param {object} hair - a row of `hairsOf`, or {hole, generation}; without a generation the hair that stands in the hole today [none]
+   * @returns {object|null} see `tanglesOf` in lab/hair/tangles.js, null when the loc has no such hair today [mm, day]
+   * @equation none, bookkeeping
+   * @source lab/hair/tangles.js
+   * @limits only locs that are made of their own hairs have it
+   */
+  tanglesOf(id, hair) {
+    if (!grown(this.settings)) throw Error('Only locs that are made of their own hairs know their tangles.')
+    return tanglesOf(this.handled([this.find(id)])[0], this.settings, hair)
   }
   // Grown locs as hands have left them. The diary of the scalp becomes part of their shape only when days pass, the count of their hairs is right at once.
   handled(list) {

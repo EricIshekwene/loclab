@@ -15,7 +15,7 @@ function side({axes},p,at){const d=[at[0]-p[0],at[1]-p[1],at[2]-p[2]],x=dot(d,ax
 /** Every hair that ties two neighbouring locs together today, and how much they hold.
  * @param {object} h @param {object} g - sections or guides of the two locs: id, box, p, n, and `care` when something was done to them @param {object} s - settings of the case
  * @returns {{hairs:object[],root:number,most:number,joinedMm:number,grips:number[]}} root, most, joinedMm, grips: see `between` in roots.js. Every hair has
- *  hole, generation, who = its name, `rooted` = id of the loc that it comes from; kind, turns, knot: see `crossing` in roots.js
+ *  hole, generation, part, who = its name, `rooted` = id of the loc that it comes from; kind, turns, knot: see `crossing` in roots.js
  *  strength = pull that breaks it, for a hair without weak places [N]; free = hair from the one loc to the other [mm]: it pulls only when the way is longer
  *  ends = one for `h` and one for `g`: height over the skin along the middle line [mm]; x, y = where it leaves the loc, across the middle line, in the axes of the section that go along with it (way.js) [mm];
  *   hidden = hair that lies in this loc [mm]; force = pull at which it slides out of its holds there [N], Infinity with a knot or when it stands in the skin; skin = it comes straight from the skin on this side: nothing of its own loc holds it on the way
@@ -28,7 +28,7 @@ export function tiesOf(h,g,s){
   const own=x.rooted===h.id,hole=three((own?A:B).records.position,x.hole),stands=x.skin
   const home=stands?{height:0,...((S,p)=>{const d=[hole[0]-p[0],hole[1]-p[1],hole[2]-p[2]];return {x:dot(d,S.axes.side),y:dot(d,S.axes.along)}})(own?A:B,own?h.p:g.p)}:at(own?A:B,own?h.p:g.p,hole,x.here),there=at(own?B:A,own?g.p:h.p,hole,x.there)
   const first={...home,hidden:x.own,force:x.ownForce,skin:stands},second={...there,hidden:x.hidden,force:x.force,skin:false}
-  return {hole:x.hole,generation:x.generation,who:x.who,rooted:x.rooted,kind:x.kind,turns:x.turns,knot:x.knot,strength:x.strength,free:x.between,ends:own?[first,second]:[second,first]}
+  return {hole:x.hole,generation:x.generation,part:x.part,who:x.who,rooted:x.rooted,kind:x.kind,turns:x.turns,knot:x.knot,strength:x.strength,free:x.between,ends:own?[first,second]:[second,first]}
  })}
 }
 
@@ -65,7 +65,7 @@ export function crossersOf(h,s,count){
    else led.set(x.q,x.kind==='over'?null:{...from(inIts,nearest(T,three(S.records.position,x.hole)),x.there,inMine,x.hole,x.here),from:x.at,woundMm:x.hidden})
   }
   for(const x of wound(loc))if(x.to===back&&x.kind!=='fallen'){
-   const k=x.hole,hole=three(T.records.position,k),one={id:g.id,hole:k,generation:x.generation,kind:x.kind,who:x.who,side:side(S,h.p,hole),height:x.there,loc,records:T.records}
+   const k=x.hole,hole=three(T.records.position,k),one={id:g.id,hole:k,generation:x.generation,part:x.part,kind:x.kind,who:x.who,side:side(S,h.p,hole),height:x.there,loc,records:T.records}
    if(x.kind==='young'&&x.skin){const zero=loc.skin+loc.run[k],tip=loc.tipOf(k),root=loc.rootOf(k),mm=loc.lengthOf(k),speed=mm/(root-tip);guests.push({...one,at:hole,exit:three(T.records.exit,k),low:0,woundMm:0,standing:true,speed,tip:tip-zero,root:root-zero,give:zero-root+x.between/speed,cut:max(0,c.made(k)-mm)})}
    else if(x.kind==='young'){const tip=loc.tipOf(k),mm=loc.mmOn(k,tip,x.held),speed=mm/(x.held-tip);guests.push({...one,...from(inIts,k,x.here,inMine,nearest(S,hole),x.there),woundMm:0,standing:false,speed,tip:tip-x.held,root:0,give:x.between/speed,cut:max(0,c.made(k)-loc.lengthOf(k))})}
    else{const f=loc.fallen[x.q],{mm,cut}=fallenHair(loc,f),speed=mm/(f.root-f.tip);guests.push({...one,...from(inIts,k,x.here,inMine,nearest(S,hole),x.there),woundMm:x.own,standing:false,speed,tip:f.tip-f.root,root:0,give:(x.own+x.between)/speed,cut})}
