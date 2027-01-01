@@ -13,7 +13,8 @@ export interface Listener {
   section(key: string, level: Level, section: Section, stored: boolean): void
   failed(key: string, level: Level, error: string): void
   notices(notices: Notice[]): void
-  progress?(day: number, from: number, to: number): void
+  // Locs are growing: the day that all of them have reached, first and last day. Null when they are done.
+  progress?(at: {day: number; from: number; to: number} | null): void
 }
 // `stock` is the finished level that would do instead of a draft, if it is there.
 export interface Wanted { id: string; key: string; level: Level; stock: Level; order: number }
@@ -31,6 +32,8 @@ export class SimClient {
   // hairs were still on their way when a new list was made.
   private readonly received: number[] = []
   private ticket = 0
+  // The request whose locs are growing.
+  private growing = -1
   private began!: () => void
 
   constructor(listener: Listener, workers = 0) {
@@ -87,8 +90,9 @@ export class SimClient {
     else if (m.kind === 'state') this.listener.state(m)
     else if (m.kind === 'ready') this.began()
     else if (m.kind === 'notices') this.listener.notices(m.notices)
-    else if (m.kind === 'progress') this.listener.progress?.(m.day, m.from, m.to)
+    else if (m.kind === 'progress') { this.growing = m.ticket; this.listener.progress?.({day: m.day, from: m.from, to: m.to}) }
     else {
+      if (m.ticket === this.growing) { this.growing = -1; this.listener.progress?.(null) }
       if (m.notices.length) this.listener.notices(m.notices)
       this.settle(m.ticket, m.value, m.error)
     }
@@ -110,7 +114,8 @@ export class SimClient {
   look(workspace: Workspace, change: Settings | null) { return this.ask(ticket => ({kind: 'look', workspace, change, ticket})) }
   drag(workspace: Workspace, target: unknown) { this.send({kind: 'drag', workspace, target}) }
   // Locs that are growing stop within a moment. The case then stays on the day that all of them have reached.
-  stopGrowing() { this.send({kind: 'stop'}) }
+  // With `skip` it keeps its time, and the locs are finished with the change that follows.
+  stopGrowing(skip = false) { this.send({kind: 'stop', skip}) }
 
   // Everything that should be built now, in order. It replaces the last list.
   build(jobs: Wanted[]) {

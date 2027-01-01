@@ -5,8 +5,11 @@
 // Raise this when a change to the generator changes any hair, or what is kept
 // with a finished drawing. 2: the openings of the hairs in the skin. 3: how the
 // flat side of every hair is turned, and new laws of growth. 4: every stretch of
-// a grown hair is drawn as long as it is.
-export const generatorVersion = 6
+// a grown hair is drawn as long as it is. 5 and 6: growing in steps, and holes that
+// belong to the head. 7: hairs that cross a part, and what a hand does to them. 8:
+// solved hairs run the right way round inside a loc, and crossing hairs are drawn
+// where they have grown to.
+export const generatorVersion = 8
 
 // Settings that never reach the hair geometry of a section.
 const unrelated = ['patch', 'cross', 'slack', 'gravity', 'stiffness', 'density', 'damping']
@@ -110,6 +113,8 @@ export function sectionKey(h, settings, appearance = appearanceOf(settings)) {
   if (h.history?.day) hash.text(JSON.stringify(h.patchBoxes ?? null))
   // What was done to a grown loc on certain days.
   if (h.care?.length) hash.text(JSON.stringify(h.care))
+  // The locs beside it, because hairs cross between them.
+  for (const g of h._beside ?? []) { hash.text(JSON.stringify([g.id, g.care ?? null])); numbers(hash, [g.box, g.p, g.n, g.line, [g.L]]) }
   // A carried growth step only shows on the pose that it was solved for.
   if (h.feed && isStill(h)) hash.text(feedName(h.feed))
   return hash.end()

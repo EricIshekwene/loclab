@@ -150,9 +150,10 @@ function LocTools({className}: {className?: string}) {
 
 // Hairs that a pull took for good. They stay away until somebody asks for them.
 function LostHairs() {
-  const lost = useCase(c => c.readings?.lost)
-  if (!lost || !(lost.release + lost.break + lost.cut)) return null
-  const all = ([['release', 'came out'], ['break', 'snapped'], ['cut', 'cut']] as const).filter(([kind]) => lost[kind]).map(([kind, how]) => `${whole(lost[kind])} ${how}`)
+  const lost = useCase(c => c.readings?.lost), earlier = useCase(c => c.plot?.earlier) ?? 0
+  const all = ([['release', 'came out'], ['break', 'snapped'], ['cut', 'cut']] as const).filter(([kind]) => lost?.[kind]).map(([kind, how]) => `${whole(lost![kind])} ${how}`)
+  if (earlier) all.push(`${whole(earlier)} on earlier days`)
+  if (!all.length) return null
   return (
     <div className="mt-1.5 flex items-center gap-2 rounded-2xl bg-accent py-1.5 pr-1.5 pl-3 text-[13px] text-accent-foreground">
       <span className="flex-1">Hairs lost: {all.join(', ')}</span>

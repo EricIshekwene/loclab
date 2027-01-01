@@ -16,7 +16,7 @@ import {capacity, resolution} from './capacity.js'
 import {clearance} from './clearance.js'
 import {checkedAttachments, checkedPose, checkedSettings, checkedStudy, sameValue} from './case-file.js'
 import {followCrossing, layCrossing} from './crossing.js'
-import {eventsFor, makeInventory, makePairInventory, plan, shuffleSeed, ungrown, unusedRound, varied} from './design.js'
+import {eventsFor, makeInventory, makePairInventory, plan, sectionsOf, shuffleSeed, ungrown, unusedRound, varied} from './design.js'
 import {drawPlan, firstUnused, trialKey} from './draw-study.js'
 import {filamentFlexure, poseFilament, resetFilament} from './filament.js'
 import {advanceReleased, movedGuides, movedHead} from './filament-motion.js'
@@ -35,6 +35,7 @@ import {headOf, recordOf} from './hair/record.js'
 import {fixedBelow} from './hair/root-hairs.js'
 import {hairBase} from './hair/settings.js'
 import {summaryOf} from './hair/summary.js'
+import {neighboursOf} from './hair/ties.js'
 import {choices as scalpChoices} from './scalp/index.js'
 import {choices as rodChoices, firmness, Rods} from './scalp/rods.js'
 import {hasScalp, scalpBase, scalpKeys, scalpOf, withoutScalp} from './scalp/settings.js'
@@ -375,7 +376,7 @@ export class Simulation {
       return found
     }
     const e = method === 'undo' ? this.past.at(-1) : method === 'redo' ? this.future.at(-1) : method === 'swapBaseline' ? this.baseline : null
-    return e && !e.inventory ? {settings: {...e.settings, gravity: e.generatedAt}, edits: e.edits, pair: e.pair, events: e.events ?? []} : null
+    return e && !e.inventory ? {settings: {...e.settings, gravity: e.generatedAt}, edits: e.edits, pair: e.due?.resetSections ? crownPair : e.pair, events: e.events ?? []} : null
   }
   /** Lays the guides that `generate` was waiting for. While `waits` is on, a case whose locs still have to grow is only noted in `due`.
    * @param {number} [day] - day on which growing was stopped: the case stays on it [day]
@@ -394,6 +395,9 @@ export class Simulation {
   }
 
   generate({resetSections = false, before = null} = {}) {
+    // What an older change still had to do is done with this one.
+    resetSections ||= !!this.due?.resetSections
+    this.due = null
     if (this.waits && this.ungrown({settings: this.settings, edits: this.edits, pair: resetSections ? crownPair : this.pair, events: this.events}).length) { this.due = {resetSections, before}; return }
     this.carried = null
     this.awaiting = before
@@ -784,7 +788,7 @@ export class Simulation {
     // Copies in the generated pose. The guides on screen can be these same ones.
     return {settings, strands: shown.map(h => {
       const {velocity, roll, feed, patchBoxes, ...copy} = h
-      return {...copy, line: h.rest, patch, ...boxes, _mat: h._mat, _start: h._start}
+      return {...copy, line: h.rest, patch, ...boxes, _mat: h._mat, _start: h._start, _beside: h._beside}
     })}
   }
 
@@ -929,6 +933,11 @@ export class Simulation {
       this.touched.set(h, {text, guide})
       return guide
     })
+  }
+  // Sections that share a border with a grown loc, also those that are not in the view, each with what was done to it.
+  beside(h) {
+    const {settings: s, edits} = this
+    return sectionsOf(s, edits, this.care, partition(s).filter(g => g.id !== h.id && adjacent(h, g))).map(x => x.h)
   }
   // Trials that need the hairs of the older locs.
   olderOnly(what) { if (grown(this.settings)) throw Error(what + ' does not work with locs that are made of their own hairs yet.') }
@@ -1388,7 +1397,12 @@ export class Simulation {
     this.play()
     this.measure(); this.touch('state')
   }
-  releasePulls() { this.halt(); this.mark(); this.generate() }
+  // Undoes every pull. Single hairs go back as well. Those that are lost stay lost, `putAllBack` brings them back.
+  releasePulls() {
+    this.halt(); this.mark()
+    this.released = []; this.pulled.clear(); this.hair = ''
+    this.generate()
+  }
   settleContact() {
     this.halt(); this.settleGrowth(); this.mark()
     this.engine.settle(this.strands, this.settings, this.facade)
@@ -2169,13 +2183,16 @@ export class Simulation {
   }
   /** Growth of one loc, summed over its hairs.
    * @param {string} id - name of the loc [none]
-   * @returns {any} for a loc that is made of its own hairs what `summaryOf` in lab/hair/summary.js gives, else lengths [mm], rate [mm/day] and history
+   * @returns {any} for a loc that is made of its own hairs what `summaryOf` in lab/hair/summary.js gives and `neighbours` as in `neighboursOf` in lab/hair/ties.js, else lengths [mm], rate [mm/day] and history
    * @equation none, bookkeeping
-   * @source lab/hair/summary.js, lab/follicles.js
-   * @limits none
+   * @source lab/hair/summary.js, lab/hair/ties.js, lab/follicles.js
+   * @limits the first time on a day the locs beside it have to grow for it, up to eight of them
    */
   growthOf(id = this.active) {
-    if (grown(this.settings)) return {id, ...summaryOf(this.handled([this.find(id)])[0], this.settings)}
+    if (grown(this.settings)) {
+      const [h] = this.handled([this.find(id)])
+      return {id, ...summaryOf(h, this.settings), neighbours: neighboursOf(h, this.beside(h), this.settings)}
+    }
     const h = this.find(id), s = this.settings, {samples, ...sum} = sectionLedger(h, s)
     return {...sum, id, history: h.history ?? null, length: h.L, startLength: h.history?.baseLength ?? h.L,
       startLoose: h.history?.baseLoose ?? h.traits.growth, loose: h.history?.loose ?? h.traits.growth, rate: h.history?.rate ?? s.rate}
@@ -2219,6 +2236,11 @@ export class Simulation {
   // A light copy of the case. Guides are kept by reference, because they can
   // always be generated again from the settings. Only their pose is copied.
   entry(label = '') {
+    // Locs that still have to grow have no shape that could be kept. Then the case is enough, and they are laid when somebody comes back to it.
+    if (this.due) {
+      const {due, settings, locks, edits, pair, selected, events, scope, gripPercent, material} = this
+      return {label, due: {resetSections: due.resetSections, before: null}, settings: {...settings}, locks: [...locks], edits, pair: pair.slice(), selected, events, scope, gripPercent, material, generatedAt: settings.gravity, inventory: null}
+    }
     this.pin()
     const pose = new Map()
     for (const h of this.inventory) {
@@ -2238,7 +2260,8 @@ export class Simulation {
   }
   mark(label = '') {
     this.steps++
-    this.remember(this.entry(label))
+    // Locs that never finished growing were never seen. Their change becomes part of the one that takes its place.
+    if (!this.due) this.remember(this.entry(label))
     this.future.length = 0
     this.touch('state')
   }
@@ -2269,6 +2292,14 @@ export class Simulation {
   }
   bringBack(e) {
     this.halt()
+    this.due = null
+    if (e.due) {
+      const {settings, locks, edits, pair, selected, events, scope, gripPercent, material} = e
+      Object.assign(this, {settings: {...settings}, locks: new Set(locks), edits, pair: pair.slice(), selected, events, scope, gripPercent, material})
+      this.regroupAll()
+      this.generate(e.due)
+      return
+    }
     this.awaiting = e.awaiting
     this.events = e.events ?? []
     const inventory = e.inventory ?? this.guides({...e.settings, gravity: e.generatedAt, ...e.formedWith}, e.edits, e.pair, e.older, this.events)
@@ -2349,7 +2380,7 @@ export class Simulation {
     }
     const {legacy} = c, settings = this.dressed(c.settings), plain = this.living && !hasScalp(record.settings)
     this.halt()
-    this.awaiting = null
+    this.awaiting = this.due = null
     Object.assign(this, {
       older: c.older, inventory: c.inventory, settings, locks: new Set(plain ? [...c.locks, ...scalpKeys] : c.locks), edits: c.edits, pair: c.pair.slice(), selected: record.selected || '',
       events: c.events,
@@ -2368,7 +2399,7 @@ export class Simulation {
       if (now) this.bringBack(now)
       throw error
     }
-    if (now) { this.remember(now); this.future.length = 0 }
+    if (now) { if (!now.due) this.remember(now); this.future.length = 0 }
     if (plain) this.notice('This file is from before the living scalp. It got the usual scalp, and all its settings are locked.')
     this.publish(); this.measure(); this.noteOpened(); this.touch('state')
     if (this.living && record.settling) { this.stir(); this.runOut() }

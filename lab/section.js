@@ -268,7 +268,7 @@ export function buildSection(h, s, level, paths = null) {
   // A square of scalp with single hairs has one drawing for all distances.
   if (h.plot) return drawSquare(h, s, scalpShade)
   // Locs of the growth engine are drawn from their own hairs. Their solved blocks have to be loaded before, see lab/hair/inside.js.
-  if (grown(s)) { const blocks = loadedInside(valuesOf(s)); return drawGrown(h, s, level, {block: blocks[0], count: footprint(h, s).hairs, shade: scalpShade}) }
+  if (grown(s)) { return drawGrown(h, s, level, {block: loadedInside(valuesOf(s)), count: footprint(h, s).hairs, shade: scalpShade}) }
   const plan = levels[level], started = performance.now(), time = {}
   let mark = started
   const lap = name => { const now = performance.now(); time[name] = now - mark; mark = now }

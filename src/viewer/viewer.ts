@@ -302,7 +302,7 @@ export class Viewer {
     out.applyQuaternion(this.model.quaternion).normalize()
     const flat = Math.hypot(out.x, out.y), side = flat > .5 ? Math.atan2(out.x, -out.y) : 0
     // Single hairs are looked at from obliquely above, wherever on the head they stand.
-    if (this.plot) { const up = Math.atan2(out.z, flat); this.fly(this.rig.frame(this.points(), side + yaw, up > 1.05 ? .52 : Math.max(.1, Math.min(1.2, up + .6))), now); return }
+    if (this.plot) { const up = Math.atan2(out.z, flat); this.fly(this.rig.frame(this.points(), side + yaw, up > 1.05 ? .72 : Math.max(.1, Math.min(1.2, up + .6))), now); return }
     this.fly(this.rig.frame(this.points(), side + yaw, .34), now)
   }
   // Bring everything back into view from where the camera is now.
@@ -836,7 +836,7 @@ export class Viewer {
     await this.whenSettled()
     const detailed = full && this.hair.lighter().length ? await this.inFull(progress, stopped) : null
     if (stopped() || (full && !detailed && this.hair.lighter().length)) return null
-    const w = Math.round(this.size.width * this.ratio * scale), h = Math.round(this.size.height * this.ratio * scale)
+    const w = Math.round(this.canvas.width * scale), h = Math.round(this.canvas.height * scale)
     const target = new THREE.WebGLRenderTarget(w, h, {type: THREE.UnsignedByteType, depthBuffer: false})
     this.finish.show.uniforms.uClear.value = clear
     this.finish.present(this.renderer, detailed?.texture ?? (this.gathered ? this.sumTarget.texture : this.frameTarget.texture), target, w / h)

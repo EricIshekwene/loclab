@@ -15,12 +15,15 @@ function NumberField({ className, ...props }: NumberFieldPrimitive.Root.Props) {
 }
 
 // Base UI takes a typed number when the field is left. Enter means the same: on
-// a phone it also puts the keyboard away.
+// a phone it also puts the keyboard away. Until something else is typed the
+// field is `done`: a step back then means the setting, not the typing.
 function take(event: KeyboardEvent<HTMLInputElement>) {
   const field = event.currentTarget
   if (event.key !== "Enter" || field.form) return
   field.blur()
-  if (!matchMedia("(pointer: coarse)").matches) field.focus()
+  if (matchMedia("(pointer: coarse)").matches) return
+  field.focus()
+  field.dataset.done = ""
 }
 
 function NumberFieldInput({ className, onKeyDown, ...props }: Omit<NumberFieldPrimitive.Input.Props, "className"> & { className?: string }) {
@@ -28,6 +31,8 @@ function NumberFieldInput({ className, onKeyDown, ...props }: Omit<NumberFieldPr
     <NumberFieldPrimitive.Input
       data-slot="number-field-input"
       onKeyDown={(event) => { onKeyDown?.(event); take(event) }}
+      onInput={(event) => { delete event.currentTarget.dataset.done }}
+      onBlur={(event) => { delete event.currentTarget.dataset.done }}
       className={cn(
         "tabular h-9 w-full min-w-0 rounded-4xl border border-input bg-card px-3 py-1 text-base transition-colors outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-[3px] aria-invalid:ring-destructive/20 md:text-sm",
         className

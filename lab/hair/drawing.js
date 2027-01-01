@@ -30,21 +30,23 @@ import {grownTo, hairsAlong} from './grown.js'
 import {cos, rise, sin} from './mathx.js'
 import {draw, purposes as P} from './random.js'
 import {outline} from './shape.js'
+import {crossersOf} from './ties.js'
 import {bent} from './way.js'
 
 const {PI, ceil, floor, hypot, max, min, round, sqrt} = Math
 
 // `every` = distance of the points along a hair [mm], `slack` = how far the
 // drawn line may be from the hair [mm], `share` = part of the hairs, `seen` =
-// how deep they are drawn, counted in times that light falls to 37 %. What
+// how deep they are drawn, counted in times that light falls to 37 %, `crossing`
+// = a hair that has grown into a loc beside it is drawn there. What
 // lies deeper gives less than exp(-2 x seen) of the light of a hair on top,
 // because the light has to go in and out again.
 export const levels = {
   draft: {shape: true, sides: 28, rings: .8},
   far: {every: .6, slack: .09, share: .5, seen: 1.6, sides: 14, rings: .8},
-  near: {every: .5, slack: .05, share: 1, seen: 2, sides: 21, rings: .6},
-  mid: {every: .4, slack: .02, share: 1, seen: 3, split: true, sides: 21, rings: .5},
-  full: {every: .25, slack: 0, share: 1, seen: Infinity, split: true, exact: true, sides: 28, rings: .4},
+  near: {every: .5, slack: .05, share: 1, seen: 2, crossing: true, sides: 21, rings: .6},
+  mid: {every: .4, slack: .02, share: 1, seen: 3, crossing: true, split: true, sides: 21, rings: .5},
+  full: {every: .25, slack: 0, share: 1, seen: Infinity, crossing: true, split: true, exact: true, sides: 28, rings: .4},
   core: {bare: true, sides: 28, rings: .4},
 }
 // A loc that is longer than this is seen from further away, so from afar even
@@ -107,6 +109,7 @@ export function drawGrown(h, s, level, {block, count, shade}) {
   const body = {...bodyOf(h, S, joints, usual), flat}, way = bent(h.line, h.L, axes.side, axes.out)
 
   hairs.clear()
+  const guests = []
   let generated = 0, all = 0, shown = 0, longest = 0, freeEnds = 0, held = 0, length = 0
   const drawn = !plan.shape && !plan.bare, share = drawn ? (plan.share < 1 ? plan.share * min(1, max(.12, usualLength / h.L)) : 1) : 0
   if (drawn) {
@@ -121,10 +124,17 @@ export function drawGrown(h, s, level, {block, count, shade}) {
       numbers.set(f.gen * count + f.k, held++)
       if (!chosen(f.k)) { all++; length += (f.root - f.tip) * (f.old ? 1 : f.speed) }
     }
-    hairsAlong(h, s, count, {block, every: plan.every, want: chosen, stubs: first.mm}, x => {
-      const {hole: k, points, places, count: n, mm, cut, step, standing, generation} = x, name = standing ? k : numbers.get(generation * count + k)
-      all++; generated += n - 1; length += mm; longest = max(longest, mm)
-      if (standing) {
+    // Hairs that cross to a neighbour are drawn once, where they have grown to. A guest gets the next free number.
+    const ties = plan.crossing ? crossersOf(h, s, count) : null, fallen = loc.fallen
+    if (ties) {
+      for (const [q, led] of ties.led) if (!led) { const f = fallen[q]; all++; length += (f.root - f.tip) * (f.old ? 1 : f.speed) }
+      ties.guests.forEach((x, i) => { x.name = count + held + i; guests.push({name: x.name, id: x.id, hole: x.hole, generation: x.generation, standing: x.standing}) })
+    }
+    hairsAlong(h, s, count, {block, every: plan.every, want: chosen, stubs: first.mm, ties}, x => {
+      const {hole: k, points, places, count: n, mm, cut, step, standing, generation, guest} = x, name = guest ? guest.name : standing ? k : numbers.get(generation * count + k)
+      generated += n - 1; longest = max(longest, mm)
+      if (!guest) { all++; length += mm }
+      if (standing && !guest) {
         lengths[k] = mm
         for (let i = 0; i <= steps; i++) {
           const at = min(n - 1.001, i * first.mm / steps / step), a = floor(at), f = at - a
@@ -133,8 +143,8 @@ export function drawGrown(h, s, level, {block, count, shade}) {
       }
       if (x.height > .3) freeEnds++
       if (!x.whole) return
-      const who = loc.who[k], [r, g, b] = ink(seed, who, generation, draw(seed, P.look, who) < values.whiteShare), thick = widths[k]
-      const grown = standing && clock.stops[k] > clock.born[k] ? min(1, max(0, (loc.day - clock.born[k]) / (clock.stops[k] - clock.born[k]))) : .5
+      const from = guest?.loc ?? loc, hole = guest ? guest.hole : k, {born, stops} = from.clock, who = from.who[hole], [r, g, b] = ink(seed, who, generation, draw(seed, P.look, who) < values.whiteShare)
+      const thick = guest ? sqrt(guest.records.wide[hole] * guest.records.thin[hole]) / 1000 : widths[k], grown = standing && stops[hole] > born[hole] ? min(1, max(0, (loc.day - born[hole]) / (stops[hole] - born[hole]))) : .5
       const add = i => {
         const j = 3 * i, m = cut + (n - 1 - i) * step, w = thick * (m > values.newHairMm && !values.thinning ? 1 : thickness(values, m, grown)), light = .86 + .28 * draw(seed, P.look, who, floor(m / 3), 33)
         hairs.add(points[j], points[j + 1], points[j + 2], joint(places[i]), w, min(255, round(r * light)), min(255, round(g * light)), min(255, round(b * light)))
@@ -195,7 +205,8 @@ export function drawGrown(h, s, level, {block, count, shade}) {
   time.core = performance.now() - mark
   const {normal: normals} = records
   return {
-    id: h.id, level, strands, core, body, picture: null,
+    // Hairs of the locs beside it that are drawn here, with the number that they have in this drawing.
+    id: h.id, level, strands, core, body, guests, picture: null,
     shade: drawn ? shade({points: roots, stride: 3, steps, count, normals, widths, lengths}, s) : null,
     // A first look at the shape of the loc has no hairs, so it cannot tell where they stand in the skin.
     openings: drawn ? openedBy(openingsOf({points: roots, stride: 3, steps, count, normals, widths, lengths, width: s.width, depth: s.depth}), records, k => clock.phase(k)) : null,

@@ -29,9 +29,9 @@ test('the list of hairs is the loc: every hair once, with its days, its length a
   for(const r of rows){
    assert.ok(r.hole>=0&&r.hole<sum.holes&&r.lengthMm>0);assert.ok(r.born<=day);if(r.stopped!==null)assert.ok(r.stopped>=r.born&&(r.state!=='growing'));if(r.state==='growing')assert.equal(r.stopped,null)
    if(r.state==='fallen')assert.ok(r.fell>r.born&&r.fell<=day&&r.holdMm===null);else assert.equal(r.fell,null);if(r.held&&r.state!=='fallen')assert.ok(r.holdMm>=0&&r.holdMm<=r.lengthMm)
-   // Born after the start and never cut: its end is the thin one it was born with.
-   if(r.born>0)assert.equal(r.cut,false)
   }
+  // Born after the start: its end is the thin one it was born with, unless a hand broke it while it separated the roots.
+  assert.ok(rows.filter(r=>r.born>0&&r.cut).length<=loc.parted.broke,`day ${day}: more blunt ends than hairs that broke`)
   assert.ok(day||of('growing').some(r=>r.cut)&&of('growing').some(r=>!r.cut),'on day 0 long hairs were cut, young ones not')
  }
 })

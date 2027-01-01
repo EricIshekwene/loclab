@@ -33,7 +33,7 @@ const stands=1,fell=2
  *  buried = two numbers, hair inside the loc before and behind it, until it is free again or ends [mm]; held = two numbers, holds of other hairs on these two parts
  * @limits a hair that is held on the outside by another one still counts as one stretch; `held` only counts the holds inside
  */
-export function surfaceOfGrown(h,s,{count=footprint(h,s).hairs,block=loadedInside(valuesOf(s))[0]}={}){
+export function surfaceOfGrown(h,s,{count=footprint(h,s).hairs,block=loadedInside(valuesOf(s))}={}){
  const {shape:S,loc,records,axes}=grownTo(h,s,count),way=bent(h.line,h.L,axes.side,axes.out),last=h.line.length-1,joints=h.radii.length-1,A=new Float64Array(12),half=z=>{const q=min(joints-1e-6,max(0,z/h.L*joints)),i=floor(q);return h.radii[i]+(q-i)*(h.radii[i+1]-h.radii[i])}
  let room=1<<16,points=new Float32Array(3*room),joint=new Float32Array(room),total=0,deep=new Float32Array(4096)
  const starts=[0],kinds=[],numbers=[],hole=[],generation=[],width=[],rooted=[],long=[],from=[],to=[],hair=[],open=[],fromRoot=[],buried=[],held=[];let out=0

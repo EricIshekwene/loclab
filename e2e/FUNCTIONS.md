@@ -31,7 +31,7 @@ another view, says so.
 | Orbit | Drag beside the hair or without a tool | view: turning |
 | Pan | Right button, Shift, or two fingers | view: turning |
 | Pull loc | Card "Tools" (P), or click a loc and drag it | tools: pull a loc |
-| Pull hair | Card "Tools" (H), in Two locs only: Eric's rule for the views | tools: pull a hair |
+| Pull hair | Card "Tools" (H), in Two locs and Scalp. On the full head only locs are pulled | tools: pull a hair |
 | Upright | R, card "Tools", menu | tools: the head |
 | Inspect this loc | Click a loc: its label, then "Details" | loc: details |
 | Root | Label or card of the loc: "Zoom to its root" | loc: closer |
@@ -160,3 +160,11 @@ another view, says so.
 | Settings of the skin, the hair roots and the hand | Cards "Head" and "Tools" | head: every setting says where it comes from |
 | Drag any hair that the pointer lies on | Tool "Pull a hair" in Two locs | tools: pull a hair |
 | Hairs that came out or broke | Card "Tools" | tools: hairs lost |
+| How far growing locs are, and a stop | Line above the time card with the day that all locs have reached. Esc and Space stop as well | grown: a long time shows how far it is, and can be stopped |
+| A square of scalp with every single hair | Third tab, "Scalp" | scalp: first look |
+| Pull one of these hairs | Drag it, the view starts with this tool. The label shows the force | scalp: pull a hair |
+| Pull it out, and put it back | Drag further. "Put back" in the card "Tools" | scalp: pull it out |
+| Where the square lies and how large it is | Card "Head": seven places, or an exact one | scalp: places |
+| One hair of the square by its number | Card "Tools", "One single hair" | scalp: one hair by its number |
+| Hair and growth of the square | Cards "Hair" and "Growth" | scalp: every setting has a place |
+| What this view leaves out | Card "Hair", "What is left out here" | scalp: what is left out |

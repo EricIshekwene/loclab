@@ -93,6 +93,7 @@ export const variables=Object.freeze([
  row('Care','start','Started as','',0,[0,5,1],{common:true,options:['Comb coils','Two-strand twists','Braids','Palm rolled','Interlocked','Left alone'],spread:{law:'even',low:0,high:5},evidence:'input',...sources.choice,help:'How the first locs were made on day 0.'}),
  row('Care','retwistEvery','Retwisted every','weeks',5,[0,520,1],{common:true,spread:{law:'logbell',sd:.5},evidence:professional,ids:'06-P10, P12, P19',...sources.retwist,help:'0 = never. A retwist looks neat for about 10 days.'}),
  row('Care','retwistBy','Retwisted by','',0,[0,2,1],{options:['Palm roll','Comb twist','Interlock'],spread:{law:'even',low:0,high:2},evidence:'input',...sources.choice,help:'What is done with the new growth.'}),
+ row('Care','separateBy','Roots separated','',1,[0,3,1],{options:['Never','With a retwist','After every wash too','Every day'],spread:{law:'even',low:0,high:3},evidence:'input',...sources.separateHabit,help:'Loose hair of neighbouring locs winds together. A hand draws it apart again, as long as it is not stronger than the hand. Never: locs grow together at the root, even when somebody retwists them.'}),
 ])
 /** The same list by name. */
 export const variable=Object.freeze(Object.fromEntries(variables.map(v=>[v.key,v])))

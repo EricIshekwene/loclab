@@ -15,6 +15,7 @@
 //   countedBy(settings)                what the numbers of the holes depend on
 //
 // What was done to a loc on certain days comes with its section or guide as `h.care` (care.js); without it only the habits count.
+import {adjacent,partition} from '../grid.js'
 import {scalpOf} from '../scalp/settings.js'
 import {countHoles,holeRecords} from '../scalp/follicle.js'
 import {emptyShare} from './areas.js'
@@ -22,6 +23,7 @@ import {Clock,phases} from './clock.js'
 import {Life} from './life.js'
 import {Loc} from './loc.js'
 import {holesOf,speedsOf} from './loose.js'
+import {bordersOf} from './roots.js'
 import {valuesOf} from './settings.js'
 import {guideOf,hairsOf,runs,shapeOf} from './shape.js'
 import {across,cross} from './vectors.js'
@@ -60,7 +62,7 @@ const pulled=v=>v.start===5&&!v.retwistEvery?.3:1
 const lives=new Map(),kept=new Map()
 const lifeOf=(seed,v,care)=>{const own=care.filter(e=>e.head),key=seed+JSON.stringify([v,own]);if(!lives.has(key)){while(lives.size>=8)lives.delete(lives.keys().next().value);lives.set(key,new Life({seed,values:v,care:own}))}return lives.get(key)}
 
-const keyOf=(h,s,count)=>{const scalp=scalpOf(s);return JSON.stringify([s.seed,h.id,h.box,h.p,h.n,s.width,s.depth,count,refined(s),valuesOf(s),scalp.unitDensity,scalp.hairWide,scalp.hairThin,scalp.hairSpread,scalp.follicleTurn])},refined=s=>!!(s.coherentRoots&&s.wearDays>0)
+const keyOf=(h,s,count)=>{const scalp=scalpOf(s);return JSON.stringify([s.seed,h.id,h.box,h.p,h.n,s.width,s.depth,s.count,s.pattern,count,refined(s),valuesOf(s),scalp.unitDensity,scalp.hairWide,scalp.hairThin,scalp.hairSpread,scalp.follicleTurn])},refined=s=>!!(s.coherentRoots&&s.wearDays>0)
 /** How many sections are kept with their holes, their locs and the marks of these: 1 to 2 MB each. */
 let room=300
 /** Keeps fewer or more sections from now on, for a worker that knows how many it works on. */
@@ -74,7 +76,7 @@ export function sectionOf(h,s,count){
  const n=h.n,a=across([1,0,0],n)??across([0,1,0],n),b=cross(n,a),at=new Float64Array(2*count),rise=new Float64Array(count)
  for(let k=0;k<count;k++){let x=0,y=0,z=0;for(let c=0;c<3;c++){const d=records.position[3*k+c]-h.p[c];x+=d*a[c];y+=d*b[c];z+=d*n[c]}at[2*k]=x;at[2*k+1]=y;rise[k]=z}
  let area=0;for(let k=0;k<count;k++)area+=PI/4*records.wide[k]*records.thin[k]/1e6/count
- const given={seed:s.seed,id:number(h.id),values:v,count,who:holesOf(records),wide:records.wide,thin:records.thin,run:runs(at,count,usualHalf(count,area),pulled(v)),...speedsOf(records,scalp,v,s.seed),normal:n,life:lifeOf(s.seed,v,[])}
+ const given={seed:s.seed,id:number(h.id),values:v,count,who:holesOf(records),wide:records.wide,thin:records.thin,run:runs(at,count,usualHalf(count,area),pulled(v)),...speedsOf(records,scalp,v,s.seed),near:bordersOf(records,h.box,around(h,s)),normal:n,life:lifeOf(s.seed,v,[])}
  S={records,given,at,axes:{side:a,along:b,out:n},dip:bowl(at,rise,count),first:new Loc(given),locs:[],marks:[],every:firstMarks,loc:null,shape:null}
  while(kept.size>=room)kept.delete(kept.keys().next().value);kept.set(key,S);return S
 }
@@ -86,6 +88,10 @@ function bowl(at,rise,count){
  const det=(m)=>m[0][0]*(m[1][1]*m[2][2]-m[1][2]*m[2][1])-m[0][1]*(m[1][0]*m[2][2]-m[1][2]*m[2][0])+m[0][2]*(m[1][0]*m[2][1]-m[1][1]*m[2][0]),D=det(A);if(!(Math.abs(D)>1e-9))return [0,0,0]
  return [0,1,2].map(i=>det(A.map((row,j)=>row.map((x,q)=>q===i?r[j]:x)))/D)
 }
+
+/** Sections that share a border with this one, see `adjacent` in lab/grid.js; none when the settings do not say how the head is parted. The parting of the last case is kept. */
+let parted={key:'',all:[]}
+function around(h,s){if(!(s.count>0))return [];const key=s.count+' '+s.pattern;if(parted.key!==key)parted={key,all:partition(s)};return parted.all.filter(x=>adjacent(h,x))}
 
 const none=Object.freeze([])
 /** Goes on with a loc for which more was asked since. Only what is new on its present day has to be done now.
@@ -176,9 +182,9 @@ const mean=l=>{let s=0,n=0;for(let i=1;i<l.length-1;i++){s+=l[i];n++}return n?s/
 
 /** Every hair of a loc in head axes, along its guide as it hangs in `h.line`.
  * @param {object} h - guide: line, L, box, p, n @param {object} s - settings @param {number} count - holes of the section
- * @param {object} o - `block` = solved hair (inside.js), `every` = distance of the points [mm], `want` and `stubs` = which hairs are needed whole or only near the skin @param {Function} take - see `hairsOf` in shape.js
+ * @param {object} o - `block` = solved hair (inside.js), `every` = distance of the points [mm], `want` and `stubs` = which hairs are needed whole or only near the skin, `ties` = hairs that cross to a neighbour (`crossersOf` in ties.js) @param {Function} take - see `hairsOf` in shape.js
  */
-export function hairsAlong(h,s,count,{block,every,want,stubs},take){
+export function hairsAlong(h,s,count,{block,every,want,stubs,ties},take){
  const S=grownTo(h,s,count),{side,along,out}=S.axes,[A,B,C]=S.dip,p=h.p,above=(x,y,z)=>{const a=x-p[0],b=y-p[1],c=z-p[2],q=a*side[0]+b*side[1]+c*side[2],r=a*along[0]+b*along[1]+c*along[2];return a*out[0]+b*out[1]+c*out[2]-(A*q*q+B*q*r+C*r*r)}
- hairsOf(S.shape,{block,every,want,stubs,way:bent(h.line,h.L,side,out),holes:S.records.position,exit:S.records.exit,ground:{side,along,out,above}},take);return S
+ hairsOf(S.shape,{block,every,want,stubs,ties,way:bent(h.line,h.L,side,out),holes:S.records.position,exit:S.records.exit,ground:{side,along,out,above}},take);return S
 }
