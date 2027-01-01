@@ -1,6 +1,6 @@
 // Shapes, colours and patterns of the scalp. Run: node lab/scalp/geometry.test.mjs
 import assert from 'node:assert/strict'
-import {limits,layerOrder,layerLook,skinColour,labToRGB,siteReader,skinPatch,cutFrame,cutaway,follicleRadius,follicleTubes,floorDepth,rootsNear,resample,poreMap,setHairStates,reliefTile,pigmentTile} from './geometry.js'
+import {limits,layerOrder,layerLook,skinColour,labToRGB,siteReader,skinPatch,cutFrame,cutaway,block,follicleRadius,follicleTubes,floorDepth,rootsNear,resample,poreMap,setHairStates,reliefTile,pigmentTile} from './geometry.js'
 import {uniform} from '../cycles.js'
 import {scalpPoint,scalpNormal,tissueAt} from './regions.js'
 import {rootRecords,folliclePath} from './follicle.js'
@@ -107,6 +107,32 @@ const settings=defaults(),slot=data.slots.find(h=>h.id==='L01.06'),records=rootR
  let bulb=0;for(let s=2.5;s<3;s+=.01)bulb=max(bulb,2*follicleRadius(s,3,.04)[0])
  assert.ok(bulb>.2&&bulb<=.345,'width of the bulb (03 W21, W28): '+bulb)
  const {arc}=resample([[0,0,0],[0,0,-1],[1,0,-1]],30);near(arc[29],2,1e-12,'length of a bent line')
+}
+
+// 4b. A cut block: at its corners roots, glands and muscles end where the knife went, instead of sticking out into the air.
+{
+ const {box}=slot,worst=[0,0,0,0],free=[0,0,0,0]
+ for(const [i,j,size] of [[0,0,.09],[.2,.1,.09],[-.2,.15,.1],[.1,-.2,.08],[-.1,-.1,.11]]){
+  const part=[box[0]+i*box[2],box[1]+j*box[3],size,size],options={surface:scalpPoint,tissueAt,settings,box:part,records,path:folliclePath}
+  /** How far growing roots, glands, muscles and resting roots reach out of the block, over all four cut faces.
+   * @param {object} shape - result of `block` [mm]
+   * @param {number[]} far - receives the largest distances in front of a face [mm]
+   * @returns {undefined} changes far */
+  const out=({roots},far)=>{
+   for(let side=0;side<4;side++){
+    const h=.01,edge=[[0,-.5],[.5,0],[0,.5],[-.5,0]][side],uv=[part[0]+edge[0]*size,part[1]+edge[1]*size],p=scalpPoint(...uv,[0,0,0]),n=scalpNormal(...uv,[0,0,0]),d=minus(scalpPoint(uv[0]+2*h*edge[0],uv[1]+2*h*edge[1],[0,0,0]),p),l=dot(d,n),o=d.map((x,a)=>x-l*n[a]),s=hypot(...o)
+    for(let k=0;k<roots.part.length;k++)far[roots.part[k]]=max(far[roots.part[k]],dot(minus(at(roots.position,k),p),o)/s)
+   }
+  }
+  const whole=block(options);facing(whole.tissue);assert.ok(whole.roots.hairs.length>8,'a block with roots at its faces')
+  assert.ok(whole.roots.position.every(Number.isFinite)&&whole.roots.index.every(k=>k<whole.roots.position.length/3))
+  out(whole,worst);for(let side=0;side<4;side++)out(block({...options,open:[0,1,2,3].map(s=>s===side)}),free)
+ }
+ // In front of their own face muscles show half their width, glands the width of their lobes, and curved roots a quarter of their way out of it.
+ assert.ok(worst[2]<.3&&worst[1]<.6&&max(worst[0],worst[3])<1,'roots, glands, muscles stick out of the block by '+worst)
+ // Where the tissue goes on beside a face, the muscle goes on too.
+ assert.ok(free[2]>1.5,'the places of this test have no muscle at a corner: '+free[2])
+ notes.push(`muscles reach ${worst[2].toFixed(2)} mm out of a block, ${free[2].toFixed(1)} mm without the cut`)
 }
 
 // 5. Openings: the map names the nearest hair group, checked against a full search, and stores exact places.

@@ -145,3 +145,31 @@ test('grown: found by its name', async ({app}) => {
   for (const gone of ['Flyaways', switches[0].label]) { await field.fill(gone); await expect(app.page.getByRole('option', {name: gone, exact: true})).toHaveCount(0) }
   await app.page.keyboard.press('Escape'); await app.page.keyboard.press('Escape')
 })
+
+test('grown: a long time shows how far it is, and can be stopped', async ({app}) => {
+  const {page} = app, day = () => app.value('ageDays'), pill = page.locator('div[role=status]').filter({hasText: 'Growing the locs'}), line = page.getByRole('progressbar', {name: 'Growing the locs'})
+  const years = async () => { await app.look(() => void lab.apply({ageDays: 36500})); await expect(line).toBeVisible() }
+  await app.given({...on, ageDays: 0})
+  // A hundred years for two locs. Everything stays usable meanwhile.
+  await years()
+  await expect(pill).toContainText(/day [\d,]+ of 36,500/)
+  const before = Number(await line.getAttribute('aria-valuenow'))
+  await expect.poll(async () => Number(await line.getAttribute('aria-valuenow'))).toBeGreaterThan(before)
+  await pill.getByRole('button', {name: 'Stop'}).click()
+  await expect(app.told(/^Growing was stopped on day [\d,]+\.$/)).toBeVisible(); await app.still()
+  const reached = await day()
+  expect(reached).toBeGreaterThanOrEqual(30); expect(reached).toBeLessThan(36500)
+  await expect(pill).toHaveCount(0)
+  // The locs on screen are those of this day.
+  expect((await locs(app))[0].length).toBeCloseTo((await grown(app))[0].length, 3)
+  await app.look(() => lab.undo()); await app.still(); expect(await day()).toBe(0)
+  // By keyboard.
+  await years(); await page.evaluate(() => document.activeElement.blur()); await page.keyboard.press('Escape'); await app.still()
+  expect(await day()).toBeLessThan(36500); await app.look(() => lab.undo()); await app.still(); expect(await day()).toBe(0)
+  // A newer change does not wait for the older one, and nothing of it is lost. Both are one step.
+  await years(); await app.look(() => void lab.apply({'hair.turnMm': 8})); await app.look(() => void lab.apply({ageDays: 120})); await app.still()
+  expect(await app.values()).toMatchObject({ageDays: 120, 'hair.turnMm': 8}); expect((await locs(app))[0].length).toBeCloseTo((await grown(app))[0].length, 3)
+  await app.look(() => lab.undo()); await app.still(); expect(await day()).toBe(0)
+  // Taken back while it grows.
+  await years(); await app.look(() => lab.undo()); await app.still(); expect(await day()).toBe(0)
+})

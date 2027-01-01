@@ -71,7 +71,7 @@ export const limits=[
 /** Rotation matrix of a turn.
  * @param {ArrayLike} q - unit quaternion w, x, y, z [none]
  * @param {Float64Array} M - receives nine numbers by rows [none]
- * @returns {Float64Array} M
+ * @returns {Float64Array} M [none]
  * @equation standard
  * @source geometry
  * @limits none
@@ -120,7 +120,7 @@ export class Scalp{
   * @param {number} options.seed - seed of the head [none]
   * @param {number} options.day - day of the case [day]
   * @param {number} options.gravity - weight under which the locs came to rest [m/s2]
-  * @param {Function} options.drawn - drawn(h) -> {points, stride, steps, lengths, loose, generation, phaseOf, holes}: hairs of a loc in the resting pose; `phaseOf` and `holes` see `recordsOf` [see roots.js]
+  * @param {Function} options.drawn - drawn(h) -> {points, stride, steps, lengths, loose, generation, phaseOf, holes}: hairs of a loc in the resting pose, see `rootsOf` in roots.js; `phaseOf` and `holes` see `recordsOf` [mm, none]
   * @param {(object|null)} options.ledger - diary of lost hairs, or null for an empty one [none]
   * @param {object} options.cuts - cut locs, {id: {arcMm, day}} [mm, day]
   * @returns {Scalp} scalp at rest
@@ -135,7 +135,7 @@ export class Scalp{
    * @param {number} u - side coordinate [rad]
    * @param {number} v - front to back coordinate [rad]
    * @param {number[]} out - receives x, y, z [mm]
-   * @returns {number[]} out
+   * @returns {number[]} out [mm]
    * @equation x width, 8 + (y - 8) depth, z
    * @source `surface` in lab/grid.js and the head factors of the simulator
    * @limits as `scalpPoint`
@@ -172,7 +172,7 @@ export class Scalp{
    const cap=new Cap({surface,slideTaper,settings,reach:headReach,middle:headMiddle})
    this.parts={map,cap,fresh:cap.snapshot()}
    // Further out than this no loc can touch the skin.
-   this.far=(map.radius.reduce((a,b)=>max(a,b),0)+choices.above)**2
+   this.far=(map.radius.reduce((a,b)=>max(a,b),0)+choices.above)**2 // not a limit: the place of the scalp that is furthest from the middle
   }
   return this.parts
  }
@@ -491,7 +491,7 @@ export class Scalp{
   * @limits roots-drawn-length, roots-caught
   */
  rootsUnder(h){
-  const {points,stride,steps,lengths,loose,generation=null,phaseOf=null,holes=null}=this.drawn(h),records=this.recordsOf(h,lengths.length,phaseOf,holes)
+  const {points,stride,steps,lengths,loose,generation=null,phaseOf=null,holes=null}=this.drawn(h),records=this.recordsOf(h,lengths.length,phaseOf,holes) // not a limit: null means that nobody counts them, see recordsOf
   return {id:h.id,...rootsOf({points,stride,steps,lengths,loose,records,generation,placeOf:this.built.map.placeOf})}
  }
  /** Name of a hair, the same as everywhere in the simulator.
@@ -518,7 +518,15 @@ export class Scalp{
   const load=this.loadOf({strand:h,origin:roots.neck},h.rest,[0,0,-this.restGravity],null,0,[0,0,0])
   const middle=[0,1].map(a=>{let sum=0;for(let i=0;i<roots.count;i++)sum+=roots.uv[2*i+a];return sum/roots.count})
   // The piece of the loc in which its root hairs end is stiff and moves with the neck.
-  const measured=x=>x.map((v,k)=>v-roots.neck[k]),radius=h.radii?.[Math.round(topArc*(h.line.length-1)/h.L)]??h.r // not a limit: guides of old cases have one radius
+  /** A place as seen from the middle of the neck.
+   * @param {number[]} x - the place [mm]
+   * @returns {number[]} vector from the neck to it [mm]
+   * @equation x - neck
+   * @source geometry
+   * @limits none
+   */
+  const measured=x=>x.map((v,k)=>v-roots.neck[k])
+  const radius=h.radii?.[Math.round(topArc*(h.line.length-1)/h.L)]??h.r // not a limit: guides of old cases have one radius
   const site=new Site({...this.frame(middle),loc:{roots,neck:roots.neck,load,bar:{from:measured(pointAt(h.rest,reachOf(h.rest,roots.end,1-choices.reach))),to:measured(top),radius}}})
   return {kind:'loc',id,strand:h,feed:h.feed,center:middle,site,roots,top,topArc,load}
  }
@@ -541,7 +549,12 @@ export class Scalp{
   return records
  }
  /** Everything the law of one single hair needs.
-  * @param {object} hand - {owner, serial, pore, end, contour}: loc or plot and number of the hair, its pore at rest and the held point when the hand took hold [mm], length between them [mm]
+  * @param {object} hand - the hair and where it is held
+  * @param {string} hand.owner - loc or plot on which it stands [none]
+  * @param {number} hand.serial - its number there [none]
+  * @param {number[]} hand.pore - its pore at rest [mm]
+  * @param {number[]} hand.end - the held point when the hand took hold [mm]
+  * @param {number} hand.contour - length of hair between them [mm]
   * @returns {object} {uv, end, contour, generation} and everything in `rootKeys` [rad, mm, none, um]
   * @equation none, bookkeeping
   * @source roots.js, follicle.js
@@ -561,10 +574,10 @@ export class Scalp{
   * @limits none
   */
  learn(owner){
-  const slot=this.locs.get(owner)?.strand??this.plots.get(owner)
+  const slot=this.locs.get(owner)?.strand??this.plots.get(owner) // not a limit: a place on the scalp is a loc or a plot
   if(!slot)throw RangeError('No such place on the scalp: '+owner)
   if(this.born?.owner!==owner){
-   const {lengths,generation=null,phaseOf=null,holes=null}=this.drawn(slot)
+   const {lengths,generation=null,phaseOf=null,holes=null}=this.drawn(slot) // not a limit: null means that nobody counts them, see recordsOf
    this.born={owner,generation,records:this.recordsOf(slot,lengths.length,phaseOf,holes)}
   }
   return this.born
@@ -632,7 +645,7 @@ export class Scalp{
   * @param {number} hand.angle - turn of the loc about itself [rad]
   * @param {boolean} hand.noSlip - true for a clamp that never slips [none]
   * @param {(object|null)} hand.rope - {length, give, limitN} of the hairs between hand and loc when the hand holds only them: distance that they span without a pull [mm], how much longer they get [mm/N], pull at which one of them gives [N]; null for a hand on the loc itself
-  * @param {object} h - guide of the loc now [mm]
+  * @param {object} now - guide of the loc now [mm]
   * @param {number[]} g - weight per mass in head axes [m/s2]
   * @returns {object} {way, share, maxN} of the pull for the readings; way null when nothing is pulled
   * @equation free length = length along the loc from the hair ends to the hand, plus the rope; 1 / stiffness = free length of the loc / (100 locPull) + give
@@ -685,7 +698,10 @@ export class Scalp{
   * @param {object} loc - entry of `locs` [none]
   * @param {object} h - guide of the loc now [mm]
   * @param {object} load - its load if no hand were there, result of `loadOf` [N, N mm]
-  * @param {object} hand - {index, target, rope}: point of the guide in the hand [none], place of the hand [mm], hairs in between or null [see `holdLoc`]
+  * @param {object} hand - what the hand does
+  * @param {number} hand.index - number of the point of the guide in the hand [none]
+  * @param {number[]} hand.target - place of the hand [mm]
+  * @param {(object|null)} hand.rope - hairs between hand and loc, or null, see `holdLoc` [mm, N]
   * @param {number[]} g - weight per mass in head axes [m/s2]
   * @param {(Float64Array|null)} speed - acceleration of its points in head axes [mm/s2]
   * @returns {object} {force, moment} [N, N mm]; sets carried of the place: the weight that the hand has taken over [N]
@@ -699,7 +715,10 @@ export class Scalp{
   return {force:load.force.map((x,k)=>x-place.carried[k]),moment}
  }
  /** Weight that a hand takes from the root of a loc when it holds the loc at one point.
-  * @param {object} world - {strands, head: {position, quaternion}, gravity}, see `step` [mm, none, m/s2]
+  * @param {object} world - the case, see `step`
+  * @param {object[]} world.strands - guides now [mm]
+  * @param {object} world.head - {position, quaternion} of the head in the room [mm, none]
+  * @param {number} world.gravity - weight per mass [m/s2]
   * @param {string} id - name of the loc [none]
   * @param {number} index - number of the point of the guide [none]
   * @returns {number} force [N]
@@ -714,7 +733,9 @@ export class Scalp{
  }
  /** A clamp holds one single hair.
   * @param {object} place - entry of `sites` [none]
-  * @param {object} hand - {target, contour}: place of the grip [mm], hair length between pore and grip [mm]
+  * @param {object} hand - the grip
+  * @param {number[]} hand.target - its place [mm]
+  * @param {number} hand.contour - hair length between pore and grip [mm]
   * @returns {object} {way} for the readings
   * @equation see `tieHair` and `moveHair` in site.js
   * @source site.js
@@ -731,7 +752,10 @@ export class Scalp{
  }
  /** A fingertip presses on the skin and may drag it.
   * @param {object} place - entry of `sites` [none]
-  * @param {object} hand - {at, forceN, width}: pressed place on the resting head [rad], push [N], width of the tip [mm]
+  * @param {object} hand - the fingertip
+  * @param {number[]} hand.at - pressed place on the resting head, u and v [rad]
+  * @param {number} hand.forceN - wanted push [N]
+  * @param {number} hand.width - width of the tip; without one that of the settings [mm]
   * @returns {undefined} moves the tip of the sheet
   * @equation push ~ (depth - soft)^1.5 beyond the soft first tenth of the skin, push ~ depth within it; so depth = soft + (depth - soft)(wanted push / push)^(2/3), at most `choices.tip` per balance
   * @source PLAN.md L4, the law of pressed skin solved for the depth
@@ -794,7 +818,7 @@ export class Scalp{
   return true
  }
  /** Finds the balance to which everything comes when no hand is left and time runs on for ever. For a case that is stopped.
-  * @param {object} world - as in `step`, without a hand
+  * @param {object} world - the case without a hand [as in `step`]
   * @returns {undefined} moves skin and roots
   * @equation as `balance` after an endless time: all easing and creeping has ended, nothing swings. The search starts from the skin at rest, also for a loc that a hand held until now. The standing hairs push on the skin with their force of the round before, so it goes on until no root moves by more than `choices.near`, at most `choices.settles` rounds
   * @source this file
@@ -817,7 +841,7 @@ export class Scalp{
   this.last=this.next.map(level=>level&&{...level,data:level.data.slice()})
  }
  /** One balance of the scalp.
-  * @param {object} world - as in `step`
+  * @param {object} world - the case and its hand [as in `step`]
   * @param {number} dt - time since the last one; 0 = at once, Infinity = when all has eased [s]
   * @returns {boolean} false when nothing had to be done
   * @equation loads - resting loads, hand, skin, hairs, neck and cap in balance; then failing hairs
@@ -1054,7 +1078,11 @@ export class Scalp{
  }
  /** Writes a lost hair into the diary.
   * @param {object} place - entry of `sites` [none]
-  * @param {object} event - {type, hair, forceN, arcMm} from site.js [none, none, N, mm]
+  * @param {object} event - what site.js tells about it
+  * @param {string} event.type - 'release' or 'break' [none]
+  * @param {number} event.hair - number of the hair at this place [none]
+  * @param {number} event.forceN - pull at which it gave [N]
+  * @param {number} event.arcMm - where it snapped, measured from the skin [mm]
   * @returns {object} {type, loc, serial, hair, forceN, arcMm, day, point}: hair by name; place of its pore at rest [mm]
   * @equation none, bookkeeping
   * @source ledger.js
@@ -1073,7 +1101,7 @@ export class Scalp{
   * @param {number} u - side coordinate [rad]
   * @param {number} v - front to back coordinate [rad]
   * @param {number[]} out - receives x, y, z [mm]
-  * @returns {number[]} out
+  * @returns {number[]} out [mm]
   * @equation glide of the scalp + own movement of the skin at the places under or after a hand
   * @source skin.js, cap.js
   * @limits scalp-old-places
@@ -1115,6 +1143,13 @@ export class Scalp{
     // How has the skin round the root turned?
     if(!loc.around)loc.around=[[step,0],[-step,0],[0,step],[0,-step]].map(([a,b])=>({u:u+a,v:v+b,point:this.surface(u+a,v+b,[0,0,0])}))
     const ends=loc.around.map(({u:a,v:b,point})=>{this.shiftAt(a,b,d);return {rest:point,now:point.map((x,k)=>x+d[k])}})
+    /** Direction away from the head in the middle of the four places.
+     * @param {string} key - 'rest' or 'now' [none]
+     * @returns {number[]} unit vector [none]
+     * @equation (a - b) x (c - d) / size, a, b beside each other along u, c, d along v
+     * @source geometry
+     * @limits none
+     */
     const normal=key=>{
      const x=ends[0][key].map((t,k)=>t-ends[1][key][k]),y=ends[2][key].map((t,k)=>t-ends[3][key][k]),n=[x[1]*y[2]-x[2]*y[1],x[2]*y[0]-x[0]*y[2],x[0]*y[1]-x[1]*y[0]],size=hypot(...n)
      return n.map(t=>t/size)
@@ -1381,10 +1416,10 @@ export class Scalp{
  tell(place,hand,pull,by=null){
   const out=this.readings=this.blank(),count=this.ledger.counts(this.day)
   out.lost={release:count.release,break:count.break,cut:count.cut+Object.keys(this.cuts).length}
-  out.kind=hand?.kind??'none'
+  out.kind=hand?.kind??'none' // not a limit: the word for no hand
   if(!place)return
   const {site,center}=place,{sheet}=site,{report,e,mesh}=sheet,{normal}=mesh,d=[0,0,0],s=[0,0,0]
-  for(let a=0;a<e.length;a+=3)out.liftMm=max(out.liftMm,e[a]*normal[a]+e[a+1]*normal[a+1]+e[a+2]*normal[a+2])
+  for(let a=0;a<e.length;a+=3)out.liftMm=max(out.liftMm,e[a]*normal[a]+e[a+1]*normal[a+1]+e[a+2]*normal[a+2]) // not a limit: the highest place
   const mid=3*(mesh.count>>1),n=normal.subarray(mid,mid+3)
   sheet.shift(...center,d);this.built.cap.slide(...center,s)
   const up=d[0]*n[0]+d[1]*n[1]+d[2]*n[2]
@@ -1393,7 +1428,7 @@ export class Scalp{
   if(place.kind==='loc'){
    const {bundle,body,patch}=site,share=bundle.loadShare()
    out.loc=place.id;out.hairs=share.hairs;out.pulling=share.pulling;out.topTenthShare=share.topTenth;out.largestN=share.largest
-   out.looseHairs=place.roots.left.loose;out.rootN=report.leashN;out.pullN=pull?report.leashN/pull.share:0
+   out.looseHairs=place.roots.left.loose;out.rootN=report.leashN;out.pullN=pull?report.leashN/pull.share:0 // not a limit: without a hand there is no pull
    if(pull?.way&&place.carried){
     // What the fingers feel: the pull along the loc and the weight that they carry.
     const {line}=by.get(place.id),a=line[min(line.length-1,Math.round(hand.index))],way=a.map((x,k)=>x-hand.target[k]),size=hypot(...way)||1 // not a limit: the hand cannot hold a point behind the tip; guards 0/0
@@ -1434,14 +1469,18 @@ export class Scalp{
   const place=this.sites.get(this.active)
   if(place?.kind!=='loc')return null
   const {roots,site}=place,tensionN=new Float32Array(roots.place.length)
-  for(let i=0;i<roots.count;i++)if(site.bundle.alive[i])tensionN[roots.serial[i]]=max(0,site.sheet.tieForce[i])
+  for(let i=0;i<roots.count;i++)if(site.bundle.alive[i])tensionN[roots.serial[i]]=max(0,site.sheet.tieForce[i]) // not a limit: a hair cannot push
   return {loc:place.id,tensionN}
  }
 
  // ---- Cutting and plucking ------------------------------------------------
 
  /** Cuts one hair or a whole loc.
-  * @param {object} at - {kind: 'hair', loc, serial, arcMm} or {kind: 'loc', loc, arcMm}: what is cut, and how far from the skin along it [none, mm]
+  * @param {object} at - what is cut, and where
+  * @param {string} at.kind - 'hair' or 'loc' [none]
+  * @param {string} at.loc - name of the loc, or of the plot for a hair that stands in one [none]
+  * @param {number} at.serial - number of the hair; not needed for a loc [none]
+  * @param {number} at.arcMm - how far from the skin along it [mm]
   * @returns {object} event {type: 'cut', loc, serial, hair, forceN, arcMm, day}; forceN is the force at the scissors [N]
   * @equation hair: 0.048 N + 0.0018 N per um of bluntness over 0.5 um; loc: 0.3 + 10 A^0.74 N, A = hair area in mm2
   * @source 06-134 to 06-139 through evidence.js
@@ -1471,7 +1510,7 @@ export class Scalp{
   return event
  }
  /** Pulls one hair along its own direction until something gives.
-  * @param {object} world - as in `step`, without a hand
+  * @param {object} world - the case without a hand [as in `step`]
   * @param {object} hair - {id, owner, serial, pore, end, contour}: as the hand of kind 'hair' [mm]
   * @returns {object} {event, curve}: what gave, or null when nothing did within the length of the hair plus 12 mm; pairs of travel and pull [mm, N]
   * @equation the grip moves at `choices.pull` along the line from pore to grip
@@ -1505,6 +1544,13 @@ export class Scalp{
   // Which bare windows there are decides where the next single hair is pulled.
   const windows=this.ready.filter(place=>place.kind==='hair').map(({key,center,give,site})=>({kind:'hair',key,center,give:site?site.give:give}))
   if(!parts)return {ledger:ledger.toJSON(),cuts:{...cuts},windows}
+  /** Copy of one grid of movements.
+   * @param {(object|null)} level - entry of `levels` [mm]
+   * @returns {(object|null)} the same with numbers of its own [mm]
+   * @equation none, bookkeeping
+   * @source this file
+   * @limits none
+   */
   const copy=level=>level&&{...level,data:level.data.slice()}
   return {ledger:ledger.toJSON(),cuts:{...cuts},windows,active,moved,part,span:this.span,slow:this.slow,owed,solved,quiet,slid:this.slid,finger:structuredClone(finger),readings:structuredClone(readings),kept:kept?Array.from(kept,([id,f])=>[id,f.slice()]):null,
    poses:poses.map(p=>p&&{dt:p.dt,now:Array.from(p.now,([id,x])=>[id,x.slice()])}),cap:parts.cap.snapshot(),last:last.map(copy),next:next.map(copy),
@@ -1522,7 +1568,15 @@ export class Scalp{
   this.rest();this.ledger=createLedger(saved.ledger);this.cuts={...saved.cuts}
   this.ready=[...this.ready.filter(place=>place.kind==='loc'),...(saved.windows??[]).map(stub=>this.ready.find(place=>place.key===stub.key&&place.site)??{...stub})] // not a limit: files from before the windows were named have none
   if(!saved.cap)return
-  const {cap}=this.built,copy=level=>level&&{...level,data:Float32Array.from(level.data)}
+  const {cap}=this.built
+  /** Copy of one stored grid of movements.
+   * @param {(object|null)} level - stored entry of `levels` [mm]
+   * @returns {(object|null)} the same with numbers of its own [mm]
+   * @equation none, bookkeeping
+   * @source this file
+   * @limits none
+   */
+  const copy=level=>level&&{...level,data:Float32Array.from(level.data)}
   this.weigh()
   for(const s of saved.sites){
    const place=s.kind==='press'?{kind:s.kind,key:s.key,center:s.center.slice(),site:new Site(this.frame(s.center))}:this.takeReady(s.key)
@@ -1536,12 +1590,14 @@ export class Scalp{
    place.site.restore(s.state)
   }
   cap.restore(saved.cap)
-  Object.assign(this,{slid:saved.slid,active:saved.active,moved:saved.moved,part:saved.part,span:saved.span??choices.every,slow:!!saved.slow,owed:saved.owed,solved:saved.solved,quiet:saved.quiet,finger:structuredClone(saved.finger),readings:structuredClone(saved.readings),kept:saved.kept&&new Map(saved.kept.map(([id,f])=>[id,f.slice()])),
+  // Files from before the slow creep have no span of their own: every balance then lasted `choices.every` steps.
+  Object.assign(this,{slid:saved.slid,active:saved.active,moved:saved.moved,part:saved.part,span:saved.span??choices.every,slow:!!saved.slow,owed:saved.owed,solved:saved.solved,quiet:saved.quiet,finger:structuredClone(saved.finger),readings:structuredClone(saved.readings),kept:saved.kept&&new Map(saved.kept.map(([id,f])=>[id,f.slice()])), // not a limit: see above
    poses:saved.poses.map(p=>p&&{dt:p.dt,now:new Map(p.now.map(([id,x])=>[id,Float64Array.from(x)]))}),last:saved.last.map(copy),next:saved.next.map(copy)})
-  for(const {id,origin,rest,from,to,now,before,stays=null} of saved.locs){const loc=this.locs.get(id);if(loc)Object.assign(loc,{origin:origin.slice(),rest:structuredClone(rest),from:structuredClone(from),to:structuredClone(to),now:now&&now.slice(),before:structuredClone(before),stays:structuredClone(stays)})}
+  for(const {id,origin,rest,from,to,now,before,stays=null} of saved.locs){ // not a limit: null means that it does not lie elsewhere
+   const loc=this.locs.get(id);if(loc)Object.assign(loc,{origin:origin.slice(),rest:structuredClone(rest),from:structuredClone(from),to:structuredClone(to),now:now&&now.slice(),before:structuredClone(before),stays:structuredClone(stays)})}
   const place=this.sites.get(this.active)
   if(place){const before=this.last[1];this.window(place);this.last[1]=before}
-  this.blend(this.part?this.part/this.span:1)
+  this.blend(this.part?this.part/this.span:1) // not a limit: part 0 means that the last balance is reached
   this.rising=this.part>0
  }
  /** The same as `snapshot`, as text-friendly data for a file.

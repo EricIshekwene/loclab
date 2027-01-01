@@ -127,12 +127,20 @@ const signs={none:'',ratio:'',share:'','L*':'','SD of ln':'',x:' times',um:' \u0
  * @limits a value between two steps of its slider is allowed
  */
 export function wrongIn(settings){
- const {changes,filled}=checkSettings(scalpOf(settings)),unknown=Object.keys(settings).find(key=>key.startsWith(prefix)&&!scalpKeys.includes(key)),of=key=>scalpSettings.find(item=>item.key===prefix+key)
+ const {changes,filled}=checkSettings(scalpOf(settings)),unknown=Object.keys(settings).find(key=>key.startsWith(prefix)&&!scalpKeys.includes(key))
+ /** Entry of a scalp setting: name, range and unit.
+  * @param {string} key - its name without the word scalp in front [none]
+  * @returns {object} entry of `scalpSettings` [unit named in the entry]
+  * @equation none, bookkeeping
+  * @source this file
+  * @limits none
+  */
+ const of=key=>scalpSettings.find(item=>item.key===prefix+key)
  if(unknown)return 'LocLab does not know the scalp setting '+unknown.slice(prefix.length)+' in this file.'
  if(filled.length)return 'The scalp setting "'+of(filled[0]).label+'" is missing in this file.'
  if(!changes.length)return null
  const [{key,from,reason}]=changes,{label,min,max,unit}=of(key),pair=relations.find(r=>r.low===key&&r.why===reason)
  if(typeof from!=='number'||!Number.isFinite(from))return 'The scalp setting "'+label+'" in this file is not a number.'
  if(pair)return '"'+label+'" is higher than "'+of(pair.high).label+'" in this file, but '+reason+'.'
- return '"'+label+'" is '+from+' in this file. It can be '+min+' to '+max+(signs[unit]??' '+unit)+'.'
+ return '"'+label+'" is '+from+' in this file. It can be '+min+' to '+max+(signs[unit]??' '+unit)+'.' // not a limit: a unit without a sign of its own is written as it is
 }

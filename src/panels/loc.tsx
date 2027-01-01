@@ -116,7 +116,7 @@ export function OneHair() {
   useEffect(() => { if (current) setNumber(current.serial + 1) }, [current?.id])
   useEffect(() => { let live = true; void lab.call('hairReadings', number - 1).then(r => { if (live) setRead(r ?? null) }); return () => { live = false } }, [number, selected, hair, day, grip, material, released, build])
   const total = read?.total ?? 1, step = (by: number) => setNumber(n => (n - 1 + by + total) % total + 1)
-  const show = () => void lab.showHair(number - 1), free = read?.free
+  const show = () => void lab.showHair(number - 1), free = read?.free, empty = read?.phase === 'empty' && !free
   return (
     <div className="grid gap-2">
       <div className="flex items-center gap-1.5">
@@ -132,8 +132,9 @@ export function OneHair() {
         {free ? <>
           <Button size="sm" onClick={() => { void lab.call('selectHair', read!.id); lab.setTool('hair') }}>Pull it</Button>
           <Button variant="secondary" size="sm" onClick={() => { void lab.call('putHairBack', read!.id); lab.setTool('look') }}>Put it back</Button>
-        </> : <Button size="sm" className="col-span-2" onClick={() => void lab.takeHair(number - 1)}>Take it out and pull it</Button>}
+        </> : <Button size="sm" className="col-span-2" disabled={empty} onClick={() => void lab.takeHair(number - 1)}>Take it out and pull it</Button>}
       </div>
+      {empty && <Note>No hair stands in this hole today. Its next one comes when time goes on.</Note>}
       {free && <>
         <div className="grid gap-1">
           <div className="flex items-baseline text-sm"><span className="flex-1">Hold it at</span><span className="tabular font-medium">{grip}%</span><span className="ml-1 text-xs text-muted-foreground">of its length{read?.gripMm ? `, ${read.gripMm.toFixed(1)} mm` : ''}</span></div>
@@ -154,7 +155,7 @@ export function OneHair() {
     </div>
   )
 }
-const phases: Record<string, string> = {anagen: 'growing phase', catagen: 'ending phase', telogen: 'resting phase', paused: 'paused'}
+const phases: Record<string, string> = {anagen: 'growing phase', catagen: 'ending phase', telogen: 'resting phase', ready: 'ready to fall', empty: 'empty', paused: 'paused'}
 
 function Material({material}: {material: string}) {
   return (

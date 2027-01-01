@@ -135,7 +135,7 @@ export interface Grown {
   stage: 'loose' | 'half locked' | 'locked'
 }
 // What stands on the square of scalp today. Counts and mm. Its hairs name `id` as their owner.
-export interface Plot { id: string; place: string | null; sideMm: number; areaMm2: number; holes: number; hairs: number; meanMm: number; longestMm: number; heightMm: number }
+export interface Plot { id: string; place: string | null; sideMm: number; areaMm2: number; holes: number; hairs: number; meanMm: number; longestMm: number; heightMm: number; earlier: number }
 export interface PlanCase { name: string; split: string; stage: number; count: number; current: boolean; opened: boolean }
 export interface Plan {
   scope: string; input: Settings; block?: number; round: number; locked: number; stale: boolean
@@ -203,8 +203,9 @@ export type ToSim =
   | {kind: 'call'; workspace: Workspace; method: string; args: unknown[]; ticket: number}
   | {kind: 'look'; workspace: Workspace; change: Settings | null; ticket: number}
   | {kind: 'drag'; workspace: Workspace; target: unknown}
-// Read at once, before everything that waits: what is growing stays on the day that it has reached.
-export type Stop = {kind: 'stop'}
+// Read at once, before everything that waits. What is growing stays on the day that it has reached. With `skip` it
+// makes room for something newer: the change counts with its full time, but its locs are only finished with the next one.
+export type Stop = {kind: 'stop'; skip?: boolean}
 export type FromSim =
   | Strands | Pose | CaseState
   | {kind: 'answer'; ticket: number; value?: any; error?: string; notices: Notice[]}

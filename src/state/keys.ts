@@ -16,18 +16,20 @@ export function useKeys() {
   useEffect(() => {
     const press = (e: KeyboardEvent) => {
       const {state} = lab, at = e.target as HTMLElement, mod = e.metaKey || e.ctrlKey, key = e.key.toLowerCase()
-      const typing = at.matches('input:not([type=range]), textarea, [contenteditable]')
+      const typing = at.matches('input:not([type=range]), textarea, [contenteditable]'), back = !typing || at.dataset.done !== undefined
       if (mod && key === 'k') { e.preventDefault(); lab.store.set({menu: !state.menu}); return }
-      if (mod && key === 'z' && !typing) { e.preventDefault(); if (e.shiftKey) lab.redo(); else lab.undo(); return }
-      if (mod && key === 'y' && !typing) { e.preventDefault(); lab.redo(); return }
+      if (mod && key === 'z' && back) { e.preventDefault(); if (e.shiftKey) lab.redo(); else lab.undo(); return }
+      if (mod && key === 'y' && back) { e.preventDefault(); lab.redo(); return }
       if (typing || mod || e.altKey || document.querySelector('[role=dialog][data-open], [role=alertdialog][data-open]')) return
       if (key === 'escape') {
-        if (state.alone) lab.hide(false); else if (state.growing) lab.stopGrowing(); else if (state.tool !== 'look') lab.setTool('look')
+        if (state.alone) lab.hide(false); else if (state.growing || state.rising) lab.stopHere()
+        // The tool that a view starts with belongs to it. It stays in the hand.
+        else if (state.tool !== 'look' && state.tool !== viewOf(state.workspace).first) lab.setTool('look')
         else if (lab.case?.selected) lab.leave(); else if (state.panel) lab.show(null)
         return
       }
       const slider = at.matches('input[type=range]'), control = at.closest('button, a, [role=tab], [role=switch], [role=menuitem]')
-      if (key === ' ' && !control && !slider) { if (state.growing) lab.stopGrowing(); else void lab.grow() }
+      if (key === ' ' && !control && !slider) { if (state.growing || state.rising) lab.stopHere(); else void lab.grow() }
       else if (sides[key]) lab.face(sides[key])
       else if (key === 'p' || key === 'h') {
         const tool = key === 'p' ? 'pull' : 'hair'

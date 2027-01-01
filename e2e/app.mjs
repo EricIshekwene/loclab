@@ -10,6 +10,8 @@ import {test as base, expect} from '@playwright/test'
 export {expect}
 const load = createRequire(import.meta.url)
 export const {setting, stock, lockable, stages, stageLengths, stageDiameters, patterns} = load('../lab/settings.js')
+// Where a value lies on its slider.
+const {placeOf, valueAt} = load('../lab/scale.js')
 // Settings that can't be larger than another one.
 const {relations} = load('../lab/scalp/evidence.js'), limitedBy = Object.fromEntries(relations.map(r => ['scalp.' + r.low, 'scalp.' + r.high]))
 
@@ -43,7 +45,7 @@ export class Studio {
   // The usual case in the usual view, with nothing open.
   async fresh(workspace) {
     this.trouble.length = 0
-    if (!this.page) await this.open(workspace === 'pair' ? '/two-locs' : '/')
+    if (!this.page) await this.open({pair: '/two-locs', scalp: '/scalp'}[workspace] ?? '/')
     await this.page.mouse.move(2, 2)
     // Close what a test left open.
     await this.page.keyboard.press('Escape'); await this.page.keyboard.press('Escape')
@@ -51,8 +53,11 @@ export class Studio {
       const {lab} = window
       lab.stopGrowing(); lab.store.set({menu: false, dialog: ''}); lab.collect(false); lab.show(null)
       await lab.open(workspace)
-      lab.setTool('look'); lab.setLayer('hair'); lab.leave()
-      lab.hide(false); lab.setView({light: 'studio', felt: true, shadows: true, grid: false, flat: false, finest: false, probes: false, trace: false})
+      lab.setLayer('hair'); lab.leave()
+      // In the Scalp view the hand pulls hairs from the start.
+      lab.setTool(workspace === 'scalp' ? 'hair' : 'look')
+      // Without a graphics card the shadows of single hairs cost most of the time of a picture.
+      lab.hide(false); lab.setView({light: 'studio', felt: true, shadows: workspace !== 'scalp', grid: false, flat: false, finest: false, probes: false, trace: false})
       await lab.ask('lockAll', false); await lab.ask('releasePulls')
       await lab.ask('loadPreset', 3, true)
       lab.setSpan(365)
@@ -74,6 +79,8 @@ export class Studio {
 
   // What the simulator has. `read` runs in the page.
   look(read, argument) { return this.page.evaluate(read, argument) }
+  // Asks the simulator of the view on screen.
+  ask(method, ...args) { return this.look(([method, args]) => lab.ask(method, ...args), [method, args]) }
   value(key) { return this.page.evaluate(key => lab.case.settings[key], key) }
   values() { return this.page.evaluate(() => ({...lab.case.settings})) }
 
@@ -153,11 +160,11 @@ export class Studio {
     const usual = await this.usual(key), top = limitedBy[key] ? await this.value(limitedBy[key]) : max, field = row.getByRole('textbox')
     const typed = [.3, .45, .6, .2, .1].map(grid).find(v => Math.abs(v - usual) > step && v <= top)
     // Not to where it was: there is nothing to reset then.
-    const share = Math.abs((usual - min) / (max - min) - .8) < .1 ? .5 : .8, far = (Math.min(min + share * (max - min), top) - min) / (max - min)
+    const place = value => placeOf(setting[key], value), share = Math.abs(place(usual) - .8) < .1 ? .5 : .8, far = Math.min(valueAt(setting[key], share), top)
     await field.fill(String(this.shown(key, typed))); await field.press('Enter')
     await expect.poll(reads, `${key} typed`).toBeCloseTo(typed, 5)
     await this.slide(key, share)
-    await expect.poll(async () => Math.abs((await reads() - min) / (max - min) - far), `${key} slid to ${100 * share} %`).toBeLessThan(.04 + step / (max - min))
+    await expect.poll(async () => Math.abs(place(await reads()) - place(far)), `${key} slid to ${100 * share} %`).toBeLessThan(.04 + place(far) - place(far - step))
     await row.getByRole('button', {name: 'Reset ' + label.toLowerCase(), exact: true}).click()
     await expect.poll(reads, `${key} back to usual`).toBeCloseTo(usual, 5)
     if (!lockable.includes(key)) return

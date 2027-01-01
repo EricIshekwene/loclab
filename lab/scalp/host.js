@@ -47,7 +47,7 @@ export const limits=[
  * @param {number[]} target - wanted place [mm]
  * @param {number} dt - time that has passed [s]
  * @param {number} speed - fastest movement [mm/s]
- * @returns {number[]} at
+ * @returns {number[]} at [mm]
  * @equation step = min(distance, speed x dt) along the straight line
  * @source this file
  * @limits host-hand-speed
@@ -73,8 +73,8 @@ export class Host{
  /** Sets up an empty host. `plant` gives it a scalp.
   * @param {object} options - what it works with [see below]
   * @param {(object|null)} options.engine - LabEngine of sim-engine.js, or null when there are no locs [none]
-  * @param {Function} options.hairs - hairs(slot) -> {points, stride, steps, lengths, loose, generation, phaseOf}: drawn hairs of a loc or plot at rest, see `drawn` in index.js
-  * @param {Function} options.life - life(owner, serial) -> {at, startMm, rate}: life of an untouched hair, see `stateAt` in ledger.js
+  * @param {Function} options.hairs - hairs(slot) -> {points, stride, steps, lengths, loose, generation, phaseOf}: drawn hairs of a loc or plot at rest, see `drawn` in index.js [mm]
+  * @param {Function} options.life - life(owner, serial) -> {at, startMm, rate}: life of an untouched hair, see `stateAt` in ledger.js [days, mm, mm/day]
   * @returns {Host} host without a scalp
   * @equation none, bookkeeping
   * @source this file
@@ -85,9 +85,50 @@ export class Host{
   this.scalp=null;this.pieces=[];this.away=new Set();this.count=0;this.peakN=0;this.slipMm=0;this.revision=0
   this.since={release:0,break:0,cut:0,first:null}
   this.known={size:-1,day:-1,away:-1,from:null,list:[],by:new Map()};this.told={scalp:null,hair:'',facts:null}
-  /** What the loc engine asks: movement of the skin under a point, its largest movement anywhere, that of the root of a loc, and the neck of a loc that moves by itself. */
   const host=this
-  this.facade={lift:(p,out)=>host.scalp.lift(p,out),rootOf:id=>host.scalp.rootOf(id),neckOf:id=>host.scalp.neckOf(id),stirs:id=>host.scalp.stirs(id),get most(){return host.scalp.most}}
+  // What the rods ask of the skin. It always answers for the scalp that the case has at that moment.
+  this.facade={
+   /** Movement of the skin under a point.
+    * @param {ArrayLike<number>} p - the point [mm]
+    * @param {number[]} out - receives the movement [mm]
+    * @returns {boolean} see `Scalp.lift`
+    * @equation none, passes the question on
+    * @source `lift` in index.js
+    * @limits none
+    */
+   lift:(p,out)=>host.scalp.lift(p,out),
+   /** Movement of the root of a loc.
+    * @param {string} id - name of the loc [none]
+    * @returns {(object|null)} {origin, shift, matrix}, the scalp's own object, which it goes on changing; null when the root is at rest [mm, none]
+    * @equation none, passes the question on
+    * @source `rootOf` in index.js
+    * @limits none
+    */
+   rootOf:id=>host.scalp.rootOf(id),
+   /** Neck of a loc that moves by itself.
+    * @param {string} id - name of the loc [none]
+    * @returns {(object|null)} see `Neck` in neck.js, or null when the neck follows the skin [mm, N]
+    * @equation none, passes the question on
+    * @source `neckOf` in index.js
+    * @limits none
+    */
+   neckOf:id=>host.scalp.neckOf(id),
+   /** Does the skin under a loc still move?
+    * @param {string} id - name of the loc [none]
+    * @returns {boolean} true while it does [none]
+    * @equation none, passes the question on
+    * @source `stirs` in index.js
+    * @limits none
+    */
+   stirs:id=>host.scalp.stirs(id),
+   /** Largest movement of the skin anywhere.
+    * @returns {number} length of the longest movement [mm]
+    * @equation none, passes the question on
+    * @source `most` in index.js
+    * @limits none
+    */
+   get most(){return host.scalp.most}
+  }
  }
 
  // ---- Setting up ----------------------------------------------------------
@@ -150,7 +191,7 @@ export class Host{
   * @limits none
   */
  step(world,released){
-  const {scalp}=this,{first=false,...hand}=world.hand??{}
+  const {scalp}=this,{first=false,...hand}=world.hand??{} // not a limit: a step without a hand; only the first step of a hold says so
   if(first)this.begin()
   scalp.step({...world,hand:world.hand?hand:null})
   this.slipMm=scalp.takeSlip()
@@ -171,8 +212,8 @@ export class Host{
   */
  fall({before,head,gravity,dt,hand,touch}){return stepPieces(this.pieces,before,head,gravity,dt,hand,touch)}
  /** Finds the balance of the skin at once, without a hand, for a case that is stopped. The locs are moved afterwards, see `homeward` in rods.js.
-  * @param {object} world - as in `step`
-  * @param {object[]} released - single hairs, as in `step`
+  * @param {object} world - as in `step` [as in `step`]
+  * @param {object[]} released - single hairs, as in `step` [none]
   * @returns {object[]} what gave, see `take`
   * @equation see `Scalp.still`
   * @source index.js
@@ -194,7 +235,7 @@ export class Host{
  // ---- Single hairs --------------------------------------------------------
 
  /** What a hand does that holds a single hair.
-  * @param {object} record - released hair: id, owner, serial, state, shift [see lab/individual.js]
+  * @param {object} record - released hair: id, owner, serial, state, shift, see lab/individual.js [mm, none]
   * @param {number} index - number of its held point [none]
   * @returns {object} hand of kind 'hair' without a target, see `step` in index.js [mm]
   * @equation contour = length from the pore to the held point
@@ -234,12 +275,14 @@ export class Host{
   const gap=hand.target.map((x,k)=>x-line[index][k]),far=hypot(...gap)
   if(!(far>1e-6))return line
   const share=min(1,(r.stretchMm+r.slipMm+choices.taut)/far)
+  const drawn=[]
   let along=0
-  return line.map((p,i)=>{
+  for(let i=0;i<line.length;i++){
    if(i)along+=state.lengths[i-1]
    const w=share*min(1,along/hand.contour)
-   return p.map((x,k)=>x+w*gap[k])
-  })
+   drawn.push(line[i].map((x,k)=>x+w*gap[k]))
+  }
+  return drawn
  }
  /** Cuts a single hair short.
   * @param {object} record - released hair; its state is shortened [none]
@@ -377,6 +420,7 @@ export class Host{
  rootFacts(owner,serial){
   const {scalp,told}=this,hair=scalp.nameOf(owner,serial)
   if(told.scalp===scalp&&told.hair===hair)return told.facts
+  // not a limit: the owner is a loc, or else a plot of single hairs
   const slot=scalp.locs.get(owner)?.strand??scalp.plots.get(owner),{points,stride,steps,lengths}=scalp.drawn(slot),j=serial*(steps+1)*stride,pore=Array.from(points.subarray(j,j+3))
   const root=scalp.hairRoot({owner,serial,pore,end:pore,contour:lengths[serial]}),{records}=scalp.learn(owner),one={u:[root.uv[0]],v:[root.uv[1]]}
   for(const key of rootKeys)one[key]=[root[key]]
@@ -417,10 +461,11 @@ export class Host{
   const root=this.scalp.rootOf(h.id)
   if(!root)return h
   const {origin:o,shift:s,matrix:M}=root,step=h.L/(h.line.length-1)
-  const line=h.line.map((p,j)=>{
-   const w=1/(1+(j*step/(6+.95*h.r))**5),A=Array.from(M,(x,i)=>w*x+(i%4===0?1-w:0)),b=p.map((x,k)=>x-o[k]-w*s[k])
-   return solve3(A,b).map((x,k)=>x+o[k])
-  })
+  const line=[]
+  for(let j=0;j<h.line.length;j++){
+   const w=1/(1+(j*step/(6+.95*h.r))**5),A=Array.from(M,(x,i)=>w*x+(i%4===0?1-w:0)),b=h.line[j].map((x,k)=>x-o[k]-w*s[k])
+   line.push(solve3(A,b).map((x,k)=>x+o[k]))
+  }
   return {...h,line,_mat:h._mat,_start:h._start}
  }
 
@@ -450,7 +495,15 @@ export class Host{
  * @limits checks names, sizes and numbers; whether it fits the case shows when it is planted
  */
 export function readHost(record){
- const saved=unpacked(record),fail=what=>{throw Error('The scalp in this file is damaged: '+what)}
+ const saved=unpacked(record)
+ /** Turns the file down.
+  * @param {string} what - what is wrong with it, for the person who opens it [none]
+  * @returns {never} throws an error
+  * @equation none, bookkeeping
+  * @source this file
+  * @limits none
+  */
+ const fail=what=>{throw Error('The scalp in this file is damaged: '+what)}
  /** Looks for numbers that are none, anywhere in the data.
   * @param {*} x - plain data [none]
   * @returns {boolean} true when every number is one

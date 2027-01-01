@@ -16,7 +16,10 @@ export const limits=[
 ]
 
 /** Place of a drawn point along its loc.
- * @param {object} strands - hairs of one loc, result of `packHairs` in lab/strands.js [none]
+ * @param {object} strands - hairs of one loc, result of `packHairs` in lab/strands.js
+ * @param {(Uint32Array|undefined)} strands.pack - points packed into four words of 32 bits, used when `place` is missing [none]
+ * @param {(Float32Array|undefined)} strands.place - points as four plain numbers, the fourth is the joint [mm, none]
+ * @param {number} strands.joints - number of the last joint of the guide [none]
  * @param {number} v - number of the point [none]
  * @returns {number} joint of the guide, with a fraction [none]
  * @equation packed: (a / 32767 / 2 + 1 / 2) x joints, a = fourth number of the point in 16 bits

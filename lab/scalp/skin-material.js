@@ -752,8 +752,8 @@ export function createSkin({settings={},shared=scalpUniforms(),tiles=skinTiles()
 /** Turn plain arrays from geometry.js into a THREE geometry with the attribute names of these materials.
  * @param {object} arrays - position, normal, index and any of uv, cut, near, far, offset, axis, along, core, part, depth [mm]
  * @returns {object} THREE.BufferGeometry; one without any attribute when there are no points, which THREE does not draw [none]
- * @equation numbers per point = numbers / points
- * @source none
+ * @equation none, bookkeeping: numbers per point follow from the length of a list
+ * @source this file
  * @limits none
  */
 export function bufferGeometry(arrays){

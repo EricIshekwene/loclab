@@ -3,8 +3,11 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {loadEngine} from '../engine.js'
 import {hairId} from '../follicles.js'
+import {setting} from '../settings.js'
 import {Simulation} from '../simulation.js'
 import {boxOf, caseFormat, limits, motionFormat, readyHair, regions, Square, squareId, squareKeys, squareSettings, standOf} from './square.js'
+import {rootKeys} from './strand.js'
+import {squareUses} from './square-settings.js'
 
 const engine = await loadEngine()
 await readyHair()
@@ -92,7 +95,7 @@ test('growing: length on day 0, then every hole by its own clock', () => {
 })
 
 test('a pointer takes the hair under it, and the pull goes through that hair into the skin', () => {
-  const square = fresh(), k = free(square), id = hairId({id: squareId}, k), forces = []
+  const square = fresh({'square.hairMm': 20}), k = free(square), id = hairId({id: squareId}, k), forces = []
   pull(square, k, 60, .1, () => {
     const {pullN, largestN, liftMm, hair} = square.readings
     assert.equal(hair, id)
@@ -110,23 +113,41 @@ test('a pointer takes the hair under it, and the pull goes through that hair int
   assert.equal(square.living.lost().length, 0)
 })
 
+test('the short hair of the usual square can be pulled as well', () => {
+  const square = fresh(), {lengths, phase, count, steps, plot} = square.stand
+  assert(max(...lengths) <= square.settings['square.hairMm'] + 1e-6 && square.settings['square.hairMm'] < 12, 'the hair is short enough to see the skin')
+  const k = lengths.findIndex((mm, i) => mm > 5 && !phase[i])
+  assert(k >= 0 && k < count); square.takeHair(k)
+  assert.equal(square.currentHair().state.line.length, steps + 1)
+  square.stir()
+  const at = square.hold({kind: 'hair'}), seen = []
+  for (let i = 1; i <= 400 && !square.living.lost().length; i++) { square.drag(at.map((x, c) => x + .05 * i * plot.n[c])); square.integrate(); seen.push([square.readings.pullN, square.readings.liftMm]) }
+  const [lost] = square.living.lost(), peak = square.readings.peakN
+  // It comes out or snaps at the pull of any other hair: the length outside the skin changes only the way until it is tight.
+  assert(lost && peak > .1 && peak < 1.2, `${peak} N`)
+  assert(seen.some(([, mm]) => mm > .5), 'the skin rises under it')
+})
+
 test('the same hair in the same skin takes the same force as in the view of two locs', () => {
   // One hair of a loc is taken there. The square is laid under that loc and one of its holes gets the same root and the same hair.
   const pair = new Simulation(engine, 'pair').open(), [h] = pair.owners(), serial = 40
   pair.choose(h.id); pair.takeHair(serial)
   const f = structuredClone(pair.currentHair()), root = pair.living.scalp.learn(h.id).records
   const square = new Square(engine).open({'square.u': +h.box[0].toFixed(2), 'square.v': +h.box[1].toFixed(2)}, pair), k = 300, id = hairId({id: squareId}, k), own = square.living.scalp.learn(squareId).records
-  for (const key of ['wide', 'thin', 'holdFactor', 'phase', 'weak', 'rootLength']) own[key][k] = root[key][serial]
+  for (const key of rootKeys) own[key][k] = root[key][serial]
   square.released = [{...structuredClone(f), id, owner: squareId, serial: k}]; square.hair = id
   const run = sim => {
     const up = square.stand.plot.n, out = []
     sim.stir()
     const at = sim.hold({kind: 'hair'})
-    for (let i = 1; i <= 150; i++) { sim.drag(at.map((x, c) => x + .1 * i * up[c])); sim.integrate(); if (i % 15 === 0) out.push([sim.readings.pullN, sim.readings.liftMm, sim.living.lost().length]) }
+    // Until it comes out or snaps. After that only the skin moves on.
+    for (let i = 1; i <= 300 && !sim.living.lost().length; i++) { sim.drag(at.map((x, c) => x + .1 * i * up[c])); sim.integrate(); if (i % 5 === 0) out.push([sim.readings.pullN, sim.readings.liftMm, sim.living.lost().length]) }
+    out.push([sim.readings.peakN, 0, sim.living.lost()[0]?.state])
     return out
   }
   const there = run(pair), here = run(square)
-  assert(Math.max(...there.map(x => x[0])) > .02, 'the pull is too small to compare') // it may have come out before the end
+  assert(there.at(-1)[0] > .1 && there.at(-1)[2], 'the pull is too small to compare')
+  assert.equal(here.length, there.length, 'it gives in the same step')
   for (const [i, [n, mm, lost]] of there.entries()) {
     assert(abs(here[i][0] - n) <= .01 * n + 1e-6, `${here[i][0]} N, with two locs ${n} N`)
     assert(abs(here[i][1] - mm) <= .02 * mm + 1e-4, `${here[i][1]} mm, with two locs ${mm} mm`)
@@ -216,7 +237,7 @@ test('a stub grows on, and what is done to loose hair on certain days reaches th
 })
 
 test('undo, a saved file and a replay give the same numbers to the last digit', () => {
-  const square = fresh(), k = free(square)
+  const square = fresh({'square.hairMm': 20}), k = free(square)
   assert.equal(square.snapshot().version, caseFormat)
   pull(square, k, 80)
   const middle = everything(square), file = plain(square.snapshot({camera: null}))
@@ -243,8 +264,30 @@ test('undo, a saved file and a replay give the same numbers to the last digit', 
   assert.equal(square.released.length, 1)
 })
 
+test('the next hair that is taken sends the one before back, and a cut stays a cut', () => {
+  const square = fresh({'square.hairMm': 20}), a = free(square), b = free(square, .7, a + 1), c = free(square, .7, b + 1), whole = square.standing(a), out = () => square.released.map(r => r.serial)
+  pull(square, a, 20); square.letGo()
+  assert.deepEqual(out(), [a])
+  // The next click takes one step to undo, and that brings the first hair back into the hand.
+  square.takeHair(b)
+  assert.deepEqual(out(), [b]); assert.equal(square.hair, hairId({id: squareId}, b)); assert.equal(square.standing(a), whole)
+  square.undo(); assert.deepEqual(out(), [a])
+  square.redo(); assert.deepEqual(out(), [b])
+  // A cut hair leaves its stub, also when the next one is taken.
+  square.living.scalp.ledger.record({type: 'cut', hair: hairId({id: squareId}, b), arcMm: 8, forceN: .05}, square.settings.ageDays)
+  square.takeHair(c)
+  assert.deepEqual(out(), [c]); assert(square.standing(b) > 0 && square.standing(b) < whole); assert.equal(square.living.lost().length, 1)
+  // The same hair once more changes nothing.
+  square.takeHair(c); assert.deepEqual(out(), [c])
+  // A hand that closes on the next hair does the same, and one step back brings the hair before.
+  square.undo(); square.undo(); assert.deepEqual(out(), [a])
+  pull(square, c, 3); assert.deepEqual(out(), [c]); square.letGo(); assert.deepEqual(out(), [c])
+  pull(square, a, 3); assert.deepEqual(out(), [a]); square.letGo()
+  square.undo(); assert.deepEqual(out(), [c])
+})
+
 test('a file with a wrong hair is turned down, and the case stays as it was', () => {
-  const square = fresh(), k = free(square)
+  const square = fresh({'square.hairMm': 20}), k = free(square)
   pull(square, k, 10)
   const good = plain(square.snapshot()), now = everything(square)
   for (const spoil of [
@@ -281,6 +324,18 @@ test('places by name, and settings that are checked', () => {
   for (const {key, value} of squareSettings) assert.equal(square.settings[key], value)
 })
 
+test('the list of settings that change these hairs is complete, and holds no other', () => {
+  // On an old head and after five years every law of growth has a say.
+  const {settings} = new Square(engine), now = {...settings, 'square.side': 10, 'hair.age': 80, ageDays: 1826}
+  const look = change => { const {key, white} = standOf({...now, ...change}); return key + white.join('') }
+  const usual = look({}), changes = []
+  for (const {key, min: low, max: high, step = 1, options, group} of Object.values(setting)) {
+    if (group === 'scalp' || group === 'square' || key === 'ageDays' || now[key] === undefined) continue
+    const value = now[key], next = typeof value === 'boolean' ? !value : options ? Number(!value) : value + (high - value > value - low ? 1 : -1) * max(step, Math.round((high - low) / 4 / step) * step)
+    if (look({[key]: next}) !== usual) changes.push(key)
+  }
+  assert.deepEqual(changes.sort(), [...squareUses].sort())
+})
 test('every limit is a full entry', () => {
   for (const entry of limits) for (const key of ['id', 'where', 'what', 'why', 'effect', 'evidence']) assert(entry[key], entry.id + ' ' + key)
   assert.equal(new Set(limits.map(l => l.id)).size, limits.length)
@@ -288,7 +343,8 @@ test('every limit is a full entry', () => {
 
 test('opening the square a second time answers at once', () => {
   const head = new Simulation(engine, 'pair').open(), square = new Square(engine).open(undefined, head)
-  const start = performance.now()
-  square.adopt(head)
-  assert(performance.now() - start < 50)
+  // The quickest of five, because other programs may be running at the same time.
+  let quickest = Infinity
+  for (let i = 0; i < 5; i++) { const start = performance.now(); square.adopt(head); quickest = min(quickest, performance.now() - start) }
+  assert(quickest < 50, `it took ${quickest} ms`)
 })

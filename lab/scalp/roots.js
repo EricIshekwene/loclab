@@ -70,14 +70,14 @@ export function reachOf(line,end,share){
   let best=Infinity,at=0
   for(let j=1,arc=0;j<line.length;j++){
    const a=line[j-1],b=line[j],x=b[0]-a[0],y=b[1]-a[1],z=b[2]-a[2],long=hypot(x,y,z),p=end[3*i]-a[0],q=end[3*i+1]-a[1],r=end[3*i+2]-a[2]
-   const t=Math.min(1,Math.max(0,(p*x+q*y+r*z)/(long*long||1))),far=hypot(p-t*x,q-t*y,r-t*z)
+   const t=Math.min(1,Math.max(0,(p*x+q*y+r*z)/(long*long||1))),far=hypot(p-t*x,q-t*y,r-t*z) // not a limit: the nearest place of a piece lies between its two ends; a piece without length has only one
    if(far<best){best=far;at=arc+t*long}
    arc+=long
   }
   arcs[i]=at
  }
  arcs.sort()
- return n?arcs[Math.floor(share*(n-1))]:0
+ return n?arcs[Math.floor(share*(n-1))]:0 // not a limit: a loc without root hairs is reached by none
 }
 
 /** Point of a line at a length from its start.

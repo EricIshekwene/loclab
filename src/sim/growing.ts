@@ -10,18 +10,27 @@ import type {Settings} from './protocol'
 type Sim = InstanceType<typeof Simulation>
 type Hand = (message: object) => Promise<any>
 interface Case { settings: Settings; edits: unknown; pair: string[]; events: unknown[] }
-export interface Watch { onRound(round: {day: number; from: number; to: number}): void; stopped(): boolean }
+// `stopped` = somebody has had enough, `skipped` = something newer is waiting.
+export interface Watch { onRound(round: {day: number; from: number; to: number}): void; stopped(): boolean; skipped(): boolean }
 
-/** The part of a worker that draws hairs. Gives a function that answers what the simulator asks through their own port, and says whether a message was for it. */
-export function help(port: MessagePort): (data: any) => boolean {
+/** The part of a worker that draws hairs. `takes` answers what the simulator asks through their own port, and says whether a message was for it.
+ * `rest` tells how long finished hairs should wait [ms]: while locs grow, the next round comes first. */
+export function help(port: MessagePort) {
   const work = helper()
-  return data => {
-    if (data.kind !== 'grow') return false
-    try { port.postMessage({kind: 'grown', ticket: data.ticket, answer: work(data.message)}) }
-    catch (error) { port.postMessage({kind: 'grown', ticket: data.ticket, error: error instanceof Error ? error.message : String(error)}) }
-    return true
+  let until = 0
+  return {
+    takes(data: any) {
+      if (data.kind !== 'grow') return false
+      try { port.postMessage({kind: 'grown', ticket: data.ticket, answer: work(data.message)}) }
+      catch (error) { port.postMessage({kind: 'grown', ticket: data.ticket, error: error instanceof Error ? error.message : String(error)}) }
+      // The next round follows at once. When none comes, growing was given up.
+      until = data.message.last ? 0 : performance.now() + 1500
+      return true
+    },
+    get rest() { return Math.max(0, until - performance.now()) },
   }
 }
+const skip = Symbol('skip')
 
 /** The simulator's part. */
 export class Crew {
@@ -57,15 +66,19 @@ export class Crew {
     return !next || !(await this.grow(sim, next, watch)).stopped
   }
 
-  /** After any other action: grows what its case still needs. When that is stopped, the case stays on the day that all locs have reached. */
+  /** After any other action: grows what its case still needs. When that is stopped, the case stays on the day that all locs have reached.
+   * False when something newer took its place: then `due` still says what is missing. */
   async after(sim: Sim, watch: Watch) {
-    if (!sim.due) return
+    if (!sim.due) return true
     try {
       const pair = sim.due.resetSections ? sim.homePair : sim.pair
-      const {day, stopped} = await this.grow(sim, {settings: sim.settings, edits: sim.edits, pair, events: sim.events}, watch)
+      const {day, stopped} = await this.grow(sim, {settings: sim.settings, edits: sim.edits, pair, events: sim.events},
+        {...watch, stopped() { if (watch.skipped()) throw skip; return watch.stopped() }})
       sim.finish(day)
       if (stopped) sim.notice('Growing was stopped on day ' + day.toLocaleString('en-US') + '.')
+      return true
     } catch (error) {
+      if (error === skip) return false
       // The case goes back to what it was before the action.
       sim.due = null
       if (sim.canUndo) { sim.undo(); sim.future.pop() }

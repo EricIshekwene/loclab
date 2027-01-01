@@ -191,16 +191,18 @@ export class CameraRig {
     return {yaw, pitch, target: new THREE.Vector3(x, y, middle).applyQuaternion(orient(yaw, pitch)), distance: clamp(far - middle, 20, 60000), lens: this.camera.fov}
   }
 
-  // The ray under a point of the canvas, in pixels.
+  // The ray under a point of the canvas, in pixels. The small shifts of a smooth
+  // picture cancel out in what is seen, so they don't count for the pointer.
   ray(x: number, y: number, out = new THREE.Raycaster()) {
-    out.setFromCamera(new THREE.Vector2(x / this.width * 2 - 1, 1 - y / this.height * 2), this.camera)
+    const {jitter} = this
+    out.setFromCamera(new THREE.Vector2((x - jitter.x) / this.width * 2 - 1, 1 - (y - jitter.y) / this.height * 2), this.camera)
     return out
   }
   // Where a point of the world is on the canvas, in pixels. `z` is its depth.
   project(p: THREE.Vector3) {
     const v = spot.copy(p).applyMatrix4(this.camera.matrixWorldInverse), depth = -v.z
     v.applyMatrix4(this.camera.projectionMatrix)
-    return {x: (v.x + 1) / 2 * this.width, y: (1 - v.y) / 2 * this.height, depth}
+    return {x: (v.x + 1) / 2 * this.width + this.jitter.x, y: (1 - v.y) / 2 * this.height + this.jitter.y, depth}
   }
 
   // Saved cases describe the camera by its height in mm, as earlier versions did.

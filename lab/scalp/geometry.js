@@ -38,7 +38,7 @@ export const limits=[
   why:'Each root has about 1,000 points.',effect:'A long cut shows fewer roots than exist. The number is returned, never hidden.',evidence:'assumption'},
  {id:'root-band',where:'cutaway, rootsNear, removes',what:'Roots are drawn when their opening lies between 0.9 mm in front of the cut and 0.1 mm behind it (block: 0.9 mm behind, 0.05 mm in front) and at least 0.3 mm from both ends of the cut.',
   why:'They stand in front of the cut face like roots freed by a dissection.',effect:'Roots further away are left out.',evidence:'assumption'},
- {id:'block-roots',where:'block',what:'Roots that open within 0.45 mm of a cut face are moved onto it, and what sticks out of or behind the face is pressed to a quarter. Glands and muscles are turned until they lie along the face. At most `maximum` roots (default 160) are drawn, nearest first, the rest are counted in `skipped`.',
+ {id:'block-roots',where:'block',what:'Roots that open within 0.45 mm of a cut face are moved onto it, and what sticks out of or behind the face is pressed to a quarter. Glands and muscles are turned until they lie along the face. Near a corner of the block they end at the other cut face, as if the knife had gone through them. At most `maximum` roots (default 160) are drawn, nearest first, the rest are counted in `skipped`.',
   why:'A cut lays open the roots it passes. Deeper ones would be hidden in the block.',effect:'The hair above the skin and its root in the face are up to 0.45 mm apart. A strongly bent root looks flatter than it is.',evidence:'assumption'},
  {id:'block-floor',where:'block',what:'The block ends at the inner face of the skull.',
   why:'The research covers the scalp and the skull.',effect:'Nothing under the bone is shown.',evidence:'derived'},
@@ -612,7 +612,7 @@ function labelsAt(point,normal,bounds){
  */
  return layerOrder.flatMap((layer,k)=>{
   const top=k?bounds[k-1]:0,thick=bounds[k]-top // not a limit: the first layer starts at the skin
-  if(thick<.01)return []
+  if(thick<.01)return [] // not a limit: a layer that is missing here gets no name
   const depth=layer==='skull'?top+min(.5,thick/2):top+thick/2 // not a limit: the bone label sits near its surface so it stays in view
   return [{layer,title:layerLook[layer].title,words:layerLook[layer].words,thicknessMm:thick,depthMm:depth,point:point.map((x,i)=>x-normal[i]*depth)}]
  })
@@ -622,7 +622,7 @@ function labelsAt(point,normal,bounds){
  * @param {object} options - what to build [none]
  * @param {function} options.surface - (u, v, out) => point on the skin [mm]
  * @param {function} options.tissueAt - (u, v, settings) => thickness of every layer [mm]
- * @param {object} [options.settings={}] - scalp settings [see settings.js]
+ * @param {object} [options.settings={}] - scalp settings [units in settings.js]
  * @param {number[]} options.box - middle u, middle v, width, height of the section [rad]
  * @param {boolean[]} [options.open=[true,true,true,true]] - which sides are cut: front, side of larger u, back, side of smaller u [none]
  * @param {object} [options.records=null] - root records of the hairs in this section [mm, deg]
@@ -676,6 +676,8 @@ export function block({surface,tissueAt,settings={},box,open=[true,true,true,tru
   left=once.size-chosen.length
   // Copies of the records with each opening moved onto its cut face. Glands and muscles lean along the face.
   const moved={...records,position:Float64Array.from(records.position),normal:Float32Array.from(records.normal)},lean=Float32Array.from(records.bend)
+  // The two cut faces that meet each side at its corners, as planes.
+  const beside=corners.map((_,side)=>[[side,(side+3)%4],[(side+1)%4,(side+1)%4]].filter(([,next])=>open[next]).map(([corner,next])=>({point:read(...corners[corner]).point,out:outwardOf(read,corners[corner],next,box)})))
   for(const {k,on,site,side} of chosen){
    const toward=outwardOf(read,on,side,box)
    for(let a=0;a<3;a++){moved.position[3*k+a]=site.point[a]+.03*toward[a];moved.normal[3*k+a]=site.normal[a]}
@@ -699,7 +701,39 @@ export function block({surface,tissueAt,settings={},box,open=[true,true,true,tru
    }
    return {...line,points}
   }
-  roots=follicleTubes({records:{...moved,bend:lean},hairs:chosen.map(x=>x.k),path:flat,maximum,seed})
+/** How far a straight way from a root stays inside the block.
+ * @param {number} k - number of the hair [index]
+ * @param {number[]} from - start of the way [mm]
+ * @param {number[]} way - its direction, unit vector [none]
+ * @returns {number} length up to the first cut face beside its own one; Infinity when it meets none [mm]
+ * @equation (c + 0.03 n - from) . n / (way . n), c = corner, n = direction out of the face
+ * @source geometry
+ * @limits see limits: block-roots
+ */
+  const room=(k,from,way)=>{
+   let least=Infinity
+   for(const {point,out} of beside[place.get(k).side]){
+    const w=way[0]*out[0]+way[1]*out[1]+way[2]*out[2]
+    if(w>1e-6)least=min(least,max(0,((point[0]-from[0])*out[0]+(point[1]-from[1])*out[1]+(point[2]-from[2])*out[2]+.03)/w)) // not a limit: a way that starts outside has no room
+   }
+   return least
+  }
+/** Cuts a point of a root off at the cut faces beside its own one.
+ * @param {number} k - number of the hair [index]
+ * @param {number[]} p - the point [mm]
+ * @returns {number[]} the point, or its nearest place 0.03 mm in front of the face when it lies further out [mm]
+ * @equation p - n max(0, (p - c) . n - 0.03)
+ * @source geometry
+ * @limits see limits: block-roots
+ */
+  const trim=(k,p)=>{
+   for(const {point,out} of beside[place.get(k).side]){
+    const far=(p[0]-point[0])*out[0]+(p[1]-point[1])*out[1]+(p[2]-point[2])*out[2]-.03
+    if(far>0)p=p.map((x,a)=>x-far*out[a])
+   }
+   return p
+  }
+  roots=follicleTubes({records:{...moved,bend:lean},hairs:chosen.map(x=>x.k),path:flat,maximum,seed,room,trim})
  }
  const face=open[0]?[box[0]+.72*half[0],box[1]-half[1]]:[box[0],box[1]],{point,normal,bounds}=read(...face)
  return {tissue:out.arrays(),skin:skinPatch({surface,box,step:fine,settings}),roots,skipped:left,labels:labelsAt(point,normal,bounds)}
@@ -895,12 +929,14 @@ export function follicleRadius(s,length,hair,resting=false){
  * @param {number} [options.seed=1] - seed for the glands [none]
  * @param {number} [options.sides=14] - corners of each circle [count]
  * @param {number} [options.samples=52] - circles along each root [count]
+ * @param {(function|null)} [options.room=null] - (k, from, way) gives how far a way from a root stays inside the piece, null when it ends nowhere [mm]
+ * @param {(function|null)} [options.trim=null] - (k, point) gives the point where the piece still has it, null when it ends nowhere [mm]
  * @returns {object} {position, normal, offset, axis, along, core, part, colour, depth, index, hairs, skipped}: part 0 growing root, 1 gland, 2 muscle, 3 resting root; offset runs from the middle line to the point; depth is measured below the opening [mm]
  * @equation circles round the root curve, carried along without twisting
  * @source shapes and sizes: 03-follicle, see follicleRadius, glandLobes, muscleBand
  * @limits see limits: root-count, root-profile, gland-shape, muscle-shape
  */
-export function follicleTubes({records,hairs,path,maximum=80,seed=1,sides=14,samples=52}){
+export function follicleTubes({records,hairs,path,maximum=80,seed=1,sides=14,samples=52,room=null,trim=null}){
  const chosen=hairs.slice(0,maximum),position=[],normal=[],offset=[],axis=[],along=[],core=[],part=[],colour=[],below=[],index=[],seen=new Set()
  const paint={0:hexToLinear('#C9A58F'),1:hexToLinear('#E2CFA4'),2:hexToLinear('#A8604F'),3:hexToLinear('#C9A58F')}
 /** Adds one point of a root, gland or muscle.
@@ -918,10 +954,13 @@ export function follicleTubes({records,hairs,path,maximum=80,seed=1,sides=14,sam
  * @limits none
  */
  const put=(p,n,o,t,s,rest,c,kind)=>{
+  if(trim){const q=trim(now,p);o=o.map((x,a)=>x+q[a]-p[a]);p=q}
   position.push(...p);normal.push(...n);offset.push(...o);axis.push(...t);along.push(s,rest);core.push(c);part.push(kind);colour.push(...paint[kind])
   return position.length/3-1
  }
+ let now=-1
  for(const k of chosen){
+  now=k
   const line=resample(path(records,k),samples),{points,arc}=line,length=arc[samples-1],resting=records.phase?.[k]>=2
   const pore=[records.position[3*k],records.position[3*k+1],records.position[3*k+2]],up=[records.normal[3*k],records.normal[3*k+1],records.normal[3*k+2]]
   const hair=((records.wide?.[k]??98)+(records.thin?.[k]??58))/4000
@@ -952,7 +991,8 @@ export function follicleTubes({records,hairs,path,maximum=80,seed=1,sides=14,sam
   const unit=records.unit?records.unit[k]:k
   if(!seen.has(unit)){
    seen.add(unit)
-   muscleBand(put,index,at(.4),pore,lean,up)
+   const foot=at(.4)
+   muscleBand(put,index,foot,pore,lean,up,room&&(way=>room(k,foot,way)))
   }
   for(let i=below.length;i<position.length/3;i++)below.push((pore[0]-position[3*i])*up[0]+(pore[1]-position[3*i+1])*up[1]+(pore[2]-position[3*i+2])*up[2])
  }
@@ -1066,21 +1106,24 @@ function glandLobes(put,index,middle,lean,up,seed,k){
  * @param {number[]} pore - opening of the root [mm]
  * @param {number[]} lean - unit side direction [none]
  * @param {number[]} up - outward skin normal [none]
- * @returns {number} length of the muscle [mm]
+ * @param {(function|null)} room - room(way) gives how far the muscle can go in this direction before the piece ends, null when it ends nowhere [mm]
+ * @returns {number} length of the muscle, up to the cut when it is cut off [mm]
  * @equation length = (depth of the foot - 0.13) / sin 30
  * @source 03-follicle G08, G12, P06, P32: 0.25 mm wide, 30 degrees to the skin, at 0.4 of the length, inside the bend
  * @limits see limits: muscle-shape
  */
-function muscleBand(put,index,foot,pore,lean,up){
- const depth=(pore[0]-foot[0])*up[0]+(pore[1]-foot[1])*up[1]+(pore[2]-foot[2])*up[2],length=max(.3,(depth-.13)/sin(PI/6))
+function muscleBand(put,index,foot,pore,lean,up,room=null){
+ const depth=(pore[0]-foot[0])*up[0]+(pore[1]-foot[1])*up[1]+(pore[2]-foot[2])*up[2],whole=max(.3,(depth-.13)/sin(PI/6))
  const along=lean.map((x,a)=>x*cos(PI/6)+up[a]*sin(PI/6)),wide=[up[1]*lean[2]-up[2]*lean[1],up[2]*lean[0]-up[0]*lean[2],up[0]*lean[1]-up[1]*lean[0]]
  const thick=[along[1]*wide[2]-along[2]*wide[1],along[2]*wide[0]-along[0]*wide[2],along[0]*wide[1]-along[1]*wide[0]],rings=14,sides=10
+ const length=min(whole,room?room(along):whole) // where the knife went through, see block-roots
+ if(length<=.12)return 0 // not a limit: it starts 0.12 mm beside the middle of the root, so nothing of it is inside the piece
  for(let i=0;i<=rings;i++){
-  const t=i/rings,sag=-.10*sin(PI*t),taper=.35+.65*sin(PI*min(1,.12+.88*t))**.6
-  const c=foot.map((x,a)=>x+(.12+t*(length-.12))*along[a]+sag*thick[a])
+  const t=i/rings*(length-.12)/(whole-.12),sag=-.10*sin(PI*t),taper=.35+.65*sin(PI*min(1,.12+.88*t))**.6
+  const c=foot.map((x,a)=>x+(.12+t*(whole-.12))*along[a]+sag*thick[a])
   for(let j=0;j<=sides;j++){
    const angle=2*PI*j/sides,o=wide.map((x,a)=>.125*taper*cos(angle)*x+.06*taper*sin(angle)*thick[a]),n=wide.map((x,a)=>cos(angle)/.125*x+sin(angle)/.06*thick[a]),size=hypot(...n)
-   const at=put(c.map((x,a)=>x+o[a]),n.map(x=>x/size),o,along,t*length,(1-t)*length,0,2)
+   const at=put(c.map((x,a)=>x+o[a]),n.map(x=>x/size),o,along,t*whole,length-t*whole,0,2)
    if(i&&j){const w=sides+1;index.push(at-w-1,at,at-1,at-w-1,at-w,at)}
   }
  }

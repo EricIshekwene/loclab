@@ -60,24 +60,41 @@ export const sees=(c,d)=>{const p=parts(...d);let sum=0;for(let i=0;i<9;i++)sum+
  * @limits none
  */
 export function seenFrom(position,index,d,cell){
- const steep=abs(d[2])>.9?[1,0,0]:[0,0,1],cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],unit=a=>{const l=hypot(...a);return a.map(x=>x/l)}
+ const steep=abs(d[2])>.9?[1,0,0]:[0,0,1] // not a limit: any direction that is not along the view will do
+ /** Vector that stands across two others.
+  * @param {number[]} a - vector [none]
+  * @param {number[]} b - vector [none]
+  * @returns {number[]} a x b [none]
+  * @equation definition
+  * @source geometry
+  * @limits none
+  */
+ const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]]
+ /** Vector of length 1 in the same direction.
+  * @param {number[]} a - vector, not zero [none]
+  * @returns {number[]} a / |a| [none]
+  * @equation definition
+  * @source geometry
+  * @limits none
+  */
+ const unit=a=>{const l=hypot(...a);return a.map(x=>x/l)}
  const across=unit(cross(steep,d)),up=cross(d,across),points=position.length/3,flat=new Float32Array(3*points),low=[Infinity,Infinity],high=[-Infinity,-Infinity]
  for(let i=0;i<points;i++){
   const x=position[3*i],y=position[3*i+1],z=position[3*i+2],a=x*across[0]+y*across[1]+z*across[2],b=x*up[0]+y*up[1]+z*up[2]
   flat[3*i]=a;flat[3*i+1]=b;flat[3*i+2]=x*d[0]+y*d[1]+z*d[2]
-  if(a<low[0])low[0]=a;if(b<low[1])low[1]=b;if(a>high[0])high[0]=a;if(b>high[1])high[1]=b
+  if(a<low[0])low[0]=a;if(b<low[1])low[1]=b;if(a>high[0])high[0]=a;if(b>high[1])high[1]=b // not a limit: the frame that holds all points
  }
  low[0]-=2*cell;low[1]-=2*cell
  const wide=ceil((high[0]-low[0])/cell)+3,tall=ceil((high[1]-low[1])/cell)+3,far=new Float32Array(wide*tall).fill(-1e9)
  for(let t=0;t<index.length;t+=3){
   const i=3*index[t],j=3*index[t+1],k=3*index[t+2],ax=(flat[i]-low[0])/cell,ay=(flat[i+1]-low[1])/cell,bx=(flat[j]-low[0])/cell,by=(flat[j+1]-low[1])/cell,cx=(flat[k]-low[0])/cell,cy=(flat[k+1]-low[1])/cell,area=(bx-ax)*(cy-ay)-(by-ay)*(cx-ax)
   if(area===0)continue
-  const left=ceil(min(ax,bx,cx)),right=floor(max(ax,bx,cx)),down=ceil(min(ay,by,cy)),top=floor(max(ay,by,cy))
+  const left=ceil(min(ax,bx,cx)),right=floor(max(ax,bx,cx)),down=ceil(min(ay,by,cy)),top=floor(max(ay,by,cy)) // not a limit: the spots that a triangle can cover
   for(let y=down;y<=top;y++)for(let x=left;x<=right;x++){
    const u=((x-ax)*(cy-ay)-(y-ay)*(cx-ax))/area,v=((bx-ax)*(y-ay)-(by-ay)*(x-ax))/area
-   if(u<-1e-6||v<-1e-6||u+v>1+1e-6)continue
+   if(u<-1e-6||v<-1e-6||u+v>1+1e-6)continue // not a limit: this spot lies outside the triangle
    const h=flat[i+2]+u*(flat[j+2]-flat[i+2])+v*(flat[k+2]-flat[i+2]),at=y*wide+x
-   if(h>far[at])far[at]=h
+   if(h>far[at])far[at]=h // not a limit: the outermost surface counts
   }
  }
  return {far,across,up,low,wide,tall}
@@ -102,8 +119,14 @@ function solve(m,b,n){
 }
 
 /** What every point of a surface sees past the surface itself.
- * @param {object} mesh - {position: three numbers per point [mm], normal: three per point [none], index: three corners per triangle [none]}
- * @param {object} [how] - {sides: number of directions, cell: raster [mm], gap: how far in front something must be to hide a point [mm]}
+ * @param {object} mesh - the surface
+ * @param {ArrayLike<number>} mesh.position - points, three numbers each [mm]
+ * @param {ArrayLike<number>} mesh.normal - normals, three numbers per point [none]
+ * @param {ArrayLike<number>} mesh.index - corners of the triangles, three numbers each [none]
+ * @param {object} [how] - how closely it is looked at
+ * @param {number} [how.sides=160] - number of directions [none]
+ * @param {number} [how.cell=1.6] - width of a spot of the raster [mm]
+ * @param {number} [how.gap=1.5] - how far in front something must be to hide a point [mm]
  * @returns {Float32Array} ten numbers per point: nine for `sees`, and the share of even light that arrives [none]
  * @equation the nine numbers make sum of w (seen - sum c_i parts_i)^2 smallest over all directions in front of the surface, w = cosine to the normal; share = sum w seen / sum w
  * @source least squares; share is the usual ambient occlusion with cosine weights
@@ -150,7 +173,15 @@ export function sightOf({position,normal,index},{sides=160,cell=1.6,gap=1.5}={})
  * @limits numbers beyond 2 are cut, steps are 0.016
  */
 export function packSight(sight){
- const points=sight.length/10,out=new Int8Array(12*points),cut=x=>round(127*max(-1,min(1,x))) // not a limit: one byte holds -1 to 1; the test counts how many numbers are beyond it
+ const points=sight.length/10,out=new Int8Array(12*points)
+ /** One number as a byte.
+  * @param {number} x - number [none]
+  * @returns {number} whole number from -127 to 127 [none]
+  * @equation round(127 x), x kept between -1 and 1
+  * @source this file
+  * @limits see `packSight`
+  */
+ const cut=x=>round(127*max(-1,min(1,x))) // not a limit: one byte holds -1 to 1; the test counts how many numbers are beyond it
  for(let i=0;i<points;i++){for(let j=0;j<9;j++)out[12*i+j]=cut(sight[10*i+j]/2);out[12*i+9]=cut(sight[10*i+9])}
  return out
 }
@@ -163,8 +194,21 @@ export function packSight(sight){
  */
 export const sightShader=/* glsl */`
 attribute vec4 sightA, sightB, sightC;
+/** How much of a direction this point of the head sees past the head itself.
+ * @param {vec3} d - unit vector in the axes of the head [none]
+ * @returns {float} 0 hidden to 1 free [none]
+ * @equation as sees in sight.js; the factor 2 undoes the packing
+ * @source sees, packSight
+ * @limits see limits: sight-smooth
+ */
 float roomSeen(vec3 d) {
   return clamp(2. * (sightA.x + dot(sightA.yzw, d) + dot(sightB, vec4(d.x * d.y, d.y * d.z, d.z * d.x, d.x * d.x - d.y * d.y)) + sightC.x * (3. * d.z * d.z - 1.)), 0., 1.);
 }
+/** Share of even light from everywhere that arrives at this point.
+ * @returns {float} 0 dark to 1 free [none]
+ * @equation tenth number of sightOf
+ * @source sightOf, packSight
+ * @limits see limits: sight-plain
+ */
 float roomLight() { return clamp(sightC.y, 0., 1.); }
 `

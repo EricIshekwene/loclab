@@ -58,7 +58,10 @@ export interface AppState {
   // How fast motion runs compared with real time.
   speed: number
   span: number
+  // Time runs along the track.
   growing: boolean
+  // Locs that are made of their own hairs are on their way to a day: the day that all of them have reached.
+  rising: {day: number; from: number; to: number} | null
   // The setup of a root contact trial that came with a file.
   trial: {amplitudeMm: number; friction: number; steps: number; compare: boolean} | null
 }
@@ -66,7 +69,7 @@ export interface AppState {
 const store = makeStore<AppState>({
   workspace: 'head', cases: {}, draft: {}, together: false, task: null, shapes: 0, hairs: 0, broken: '', panel: null, page: '', spotlight: '',
   menu: false, dialog: '', tool: 'look', held: 0, layer: 'hair', light: 'studio', alone: false, felt: true, shadows: true, grid: false, flat: false, finest: false,
-  probes: false, trace: false, facing: 'threeQuarter', away: false, speed: 1, span: 365, growing: false, trial: null,
+  probes: false, trace: false, facing: 'threeQuarter', away: false, speed: 1, span: 365, growing: false, rising: null, trial: null,
 })
 export const useLab = <R,>(pick: (state: AppState) => R) => useStore(store, pick)
 const empty: Settings = {}
@@ -170,6 +173,11 @@ class Lab {
         viewer.add(key, level, section)
         const {first, done} = viewer.hair.progress
         store.set({shapes: first, hairs: viewer.hair.complete ? 1 : Math.min(.99, done)})
+      },
+      progress: at => {
+        store.set({rising: at})
+        // A newer change takes the place of the one that is still growing.
+        if (at && this.queue.length) this.client.stopGrowing(true)
       },
       failed: (key, level, error) => { console.error('Hair could not be made', key, level, error); viewer.hair.failed(key, level) },
       notices: list => list.forEach(n => (n.kind === 'warning' ? toast.warning : toast)(n.text)),
@@ -319,7 +327,8 @@ class Lab {
   offerUndo(text: string) { this.offer = {steps: this.case?.steps, id: toast(text, {action: {label: 'Undo', onClick: () => this.undo()}})} }
   private offer: {steps?: number; id: string | number} | null = null
   private endOffer() { if (this.offer) { toast.dismiss(this.offer.id); this.offer = null } }
-  undo() { this.stopGrowing(); if (this.case?.canUndo) void this.act('Going back', 'undo') }
+  // A change that is still on its way can be taken back as well.
+  undo() { this.stopGrowing(); if (this.case?.canUndo || this.applying) void this.act('Going back', 'undo') }
   redo() { this.stopGrowing(); if (this.case?.canRedo) void this.act('Going forward', 'redo') }
 
   // ---- Time -----------------------------------------------------------------------------
@@ -349,6 +358,8 @@ class Lab {
     if (typeof ageDays === 'number') await this.apply({ageDays})
   }
   stopGrowing() { if (this.state.growing) store.set({growing: false}) }
+  // Stops what runs through time, on the day that it has reached.
+  stopHere() { this.stopGrowing(); if (this.state.rising) this.client.stopGrowing() }
   // When nothing is growing or waiting to be applied anymore.
   async still() {
     this.stopGrowing()
