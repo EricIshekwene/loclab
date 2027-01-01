@@ -18,6 +18,7 @@ import {againOn, common, eventsOf, idle, inPlace, kindsOf, openKinds, placed, us
 import {lab, useCase, useLab, useSettings} from '@/state/lab'
 import {about} from '@/state/time'
 import {reading} from '@/state/reading'
+import {split} from '@/state/short'
 import {Hint} from './hint'
 import {More, OneOf} from './panel'
 import {reveal} from './reveal'
@@ -194,7 +195,8 @@ function Plan() {
     const choices = (list: EventKind[]) => (
       <div className="grid grid-cols-2 gap-1.5">
         {list.map(({kind, name, help, icon: Icon}) => (
-          <Hint key={kind} text={help} side="top"><button type="button" onClick={() => lab.plan(kind)} className="flex min-h-10 items-center gap-2 rounded-xl bg-muted px-2.5 py-1.5 text-left text-xs leading-tight font-medium outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 pointer-coarse:min-h-11">
+          // Here one sentence is enough. Whoever chooses it finds the rest in its form.
+          <Hint key={kind} text={split(help).main} side="top"><button type="button" onClick={() => lab.plan(kind)} className="flex min-h-10 items-center gap-2 rounded-xl bg-muted px-2.5 py-1.5 text-left text-xs leading-tight font-medium outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 pointer-coarse:min-h-11">
             <Icon className="size-4 shrink-0 text-primary" aria-hidden />{name}
           </button></Hint>
         ))}
