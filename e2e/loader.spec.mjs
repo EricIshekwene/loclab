@@ -68,3 +68,15 @@ test('loader: nothing can be done to hair that is not there yet', async ({app}) 
   expect(now.yaw).toBeCloseTo(before.yaw, 5); expect(now.pitch).toBeCloseTo(before.pitch, 5)
   await app.drag(from, [from[0] - 80, from[1] + 20]); await app.landed(); expect((await app.camera()).yaw).not.toBeCloseTo(before.yaw, 2)
 })
+
+// Each card works something out for the case on screen. It asked again with every word about the case, and the hairs never got their turn.
+test('loader: an open card asks once', async ({app}) => {
+  await app.look(() => { const {client} = lab, {ask} = client; window.asked = []; client.ask = make => { const message = make(0); window.asked.push(message.method ?? message.kind); return ask.call(client, make) } })
+  for (const [card, day] of [['Growth', 150], ['Hair', 90], ['Head', 60]]) {
+    await app.openCard(card); await app.look(() => { window.asked = [] })
+    await goTo(app, day); await app.still(20_000)
+    const asked = await app.look(() => window.asked)
+    expect(asked.length, `${card}: ${asked.join(' ')}`).toBeLessThan(8)
+  }
+  await app.look(() => { delete lab.client.ask })
+})

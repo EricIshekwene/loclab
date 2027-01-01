@@ -1,16 +1,39 @@
 // Everything around the subject: the soft shadow that it stands on, an
 // optional ruler grid, and the last step that puts the picture on screen.
 import * as THREE from 'three'
+import {floorAt} from '#lab/head/foot.js'
 
-// The bust stands on this height. It never moves with the length of the hair.
-export const floorAt = -146.6
+// Half the width of the part of the floor that can lie in the shadow.
+const reach = 300
+// The outermost of some points, once around against the clock.
+function around(points: number[][]) {
+  const list = [...points].sort((a, b) => a[0] - b[0] || a[1] - b[1]), half = (from: number[][]) => {
+    const out: number[][] = []
+    for (const p of from) {
+      while (out.length > 1) { const [a, b] = out.slice(-2); if ((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]) > 0) break; out.pop() }
+      out.push(p)
+    }
+    return out.slice(0, -1)
+  }
+  return [...half(list), ...half(list.reverse())]
+}
+// How far a point lies outside of them, 0 inside.
+function beyond(line: number[][], x: number, y: number) {
+  let least = Infinity, outside = false
+  line.forEach(([ax, ay], i) => {
+    const [bx, by] = line[(i + 1) % line.length], ux = bx - ax, uy = by - ay, t = Math.min(1, Math.max(0, ((x - ax) * ux + (y - ay) * uy) / (ux * ux + uy * uy || 1)))
+    least = Math.min(least, Math.hypot(x - ax - t * ux, y - ay - t * uy))
+    if (ux * (y - ay) - uy * (x - ax) < 0) outside = true
+  })
+  return outside ? least : 0
+}
 
 export class Floor {
   readonly group = new THREE.Group()
   private readonly shadow: THREE.Mesh
   private readonly grid: THREE.Mesh
   gridOn = false
-  private readonly look = {uCentre: {value: new THREE.Vector2(0, 8)}, uSize: {value: new THREE.Vector2(80, 70)}, uFade: {value: 1}}
+  private readonly look = {uAway: {value: null as THREE.DataTexture | null}, uFade: {value: 1}}
   private readonly lines = {uFade: {value: 0}, uEye: {value: new THREE.Vector3()}, uStep: {value: 10}}
 
   constructor() {
@@ -20,13 +43,12 @@ export class Floor {
       blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
       vertexShader: 'out vec2 vAt; void main() { vec4 w = modelMatrix * vec4(position, 1.); vAt = w.xy; gl_Position = projectionMatrix * viewMatrix * w; }',
       fragmentShader: /* glsl */`
-in vec2 vAt; uniform vec2 uCentre, uSize; uniform float uFade; layout(location = 0) out vec4 colour;
+in vec2 vAt; uniform sampler2D uAway; uniform float uFade; layout(location = 0) out vec4 colour;
 void main() {
-  // Dark where the bust touches the ground, then a wide soft falloff away
-  // from the key light.
-  float close = length((vAt - uCentre) / uSize), wide = length((vAt - uCentre - vec2(16., 20.)) / (uSize * 1.25));
-  float a = .34 * exp(-3.4 * max(0., close - .86) * max(1., close)) + .20 * exp(-1.9 * wide * wide);
-  a *= uFade * (1. - smoothstep(2.6, 3.6, wide));
+  // How far it is from the foot of the bust, in mm. Dark where the two touch, then a wide soft falloff away from the key light.
+  float away = texture(uAway, vAt / ${2 * reach}. + .5).r, wide = texture(uAway, (vAt - vec2(12., 16.)) / ${2 * reach}. + .5).r;
+  float a = .30 * exp(-away / 4.) + .20 * exp(-away / 16.) + .17 * exp(-wide * wide / 2400.);
+  a *= uFade * (1. - smoothstep(120., 170., wide));
   colour = vec4(vec3(.10, .062, .04) * a, a);
 }`,
     }))
@@ -53,11 +75,16 @@ void main() {
     this.grid.scale.setScalar(1000); this.grid.position.set(0, 8, floorAt - .05); this.grid.renderOrder = 0
     this.group.add(this.grid, this.shadow)
   }
-  // Stand it under the lowest part of the bust.
+  // Lay it around the foot of the bust: the distance to its outline, once every few millimetres.
   under(head: THREE.Mesh) {
-    const p = head.geometry.attributes.position, box = new THREE.Box2()
-    for (let i = 0; i < p.count; i++) if (p.getZ(i) < floorAt + 26) box.expandByPoint(new THREE.Vector2(p.getX(i), p.getY(i)))
-    box.getCenter(this.look.uCentre.value); box.getSize(this.look.uSize.value).multiplyScalar(.5)
+    const p = head.geometry.attributes.position, size = 128, feet: number[][] = [], away = new Float32Array(size * size)
+    for (let i = 0; i < p.count; i++) if (p.getZ(i) < floorAt + .05) feet.push([p.getX(i), p.getY(i)])
+    const line = around(feet)
+    for (let j = 0, k = 0; j < size; j++) for (let i = 0; i < size; i++, k++) away[k] = beyond(line, ((i + .5) / size * 2 - 1) * reach, ((j + .5) / size * 2 - 1) * reach)
+    // Half numbers can be smoothed on every device.
+    const map = new THREE.DataTexture(Uint16Array.from(away, mm => THREE.DataUtils.toHalfFloat(mm)), size, size, THREE.RedFormat, THREE.HalfFloatType)
+    map.magFilter = map.minFilter = THREE.LinearFilter; map.needsUpdate = true
+    this.look.uAway.value?.dispose(); this.look.uAway.value = map
   }
   // Millimetres between two lines of the grid, so that a cell never gets smaller
   // than a fingertip on the screen.

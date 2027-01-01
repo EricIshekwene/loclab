@@ -68,7 +68,14 @@ export class Studio {
     await expect(this.page.locator('[data-sonner-toast]')).toHaveCount(0)
   }
   // Nothing is being worked out, and everything in view has its hairs.
-  async still(timeout = 60_000) { await this.page.waitForFunction(quiet, null, {timeout, polling: 60}) }
+  async still(timeout = 60_000) {
+    await this.page.waitForFunction(quiet, null, {timeout, polling: 60}).catch(async error => {
+      throw Error(`${error.message.split('\n')[0]} What it still waits for: ` + await this.page.evaluate(() => {
+        const {state, viewer, client} = lab, {settling, settings} = lab.case ?? {}, {build, preview, settings: drawn} = viewer.strands ?? {}
+        return JSON.stringify({task: state.task?.text, making: state.making, veiled: viewer.veiled, waiting: client.waiting.size, settling, draft: state.draft, complete: viewer.hair.complete, day: settings?.ageDays, drawn: drawn?.ageDays, build, preview})
+      }))
+    })
+  }
   // The picture is finished and smooth as well.
   async finished() { await this.still(); await this.page.evaluate(() => Promise.race([lab.viewer.whenSettled(), new Promise(r => setTimeout(r, 30000))])) }
 
@@ -264,16 +271,16 @@ export class Studio {
       const {rig} = lab.viewer, {insets, width, height} = rig, points = lab.viewer.points(), v = rig.target.clone(), {middle} = rig.subject
       const free = [insets.left, insets.top, width - insets.right, height - insets.bottom]
       let n = 0, fills = 0
-      // It stays as large while it turns, so it is as large as it can be when it just fits in from one of all sides.
+      // Its middle stays where it is and it stays as large while it turns. So it is as large as it can be when its farthest point just fits in from one of all sides.
+      const at = rig.project(middle.clone()), heart = [at.x, at.y]
       for (let side = 0; side < 36; side++) {
-        const box = [1e9, 1e9, -1e9, -1e9], c = Math.cos(side * Math.PI / 18), s = Math.sin(side * Math.PI / 18)
+        const c = Math.cos(side * Math.PI / 18), s = Math.sin(side * Math.PI / 18)
         for (let i = 0; i < points.length; i += 3) {
           v.fromArray(points, i).sub(middle); v.set(c * v.x - s * v.y, s * v.x + c * v.y, v.z).add(middle)
           const {x, y} = rig.project(v)
           if (!side && x > free[0] - 1 && x < free[2] + 1 && y > free[1] - 1 && y < free[3] + 1) n++
-          box[0] = Math.min(box[0], x); box[1] = Math.min(box[1], y); box[2] = Math.max(box[2], x); box[3] = Math.max(box[3], y)
+          fills = Math.max(fills, 2 * Math.abs(x - heart[0]) / (free[2] - free[0]), 2 * Math.abs(y - heart[1]) / (free[3] - free[1]))
         }
-        fills = Math.max(fills, (box[2] - box[0]) / (free[2] - free[0]), (box[3] - box[1]) / (free[3] - free[1]))
       }
       return {inside: n / (points.length / 3), fills}
     })

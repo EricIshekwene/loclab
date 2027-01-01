@@ -211,6 +211,7 @@ class Lab {
         store.set(s => ({rising: at, making: at && s.making && !s.making.grown ? {...s.making, grown: true} : s.making}))
         // A newer change takes the place of the one that is still growing.
         if (at && this.queue.length) this.client.stopGrowing(true)
+        else if (at && this.ending) { this.ending = false; this.client.stopGrowing() }
       },
       failed: (key, level, error) => { console.error('Hair could not be made', key, level, error); viewer.hair.failed(key, level); this.missing('Some of the hair could not be made') },
       notices: list => list.forEach(n => (n.kind === 'warning' ? warn : tell)(n.text)),
@@ -318,7 +319,9 @@ class Lab {
   }
 
   private receive(state: CaseState) {
-    const {cases, span, workspace} = this.state, day = Number(state.settings.ageDays), before = cases[state.workspace]?.settings
+    const {cases, span, workspace} = this.state, day = Number(state.settings.ageDays), last = cases[state.workspace], before = last?.settings
+    // What says the same as before stays the same object. Cards that have something worked out for it would ask again otherwise.
+    if (last) for (const part of ['settings', 'edits', 'events', 'released', 'pair', 'neighbours', 'sections'] as const) if (JSON.stringify(last[part]) === JSON.stringify(state[part])) (state as unknown as Record<string, unknown>)[part] = last[part]
     store.set({cases: {...cases, [state.workspace]: state}})
     if (state.workspace !== workspace) return
     if (this.offered?.steps !== state.steps) this.endOffer()
@@ -345,7 +348,7 @@ class Lab {
   async run<T>(text: string, job: (tell: (news: Partial<Task>) => void) => Promise<T>, making = false): Promise<T | undefined> {
     let task: Task = {text, since: performance.now()}
     this.tasks.push(task); store.set({task: this.tasks[0]})
-    if (making) { this.makers++; store.set({making: {text, step: 'work', grown: false}}) }
+    if (making) { this.makers++; this.ending = false; store.set({making: {text, step: 'work', grown: false}}) }
     const tell = (news: Partial<Task>) => { const next = {...task, ...news}; this.tasks[this.tasks.indexOf(task)] = next; task = next; store.set({task: this.tasks[0]}) }
     try { return await job(tell) }
     catch (error) { warn(wordsFor(error)); return undefined }
@@ -578,8 +581,10 @@ class Lab {
     this.reached = null; store.set({growing: false})
     if (keep && day !== null) return this.apply({ageDays: day})
   }
-  // Stops what runs through time, on the day that it has reached.
-  stopHere() { this.stopGrowing(); if (this.state.rising) this.client.stopGrowing() }
+  // Stops what runs through time, on the day that it has reached. Locs that are only about to grow stop as soon as they have begun.
+  get stoppable() { const {growing, rising, making, draft} = this.state; return growing || !!rising || making?.step === 'work' && !!{...this.case?.settings, ...draft}['hair.on'] }
+  private ending = false
+  stopHere() { this.stopGrowing(); if (this.state.rising) this.client.stopGrowing(); else this.ending = !!this.state.making }
   // When nothing is growing or waiting to be applied anymore.
   async still() {
     this.stopGrowing()

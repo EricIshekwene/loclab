@@ -16,7 +16,7 @@ const exactly = async (app, amount, unit) => {
 test('growth: time', async ({app}) => {
   const {page} = app, title = card(app).getByRole('button', {name: /^Day/})
   // Drag through time. The locs follow before the hand lets go.
-  const line = await track(app), roots = () => app.look(() => lab.viewer.hair.locs[0].info.length), short = await roots(), half = await app.look(() => lab.state.span) / 2
+  const line = await track(app), roots = () => app.look(() => { const {live} = lab.viewer.hair.locs[0]; let long = 0; for (let i = 3; i < live.length; i += 3) long += Math.hypot(live[i] - live[i - 3], live[i + 1] - live[i - 2], live[i + 2] - live[i - 1]); return long }), short = await roots(), half = await app.look(() => lab.state.span) / 2
   await app.drag(line.thumb, line.to(.5), async () => {
     await expect.poll(async () => Math.abs(Number((await title.getAttribute('aria-label')).match(/\d+/)[0]) - half)).toBeLessThan(5)
     await expect.poll(roots).toBeGreaterThan(short + 10)
@@ -84,14 +84,15 @@ test('growth: let it run', async ({app}) => {
 // After a long way the hairs of both locs are laid around each other. That takes seconds, and it
 // is done in short parts, so LocLab answers meanwhile, and a newer day does not wait for it.
 test('growth: hairs that meet', async ({app}) => {
-  const {page} = app, grow = days => app.look(days => { void lab.apply({ageDays: days}) }, days), meet = days => page.waitForFunction(days => lab.case.settings.ageDays === days && lab.case.settling, days, {polling: 20, timeout: 40_000})
-  await grow(730); await meet(730)
-  const {waits, settling} = await app.look(async () => {
+  const {page} = app, grow = days => app.look(days => { void lab.apply({ageDays: days}) }, days), meeting = () => app.look(() => lab.case.settling && lab.state.making?.step === 'work')
+  // The new day is there, and the hairs of both locs find their way around each other. They are shown when that is done.
+  await grow(730); await page.waitForFunction(() => lab.case.settling && Number(lab.case.settings.ageDays) === 730 && lab.state.making?.step === 'work', null, {polling: 20, timeout: 40_000}); await expect(app.loader).toContainText('Growing to day 730')
+  const waits = await app.look(async () => {
     const waits = []
     while (waits.length < 5) { const asked = performance.now(); await lab.ask('growthOf', lab.case.pair[0]); waits.push(performance.now() - asked) }
-    return {waits, settling: lab.case.settling}
+    return waits
   })
-  expect(settling, 'the hairs still meet').toBe(true); expect(Math.max(...waits), waits.map(Math.round).join(' ')).toBeLessThan(600)
+  expect(await meeting(), 'the hairs still meet').toBe(true); expect(Math.max(...waits), waits.map(Math.round).join(' ')).toBeLessThan(600)
   const asked = Date.now()
   await grow(30); await expect.poll(() => day(app)).toBe(30)
   expect(Date.now() - asked).toBeLessThan(4000)

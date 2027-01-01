@@ -183,10 +183,12 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
     if (sent.state !== sim.revision.state) { sent.state = sim.revision.state; const state = stateOf(sim); told.set(sim, state); post(state) }
   }
   // The same while the locs of a case are still missing: its values count already, everything else is as it was.
-  const told = new Map<Sim, CaseState>()
+  const told = new Map<Sim, CaseState>(), values = new WeakMap<Sim, string>()
   function reportValues(sim: Sim) {
-    const {settings, locks, edits, canUndo, canRedo} = sim, last = told.get(sim)
-    if (last) post({...last, settings: {...settings}, locks: [...locks] as string[], edits, steps: history.steps, canUndo, canRedo})
+    const {settings, locks, edits, canUndo, canRedo} = sim, settling = !!sim.awaiting, last = told.get(sim), now = [sim.revision.state, history.steps, settling].join()
+    if (!last || values.get(sim) === now) return
+    values.set(sim, now)
+    post({...last, settings: {...settings}, locks: [...locks] as string[], edits, steps: history.steps, canUndo, canRedo, settling})
   }
 
   // ---- Doing what the page asks ----------------------------------------------
@@ -404,12 +406,13 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
     }
     return true
   }
-  // The same until something else is asked for. Says whether it has come to an end now.
+  // The same until something else is asked for. Says whether it has come to an end now. Questions only hold it
+  // up for one piece each, so it also ends while the page asks one thing after another.
   async function meet() {
-    const sim = showing
-    while (sim?.awaiting && sim === showing && !looking && !queue.length) {
+    const sim = showing, newer = () => queue.some(m => m.kind !== 'call' || remakes.has(m.method))
+    for (let first = true; sim?.awaiting && sim === showing && !looking && (first ? !newer() : !queue.length); first = false) {
       await breathe()
-      if (!queue.length && sim.settleGrowth(24)) return true
+      if ((first ? !newer() : !queue.length) && sim.settleGrowth(24)) return true
     }
     return false
   }

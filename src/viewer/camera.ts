@@ -135,9 +135,10 @@ export class CameraRig {
   // All of the model from a direction, with its middle in the middle.
   whole(yaw = this.yaw, pitch = this.pitch): View { return {yaw, pitch, target: this.subject.middle.clone(), distance: this.roomFor(pitch), lens: this.camera.fov} }
   // Has somebody zoomed or moved the picture, so that it is no longer the whole model in the middle?
-  get moved() {
+  get moved() { return this.strays(.94, 1.3, .025) }
+  strays(near: number, far: number, aside: number) {
     const {to} = this.destination, fit = this.roomFor(to.pitch) * tan(this.opening / 2) / tan(to.lens / 360 * PI), size = to.distance / fit
-    return size < .94 || size > 1.3 || to.target.distanceTo(this.subject.middle) > .025 * to.tall
+    return size < near || size > far || to.target.distanceTo(this.subject.middle) > aside * to.tall
   }
   private get home() { return 2 * this.roomFor(this.pitch) * tan(this.opening / 2) }
 

@@ -12,23 +12,23 @@ export const keys: [string, string][] = [
   ['+ −', 'Zoom'], ['Arrow keys', 'Turn the view'], ['R', 'Stand the head upright'], ['?', 'This help'], ['Esc', 'Close the skin, switch physics off, let go of the loc, close the card'],
 ]
 
-// A control that was clicked keeps the focus. Space only belongs to it when the keyboard has brought it there.
+// A control that was clicked keeps the focus, and gets it back when its window closes. Space only belongs to it when the keyboard has brought it there.
 const controls = 'button, a, [role=tab], [role=switch], [role=menuitem]'
-let clicked: Element | null = null
+let byKeys = false
 
 export function useKeys() {
   useEffect(() => {
-    const point = (e: PointerEvent) => { clicked = (e.target as Element).closest(controls) }
+    const point = () => { byKeys = false }
     const press = (e: KeyboardEvent) => {
-      if (e.key === 'Tab') clicked = null
       const {state} = lab, at = e.target as HTMLElement, mod = e.metaKey || e.ctrlKey, key = e.key.toLowerCase()
+      if (key === 'tab' || key.startsWith('arrow') && at.closest(controls)) byKeys = true
       const typing = at.matches('input:not([type=range]), textarea, [contenteditable]') || !!at.closest('[role=listbox], [role=menu]'), back = !typing || at.dataset.slot === 'number-field' && at.dataset.typing === undefined
       if (mod && key === 'k') { e.preventDefault(); lab.store.set({menu: !state.menu}); return }
       if (mod && key === 'z' && back) { e.preventDefault(); if (e.shiftKey) lab.redo(); else lab.undo(); return }
       if (mod && key === 'y' && back) { e.preventDefault(); lab.redo(); return }
       if (typing || mod || e.altKey || document.querySelector('[role=dialog][data-open], [role=alertdialog][data-open]')) return
       if (key === 'escape') {
-        if (state.alone) lab.hide(false); else if (state.growing || state.rising) lab.stopHere()
+        if (state.alone) lab.hide(false); else if (lab.stoppable) lab.stopHere()
         else if (state.under !== null) lab.lookUnder(null)
         else if (state.physics) void lab.physics(false)
         else if (state.tool !== 'look') lab.setTool('look')
@@ -36,7 +36,7 @@ export function useKeys() {
         return
       }
       const control = at.closest<HTMLElement>(controls)
-      if (key === ' ' && (!control || control === clicked)) { control?.blur(); if (state.growing || state.rising) lab.stopHere(); else void lab.physics() }
+      if (key === ' ' && !(control && byKeys)) { control?.blur(); if (lab.stoppable) lab.stopHere(); else void lab.physics() }
       else if (key === '?') lab.store.set({dialog: 'help'})
       else if (sides[key]) lab.face(sides[key])
       else if (key === 'p' || key === 'h') {

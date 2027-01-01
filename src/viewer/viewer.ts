@@ -497,7 +497,7 @@ export class Viewer {
   // Is all that is on show in the picture, from wherever it is looked at?
   sees() { return this.survey().sees() }
   // Does the view still hold what is on show in its middle, without much empty space around it?
-  holds() { return !this.survey().moved }
+  holds() { return !this.survey().strays(.97, 1.15, .004) }
   // Closer to one loc, or to its root.
   focus(id: string, root = false) {
     const loc = this.hair.find(id)
@@ -536,7 +536,7 @@ export class Viewer {
     this.rig.setInsets(insets, now); this.invalidate()
   }
   // The same direction, fitted to the free area again.
-  reframe() { const {to} = this.rig.destination; if (this.hair.locs.length || this.headLoaded) this.fly(this.survey().whole(to.yaw, to.pitch)) }
+  reframe() { const {to} = this.rig.destination; if (this.hair.locs.length || this.headLoaded) this.fly(this.survey().whole(to.yaw, to.pitch), this.idle) }
   // The painted curls on the surface of the locs. Without them only hairs that
   // the simulator made are drawn.
   setFelt(on: boolean) { this.painted = on; frameUniforms.uFelted.value = on && feltReady(); this.invalidate() }

@@ -136,8 +136,10 @@ test('scalp: pull it out', async ({app}) => {
 
 test('scalp: only single hairs', async ({app}) => {
   const {page} = app
-  await page.keyboard.press('p')
-  expect(await app.look(() => lab.state.tool)).toBe('hair')
+  // There is no loc to pull here.
+  await page.keyboard.press('p'); expect(await app.look(() => [lab.state.tool, lab.state.physics])).toEqual(['look', false])
+  await page.keyboard.press('h'); await expect.poll(() => app.look(() => [lab.state.tool, lab.state.physics])).toEqual(['hair', true])
+  await expect(app.hand.getByRole('button')).toHaveText(['Pull a hair', ''])
   await app.openCard('Tools')
   await expect(app.card.getByRole('group', {name: 'Pull'}).getByRole('button')).toHaveText(['Pull a hair'])
   for (const name of ['Turn or move the head', 'Two locs against each other']) await expect(app.button(name)).toHaveCount(0)
@@ -278,7 +280,7 @@ test('scalp: files', async ({app}) => {
   const {page} = app, spot = await hair(app)
   await app.given({ageDays: 20, 'hair.turnMm': 7})
   const from = await hair(app)
-  await app.drag([from.x, from.y], [from.x + 10, from.y - 50], {steps: 10, wait: 30}); await rest(app)
+  await app.physics(true); await app.drag([from.x, from.y], [from.x + 10, from.y - 50], {steps: 10, wait: 30}); await rest(app)
   const kept = await app.look(() => ({settings: lab.case.settings, plot: lab.case.plot, out: lab.case.released.map(r => r.id)}))
   expect(spot.id).toBeTruthy(); expect(kept.out).toEqual([from.id])
   const {name, json} = await app.file(() => app.menu('Save this case'))
@@ -336,7 +338,8 @@ test('scalp: access', async ({app}) => {
   }
   // Without the card the square moves to the middle.
   await app.page.keyboard.press('Escape'); await expect(app.card).toHaveCount(0)
+  await ready(app)
   const {x, y, serial} = await hair(app)
   await app.tap([x, y]); await expect(label(app, serial)).toBeVisible()
-  await faults(app, 'a hair that is out')
+  await faults(app, 'a hair in the hand')
 })

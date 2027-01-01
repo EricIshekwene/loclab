@@ -6,6 +6,7 @@ import faceUrl from '@/generated/face.bin?url'
 import headUrl from '@/generated/head.bin?url'
 import sightUrl from '@/generated/sight.bin?url'
 import {shelter} from './guides'
+import {joined} from '#lab/head/foot.js'
 import type {Skins} from './skin'
 
 const load = async (url: string) => {
@@ -28,14 +29,20 @@ const plain = [.191, .0612, .0382]
 
 export async function loadHead(skins: Skins, anisotropy: number) {
   const [shape, sight, face, color, normal] = await Promise.all([load(headUrl), load(sightUrl), load(faceUrl), picture(colorUrl, true, anisotropy), picture(normalUrl, false, anisotropy)])
-  const [points, corners] = new Uint32Array(shape, 0, 2)
-  let at = 8
+  // The head, behind it the foot that it stands on, and the triangles of the head that go for it.
+  let at = 0
   const floats = (n: number) => { const a = new Float32Array(shape, at, n); at += 4 * n; return a }
-  const g = new THREE.BufferGeometry()
-  g.setAttribute('position', new THREE.BufferAttribute(floats(3 * points), 3))
-  g.setAttribute('normal', new THREE.BufferAttribute(floats(3 * points), 3))
-  g.setAttribute('uv', new THREE.BufferAttribute(floats(2 * points), 2))
-  g.setIndex(new THREE.BufferAttribute(new Uint16Array(shape, at, corners), 1))
+  const mesh = () => {
+    const [points, corners] = new Uint32Array(shape, at, 2); at += 8
+    const place = floats(3 * points), normal = floats(3 * points), uv = floats(2 * points), index = new Uint16Array(shape, at, corners)
+    at += 4 * Math.ceil(corners / 2)
+    return {place, normal, at: uv, index}
+  }
+  const bust = mesh(), foot = mesh(), [gone] = new Uint32Array(shape, at, 1), all = joined(bust, {...foot, gone: new Uint16Array(shape, at + 4, gone)}), points = all.place.length / 3, g = new THREE.BufferGeometry()
+  g.setAttribute('position', new THREE.BufferAttribute(all.place, 3))
+  g.setAttribute('normal', new THREE.BufferAttribute(all.normal, 3))
+  g.setAttribute('uv', new THREE.BufferAttribute(all.at, 2))
+  g.setIndex(new THREE.BufferAttribute(all.index, 1))
   g.setAttribute('open', new THREE.BufferAttribute(new Uint8Array(points).fill(255), 1, true))
   // What each point sees past the head itself, see lab/scalp/sight.js.
   if (sight.byteLength !== 12 * points) throw Error('The head could not be loaded completely.')
