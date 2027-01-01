@@ -173,9 +173,12 @@ class Lab {
       },
       state: state => this.receive(state),
       section: (key, level, section) => {
+        const before = viewer.hair.complete
         viewer.add(key, level, section)
-        const {first, done} = viewer.hair.progress
-        store.set({shapes: first, hairs: viewer.hair.complete ? 1 : Math.min(.99, done)})
+        const {first, done} = viewer.hair.progress, {complete} = viewer.hair
+        store.set({shapes: first, hairs: complete ? 1 : Math.min(.99, done)})
+        // Only the drawn hair tells how wide roots have become that nobody separates.
+        if (complete && !before) this.follow()
       },
       progress: at => {
         store.set({rising: at})
@@ -229,8 +232,7 @@ class Lab {
     this.viewer.extras.refresh()
     this.viewer.invalidate()
     if (day > span * .985 || span > spanFor(day) * 2.1) store.set({span: spanFor(day)})
-    // Longer or shorter locs stay in view, unless somebody has moved the camera.
-    if (cases[state.workspace] && cases[state.workspace]!.steps !== state.steps && !this.state.away && !this.viewer.rig.busy && !this.viewer.holds()) this.refit()
+    if (cases[state.workspace] && cases[state.workspace]!.steps !== state.steps) this.follow()
     // The details card is about a loc, or about a hair of the square.
     if (!(state.plot ? state.hair : state.selected) && this.state.panel === 'loc') this.show(null)
   }
@@ -439,6 +441,8 @@ class Lab {
   }
   setInsets(insets: Insets, now = false) { this.viewer?.setInsets(insets, now); if (this.viewer && !this.state.away) this.refit() }
   private refit() { this.viewer.reframe(); this.remember() }
+  // Longer, shorter or wider hair stays in view, unless somebody has moved the camera.
+  private follow() { if (!this.state.away && !this.viewer.rig.busy && !this.viewer.holds()) this.refit() }
   setTool(tool: Tool) { this.viewer.setTool(tool); if (tool !== 'hair') void this.point(null); store.set({tool}) }
   setLayer(layer: Layer) { this.viewer.setLayer(layer); store.set({layer}) }
   setView(change: Partial<Pick<AppState, 'light' | 'felt' | 'shadows' | 'grid' | 'flat' | 'finest' | 'probes' | 'trace'>>, sure = false) {

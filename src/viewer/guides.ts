@@ -21,9 +21,10 @@ export class GuideTable {
   }
 
   // `rest` is the pose that the drawn hairs were generated in, `live` the pose
-  // to show. `body` says how wide a loc of real hairs is at each joint and how
-  // fast light dies between them. Returns whether the two poses differ.
-  write(row: number, rest: Float32Array, live: Float32Array | null, open: Float32Array | null, body: {wide: Float32Array; dark: Float32Array} | null = null) {
+  // to show. `body` says how wide a loc of real hairs is at each joint, how fast
+  // light dies between them, how far the end of the loc or of its mat is, and
+  // whether there is hair on all sides. Returns whether the two poses differ.
+  write(row: number, rest: Float32Array, live: Float32Array | null, open: Float32Array | null, body: {wide: Float32Array; dark: Float32Array; ahead?: Float32Array; full?: Float32Array} | null = null) {
     const {data, span} = this, n = rest.length / 3, base = row * span * 16, mid = base + 4 * span, end = base + 8 * span, last = base + 12 * span
     let moved = false
     const now = live && live.length === rest.length ? live : rest
@@ -34,7 +35,8 @@ export class GuideTable {
         if (Math.abs(a - b) > 1e-5) moved = true
       }
       data[base + 4 * i + 3] = open ? open[Math.min(i, open.length - 1)] : 1
-      data[last + 4 * i] = body?.wide[Math.min(i, body.wide.length - 1)] ?? 0; data[last + 4 * i + 1] = body?.dark[Math.min(i, body.dark.length - 1)] ?? 0
+      const j = body ? Math.min(i, body.wide.length - 1) : 0
+      data[last + 4 * i] = body?.wide[j] ?? 0; data[last + 4 * i + 1] = body?.dark[j] ?? 0; data[last + 4 * i + 2] = body?.ahead?.[j] ?? 0; data[last + 4 * i + 3] = body?.full?.[j] ?? 0
     }
     if (moved) this.twist(rest, now, n, end)
     this.texture.value.needsUpdate = true

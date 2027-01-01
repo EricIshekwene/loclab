@@ -119,7 +119,7 @@ Point look(vec3 p, float at, uvec2 rest, float share) {
 void colourIn(Point o, vec3 world, vec3 eye, mat3 room, float breadth, int who) {
   vec3 T = normalize(room * o.t), N = normalize(room * o.n), V = normalize(eye - world);
   float edge = pow(1. - abs(dot(N, V)), 2.), tint = uTint * (.10 + .55 * edge);
-  vec2 body = bodyAt(o.at);
+  vec4 body = bodyAt(o.at);
   vAlong = T; vEye = V; vBreadth = breadth;
   // A loc that is made of nothing but its own hairs.
   if (body.x > 0.) {

@@ -274,8 +274,8 @@ export class Viewer {
     const put = (x: number, y: number, z: number) => { p.set(x, y, z).applyMatrix4(this.model.matrixWorld); out.push(p.x, p.y, p.z) }
     for (const loc of this.hair.locs) {
       if (loc.info.plot) continue
-      const r = loc.info.radius + 5, end = what === 'roots' ? 3 : loc.live.length
-      for (let i = 0; i < end; i += 9) for (const [a, b, c] of [[r, 0, 0], [-r, 0, 0], [0, r, 0], [0, -r, 0], [0, 0, r], [0, 0, -r]]) put(loc.live[i] + a, loc.live[i + 1] + b, loc.live[i + 2] + c)
+      const end = what === 'roots' ? 3 : loc.live.length
+      for (let i = 0; i < end; i += 9) around(loc, i, 5, put)
     }
     if (!this.settings.patch && what === 'all') for (const q of [[0, 0, -147], [0, -76, -130], [0, 95, -125], [80, 0, -146], [-80, 0, -146], [0, -108, 0], [0, 110, 40], [0, 8, 160], [84, 0, 0], [-84, 0, 0]]) put(q[0], q[1], q[2])
     // The pieces of scalp down to their lower corners.
@@ -319,11 +319,8 @@ export class Viewer {
   focus(id: string, root = false) {
     const loc = this.hair.find(id)
     if (!loc) return
-    const points: number[] = [], p = new THREE.Vector3(), {live} = loc, reach = root ? loc.info.radius + 4 : loc.info.radius + 6
-    const end = root ? Math.min(live.length, 12) : live.length
-    for (let i = 0; i < end; i += 3) for (const s of [[reach, 0, 0], [-reach, 0, 0], [0, reach, 0], [0, -reach, 0], [0, 0, reach], [0, 0, -reach]]) {
-      p.set(live[i] + s[0], live[i + 1] + s[1], live[i + 2] + s[2]).applyMatrix4(this.model.matrixWorld); points.push(p.x, p.y, p.z)
-    }
+    const points: number[] = [], p = new THREE.Vector3(), {live} = loc, end = root ? Math.min(live.length, 12) : live.length
+    for (let i = 0; i < end; i += 3) around(loc, i, root ? 4 : 6, (x, y, z) => { p.set(x, y, z).applyMatrix4(this.model.matrixWorld); points.push(p.x, p.y, p.z) })
     const {yaw, pitch} = this.outside(loc.info.normal, root ? .85 : .45)
     this.fly(this.rig.frame(new Float32Array(points), yaw, pitch, root ? 1.2 : 1.12))
   }
@@ -870,6 +867,15 @@ export class Viewer {
   }
 }
 
+// Points around the hair of a loc at one place of its guide (index of its x): as far out as
+// the loc is thick and a little more, and where its hairs were really drawn. Roots that nobody
+// separates grow into a mat that is much wider than the loc.
+function around(loc: HairLayer['locs'][number], i: number, more: number, put: (x: number, y: number, z: number) => void) {
+  const {live} = loc, r = loc.info.radius + more, [x, y, z] = [live[i], live[i + 1], live[i + 2]], spread = loc.shown?.section.body?.spread
+  const six = (x: number, y: number, z: number, a: number, b: number, c: number) => { for (const s of [-1, 1]) { put(x + s * a, y, z); put(x, y + s * b, z); put(x, y, z + s * c) } }
+  six(x, y, z, r, r, r)
+  if (spread?.length === 2 * live.length) { const q = 2 * i; six(x + spread[q], y + spread[q + 1], z + spread[q + 2], spread[q + 3], spread[q + 4], spread[q + 5]) }
+}
 function halton(i: number, base: number) { let f = 1, r = 0; while (i > 0) { f /= base; r += f * (i % base); i = Math.floor(i / base) } return r }
 const middle = new THREE.Vector3(0, 8, 53), offset = new THREE.Vector3()
 const caster = new THREE.Raycaster(), local = new THREE.Ray(), inverse = new THREE.Matrix4(), plane = new THREE.Plane()
