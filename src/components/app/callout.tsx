@@ -1,7 +1,7 @@
 // The chosen loc or hair says what it is, right where it is. In the hand it
 // tells how hard it is pulled.
 import {useEffect, useRef} from 'react'
-import {ChevronRight, CornerDownLeft, Layers2, X, ZoomIn} from 'lucide-react'
+import {ChevronRight, CornerDownLeft, Hand, Layers2, X, ZoomIn} from 'lucide-react'
 import {cn} from 'cn'
 import {Button} from '@/components/ui/button'
 import {lab, useCase, useLab} from '@/state/lab'
@@ -24,28 +24,33 @@ function alongLoc(id: string) {
 export function Callout({small}: {small: boolean}) {
   const chosen = useCase(c => c.selected) ?? '', open = useLab(s => s.panel === 'loc'), beside = useLab(s => !!s.panel), growth = useCase(c => c.growth.find(g => g.id === c.selected)), grown = useCase(c => c.grown.find(g => g.id === c.selected)), settings = useCase(c => c.settings)
   // With the hair tool it is about the hair in the hand, not about its loc.
-  const whole = useWhole(), square = useLab(s => s.workspace === 'scalp'), byHair = useLab(s => s.tool === 'hair'), hair = useCase(c => c.released.find(r => r.id === c.hair)), grip = useCase(c => c.gripPercent) ?? 100
+  const whole = useWhole(), square = useLab(s => s.workspace === 'scalp'), byHair = useLab(s => s.tool === 'hair' || s.workspace === 'scalp'), pulls = useLab(s => s.tool === 'pull' || s.tool === 'hair'), hair = useCase(c => c.released.find(r => r.id === c.hair)), grip = useCase(c => c.gripPercent) ?? 100
   const id = byHair ? hair?.id ?? '' : chosen, share = useRef(1)
   share.current = grip / 100
   // How hard it is pulled now, and how hard it was pulled last.
   const readings = useCase(c => c.readings)
   // A hair that has snapped or come out is no longer pulled, though a piece of it is still in the hand.
   const held = readings?.kind === (byHair ? 'hair' : 'loc') ? readings : null, pull = held && !(held.pullN < .0005 && held.peakN > .02) ? held : null
+  // A loc that is lifted hangs on the hand long before its root is pulled.
+  const carried = !!pull && !byHair && pull.pullN < .0005 && pull.handN >= .0005
   const peak = !pull && readings?.of?.id === id && readings.peakN >= .005 ? `highest pull ${grams(readings.peakN)}` : ''
   // While the scalp is open under it, the names of the layers stand there.
   const hushed = useLab(s => s.under !== null && s.workspace === 'head') && !pull
   const card = useRef<HTMLDivElement>(null), line = useRef<SVGPolylineElement>(null), dot = useRef<HTMLSpanElement>(null)
   useEffect(() => {
     if (!id || hushed) return
-    let over = false
+    let over = false, outward = 0
     const place = () => {
       const at = byHair ? lab.viewer.extras.along(id, share.current, lab.grip.id === id ? lab.grip.index : -1) : alongLoc(id), box = card.current
       if (!at || !box) return
       const spot = lab.viewer.locate(at)
       const {width, height} = lab.viewer.rig, {insets} = lab.viewer.rig, w = box.offsetWidth, h = box.offsetHeight, gap = 34
-      // To the right of the spot, else to the left, else below or above it.
+      // On the side away from the middle of the model, where it hides no other hair, else on the other side, else below or
+      // above. While the model turns it changes sides only once the spot has clearly passed the middle.
       const free = {left: insets.left + 12, right: width - insets.right - 12, top: insets.top + (pillShown(lab.state) && !small ? 52 : 8), bottom: height - insets.bottom - 8}, seen = spot.inside
-      const side = spot.x + gap + w < free.right ? 1 : spot.x - gap - w > free.left ? -1 : 0, under = spot.y + gap + h < free.bottom
+      const off = spot.x - width / 2 - lab.viewer.rig.centre.x, room = (side: number) => side > 0 ? spot.x + gap + w < free.right : spot.x - gap - w > free.left
+      if (!outward || Math.abs(off) > 40) outward = off < 0 ? -1 : 1
+      const side = room(outward) ? outward : room(-outward) ? -outward : 0, under = spot.y + gap + h < free.bottom
       const inside = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value))
       let x = side ? spot.x + side * gap - (side < 0 ? w : 0) : inside(spot.x - w / 2, free.left, free.right - w)
       let y = side ? inside(spot.y - h / 2, free.top, free.bottom - h) : under ? spot.y + gap : Math.max(free.top, spot.y - gap - h)
@@ -55,9 +60,9 @@ export function Callout({small}: {small: boolean}) {
       return () => {
         if (over) return
         box.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`
-        box.style.visibility = seen ? 'visible' : 'hidden'
+        box.style.visibility = seen ? '' : 'hidden'
         line.current?.setAttribute('points', seen ? [[spot.x, spot.y], ...ends].map(p => p.map(v => v.toFixed(1)).join()).join(' ') : '')
-        if (dot.current) { dot.current.style.transform = `translate(-50%, -50%) translate(${spot.x.toFixed(1)}px, ${spot.y.toFixed(1)}px)`; dot.current.style.visibility = seen ? 'visible' : 'hidden' }
+        if (dot.current) { dot.current.style.transform = `translate(-50%, -50%) translate(${spot.x.toFixed(1)}px, ${spot.y.toFixed(1)}px)`; dot.current.style.visibility = seen ? '' : 'hidden' }
       }
     }
     place()?.()
@@ -66,11 +71,11 @@ export function Callout({small}: {small: boolean}) {
   }, [id, byHair, small, beside, open, hushed])
   if (!id || hushed) return null
   const name = byHair ? hairName(hair!) : `Loc ${id}`, long = grown?.length ?? growth?.length, free = grown?.fresh ?? growth?.loose
-  const brief = peak || (beside ? '' : byHair ? 'drag it' : long ? `${Math.round(long)} mm` : ''), told = brief && <span className="ml-1.5 text-xs font-normal text-muted-foreground">{brief}</span>
-  const leave = !byHair && <Button variant="ghost" size="icon-sm" className="rounded-full" onClick={() => lab.leave()} aria-label="Let go of this loc"><X /></Button>
+  const brief = peak || (beside ? '' : byHair ? pulls ? 'drag it' : '' : long ? `${Math.round(long)} mm` : ''), told = brief && <span className="ml-1.5 text-xs font-normal text-muted-foreground">{brief}</span>
+  const leave = !byHair && <Button variant="ghost" size="icon-sm" className="rounded-full" onClick={() => lab.leave()} aria-label="Let go of this loc" hint="Let go of this loc" keys="Esc"><X /></Button>
   const back = byHair && <Hint text={square ? 'Put it back among the others' : 'Put it back into its loc'} side="top"><Button variant="ghost" size="icon-sm" className="rounded-full" onClick={() => void lab.call('putHairBack', id)} aria-label="Put the hair back"><CornerDownLeft /></Button></Hint>
   return (
-    <div className="pointer-events-none absolute inset-0 overflow-hidden">
+    <div className="pointer-events-none absolute inset-0 overflow-hidden transition-[opacity,visibility] duration-200 group-data-loading/labels:invisible group-data-loading/labels:opacity-0">
       <svg className="absolute inset-0 size-full" aria-hidden><polyline ref={line} fill="none" stroke="var(--primary)" strokeWidth="1.25" /></svg>
       <span ref={dot} className="absolute top-0 left-0 size-3 rounded-full border-2 border-card bg-primary shadow-sm" aria-hidden />
       {small && !pull ? (
@@ -81,15 +86,16 @@ export function Callout({small}: {small: boolean}) {
         </div>
       ) : <div ref={card} role="group" aria-label={name} className={cn('floating absolute top-0 left-0 flex items-center gap-1 rounded-[22px] py-1.5 pr-1.5 pl-4', !pull && 'pointer-events-auto')}>
         <div className={cn('mr-1 grid', pull && 'min-w-32')}>
-          <span className="tabular text-sm leading-5 font-semibold whitespace-nowrap">{pull ? force(pull.pullN) : name}</span>
+          <span className="tabular text-sm leading-5 font-semibold whitespace-nowrap">{pull ? force(carried ? pull.handN : pull.pullN) : name}</span>
           <span className="tabular text-xs leading-4 whitespace-nowrap text-muted-foreground">
-            {pull ? `${name} · skin rises ${Math.max(0, pull.liftMm).toFixed(1)} mm` : byHair ? `${square ? 'Single hair' : `of loc ${hair!.owner}`} · ${peak || 'drag it'}`
-              : [long && `${Math.round(long)} mm`, peak || (settings && Number(settings.ageDays) > 0 && free !== undefined ? `${free.toFixed(1)} mm loose` : 'drag it to pull')].filter(Boolean).join(' · ')}
+            {carried ? `${name} · its weight in your hand` : pull ? `${name} · skin rises ${Math.max(0, pull.liftMm).toFixed(1)} mm` : byHair ? [square ? 'Single hair' : `of loc ${hair!.owner}`, peak || pulls && 'drag it'].filter(Boolean).join(' · ')
+              : [long && `${Math.round(long)} mm`, peak || (settings && Number(settings.ageDays) > 0 && free !== undefined ? `${free.toFixed(1)} mm loose` : pulls && 'drag it to pull')].filter(Boolean).join(' · ')}
           </span>
         </div>
-        {!pull && <>{back || <Hint text="Closer to its root" side="top"><Button variant="ghost" size="icon-sm" className="rounded-full" onClick={() => lab.viewer.focus(id, true)} aria-label="Zoom to the root"><ZoomIn /></Button></Hint>}
+        {!pull && <>{!byHair && !pulls && <Hint text="Pull it. That switches real physics on." keys="P" side="top"><Button variant="ghost" size="icon-sm" className="-mr-1 rounded-full" onClick={() => lab.setTool('pull')} aria-label="Pull this loc"><Hand /></Button></Hint>}
+        {back || <Hint text="Closer to its root" side="top"><Button variant="ghost" size="icon-sm" className="rounded-full" onClick={() => lab.viewer.focus(id, true)} aria-label="Zoom to the root"><ZoomIn /></Button></Hint>}
         {!byHair && whole && <Hint text="Look under the skin at its root" side="top"><Button variant="ghost" size="icon-sm" className="-ml-1 rounded-full" onClick={() => lab.lookUnder(id)} aria-label="Look under the skin"><Layers2 /></Button></Hint>}
-        <Button variant="secondary" size="sm" className="rounded-full pr-2" aria-expanded={open} onClick={() => lab.show(open ? null : 'loc')}>Details<ChevronRight /></Button>
+        <Button variant="secondary" size="sm" className="rounded-full pr-2" aria-expanded={open} onClick={() => lab.show(open ? null : 'loc')} hint={byHair ? 'Its length and thickness, and what you can do with it' : 'Its numbers, its neighbours, and values of its own'}>Details<ChevronRight /></Button>
         {leave}</>}
       </div>}
     </div>

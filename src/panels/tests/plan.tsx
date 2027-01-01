@@ -6,6 +6,7 @@ import {cn} from 'cn'
 import {splitFor} from '#lab/design.js'
 import {lockable, patterns, stages} from '#lab/settings.js'
 import {Ask} from '@/components/app/ask'
+import {Hint} from '@/components/app/hint'
 import {Folds, More} from '@/components/app/panel'
 import {Note, Readings, Title, whole} from '@/components/app/stats'
 import {Button} from '@/components/ui/button'
@@ -54,7 +55,7 @@ export function PlanPage() {
     <Title>What changes from trial to trial</Title>
     <RadioGroup value={scope} onValueChange={value => void lab.call('setScope', value)} className="gap-1.5" aria-label="What changes from trial to trial">
       {scopes.map(([value, name, help]) => (
-        <Label key={value} className={cn('flex items-start gap-3 rounded-2xl bg-muted px-3 py-2.5 font-normal', scope === value && 'bg-accent text-accent-foreground')}>
+        <Label key={value} data-hint="beside" className={cn('flex items-start gap-3 rounded-2xl bg-muted px-3 py-2.5 font-normal', scope === value && 'bg-accent text-accent-foreground')}>
           <RadioGroupItem value={value} className="mt-0.5 bg-card" />
           <span className="grid gap-0.5"><span className="text-sm font-medium">{name}</span><span className={cn('text-xs leading-snug', scope !== value && 'text-muted-foreground')}>{help}</span></span>
         </Label>
@@ -62,11 +63,11 @@ export function PlanPage() {
     </RadioGroup>
     {scope === 'unlocked' && <div className="mt-2 flex items-center gap-1.5">
       <span className="tabular flex-1 text-xs text-muted-foreground">{locks} of {lockable.length} settings locked</span>
-      <Button variant="secondary" size="xs" onClick={() => void lab.call('lockAll', true)}>Lock all</Button>
-      <Button variant="secondary" size="xs" onClick={() => void lab.call('lockAll', false)}>Unlock all</Button>
+      <Button variant="secondary" size="xs" onClick={() => void lab.call('lockAll', true)} hint="Then only the head itself changes from trial to trial">Lock all</Button>
+      <Button variant="secondary" size="xs" onClick={() => void lab.call('lockAll', false)} hint="Then every setting changes from trial to trial">Unlock all</Button>
     </div>}
     {dull && <Note className="mt-2">{dull}</Note>}
-    <Button className="mt-3 w-full" variant={plan && !plan.stale ? 'secondary' : 'default'} disabled={scope === 'growth' && !settings.arealRoots} onClick={() => plan ? setReplacing(true) : make()}>{plan ? 'Make twelve new trials' : 'Make twelve trials'}</Button>
+    <Button className="mt-3 w-full" variant={plan && !plan.stale ? 'secondary' : 'default'} disabled={scope === 'growth' && !settings.arealRoots} onClick={() => plan ? setReplacing(true) : make()} hint="Twelve heads drawn by chance, after the choice above" why="This older case has no single hairs">{plan ? 'Make twelve new trials' : 'Make twelve trials'}</Button>
 
     {plan && <>
       {plan.stale && <Note className="mt-3 rounded-2xl bg-muted px-3 py-2.5">These trials were made from {source(plan)}. The case on screen is different now.</Note>}
@@ -80,18 +81,18 @@ export function PlanPage() {
           </ul>
         </section>
       ))}
-      <Button variant="secondary" size="sm" className="mt-3 w-full" onClick={() => void save()}>Save these trials</Button>
+      <Button variant="secondary" size="sm" className="mt-3 w-full" onClick={() => void save()} hint="A file with all twelve, and which of them were opened">Save these trials</Button>
     </>}
 
     <Title>Compare with one fixed case</Title>
     <div className="grid grid-cols-2 gap-1.5">
-      <Button variant="secondary" size="sm" onClick={() => void lab.keepBaseline()}>Keep this case</Button>
-      <Button variant="secondary" size="sm" disabled={!baseline} onClick={() => void lab.act('Changing over', 'swapBaseline')}>Change over</Button>
+      <Button variant="secondary" size="sm" onClick={() => void lab.keepBaseline()} hint="Remembers the case on screen, to compare others with it">Keep this case</Button>
+      <Button variant="secondary" size="sm" disabled={!baseline} onClick={() => void lab.act('Changing over', 'swapBaseline')} hint="Brings the kept case on screen, and keeps the one that is there now" why="Keep a case first">Change over</Button>
     </div>
     <Note className="mt-1.5">{baseline ? 'Change over swaps the case on screen with the kept one, and back again.' : 'Keep a case, change something, then change over to see both in turn.'} It stays until this page is closed.</Note>
 
     <Folds>
-      <More title="The case on screen"><Now /></More>
+      <More title="The case on screen" about="Its head, its day and what is locked"><Now /></More>
     </Folds>
 
     <Ask open={replacing} title="Replace the twelve trials?" yes="Replace" onYes={make} onClose={() => setReplacing(false)} also={{name: 'Save, then replace', run: () => void save().then(make)}}>
@@ -125,13 +126,13 @@ function Trial({t, name, growth, open}: {t: PlanCase; name: string; growth: bool
   const hidden = t.split === 'evaluation' && !t.opened
   const state = t.current ? 'On screen' : t.opened ? 'Opened' : hidden ? 'Not opened' : ''
   return (
-    <button type="button" aria-pressed={t.current} onClick={open} aria-label={`${name[0].toUpperCase()}${name.slice(1)}${state ? ', ' + state.toLowerCase() : ''}`}
+    <Hint text={t.current ? 'This trial is on screen' : hidden ? 'Kept for the final check. It asks once more before it opens.' : 'Brings this trial on screen'} side="top"><button type="button" aria-pressed={t.current} onClick={open} aria-label={`${name[0].toUpperCase()}${name.slice(1)}${state ? ', ' + state.toLowerCase() : ''}`}
       className="flex h-full w-full items-start gap-1 rounded-2xl bg-muted px-3 py-2 text-left outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-pressed:bg-accent aria-pressed:text-accent-foreground aria-pressed:ring-1 aria-pressed:ring-primary/50">
       <span className="grid min-w-0 flex-1">
         <span className="tabular truncate text-sm font-medium">{growth ? 'Growth ' : ''}{t.name}</span>
         <span className="truncate text-[11px] text-muted-foreground">{t.current ? 'On screen' : growth ? hidden ? 'Not opened' : t.opened ? 'Opened' : 'Open' : `${stages[t.stage]}, ${t.count} locs`}</span>
       </span>
       {hidden ? <EyeOff className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" aria-hidden /> : t.opened && <CircleCheck className="mt-0.5 size-3.5 shrink-0 text-primary" aria-hidden />}
-    </button>
+    </button></Hint>
   )
 }

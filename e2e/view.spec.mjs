@@ -55,13 +55,54 @@ test('view: turning', async ({app}) => {
   expect((await app.camera()).yaw).not.toBeCloseTo(still.yaw, 2)
 })
 
-test('view: the view turns around the spot that is held', async ({app}) => {
-  const [id] = await app.look(() => lab.case.pair), spot = await app.on(id, .3)
-  const held = await app.look(([x, y]) => lab.viewer.pick(x, y, 0).point.toArray(), spot)
-  await app.drag(spot, [spot[0] + 60, spot[1] + 20], () => null)
-  await app.landed()
-  const now = await app.look(p => { const s = lab.viewer.rig.project(new lab.viewer.rig.target.constructor(...p)); return [s.x, s.y] }, held)
-  expect(Math.hypot(now[0] - spot[0], now[1] - spot[1])).toBeLessThan(6)
+// Where the middle of the model stands on the screen, and where the middle of the free part of the screen is.
+const middle = app => app.look(() => { const {rig} = lab.viewer, {insets: {left, right, top, bottom}, width, height} = rig, {x, y} = rig.project(rig.subject.middle.clone()); return {x, y, free: [(left + width - right) / 2, (top + height - bottom) / 2], tall: rig.tall} })
+const centred = async (app, where) => { await app.landed(); const {x, y, free} = await middle(app); expect(Math.hypot(x - free[0], y - free[1]), where).toBeLessThan(3) }
+
+test('view: the model stays in the middle', async ({app}) => {
+  const {page} = app, tabs = await page.getByRole('tablist', {name: 'View'}).boundingBox(), {tall} = await middle(app)
+  await centred(app, 'at first')
+  // In line with the tabs above it and the time below it.
+  if (!app.phone) expect((await middle(app)).x).toBeCloseTo(tabs.x + tabs.width / 2, 0)
+  const from = await app.beside()
+  for (const [dx, dy] of [[-120, 30], [90, -70], [-60, 60], [150, 10]]) {
+    await app.drag(from, [from[0] + dx, from[1] + dy], {steps: 6, wait: 8}); await centred(app, `turned by ${dx}, ${dy}`)
+    // It stays as large as it is. Only the height one looks from can take a little more room.
+    expect(Math.abs((await middle(app)).tall / tall - 1)).toBeLessThan(.03)
+  }
+  // In to a spot and all the way out again leads back to the whole model in the middle.
+  const [id] = await app.look(() => lab.case.pair), spot = await app.on(id, .6), zoom = async out => {
+    if (app.phone) await app.pinch(spot, out ? 110 : 40, out ? 40 : 110); else { await page.mouse.move(...spot); for (let i = 0; i < 8; i++) { await page.mouse.wheel(0, out ? 120 : -120); await page.waitForTimeout(30) } }
+    await app.landed()
+  }
+  await zoom(false); expect((await middle(app)).tall).toBeLessThan(.62 * tall)
+  // So near one works on the surface, and the view turns around what is in the middle of the picture.
+  const aim = () => app.look(() => { const {rig} = lab.viewer, {insets: {left, right, top, bottom}, width, height} = rig; return [(left + width - right) / 2, (top + height - bottom) / 2] })
+  const held = await app.look(([x, y]) => lab.viewer.pick(x, y, 0)?.point.toArray() ?? null, await aim())
+  if (held) {
+    await app.drag(from, [from[0] - 50, from[1] + 16], {steps: 6, wait: 8}); await app.landed()
+    const [x, y] = await app.look(p => { const s = lab.viewer.rig.project(new lab.viewer.rig.target.constructor(...p)); return [s.x, s.y] }, held), [a, b] = await aim()
+    expect(Math.hypot(x - a, y - b), 'what was in the middle').toBeLessThan(12)
+  }
+  for (let i = 0; i < 4; i++) await zoom(true)
+  await centred(app, 'all the way out')
+  await page.keyboard.press('f'); await centred(app, 'after Fit')
+  const {inside, fills} = await app.framed(); expect(inside).toBe(1); expect(fills).toBeGreaterThan(.85)
+})
+
+test('view: the axis figure turns the model', async ({app}) => {
+  const figure = app.page.getByRole('group', {name: 'Look from'}), {x, y, width, height} = await figure.boundingBox(), start = await app.camera()
+  // Anywhere on it, also on a letter: a drag turns, a click looks from there.
+  const ball = await figure.getByRole('button', {name: 'Crown', exact: true}).boundingBox()
+  for (const from of [[x + width / 2, y + .8 * height], [ball.x + ball.width / 2, ball.y + ball.height / 2]]) {
+    const before = await app.camera()
+    await app.drag(from, [from[0] - 40, from[1] + 12], {steps: 8, wait: 12}); await app.landed()
+    const now = await app.camera()
+    expect(Math.abs(now.yaw - before.yaw)).toBeGreaterThan(.15); expect(Math.abs(now.tall / start.tall - 1)).toBeLessThan(.03)
+    await centred(app, 'turned by the figure')
+  }
+  await figure.getByRole('button', {name: 'Crown', exact: true}).click(); await app.landed()
+  expect(await app.look(() => lab.viewer.rig.facing())).toBe('crown')
 })
 
 test('view: zoom', async ({app}) => {
@@ -131,8 +172,9 @@ test('view: longer hair stays in the picture', async ({app}) => {
     await app.landed()
   }
   await app.landed()
-  // A little further away, by hand: LocLab no longer chooses the view itself, but the locs are in it as a whole.
-  await zoom(true); await expect(fit).toBeVisible(); expect((await app.framed()).inside).toBe(1)
+  // Further away, by hand: LocLab no longer chooses the view itself, but the locs are in it as a whole.
+  for (let i = 0; i < 3; i++) await zoom(true)
+  await expect(fit).toBeVisible(); expect((await app.framed()).inside).toBe(1)
   await app.given({ageDays: 365}); await app.landed()
   expect((await app.framed()).inside, 'after a year').toBe(1)
   // Someone who looks at one spot from near by stays there.
@@ -140,6 +182,19 @@ test('view: longer hair stays in the picture', async ({app}) => {
   const near = await app.camera(); expect((await app.framed()).inside).toBeLessThan(1)
   await app.given({ageDays: 400}); await app.landed()
   expect((await app.camera()).tall).toBeCloseTo(near.tall, 3); await expect(fit).toBeVisible()
+})
+
+// Roots that nobody separates grow into a mat beside the locs. How wide it is shows only when
+// its hairs are drawn, and then the view makes room for it.
+test('view: a mat is in the picture too', async ({app}) => {
+  test.slow()
+  await app.given({'hair.on': true, ageDays: 365}); await app.landed()
+  const wide = () => app.look(() => { const points = lab.viewer.points('roots'), x = [], y = []; for (let i = 0; i < points.length; i += 3) { x.push(points[i]); y.push(points[i + 1]) } return Math.hypot(Math.max(...x) - Math.min(...x), Math.max(...y) - Math.min(...y)) })
+  const kept = await wide()
+  await app.given({'hair.retwistEvery': 0, 'hair.separateBy': 0}, 80_000)
+  expect(await wide(), 'wider than with retwists').toBeGreaterThan(kept * 1.05)
+  const {inside, fills} = await app.framed()
+  expect(inside).toBe(1); expect(fills).toBeGreaterThan(.7)
 })
 
 test('view: switches', async ({app}) => {

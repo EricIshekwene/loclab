@@ -85,7 +85,7 @@ test('start: the first moments', async ({browser}, {project}) => {
   }, {until: 'commit'}), {page} = app
   await expect(page.getByText('Opening LocLab')).toBeVisible()
   go()
-  await expect(page.getByRole('status').filter({hasText: /Starting the simulator|Shaping the locs/})).toBeVisible()
+  await expect(page.getByRole('status').filter({hasText: 'Opening the full head'})).toBeVisible(); await expect(app.loader).toContainText('Drawing the hair of')
   await expect(page.getByText('Opening LocLab')).toHaveCount(0)
   await page.waitForFunction(() => window.lab?.viewer, null, {timeout: 30_000})
   const grounds = await app.look(async () => {
@@ -96,6 +96,48 @@ test('start: the first moments', async ({browser}, {project}) => {
   expect(grounds.seen).not.toContain('false:true'); expect(grounds.end).toBe(true)
   await app.still(); expect(app.trouble).toEqual([])
   await app.context.close()
+})
+
+// Locs of real hairs stand as soon as the head is there, because LocLab brings along how long and
+// how wide they are. Their hairs follow, and only what has to know the hairs waits for them.
+test('start: locs of real hairs', async ({browser}, {project}) => {
+  test.slow()
+  const heads = []
+  for (const brought of [true, false]) {
+    const asked = []
+    let go
+    const held = new Promise(open => { go = open })
+    const app = await alone(browser, project, '/', async context => {
+      // As long as they are not the standard, the page has to ask for them.
+      await context.addInitScript(() => {
+        const {postMessage} = Worker.prototype
+        Worker.prototype.postMessage = function (message, ...rest) { return postMessage.call(this, message?.kind === 'open' ? {...message, change: {...message.change, 'hair.on': true}} : message, ...rest) }
+      })
+      await context.route(/\/assets\/guides-/, r => { asked.push('guides'); return brought ? r.continue() : r.abort() })
+      await context.route(/\/assets\/4c-[^/]*\.bin$/, async r => { asked.push('hairs'); if (brought) await held; await r.continue() })
+    }, {until: 'commit'}), {page} = app
+    await page.waitForFunction(() => window.lab?.state.shapes === 1, null, {timeout: 60_000})
+    expect(asked[0]).toBe('guides')
+    heads.push(await app.look(() => lab.viewer.hair.locs.map(({info, rest}) => ({...info, rest: [...rest]}))))
+    if (brought) {
+      await app.look(() => { lab.ask('growthOf', 'L01.01').then(growth => { window.known = growth.id }) })
+      await page.waitForTimeout(500)
+      expect(await app.look(() => window.known)).toBeUndefined(); expect(await app.look(() => lab.viewer.hair.complete)).toBe(false)
+      go()
+      await expect.poll(() => app.look(() => window.known)).toBe('L01.01')
+    }
+    await app.still(60_000)
+    // The two chosen locs have been counted hair by hair.
+    expect(await app.look(() => lab.case.grown.map(loc => loc.id))).toEqual(await app.look(() => lab.case.pair))
+    expect(app.trouble).toEqual([])
+    await app.context.close()
+  }
+  // Without the file the locs grow here, and are the same. The sine and the logarithm of this browser and of Node, which
+  // made the file, can differ in their last digit, so the numbers agree to a hundredth of a micrometre and the keys do not.
+  const words = ({key, ...loc}) => JSON.parse(JSON.stringify(loc, (_, x) => typeof x === 'number' ? 0 : x)), numbers = ({key, ...loc}) => JSON.stringify(loc).match(/-?\d+(\.\d+)?(e-?\d+)?/g).map(Number)
+  expect(heads[0]).toHaveLength(134); expect(heads[1].map(words)).toEqual(heads[0].map(words))
+  const [a, b] = heads.map(head => head.flatMap(numbers))
+  expect(a.length).toBe(b.length); expect(Math.max(...a.map((x, i) => Math.abs(x - b[i])))).toBeLessThan(1e-5)
 })
 
 // Addresses from earlier versions still open the same case.

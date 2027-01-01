@@ -1,7 +1,7 @@
 // Everything in one place, by name. Opens from the LocLab button or a key.
 import {useEffect, useRef, useState, type ReactNode} from 'react'
 import {
-  CalendarPlus, Camera, Clapperboard, CornerUpLeft, CornerUpRight, Dices, Eye, EyeOff, FlaskConical, FolderOpen, Focus, GitCompareArrows, HandHelping, History, Info, Keyboard, Layers2, Lock, Pause, Play, Replace, RotateCcw, Save, ScanFace, SlidersHorizontal, Sprout, ZoomIn, ZoomOut, Lightbulb,
+  CalendarPlus, Camera, Clapperboard, CornerUpLeft, CornerUpRight, Dices, Eye, EyeOff, FlaskConical, FolderOpen, Focus, GitCompareArrows, History, Info, Keyboard, Layers2, Lock, Pause, Play, Replace, RotateCcw, Save, ScanFace, SlidersHorizontal, Sprout, ZoomIn, ZoomOut, Lightbulb,
 } from 'lucide-react'
 import {defaultFilter} from 'cmdk'
 import {switchKey} from '#lab/hair/settings.js'
@@ -66,7 +66,7 @@ export function CommandMenu() {
 }
 // Only there while the menu is open.
 function Everything() {
-  const growing = useLab(s => s.growing), playing = useCase(c => c.playing), undo = useCase(c => c.canUndo), redo = useCase(c => c.canRedo) || lab.state.dropped > 0, {last} = lab, baseline = useCase(c => c.baseline), sections = useCase(c => c.sections) ?? [], living = useLiving()
+  const growing = useLab(s => s.growing), physics = useLab(s => s.physics), undo = useCase(c => c.canUndo), redo = useCase(c => c.canRedo) || lab.state.dropped > 0, {last} = lab, baseline = useCase(c => c.baseline), sections = useCase(c => c.sections) ?? [], living = useLiving()
   const now = useSettings(), ownHairs = now[switchKey] === true, growable = now[switchKey] !== undefined, square = useLab(s => s.workspace === 'scalp')
   const together = useLab(s => s.together), state = useLab(s => s), here = viewOf(state.workspace), {tool, layer: shown} = state
   const [search, setSearch] = useState(''), typed = search.trim(), list = useRef<HTMLDivElement>(null)
@@ -98,12 +98,12 @@ function Everything() {
     ]],
     ['Do', [
       ...tools.filter(t => here.tools.includes(t.tool) && canPull(t.tool, here.view, now)).map(({tool: id, name, key, icon: Icon}) => ({name: tool === id ? name + ': stop' : name, icon: <Icon />, keys: key, words: 'tool drag hand', run: () => lab.setTool(tool === id ? 'look' : id)})),
-      {name: growing ? 'Stop growing' : 'Let the hair grow', icon: growing ? <Pause /> : <Play />, keys: 'Space', words: 'time growth play', run: () => growing ? lab.stopGrowing() : void lab.grow()},
+      {name: `Real physics: turn ${physics ? 'off' : 'on'}`, icon: physics ? <Pause /> : <Play />, keys: 'Space', words: 'gravity play motion move moving hang still swing fall', run: () => void lab.physics()},
+      {name: growing ? 'Stop growing' : 'Watch the hair grow', icon: <Sprout />, words: 'time growth play animation run', run: () => growing ? lab.stopGrowing() : void lab.grow()},
       openKinds(now, square).length > 0 && {name: 'Add care on a certain day…', first: true, icon: <CalendarPlus />, words: 'event plan wash cut retwist service maintenance', run: () => lab.plan()},
       ...openKinds(now, square).map(({kind, name, help, icon: Icon}) => ({name: `${name} on a certain day…`, icon: <Icon />, words: 'care event plan ' + help, run: () => lab.plan(kind)})),
       // What only locs of real hairs know leads to the switch for them.
       ...(growable && !ownHairs && !square ? grownKinds.filter(k => !kindsOf(now).some(o => o.kind === k.kind)) : []).map(({name, help, icon: Icon}) => ({name: `${name} on a certain day`, icon: <Icon />, card: 'needs real hairs', words: 'care event plan ' + help, run: () => lab.showSetting(switchKey, 'hair')})),
-      {name: playing ? 'Hold the hair still' : 'Let the hair move', icon: <HandHelping />, words: 'physics gravity play motion', run: () => void lab.call(playing ? 'pause' : 'play')},
       {name: 'Head upright', icon: <RotateCcw />, keys: 'R', words: 'tilt turn straight', run: () => void lab.call('straighten')},
     ]],
     ['Look', [

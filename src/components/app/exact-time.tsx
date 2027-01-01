@@ -1,6 +1,6 @@
 // Type a time in any unit. The case stores whole days.
 import {useState} from 'react'
-import {CalendarPlus} from 'lucide-react'
+import {CalendarPlus, Sprout} from 'lucide-react'
 import {durationAmount, resolveDuration} from '#lab/duration.js'
 import {Button} from '@/components/ui/button'
 import {NumberField} from '@/components/ui/number-field'
@@ -10,6 +10,7 @@ import {useSquare} from '@/panels/square'
 import {openKinds} from '@/state/events'
 import {lab, useSetting, useSettings} from '@/state/lab'
 import {about, checkpoints, inWords, spanFor} from '@/state/time'
+import {Hint} from './hint'
 import {Said} from './setting-row'
 
 type Unit = 'days' | 'weeks' | 'months' | 'years'
@@ -25,12 +26,12 @@ export function ExactTime() {
     <form className="grid gap-3" onSubmit={e => { e.preventDefault(); if (days !== undefined) go(days) }}>
       <PopoverTitle className="font-semibold">Go to an exact time</PopoverTitle>
       <div className="flex gap-2">
-        <NumberField value={amount} min={0} step={unit === 'days' ? 1 : .5} digits={3} typing={setTyped} set={setTyped} say={say} className="flex-1 rounded-4xl" aria-label="Time" aria-invalid={!!error} autoFocus />
+        <NumberField value={amount} min={0} step={unit === 'days' ? 1 : .5} digits={3} typing={setTyped} set={setTyped} say={say} className="flex-1 rounded-4xl" aria-label="Time" aria-invalid={!!error} hint="How long the locs have grown. Choose the unit beside it." autoFocus />
         <Select items={units} value={unit} onValueChange={value => setUnit(value as Unit)}>
-          <SelectTrigger className="w-28" aria-label="Unit"><SelectValue /></SelectTrigger>
+          <Hint text="Days, weeks, months or years" side="top"><SelectTrigger className="w-28" aria-label="Unit"><SelectValue /></SelectTrigger></Hint>
           <SelectContent>{units.map(u => <SelectItem key={u.value} value={u.value}>{u.label}</SelectItem>)}</SelectContent>
         </Select>
-        <PopoverClose render={<Button type="submit" disabled={days === undefined}>Go</Button>} />
+        <PopoverClose render={<Button type="submit" disabled={days === undefined} hint="The hair grows to this time" why="Type a time first">Go</Button>} />
       </div>
       <Said text={said} />
       <p className="tabular text-xs text-muted-foreground" role={error ? 'alert' : undefined}>
@@ -38,12 +39,13 @@ export function ExactTime() {
       </p>
       <div className="flex flex-wrap gap-1.5">
         {[0, ...checkpoints].map(day => (
-          <Button key={day} type="button" size="xs" variant="secondary" aria-pressed={day === now} className="aria-pressed:bg-accent aria-pressed:text-accent-foreground" onClick={() => go(day)}>
+          <Button key={day} type="button" size="xs" variant="secondary" aria-pressed={day === now} className="aria-pressed:bg-accent aria-pressed:text-accent-foreground" onClick={() => go(day)} hint={day === 0 ? 'Day 0, before anything has grown' : `Day ${day.toLocaleString('en')}`}>
             {day === 0 ? 'Start' : inWords(day)}
           </Button>
         ))}
       </div>
-      {cared && <PopoverClose render={<Button type="button" variant="secondary" size="sm" disabled={days === undefined} onClick={() => lab.plan('', days)}><CalendarPlus className="text-primary" />Add care on this day…</Button>} />}
+      <PopoverClose render={<Button type="button" variant="secondary" size="sm" onClick={() => void lab.grow()} hint="Time runs on from this day, until you stop it"><Sprout className="text-primary" />Watch the hair grow</Button>} />
+      {cared && <PopoverClose render={<Button type="button" variant="secondary" size="sm" disabled={days === undefined} onClick={() => lab.plan('', days)} hint="A wash, a cut, a retwist or something else on exactly this day" why="Type a time first"><CalendarPlus className="text-primary" />Add care on this day…</Button>} />}
       {now > 0 && <p className="text-xs text-muted-foreground">Locking and shared roots are estimates of the model. Long times have not been checked against real hair.</p>}
     </form>
   )

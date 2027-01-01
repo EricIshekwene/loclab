@@ -8,6 +8,7 @@ import {Popover, PopoverContent, PopoverTitle, PopoverTrigger} from '@/component
 import {useCase, useSetting, useSettings} from '@/state/lab'
 import {about} from '@/state/time'
 import {marksOf, useEvents} from './care'
+import {Hint} from './hint'
 import {SettingRow} from './setting-row'
 
 const every = 'hair.retwistEvery', by = 'hair.retwistBy'
@@ -27,11 +28,11 @@ function Mark({day, left}: {day: number; left: string}) {
   const now = Number(useSetting('ageDays') ?? 0)
   return (
     <Popover>
-      <PopoverTrigger render={
+      <Hint text={`Usual retwist on day ${day.toLocaleString('en')}. Click to change how often.`} side="top"><PopoverTrigger render={
         <button type="button" style={{left}} aria-label={`Usual retwist on day ${day}`}
           className="absolute -top-1.5 z-10 grid size-5 -translate-x-1/2 place-items-center rounded-full border border-edge/60 bg-card text-primary outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-expanded:border-primary aria-expanded:bg-accent">
           <Tornado className="size-3" aria-hidden />
-        </button>} />
+        </button>} /></Hint>
       <PopoverContent side="top" sideOffset={10} className="w-80 gap-3 rounded-3xl p-4">
         <div className="flex items-start gap-3">
           <span className="grid size-9 shrink-0 place-items-center rounded-full bg-accent text-primary"><Tornado className="size-4.5" aria-hidden /></span>

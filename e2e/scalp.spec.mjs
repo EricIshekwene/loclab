@@ -41,6 +41,8 @@ async function over(app, serial) {
   return spot
 }
 const label = (app, serial) => app.page.getByRole('group', {name: `Hair ${serial + 1}`, exact: true})
+// Real physics puts the tool of this view in the hand: a single hair.
+const ready = async app => { await app.physics(true); expect(await app.look(() => lab.state.tool)).toBe('hair') }
 // Time stands again: nothing moves by itself. The skin sinks back slowly, after a long pull for up to 40 s.
 const rest = app => expect.poll(async () => { const a = await app.look(() => lab.case.ticks); await app.page.waitForTimeout(250); return await app.look(() => lab.case.ticks) - a }, {timeout: 60_000}).toBe(0)
 
@@ -55,9 +57,9 @@ test('scalp: first look', async ({browser}, {project}) => {
   await line(app, `${sideMm} × ${sideMm} mm of the crown · ${hairs} hairs`)
   // As many hairs as a scalp has on this area, one in most of the holes.
   expect(hairs).toBeGreaterThan(1.2 * areaMm2); expect(hairs).toBeLessThan(holes)
-  // Nothing here is about locs, and nothing has to be chosen before a hair can be pulled.
+  // Nothing here is about locs, and the hairs stand still until physics is on.
   expect(await page.getByRole('navigation', {name: 'Settings'}).getByRole('button').allInnerTexts()).toEqual(['Hair', 'Head', 'Growth', 'Tools'])
-  expect(await app.look(() => lab.state.tool)).toBe('hair')
+  expect(await app.look(() => [lab.state.tool, lab.state.physics])).toEqual(['look', false])
   await expect(page.getByRole('button', {name: /retwist on day/i})).toHaveCount(0)
   expect(app.trouble).toEqual([])
   await app.context.close()
@@ -66,6 +68,10 @@ test('scalp: first look', async ({browser}, {project}) => {
 test('scalp: pull a hair', async ({app}) => {
   test.setTimeout(200_000)
   const {page} = app
+  // A tap on a hair tells what has to be switched on, and switches it on.
+  const idle = await hair(app); await app.tap([idle.x, idle.y])
+  await expect(app.told('Switch real physics on to pull hairs.')).toBeVisible(); expect(await out(app)).toEqual([])
+  await app.told('Switch real physics on to pull hairs.').getByRole('button', {name: 'Switch on'}).click(); await expect(app.hand).toBeVisible(); await ready(app)
   let spot = await hair(app)
   // So far in millimetres on every screen: twice as far, and many a hair comes out by its root.
   const up = 2.3 * await app.look(() => { const {viewer} = lab; return viewer.rig.density(viewer.locate(viewer.hair.locs[0].info.root).depth) })
@@ -80,9 +86,9 @@ test('scalp: pull a hair', async ({app}) => {
       const {kind, pullN, coilMm} = await app.look(() => lab.case.readings)
       expect(kind).toBe('hair'); expect(pullN).toBeGreaterThan(0); expect(coilMm).toBeGreaterThanOrEqual(0); peak = Math.max(peak, pullN)
     })
-    // Nobody has to stop the time. The hair goes home, and it can be pulled again.
-    await rest(app)
-    expect(await out(app)).toEqual([spot.id]); expect(await app.look(() => lab.case.playing)).toBe(false)
+    // The hair goes home by itself, and it can be pulled again.
+    await expect.poll(() => app.look(() => lab.case.readings.pullN), {timeout: 60_000}).toBeLessThan(.001)
+    expect(await out(app)).toEqual([spot.id])
     if (!again) { await expect(label(app, spot.serial)).toContainText(/(highest pull|drag it)/); spot = await over(app, spot.serial) }
   }
   expect(peak).toBeGreaterThan(0)
@@ -97,9 +103,11 @@ test('scalp: pull a hair', async ({app}) => {
   await expect.poll(async () => { const list = await out(app); return list.length === 1 && list[0] !== one }).toBe(true)
   await app.openCard('Tools'); await app.press('Undo all pulls')
   await expect.poll(() => out(app)).toEqual([])
+  await app.button('Close tools').click(); await app.physics(false); await rest(app)
 })
 
 test('scalp: pull it out', async ({app}) => {
+  await ready(app)
   const {hairs, holes} = await plot(app), spot = await hair(app)
   // Three times as far as the hair is long: something has to give.
   const far = await app.look(() => 3 * lab.case.settings['square.hairMm'] * lab.viewer.rig.density())
@@ -128,8 +136,10 @@ test('scalp: pull it out', async ({app}) => {
 
 test('scalp: only single hairs', async ({app}) => {
   const {page} = app
-  await page.keyboard.press('p')
-  expect(await app.look(() => lab.state.tool)).toBe('hair')
+  // There is no loc to pull here.
+  await page.keyboard.press('p'); expect(await app.look(() => [lab.state.tool, lab.state.physics])).toEqual(['look', false])
+  await page.keyboard.press('h'); await expect.poll(() => app.look(() => [lab.state.tool, lab.state.physics])).toEqual(['hair', true])
+  await expect(app.hand.getByRole('button')).toHaveText(['Pull a hair', ''])
   await app.openCard('Tools')
   await expect(app.card.getByRole('group', {name: 'Pull'}).getByRole('button')).toHaveText(['Pull a hair'])
   for (const name of ['Turn or move the head', 'Two locs against each other']) await expect(app.button(name)).toHaveCount(0)
@@ -234,9 +244,10 @@ test('scalp: growth', async ({app}) => {
   expect(later.meanMm - start.meanMm).toBeGreaterThan(12); expect(later.meanMm - start.meanMm).toBeLessThan(40)
   await expect(app.card.getByText(`longest ${later.longestMm.toFixed(0)}`)).toBeVisible()
   // Growing on by itself, until it is stopped.
-  await page.getByRole('button', {name: 'Grow', exact: true}).click()
+  if (app.phone) await app.button('Close growth').click()
+  await app.watchGrowth()
   await expect.poll(() => app.look(() => Number(lab.state.draft.ageDays ?? lab.case.settings.ageDays))).toBeGreaterThan(95)
-  await page.getByRole('region', {name: 'Time'}).getByRole('button', {name: 'Stop'}).click(); await app.still()
+  await page.getByRole('status').getByRole('button', {name: 'Stop'}).click(); await app.still()
   expect(await app.value('ageDays')).toBeLessThan(365); expect((await plot(app)).meanMm).toBeGreaterThan(later.meanMm)
 })
 
@@ -269,7 +280,7 @@ test('scalp: files', async ({app}) => {
   const {page} = app, spot = await hair(app)
   await app.given({ageDays: 20, 'hair.turnMm': 7})
   const from = await hair(app)
-  await app.drag([from.x, from.y], [from.x + 10, from.y - 50], {steps: 10, wait: 30}); await rest(app)
+  await app.physics(true); await app.drag([from.x, from.y], [from.x + 10, from.y - 50], {steps: 10, wait: 30}); await rest(app)
   const kept = await app.look(() => ({settings: lab.case.settings, plot: lab.case.plot, out: lab.case.released.map(r => r.id)}))
   expect(spot.id).toBeTruthy(); expect(kept.out).toEqual([from.id])
   const {name, json} = await app.file(() => app.menu('Save this case'))
@@ -327,7 +338,8 @@ test('scalp: access', async ({app}) => {
   }
   // Without the card the square moves to the middle.
   await app.page.keyboard.press('Escape'); await expect(app.card).toHaveCount(0)
+  await ready(app)
   const {x, y, serial} = await hair(app)
   await app.tap([x, y]); await expect(label(app, serial)).toBeVisible()
-  await faults(app, 'a hair that is out')
+  await faults(app, 'a hair in the hand')
 })

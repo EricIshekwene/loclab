@@ -18,7 +18,7 @@ const {relations} = load('../lab/scalp/evidence.js'), limitedBy = Object.fromEnt
 
 const quiet = () => {
   const {lab} = window
-  return !!lab?.case && !lab.state.task && !lab.case.settling && !Object.keys(lab.state.together ? {} : lab.state.draft).length && lab.viewer.hair.complete
+  return !!lab?.case && !lab.state.task && !lab.state.making && !lab.viewer.veiled && !lab.client.waiting.size && !lab.case.settling && !Object.keys(lab.state.together ? {} : lab.state.draft).length && lab.viewer.hair.complete
 }
 
 export class Studio {
@@ -54,9 +54,8 @@ export class Studio {
       const {lab} = window
       lab.stopGrowing(); lab.store.set({menu: false, dialog: ''}); lab.collect(false); lab.show(null)
       await lab.open(workspace)
-      lab.setLayer('hair'); lab.leave()
-      // In the Scalp view the hand pulls hairs from the start.
-      lab.setTool(workspace === 'scalp' ? 'hair' : 'look')
+      await lab.physics(false)
+      lab.setLayer('hair'); lab.leave(); lab.setTool('look')
       // Without a graphics card the shadows of single hairs cost most of the time of a picture.
       lab.hide(false); lab.setView({light: 'studio', felt: true, shadows: workspace !== 'scalp', grid: false, flat: false, finest: false, probes: false, trace: false})
       await lab.ask('lockAll', false); await lab.ask('releasePulls')
@@ -69,7 +68,14 @@ export class Studio {
     await expect(this.page.locator('[data-sonner-toast]')).toHaveCount(0)
   }
   // Nothing is being worked out, and everything in view has its hairs.
-  async still(timeout = 60_000) { await this.page.waitForFunction(quiet, null, {timeout, polling: 60}) }
+  async still(timeout = 60_000) {
+    await this.page.waitForFunction(quiet, null, {timeout, polling: 60}).catch(async error => {
+      throw Error(`${error.message.split('\n')[0]} What it still waits for: ` + await this.page.evaluate(() => {
+        const {state, viewer, client} = lab, {settling, settings} = lab.case ?? {}, {build, preview, settings: drawn} = viewer.strands ?? {}
+        return JSON.stringify({task: state.task?.text, making: state.making, veiled: viewer.veiled, waiting: client.waiting.size, settling, draft: state.draft, complete: viewer.hair.complete, day: settings?.ageDays, drawn: drawn?.ageDays, build, preview})
+      }))
+    })
+  }
   // The picture is finished and smooth as well.
   async finished() { await this.still(); await this.page.evaluate(() => Promise.race([lab.viewer.whenSettled(), new Promise(r => setTimeout(r, 30000))])) }
 
@@ -84,6 +90,25 @@ export class Studio {
   ask(method, ...args) { return this.look(([method, args]) => lab.ask(method, ...args), [method, args]) }
   value(key) { return this.page.evaluate(key => lab.case.settings[key], key) }
   values() { return this.page.evaluate(() => ({...lab.case.settings})) }
+
+  // ---- Time -------------------------------------------------------------------------
+
+  get time() { return this.page.getByRole('region', {name: 'Time', exact: true}) }
+  // Real physics on or off with the round button beside the time track. What the hand can do stands in a bar then.
+  async physics(on) {
+    const round = this.time.getByRole('button', {name: 'Real physics', exact: true})
+    if (await round.getAttribute('aria-pressed') !== String(on)) await round.click()
+    await expect(round).toHaveAttribute('aria-pressed', String(on))
+    await expect(this.hand).toHaveCount(on ? 1 : 0); await this.still()
+  }
+  get hand() { return this.page.getByRole('toolbar', {name: 'Real physics', exact: true}) }
+  // The card over the blurred picture, as long as other hair is made.
+  get loader() { return this.page.locator('[data-slot=loader]') }
+  // The hair grows on by itself, a day after the other.
+  async watchGrowth() {
+    await this.time.getByRole('button', {name: /Type an exact time/}).click()
+    await this.page.getByRole('dialog', {name: 'Go to an exact time'}).getByRole('button', {name: 'Watch the hair grow'}).click()
+  }
 
   // ---- Cards and menus ---------------------------------------------------------------
 
@@ -243,15 +268,21 @@ export class Studio {
   async framed() {
     await this.landed()
     return this.page.evaluate(() => {
-      const {rig} = lab.viewer, {insets, width, height} = rig, points = lab.viewer.points(), v = rig.target.clone(), box = [1e9, 1e9, -1e9, -1e9]
+      const {rig} = lab.viewer, {insets, width, height} = rig, points = lab.viewer.points(), v = rig.target.clone(), {middle} = rig.subject
       const free = [insets.left, insets.top, width - insets.right, height - insets.bottom]
-      let n = 0
-      for (let i = 0; i < points.length; i += 3) {
-        const {x, y} = rig.project(v.fromArray(points, i))
-        if (x > free[0] - 1 && x < free[2] + 1 && y > free[1] - 1 && y < free[3] + 1) n++
-        box[0] = Math.min(box[0], x); box[1] = Math.min(box[1], y); box[2] = Math.max(box[2], x); box[3] = Math.max(box[3], y)
+      let n = 0, fills = 0
+      // Its middle stays where it is and it stays as large while it turns. So it is as large as it can be when its farthest point just fits in from one of all sides.
+      const at = rig.project(middle.clone()), heart = [at.x, at.y]
+      for (let side = 0; side < 36; side++) {
+        const c = Math.cos(side * Math.PI / 18), s = Math.sin(side * Math.PI / 18)
+        for (let i = 0; i < points.length; i += 3) {
+          v.fromArray(points, i).sub(middle); v.set(c * v.x - s * v.y, s * v.x + c * v.y, v.z).add(middle)
+          const {x, y} = rig.project(v)
+          if (!side && x > free[0] - 1 && x < free[2] + 1 && y > free[1] - 1 && y < free[3] + 1) n++
+          fills = Math.max(fills, 2 * Math.abs(x - heart[0]) / (free[2] - free[0]), 2 * Math.abs(y - heart[1]) / (free[3] - free[1]))
+        }
       }
-      return {inside: n / (points.length / 3), fills: Math.max((box[2] - box[0]) / (free[2] - free[0]), (box[3] - box[1]) / (free[3] - free[1]))}
+      return {inside: n / (points.length / 3), fills}
     })
   }
   // The share of all points of the hair and the head that no card or button hides.

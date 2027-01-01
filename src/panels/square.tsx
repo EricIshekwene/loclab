@@ -50,11 +50,11 @@ export function SquareHair({className}: {className?: string}) {
       {rows(top)}
       <Folds holds={folds}>
         {Object.entries(folds).map(([title, keys]) => <More key={title} title={title}>{rows(keys)}</More>)}
-        <More title="What is left out here"><LeftOut /></More>
+        <More title="What is left out here" about="What this view does not show or calculate"><LeftOut /></More>
       </Folds>
       <div className="mt-3 grid gap-2 border-t border-line pt-3">
         <SwitchRow name="Apply changes together" help="Collect several changes and make the hair once" on={together} set={on => lab.collect(on)} />
-        <Button variant="outline" size="sm" className="bg-card" onClick={() => void lab.startOver()}>Reset everything</Button>
+        <Button variant="outline" size="sm" className="bg-card" onClick={() => void lab.startOver()} hint="Back to the very first head of LocLab. You can undo it.">Reset everything</Button>
       </div>
     </Card>
   )
@@ -77,7 +77,7 @@ export function SquareHead({className}: {className?: string}) {
       <Title>Place on the head</Title>
       <ToggleGroup value={plot?.place ? [plot.place] : []} onValueChange={([place]) => { if (place) void lab.moveSquare(place) }} className="mb-2 flex w-full flex-wrap gap-1.5" aria-label="Place on the head">
         {spots.map(({id, label}) => (
-          <ToggleGroupItem key={id} value={id} className="h-9 flex-1 basis-[calc(25%-.375rem)] rounded-full bg-muted px-2 text-xs whitespace-nowrap text-muted-foreground hover:text-foreground aria-pressed:bg-accent aria-pressed:text-accent-foreground aria-pressed:ring-1 aria-pressed:ring-primary/50 pointer-coarse:h-10">{label}</ToggleGroupItem>
+          <ToggleGroupItem key={id} value={id} hint={`Takes the square from the ${label.toLowerCase()} of this head`} className="h-9 flex-1 basis-[calc(25%-.375rem)] rounded-full bg-muted px-2 text-xs whitespace-nowrap text-muted-foreground hover:text-foreground aria-pressed:bg-accent aria-pressed:text-accent-foreground aria-pressed:ring-1 aria-pressed:ring-primary/50 pointer-coarse:h-10">{label}</ToggleGroupItem>
         ))}
       </ToggleGroup>
       {rows(layout.head[''])}

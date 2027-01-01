@@ -124,11 +124,13 @@ test('loc: one hair', async ({app}) => {
   await expect.poll(() => app.look(() => lab.case.gripPercent)).toBe(100)
   await app.choose('Bending model', 'A hair switch')
   await expect.poll(() => app.look(() => lab.case.material)).toBe('switchHair')
-  const tip = () => app.look(() => lab.viewer.extras.along(lab.case.hair, 1, -1)), high = await tip()
-  await fold.getByRole('button', {name: 'Let go and watch it fall'}).click()
-  await expect.poll(tip).not.toEqual(high)
-  await fold.getByRole('button', {name: 'Stop the motion'}).click()
-  await expect.poll(() => app.look(() => lab.case.playing)).toBe(false)
+  const tip = () => app.look(() => lab.viewer.extras.along(lab.case.hair, 1, -1)), first = await tip()
+  await expect.poll(tip, 'a hair that is out hangs by itself').not.toEqual(first)
+  // It is in the hand of somebody, so physics is on. From here it goes off and on again as well.
+  const playing = () => app.look(() => lab.case.playing); await expect(app.hand).toBeVisible()
+  await fold.getByRole('button', {name: 'Switch real physics off'}).click(); await expect.poll(playing).toBe(false)
+  await fold.getByRole('button', {name: 'Watch it fall'}).click(); await expect.poll(playing).toBe(true)
+  await fold.getByRole('button', {name: 'Switch real physics off'}).click(); await expect.poll(playing).toBe(false)
   const {name, json} = await app.file(() => fold.getByRole('button', {name: 'Save this hair'}).click())
   expect(name).toMatch(new RegExp(`^LocLab-${id}-.*\\.json$`)); expect(json.version).toBe('LocLab.Fibre.1')
 

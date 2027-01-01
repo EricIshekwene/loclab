@@ -1,6 +1,6 @@
 // One setting: name, number, lock and slider. Everything about it comes from
 // the list in lab/settings.js, so a new setting there needs no new screen.
-import {useState, type ReactNode, type Ref} from 'react'
+import {useEffect, useRef, useState, type PointerEvent, type ReactNode, type RefObject} from 'react'
 import {Lock, LockOpen, RotateCcw} from 'lucide-react'
 import {cn} from 'cn'
 import {bendOf, placeOf, valueAt} from '#lab/scale.js'
@@ -37,12 +37,40 @@ function varies(item: Item) {
   }
 }
 
-export function About({item}: {item: Item}) {
+// The explanation of a setting stands beside its card, so it hides neither the number nor the slider. It opens when the
+// pointer rests on any of them, and goes as soon as the hand does something there. A press on the name keeps it open.
+function useExplained() {
+  const [open, setOpen] = useState(false), kept = useRef(false), focused = useRef(false), timer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  useEffect(() => () => clearTimeout(timer.current), [])
+  const soon = (next: boolean, ms: number) => { clearTimeout(timer.current); timer.current = setTimeout(() => setOpen(next), ms) }
+  const over = {
+    onPointerEnter(e: PointerEvent) { if (e.pointerType !== 'touch' && !e.buttons && !open) { focused.current = false; soon(true, 420) } else if (open) clearTimeout(timer.current) },
+    onPointerLeave(e: PointerEvent) { if (e.pointerType !== 'touch' && !kept.current) soon(false, 160) },
+  }
+  const away = () => { clearTimeout(timer.current); kept.current = false; setOpen(false) }
+  return {
+    open, over,
+    // For the parts that are used by hand.
+    used: {...over, onPointerDownCapture: away, onKeyDownCapture: away, 'data-hint': ''},
+    // Only what was opened by a press takes the keyboard with it, and gives it back.
+    popup: {onPointerEnter: () => clearTimeout(timer.current), onPointerLeave: over.onPointerLeave, initialFocus: () => focused.current, finalFocus: () => focused.current},
+    change(next: boolean, pressed: boolean) {
+      clearTimeout(timer.current)
+      // A press while it is open only because the pointer is there means: stay.
+      kept.current = pressed && (next || !kept.current)
+      if (kept.current) focused.current = true
+      setOpen(next || kept.current)
+    },
+  }
+}
+type Explained = ReturnType<typeof useExplained>
+
+export function About({item, explained: {open, over, popup, change}, beside}: {item: Item; explained: Explained; beside: RefObject<HTMLElement | null>}) {
   return (
-    <Popover>
-      <PopoverTrigger openOnHover delay={320} closeDelay={140} render={
+    <Popover open={open} onOpenChange={(next, {reason}) => change(next, reason === 'trigger-press')}>
+      <PopoverTrigger {...over} data-hint="" render={
         <button type="button" className="-mx-1 rounded-md px-1 text-left text-sm leading-[1.2] font-medium text-pretty outline-none hover:text-primary focus-visible:ring-[3px] focus-visible:ring-ring/50">{item.label}</button>} />
-      <PopoverContent side="right" sideOffset={14} className="w-72 gap-1.5 rounded-2xl p-3 text-xs leading-relaxed">
+      <PopoverContent {...popup} anchor={beside} side="right" align="start" sideOffset={22} aria-label={item.label} className="w-72 gap-1.5 rounded-2xl p-3 text-xs leading-relaxed">
         <p>{item.help}{item.unit === 'N' && ' 1 N is the pull of a weight of 102 g.'}</p>
         {varies(item) && <p className="text-muted-foreground">{varies(item)}</p>}
         {evidenceText[item.evidence] && <p className="text-muted-foreground">
@@ -99,29 +127,29 @@ export function Said({text}: {text: string}) {
 // Without `preview` only the line itself follows the hand.
 interface Value {
   name: string; item: Item; value: number; set(value: number): void; preview?(value: number): void
-  usual?: number; disabled?: boolean; bright?: boolean; row?: Ref<HTMLDivElement>; lock?: ReactNode
+  usual?: number; disabled?: boolean; bright?: boolean; row?: RefObject<HTMLDivElement | null>; lock?: ReactNode
 }
 export const ValueLine = (line: Value) => line.item.options ? <ChoiceLine {...line} /> : <NumberLine {...line} />
 const look = ({bright, disabled}: Value, gap: string) => cn('-mx-2 grid rounded-2xl px-2 py-1.5 transition-colors', gap, bright && 'bg-accent', disabled && 'opacity-50')
 
 // A few named choices. Up to three fit beside each other.
 function ChoiceLine(line: Value) {
-  const {name, item, value, disabled, row, lock} = line, options = item.options!, long = options.length > 3 || options.join('').length > 34
+  const own = useRef<HTMLDivElement>(null), explained = useExplained(), {name, item, value, disabled, row = own, lock} = line, options = item.options!, long = options.length > 3 || options.join('').length > 34
   const items = options.map((label, i) => ({value: String(i), label})), set = (next: string | null | undefined) => { if (next && Number(next) !== value) line.set(Number(next)) }
   return (
     <div ref={row} data-setting={name} className={look(line, 'gap-1.5')}>
       <div className="flex min-h-7 items-center pointer-coarse:min-h-10">
-        <div className="flex min-w-0 flex-1 pr-1"><About item={item} /></div>
-        {long && (
+        <div className="flex min-w-0 flex-1 pr-1"><About item={item} explained={explained} beside={row} /></div>
+        {long && <div className="contents" {...explained.used}>
           <Select items={items} value={String(value)} onValueChange={set} disabled={disabled}>
             <SelectTrigger size="sm" className="h-7 text-xs pointer-coarse:h-10" aria-label={item.label}><SelectValue /></SelectTrigger>
             <SelectContent align="end">{items.map(i => <SelectItem key={i.value} value={i.value}>{i.label}</SelectItem>)}</SelectContent>
           </Select>
-        )}
+        </div>}
         {lock}
       </div>
       {!long && (
-        <ToggleGroup value={[String(value)]} onValueChange={([next]) => set(next)} disabled={disabled} className="w-full gap-1 rounded-full bg-muted p-1" aria-label={item.label}>
+        <ToggleGroup {...explained.used} value={[String(value)]} onValueChange={([next]) => set(next)} disabled={disabled} className="w-full gap-1 rounded-full bg-muted p-1" aria-label={item.label}>
           {items.map(i => <ToggleGroupItem key={i.value} value={i.value} className="h-8 flex-1 rounded-full px-2 text-xs text-muted-foreground aria-pressed:bg-accent aria-pressed:text-accent-foreground pointer-coarse:h-10">{i.label}</ToggleGroupItem>)}
         </ToggleGroup>
       )}
@@ -130,25 +158,27 @@ function ChoiceLine(line: Value) {
 }
 
 function NumberLine(line: Value) {
-  const {name, item, disabled = false, usual = line.value, row, lock} = line, {unit, show, keep, limits, zero, text} = reading(item)
+  const own = useRef<HTMLDivElement>(null), explained = useExplained(), {name, item, disabled = false, usual = line.value, row = own, lock} = line, {unit, show, keep, limits, zero, text} = reading(item)
   const [held, setHeld] = useState<number | null>(null), value = held ?? line.value, [said, say] = useState('')
   const set = (next: number) => { setHeld(null); if (next !== line.value || line.preview) line.set(next) }, preview = line.preview ?? setHeld
   const slid = {set: (next: number) => { say(''); set(next) }, preview: (next: number) => { say(''); preview(next) }}
   return (
     <div ref={row} data-setting={name} className={look(line, 'gap-1')}>
-      <Line name={<About item={item} />} unit={!value && zero && zero.length < 12 ? zero : unit} lock={lock}
+      <Line name={<About item={item} explained={explained} beside={row} />} unit={!value && zero && zero.length < 12 ? zero : unit} lock={lock}
         mark={Math.abs(value - usual) > item.step / 2 && !disabled ? (
           <Hint side="top" text={'Back to ' + text(usual)}>
             <button type="button" aria-label={'Reset ' + item.label.toLowerCase()} onClick={() => slid.set(usual)}
               className="grid size-6 place-items-center rounded-full text-edge outline-none pointer-coarse:size-9 hover:bg-muted hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"><RotateCcw className="size-3" aria-hidden /></button>
           </Hint>
         ) : item.evidence === 'assumption' && <Hint side="top" text={evidenceText.assumption}><span className="pr-1.5 text-[11px] text-muted-foreground"><span aria-hidden>est.</span><span className="sr-only">Estimate</span></span></Hint>}
-        field={<NumberField {...limits} step={limits.grid} value={show(value)} set={typed => set(keep(typed!))} say={say} disabled={disabled} zero={zero} aria-label={item.label + (unit ? ', ' + unit : '')} className={numberLook} />} />
+        field={<div className="contents" {...explained.used}>
+          <NumberField {...limits} step={limits.grid} value={show(value)} set={typed => set(keep(typed!))} say={say} disabled={disabled} zero={zero} aria-label={item.label + (unit ? ', ' + unit : '')} className={numberLook} />
+        </div>} />
       <Said text={said} />
-      {bendOf(item)
+      <div {...explained.used}>{bendOf(item)
         ? <WideSlider item={item} value={value} disabled={disabled} {...slid} />
         : <Slider value={value} min={item.min} max={item.max} step={item.step} disabled={disabled} aria-label={item.label} says={text}
-            onValueChange={next => slid.preview(keep(show(next as number)))} onValueCommitted={next => slid.set(keep(show(next as number)))} />}
+            onValueChange={next => slid.preview(keep(show(next as number)))} onValueCommitted={next => slid.set(keep(show(next as number)))} />}</div>
     </div>
   )
 }

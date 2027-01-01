@@ -28,7 +28,7 @@ const wrong = app => app.look(() => {
     else if (!b.contains(document.elementFromPoint(x, y))) faults.push(`${name(b)} is covered`)
     if (b.scrollWidth > b.clientWidth + 1) faults.push(`the words of ${name(b)} are cut off`)
   }
-  const bars = [...document.querySelectorAll('.floating')].filter(seen).filter(e => !e.parentElement.closest('.floating')).concat(sides).map(e => [name(e), e.getBoundingClientRect()])
+  const bars = [...document.querySelectorAll('.floating')].filter(seen).filter(e => !e.parentElement.closest('.floating') && !sides.contains(e)).concat(sides).map(e => [name(e), e.getBoundingClientRect()])
   bars.forEach(([a, r], i) => { for (const [b, q] of bars.slice(i + 1)) if (Math.min(r.right, q.right) - Math.max(r.left, q.left) > 1 && Math.min(r.bottom, q.bottom) - Math.max(r.top, q.top) > 1) faults.push(`"${a}" and "${b}" lie on each other`) })
   return faults
 })

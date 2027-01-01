@@ -18,7 +18,7 @@ import {rootedFibres} from './groom.js'
 import {openingBuffers, openingsOf} from './scalp/openings.js'
 import {woundCount, woundHairs, woundRadius, woundWidth} from './winding.js'
 import {Hairs, loose, packHairs, root, wound} from './strands.js'
-import {drawGrown} from './hair/drawing.js'
+import {drawGrown, sketchGrown} from './hair/drawing.js'
 import {on as grown} from './hair/grown.js'
 import {loadedInside} from './hair/inside.js'
 import {valuesOf} from './hair/settings.js'
@@ -268,7 +268,7 @@ export function buildSection(h, s, level, paths = null) {
   // A square of scalp with single hairs has one drawing for all distances.
   if (h.plot) return drawSquare(h, s, scalpShade)
   // Locs of the growth engine are drawn from their own hairs. Their solved blocks have to be loaded before, see lab/hair/inside.js.
-  if (grown(s)) { return drawGrown(h, s, level, {block: loadedInside(valuesOf(s)), count: footprint(h, s).hairs, shade: scalpShade}) }
+  if (grown(s)) return level === 'draft' ? sketchGrown(h, s) : drawGrown(h, s, level, {block: loadedInside(valuesOf(s)), count: footprint(h, s).hairs, shade: scalpShade})
   const plan = levels[level], started = performance.now(), time = {}
   let mark = started
   const lap = name => { const now = performance.now(); time[name] = now - mark; mark = now }

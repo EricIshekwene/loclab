@@ -9,7 +9,7 @@ python3.11 -m venv .venv
 .venv/bin/python render_case.py examples/crown-730.json --name Crown730 --size 1220 --samples 12 --blend
 ```
 
-Open `checks/case-Crown730.blend` with Blender 4.5 LTS or inspect `checks/case-Crown730.png`. The example represents the two crown sections after 730 days with neither separation nor a retwist. Replace the JSON path with a browser **Save case** export to render another pose. Choose a different name to retain previous results. Add `--roots-only` to isolate the roots and crossing.
+Open `checks/case-Crown730.blend` with Blender 4.5 LTS or inspect `checks/case-Crown730.png`. The example represents the two crown sections after 730 days with neither separation nor a retwist. To render another pose, replace the JSON path with a file of your own: in LocLab open the menu and choose **Save this case**. Choose a different name to retain previous results. Add `--roots-only` to isolate the roots and crossing.
 
 The exporter reads the saved guides, head transform and camera. Node regenerates the detailed root and winding paths and their radii. Blender converts millimetres to metres and creates editable curve data. Tip detail, halo, shaders, light and shadows can differ from the browser. The resulting scene is a static snapshot. Return to the browser to change growth or run motion, then export another case.
 

@@ -73,7 +73,7 @@ test('access: keyboard only', async ({app}) => {
     const ring = await page.evaluate(() => { const s = getComputedStyle(document.activeElement); return s.boxShadow !== 'none' || s.outlineStyle !== 'none' })
     expect.soft(ring, 'a mark around ' + name).toBe(true)
   }
-  for (const name of ['Hair', 'Head', 'Growth', 'Tools', 'Tests', 'Front', 'Randomize', 'Grow']) expect.soft([...seen].some(n => n.startsWith(name)), name).toBe(true)
+  for (const name of ['Hair', 'Head', 'Growth', 'Tools', 'Tests', 'Front', 'Randomize', 'Real physics', 'Time']) expect.soft([...seen].some(n => n.startsWith(name)), name).toBe(true)
 
   // Open a card, change a setting with the arrow keys and close it again.
   await page.getByRole('navigation', {name: 'Settings'}).getByRole('button', {name: 'Hair', exact: true}).focus()

@@ -4,6 +4,7 @@
 import { useRef, useState, type ComponentProps, type KeyboardEvent } from "react"
 import { cn } from "cn"
 import { fitNumber, plainNumber, readNumber, withUnit, type Limits } from "@/state/typed"
+import { Hint } from "@/components/app/hint"
 import { Input } from "./input"
 
 interface NumberFieldProps extends Omit<ComponentProps<"input">, "value" | "type" | keyof Limits | "step">, Limits {
@@ -20,6 +21,8 @@ interface NumberFieldProps extends Omit<ComponentProps<"input">, "value" | "type
   optional?: boolean
   // What a zero stands for, when it is no amount.
   zero?: string
+  // What the number is for, on hover.
+  hint?: string
 }
 
 const keys: Record<string, number> = { ArrowUp: 1, ArrowDown: -1, PageUp: 10, PageDown: -10 }
@@ -37,9 +40,11 @@ function NumberField({
   step = 1,
   optional = false,
   zero,
+  hint,
   className,
   onKeyDown,
   onFocus,
+  onBlur,
   ...props
 }: NumberFieldProps) {
   const limits = { min, max, grid, unit, digits }
@@ -85,7 +90,7 @@ function NumberField({
       else requestAnimationFrame(() => { if (document.activeElement === field && typed.current === null) field.select() })
     }
   }
-  return (
+  const input = (
     <Input
       {...props}
       data-slot="number-field"
@@ -106,12 +111,13 @@ function NumberField({
         write(next); say?.("")
         if (number !== null || (optional && !next.trim())) typing?.(number)
       }}
-      onBlur={finish}
+      onBlur={(event) => { finish(); onBlur?.(event) }}
       onKeyDown={press}
       onFocus={(event) => { event.currentTarget.select(); onFocus?.(event) }}
       className={cn("tabular rounded-lg", className)}
     />
   )
+  return hint ? <Hint text={hint} side="top">{input}</Hint> : input
 }
 
 export { NumberField }

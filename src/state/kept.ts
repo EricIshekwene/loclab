@@ -10,20 +10,27 @@ import type {AppState} from './lab'
 
 // What the screen shows besides the case.
 export type Look = Pick<AppState, 'layer' | 'light' | 'felt' | 'shadows' | 'grid' | 'flat'>
-// `mark` names the state of the case. A file with another mark is older than the light part.
-export interface Kept { view: Workspace; time: number; mark: string; camera: object | null; look: Look; light: Light; file?: object | null }
+// `mark` names the state of the case. A file from before its last change doesn't fit the light part any more. `behind`: time has run on since the
+// file was written, so it only lacks the last motion. `moving`: real physics was on.
+export interface Kept { view: Workspace; time: number; mark: string; camera: object | null; look: Look; light: Light; file?: object | null; behind?: boolean; moving?: boolean }
 
 const about = 'loclab-case', whole = 'loclab-file', trying = 'loclab-trying'
 const stores = () => { try { return [sessionStorage, localStorage] } catch { return [] } }
 
 export const lightOf = ({workspace, settings, locks, edits, pair, events}: CaseState): Light => ({version: lightFormat, view: workspace, settings, locks, edits, pair, events})
-export const markOf = (state: CaseState) => JSON.stringify([state.steps, state.ticks, state.locks, state.pair, state.workspace])
+// Every page counts its steps from the start, so its own name belongs to them.
+const page = Math.round(performance.timeOrigin)
+/** Names a state: which change it was, then how far its clock has run and whether physics was on. */
+export const markOf = ({steps, workspace, pair, locks, ticks, playing}: CaseState) => JSON.stringify([[page, steps, workspace, pair, locks], ticks, playing])
+/** The same change of the case, maybe at another time of its clock? */
+export const sameStep = (a: string, b: string) => JSON.stringify(JSON.parse(a)[0]) === JSON.stringify(JSON.parse(b)[0])
 
 function read(store: Storage): Kept | null {
   try {
-    const kept = JSON.parse(store.getItem(about)!) as Kept, text = store.getItem(whole), cut = text?.indexOf('\n') ?? -1
+    const kept = JSON.parse(store.getItem(about)!) as Kept, text = store.getItem(whole), cut = text?.indexOf('\n') ?? -1, mark = text?.slice(0, cut)
     if (!kept?.light) return null
-    return {...kept, file: cut > 0 && text!.slice(0, cut) === kept.mark ? JSON.parse(text!.slice(cut + 1)) : null}
+    if (!mark || !sameStep(mark, kept.mark)) return {...kept, file: null}
+    return {...kept, file: JSON.parse(text!.slice(cut + 1)), behind: mark !== kept.mark, moving: !!JSON.parse(mark)[2]}
   } catch { return null }
 }
 /** The case that this tab had before it was loaded again. A new visit has none. A case that LocLab has broken on does not come back with every reload. */

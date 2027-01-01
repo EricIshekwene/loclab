@@ -5,6 +5,9 @@ import {mkdirSync, readFileSync, writeFileSync} from 'node:fs'
 import {gunzipSync, gzipSync} from 'node:zlib'
 import data from './data.js'
 import fuzz from './fuzz.js'
+import {guidesAsText} from './guides.js'
+import {switchKey} from './hair/settings.js'
+import {floorAt, footOf, joined} from './head/foot.js'
 import {packSight, sightOf} from './scalp/sight.js'
 import {pack, unpack} from './volume.js'
 
@@ -14,15 +17,18 @@ const write = (name, bytes) => { writeFileSync(new URL(name, out), bytes); conso
 const floats = i => { const b = Buffer.from(data.raw[i], 'base64'); return new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.length)) }
 
 // The head: positions, normals, texture coordinates and triangles. Turned so
-// that Z is up and scaled to millimetres.
+// that Z is up and scaled to millimetres. Behind it the foot that it stands on, in the same order, and the
+// triangles of the head that go for it.
 {
   const upright = a => a.map((_, i) => i % 3 === 0 ? a[i] : i % 3 === 1 ? -a[i + 1] : a[i - 1])
   const place = upright(floats(0)).map(x => x * 155), normal = upright(floats(1)), at = floats(2)
   const b = Buffer.from(data.raw[3], 'base64'), index = Uint16Array.from(new Uint32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.length)))
-  const head = new Uint32Array([place.length / 3, index.length])
-  write('head.bin', Buffer.concat([head, place, normal, at, index].map(a => Buffer.from(a.buffer, a.byteOffset, a.byteLength))))
+  const head = {place, normal, at, index}, foot = footOf(head, floorAt), even = a => a.length % 2 ? Uint16Array.of(...a, 0) : a
+  const parts = [head, foot].flatMap(m => [new Uint32Array([m.place.length / 3, m.index.length]), m.place, m.normal, m.at, even(m.index)])
+  write('head.bin', Buffer.concat([...parts, Uint32Array.of(foot.gone.length), foot.gone].map(a => Buffer.from(a.buffer, a.byteOffset, a.byteLength))))
   // How much of the room each point sees past the head itself.
-  write('sight.bin', Buffer.from(packSight(sightOf({position: place, normal, index})).buffer))
+  const all = joined(head, foot)
+  write('sight.bin', Buffer.from(packSight(sightOf({position: all.place, normal: all.normal, index: all.index})).buffer))
 }
 
 // The same head as it came, for the trial of root contact. It is only loaded
@@ -58,4 +64,8 @@ write('face.bin', Buffer.from(fuzz.raw, 'base64'))
   sim.open()
   const {velocity, ...h} = sim.strands[60]
   write('sample.json', Buffer.from(JSON.stringify({h, settings: sim.settings})))
+
+  // The same head with locs that are made of their own hairs: how long and how wide each of them is.
+  // With that they can stand before they have grown in the browser.
+  write('guides.json', Buffer.from(guidesAsText({...sim.settings, [switchKey]: true})))
 }

@@ -6,6 +6,8 @@ const plan = app => app.look(() => lab.case.plan)
 const box = (app, name) => app.page.getByRole('alertdialog', {name})
 
 test('tests: many heads', async ({app}) => {
+  // Trials belong to the page. One that an earlier test has used can still have some.
+  await app.open('/two-locs'); await app.fresh('pair')
   await app.openTest('Try many heads')
   const {card} = app, scope = name => card.getByRole('radio', {name}), locks = () => app.look(() => lab.case.locks.length)
   await scope(/^Only the growth/).click()
@@ -92,6 +94,21 @@ test('tests: with and without care', async ({app}) => {
   void page
 })
 
+// Three tests count strands that only the older kind of locs has. They say so, and lead there.
+test('tests: locs of real hairs', async ({app}) => {
+  await app.given({'hair.on': true})
+  for (const name of ['With and without care', 'Press two roots together', 'Hairs that touch over time']) {
+    await app.openTest(name)
+    await expect(app.card).toContainText('works with the older kind of locs only')
+  }
+  await app.press('Change to the older locs'); expect(await app.value('hair.on')).toBe(false)
+  await expect(app.card).toHaveAttribute('aria-label', 'Hairs that touch over time'); await expect(app.card).not.toContainText('older kind of locs only')
+  await app.look(() => lab.undo()); await app.still(); expect(await app.value('hair.on')).toBe(true)
+  // The others take every kind.
+  for (const name of ['Try many heads', 'Hairs that cross over']) { await app.openTest(name); await expect(app.card).not.toContainText('older kind of locs only') }
+  expect(await app.page.locator('[data-sonner-toast][data-type="warning"]').count()).toBe(0)
+})
+
 test('tests: root contact', async ({app}) => {
   test.setTimeout(240_000)
   const {card, page} = app
@@ -173,7 +190,7 @@ test('tests: parting', async ({app}) => {
   await bundle.getByRole('button', {name: 'Pull this hair'}).click(); await app.still()
   await bundle.getByRole('button', {name: 'Take the load off'}).click(); await app.still()
   const left = await holding()
-  if (await bundle.getByRole('button', {name: 'Release this grip'}).isVisible()) { await bundle.getByRole('button', {name: 'Release this grip'}).click(); await app.still(); expect(await holding()).toBe(left - 1) }
+  if (await bundle.getByRole('button', {name: 'Release this grip'}).isVisible()) { await bundle.getByRole('button', {name: 'Release this grip'}).click(); await expect.poll(holding).toBe(left - 1) }
   expect(left).toBeLessThanOrEqual(all)
   const shown = bundle.getByRole('button', {name: 'Show the bundle'})
   if (await shown.isEnabled()) await shown.click()

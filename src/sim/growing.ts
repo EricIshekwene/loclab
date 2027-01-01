@@ -3,7 +3,9 @@
 // (`ungrown`, `coming`), waits for them (`waits`, `due`), and lays their guides
 // (`finish`). So the page hears how far it is, growing can be stopped, and what
 // was grown is already where the hairs are drawn.
+import {shortName} from '../../lab/guides.js'
 import {growTogether, helper} from '../../lab/hair/crew.js'
+import {tell} from '../../lab/hair/grown.js'
 import type {Case, Sim} from './history'
 
 type Hand = (message: object) => Promise<any>
@@ -49,6 +51,8 @@ function helperAt(port: MessagePort): Helper {
 export class Crew {
   /** Is something growing at the moment? */
   busy = false
+  /** Guides that were worked out before, by their short names. */
+  known: Record<string, object> = {}
   private readonly helpers: Helper[]
 
   constructor(ports: MessagePort[]) { this.helpers = ports.map(helperAt) }
@@ -56,10 +60,14 @@ export class Crew {
   replace(i: number, port: MessagePort) { const gone = this.helpers[i]; this.helpers[i] = helperAt(port); gone.leave() }
 
   private async grow(sim: Sim, of: Case, watch: Watch) {
-    const items = sim.ungrown(of) as {h: object; place: number}[]
+    // Where the guide is known already, the loc can stand. Its hairs then grow where somebody needs them.
+    const items = (sim.ungrown(of) as {h: object; name: string; place: number}[]).filter(({name}) => {
+      const guide = this.known[shortName(name)]
+      if (guide) tell(name, guide)
+      return !guide
+    })
     if (!items.length) return {day: of.settings.ageDays as number, stopped: false}
     this.busy = true
-    // The two chosen locs are needed here with all their hairs: for their numbers, their roots and the hand.
     try {
       for (;;) try { return await growTogether({items, settings: of.settings, hands: this.helpers.map(h => h.hand), whole: of.pair, ...watch}) }
       catch (error) { if (error !== left) throw error }

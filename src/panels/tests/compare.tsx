@@ -48,15 +48,15 @@ export function ComparePage() {
       </table>
       <Note className="mt-2">{found.growing.toLocaleString('en')} of its {found.hairs.toLocaleString('en')} hairs are growing, at {found.rate.toFixed(3)} mm a day{found.inactive ? '. All of them rest' : ''}. Each hair has made {found.meanNewMm.toFixed(1)} mm on average. “As on screen” uses the care on your time track.</Note>
     </>}
-    <Button variant="secondary" size="sm" className="mt-3 w-full" disabled={!rooted} onClick={() => void table()}>Save this table for every loc</Button>
+    <Button variant="secondary" size="sm" className="mt-3 w-full" disabled={!rooted} onClick={() => void table()} hint="A table with these numbers for all locs, to open in a spreadsheet" why="This older case has no single hairs">Save this table for every loc</Button>
 
     <Title>Same head, other growth</Title>
     <Note className="mb-2">Which hairs rest and how fast each one grows is chance. A number stands for one outcome. The head and day 0 never change with it.</Note>
     <div className="flex items-center gap-1.5">
       <label className="flex flex-1 items-center gap-2 text-sm">Growth
-        <NumberField value={draw} min={0} max={last} grid={1} disabled={!rooted} set={try_} say={say} className="h-8 w-28 text-right" aria-label="Number of the growth" />
+        <NumberField hint="The same number always gives the same growth" value={draw} min={0} max={last} grid={1} disabled={!rooted} set={try_} say={say} className="h-8 w-28 text-right" aria-label="Number of the growth" />
       </label>
-      <Button size="sm" variant="secondary" disabled={!rooted || (!settings.cycling && !Number(settings.hairSpreadPct) && !Number(settings.idlePct)) || Number(settings.idlePct) === 100} onClick={() => void nextGrowth(settings)}>Another one</Button>
+      <Button size="sm" variant="secondary" disabled={!rooted || (!settings.cycling && !Number(settings.hairSpreadPct) && !Number(settings.idlePct)) || Number(settings.idlePct) === 100} onClick={() => void nextGrowth(settings)} hint="Other hairs rest and others grow faster" why="All hairs of this case grow alike">Another one</Button>
     </div>
     <Said text={said} />
     <Note className="mt-1.5">{reserved(draw) ? 'This number is one of those kept for the final check.' : 'Every fifth number is kept for the final check.'}</Note>

@@ -3,6 +3,7 @@ import {useEffect, useState} from 'react'
 import {switches} from '#lab/settings.js'
 import {Card, closePanel, Folds, More} from '@/components/app/panel'
 import {Care} from '@/components/app/care'
+import {Hint} from '@/components/app/hint'
 import {LoosePlot} from '@/components/app/loose-plot'
 import {SettingRow} from '@/components/app/setting-row'
 import {mm, Note, Readings, signed, Stat, Title, um, whole} from '@/components/app/stats'
@@ -26,6 +27,7 @@ interface Summary {
   trend: [number, number][]
   holding: {pair: [string, string]; weight: number; stations: number}[]
 }
+export const noHairs = 'This older case has no single hairs'
 // The longer answers are worked out only while someone looks at them.
 function useSummary() {
   const settings = useSettings(), selected = useCase(c => c.selected), pair = useCase(c => c.pair.join()), settling = useCase(c => c.settling), workspace = useLab(s => s.workspace)
@@ -52,7 +54,7 @@ function GrownGrowth({className}: {className?: string}) {
         <Stat label="Length" value={loc ? loc.length.toFixed(0) : '–'} unit="mm" note={loc && `${loc.width.toFixed(1)} mm wide`} />
         <Stat label="Locked" value={loc ? Math.round(100 * loc.locked) : '–'} unit="%" note={loc && `${Math.round(100 * loc.half)}% half locked`} />
       </div>
-      <Note className="mt-1.5">Loc {loc?.id} on day {day.toLocaleString('en')}.{!selected && ' Click another loc to see its growth.'}</Note>
+      <Note className="mt-1.5">{loc ? `Loc ${loc.id} on day ${day.toLocaleString('en')}.` : 'Its hairs are being counted.'}{!selected && ' Click another loc to see its growth.'}</Note>
 
       <Care />
 
@@ -63,7 +65,7 @@ function GrownGrowth({className}: {className?: string}) {
 
       <Folds holds={grownFolds('growth')}>
         <GrownMore on="growth" />
-        <More title="What has grown">{loc && <Readings label={'Growth of loc ' + loc.id} rows={countsOf(loc)} />}</More>
+        <More title="What has grown" about="Everything that was counted in this loc, hair by hair">{loc && <Readings label={'Growth of loc ' + loc.id} rows={countsOf(loc)} />}</More>
       </Folds>
       <Note className="mt-3 border-t border-line pt-3">{day > 0 ? `${about(day)[0].toUpperCase() + about(day).slice(1)} after the start. ` : ''}How fast hairs lock is an estimate of the model. It has not been measured on real locs.</Note>
     </Card>
@@ -115,9 +117,9 @@ function ShapedGrowth({className}: {className?: string}) {
           <SettingRow name="hairSpreadPct" disabled={!on('arealRoots')} />
           <SettingRow name="rateSpread" />
           <SettingRow name="projection" />
-          <Button variant="secondary" size="sm" className="mt-1 w-full" disabled={!on('arealRoots')} onClick={() => void nextGrowth(settings)}>Let the same head grow differently</Button>
+          <Button variant="secondary" size="sm" className="mt-1 w-full" disabled={!on('arealRoots')} onClick={() => void nextGrowth(settings)} hint="Other hairs rest and others grow faster. Day 0 stays the same." why={noHairs}>Let the same head grow differently</Button>
         </More>
-        <More title="What has grown">
+        <More title="What has grown" about="Lengths and numbers of hairs of this loc, now and at the start">
           {row && day > 0 && trend.length > 1 && <LoosePlot points={trend} events={events} />}
           {row && <Readings label={'Growth of loc ' + row.id} rows={[
             ['Length of the loc', mm(row.length), `${row.startLength.toFixed(1)} at start`],
@@ -131,12 +133,12 @@ function ShapedGrowth({className}: {className?: string}) {
             ...(summary ? [[summary.locs === 2 ? 'Root hairs in both locs' : 'Root hairs on the head', whole(summary.hairTotals.hairs), summary.hairTotals.densityPerCm2 ? `${whole(summary.hairTotals.densityPerCm2)} per cm²` : undefined] as [string, string, string | undefined]] : []),
           ]} />}
           <CarriedOn />
-          <Button variant="secondary" size="sm" className="mt-2 w-full" onClick={() => void lab.run('Counting every hair', async () => {
+          <Button variant="secondary" size="sm" className="mt-2 w-full" hint="A file with what each single hair has grown up to this day" onClick={() => void lab.run('Counting every hair', async () => {
             const report = await lab.call('growthReport', true)
             if (report) saveJson(`LocLab-growth-${settings.seed}-day-${day}`, report)
           })}>Save the growth of every hair</Button>
         </More>
-        <More title="Compare with studies">
+        <More title="Compare with studies" about="How fast this head grows beside the people in published studies">
           {summary && <table className="tabular w-full text-right text-xs">
             <thead className="text-muted-foreground"><tr className="border-b border-line"><th scope="col" className="py-1.5 text-left font-normal">Group</th><th scope="col" className="font-normal">Study<br />mm/day</th><th scope="col" className="font-normal">This head<br />mm/day</th>{day > 0 && <th scope="col" className="font-normal">By day {day.toLocaleString('en')}<br />mm</th>}</tr></thead>
             <tbody>{summary.comparison.studies.map(s => (
@@ -164,7 +166,7 @@ function CarriedOn() {
     </Note>
   )
 }
-const Doi = ({id}: {id: string}) => <a href={'https://doi.org/' + id} target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-primary">{id}</a>
+const Doi = ({id}: {id: string}) => <Hint text="Opens the study in a new tab" side="top"><a href={'https://doi.org/' + id} target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-primary">{id}</a></Hint>
 
 // Another draw of which hairs rest and how fast each one grows. Every fifth
 // draw is kept back for the final comparison.
@@ -179,10 +181,10 @@ function Holding({holding}: {holding: Summary['holding']}) {
   return (
     <div className="mt-2 flex items-center gap-2">
       <Select items={items} value={value} onValueChange={v => setChosen(String(v))}>
-        <SelectTrigger size="sm" className="min-w-0 flex-1 text-xs" aria-label="Pairs that hold each other"><SelectValue /></SelectTrigger>
+        <Hint text="Neighbours whose root hairs hold each other. The number says how firmly, from 0 to 1." side="top"><SelectTrigger size="sm" className="min-w-0 flex-1 text-xs" aria-label="Pairs that hold each other"><SelectValue /></SelectTrigger></Hint>
         <SelectContent>{holding.slice(0, 200).map(h => <SelectItem key={h.pair.join()} value={h.pair.join()}>{h.pair.join(' and ')}<span className="tabular ml-auto pl-3 text-muted-foreground">{h.weight.toFixed(2)}</span></SelectItem>)}</SelectContent>
       </Select>
-      <Button size="sm" variant="secondary" onClick={() => void lab.lookAtPair(value.split(',') as [string, string], !pair)}>Look at it</Button>
+      <Button size="sm" variant="secondary" onClick={() => void lab.lookAtPair(value.split(',') as [string, string], !pair)} hint="Chooses these two locs and goes close to their roots">Look at it</Button>
     </div>
   )
 }

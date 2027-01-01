@@ -27,6 +27,18 @@ test('full: first look', async ({app}) => {
   await expect(app.page.getByText('134 locs')).toBeVisible({visible: !app.phone})
 })
 
+// The head of today can have other locs than it has started with.
+test('full: new parts change how many locs there are', async ({app}) => {
+  await app.given({'hair.on': true, count: 30, ageDays: 24}); await app.openCard('Hair')
+  const today = app.card.getByText('locs today')
+  expect(await locs(app)).toBe(30); await expect(today).toHaveCount(0)
+  await app.look(() => lab.addCare({kind: 'newpart', day: 12, count: 50, pattern: 0})); await app.still()
+  expect(await app.look(() => lab.case.events.map(e => e.kind))).toEqual(['newpart'])
+  expect(await locs(app)).toBe(50); await expect(today).toHaveText('50 locs today'); expect(await app.value('count')).toBe(30)
+  await app.look(() => lab.undo()); await app.still()
+  expect(await locs(app)).toBe(30); await expect(today).toHaveCount(0)
+})
+
 // Full detail of 134 locs is 1,690 MB. From here nobody can see it.
 test('full: as much hair as the picture can show', async ({app}) => {
   await app.finished()
@@ -43,6 +55,43 @@ test('full: as much hair as the picture can show', async ({app}) => {
     return most
   })
   expect(longest, 'ms that the page stood still').toBeLessThan(700)
+})
+
+// As in a CAD program: wherever one zooms in and turns, the camera stays outside of the skin and the head in the picture.
+test('full: the camera never gets into the head', async ({app}) => {
+  const {page} = app, seen = () => app.look(() => {
+    const {viewer} = lab, {rig} = viewer, p = rig.camera.position.clone().applyMatrix4(viewer.head.matrixWorld.clone().invert()), {x, y} = rig.project(rig.target)
+    return {inside: viewer.headHull.inside(p.x, p.y, p.z), tall: rig.tall, middle: Math.hypot(x - rig.width / 2 - rig.offset.x, y - rig.height / 2 - rig.offset.y), hit: !!viewer.pick(rig.width / 2 + rig.offset.x, rig.height / 2 + rig.offset.y, 30)}
+  })
+  const [x, y, home] = await app.look(() => { const {rig} = lab.viewer; return [rig.width / 2 + rig.centre.x, rig.height / 2 + rig.centre.y, rig.tall] })
+  for (const [dx, dy] of app.phone ? [[0, 0], [40, 60]] : [[0, 0], [-90, 70], [100, -60]]) {
+    await app.look(() => lab.face('threeQuarter', true)); await app.landed()
+    for (let i = 0; i < 4; i++) {
+      if (app.phone) await app.pinch([x + dx, y + dy], 24, 118); else { await page.mouse.move(x + dx, y + dy); for (let k = 0; k < 6; k++) await page.mouse.wheel(0, -240) }
+      await app.landed(); expect((await seen()).inside, `closer at ${dx}, ${dy}, step ${i}`).toBe(false)
+    }
+    const {tall} = await seen(); expect(tall).toBeLessThan(.2 * home); expect(tall, 'mm in the picture').toBeGreaterThan(3.9)
+    for (const [a, b] of [[150, 20], [-120, 90]]) {
+      await app.drag([x, y], [x + (app.phone ? a / 2 : a), y + b], {steps: 5}); await app.landed()
+      const {inside, middle, hit, tall} = await seen()
+      expect(inside, `turned by ${a}, ${b}`).toBe(false); expect(middle).toBeLessThan(2); expect(hit, 'the head is still in the middle of the picture').toBe(true)
+      // Between the locs the camera can stand inside of one, and what it takes hold of must still lie before it.
+      expect(tall, 'mm in the picture after a turn').toBeGreaterThan(3.9)
+    }
+  }
+})
+
+// Each step of a slider costs about a second here. Only the newest one counts.
+test('full: the time slider does not fall behind', async ({app}) => {
+  const [x, y, wide] = await app.time.getByRole('slider', {name: 'Time'}).evaluate(e => { const r = e.closest('[data-hint]').getBoundingClientRect(); return [r.x, r.y + r.height / 2, r.width] })
+  await app.look(() => { const {viewer} = lab, {lookAt} = viewer; window.looks = 0; viewer.lookAt = message => { window.looks++; lookAt.call(viewer, message) } })
+  await app.drag([x + 1, y], [x + .5 * wide, y], {steps: 40, wait: 25})
+  const start = Date.now()
+  await expect(app.loader).toContainText(/Growing to day 1\d\d/)
+  await expect.poll(() => app.look(() => lab.state.making?.step), {timeout: 40_000}).toBe('hair')
+  expect(Date.now() - start, 'ms until the hairs are begun').toBeLessThan(15_000)
+  expect(await app.look(() => { delete lab.viewer.lookAt; return window.looks })).toBeLessThan(10)
+  await app.still(); expect(Math.abs(await app.value('ageDays') - 183)).toBeLessThan(8)
 })
 
 test('full: only locs are pulled', async ({app}) => {
@@ -132,7 +181,7 @@ test('full: the floor stays put', async ({app}) => {
   await app.given({ageDays: 365}, 150_000)
   expect(await floor()).toEqual(start)
   // From below there is no floor over the head.
-  await app.look(() => { const {rig} = lab.viewer; rig.fly({pitch: -.6}, performance.now(), 1); lab.viewer.invalidate() }); await app.landed()
+  await app.look(() => { const {rig} = lab.viewer; rig.fly({pitch: -.35}, performance.now(), 1); lab.viewer.invalidate() }); await app.landed()
   expect((await floor()).shown).toBe(false)
   await app.page.keyboard.press('1'); await app.landed(); expect((await floor()).at).toEqual(start.at)
 })

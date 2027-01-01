@@ -54,7 +54,7 @@ function Locks() {
         </li>
       })}
     </ul>
-    <Button variant="secondary" onClick={() => void lab.call('lockAll', false)}>Unlock all</Button>
+    <Button variant="secondary" onClick={() => void lab.call('lockAll', false)} hint="Randomize then changes all of them">Unlock all</Button>
   </>
 }
 
@@ -70,17 +70,17 @@ export function Dialogs() {
           </button>
         ))}
       </div>
-      <Button variant="secondary" onClick={() => begin(3, true)}>Back to the very first case</Button>
+      <Button variant="secondary" onClick={() => begin(3, true)} hint="The head that LocLab opens with, with all settings as they were">Back to the very first case</Button>
     </Box>
     <Box name="locks" title="Locked settings" text="Randomize keeps these values. A new head starts with gravity, the weight and stiffness of a loc, the shape of the head, and the hand and its tools locked, because those are conditions of a test.">
       <Locks />
     </Box>
     <Box name="help" title="How LocLab works" text="The head is always in the middle. Everything you change shows on it.">
       <ul className="grid gap-2 leading-relaxed">
-        <li><b className="font-semibold">Look around.</b> Drag to turn, scroll or pinch to zoom, drag with the right button or two fingers to shift. The view turns around the spot where you start. Double-click to go closer to a spot.</li>
-        <li><b className="font-semibold">Work on a loc.</b> Click it to see its name and size. Drag it to pull it.</li>
-        <li><b className="font-semibold">Pull a single hair.</b> Open Scalp and drag a hair. In Two locs, choose “Pull a hair” in Tools first.</li>
-        <li><b className="font-semibold">Let it grow.</b> Drag along the time track, press play, or click the day and type a time.</li>
+        <li><b className="font-semibold">Look around.</b> Drag to turn, scroll or pinch to zoom, drag with the right button or two fingers to shift. The model turns around its middle, and close up around the spot in front of you. You can also drag the small axes at the top right, or click one of them. Double-click to go closer to a spot.</li>
+        <li><b className="font-semibold">Work on a loc.</b> Click it to see its name and size.</li>
+        <li><b className="font-semibold">Switch real physics on.</b> The hair hangs still until you press the round play button. Then drag a loc to pull it, or choose “Turn the head”, and the hair swings along. In Two locs and Scalp you can pull single hairs too.</li>
+        <li><b className="font-semibold">Let it grow.</b> Drag along the time track, or click the day to type a time or to watch the hair grow.</li>
         <li><b className="font-semibold">Make another head by chance.</b> Lock what should stay the same, then press Randomize.</li>
         <li><b className="font-semibold">Keep your case.</b> A case is the head with everything that you have set and done. This browser remembers the last one. “Save this case” in the menu puts it into a file.</li>
         <li><b className="font-semibold">Names of the locs.</b> L and R are the left and the right side as you see the face. The first number counts from the middle outward, the second from the forehead back.</li>

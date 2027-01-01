@@ -18,6 +18,7 @@ import {againOn, common, eventsOf, inPlace, kindsOf, openKinds, placed, usually,
 import {lab, useCase, useLab, useSettings} from '@/state/lab'
 import {about} from '@/state/time'
 import {reading} from '@/state/reading'
+import {Hint} from './hint'
 import {More, OneOf} from './panel'
 import {Said, SettingRow, ValueLine} from './setting-row'
 import {Note, Title, whole} from './stats'
@@ -46,7 +47,7 @@ function Known({fact: {text, evidence, who = '', source = '', url}}: {fact: Fact
   const unknown = evidence === 'assumption', from = who && who[0].toUpperCase() + who.slice(1)
   return (
     <Popover>
-      <PopoverTrigger openOnHover delay={320} closeDelay={140} render={
+      <PopoverTrigger data-hint="" openOnHover delay={320} closeDelay={140} render={
         <button type="button" className="rounded-sm text-primary underline decoration-dotted underline-offset-3 outline-none hover:decoration-solid focus-visible:ring-[3px] focus-visible:ring-ring/50 pointer-coarse:py-1">What is known</button>} />
       <PopoverContent side="right" sideOffset={14} className="w-72 gap-1.5 rounded-2xl p-3 text-xs leading-relaxed">
         <PopoverTitle className="text-xs font-semibold">{levels[evidence]}</PopoverTitle>
@@ -76,7 +77,7 @@ function Together({where, set}: {where: Where | undefined; set(where: Where | un
     <div className="grid gap-1.5 pt-1 pb-1.5">
       <p className="text-sm font-medium">Loc {first} with</p>
       <ToggleGroup multiple spacing={1.5} value={others} onValueChange={next => { if (next.length) set({locs: [first, ...next as string[]]}) }} className="w-full flex-wrap" aria-label={`Loc ${first} with`}>
-        {offered.map(id => <ToggleGroupItem key={id} value={id} className="tabular h-8 rounded-full bg-muted px-3 text-xs text-muted-foreground aria-pressed:bg-accent aria-pressed:text-accent-foreground pointer-coarse:h-10">{id}</ToggleGroupItem>)}
+        {offered.map(id => <ToggleGroupItem key={id} value={id} hint={others.includes(id) ? `Takes ${id} out again` : `${id} becomes one with ${first}`} className="tabular h-8 rounded-full bg-muted px-3 text-xs text-muted-foreground aria-pressed:bg-accent aria-pressed:text-accent-foreground pointer-coarse:h-10">{id}</ToggleGroupItem>)}
       </ToggleGroup>
     </div>
   )
@@ -98,7 +99,7 @@ function Place({kind, where, set}: {kind: EventKind; where: Where | undefined; s
       <div className="flex h-9 items-center gap-2 pointer-coarse:h-11">
         <span className="flex-1 text-sm font-medium">Where</span>
         <Select items={items} value={keyOf(where)} onValueChange={key => set(whereOf(key as string))}>
-          <SelectTrigger size="sm" className="h-7 max-w-48 text-xs pointer-coarse:h-10" aria-label="Where"><SelectValue /></SelectTrigger>
+          <Hint text="The whole head, one part of it, or only one loc" side="top"><SelectTrigger size="sm" className="h-7 max-w-48 text-xs pointer-coarse:h-10" aria-label="Where"><SelectValue /></SelectTrigger></Hint>
           <SelectContent align="end">{items.map(i => <SelectItem key={i.value} value={i.value}>{i.label}</SelectItem>)}</SelectContent>
         </Select>
       </div>
@@ -118,8 +119,8 @@ function Fields({kind, event, set, remove}: {kind: EventKind; event: CareEvent; 
     <div className="grid gap-1">
       <div className="flex h-9 items-center gap-2 pointer-coarse:h-11">
         <span className="flex-1 text-sm font-medium">On day</span>
-        <NumberField value={event.day} min={kind.first} grid={1} typing={setTyped} say={say} set={next => { setTyped(null); set({day: next!}) }} aria-label="On day" className="h-8 w-24 text-right pointer-coarse:h-10" />
-        {remove && <Button variant="ghost" size="icon-sm" className="-mr-1.5 rounded-full" onClick={remove} aria-label={`Remove ${kind.name.toLowerCase()} on day ${event.day}`}><Trash2 /></Button>}
+        <NumberField hint="Days after the start. It gets its mark on the time bar there." value={event.day} min={kind.first} grid={1} typing={setTyped} say={say} set={next => { setTyped(null); set({day: next!}) }} aria-label="On day" className="h-8 w-24 text-right pointer-coarse:h-10" />
+        {remove && <Button variant="ghost" size="icon-sm" className="-mr-1.5 rounded-full" onClick={remove} aria-label={`Remove ${kind.name.toLowerCase()} on day ${event.day}`} hint="Takes it away, as if it had never been done"><Trash2 /></Button>}
       </div>
       <Said text={said} />
       <p className="tabular text-xs text-muted-foreground">
@@ -128,7 +129,7 @@ function Fields({kind, event, set, remove}: {kind: EventKind; event: CareEvent; 
       {kind.where !== 'head' && (kind.kind === 'combine' ? <Together where={event.where} set={where => set({where})} /> : <Place kind={kind} where={event.where} set={where => set({where})} />)}
       {kind.options.map(item => <ValueLine key={item.key} name={`${kind.kind}.${item.key}`} item={item} value={Number(event[item.key] ?? item.value)} usual={item.value} set={value => set({[item.key]: value})} />)}
       {kind.settings?.map(key => <SettingRow key={key} name={key} />)}
-      {kind.again.length > 0 && <SwitchRow name="Repeat" on={repeated(event)} set={on => set({every: on ? usually : 0, times: 0})} />}
+      {kind.again.length > 0 && <SwitchRow name="Repeat" help="It is done again and again from this day on" on={repeated(event)} set={on => set({every: on ? usually : 0, times: 0})} />}
       {repeated(event) && kind.again.map(item => item.key === 'every' ? {...item, min: 1, value: usually} : item).map(item =>
         <ValueLine key={item.key} name={`${kind.kind}.${item.key}`} item={item} value={Number(event[item.key])} usual={item.value} set={value => set({[item.key]: value})} />)}
     </div>
@@ -156,14 +157,14 @@ function CareRow({event}: {event: CareEvent}) {
   const {icon: Icon} = kind, values = inShort(kind, event), where = kind.where === 'head' || (!event.where && values) ? '' : inPlace(event.where)
   return (
     <li className="rounded-2xl bg-muted">
-      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex w-full items-center gap-2.5 rounded-2xl px-3 py-2 text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
+      <Hint text={open ? 'Fold it up again' : 'Change or remove it'} side="top"><button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex w-full items-center gap-2.5 rounded-2xl px-3 py-2 text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
         <Icon className="size-4 shrink-0 text-primary" aria-hidden />
         <span className="grid min-w-0 flex-1"><span className="truncate text-sm font-medium">{kind.name}</span>
           {(where || values) && <span className="truncate text-[11px] leading-4 text-muted-foreground">{[where, values].filter(Boolean).join(' · ')}</span>}</span>
         {repeated(event) && <Repeat className="size-3 shrink-0 text-muted-foreground" aria-hidden />}
         <span className="tabular text-xs text-muted-foreground">{onDay(event.day)}</span>
         <ChevronDown className={cn('size-4 shrink-0 text-muted-foreground transition-transform', open && 'rotate-180')} aria-hidden />
-      </button>
+      </button></Hint>
       {open && <div className="px-3 pb-3"><Editor kind={kind} event={event} /></div>}
     </li>
   )
@@ -193,16 +194,16 @@ function Plan() {
     const long = kinds.length > 8, first = long ? common.flatMap(name => kinds.filter(k => k.kind === name)) : kinds, rest = kinds.filter(k => !first.includes(k)), groups = [...new Set(rest.map(k => k.group!))]
     const choices = (list: EventKind[]) => (
       <div className="grid grid-cols-2 gap-1.5">
-        {list.map(({kind, name, icon: Icon}) => (
-          <button key={kind} type="button" onClick={() => lab.plan(kind)} className="flex min-h-10 items-center gap-2 rounded-xl bg-muted px-2.5 py-1.5 text-left text-xs leading-tight font-medium outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 pointer-coarse:min-h-11">
+        {list.map(({kind, name, help, icon: Icon}) => (
+          <Hint key={kind} text={help} side="top"><button type="button" onClick={() => lab.plan(kind)} className="flex min-h-10 items-center gap-2 rounded-xl bg-muted px-2.5 py-1.5 text-left text-xs leading-tight font-medium outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 pointer-coarse:min-h-11">
             <Icon className="size-4 shrink-0 text-primary" aria-hidden />{name}
-          </button>
+          </button></Hint>
         ))}
       </div>
     )
     return (
       <div key="choose" ref={enter} tabIndex={-1} role="group" aria-label="What is done" className={box}>
-        <div className="flex items-center"><p className="flex-1 text-sm font-medium">What is done?</p><Button variant="ghost" size="icon-sm" className="-my-1 -mr-1.5 rounded-full" onClick={close} aria-label="Add nothing"><X /></Button></div>
+        <div className="flex items-center"><p className="flex-1 text-sm font-medium">What is done?</p><Button variant="ghost" size="icon-sm" className="-my-1 -mr-1.5 rounded-full" onClick={close} aria-label="Add nothing" hint="Close this list"><X /></Button></div>
         {choices(first)}
         {groups.length > 0 && <OneOf className="-mb-2">{groups.map(group => { const list = rest.filter(k => k.group === group); return <More key={group} title={group} holds={list.map(k => k.name).join(', ')}>{choices(list)}</More> })}</OneOf>}
         {missing && <Note>A wash, rain, a night or a cut changes locs of real hairs only. <button type="button" onClick={() => lab.showSetting(switchKey, 'hair')} className="rounded-sm text-primary underline underline-offset-2 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">Turn on “Real hairs only”</button> in the Hair card for them.</Note>}
@@ -218,7 +219,7 @@ function Plan() {
         if (next.where === undefined) delete next.where
         lab.store.set({plan: next})
       }} />
-      <div className="grid grid-cols-2 gap-1.5"><Button type="submit" size="sm" disabled={!placed(kind, event)}>Add</Button><Button type="button" variant="secondary" size="sm" onClick={close}>Cancel</Button></div>
+      <div className="grid grid-cols-2 gap-1.5"><Button type="submit" size="sm" disabled={!placed(kind, event)} hint="Puts it on the time bar and makes the hair anew" why="Choose the loc first">Add</Button><Button type="button" variant="secondary" size="sm" onClick={close} hint="Nothing is added">Cancel</Button></div>
     </form>
   )
 }
@@ -233,7 +234,7 @@ export function Care() {
   }, [!plan, events.length])
   if (!kindsOf(settings, square).length) return null
   return <>
-    <Title action={!plan && openKinds(settings, square).length > 0 && <Button ref={add} variant="secondary" size="xs" onClick={() => lab.plan()} aria-label="Add care on a certain day"><Plus />Add</Button>}>Care on a certain day</Title>
+    <Title action={!plan && openKinds(settings, square).length > 0 && <Button ref={add} variant="secondary" size="xs" onClick={() => lab.plan()} aria-label="Add care on a certain day" hint="A wash, a cut, a retwist or something else on a day that you choose"><Plus />Add</Button>}>Care on a certain day</Title>
     {plan && <div className={cn(events.length > 0 && 'mb-1.5')}><Plan /></div>}
     {events.length > 0 && <ul className="grid gap-1.5">{events.map(event => <CareRow key={event.id} event={event} />)}</ul>}
     {!events.length && !plan && <Note>{square ? 'Nothing so far. Loose hair can be cut, or much of it can fall at once.' : grown ? 'Nothing besides the habits below. Add a single wash, a retwist, rain or a cut.' : 'Nothing is done to the hair. Add a retwist or a separation and it appears on the time track.'}</Note>}
@@ -273,12 +274,12 @@ function Mark({group, left}: {group: CareEvent[]; left: string}) {
   const {icon: Icon} = kind
   return (
     <Popover>
-      <PopoverTrigger render={
+      <Hint text={one ? `${kind.name} on day ${whole(event.day)}. Click to change it.` : 'Click to see what is done on these days'} side="top"><PopoverTrigger render={
         <button type="button" style={{left}} aria-label={one ? `${kind.name} on day ${event.day}` : `${group.length} things ${last === event.day ? `on day ${last}` : `from day ${event.day} to ${last}`}`}
           className={cn('tabular absolute -top-2 z-20 grid size-6 -translate-x-1/2 place-items-center rounded-full border border-edge/60 bg-card text-[11px] font-semibold text-primary outline-none',
             'after:absolute after:-inset-1.5 hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-expanded:border-primary aria-expanded:bg-accent')}>
           {one ? <Icon className="size-3.5" aria-hidden /> : group.length}
-        </button>} />
+        </button>} /></Hint>
       <PopoverContent side="top" sideOffset={10} className="scroller max-h-(--available-height) w-80 gap-3 overflow-y-auto rounded-3xl p-4">
         {one ? <><Heading kind={kind}><PopoverTitle className="font-semibold">{kind.name}</PopoverTitle></Heading><Editor kind={kind} event={event} /></>
           : <><PopoverTitle className="font-semibold">{last === event.day ? onDay(last) : `Day ${whole(event.day)} to ${whole(last)}`}</PopoverTitle><ul className="grid gap-1.5">{group.map(e => <CareRow key={e.id} event={e} />)}</ul></>}

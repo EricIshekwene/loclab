@@ -713,6 +713,14 @@ export class Simulation {
     }
   }
 
+  /** How far the hairs of the selected pair are on their way past each other, for a line that says so.
+   * @returns {number} share of the way, 1 when nothing waits [none]
+   * @equation the logarithm of how deep they still lie in each other, between the first pass and 0.0001 mm
+   * @source this file
+   * @limits a guess of the time left, not a result of the simulation
+   */
+  get met() { return this.awaiting ? this.meet?.share ?? 0 : 1 }
+
   /** Follows the hairs of the selected pair from the last finished date to this one, one contact step per date.
    * @param {number} ms - time after which it stops [ms], to go on where it was when it is called again [Infinity]
    * @returns {boolean} true when it finished the step now
@@ -723,13 +731,21 @@ export class Simulation {
   settleGrowth(ms = Infinity) {
     if (!this.awaiting) return false
     const until = performance.now() + ms, pair = this.owners(), keys = pair.map(h => this.keyOf(this.basisOf(h))).join()
-    if (this.meet?.before !== this.awaiting || this.meet.settings !== this.settings || this.meet.keys !== keys) {
-      const hairs = pair.map(h => this.hairOf(h))
-      this.meet = {before: this.awaiting, settings: this.settings, keys, hairs, steps: meeting(this.awaiting, pair.map((h, k) => frame(h, this.settings, hairs[k], true)))}
+    if (this.meet?.before !== this.awaiting || this.meet.settings !== this.settings || this.meet.keys !== keys) this.meet = {before: this.awaiting, settings: this.settings, keys, hairs: [], share: 0}
+    const {meet} = this, {hairs} = meet
+    // First the hair of each of them, then their hairs past each other.
+    while (hairs.length < pair.length) {
+      hairs.push(this.hairOf(pair[hairs.length])); meet.share += .1
+      if (performance.now() >= until) return false
     }
-    const {hairs, steps} = this.meet
+    meet.steps ??= meeting(this.awaiting, pair.map((h, k) => frame(h, this.settings, hairs[k], true)))
     let step
-    do step = steps.next(); while (!step.done && performance.now() < until)
+    do {
+      step = meet.steps.next()
+      // The deepest place where hairs still lie in each other shrinks by about the same share with every pass, down to 0.0001 mm.
+      const deep = step.done ? 0 : step.value?.peakMm
+      if (deep) { meet.first ??= deep; meet.share = max(meet.share, .2 + .8 * min(1, Math.log(meet.first / deep) / max(1, Math.log(meet.first / 1e-4)))) }
+    } while (!step.done && performance.now() < until)
     if (!step.done) return false
     const {positions, stats} = step.value
     this.awaiting = this.meet = null

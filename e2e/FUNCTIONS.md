@@ -28,18 +28,18 @@ another view, says so.
 | Fit this view | "Fit" (F), menu | view: fit |
 | Zoom in, zoom out | Wheel, pinch, + and −, menu | view: zoom |
 | Ground grid | Card "What to show": scale and floor grid | view: switches |
-| Orbit | Drag beside the hair or without a tool | view: turning |
+| Orbit | Drag anywhere. With a tool in the hand: beside the hair, or drag the small axis figure | view: turning |
 | Pan | Right button, Shift, or two fingers | view: turning |
-| Pull loc | Card "Tools" (P), or click a loc and drag it | tools: pull a loc |
-| Pull hair | Card "Tools" (H), in Two locs and Scalp. On the full head only locs are pulled | tools: pull a hair |
+| Pull loc | Real physics on, then drag a loc. P, the card "Tools" and "Pull this loc" on the label of a loc switch it on as well | tools: pull a loc |
+| Pull hair | "Pull a hair" in the bar of real physics or the card "Tools" (H), in Two locs and Scalp. On the full head only locs are pulled | tools: pull a hair |
 | Upright | R, card "Tools", menu | tools: the head |
 | Inspect this loc | Click a loc: its label, then "Details" | loc: details |
 | Root | Label or card of the loc: "Zoom to its root" | loc: closer |
 | Fit loc | Card of the loc: "Show the whole loc" | loc: closer |
 | Dismiss selection | X on the label ("Let go of this loc"), or Esc | loc: details |
-| Play | Card "Tools": Moving, or Space | tools: motion |
-| Static | Card "Tools": Still, and "Back to rest" | tools: motion |
-| Earth | Card "Tools": "Let the hair hang" | tools: motion |
+| Play | Play button beside the time track, Space, or the switch "Real physics" in the card "Tools" | tools: real physics |
+| Static | The same button or switch. "Back to rest" in the card "Tools" brings everything home | tools: real physics |
+| Earth | Card "Tools": "Let the hair hang" | tools: real physics |
 | Tabs Hair, Growth, Vary, Inspect, Trials | Cards Hair, Head, Growth, Tools, Tests, and the card of a loc | start: cards |
 | Reset all | Card "Hair": "Reset everything" | hair: start again |
 | Presets, Apply | Menu "New head…" | hair: new head |
@@ -71,7 +71,7 @@ another view, says so.
 | Spread pair | Card "Tools", "Two locs against each other" | tools: two locs |
 | Recenter | Card "Tools", "Turn or move the head": "Head to the middle" | tools: the head |
 | Camera only during playback | No longer needed: dragging always moves only the camera, and "Turn the head" is a tool of its own | tools: the head |
-| Tilt head, Move | Card "Tools", "Turn or move the head" | tools: the head |
+| Tilt head, Move | "Turn the head" in the bar of real physics. Card "Tools", "Turn or move the head" | tools: the head |
 | Orbit after moving the head | Put the tool down: X on its label, or Esc | tools: the head |
 | Adjust this loc: values, clear, apply | Card of the loc: "Values of this loc only" | loc: own values |
 | Show F01 and F02, Pull F01, Pull F02 | Page "Hairs that cross over" | tests: crossings |
@@ -100,7 +100,7 @@ another view, says so.
 | Growth stage and its lock | Card "Hair": stage | hair: stage |
 | Length, diameter, number of locs, loose start | Card "Hair" | hair: sliders |
 | Part pattern and its lock | Card "Hair", "Parting" | hair: parting |
-| Gravity, stiffness, damping, density | Card "Tools" | tools: motion |
+| Gravity, stiffness, damping, density | Card "Tools" | tools: material |
 | Number field, slider and lock of every setting | The same three on every setting, with a way back to the usual value | hair: sliders |
 | Edit together (dialog), Apply once, Cancel, Close | Card "Hair": "Apply changes together", then "Apply" or "Drop them" at the bottom | hair: together |
 | Growth duration | Time card, and the exact time | growth: time |
@@ -150,6 +150,11 @@ another view, says so.
 | New | Where it is | Test |
 | --- | --- | --- |
 | Look from the left and from the right | Balls of the small axis figure, keys 4 and 5, menu | view: directions |
+| The model stays in the middle of the screen, and the view never gets inside the head | By itself | view: the model stays in the middle |
+| Turn the model with the small axis figure | Drag it | view: the axis figure turns the model |
+| Real physics on and off, and what the hand can do meanwhile | Play button beside the time track, and the bar that comes with it | tools: real physics |
+| What a control does, or why it can't be used right now | Rest the pointer on it, or reach it with Tab | hints: what opens on demand |
+| What is being worked out, and how far it is, before new hair is shown | Card over the last picture, which lies blurred behind it | loader: new hair comes once, and as a whole |
 | Light of a studio, a window, the sun or a camera flash | Card "What to show", menu | view: light |
 | Only the picture, without any panel | M, card "What to show", menu. Esc or a tap brings the panels back | view: only the picture |
 | Small phones, phones on their side, tablets and laptops | The bars, the cards and the view arrange themselves | sizes: every button can be reached |
@@ -169,10 +174,11 @@ another view, says so.
 | What such a loc is made of | Card of the loc | grown: what a loc says about itself |
 | Which locs it has grown together with | Card of the loc, "Grown together with" | grown: locs that grow together |
 | Their retwist days | Track of the time card | grown: retwists on the time track |
-| Something done on a certain day, 38 kinds: washing, products, life, care, changes, hair and body | Card "Growth", "Care on a certain day", "Add". The six usual ones come first, the others lie in folds | care: every kind |
+| Something done on a certain day, 42 kinds: washing, products, life, care, changes, hair and body | Card "Growth", "Care on a certain day", "Add". The six usual ones come first, the others lie in folds | care: every kind |
 | Again and again, for ever or a number of times | Switch "Repeat" in the form. Small rings on the track of the time card | care: again and again |
 | What is known about it, and who says so | Button "What is known" in the form | care: what is known about it |
 | Two locs become one | "Combine locs", with the loc beside it | care: two locs become one |
+| How many locs the head has on the day shown, when new parts have changed that | Card "Hair", below the number of locs | full: new parts change how many locs there are |
 | A loc gets caught on something | "Snag", for the loc that is chosen | care: every kind |
 | Its day, its place on the head and its values | The form that opens there | care: a day, a place and its values |
 | Change it, take it off | Its line in the card, or its mark on the track of the time card | care: change it and take it off |
@@ -181,7 +187,7 @@ another view, says so.
 | Settings of the skin, the hair roots and the hand | Cards "Head" and "Tools" | head: every setting says where it comes from |
 | Drag any hair that the pointer lies on | Tool "Pull a hair" in Two locs | tools: pull a hair |
 | Hairs that came out or broke | Card "Tools" | tools: hairs lost |
-| How far growing locs are, and a stop | Line above the time card with the day that all locs have reached. Esc and Space stop as well | grown: a long time shows how far it is, and can be stopped |
+| How far growing locs are, and a stop | The same card, with the day that all locs have reached. Esc and Space stop as well | grown: a long time shows how far it is, and can be stopped |
 | A square of scalp with every single hair | Third tab, "Scalp" | scalp: first look |
 | Pull one of these hairs | Drag it, the view starts with this tool. The label shows the force | scalp: pull a hair |
 | Pull it out, and put it back | Drag further. "Put back" in the card "Tools" | scalp: pull it out |

@@ -4,6 +4,10 @@ import type {Section} from '@/viewer/section'
 export type Workspace = 'head' | 'pair' | 'scalp'
 export type Settings = Record<string, number | boolean>
 export type Level = 'draft' | 'far' | 'near' | 'mid' | 'full' | 'core'
+// What makes the hair anew. It does not wait until the locs of an older change have grown.
+export const remakes = new Set(['set', 'setTogether', 'grow', 'adjust', 'redrawLengths', 'randomize', 'loadPreset', 'setEvents', 'addEvent', 'removeEvent', 'undo', 'redo', 'swapBaseline'])
+// These settings act on motion only. They need no new hair.
+export const motionKeys = new Set(['gravity', 'stiffness', 'damping', 'density'])
 
 // One loc as the viewer needs it. `key` names its exact hairs.
 export interface Row {
@@ -45,7 +49,8 @@ export interface Readings {
   // Names of what is in the hand.
   loc: string; hair: string
   // Pull of the hand now, and the largest since it took hold.
-  pullN: number; peakN: number
+  // The pull along the loc or hair at its root, and what the hand feels: the same together with the weight that it carries.
+  pullN: number; handN: number; peakN: number
   // How the skin rises and slides, how the root of the loc turns.
   liftMm: number; slideMm: number; turnDeg: number
   // Hairs that hold, hairs that are tight, share of the hardest tenth, largest pull in one hair.
@@ -66,7 +71,10 @@ export interface Strands {
   kind: 'strands'
   workspace: Workspace
   build: number
+  // A look at other values. No hair is made for it.
   preview: boolean
+  // All of the hair is made anew, not only that of a loc in the hand.
+  anew: boolean
   settings: Settings
   pair: string[]
   rows: Row[]
@@ -210,11 +218,11 @@ export interface Opened { view: Workspace; study: boolean; camera?: any; display
 
 export type ToSim =
   // `scalp` is the address of the head's data. Without it locs have nothing to lie on.
-  | {kind: 'start'; scalp: string | null; ports: MessagePort[]}
+  | {kind: 'start'; scalp: string | null; guides: string | null; ports: MessagePort[]}
   // All views show one head, so a view takes over the head of the one before it.
   | {kind: 'open'; workspace: Workspace; change?: Settings; ticket: number}
   // A saved case, the light part of one, or a trial plan. It opens in the view that it belongs to. When something in it is wrong, nothing changes.
-  | {kind: 'file'; record: unknown; ticket: number}
+  | {kind: 'file'; record: unknown; moving?: boolean; ticket: number}
   | {kind: 'call'; workspace: Workspace; method: string; args: unknown[]; ticket: number}
   | {kind: 'look'; workspace: Workspace; change: Settings | null; ticket: number}
   | {kind: 'drag'; workspace: Workspace; target: unknown}
@@ -232,6 +240,8 @@ export type FromSim =
   | {kind: 'notices'; workspace: Workspace; notices: Notice[]}
   // Locs are growing for the request with this ticket: the day that all of them have reached, first and last day.
   | {kind: 'progress'; workspace: Workspace; ticket: number; day: number; from: number; to: number}
+  // The new hair of two locs is not on the page yet, because their hairs still overlap: how far they are on their way past each other. Null when nothing waits for that.
+  | {kind: 'meeting'; share: number | null}
   | {kind: 'ready'; error?: string}
 
 // The exact root hairs of one loc for the contact solver: centre lines, radii
