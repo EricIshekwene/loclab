@@ -182,9 +182,9 @@ const mean=l=>{let s=0,n=0;for(let i=1;i<l.length-1;i++){s+=l[i];n++}return n?s/
 
 /** Every hair of a loc in head axes, along its guide as it hangs in `h.line`.
  * @param {object} h - guide: line, L, box, p, n @param {object} s - settings @param {number} count - holes of the section
- * @param {object} o - `block` = solved hair (inside.js), `every` = distance of the points [mm], `want` and `stubs` = which hairs are needed whole or only near the skin @param {Function} take - see `hairsOf` in shape.js
+ * @param {object} o - `block` = solved hair (inside.js), `every` = distance of the points [mm], `want` and `stubs` = which hairs are needed whole or only near the skin, `ties` = hairs that cross to a neighbour (`crossersOf` in ties.js) @param {Function} take - see `hairsOf` in shape.js
  */
-export function hairsAlong(h,s,count,{block,every,want,stubs},take){
+export function hairsAlong(h,s,count,{block,every,want,stubs,ties},take){
  const S=grownTo(h,s,count),{side,along,out}=S.axes,[A,B,C]=S.dip,p=h.p,above=(x,y,z)=>{const a=x-p[0],b=y-p[1],c=z-p[2],q=a*side[0]+b*side[1]+c*side[2],r=a*along[0]+b*along[1]+c*along[2];return a*out[0]+b*out[1]+c*out[2]-(A*q*q+B*q*r+C*r*r)}
- hairsOf(S.shape,{block,every,want,stubs,way:bent(h.line,h.L,side,out),holes:S.records.position,exit:S.records.exit,ground:{side,along,out,above}},take);return S
+ hairsOf(S.shape,{block,every,want,stubs,ties,way:bent(h.line,h.L,side,out),holes:S.records.position,exit:S.records.exit,ground:{side,along,out,above}},take);return S
 }

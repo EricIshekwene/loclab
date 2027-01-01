@@ -15,7 +15,7 @@
 // skin, plus the way of its hair over the scalp. `left` = the first part alone, so it says when it left the skin. Near a part hair stands up
 // beside its hole, so its height there follows from `left`.
 import {draw,purposes as P} from './random.js'
-import {exp,log} from './mathx.js'
+import {exp,log,pow} from './mathx.js'
 const {PI,abs,floor,hypot,max,min}=Math
 
 /** How fast the partners of a hair get fewer with the distance d of their holes: exp(-d / reach) [mm]. `tips` and `roots` = ends that wind, `hooks` = what a hair held at both ends touches.
@@ -95,6 +95,11 @@ function rulerOf(loc){
   }}
 }
 const slides=(holds,kind)=>slide.slack*(exp(min(40,slide.friction[kind]*slide.angle*holds))-1)
+/** Force at which a hair slides on after a part of it came out of a loc [N]. Its holds are spread evenly over the hair that lies inside, and the rope law makes each of them count as a factor, so the force falls much faster than the length: a hair that held 0.3 N holds 0.018 N with half of it inside.
+ * @param {number} force - force at which it began to slide [N]; Infinity (it stands in the skin or has a knot) stays so @param {number} share - hair that is still inside, against the hair that was inside then, 0 to 1
+ * @equation slack x ((1 + force/slack)^share - 1), the same law as `slide`
+ */
+export const slidesOn=(force,share)=>force===Infinity?Infinity:slide.slack*(pow(1+force/slide.slack,max(0,min(1,share)))-1)
 
 /** Every hair of this loc that ties it to a neighbour today: one end holds here, the other one there.
  * @param {object} loc - see loc.js; needs `near` @param {object} [R] - result of `rulerOf`, when it is there already
@@ -135,7 +140,8 @@ export function crossing(loc,R=rulerOf(loc)){
   const gen=loc.fallenAt(q,'gen'),root=loc.fallenAt(q,'root')-1e-6,tip=loc.fallenAt(q,'tip'),run=loc.run[k],turns=loc.rootTurns[R.piece(root)],over=goes(k,gen,0,tip-run,loc.tipTurns[R.piece(tip)]),end=goes(k,gen,1,root-run,turns)
   // Both ends on the same side, or a root end that has no winding yet.
   if(!over===!end||over&&!(turns>-log(chance(k,gen,1,3,0,0))))continue
-  const speed=loc.fallenAt(q,'speed'),from=max(tip,root-loc.fallenAt(q,'free')),wound=over?turns:end.t,used=min((root-from)*speed,wound*R.turnMm),low=R.height(root-run),high=R.height(from-run)
+  const speed=loc.fallenAt(q,'speed'),from=max(tip,root-loc.fallenAt(q,'free'));if(!(from>tip))continue // all of it is wound up at the border, so it ties nothing
+  const wound=over?turns:end.t,used=min((root-from)*speed,wound*R.turnMm),low=R.height(root-run),high=R.height(from-run)
   const loose=slides(wound+R.holds(from,root)[0]*speed,'fallen'),body=slides(R.holds(tip,from,Infinity,over?R.since[over.to]:null,run)[0]*speed,'young'),shape={height:low,between:(root-from)*speed-used,tip,at:from}
   if(over)add(k,gen,'over',q,{...over,t:wound},{...shape,here:low,there:high,hidden:(from-tip)*speed,own:used,force:body,ownForce:loose})
   else add(k,gen,'fallen',q,end,{...shape,here:high,there:low,hidden:used,own:(from-tip)*speed,force:loose,ownForce:body})

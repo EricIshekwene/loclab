@@ -16,7 +16,7 @@ import {capacity, resolution} from './capacity.js'
 import {clearance} from './clearance.js'
 import {checkedAttachments, checkedPose, checkedSettings, checkedStudy, sameValue} from './case-file.js'
 import {followCrossing, layCrossing} from './crossing.js'
-import {eventsFor, makeInventory, makePairInventory, plan, shuffleSeed, ungrown, unusedRound, varied} from './design.js'
+import {eventsFor, makeInventory, makePairInventory, plan, sectionsOf, shuffleSeed, ungrown, unusedRound, varied} from './design.js'
 import {drawPlan, firstUnused, trialKey} from './draw-study.js'
 import {filamentFlexure, poseFilament, resetFilament} from './filament.js'
 import {advanceReleased, movedGuides, movedHead} from './filament-motion.js'
@@ -35,6 +35,7 @@ import {headOf, recordOf} from './hair/record.js'
 import {fixedBelow} from './hair/root-hairs.js'
 import {hairBase} from './hair/settings.js'
 import {summaryOf} from './hair/summary.js'
+import {neighboursOf} from './hair/ties.js'
 import {choices as scalpChoices} from './scalp/index.js'
 import {choices as rodChoices, firmness, Rods} from './scalp/rods.js'
 import {hasScalp, scalpBase, scalpKeys, scalpOf, withoutScalp} from './scalp/settings.js'
@@ -784,7 +785,7 @@ export class Simulation {
     // Copies in the generated pose. The guides on screen can be these same ones.
     return {settings, strands: shown.map(h => {
       const {velocity, roll, feed, patchBoxes, ...copy} = h
-      return {...copy, line: h.rest, patch, ...boxes, _mat: h._mat, _start: h._start}
+      return {...copy, line: h.rest, patch, ...boxes, _mat: h._mat, _start: h._start, _beside: h._beside}
     })}
   }
 
@@ -929,6 +930,11 @@ export class Simulation {
       this.touched.set(h, {text, guide})
       return guide
     })
+  }
+  // Sections that share a border with a grown loc, also those that are not in the view, each with what was done to it.
+  beside(h) {
+    const {settings: s, edits} = this
+    return sectionsOf(s, edits, this.care, partition(s).filter(g => g.id !== h.id && adjacent(h, g))).map(x => x.h)
   }
   // Trials that need the hairs of the older locs.
   olderOnly(what) { if (grown(this.settings)) throw Error(what + ' does not work with locs that are made of their own hairs yet.') }
@@ -2160,13 +2166,16 @@ export class Simulation {
   }
   /** Growth of one loc, summed over its hairs.
    * @param {string} id - name of the loc [none]
-   * @returns {any} for a loc that is made of its own hairs what `summaryOf` in lab/hair/summary.js gives, else lengths [mm], rate [mm/day] and history
+   * @returns {any} for a loc that is made of its own hairs what `summaryOf` in lab/hair/summary.js gives and `neighbours` as in `neighboursOf` in lab/hair/ties.js, else lengths [mm], rate [mm/day] and history
    * @equation none, bookkeeping
-   * @source lab/hair/summary.js, lab/follicles.js
-   * @limits none
+   * @source lab/hair/summary.js, lab/hair/ties.js, lab/follicles.js
+   * @limits the first time on a day the locs beside it have to grow for it, up to eight of them
    */
   growthOf(id = this.active) {
-    if (grown(this.settings)) return {id, ...summaryOf(this.handled([this.find(id)])[0], this.settings)}
+    if (grown(this.settings)) {
+      const [h] = this.handled([this.find(id)])
+      return {id, ...summaryOf(h, this.settings), neighbours: neighboursOf(h, this.beside(h), this.settings)}
+    }
     const h = this.find(id), s = this.settings, {samples, ...sum} = sectionLedger(h, s)
     return {...sum, id, history: h.history ?? null, length: h.L, startLength: h.history?.baseLength ?? h.L,
       startLoose: h.history?.baseLoose ?? h.traits.growth, loose: h.history?.loose ?? h.traits.growth, rate: h.history?.rate ?? s.rate}
