@@ -1,6 +1,5 @@
 // Opening files and handing files to the person.
 import {toast} from 'sonner'
-import type {Workspace} from '@/sim/protocol'
 import {lab} from './lab'
 
 export function save(name: string, data: Blob | string | object, type = 'application/json') {
@@ -37,8 +36,8 @@ export async function savePicture() {
 }
 
 const largest = 268435456
-// A case, a study with trial plans or a contact trial. A file from the other
-// workspace is opened there.
+// A case, a study with trial plans or a contact trial. It opens in the view that
+// it belongs to. When something in it is wrong, nothing changes.
 export async function openFile(file: File) {
   await lab.run('Opening ' + file.name, async () => {
     if (file.size > largest) throw Error('This file is larger than 256 MB, so it can’t be a LocLab case.')
@@ -46,23 +45,18 @@ export async function openFile(file: File) {
     try { record = JSON.parse(await file.text()) } catch { throw Error('This file can’t be read. LocLab opens the .json files that it saved.') }
     const version = String(record?.version ?? '')
     if (version.startsWith('LocLab.Study')) {
-      const where: Workspace = record.workspace === 'pair' ? 'pair' : 'head'
-      await lab.open(where, undefined, true)
-      const other = await lab.ask('loadStudy', record)
-      if (other !== where && other) { await lab.open(other as Workspace, undefined, true); await lab.ask('loadStudy', record) }
-      lab.show('tests', 'plan'); toast('The trial plan is open.')
+      if (await lab.openRecord(record)) { lab.show('tests', 'plan'); toast('The trial plan is open.') }
       return
     }
     const trial = version === 'LocLab.Field.1', data = trial ? record.input : record
-    const square = version === 'LocLab.Square.1'
-    if (!data || !(square || /^LocLab\.[23]$/.test(String(data.version ?? '')))) throw Error('This is not a LocLab case or study. Nothing was changed.')
+    if (!data || !(version === 'LocLab.Square.1' || /^LocLab\.[23]$/.test(String(data.version ?? '')))) throw Error('This is not a LocLab case or study. Nothing was changed.')
     const c = record.config
     if (trial && !(typeof c?.compare === 'boolean' && c.friction >= 0 && c.friction <= 1 && c.amplitudeMm >= 0 && c.amplitudeMm <= .24 && [4, 8, 16].includes(c.steps))) throw Error('The settings of this contact test can’t be read. Nothing was changed.')
-    await lab.open(square ? 'scalp' : data.independentPair ? 'pair' : 'head', undefined, true)
-    const view = await lab.ask('restore', data) as {camera?: any; display?: string; trace?: boolean; showProbes?: boolean}
-    if (view?.camera) lab.lookLike(view.camera)
-    lab.setLayer(view?.display === 'guide' ? 'guides' : view?.display === 'roots' ? 'roots' : 'hair')
-    lab.setView({trace: !!view?.trace, probes: !!view?.showProbes})
+    const view = await lab.openRecord(data)
+    if (!view) return
+    if (view.camera) lab.lookLike(view.camera)
+    lab.setLayer(view.display === 'guide' ? 'guides' : view.display === 'roots' ? 'roots' : 'hair')
+    lab.setView({trace: !!view.trace, probes: !!view.showProbes})
     lab.offerUndo(`${file.name} is open.`)
     if (trial) { lab.store.set({trial: {amplitudeMm: c.amplitudeMm, friction: c.friction, steps: c.steps, compare: c.compare}}); lab.show('tests', 'roots'); toast('The contact test is ready to run again with the same press.') }
   })

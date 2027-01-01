@@ -8,6 +8,7 @@ import * as looks from '../../lab/scalp/skin-material.js'
 import {hairCode, setHairStates} from '../../lab/scalp/geometry.js'
 import {scalpOf} from '../../lab/scalp/settings.js'
 import {sightShader} from '../../lab/scalp/sight.js'
+import {Hired} from '@/sim/hire'
 import type {Lost, Settings} from '@/sim/protocol'
 import {lightUniforms, softShadow} from './light'
 import {scalpUniforms} from './scalp'
@@ -91,7 +92,9 @@ export class Skins {
   }
   private head: Skin | null = null
   private tiles: object | null = null
-  private readonly worker = new ScalpWorker({name: 'scalp'})
+  private readonly helper: Hired
+  // The newest question of each kind, for a worker that has to start again.
+  private readonly asked = new Map<ToScalp['kind'], ToScalp>()
   private settings: Record<string, number> = {}
   private whole: Settings = {}
   private seed = 2026
@@ -104,26 +107,39 @@ export class Skins {
   onchange: (() => void) | null = null
   onpieces: ((pieces: Piece[]) => void) | null = null
   onwindow: ((window: Window) => void) | null = null
+  // The skin stays plain, because the worker can't be had.
+  onmissing: (() => void) | null = null
 
   constructor() {
     for (const look of [this.piece]) this.shade(look)
-    this.worker.onmessage = ({data}: MessageEvent) => {
-      if (data.kind === 'patterns') {
-        this.tiles = tilesOf(data.relief, data.pigment)
-        this.piece.setTiles(this.tiles); this.head?.setTiles(this.tiles)
-      } else {
-        const kind = data.kind as 'pores' | 'pieces' | 'window'
-        this.done[kind] = data.ticket
-        if (data.ticket !== this.ticket[kind]) return
-        if (kind === 'pieces') this.onpieces?.(data.pieces)
-        else if (kind === 'window') this.onwindow?.(data.window)
-        else { this.map = data.map; this.mark(); this.piece.setPores(this.map); this.head?.setPores(this.map) }
-      }
-      this.onchange?.()
-    }
-    this.ask({kind: 'patterns'})
+    this.asked.set('patterns', {kind: 'patterns'})
+    this.helper = new Hired({
+      make: () => new ScalpWorker({name: 'scalp'}),
+      brief: worker => {
+        worker.onmessage = e => this.receive(e)
+        for (const [kind, message] of this.asked) if (kind === 'patterns' ? !this.tiles : this.done[kind] !== this.ticket[kind]) worker.postMessage(message)
+      },
+      gone: () => { this.tiles ??= plainTiles(); this.done = {...this.ticket}; this.onmissing?.(); this.onchange?.() },
+    })
   }
-  private ask(message: ToScalp) { this.worker.postMessage(message) }
+  private receive({data}: MessageEvent) {
+    if (data.kind === 'patterns') {
+      this.tiles = tilesOf(data.relief, data.pigment)
+      this.piece.setTiles(this.tiles); this.head?.setTiles(this.tiles)
+    } else {
+      const kind = data.kind as 'pores' | 'pieces' | 'window'
+      this.done[kind] = data.ticket
+      if (data.ticket !== this.ticket[kind]) return
+      if (kind === 'pieces') this.onpieces?.(data.pieces)
+      else if (kind === 'window') this.onwindow?.(data.window)
+      else { this.map = data.map; this.mark(); this.piece.setPores(this.map); this.head?.setPores(this.map) }
+    }
+    this.onchange?.()
+  }
+  private ask(message: ToScalp) {
+    this.asked.set(message.kind, message)
+    if (!this.helper.over) this.helper.worker.postMessage(message); else if (message.kind !== 'patterns') this.done[message.kind] = message.ticket
+  }
   private shade(look: Skin) { look.uniforms.uRootShade = shadeUniforms.uShade; look.uniforms.uRootShadeOn = shadeUniforms.uShaded }
 
   // `plain` is the colour of even skin in the picture of the face.
@@ -176,6 +192,6 @@ export class Skins {
   }
   get opened() { return this.done.pores === this.ticket.pores }
   get settled() { return !!this.tiles && this.opened && this.done.pieces === this.ticket.pieces && this.done.window === this.ticket.window }
-  dispose() { this.worker.terminate(); for (const look of this.all) look?.dispose() }
+  dispose() { this.helper.end(); for (const look of this.all) look?.dispose() }
   private get all() { return [this.piece, this.tissue, this.roots, this.head, this.inHead?.tissue, this.inHead?.roots] }
 }

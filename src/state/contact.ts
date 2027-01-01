@@ -5,6 +5,7 @@ import {toast} from 'sonner'
 import fieldUrl from '../../lab/field/field.wasm?url'
 import ContactWorker from '../../lab/field/worker.js?worker'
 import type {Settings, Strands} from '@/sim/protocol'
+import {wordsFor} from '@/sim/words'
 import headUrl from '@/generated/contact-head.bin?url'
 import {lab} from './lab'
 import {makeStore, useStore} from './store'
@@ -55,14 +56,14 @@ class Contact {
     try {
       const {layer, trace, probes} = lab.state
       const setup = await lab.ask('contactSetup', options, {camera: lab.viewer.rig.record(), display: layer === 'guides' ? 'guide' : layer, trace, showProbes: probes})
-      const [wasm, head] = await Promise.all([fieldUrl, headUrl].map(async url => { const r = await fetch(url); if (!r.ok) throw Error('The contact solver could not be loaded.'); return r.arrayBuffer() }))
+      const [wasm, head] = await Promise.all([fieldUrl, headUrl].map(async url => { const r = await fetch(url).catch(() => null); if (!r?.ok) throw Error('The contact solver could not be loaded. Check the connection, then reload the page.'); return r.arrayBuffer() }))
       if (!mine()) return
       this.keys = setup.keys
       const {keys} = this, total = keys.length, worker = this.worker = new ContactWorker(), coming = new Map<number, Promise<any>>()
       // The hair workers prepare the next few while the solver takes them in order.
       const ahead = 2 * lab.client.builders.length, prepare = (to: number) => { for (let i = 0; i < Math.min(total, to); i++) if (!coming.has(i)) { const next = lab.client.exact(keys[i]); next.catch(() => {}); coming.set(i, next) } }
       prepare(ahead)
-      worker.onerror = e => { if (mine()) this.fail(e.message || 'The contact solver stopped. Try it with two locs.') }
+      worker.onerror = e => { console.error(e.message); if (mine()) this.fail('The contact solver stopped. Try it again, or with two locs.') }
       worker.onmessage = async ({data: m}) => {
         if (!mine()) return
         try {
@@ -74,7 +75,7 @@ class Contact {
             worker.postMessage({type: 'section', index: m.index, values, config: setup.config}, [values.x.buffer, values.r.buffer, values.free.buffer])
           } else if (m.type === 'progress') store.set({share: .15 + .85 * m.done / m.total, text: plain(m.text)})
           else if (m.type === 'pose') this.keep(m.phase, m.arrays)
-          else if (m.type === 'failure') this.fail(m.text)
+          else if (m.type === 'failure') this.fail(wordsFor(m.text))
           else if (m.type === 'done') {
             this.keep('released', m.positions)
             worker.terminate(); this.worker = null
@@ -82,10 +83,10 @@ class Contact {
             store.set({running: false, result, poses: ['initial', 'held', 'released', 'control'].filter(p => p === 'initial' || this.kept.has(p as Pose)) as Pose[]})
             this.show('released')
           }
-        } catch (error) { if (mine()) this.fail(error instanceof Error ? error.message : String(error)) }
+        } catch (error) { if (mine()) this.fail(wordsFor(error)) }
       }
       worker.postMessage({type: 'start', wasm, head, sections: setup.sections, settings: setup.settings, pair: setup.pair}, [wasm, head])
-    } catch (error) { if (mine()) this.fail(error instanceof Error ? error.message : String(error)) }
+    } catch (error) { if (mine()) this.fail(wordsFor(error)) }
   }
   private readonly kept = new Set<Pose>()
   private keep(pose: Pose, arrays: Float32Array[]) { arrays.forEach((x, i) => lab.client.keepPose(this.keys[i], pose, x)); this.kept.add(pose) }

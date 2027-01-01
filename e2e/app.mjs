@@ -293,6 +293,18 @@ export class Studio {
   }
 }
 
+// A page of its own, for what must not touch the page that the other tests share.
+export async function alone(browser, project, address, prepare = async () => {}, options = {}) {
+  const {viewport, deviceScaleFactor, isMobile, hasTouch, userAgent, baseURL} = project.use
+  const context = await browser.newContext({viewport, deviceScaleFactor, isMobile, hasTouch, userAgent, baseURL, acceptDownloads: true, ...options}), app = new Studio(context, project.name === 'phone')
+  await prepare(context)
+  app.page = await context.newPage()
+  app.page.on('pageerror', e => app.trouble.push(e.message))
+  const [path, hash = ''] = address.split('#')
+  await app.page.goto(path + (path.includes('?') ? '&' : '?') + 'test' + (hash && '#' + hash))
+  return app
+}
+
 export const test = base.extend({
   // The view that the tests of a file work in.
   workspace: ['pair', {option: true, scope: 'worker'}],

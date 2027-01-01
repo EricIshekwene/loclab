@@ -180,3 +180,10 @@ another view, says so.
 | The scalp of the full head cut open under a loc: every layer down to the bone, with the roots | `viewer.openSkin`, its button follows | window: cut open under a loc at the side |
 | The same while a loc is pulled or the hair gets another length | The window stays where it is | window: it stays open while a loc is pulled and while the hair gets another length |
 | The same where the middle of the view lies | Without a chosen loc | window: in the middle of the view, and only on the full head |
+| Take back and redo steps of every view in the order in which they were made | The same two buttons and keys. The view changes when the step can only be seen in another one | history: steps of all views |
+| A case stays when the page is loaded again, also with its pulled hairs | By itself. Back and Forward of the browser go through the views | history: reload and the browser’s Back |
+| The case of the visit before | Menu "Open your last case" | faults: a case that LocLab breaks on |
+| Take back a file that was opened in another view | One step, with the view it was opened from | history: files of another view |
+| Stop the picture that is being saved | "Cancel" in the line above the time card | faults: one head |
+| Files that are damaged | A sentence says so, and nothing changes | faults: damaged files |
+| Parts of LocLab that stop or do not arrive | They are started again. When that does not help, a message says what is missing | faults: a worker that does not arrive |

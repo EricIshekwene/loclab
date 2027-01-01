@@ -1,18 +1,6 @@
 // What a person meets first: the opening view, cards, help, old links, and what
 // LocLab says when something is missing.
-import {expect, Studio, test} from './app.mjs'
-
-// A page of its own, for what must not touch the page that the other tests share.
-async function alone(browser, project, address, prepare = async () => {}, options = {}) {
-  const {viewport, deviceScaleFactor, isMobile, hasTouch, userAgent, baseURL} = project.use
-  const context = await browser.newContext({viewport, deviceScaleFactor, isMobile, hasTouch, userAgent, baseURL, acceptDownloads: true, ...options}), app = new Studio(context, project.name === 'phone')
-  await prepare(context)
-  app.page = await context.newPage()
-  app.page.on('pageerror', e => app.trouble.push(e.message))
-  const [path, hash = ''] = address.split('#')
-  await app.page.goto(path + (path.includes('?') ? '&' : '?') + 'test' + (hash && '#' + hash))
-  return app
-}
+import {alone, expect, test} from './app.mjs'
 
 // What someone sees who opens LocLab for the first time.
 test('start: first look', async ({browser}, {project}) => {
@@ -104,11 +92,17 @@ test('start: failure', async ({browser}, {project}) => {
   // The graphics card gives up while someone works. The case can still be saved.
   app = await alone(browser, project, '/two-locs#growth-30')
   await app.page.waitForFunction(() => window.lab?.case && !lab.state.task && lab.viewer.hair.complete, null, {timeout: 60_000})
-  await app.look(() => lab.viewer.renderer.forceContextLoss())
-  said = app.page.getByRole('alert').filter({hasText: 'The case itself is still there'})
+  await app.look(async () => { await lab.apply({length: 120}); await lab.takeHair(5); lab.viewer.renderer.forceContextLoss() })
+  said = app.page.getByRole('alert').filter({hasText: 'Your case is kept'})
   await expect(said).toBeVisible()
   const {json} = await app.file(() => said.getByRole('button', {name: 'Save this case first'}).click())
   expect(json.version).toBe('LocLab.3')
+  // The page can be loaded again. The case comes back, also what hands did.
+  await app.page.waitForFunction(() => sessionStorage.getItem('loclab-file'), null, {timeout: 20_000})
+  await said.getByRole('button', {name: 'Reload the page'}).click()
+  await app.page.waitForFunction(() => window.lab?.case && !lab.state.task && lab.viewer.hair.complete, null, {timeout: 60_000})
+  expect(await app.look(() => [lab.case.settings.ageDays, lab.case.settings.length, lab.case.released.length])).toEqual([30, 120, 1])
+  await expect(app.page.getByRole('alert')).toHaveCount(0)
   await app.context.close()
 })
 

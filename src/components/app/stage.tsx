@@ -27,9 +27,10 @@ export function Trouble() {
   return broken && (
     <div role="alert" className="floating pointer-events-auto absolute top-1/2 left-1/2 grid w-[min(23rem,calc(100vw-2rem))] -translate-1/2 gap-3 rounded-3xl p-5 text-sm leading-relaxed">
       <p>{broken}</p>
+      {saved && <p className="text-muted-foreground">Your case is kept. It comes back when you reload the page.</p>}
       <div className="flex flex-wrap gap-2">
         <Button size="sm" onClick={() => location.reload()}>Reload the page</Button>
-        {saved && <Button size="sm" variant="secondary" onClick={() => void saveCase()}>Save this case first</Button>}
+        {saved && lab.client?.alive && <Button size="sm" variant="secondary" onClick={() => void saveCase()}>Save this case first</Button>}
       </div>
     </div>
   )

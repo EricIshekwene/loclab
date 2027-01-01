@@ -49,6 +49,8 @@ export interface Events {
   shown?(): void
   view(): void
   trouble(message: string): void
+  // A part of the picture can't be had, and the rest goes on without it.
+  missing(what: string): void
 }
 
 const software = /swiftshader|llvmpipe|softpipe|software|basic render/i
@@ -183,10 +185,14 @@ export class Viewer {
     this.watch.observe(canvas.parentElement ?? canvas)
     this.resize()
     this.listen()
-    canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); this.events.trouble('The graphics card of this device stopped, so nothing can be drawn any more. The case itself is still there.') })
+    canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); this.events.trouble('The graphics card of this device stopped, so nothing can be drawn any more.') })
+    this.skins.onmissing = () => this.events.missing('The fine pattern and the layers of the skin could not be made')
   }
 
-  async loadHead() {
+  // Several views can ask for it while it is on its way.
+  private heading: Promise<void> | null = null
+  loadHead() { return this.heading ??= this.fetchHead().catch(error => { this.heading = null; throw error }) }
+  private async fetchHead() {
     const head = await loadHead(this.skins, this.slow ? 2 : 8)
     if (!this.disposed) await this.warm(head)
     if (this.disposed) return
@@ -1048,7 +1054,9 @@ export class Viewer {
   // false it is the picture on screen.
   async photo(options: {scale?: number; clear?: boolean; full?: boolean; progress?(share: number): void; stopped?(): boolean} = {}): Promise<Blob | null> {
     const {scale = 1, clear = false, full = true, progress = () => {}, stopped = () => false} = options
-    await this.whenSettled()
+    // Hair can still be on its way. Somebody who doesn't want to wait for it gets an answer at once.
+    const there = this.whenSettled().then(() => true)
+    while (!await Promise.race([there, new Promise(r => setTimeout(r, 100))])) if (stopped()) return null
     const detailed = full && this.hair.lighter().length ? await this.inFull(progress, stopped) : null
     if (stopped() || (full && !detailed && this.hair.lighter().length)) return null
     const w = Math.round(this.canvas.width * scale), h = Math.round(this.canvas.height * scale)
