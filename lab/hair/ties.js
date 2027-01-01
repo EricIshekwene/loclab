@@ -1,10 +1,9 @@
 // What ties two neighbouring grown locs together, in the places of the head: for hands that pull at them, for the card of a loc and
 // for the drawing. Which hairs cross is counted in roots.js; this file says where they leave the one loc and enter the other.
 import {footprint} from '../follicles.js'
-import {grownTo} from './grown.js'
+import {grownTo,poseOf} from './grown.js'
 import {between,crossing} from './roots.js'
-import {fallenHair,pieceAt} from './shape.js'
-import {bent} from './way.js'
+import {fallenHair,middles,pieceAt} from './shape.js'
 const {hypot,max}=Math
 
 const grownIn=(h,s)=>grownTo(h,s,footprint(h,s).hairs),dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2],three=(list,k)=>[list[3*k],list[3*k+1],list[3*k+2]]
@@ -54,20 +53,21 @@ export function neighboursOf(h,beside,s){
  */
 export function crossersOf(h,s,count){
  if(!h._beside?.length)return null
- const S=grownTo(h,s,count),mine=crossing(S.loc),way=bent(h.line,h.L,S.axes.side,S.axes.out),gone=new Set,led=new Map,guests=[],A=new Float64Array(12)
- // Place at the surface of a loc on the side of a hole, the direction of the loc there, and the direction from that place to the middle of the other one.
- const from=(T,g,way1,hole,z,other,z2)=>{const [x,y]=side(T,g.p,hole),r=halfAt(T.shape,z);way1.at(z,A);const at=[0,1,2].map(c=>A[c]+r*(x*A[3+c]+y*A[6+c])),along=[A[9],A[10],A[11]];other.at(z2,A);const d=[0,1,2].map(c=>A[c]-at[c]),l=hypot(...d)||1;return {at,along,exit:d.map(x=>x/l),low:z}}
+ const S=grownTo(h,s,count),mine=crossing(S.loc),inMine=middles(S.shape,poseOf(h,S)),gone=new Set,led=new Map,guests=[]
+ // A hair leaves its loc where the hair from the nearest hole of that loc runs, and goes from there to the nearest one of the other loc: the place, the direction of the loc there, and the way over.
+ const from=(out,k,z,into,k2,z2)=>{const {at,along}=out(k,z),d=into(k2,z2).at.map((x,c)=>x-at[c]),l=hypot(...d)||1;return {at,along,exit:d.map(x=>x/l),low:z}}
+ const nearest=({records:{position:p,count}},x)=>{let best=0,least=Infinity;for(let k=0;k<count;k++){const d=(p[3*k]-x[0])**2+(p[3*k+1]-x[1])**2+(p[3*k+2]-x[2])**2;if(d<least){least=d;best=k}}return best}
  for(const g of h._beside){
   const to=S.loc.near.ids.indexOf(g.id);if(to<0||!g.line)continue
-  const T=grownIn(g,s),{loc}=T,c=loc.clock,wayT=bent(g.line,g.L,T.axes.side,T.axes.out),back=loc.near.ids.indexOf(h.id)
+  const T=grownIn(g,s),{loc}=T,c=loc.clock,inIts=middles(T.shape,poseOf(g,T)),back=loc.near.ids.indexOf(h.id)
   for(const x of mine)if(x.to===to){
    if(x.kind==='young')gone.add(x.hole)
-   else led.set(x.q,x.kind==='over'?null:{...from(T,g,wayT,three(S.records.position,x.hole),x.there,way,x.here),from:x.at,woundMm:x.hidden})
+   else led.set(x.q,x.kind==='over'?null:{...from(inIts,nearest(T,three(S.records.position,x.hole)),x.there,inMine,x.hole,x.here),from:x.at,woundMm:x.hidden})
   }
   for(const x of crossing(loc))if(x.to===back&&x.kind!=='fallen'){
    const k=x.hole,hole=three(T.records.position,k),one={id:g.id,hole:k,generation:x.generation,kind:x.kind,who:x.who,side:side(S,h.p,hole),height:x.there,loc,records:T.records}
    if(x.kind==='young'){const zero=loc.skin+loc.run[k],tip=loc.tipOf(k),root=loc.rootOf(k),mm=loc.lengthOf(k),speed=mm/(root-tip);guests.push({...one,at:hole,exit:three(T.records.exit,k),low:0,woundMm:0,standing:true,speed,tip:tip-zero,root:root-zero,give:zero-root+x.between/speed,cut:max(0,c.made(k)-mm)})}
-   else{const f=loc.fallen[x.q],{mm,cut}=fallenHair(loc,f),speed=mm/(f.root-f.tip);guests.push({...one,...from(T,g,wayT,hole,x.here,way,x.there),woundMm:x.own,standing:false,speed,tip:f.tip-f.root,root:0,give:(x.own+x.between)/speed,cut})}
+   else{const f=loc.fallen[x.q],{mm,cut}=fallenHair(loc,f),speed=mm/(f.root-f.tip);guests.push({...one,...from(inIts,k,x.here,inMine,nearest(S,hole),x.there),woundMm:x.own,standing:false,speed,tip:f.tip-f.root,root:0,give:(x.own+x.between)/speed,cut})}
   }
  }
  return {gone,led,guests}
