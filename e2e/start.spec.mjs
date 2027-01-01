@@ -14,7 +14,14 @@ async function alone(browser, project, address, prepare = async () => {}, option
   return app
 }
 
-test('start: first look', async ({app}) => { await app.opening() })
+// What someone sees who opens LocLab for the first time.
+test('start: first look', async ({browser}, {project}) => {
+  const app = await alone(browser, project, '/')
+  await app.page.waitForFunction(() => window.lab?.case && !lab.state.task, null, {timeout: 60_000})
+  await app.still(); await app.opening()
+  expect(app.trouble).toEqual([])
+  await app.context.close()
+})
 
 test('start: cards', async ({app}) => {
   const {page} = app, nav = page.getByRole('navigation', {name: 'Settings'}), panels = page.locator('#panel')
@@ -49,7 +56,7 @@ test('start: help', async ({app}) => {
   await page.keyboard.press('Escape')
   await page.keyboard.press('Control+k')
   const field = page.getByPlaceholder('What do you want to do?')
-  await expect(field).toBeFocused({focused: !app.phone})
+  await app.awaits(field, !app.phone)
   await field.fill('zzzz'); await expect(page.getByText('Nothing with that name.')).toBeVisible()
   await field.fill('gravity'); await page.keyboard.press('Enter')
   await expect(app.card).toHaveAttribute('aria-label', 'Tools'); await expect(app.row('gravity')).toBeInViewport()

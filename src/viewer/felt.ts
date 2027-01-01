@@ -1,14 +1,16 @@
-// The picture of felted hair for the surface of every loc. It is painted once,
-// in a worker, while the simulation starts.
+// The picture of felted hair for the surface of a loc that is not made of its own
+// hairs. It is painted once, in a worker, when the first of them is shown.
 import * as THREE from 'three'
 import {feltMm, feltSize} from '../../lab/felt.js'
 import {frameUniforms} from './hair-materials'
 import PaintWorker from './scalp-shade.worker?worker'
 
-let ready = false
+let ready = false, asked = false
 export const feltReady = () => ready
 
 export function loadFelt(anisotropy: number, done: () => void) {
+  if (asked) return
+  asked = true
   const worker = new PaintWorker({name: 'felt'})
   worker.onmessage = ({data}: MessageEvent<Uint8Array<ArrayBuffer>>) => {
     worker.terminate()

@@ -13,6 +13,7 @@ import {Pieces} from './piece'
 import {Lights, lightUniforms, type LightName} from './light'
 import {setHeadSize, setSkin} from './scalp'
 import {ScalpShade} from './scalp-shade'
+import {Turns} from './turns'
 import {Skins} from './skin'
 import type {Section} from './section'
 import {Finish, Floor} from './stage'
@@ -91,17 +92,22 @@ export class Viewer {
   private raf = 0
   private last = 0
   private ratio = 1
+  // Pixels of the picture for one of the screen, along each side: less than 1
+  // for quick pictures of a motion, 2 for a still one of many lines, see `prepare`.
   private scale = 1
+  private finer = 1
   private quality = 1
   private gathered = 0
   private frames = 1
   private touched = 0
   private slowest = 16
-  private shadeTimer = 0
-  private openTimer = 0
+  // The shade of the hair on the skin, and the openings of the hairs in it.
+  private readonly shading = new Turns(() => { this.shade.set(this.layer === 'guides' ? [] : this.hair.shades()); return !this.shade.settled })
+  private readonly opening = new Turns(() => this.open())
   private opened = ''
   private size = {width: 1, height: 1}
   private disposed = false
+  private readonly gone = new AbortController()
   private sheltered = false
   // Pictures that the graphics card is still working on, and whether hair has
   // arrived since the last one. Drawing rests until `restUntil`.
@@ -117,6 +123,9 @@ export class Viewer {
   // that happens, and the next one is drawn in one go (`whole`).
   private changes = 0
   private whole = false
+  // The browser fetches a new picture from the canvas with the next frame, and waits for all
+  // work that the graphics have been given by then. So another picture begins one frame later.
+  private fresh = false
   // How much hair a piece of a picture holds, in lines between two points.
   private bite = 3e5
   // Whether the shadows were there for the last picture.
@@ -154,12 +163,12 @@ export class Viewer {
     if (quick.test(card) && !small) this.hair.nearFrom = 1.6
     if (!this.slow) this.hair.nearBudget = small ? 150e6 : 400e6
     this.hair.onshade = () => this.reshade()
-    this.shade.onchange = () => { if (this.filling) this.arrived(); else this.invalidate() }
-    loadFelt(this.slow ? 2 : anisotropy, () => { frameUniforms.uFelted.value = this.painted; if (this.hair.locs.length) this.invalidate() })
+    this.shade.onchange = () => { this.shading.done(this.hair.complete); this.redraw() }
     this.model.add(this.shape, this.hair.group, this.extras.group)
     this.model.add(this.patch.group)
-    this.hair.onopenings = () => this.reopen()
-    this.skins.onchange = () => { this.hair.shadowChanged = true; if (this.filling) this.arrived(); else this.invalidate() }
+    // The hairs of a picture bring the same shade and the same openings once more.
+    this.hair.onopenings = () => { if (!this.taking) this.opening.ask(this.hair.complete) }
+    this.skins.onchange = () => { if (this.skins.opened) this.opening.done(this.hair.complete); this.hair.shadowChanged = true; this.redraw() }
     this.scene.add(this.model, this.lights.group, this.floor.group)
     this.rig.camera.layers.enableAll()
     this.rig.reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -172,6 +181,7 @@ export class Viewer {
 
   async loadHead() {
     const head = await loadHead(this.skins, this.slow ? 2 : 8)
+    if (!this.disposed) await this.warm(head)
     if (this.disposed) return
     this.head = head
     this.shape.add(head)
@@ -181,6 +191,16 @@ export class Viewer {
     this.hair.shadowChanged = true
     this.invalidate()
   }
+  // Has the graphics make the programs for something before it joins the scene. At its first
+  // picture the page would stand still for that.
+  private async warm(what: THREE.Object3D) {
+    const {renderer, scene, rig: {camera}} = this
+    renderer.setRenderTarget(this.frameTarget)
+    if (renderer.extensions.has('KHR_parallel_shader_compile')) await renderer.compileAsync(what, camera, scene)
+    else { renderer.compile(what, camera, scene); await this.finished() }
+    // Asked about its inputs later, a program would answer only when all drawing before it is done.
+    if (!this.disposed) for (const program of renderer.info.programs ?? []) program.getUniforms()
+  }
   get headLoaded() { return !!this.head }
 
   // ---- Showing the simulation -----------------------------------------------------
@@ -189,6 +209,8 @@ export class Viewer {
     const first = !this.strands, other = this.strands?.workspace !== message.workspace || this.strands?.settings.patch !== message.settings.patch
     this.strands = message
     this.settings = message.settings
+    // Locs that are not made of their own hairs have a painted surface.
+    if (!message.settings['hair.on'] && !message.rows.some(r => r.plot)) loadFelt(this.slow ? 2 : this.hair.anisotropy, () => { frameUniforms.uFelted.value = this.painted; this.invalidate() })
     this.hair.setStrands(message)
     this.sheltered = false
     this.arrange()
@@ -253,16 +275,13 @@ export class Viewer {
     const {list} = this.hair.openings()
     this.patch.show(this.strands!.rows.map(({id, box}) => ({id, box, openings: list.find(l => l.id === id)?.openings ?? null})), this.settings, !!this.plot)
   }
-  private reopen() {
-    if (this.openTimer || this.taking) return
-    this.openTimer = window.setTimeout(() => {
-      this.openTimer = 0
-      const {list, key} = this.hair.openings()
-      if (key === this.opened) return
-      this.opened = key
-      this.skins.setOpenings(list)
-      if (this.settings.patch) this.ground()
-    }, this.hair.complete ? 30 : 320)
+  private open() {
+    const {list, key} = this.hair.openings()
+    if (key === this.opened) return false
+    this.opened = key
+    this.skins.setOpenings(list)
+    if (this.settings.patch) this.ground()
+    return true
   }
   private frameLights() {
     const points = this.points(), box = new THREE.Box3().setFromArray(points)
@@ -272,14 +291,10 @@ export class Viewer {
     this.rig.room = radius
   }
   // The scalp's own shading follows once a group of locs has arrived.
-  private reshade() {
-    // The hairs of a picture bring the same shade once more.
-    if (this.shadeTimer || this.taking) return
-    this.shadeTimer = window.setTimeout(() => {
-      this.shadeTimer = 0
-      this.shade.set(this.layer === 'guides' ? [] : this.hair.shades())
-    }, this.hair.complete ? 30 : 320)
-  }
+  private reshade() { if (!this.taking) this.shading.ask(this.hair.complete) }
+  private redraw() { if (this.filling) this.arrived(); else this.invalidate() }
+  // Is the skin as it stays? Its shade and its openings come a moment after the last hair.
+  private get dressed() { return this.shading.idle && this.opening.idle && this.shade.settled && this.skins.settled }
 
   // ---- Camera ------------------------------------------------------------------------
 
@@ -523,6 +538,8 @@ export class Viewer {
       tapped = {time: e.timeStamp, ...p}
       this.events.tap(hit, e, this.aimAt(p.x, p.y, e.pointerType !== 'mouse', hit?.distance))
     }
+    // After a key such as Escape the next tap is a new one, however soon it comes.
+    window.addEventListener('keydown', () => { tapped.time = 0 }, {signal: this.gone.signal})
     canvas.addEventListener('pointerup', end)
     canvas.addEventListener('pointercancel', end)
     canvas.addEventListener('pointerleave', () => this.hoverAt(-1, -1))
@@ -622,11 +639,10 @@ export class Viewer {
     this.fitTargets(1)
     this.invalidate()
   }
-  private fitTargets(scale: number) {
+  private fitTargets(scale: number, finer = 1) {
     const w = Math.max(1, Math.round(this.size.width * this.ratio * scale)), h = Math.max(1, Math.round(this.size.height * this.ratio * scale))
-    this.scale = scale
-    if (this.frameTarget.width === w && this.frameTarget.height === h) return
-    this.frameTarget.setSize(w, h); this.sumTarget.setSize(w, h)
+    this.scale = scale; this.finer = finer
+    this.frameTarget.setSize(w * finer, h * finer); this.sumTarget.setSize(w, h)
   }
 
   // Something changed: draw again.
@@ -682,8 +698,10 @@ export class Viewer {
     const now = performance.now()
     this.restUntil = now + 8 * (now - from)
     this.events.shown?.()
-    if (hairs && this.hair.release()) { const jobs = this.hair.wanted(); if (jobs) this.events.want(jobs) }
+    if (hairs && this.hair.release()) this.ask()
   }
+  // Asks for the drawings that are missing.
+  private ask() { const jobs = this.hair.wanted(); if (jobs) this.events.want(jobs) }
   private goOn() {
     if (this.gathered) { if (this.gathered < this.frames) this.next() }
     else if (this.news) this.arrived()
@@ -731,6 +749,7 @@ export class Viewer {
     this.raf = 0
     if (this.disposed || this.taking) return
     if (this.aside) { this.again = true; return }
+    if (this.fresh) { this.fresh = false; this.next(); return }
     const passed = now - this.last, dt = Math.min(.1, Math.max(.001, passed / 1000)), continuous = this.wasMoving && passed < 5000
     this.last = now
     const flying = this.rig.tick(now, dt)
@@ -739,13 +758,28 @@ export class Viewer {
     const from = performance.now(), moving = flying || this.dragging || from - this.touched < 140, filling = !moving && this.filling
     this.adapt(moving, continuous, passed)
     this.wasMoving = moving
-    if (filling && this.slow) this.quality = 1 / 8
+    // Some pictures would be out of date before they are finished: one of new locs without any
+    // shape, and one that takes seconds while the skin still changes. They wait a moment for that,
+    // and what is on screen stays.
+    if (this.dragging || !(this.hair.blank || (!moving && !filling && this.laborious && !this.dressed))) this.waits = 0
+    else {
+      const left = (this.waits ||= from) + 1500 - from
+      if (left > 0) {
+        this.rig.apply()
+        this.hair.update(this.rig.camera, this.size.height * this.ratio, this.model.matrixWorld, 1, this.fixedLevel)
+        this.ask()
+        clearTimeout(this.restTimer); this.restTimer = window.setTimeout(() => this.next(), left)
+        return
+      }
+    }
+    // Without a graphics card the very first look is coarser, and so it is there sooner.
+    if (filling && this.slow) { this.quality = 1 / 8; if (this.hair.waits) this.fitTargets(.5) }
     this.news = false
 
     const still = !moving && !filling
     this.prepare(still, filling)
-    const jobs = this.hair.wanted(), labels = this.events.frame()
-    if (jobs) this.events.want(jobs)
+    this.ask()
+    const labels = this.events.frame()
     if (this.patient) { void this.beside(from, moving, still, labels); return }
     this.paint()
     if (still) this.gather()
@@ -756,6 +790,9 @@ export class Viewer {
     if (this.settled) this.calm()
   }
   private calm() { for (const go of this.settledWaiters.splice(0)) go() }
+  private waits = 0
+  // Many thin lines in view and no graphics card that could draw them quickly.
+  private get laborious() { return this.slow && this.hair.segments > 6e5 && this.hair.densest < 6 }
 
   // The light on the chosen loc. In the hand a loc shows its own color, so that its hairs can be seen.
   private lightUp() { return this.hair.light(performance.now(), this.holdsLoc, this.rig.reducedMotion) }
@@ -792,8 +829,8 @@ export class Viewer {
   // Step `i` of a smooth picture: the view moves by a part of a pixel, and the
   // soft shadows are tested at other places.
   private shift(i: number) {
-    const x = halton(i + 1, 2) - .5, y = halton(i + 1, 3) - .5
-    this.rig.jitter = i || this.slow ? {x: x / this.ratio, y: y / this.ratio} : {x: 0, y: 0}
+    const x = halton(i + 1, 2) - .5, y = halton(i + 1, 3) - .5, pixel = this.ratio * this.finer
+    this.rig.jitter = i || this.slow ? {x: x / pixel, y: y / pixel} : {x: 0, y: 0}
     this.rig.apply()
     lightUniforms.uSpin.value = i * .618034 % 1
   }
@@ -804,17 +841,22 @@ export class Viewer {
     // Points inside one pixel, evenly spread, so edges become smooth.
     frameUniforms.uFeltFine.value = still ? .3 : 1
     if (still) {
-      this.frames = this.slow ? 6 : 24
+      // Without a graphics card it is the number of lines that takes long, not
+      // that of pixels. So a picture of many thin lines is drawn once with four
+      // times the pixels, instead of again and again.
+      const once = this.laborious
+      this.frames = once ? 1 : this.slow ? 6 : 24
+      if (this.finer !== (once ? 2 : 1)) { this.gathered = 0; this.fitTargets(1, once ? 2 : 1) }
       this.shift(this.gathered)
-    } else { rig.jitter = {x: 0, y: 0}; rig.apply(); lightUniforms.uSpin.value = 0 }
+    } else { this.fitTargets(this.scale); rig.jitter = {x: 0, y: 0}; rig.apply(); lightUniforms.uSpin.value = 0 }
     // Too slow for every step of a motion, so the last shade stays until it ends.
     if ((still || filling) && !this.sheltered && this.head && !this.settings.patch && this.hair.locs.length) {
       shelterHead(this.head, this.hair.locs.map(l => l.live), this.hair.locs.map(l => l.info.radius))
       this.sheltered = true
     }
     renderer.info.reset()
-    const height = this.size.height * this.ratio * this.scale
-    this.hair.update(rig.camera, height, model.matrixWorld, still ? 1 : this.quality, this.fixedLevel)
+    const height = this.size.height * this.ratio
+    this.hair.update(rig.camera, height, model.matrixWorld, still ? 1 : this.quality, this.fixedLevel, this.scale * this.finer)
     this.floor.update(rig.pitch, rig.density(), !this.settings.patch)
     // The studio turns with the viewer, so the light is good from all sides.
     if (this.lights.follow(rig.yaw, rig.pitch)) this.hair.shadowChanged = true
@@ -823,7 +865,7 @@ export class Viewer {
       renderer.shadowMap.needsUpdate = true; this.hair.shadowChanged = false
       this.shadowed = this.hair.progress.first === 1
     }
-    this.extras.update(rig.camera, height)
+    this.extras.update(rig.camera, height * this.scale)
     this.lit = this.lights.share(renderer)
     renderer.setRenderTarget(this.frameTarget)
     renderer.setClearColor(0, 0); renderer.clear()
@@ -850,9 +892,10 @@ export class Viewer {
     const {renderer, canvas, ratio, size: {width, height}} = this
     if (canvas.width !== Math.floor(width * ratio) || canvas.height !== Math.floor(height * ratio)) renderer.setSize(width * ratio, height * ratio, false)
     this.finish.present(renderer, (still ? this.sumTarget : this.frameTarget).texture, null, width / height)
+    this.fresh = this.patient
   }
 
-  get settled() { return this.gathered >= this.frames && !this.aside && (this.bare || this.hair.complete) && this.shade.settled && !this.shadeTimer && this.skins.settled && !this.openTimer && (!!this.head || !!this.settings.patch) }
+  get settled() { return this.gathered >= this.frames && !this.aside && (this.bare || this.hair.complete) && this.dressed && (!!this.head || !!this.settings.patch) }
   // Resolves when everything in view is finished and smooth.
   async whenSettled() {
     while (!this.settled) {
@@ -901,8 +944,7 @@ export class Viewer {
           if (!some.length) continue
           hair.only = {ids: new Set(some), level}
           hair.update(camera, height, this.model.matrixWorld, 1, null)
-          const jobs = hair.wanted()
-          if (jobs) this.events.want(jobs)
+          this.ask()
           while (hair.waiting && !over()) { progress(before + share * (done + some.length - hair.waiting) / all.length); await pause(40) }
           if (over()) return null
           draw(layer)
@@ -951,8 +993,8 @@ export class Viewer {
       quality: this.quality, frameMs: this.slowest, scale: this.scale, software: this.slow}
   }
   dispose() {
-    this.disposed = true
-    cancelAnimationFrame(this.raf); clearTimeout(this.shadeTimer); clearTimeout(this.openTimer); clearTimeout(this.restTimer)
+    this.disposed = true; this.gone.abort()
+    cancelAnimationFrame(this.raf); clearTimeout(this.restTimer); this.shading.stop(); this.opening.stop()
     this.watch.disconnect(); this.hair.dispose(); this.shade.dispose(); this.skins.dispose(); this.frameTarget.dispose(); this.sumTarget.dispose(); this.renderer.dispose()
   }
 }

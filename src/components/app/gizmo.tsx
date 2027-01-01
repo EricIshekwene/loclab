@@ -44,7 +44,7 @@ export function Gizmo() {
     return lab.onFrame(place)
   }, [])
   return (
-    <div role="group" aria-label="Look from" className="pointer-events-auto relative size-28 select-none">
+    <div role="group" aria-label="Look from" className="relative size-28 select-none">
       <svg viewBox="-56 -56 112 112" className="absolute inset-0 size-full" aria-hidden>
         {sides.map(([side]) => <line key={side} ref={line => { lines.current[side] = line }} x1="0" y1="0" stroke="var(--edge)" strokeWidth="1.5" strokeOpacity=".55" />)}
       </svg>
@@ -53,7 +53,7 @@ export function Gizmo() {
           <button
             type="button" ref={ball => { balls.current[side] = ball }} aria-label={name} aria-pressed={facing === side}
             onClick={() => lab.face(facing === side && opposite[side] || side)}
-            className={cn('absolute top-1/2 left-1/2 grid size-7 place-items-center rounded-full border border-edge bg-card text-[11px] font-semibold text-foreground outline-none',
+            className={cn('pointer-events-auto absolute top-1/2 left-1/2 grid size-7 place-items-center rounded-full border border-edge bg-card text-[11px] font-semibold text-foreground outline-none',
               'transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50',
               'data-[behind=true]:bg-tile data-[behind=true]:text-muted-foreground aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-primary-foreground')}
           >{letter}</button>

@@ -21,7 +21,8 @@ const inFront = app => app.look(() => {
 })
 
 test('full: first look', async ({app}) => {
-  await app.opening()
+  // The tests share this page, so there is a step to undo already.
+  await app.opening(19)
   expect(await locs(app)).toBe(134)
   await expect(app.page.getByText('134 locs')).toBeVisible({visible: !app.phone})
 })
@@ -62,8 +63,8 @@ test('full: neighbours', async ({app}) => {
   const near = names.at(-1); await page.getByRole('option', {name: near}).click()
   await expect.poll(() => app.look(() => [...lab.case.pair].sort())).toEqual([id, near].sort())
   // Only these two, then all again.
-  await app.press(`Hide all locs but ${id} and ${near}`); expect(await locs(app)).toBe(2)
-  await app.press('Show all locs again'); expect(await locs(app)).toBe(134)
+  await app.press(`Hide all locs but ${id} and ${near}`); await expect.poll(() => locs(app)).toBe(2)
+  await app.press('Show all locs again'); await expect.poll(() => locs(app)).toBe(134)
   // The same two in Two locs, and back.
   await app.press(`Open ${id} and ${near} in Two locs`)
   await expect(page.getByRole('tab', {name: 'Two locs'})).toHaveAttribute('aria-selected', 'true')
@@ -103,11 +104,13 @@ test('full: number of locs and parting', async ({app}) => {
 })
 
 test('full: the floor stays put', async ({app}) => {
+  // A whole head grows for a year here. On a busy computer that takes more than a minute.
+  test.slow()
   // Where the floor is, and how strong it is drawn.
   const floor = () => app.look(async () => { await lab.viewer.whenSettled(); const {group} = lab.viewer.floor, [grid, shadow] = group.children; return {shown: group.visible, at: shadow.getWorldPosition(shadow.position.clone()).toArray(), grid: grid.visible} })
   const start = await floor()
   expect(start.shown).toBe(true)
-  await app.given({ageDays: 365})
+  await app.given({ageDays: 365}, 150_000)
   expect(await floor()).toEqual(start)
   // From below there is no floor over the head.
   await app.look(() => { const {rig} = lab.viewer; rig.fly({pitch: -.6}, performance.now(), 1); lab.viewer.invalidate() }); await app.landed()

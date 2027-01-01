@@ -32,6 +32,13 @@ const remakes = new Set(['set', 'setTogether', 'grow', 'adjust', 'redrawLengths'
 // What a hand wants to take. It lets go of that when the case changes.
 const grips = new Set(['hold', 'hairAt', 'pullHair', 'takeHair', 'pickHair'])
 
+async function headData(address: string | null) {
+  if (!address) return null
+  const answer = await fetch(address).catch(() => null)
+  if (!answer?.ok) throw Error('The head data could not be loaded.')
+  return answer.arrayBuffer()
+}
+
 export function attachSim(port: Port, breathe: () => Promise<void>) {
   const post = (message: FromSim, transfer: Transferable[] = []) => port.postMessage(message, transfer)
   const sims = new Map<Workspace, Sim>()
@@ -189,8 +196,10 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
     if (message.kind === 'start') {
       builders = message.ports
       crew = new Crew(builders)
-      ;[engine] = await Promise.all([loadEngine(message.scalp), insideAll(), readyHair()])
-      post({kind: 'ready'})
+      try {
+        [engine] = await Promise.all([headData(message.scalp).then(loadEngine), insideAll()])
+        post({kind: 'ready'})
+      } catch (error) { post({kind: 'ready', error: error instanceof Error ? error.message : String(error)}) }
       return
     }
     if (message.kind === 'drag') {
@@ -207,6 +216,8 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
       post({kind: 'answer', ticket: message.ticket, value, error, notices: showing?.takeNotices() ?? []})
     try {
       if (message.kind === 'open') {
+        // Only the square of scalp needs the solved patches of loose hair.
+        if (message.workspace === 'scalp') await readyHair()
         const sim = present(message.workspace, message.change, message.own)
         if (await crew.after(sim, watch(sim, message.ticket))) report(sim)
         answer()

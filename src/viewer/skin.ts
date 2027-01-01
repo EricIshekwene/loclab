@@ -157,6 +157,7 @@ export class Skins {
 
   // The holes of grown locs and of single hairs belong to the head. Those of the older locs are counted for each loc.
   askPieces(pieces: PieceAsk[], single: boolean) { this.ask({kind: 'pieces', ticket: ++this.ticket.pieces, settings: this.settings, whole: single || this.whole['hair.on'] ? this.whole : null, seed: this.seed, day: this.day, pieces}) }
-  get settled() { return !!this.tiles && this.done.pores === this.ticket.pores && this.done.pieces === this.ticket.pieces }
+  get opened() { return this.done.pores === this.ticket.pores }
+  get settled() { return !!this.tiles && this.opened && this.done.pieces === this.ticket.pieces }
   dispose() { this.worker.terminate(); for (const look of [this.piece, this.tissue, this.roots, this.head]) look?.dispose() }
 }
