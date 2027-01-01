@@ -19,6 +19,8 @@ interface NumberFieldProps extends Omit<ComponentProps<"input">, "value" | "type
   step?: number
   // Nothing is an answer as well.
   optional?: boolean
+  // Reads what is more than a number, such as a time with its unit. Null leaves it to the usual rules.
+  read?(text: string): number | null
   // What a zero stands for, when it is no amount.
   zero?: string
   // What the number is for, on hover.
@@ -39,6 +41,7 @@ function NumberField({
   digits,
   step = 1,
   optional = false,
+  read,
   zero,
   hint,
   className,
@@ -47,7 +50,7 @@ function NumberField({
   onBlur,
   ...props
 }: NumberFieldProps) {
-  const limits = { min, max, grid, unit, digits }
+  const limits = { min, max, grid, unit, digits }, numberIn = (text: string) => read?.(text) ?? readNumber(text, limits)
   // What stands in the field while someone types. Keys can come faster than pictures.
   const [text, setText] = useState<string | null>(null)
   const typed = useRef<string | null>(null)
@@ -65,7 +68,7 @@ function NumberField({
     if (words === undefined) return true
     write(null)
     if (!words) { if (optional && value !== null) set(null); return true }
-    const number = readNumber(words, limits)
+    const number = numberIn(words)
     if (number !== null) return take(number)
     say?.(`“${words.slice(0, 24)}” is not a number.`)
     return false
@@ -75,10 +78,10 @@ function NumberField({
     const field = event.currentTarget, way = keys[event.key], undo = (event.ctrlKey || event.metaKey) && !event.altKey ? event.key.toLowerCase() : ""
     if (way && !event.altKey && !event.metaKey && !event.ctrlKey) {
       event.preventDefault()
-      const from = (typed.current === null ? null : readNumber(typed.current, limits)) ?? value ?? min ?? 0
+      const from = (typed.current === null ? null : numberIn(typed.current)) ?? value ?? min ?? 0
       write(null)
       take(Number((from + way * step * (event.shiftKey && Math.abs(way) === 1 ? 10 : 1)).toFixed(9)))
-    } else if (event.key === "Escape" && typed.current !== null && readNumber(typed.current, limits) !== value) {
+    } else if (event.key === "Escape" && typed.current !== null && numberIn(typed.current) !== value) {
       // The first press only takes back what was typed.
       event.stopPropagation()
       write(null); say?.(""); typing?.(value)
@@ -87,7 +90,7 @@ function NumberField({
       // the typing back, and every one after it is for LocLab's own steps.
       event.preventDefault()
       if (undo === "y" || event.shiftKey) return event.stopPropagation()
-      if (readNumber(typed.current, limits) !== value) event.stopPropagation()
+      if (numberIn(typed.current) !== value) event.stopPropagation()
       write(null); say?.(""); typing?.(value)
     } else if (event.key === "Enter") {
       // A form is only sent with what was really typed.
@@ -115,7 +118,7 @@ function NumberField({
       aria-valuetext={value === null ? undefined : value === 0 && zero ? zero : withUnit(value, limits)}
       value={text ?? (value === null ? "" : plainNumber(value, digits))}
       onChange={(event) => {
-        const next = event.target.value, number = readNumber(next, limits)
+        const next = event.target.value, number = numberIn(next)
         write(next); say?.("")
         if (number !== null || (optional && !next.trim())) typing?.(number)
       }}

@@ -30,6 +30,9 @@ test('growth: time', async ({app}) => {
   box = await exactly(app, 10, 'weeks')
   await expect(box).toContainText('Day 70')
   await box.getByRole('button', {name: 'Go', exact: true}).click(); await at(app, 70); await expect(box).toBeHidden(); await app.still()
+  // The unit can be typed as well.
+  box = await exactly(app, '4 weeks'); await expect(box).toContainText('Day 28'); await expect(box.getByRole('combobox', {name: 'Unit'})).toContainText('weeks')
+  await page.keyboard.press('Enter'); await at(app, 28); await app.still()
   box = await exactly(app, 2, 'years')
   await box.getByRole('button', {name: 'Go', exact: true}).click(); await expect.poll(() => day(app)).toBeGreaterThan(729); await app.still()
   // The track grew with it.
@@ -105,11 +108,12 @@ test('growth: let it run', async ({app}) => {
 // After a long way the hairs of both locs are laid around each other. That takes seconds, and it
 // is done in short parts, so LocLab answers meanwhile, and a newer day does not wait for it. The
 // hair of each loc itself is made in one piece before that, the first two tenths of the way.
+// A day that was shown before is known at once, so this is one that no other test here goes to.
 test('growth: hairs that meet', async ({app}) => {
   const {page} = app, grow = days => app.look(days => { void lab.apply({ageDays: days}) }, days), meeting = () => app.look(() => lab.state.meeting !== null && lab.state.making?.step === 'work')
   // The new day is there, and the hairs of both locs find their way around each other. They are shown when that is done.
-  await grow(730); await page.waitForFunction(() => lab.state.meeting > .2 && Number(lab.case.settings.ageDays) === 730 && lab.state.making?.step === 'work', null, {polling: 20, timeout: 40_000})
-  await expect(app.loader).toContainText('Growing to day 730'); await expect(app.loader).toContainText('Moving apart hairs that overlap')
+  await grow(713); await page.waitForFunction(() => lab.state.meeting > .2 && Number(lab.case.settings.ageDays) === 713 && lab.state.making?.step === 'work', null, {polling: 20, timeout: 40_000})
+  await expect(app.loader).toContainText('Growing to day 713'); await expect(app.loader).toContainText('Moving apart hairs that overlap')
   const waits = await app.look(async () => {
     const waits = []
     while (waits.length < 5) { const asked = performance.now(); await lab.ask('growthOf', lab.case.pair[0]); waits.push(performance.now() - asked) }

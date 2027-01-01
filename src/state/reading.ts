@@ -8,7 +8,12 @@ export interface Item {
   middle?: number
   // What nothing at all stands for, when the help text says it with too many words.
   zero?: string
+  // The choices of other values of the same list for which this one counts. Without it, it always counts.
+  only?: Readonly<Record<string, readonly number[]>>
 }
+// Does a value count for what was chosen beside it? `given` holds the choices, `all` the list with the usual ones.
+export const counts = ({only}: Item, given: Readonly<Record<string, unknown>>, all: readonly Item[]) =>
+  !only || Object.entries(only).every(([key, choices]) => choices.includes(Number(given[key] ?? all.find(item => item.key === key)?.value)))
 // How Randomize draws a value: between two ends, or around its middle. `sd` of a
 // "logbell" is a share: one step up times 1 + sd, one step down divided by it.
 export type Spread = {law: 'even' | 'bell' | 'logbell' | 'mix' | 'given'; low?: number; high?: number; sd?: number; else?: [number, number]}

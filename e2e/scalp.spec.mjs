@@ -137,6 +137,23 @@ test('scalp: pull it out', async ({app}) => {
   await expect(app.card.getByText(/^Hairs lost:/)).toHaveCount(0)
 })
 
+// With physics on and nothing in the hand the message asked for physics, and its button did nothing.
+test('scalp: a click says what is missing', async ({app}) => {
+  const {page} = app, tool = () => app.look(() => lab.state.tool)
+  // On the phone the picture makes room for the bar of the hand first.
+  const click = async () => app.tap(await app.landed().then(() => app.look(() => {
+    const {viewer} = lab, {width, height} = viewer.rig
+    for (let y = height * .3; y < height * .8; y += 5) for (let x = width * .3; x < width * .7; x += 5) { const hit = viewer.pick(x, y); if (hit?.kind === 'head' && !hit.cut && document.elementFromPoint(x, y)?.tagName === 'CANVAS') return [x, y] }
+  })))
+  await click(); await expect(app.told('Switch real physics on to pull hairs.')).toBeVisible()
+  await page.locator('[data-sonner-toast]').getByRole('button', {name: 'Switch on'}).click()
+  await expect(app.hand.getByRole('button', {name: 'Pull a hair'})).toHaveAttribute('aria-pressed', 'true')
+  await app.hand.getByRole('button', {name: 'Pull a hair'}).click(); expect(await tool()).toBe('look')
+  await click(); await expect(app.told('Choose “Pull a hair” first.')).toBeVisible()
+  await page.locator('[data-sonner-toast]').getByRole('button', {name: 'Pull a hair'}).click()
+  await expect.poll(tool).toBe('hair'); expect(await app.look(() => lab.state.physics)).toBe(true)
+})
+
 test('scalp: only single hairs', async ({app}) => {
   const {page} = app
   // There is no loc to pull here.

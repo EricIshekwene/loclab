@@ -46,6 +46,25 @@ async function leads(app) {
   return list
 }
 
+// The cut side of a piece of scalp lies open in the picture, and nobody could tell what its layers are.
+test('under: a click on the cut side names its layers', async ({app}) => {
+  const {page} = app, tip = page.locator('[data-slot=tooltip-content][data-open]')
+  await app.look(() => lab.open('scalp')); await app.still(); await app.landed()
+  const spot = await app.look(() => {
+    const {viewer} = lab, {width, height} = viewer.rig
+    for (let y = height * .25; y < height * .8; y += 5) for (let x = width * .25; x < width * .75; x += 5) if (viewer.pick(x, y)?.cut && viewer.pick(x, y + 8)?.cut && document.elementFromPoint(x, y)?.tagName === 'CANVAS') return [x, y + 4]
+    return null
+  })
+  expect(spot, 'a place on the cut side').not.toBeNull()
+  if (wide(app)) {
+    await page.mouse.move(spot[0] - 2, spot[1]); await page.mouse.move(...spot); await expect(tip).toHaveText('Click to name these layers')
+    // It is about this place only.
+    await page.mouse.move(2, 300); await expect(tip).toHaveCount(0); await page.mouse.move(...spot); await expect(tip).toBeVisible()
+  }
+  await app.tap(spot); await open(app); await expect(tip).toHaveCount(0); await leads(app)
+  await page.keyboard.press('Escape'); await closed(app)
+})
+
 test('under: every way in and out', async ({app}) => {
   const {page} = app, start = await app.camera(), back = async () => { await closed(app); await app.landed(); near(await app.camera(), start) }
   // By the switch among the things to show. A small screen needs the room of that card.

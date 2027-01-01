@@ -128,7 +128,7 @@ function Everything() {
       ...pages.map(({page, name, about, words}) => ({name, icon: <FlaskConical />, card: square ? 'Tests of two locs' : 'Tests', words: about + ' ' + words, run: async () => { if (square) await lab.open('pair'); lab.show('tests', page) }})),
     ]],
     ['Settings', [
-      growable && !square && {name: `Real hairs only: turn ${ownHairs ? 'off' : 'on'}`, icon: scale, card: 'Hair', words: 'grow engine every hair hole day by day realistic', run: () => { lab.show('hair'); void lab.apply({[switchKey]: !ownHairs}) }},
+      growable && !square && {name: `Real hairs only: turn ${ownHairs ? 'off' : 'on'}`, icon: scale, card: 'Hair', words: 'grow engine every hair hole day by day realistic', run: () => { lab.show('hair'); void lab.realHairs(!ownHairs) }},
       !ownHairs && !square && {name: 'Stage', icon: scale, card: 'Hair', words: 'starter budding teen mature rooted age', run: () => lab.show('hair')},
       !square && {name: 'Parting pattern', icon: scale, card: 'Hair', words: 'grid aligned staggered uneven even parting', run: () => goToSetting('pattern', 'hair')},
       ...[...settings as Item[], ...living ? scalpSettings as Item[] : [], ...ownHairs || square ? grownRows : [], ...square ? squareSettings as Item[] : []]

@@ -19,6 +19,15 @@ export function readNumber(text: string, {min = -Infinity, max = Infinity, unit 
   return /^-?(\d+\.?\d*|\.\d+)(e[+-]?\d{1,3})?$/.test(s) ? times === 1 ? Number(s) : Number((Number(s) * times).toPrecision(12)) : null
 }
 
+// A time with its unit, as in "4 weeks", "1,5 years" or "10d". The unit can be cut short, so it counts while somebody is still typing it.
+export type TimeUnit = 'days' | 'weeks' | 'months' | 'years'
+const times: Record<TimeUnit, string[]> = {days: ['days'], weeks: ['weeks', 'wks'], months: ['months', 'mos', 'mths'], years: ['years', 'yrs']}
+export function readTime(text: string): {amount: number; unit: TimeUnit} | null {
+  const [, number, word] = /^(.*[\d.])\s*([a-z]+)\.?$/i.exec(text.trim()) ?? [], amount = number ? readNumber(number, {min: 0}) : null
+  const unit = word && (Object.keys(times) as TimeUnit[]).find(u => times[u].some(name => name.startsWith(word.toLowerCase())))
+  return unit && amount !== null ? {amount, unit} : null
+}
+
 export const plainNumber = (value: number, digits = 6) => String(Number(value.toFixed(digits)))
 export const withUnit = (value: number, {unit = '', digits}: Limits = {}) => plainNumber(value, digits) + (unit && !/^[%°/]/.test(unit) ? ' ' : '') + unit
 

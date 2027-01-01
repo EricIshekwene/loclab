@@ -60,6 +60,20 @@ void lieOf(uvec2 rest, out vec3 way, out vec3 face) {
   way = t;
   face = cos(turn) * vec3(1. + s * t.x * t.x * a, s * c, -s * t.x) + sin(turn) * vec3(c, s + t.y * t.y * a, -t.y);
 }
+// A place between two points of a hair, on the curve that runs through both in their directions (a cubic after
+// Hermite). Straight pieces show their corners from near. "s" goes from 0 to 1.
+Point bend(Point a, Point b, float s) {
+  Point o = a;
+  vec3 way = b.p - a.p;
+  float l = length(way), r = s * s, q = r * s;
+  vec3 u = a.t * (dot(a.t, way) < 0. ? -l : l), v = b.t * (dot(b.t, way) < 0. ? -l : l);
+  o.p = a.p + (3. * r - 2. * q) * way + (q - 2. * r + s) * u + (q - r) * v;
+  o.t = normalize(6. * (s - r) * way + (3. * r - 4. * s + 1.) * u + (3. * r - 2. * s) * v + vec3(0., 0., 1e-7));
+  o.n = normalize(mix(a.n, b.n, s)); o.face = mix(a.face, dot(a.face, b.face) < 0. ? -b.face : b.face, s);
+  o.width = mix(a.width, b.width, s); o.colour = mix(a.colour, b.colour, s); o.at = mix(a.at, b.at, s);
+  o.lift = mix(a.lift, b.lift, s); o.out_ = mix(a.out_, b.out_, s); o.axis = mix(a.axis, b.axis, s);
+  return o;
+}
 // How wide the oval of a hair looks from the eye, in widths of a round hair with
 // the same cross section.
 float breadthOf(Point o, vec3 world, vec3 eye, mat3 room) {
@@ -314,6 +328,18 @@ Made made(uvec4 k) { vec4 a = vec4(unpackSnorm2x16(k.x), unpackSnorm2x16(k.y)) *
 #define TO Made(place1.xyz, place1.w, pack1)
 #endif
 Point now(Made m, float part) { return look(m.p, m.at, m.rest, part); }
+// The same with the direction that the hair has now. Drawn out by a pull, a root hair no longer runs in the one it was
+// made in. "rise" = joints that one mm of it goes up, 0 for other hairs.
+Point lying(Made m, float part, float rise) {
+  Point o = now(m, part);
+  if (rise != 0. && (uMoved || uScalpBounds0.z > 0.)) {
+    vec3 way, face;
+    lieOf(m.rest, way, face);
+    vec3 ahead = look(m.p + .05 * way, max(0., m.at + .05 * rise), m.rest, part).p - o.p;
+    if (dot(ahead, ahead) > 1e-8) o.t = normalize(ahead);
+  }
+  return o;
+}
 void main() {
   vEven = vAlong = vFace = vEye = vRight = vec3(0.); vGets = vec2(0.); vBreadth = 1.; vRidge = vCover = vWide = 0.;
   bool end = corner.y > .5;
@@ -324,25 +350,16 @@ void main() {
   uint what = a.rest.y >> 24;
   bool root = (what & 63u) == 0u;
   if (what > 127u || (uRootsOnly && !root) || part > 1.5) { ${outside} return; }
-  Made b = TO, m = a;
-  if (end) m = b;
+  Made b = TO;
+  // Where on the piece this corner lies. A stump ends where the hair was cut, also between two points. Behind a gap it goes on in the same way.
+  float from = fate.w < 0. && part == 1. && float(first) < -fate.w ? -fate.w - float(first) : 0., till = part == 0. && fate.z < float(first + 1) ? fate.z - float(first) : 1., s = mix(from, till, corner.y);
 #if CHANGED
-  vJoint = m.at;
+  vJoint = mix(a.at, b.at, s);
   if (max(a.at, b.at) < uCut.x || min(a.at, b.at) > uCut.y) { ${outside} return; }
 #endif
-  Point o = now(m, part);
-  // Drawn out by a pull, a root hair no longer runs in the direction it was made in.
-  if (root && (uMoved || uScalpBounds0.z > 0.)) {
-    float rise = (b.at - a.at) / max(1e-4, distance(a.p, b.p));
-    vec3 way, face;
-    lieOf(m.rest, way, face);
-    vec3 ahead = look(m.p + .05 * way, max(0., m.at + .05 * rise), m.rest, part).p - o.p;
-    if (dot(ahead, ahead) > 1e-8) o.t = normalize(ahead);
-  }
-  // A stump ends where the hair was cut, also between two points.
-  if (end && part == 0. && fate.z < float(first + 1)) o.p = mix(now(a, part).p, o.p, fate.z - float(first));
-  // Behind a gap it goes on in the same way.
-  if (!end && fate.w < 0. && part == 1. && float(first) < -fate.w) o.p = mix(o.p, now(b, part).p, -fate.w - float(first));
+  float rise = root ? (b.at - a.at) / max(1e-4, distance(a.p, b.p)) + 1e-9 : 0.;
+  Point o;
+  if (s <= 0.) o = lying(a, part, rise); else if (s >= 1.) o = lying(b, part, rise); else o = bend(lying(a, part, rise), lying(b, part, rise), s);
   vec4 world = modelMatrix * vec4(o.p, 1.), view = viewMatrix * world;
   vec3 dir = mat3(viewMatrix) * mat3(modelMatrix) * o.t, aim = isOrthographic ? vec3(0., 0., 1.) : normalize(-view.xyz);
   vec3 right = cross(dir, aim);
@@ -463,8 +480,12 @@ vec3 glow(vec3 c, vec3 N, vec3 V) {
 `
 // The body of a loc. From afar its surface hairs are a picture on it, with
 // their shade and direction, lit in the same way as the hairs themselves.
+// A loc that comes so near to the camera that the picture cuts through it is full of hair, as where it was cut: an even
+// dark face. Without its back wall one would look into an empty pipe. The shadow still comes from the back wall alone:
+// from the front one it would fall on the hairs right under it.
 export const coreMaterial = () => new THREE.ShaderMaterial({
   glslVersion: THREE.GLSL3,
+  side: THREE.DoubleSide, shadowSide: THREE.BackSide,
   uniforms: {...shared(), uPicture: {value: null as THREE.Texture | null}, uPictured: {value: false}, uPictureEnd: {value: 1}, uInside: {value: false}},
   vertexShader: coreMain(''),
   fragmentShader: /* glsl */`
@@ -478,6 +499,7 @@ void main() {
   ${beyond('vJoint')}
   // Where one sees through the hairs, there is no closed inside.
   if (uInside && vFill < .1) discard;
+  if (!gl_FrontFacing) { colour = vec4(glow(vec3(.0065, .006, .0056), V, V), 1.); return; }
   if (uInside) { colour = vec4(glow(vec3(.0011, .00098, .0009) * vOpen, N, V), 1.); return; }
   vec4 f = vec4(0.);
   if (uFelted) { f = feltHere(); c = feltLight(f, vTone, N, V, A, B); }

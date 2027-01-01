@@ -142,6 +142,9 @@ Vercel builds from `main` with [vercel.json](vercel.json). `/`, `/head`, `/two-l
 - Locs of real hairs: pointed tips, short locs that arch instead of hanging, and no pulling of single hairs, as said above.
 - In the view Two locs a loc that is dragged below the small piece of skin can get stuck at its edge. **Undo all pulls** in the card Tools frees it.
 - A loc of real hairs stays stiff next to the skin, up to about 28 mm after a year. In a hard pull it bends sharply there instead of straightening, and the dark body inside it can show.
+- With real hairs, one hour of sport a week locks a loc about three times as much as none. That is too much.
+- With real hairs, age changes neither white hair nor how fast hair grows, and a hair that gets thinner with age does not change the weight of its loc.
+- A soaked loc of 25 cm falls over in a pull, and a hand cannot bring a loc closer to the skin than about 15 mm.
 - The skin above the upper lip has a crumpled spot.
 - Two locs take a few seconds longer to open than before, see [Speed](#speed).
 

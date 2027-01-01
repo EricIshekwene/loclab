@@ -4,22 +4,24 @@ import {tell} from './tell'
 import {lab} from './lab'
 import {viewOf} from './views'
 
-export function save(name: string, data: Blob | string | object, type = 'application/json') {
+export function save(name: string, data: Blob | string | object, type = 'application/json', more = '') {
   const blob = data instanceof Blob ? data : new Blob([typeof data === 'string' ? data : JSON.stringify(data)], {type: type + ';charset=utf-8'})
   const link = document.createElement('a'), url = URL.createObjectURL(blob)
   link.href = url; link.download = name
   document.body.append(link); link.click(); link.remove()
   setTimeout(() => URL.revokeObjectURL(url), 10000)
-  tell('Saved as ' + name)
+  tell('Saved as ' + name + more)
 }
-export const saveJson = (name: string, data: object) => save(name + '.json', data)
+export const saveJson = (name: string, data: object, more = '') => save(name + '.json', data, undefined, more)
 
 // The name of a file says what is in it: the head, the view and the day.
 const named = () => { const {seed = '', ageDays = 0} = lab.case?.settings ?? {}; return `LocLab-${seed}-${viewOf(lab.state.workspace).name.toLowerCase().replace(' ', '-')}-day-${ageDays}` }
 export async function saveCase() {
-  const {layer, trace, probes} = lab.state
+  // While the hair grows on screen it is only looked at. The file gets the day that stands there.
+  const {layer, trace, probes, growing} = lab.state
+  if (growing) await lab.still()
   const record = await lab.act('Saving the case', 'snapshot', {camera: lab.viewer.rig.record(), display: layer === 'guides' ? 'guide' : layer, trace, showProbes: probes})
-  if (record) saveJson(named(), record)
+  if (record) saveJson(named(), record, growing ? '. Time has stopped on that day.' : '')
 }
 export async function saveMotion() {
   const record = await lab.call('motionRecord')

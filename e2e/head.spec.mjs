@@ -72,7 +72,9 @@ test('head: every setting says where it comes from', async ({app}) => {
   await app.row(key).getByRole('button', {name: label, exact: true}).click()
   const box = app.page.locator('[data-slot="popover-content"]')
   await expect(box).toContainText(help.slice(0, 30))
-  if (source) await expect(box).toContainText(source.slice(0, 20))
+  // The first sentence stands alone. What follows it, and the source, wait behind “More”.
+  await box.getByRole('button', {name: 'More about ' + label}).click()
+  await expect(box).toContainText(source.slice(0, 20))
 })
 
 test('head: a setting is found by its name', async ({app}) => {

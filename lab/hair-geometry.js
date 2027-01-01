@@ -120,7 +120,7 @@ export function looseHairs(shaft, path) {
   R = rng(h.seed ^ 0x331de62)
   const loops = round(min(900, h.L - rootGain) * 1.23 * (.35 + 1.1 * s.frizz) * [.83, 1.4, 1.3, 1, .94][s.stage])
   for (let j = 0; j < loops; j++) {
-    const tip = j < loops * (.045 + s.tip * .19), theta = R() * 2 * PI, span = 3 + R() * 11
+    const tip = j < loops * (.045 + s.tip * .19), theta = R() * 2 * PI, span = min(3 + R() * 11, h.L - rootGain) // a short loc has no room for a long loop
     const begin = tip ? h.L - span * (.99 - s.tip * .47 * tail) : rootGain + R() * (h.L - rootGain - span)
     const shade = .004 + R() ** 4 * .087, rate = R() * 2 - 1, height = (.28 + R() ** 2 * 4.1) * s.frizz, free = R() < .42, curls = 11 + R() * 18
     path.start(shade, free ? 'open' : 'loop')
@@ -144,7 +144,7 @@ export function openEnds(shaft, path) {
   const family = rng(h.seed ^ 0x4736), groups = 4 + round(8 * s.tip)
   for (let j = 0; j < groups; j++) {
     const a = family() * 2 * PI, rise = (.35 + 2.7 * family()) * (.32 + s.tip) * (s.stage === 0 ? 1.45 : 1)
-    const start = 3 + family() * 4, twist = (family() - .5) * 3.1, lay = family()
+    const start = min(3 + family() * 4, h.L), twist = (family() - .5) * 3.1, lay = family()
     for (let l = 0; l < 7; l++) {
       const spread = family() * .31, tail = a + family() * .18, bright = .006 + .031 * family() ** 3
       const p = family(), len = rise * (.58 + .79 * family()), off = family() * 1.15

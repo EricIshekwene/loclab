@@ -2666,7 +2666,7 @@ export class Simulation {
       background: own(s.patch ? this.inventory.filter(h => !this.pair.includes(h.id)) : []), head: this.head(), ticks: this.ticks, camera,
       crossing: this.crossing, probes: placed ? this.probesAtHome() : this.probes, archive: [...this.archive],
       metrics: {...this.engine.metrics(this.strands, this.facade), clearance: clearance(this.strands)}, peaks: this.peaks, display, trace: traced,
-      ...(this.living ? {scalp: this.living.toJSON(), pulled: this.pulled.records} : {}), ...(placed ? {settling: true} : {}),
+      ...(this.living ? {scalp: this.living.toJSON(), pulled: this.pulled.records} : {}), ...(placed ? {settling: true} : this.living && this.playing && !exact ? {moving: true} : {}),
     }
   }
 

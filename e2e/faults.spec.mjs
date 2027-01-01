@@ -78,6 +78,17 @@ test('faults: one head', async ({browser}, {project}) => {
   await app.context.close()
 })
 
+// Some browsers take nothing into their storage. A promise that the case comes back would be wrong there.
+test('faults: a browser that keeps nothing', async ({browser}, {project}) => {
+  const app = await alone(browser, project, '/two-locs', context => context.addInitScript(() => { Storage.prototype.setItem = () => { throw new DOMException('The quota has been exceeded.', 'QuotaExceededError') } }))
+  await begun(app); await app.fine(.4); await app.still()
+  await expect(app.told('This browser keeps nothing.')).toHaveCount(0)
+  await app.given({length: 90}); await expect(app.told('This browser keeps nothing. Save your case before you leave.')).toBeVisible({timeout: 20_000})
+  await app.look(() => lab.store.set({broken: 'Something went wrong.'}))
+  await expect(app.page.getByRole('alert').filter({hasText: 'Something went wrong.'})).toContainText('This browser can’t keep your case. Save it before you reload.')
+  await app.context.close()
+})
+
 test('faults: damaged files', async ({app}) => {
   const good = JSON.parse(await readFile(new URL('fixtures/pair-before-redesign.json', import.meta.url), 'utf8'))
   const broken = [{...good, settings: null}, {...good, settings: []}, {...good, pair: 7}, {...good, edits: [null]}, {...good, strands: {}}, {...good, strands: [null, null]}, {...good, rotation: 'x'}, {...good, position: {}}, {...good, released: [{}]},

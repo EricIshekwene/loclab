@@ -6,7 +6,6 @@ import {ChevronDown, Plus, Repeat, Trash2, X} from 'lucide-react'
 import {cn} from 'cn'
 import {regionAt} from '#lab/hair/areas.js'
 import {regions} from '#lab/hair/events.js'
-import {switchKey} from '#lab/hair/settings.js'
 import {useGrowable, useGrown} from '@/panels/grown'
 import {useSquare} from '@/panels/square'
 import {Button} from '@/components/ui/button'
@@ -17,8 +16,9 @@ import {ToggleGroup, ToggleGroupItem} from '@/components/ui/toggle-group'
 import {againOn, common, eventsOf, idle, inPlace, kindsOf, openKinds, placed, usually, whereFor, type CareEvent, type EventKind, type Fact, type Where} from '@/state/events'
 import {lab, useCase, useLab, useSettings} from '@/state/lab'
 import {about} from '@/state/time'
-import {reading} from '@/state/reading'
+import {counts, reading} from '@/state/reading'
 import {split} from '@/state/short'
+import {BothDays} from './both-days'
 import {Hint} from './hint'
 import {More, OneOf} from './panel'
 import {reveal} from './reveal'
@@ -36,7 +36,7 @@ const repeated = (event: CareEvent) => Number(event.every ?? 0) > 0
 // Its values in a few words, for the line in the list. First how it comes again.
 function inShort({options, again}: EventKind, event: CareEvent) {
   const [every] = again, times = Number(event.times ?? 0), more = repeated(event) ? [`every ${reading(every).text(Number(event.every))}`, ...times > 0 ? [`${whole(times)} ${times === 1 ? 'time' : 'times'}`] : []] : []
-  return [...more, ...options.map(item => {
+  return [...more, ...options.filter(item => counts(item, event, options)).map(item => {
     const value = Number(event[item.key] ?? item.value)
     return item.options ? item.options[value] : item.key === 'hairs' ? `${whole(value)} ${value === 1 ? 'hair' : 'hairs'}` : reading(item).text(value)
   })].join(' · ')
@@ -123,7 +123,7 @@ function Fields({kind, event, set, remove}: {kind: EventKind; event: CareEvent; 
         {about(day)[0].toUpperCase() + about(day).slice(1)}{day > now ? ' · still to come' : day === now ? ' · today' : ` · ${whole(now - day)} ${now - day === 1 ? 'day' : 'days'} ago`}
       </p>
       {kind.where !== 'head' && (kind.kind === 'combine' ? <Together where={event.where} set={where => set({where})} /> : <Place kind={kind} where={event.where} set={where => set({where})} />)}
-      {kind.options.map(item => <ValueLine key={item.key} name={`${kind.kind}.${item.key}`} item={item} value={Number(event[item.key] ?? item.value)} usual={item.value} set={value => set({[item.key]: value})} />)}
+      {kind.options.filter(item => counts(item, event, kind.options)).map(item => <ValueLine key={item.key} name={`${kind.kind}.${item.key}`} item={item} value={Number(event[item.key] ?? item.value)} usual={item.value} set={value => set({[item.key]: value})} />)}
       {kind.settings?.map(key => <SettingRow key={key} name={key} />)}
       {kind.again.length > 0 && <SwitchRow name="Repeat" help="From this day on, again and again" on={repeated(event)} set={on => set({every: on ? usually : 0, times: 0})} />}
       {repeated(event) && kind.again.map(item => item.key === 'every' ? {...item, min: 1, value: usually} : item).map(item =>
@@ -136,12 +136,15 @@ function Fields({kind, event, set, remove}: {kind: EventKind; event: CareEvent; 
 function Editor({kind, event}: {kind: EventKind; event: CareEvent}) {
   const [shown, setShown] = useState(event)
   useEffect(() => setShown(event), [event.id, event.day, JSON.stringify(event)])
-  return <Fields kind={kind} event={shown} remove={() => void lab.removeCare(event)} set={change => {
-    const next = {...shown, ...change}
-    if (change.where === undefined && 'where' in change) delete next.where
-    setShown(next)
-    void lab.changeCare(next).then(done => { if (!done) setShown(event) })
-  }} />
+  return <div className="grid gap-2">
+    <Fields kind={kind} event={shown} remove={() => void lab.removeCare(event)} set={change => {
+      const next = {...shown, ...change}
+      if (change.where === undefined && 'where' in change) delete next.where
+      setShown(next)
+      void lab.changeCare(next).then(done => { if (!done) setShown(event) })
+    }} />
+    <BothDays day={shown.day} />
+  </div>
 }
 
 // ---- The list in the card -----------------------------------------------------------
@@ -207,7 +210,8 @@ function Plan() {
         <div className="flex items-center"><p className="flex-1 text-sm font-medium">What is done?</p><Button variant="ghost" size="icon-sm" className="-my-1 -mr-1.5 rounded-full" onClick={close} aria-label="Add nothing" hint="Close this list"><X /></Button></div>
         {choices(first)}
         {groups.length > 0 && <OneOf className="-mb-2">{groups.map(group => { const list = rest.filter(k => k.group === group); return <More key={group} title={group} holds={list.map(k => k.name).join(', ')}>{choices(list)}</More> })}</OneOf>}
-        {missing && <Note>A wash, rain, a night or a cut changes locs of real hairs only. <button type="button" onClick={() => lab.showSetting(switchKey, 'hair')} className="rounded-sm text-primary underline underline-offset-2 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">Turn on “Real hairs only”</button> in the Hair card for them.</Note>}
+        {missing && <div className="grid justify-items-start gap-2 pt-1"><Note>A wash, rain, a night or a cut works on locs of real hairs only. Those are new locs, which start short on day 0.</Note>
+          <Button variant="secondary" size="sm" onClick={() => void lab.realHairs(true)} hint="Undo brings these locs back">Change to real hairs</Button></div>}
       </div>
     )
   }

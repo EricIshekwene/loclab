@@ -1,7 +1,8 @@
 // One place that connects the interface, the 3D view and the simulator. The
 // interface reads the store and calls the methods here. Nothing else talks to
 // the workers.
-import {tell, untell, warn, type Action} from './tell'
+import {tell, tellAnew, untell, warn, type Action} from './tell'
+import {switchKey} from '#lab/hair/settings.js'
 import {relations} from '#lab/scalp/evidence.js'
 import {squareUses} from '#lab/scalp/square-settings.js'
 import {setting} from '#lab/settings.js'
@@ -44,6 +45,8 @@ export interface AppState {
   shapes: number
   hairs: number
   broken: string
+  // The browser keeps the case for a reload. Some take nothing, for example where the person has forbidden it.
+  kept: boolean
   panel: PanelName | null
   /** On a phone: the open card takes all the room that there is. */
   tall: boolean
@@ -63,6 +66,8 @@ export interface AppState {
   tool: Tool
   // Where the chosen loc was clicked, as a place along its guide.
   held: number
+  // The hand has let go. What the readings say about a pull is over, also while the simulator is still in the middle of a step.
+  letGo: boolean
   layer: Layer
   light: LightName
   // Only the picture: all panels are hidden.
@@ -83,6 +88,8 @@ export interface AppState {
   shown: {locs: number; longMm: number} | null
   // The day of a case that is on its way to a view, or null.
   coming: number | null
+  // The mouse rests here on the cut side of a piece of scalp. A click there names its layers.
+  over: {x: number; y: number} | null
   // How fast motion runs compared with real time.
   speed: number
   span: number
@@ -97,9 +104,9 @@ export interface AppState {
 }
 
 const store = makeStore<AppState>({
-  workspace: 'head', cases: {}, draft: {}, together: false, task: null, making: null, meeting: null, freshCare: null, shapes: 0, hairs: 0, broken: '', panel: null, tall: false, page: '', spotlight: '', plan: null,
-  menu: false, dialog: '', physics: false, tool: 'look', held: 0, layer: 'hair', light: 'studio', alone: false, felt: true, shadows: true, grid: false, flat: false, finest: false,
-  probes: false, trace: false, facing: 'threeQuarter', away: false, under: null, shown: null, coming: null, speed: 1, span: 365, growing: false, rising: null, dropped: 0, trial: null,
+  workspace: 'head', cases: {}, draft: {}, together: false, task: null, making: null, meeting: null, freshCare: null, shapes: 0, hairs: 0, broken: '', kept: true, panel: null, tall: false, page: '', spotlight: '', plan: null,
+  menu: false, dialog: '', physics: false, tool: 'look', held: 0, letGo: false, layer: 'hair', light: 'studio', alone: false, felt: true, shadows: true, grid: false, flat: false, finest: false,
+  probes: false, trace: false, facing: 'threeQuarter', away: false, under: null, over: null, shown: null, coming: null, speed: 1, span: 365, growing: false, rising: null, dropped: 0, trial: null,
 })
 export const useLab = <R,>(pick: (state: AppState) => R) => useStore(store, pick)
 const empty: Settings = {}
@@ -173,6 +180,7 @@ class Lab {
   private readonly views = new Map<string, {view: View; away: boolean}>()
   private scene = ''
   private under = ''
+  private side: unknown = null
 
   get state() { return store.get() }
   get case() { return caseOf(store.get()) }
@@ -212,9 +220,12 @@ class Lab {
           this.face('threeQuarter', true)
           // Whoever looks at the cut side sees that of the new place, and comes back to the outside of it.
           if (this.state.under !== null) { this.cameFrom = null; this.lookUnder('') }
+        } else if (message.workspace === 'scalp' && this.state.under !== null) {
+          // A wider square has a wider cut side.
+          if (this.side !== message.settings['square.side']) viewer.lookUnder()
         } else if (whole && !viewer.sees()) this.fit(); else this.follow()
         // The square of scalp stays where it is on the screen, and the head moves below it.
-        if (message.workspace === 'scalp') this.under = placeOf(message.settings)
+        if (message.workspace === 'scalp') { this.under = placeOf(message.settings); this.side = message.settings['square.side'] }
         viewer.choose(this.case?.selected ?? '')
         this.tally()
       },
@@ -244,7 +255,10 @@ class Lab {
         if (share === null && !this.makers && !this.viewer.veiled) this.made()
       },
       failed: (key, level, error) => { console.error('Hair could not be made', key, level, error); viewer.hair.failed(key, level); this.missing('Some of the hair could not be made') },
-      notices: list => list.forEach(n => (n.kind === 'warning' ? warn : tell)(n.text)),
+      // What it says in one breath is one message: two of them would lie over each other.
+      notices: list => {
+        for (const say of [tell, warn]) { const texts = list.filter(n => (n.kind === 'warning') === (say === warn)).map(n => n.text); if (texts.length) say(texts.join(' ')) }
+      },
     })
     this.client.onbroken = message => store.set({broken: message})
     if (workspace === 'head') this.fetchHead()
@@ -300,6 +314,8 @@ class Lab {
   // Since when something is new, and how long the last file took [ms].
   private newSince = 0
   private cost = 0
+  // When the case was changed last.
+  private changed = {mark: '', time: 0}
   // It waits for a quiet moment. While physics runs there is none, so then it takes one every few seconds.
   private rest(least = 0) {
     const now = performance.now()
@@ -313,7 +329,10 @@ class Lab {
     if (!state || this.openings) return false
     const mark = markOf(state), {layer, light, felt, shadows, grid, flat} = this.state
     if (mark === this.first) return false
-    keepLight({view: state.workspace, time: Date.now(), mark, camera: this.viewer.rig.record(), look: {layer, light, felt, shadows, grid, flat}, light: lightOf(state)})
+    if (mark !== this.changed.mark) this.changed = {mark, time: Date.now()}
+    const kept = keepLight({view: state.workspace, time: this.changed.time, mark, camera: this.viewer.rig.record(), look: {layer, light, felt, shadows, grid, flat}, light: lightOf(state)})
+    if (!kept && this.state.kept) warn('This browser keeps nothing. Save your case before you leave.', {id: 'unkept'})
+    if (kept !== this.state.kept) store.set({kept})
     return true
   }
   private async keepAll() {
@@ -327,11 +346,12 @@ class Lab {
     const file = await this.client.call(this.state.workspace, 'snapshot', {camera: this.viewer.rig.record(), display: layer === 'guides' ? 'guide' : layer, trace, showProbes: probes}).catch(() => null)
     if (!file || !this.case || !sameStep(markOf(this.case), mark)) return
     this.marked = mark
-    keepWhole(mark, file)
-    this.cost = performance.now() - asked
+    keepWhole(mark, file, this.changed.time)
+    // A long step of the physics that it had to wait for says nothing about the next file.
+    this.cost = Math.min(400, performance.now() - asked)
   }
   // The picture is not complete. Said once, and it stays until somebody has read it.
-  private missing(what: string) { warn(`${what}, so the picture is not complete. Reload the page to try again. Your case comes back.`, {id: 'missing', duration: Infinity}) }
+  private missing(what: string) { warn(`${what}, so the picture is not complete. Reload the page to try again.${this.state.kept ? ' Your case comes back.' : ''}`, {id: 'missing', duration: Infinity}) }
   private fetchHead() { void this.viewer.loadHead().catch(() => store.set({broken: 'The head could not be loaded. Check the connection, then reload the page.'})) }
   private view(canvas: HTMLCanvasElement): Viewer {
     const viewer: Viewer = new Viewer(canvas, {
@@ -339,14 +359,17 @@ class Lab {
       ends: (key, at) => this.client.ends(key, at),
       tap: (hit, _event, aim) => this.tap(hit, aim),
       hold: grip => {
-        if (grip.aim) return this.holdHair(grip.aim)
+        if (grip.aim) { store.set({letGo: false}); return this.holdHair(grip.aim) }
         // The label of a loc goes where the hand is.
-        if (grip.kind === 'loc') store.set({held: grip.index})
+        store.set({letGo: false, ...(grip.kind === 'loc' && {held: grip.index})})
         return this.call('hold', grip)
       },
       drag: target => this.client.drag(this.state.workspace, target),
-      drop: () => { void this.call('letGo') },
-      hover: (_hit, aim) => { if (this.state.tool === 'hair') void this.point(aim) },
+      drop: () => { store.set({letGo: true}); void this.call('letGo') },
+      hover: (hit, aim, x, y) => {
+        if (this.state.tool === 'hair') void this.point(aim)
+        this.restAt(hit?.kind === 'head' && hit.cut && !viewer.named ? {x, y} : null)
+      },
       view: () => this.look(),
       frame: () => {
         if (this.late && !viewer.dragging && !viewer.rig.coasts) this.follow()
@@ -549,6 +572,9 @@ class Lab {
     this.offerUndo(`${name} on day ${event.day.toLocaleString('en')} is taken off, as if it had never been done.`)
   }
 
+  // Locs of their own hairs, or those with a solid body. Neither kind comes from the other, so it says which ones stand there now.
+  realHairs(on: boolean) { return this.offer(on ? 'New locs, grown hair by hair. They start short on day 0.' : 'These are the older locs.', this.apply({[switchKey]: on})) }
+
   // Everything as on the very first visit.
   startOver() { return this.offer('Everything is back to the start.', this.act('Starting again', 'loadPreset', 3, true)) }
   // Any number can be a head. Going on from the number of the last one would show the same few heads after every start.
@@ -683,7 +709,7 @@ class Lab {
     this.endOffer()
     // Collected changes and a time that is running come along.
     const kept = !together ? growing && 'ageDays' in draft ? {ageDays: draft.ageDays} : empty : workspace === 'scalp' ? draft : without(draft, 'square.')
-    this.cameFrom = null
+    this.cameFrom = null; this.viewer.named = false; this.restAt(null)
     store.set(s => ({workspace, draft: kept, page: '', plan: null, under: null, panel: s.panel === 'loc' || (s.panel && s.panel !== 'show' && !view.panels.includes(s.panel)) ? null : s.panel}))
     // Another view starts with hair that hangs still.
     store.set({physics: false})
@@ -741,9 +767,10 @@ class Lab {
       if (under === null) return
       const back = this.cameFrom
       this.cameFrom = null
-      viewer.openSkin(null)
+      viewer.openSkin(null); viewer.named = false
       store.set({under: null, ...(back && {away: back.away})})
-      if (back) viewer.fly(back.view)
+      // What was changed meanwhile can be larger than it was.
+      if (back) { viewer.fly(back.view); this.follow() }
       return
     }
     if (whole) id ||= viewer.nearest()
@@ -751,8 +778,10 @@ class Lab {
     if (whole && !place) { tell('The middle of the picture shows no scalp. Turn the head first, or click a loc.'); return }
     this.cameFrom ??= {view: viewer.rig.destination.to, away: this.state.away}
     // The card with the names takes room, but the view must not fly back to all of the hair for that.
-    store.set({under: id, away: true})
-    viewer.openSkin(place); viewer.lookUnder()
+    store.set({under: id, away: true, over: null})
+    viewer.openSkin(place); viewer.named = true
+    // First the card with the names takes its room, then the camera goes to what is left of the screen.
+    requestAnimationFrame(() => requestAnimationFrame(() => { if (this.state.under === id) viewer.lookUnder() }))
   }
   private cameFrom: {view: View; away: boolean} | null = null
   setLayer(layer: Layer) { this.viewer.setLayer(layerIn(this.state.workspace, layer)); store.set({layer}); this.follow() }
@@ -779,10 +808,24 @@ class Lab {
     if (alone) tell(matchMedia('(pointer: coarse)').matches ? 'Tap the picture to bring the panels back.' : 'Press Esc or click the picture to bring the panels back.', {id: 'alone', duration: 2500}); else untell('alone')
   }
 
+  // A mouse that stays where it is for a moment asks what is there.
+  private rests: ReturnType<typeof setTimeout> | undefined
+  private restAt(over: AppState['over']) {
+    clearTimeout(this.rests)
+    if (this.state.over) store.set({over: null})
+    if (over) this.rests = setTimeout(() => { if (!this.viewer.named && !this.viewer.dragging) store.set({over}) }, 450)
+  }
   private tap(hit: Hit | null, aim: Aim) {
+    this.restAt(null)
     if (this.state.alone) { this.hide(false); return }
     if (this.state.tool === 'hair') { void this.pickHair(aim); return }
-    if (this.state.workspace === 'scalp') { if (hit) tell('Switch real physics on to pull hairs.', {id: 'pull', action: {label: 'Switch on', onClick: () => void this.physics(true)}}); return }
+    // The cut side of the scalp tells what its layers are.
+    if (hit?.kind === 'head' && hit.cut && !this.whole) { if (this.state.under === null) this.lookUnder(''); return }
+    if (this.state.workspace === 'scalp') {
+      const {physics} = this.state
+      if (hit) tellAnew('pull', physics ? 'Choose “Pull a hair” first.' : 'Switch real physics on to pull hairs.', {action: {label: physics ? 'Pull a hair' : 'Switch on', onClick: () => void this.physics(true, 'hair')}})
+      return
+    }
     if (hit?.kind === 'loc') {
       this.choose(hit.id, hit.at)
       // The opening goes along to the other loc.

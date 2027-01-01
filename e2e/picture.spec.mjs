@@ -55,3 +55,38 @@ test('picture: the hair of grown locs is made once', async ({app}) => {
   expect(came.length).toBeGreaterThan(1)
   expect(came.filter((name, i) => came.indexOf(name) !== i)).toEqual([])
 })
+
+// The eye stands `away` mm from the middle of a loc. Without `away` it stands inside, on the middle line of the loc, and looks along it.
+const close = async (app, away) => {
+  await app.look(away => {
+    const {viewer} = lab, {live, info} = viewer.hair.locs[1], i = Math.round((live.length / 3 - 1) / 2), at = i => viewer.model.localToWorld(viewer.rig.target.clone().fromArray(live, 3 * i)), target = at(i)
+    if (away) return viewer.fly({yaw: .3, pitch: .1, distance: away + info.radius, target}, true)
+    const way = target.clone().sub(at(i + 1)), distance = way.length(); way.normalize()
+    viewer.fly({yaw: Math.atan2(-way.x, way.y), pitch: -Math.asin(Math.max(-1, Math.min(1, way.z))), distance, target}, true)
+  }, away)
+  await app.finished()
+}
+
+// The simulator gives points along a hair. From near it is drawn round through them, and not in straight pieces with corners.
+test('picture: hairs bend round from near', async ({app}) => {
+  // Hairs too deep inside the loc to be seen are not drawn, so they have no say.
+  const steps = () => app.look(() => lab.viewer.hair.locs[1].detail?.parts.filter(p => p.object.visible).map(p => p.steps) ?? [])
+  await close(app, 6); const near = await steps()
+  expect(near.length).toBeGreaterThan(0); expect(Math.min(...near), 'pieces between two points of a hair').toBeGreaterThan(1)
+  // Further away a straight piece is shorter than one sees.
+  await close(app, 90); for (const n of await steps()) expect(n).toBe(1)
+})
+
+// A loc that comes very near to the eye is cut by the picture. It was an empty pipe there, with the light page shining through its walls.
+test('picture: a loc that the picture cuts through is full of hair', async ({app}) => {
+  await close(app)
+  const canvas = app.page.locator('canvas').first(), box = await canvas.boundingBox(), half = Math.min(box.width, box.height) / 8
+  const file = await app.page.screenshot({clip: {x: box.x + box.width / 2 - half, y: box.y + box.height / 2 - half, width: 2 * half, height: 2 * half}})
+  const light = await app.look(async bytes => {
+    const image = await createImageBitmap(new Blob([Uint8Array.from(atob(bytes), c => c.charCodeAt(0))])), sheet = new OffscreenCanvas(image.width, image.height).getContext('2d')
+    sheet.drawImage(image, 0, 0); const {data} = sheet.getImageData(0, 0, image.width, image.height); let n = 0
+    for (let i = 0; i < data.length; i += 4) if (data[i] + data[i + 1] + data[i + 2] > 540) n++
+    return 4 * n / data.length
+  }, file.toString('base64'))
+  expect(light, 'share of the light page in the middle of the loc').toBeLessThan(.01)
+})

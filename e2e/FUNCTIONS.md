@@ -169,7 +169,28 @@ another view, says so.
 | Hair that gets longer stays in the picture | By itself, unless one spot is looked at closely | view: longer hair stays in the picture |
 | The highest pull of the last try | Label of the loc or hair that was pulled, until the next step | tools: the highest pull |
 | A loc that is drawn over the head lies over the skin, right under the pointer | By itself | full: a loc from the side goes over the face |
-| One short sentence says what something does, the rest waits behind "More" | Every tooltip, setting, switch and kind of care | hints: every setting, access: an explanation |
+| One short sentence says what something does, the rest waits behind "More" | Every tooltip, setting, switch and kind of care | hints: every kind of care |
+| The same explanations by keyboard and for a screen reader | The name of a setting, or "More" | access: an explanation |
+| Hairs that bend round when one looks from near | By itself, once the picture stands still. On a real graphics card also while it moves | picture: hairs bend round from near |
+| A loc that comes so near that the picture cuts through it is full of hair | By itself | picture: a loc that the picture cuts through is full of hair |
+| A loc beside the opened skin begins with its own hairs | By itself | window: a loc of real hairs begins with its own hairs |
+| Two locs are looked at from where one sees both of them | "Go to a loc" in Two locs, and the first view | view: two locs beside each other |
+| How many hairs the loc loses, while one pulls too hard | The label of the loc | tools: hairs lost |
+| The name and the force of what is pulled, on a small screen | The bar at the top, while the finger pulls | tools: on a small screen the bar tells the force |
+| The label of a pull goes as soon as the hand lets go | By itself | tools: letting go is heard at once |
+| What the hand is missing when one drags a hair of the scalp without a tool | A message with the button for it | scalp: a click says what is missing |
+| The names of the layers, by a click on the cut side of a piece of scalp | The cut side itself. A word at the pointer says so | under: a click on the cut side names its layers |
+| The day before a care and the day itself | "Before" and "After" in its window | care: the day before, and the day itself |
+| Changing to locs of real hairs where a care needs them | "Change to real hairs" in the list of care. It says that other locs come, with Undo | care: a wash needs locs of real hairs |
+| One Esc for a window, also when a tip stands over it | Everywhere | access: one Esc for a window under a tip |
+| Saving while the hair grows keeps the day on the screen | Menu "Save this case" | files: save while the hair grows |
+| A file that was saved in the middle of a swing comes to rest when it is opened | Menu "Open a file…" | files: hair that still moves |
+| Two tabs, each with its own case. The next visit begins with the one that was changed last | By itself | history: the last case of two tabs |
+| A word when the browser keeps nothing | A message, once | faults: a browser that keeps nothing |
+| The number of a head can be typed in | Card "Head", "Number of the head" | head: its number |
+| Another head after every start | "Randomize" | hair: another head after every start |
+| What a care did, and why it did nothing | The message after it, and its line in the card | care: nothing came of it |
+| Both halves of a loc that was split | "Show both halves" in the message | care: added hair and both halves of a loc |
 | A saved picture with the head in the middle while a card is open | Menu "Save a picture" | files: picture beside a card |
 | Locs of nothing but their own hairs, grown day by day | Card "Hair": "Real hairs only" | grown: switch |
 | Their settings for the person, the hair, growth and care | Cards "Hair", "Head" and "Growth" | grown: every setting has a place |

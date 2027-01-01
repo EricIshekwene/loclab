@@ -27,7 +27,8 @@ import {Finish, Floor} from './stage'
 export type Tool = 'look' | 'turn' | 'move' | 'pull' | 'hair' | 'probe' | 'crossing'
 // `skin`: how far away the pointer meets skin that is drawn, Infinity where there is none.
 export type Hit = {kind: 'loc'; id: string; index: number; at: number; point: THREE.Vector3; distance: number; skin: number}
-  | {kind: 'head'; point: THREE.Vector3; distance: number; skin: number}
+  // `cut`: on the cut side of a piece of scalp.
+  | {kind: 'head'; point: THREE.Vector3; distance: number; skin: number; cut: boolean}
 
 // What the viewer reports. The interface decides what it means.
 export interface Ray { origin: number[]; direction: number[] }
@@ -46,7 +47,7 @@ export interface Events {
   drag(target: unknown): void
   drop(): void
   // Without a pointer over the picture both are null.
-  hover(hit: Hit | null, aim: Aim | null): void
+  hover(hit: Hit | null, aim: Aim | null, x: number, y: number): void
   // A picture is being drawn. What lies over it is worked out now, and the
   // answer is called when the picture is on the page.
   frame(): (() => void) | void
@@ -202,7 +203,7 @@ export class Viewer {
     this.resize()
     this.listen()
     canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); this.events.trouble('The graphics card of this device stopped, so nothing can be drawn any more.') })
-    this.skins.onmissing = () => this.events.missing('The fine pattern and the layers of the skin could not be made')
+    this.skins.onmissing = () => this.events.missing(this.settings.patch ? 'The piece of scalp could not be made' : 'The fine pattern and the layers of the skin could not be made')
   }
 
   // Several views can ask for it while it is on its way.
@@ -375,11 +376,22 @@ export class Viewer {
     // The shape of the cut is still on its way.
     this.peeks = !side
     if (!side) return
-    const points = open ? this.window.corners().flatMap(p => this.model.localToWorld(b.fromArray(p)).toArray()) : cornersOf(new THREE.Box3().setFromObject(this.patch.group))
+    // Beside the names a phone has room for a part of the cut side only. It shows the part that they belong to, as large on a wide piece as on a narrow one.
+    const {rig, model} = this, narrow = !open && rig.width - rig.insets.left - rig.insets.right < 300
+    const points = open ? this.window.corners().flatMap(p => model.localToWorld(b.fromArray(p)).toArray()) : narrow ? this.besideNames(side) : cornersOf(new THREE.Box3().setFromObject(this.patch.group))
     a.copy(side.up).multiplyScalar(open ? 1 : .3).add(side.out).normalize().applyQuaternion(this.model.quaternion)
-    this.fly(this.rig.frame(new Float32Array(points), Math.atan2(a.x, -a.y), Math.asin(Math.max(-1, Math.min(1, a.z))), 1.25), now)
+    this.fly(this.rig.frame(new Float32Array(points), Math.atan2(a.x, -a.y), Math.asin(Math.max(-1, Math.min(1, a.z))), narrow ? 1.1 : 1.25), now)
+  }
+  // The names point at places near one edge of the cut side. From there 11 mm inwards, from the hair over the skin down into the bone.
+  private besideNames({at, out, up}: {at: THREE.Vector3; out: THREE.Vector3; up: THREE.Vector3}) {
+    const {model} = this, edge = model.localToWorld(at.clone()), higher = up.clone().applyQuaternion(model.quaternion), aside = higher.clone().cross(out.clone().applyQuaternion(model.quaternion)).normalize()
+    if (edge.clone().sub(new THREE.Box3().setFromObject(this.patch.group).getCenter(b)).dot(aside) < 0) aside.negate()
+    const deep = this.layerNames.at(-1)!.depthMm + 3
+    return [1.5, -11].flatMap(x => [4, -deep].flatMap(y => edge.clone().addScaledVector(aside, x).addScaledVector(higher, y).toArray()))
   }
   private peeks = false
+  // The layers of a cut piece have their names beside them. Without them a click on that side asks for them.
+  named = false
   // The names of the layers in the window, with a point in the frame of the head for each, and where to look at it from.
   get skinLabels() { return this.window.labels }
   get skinView() { return this.window.view }
@@ -629,7 +641,7 @@ export class Viewer {
         }
       }
     }
-    return best ?? (skin ? {kind: 'head', point: skin.point.clone(), distance: skin.distance, skin: skin.distance} : null)
+    return best ?? (skin ? {kind: 'head', point: skin.point.clone(), distance: skin.distance, skin: skin.distance, cut: skin.object.name === 'Cut layers'} : null)
   }
   // Where a point of the head's frame is on screen, for labels.
   locate(p: ArrayLike<number>) {
@@ -827,14 +839,18 @@ export class Viewer {
     this.events.drag(drag.tool === 'pull' || drag.tool === 'hair' ? {point, eye: a.copy(camera.position).applyMatrix4(inverse.copy(this.model.matrixWorld).invert()).toArray()} : point)
   }
   private hoverTime = 0
+  private hoverLate = 0
   private hoverAt(x: number, y: number) {
-    const now = performance.now()
-    if (x >= 0 && (this.idle || now - this.hoverTime < 40)) return
+    const now = performance.now(), wait = this.hoverTime + 40 - now
+    clearTimeout(this.hoverLate)
+    if (x >= 0 && (this.idle || this.dragging)) return
+    // Of a quick movement the place where the mouse stops counts as well.
+    if (x >= 0 && wait > 0) { this.hoverLate = window.setTimeout(() => this.hoverAt(x, y), wait); return }
     this.hoverTime = now
     const hit = x < 0 ? null : this.pick(x, y, 3)
     // Whether a single hair is there is known a moment later, see `point`.
-    if (this.tool !== 'hair') this.canvas.style.cursor = hit?.kind !== 'loc' ? 'default' : this.tool === 'pull' ? 'grab' : 'pointer'
-    this.events.hover(hit, x < 0 ? null : this.aimAt(x, y, false, hit))
+    if (this.tool !== 'hair') this.canvas.style.cursor = hit?.kind === 'loc' && this.tool === 'pull' ? 'grab' : hit?.kind === 'loc' || hit?.cut && !this.named ? 'pointer' : 'default'
+    this.events.hover(hit, x < 0 ? null : this.aimAt(x, y, false, hit), x, y)
   }
 
   // ---- Drawing ----------------------------------------------------------------------------
@@ -1216,7 +1232,7 @@ export class Viewer {
       targets.forEach((target, i) => { this.shift(i); renderer.setRenderTarget(target); renderer.render(this.scene, camera) })
       camera.layers.enableAll()
     }
-    this.taking = true; this.disturbed = false
+    this.taking = true; this.disturbed = false; frameUniforms.uMean.value = true
     const over = () => stopped() || this.disturbed || this.disposed
     let finished = false
     try {
@@ -1295,7 +1311,7 @@ export class Viewer {
   }
   dispose() {
     this.disposed = true; this.gone.abort()
-    cancelAnimationFrame(this.raf); clearTimeout(this.restTimer); this.shading.stop(); this.opening.stop()
+    cancelAnimationFrame(this.raf); clearTimeout(this.restTimer); clearTimeout(this.hoverLate); this.shading.stop(); this.opening.stop()
     this.watch.disconnect(); this.hair.dispose(); this.beads.dispose(); this.shade.dispose(); this.skins.dispose(); this.finish.dispose(); this.frameTarget.dispose(); this.sumTarget.dispose(); this.renderer.dispose()
   }
 }
