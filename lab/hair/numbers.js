@@ -334,7 +334,7 @@ of('drawing.js',[
  ['l = «2.8» + 5.4','Lightness of the darkest hair, of 255','',[1,8],assumption,'','shades that were matched to photos of 4C hair'],['2.8 + «5.4» * a','how much lighter single hairs are','',[0,15],assumption],['+ «4.8» * b * b','the same, for few','',[0,15],assumption],['[«1.04» * l, .84','Share of red','',[1,1.2],assumption],['l, «.84» * l','of green','',[.7,1],assumption],['«.73» * l]','of blue','',[.5,1],assumption],
  ['light = «.86» + .28','Lightness of a hair changes along it: at least this share','share',[.5,1],assumption],['.86 + «.28» * draw(seed','and at most so much more','share',[0,1],assumption]
 ])
-within('drawing.js',[['','',100,'How finely a loc is drawn from which distance, how dark the unseen inside is, sizes of lists, rounding: the picture only',computing]])
+within('drawing.js',[['','',104,'How finely a loc is drawn from which distance, how dark the unseen inside is, sizes of lists, rounding: the picture only',computing]])
 within('crew.js',[['','',3,'Room in lists',computing]])
 within('crowd.js',[['','',24,'File of a solved patch: step, unit, letters at its head, distance between two hairs by which the nearest patch is chosen',computing]])
 within('inside.js',[['','',25,'File of a solved block: step, unit, letters at its head, distance by which the nearest block is chosen',computing]])

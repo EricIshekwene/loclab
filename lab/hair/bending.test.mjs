@@ -2,12 +2,14 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {loadEngine} from '../engine.js'
+import {constantsOf} from '../scalp/evidence.js'
 import {scalpOf} from '../scalp/settings.js'
 import {hairBase} from '../settings.js'
 import {Simulation} from '../simulation.js'
 import {bendingAt,felt,gramsAt,gramsOf,hairGrams,springOf} from './bending.js'
 import {bendOf,grownTo,guideFor} from './grown.js'
 import {head} from './test-tools.mjs'
+import {weight} from './wear.js'
 
 const hair={bend:.0025,modulus:2700},sum=g=>{const n=g.mass.length-1,step=g.length/n;return g.mass.reduce((a,m,i)=>a+m*step*(i&&i<n?1:.5),0)}
 
@@ -41,4 +43,8 @@ test('a loc gets heavier and stiffer with age, and the motion engine reads that 
   const single=loc.counts().standing*bendOf(sim.settings);assert.ok(middle.at(-1)>.1*single,`${middle.at(-1)} N mm2 against ${single} of its hairs side by side`);assert.equal(scalpOf(sim.settings).hairModulus,2.7)
  }
  assert.ok(grams[0]<grams[1]&&grams[1]<grams[2],grams.join(', '));assert.ok(middle[0]<1&&middle[2]>5*middle[0]&&middle[2]<100,`new coil, two months, a year: ${middle.map(x=>x.toFixed(2)).join(', ')} N mm2`)
+})
+
+test('a soaked loc weighs as many times what it weighs dry here as where it is pulled and swings',()=>{
+ assert.equal(weight.wet,constantsOf().wetWeight)
 })
