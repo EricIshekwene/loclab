@@ -98,6 +98,7 @@ static void lay(int k,number a,number b,number speed,number sign,number start){
  for(number x=a;x<b-1e-12;){
   const int i=whole(x/piece+1e-12),j=i-(int)S[FROM];const number end=least(b,(i+1)*piece),l=(end-x)*speed;
   hairs[j]+=sign*(end-x)/piece;hair[j]+=sign*l;volume[j]+=sign*area*(start==start?filled(speed*(end-start),own)-filled(speed*(x-start),own):l);x=end;
+  if(sign<0&&hairs[j]<1e-9)hairs[j]=hair[j]=volume[j]=0; // empty: what is left of the sums is rounding, and everything that is counted for each hair would divide by it
  }
 }
 static int isOld(int k){return hole(GEN)[k]==0&&hole(FIRST)[k]>0;}
@@ -580,7 +581,7 @@ void export(trim)(number mm,number to){
 #define pieces2(i,n) _Pragma("clang loop vectorize(assume_safety)") for(int i=0;i<(n);i++)
 /** Steps 6 to 8: how orderly, how dense and how long every piece is after the strokes of a day.
  *  Order has two parts. What a coil brings along of its own hair stays through water. What a twist added (`ADDED`) is hair that was pulled straight for it: in water
- *  it goes back towards its own coil, and the twist is lost in the same measure, as far as its way of twisting lets it open (`OPENS`). `STEADY` = share of the
+ *  it goes back towards its own coil, and the twist is lost in the same measure, as far as its way of twisting lets it open (`OPENS`). A coil that the weight below it draws longer opens nothing, and it sets nothing in order either. `STEADY` = share of the
  *  shortening that a twist keeps away, and of what strokes would undo of it: a loc that was pulled through its own root is a knot, a twisted strand is held by nothing.
  *  Hair that leaves a twist springs apart at once, as far as no holds keep it; the slow way to the final packing comes on top.
  *  Hair that a relaxer or heat has straightened has a longer coil, or none (`CURLED`). Dried gel keeps damp air away from the twist.
@@ -590,7 +591,7 @@ static void settle(int n,int wet){
  const number stir=S[STIR],pack=S[PACK],loosely=S[PACKLOOSE],coiled=S[PACKCOIL],locked=S[PACKLOCKED],hold2=S[PACKHOLD]*S[PACKHOLD],stiffen=S[STIFFEN],rest=S[REST],draw=S[DRAWIN],high=1/rest,shrinks=S[SHRINK],untwist=wet?S[UNTWIST]:0;
  {number heavy=0;each(i,n){const number x=wet&&inPiece[i]>0?S[LOAD]*heavy/inPiece[i]:0,own=curled[i]<1?1-(1-high)*curled[i]:high;frees[i]=curled[i]<1?1/own:rest;rests[i]=1/(own+(1-own)*x/(1+x));heavy+=volume[i]*(1+film[i])+(inPiece[i]>.5?hung[i]:0);}}
  pieces2(i,n){
-  const number f=force[i],h=holds[i],close=h*h/(h*h+hold2),stiff=h/stiffen,p=packing[i],c=contour[i],a=added[i],back=(rests[i]-c)*(soaked[i]*shrinks)*(1-gel[i])/(1+stiff*stiff)*(1-steady[i]*a),far=own[i]-c,way=far>.01?least(back,far)/far:soaked[i],rub=-stir*f*(mess[i]+.02),stay=power(rub),a1=a*power(rub*(1-steady[i]))*(1-untwist*opens[i]*way),o=most(0,order[i]-a)*stay+a1;
+  const number f=force[i],h=holds[i],close=h*h/(h*h+hold2),stiff=h/stiffen,p=packing[i],c=contour[i],a=added[i],back=(rests[i]-c)*(soaked[i]*shrinks)*(1-gel[i])/(1+stiff*stiff)*(1-steady[i]*a),far=own[i]-c,way=far>.01?most(0,least(back,far))/far:soaked[i],rub=-stir*f*(mess[i]+.02),stay=power(rub),a1=a*power(rub*(1-steady[i]))*(1-untwist*opens[i]*way),o=most(0,order[i]-a)*stay+a1;
   const number puff=loosely+(coiled-loosely)*o,open=(coiled-loosely)*(order[i]-o)*(1-close),p0=p-open>loosely?p-open:p<loosely?p:loosely,c1=c+back;const int is=hair[i]>0;
   order[i]=is?o:order[i];added[i]=is?a1:a;packing[i]=is?p0+(puff+(locked-puff)*close-p0)*(1-power(-pack*f)):p;contour[i]=is?c1+(frees[i]-c1)*(1-power(-draw*f))*h/(h+stiffen):c;
  }

@@ -57,7 +57,7 @@ test('hair that goes to another loc takes the way there at once, and no root is 
  for(const id of [one,'L02.05','R03.04']){
   const x=now(id,120),l=asNow(x),mine=new Set(comes(x.h).flatMap(from=>[...asNow(was(from,120)).who]));for(const k of stands(l))if(!mine.has(l.who[k])){came++;assert.equal(l.run[k],l.runNext[k],`${id}: hair ${k}`)}
   // The way ends at the edge of the gathered hair in the middle of the new section: shorter than the distance to the middle by the half width of a neck.
-  const less=sum(Array.from(l.plot.x,(x,k)=>Math.hypot(x,l.plot.y[k])-l.runNext[k]))/l.holes;assert.ok(less>1&&less<4,`${id}: the way is ${less} mm shorter than the distance to the middle`)
+  const less=sum(Array.from({length:l.holes},(_,k)=>Math.hypot(l.plot.x[k],l.plot.y[k])-l.runNext[k]))/l.holes;assert.ok(less>1&&less<4,`${id}: the way is ${less} mm shorter than the distance to the middle`)
  }
  assert.ok(came>1200,`${came} hairs have changed their loc`)
  // 18 days after a retwist: how far a hair gets from its hole with its first 6 mm.

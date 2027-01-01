@@ -272,6 +272,24 @@ function matOf(S, width) {
   return [S.mat, dark]
 }
 
+/** Half width of what fills the inside of a loc [mm], ring by ring from the skin on, before the loc begins and ends. It reaches as far as no eye gets, and
+ * where few hairs or loose hairs lie one sees through them, so nothing closed may stand there. Beside such an open place, and where the loc comes out
+ * of a mat (`start`), it grows only as a slender cone, because one looks in from there too.
+ */
+function fillOf(S, rings, L, start) {
+  const fill = new Float64Array(rings), step = L / (rings - 1)
+  for (let r = 0, i = S.n; r < rings; r++) {
+    const z = r * step
+    while (i > 0 && S.s[i - 1] < z) i--
+    const j = max(0, min(S.n - 1, i - 1)), o = max(0, min(1, S.ord[j])), wide = z < S.height ? S.base * 2 : S.wide[j]
+    fill[r] = wide / 2 * ((1 - o) * .68 + o * .5) * rise(S.loc.hairs[j], 40, 250) * rise(S.pack[j], .03, .1)
+    if (start) fill[r] = min(fill[r], max(0, slender * (z - start)))
+    if (r) fill[r] = min(fill[r], fill[r - 1] + slender * step)
+  }
+  for (let r = rings - 2; r >= 0; r--) fill[r] = min(fill[r], fill[r + 1] + slender * step)
+  return fill
+}
+
 /** The closed body under the hairs. In a draft it is as wide as the loc. Under drawn hairs it only fills what no eye reaches, and the
  * fourth number of its colour says how much narrower it is, so that the shadow of the loc keeps its full width.
  */
@@ -279,20 +297,17 @@ function tube(h, S, way, plan, joint, start) {
   const rings = max(3, ceil(h.L / plan.rings) + 1), {sides} = plan, total = rings * (sides + 1)
   const place = new Float32Array(4 * total), normal = new Int8Array(4 * total), at = new Float32Array(2 * total), colour = new Uint8Array(4 * total)
   const index = new (total > 65535 ? Uint32Array : Uint16Array)(6 * sides * (rings - 1)), flat = new Float32Array(3 * total), A = new Float64Array(12), reach = reachOf(h)
+  const fill = plan.shape ? null : fillOf(S, rings, h.L, start)
   let i = S.n, e = 0, t = 0
   for (let r = 0; r < rings; r++) {
     const z = min(h.L, r * h.L / (rings - 1))
     while (i > 0 && S.s[i - 1] < z) i--
     const j = max(0, min(S.n - 1, i - 1)), span = S.s[j] - S.s[j + 1], f = span > 1e-9 ? 1 - (z - S.s[j + 1]) / span : 0
-    const wide = z < S.height ? S.base * 2 : S.wide[j], o = max(0, min(1, S.ord[j]))
+    const wide = z < S.height ? S.base * 2 : S.wide[j]
     // Below the place where the loc begins, only a thin stem: the hairs that come together there are drawn one by one.
     const stem = plan.shape ? 1 : z < S.height ? .35 * z / max(.01, S.height) : 1, tip = min(1, (plan.shape ? .25 : 0) + (h.L - z) / max(.5, wide))
-    // Where few hairs or loose hairs lie, one sees through them, so nothing closed may stand there.
-    const closed = plan.shape ? 1 : rise(S.loc.hairs[j], 40, 250) * rise(S.pack[j], .03, .1)
-    // Out of a mat it comes as a slender cone, where no eye gets to from the end of the mat either.
-    const cone = start ? max(0, slender * (z - start)) / max(.01, wide / 2 * stem * tip) : 1
     // Kept in the same steps as in the colour below. What is under a tenth is not drawn, but its direction is still known to the shadow.
-    const inside = plan.shape ? 1 : max(4, round(255 * min(cone, ((1 - o) * .68 + o * .5) * closed))) / 255, R = wide / 2 * inside * stem * tip * reach(z)
+    const inside = plan.shape ? 1 : max(4, round(255 * fill[r] / max(.01, wide / 2))) / 255, R = wide / 2 * inside * stem * tip * reach(z)
     way.at(z, A)
     for (let q = 0; q <= sides; q++, t++) {
       const a = 2 * PI * q / sides, ca = cos(a), sa = sin(a), rr = R * outline(S, j, f, a)

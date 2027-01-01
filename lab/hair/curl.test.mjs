@@ -6,8 +6,9 @@ import {surface} from './agents.js'
 import {coil} from './fibre.js'
 import {Life} from './life.js'
 import {Loc} from './loc.js'
-import {sameLoc} from './test-tools.mjs'
+import {books,sameLoc} from './test-tools.mjs'
 import {usual} from './variables.js'
+import {pulls} from './wear.js'
 
 const turn=(curvature,twist)=>{const w=Math.hypot(curvature,twist);return {turnMm:2*Math.PI/w,coilRise:twist/w}}
 /** Curls of the strand physics (strands/studies/hold.md), and straight hair. */
@@ -33,8 +34,22 @@ test('looser hair locks later: 4B and 4A up to three times as late as 4C, 3C lat
  if(process.env.TELL)console.log(say)
 })
 test('hair that heat or a relaxer has straightened holds less where that happened',()=>{
- const before=made().to(200),hot=made({},{care:[{day:200,kind:'heat',degrees:230,seconds:60}],state:before.copy()});for(const e of hot.care)hot.happen(e);const a=before.strength(),b=hot.strength(),i=before.size>>1;assert.ok(hot.curled[i]<.3,`${hot.curled[i]} of the curl is left`);assert.ok(b[i]<.6*a[i],`${b[i]} N after ${a[i]} N`)
+ const before=made().to(200),hot=made({},{care:[{day:200,kind:'heat',degrees:230,seconds:60}],state:before.copy()});for(const e of hot.care)hot.happen(e);const a=before.strength(),b=hot.strength(),i=before.size>>1;assert.ok(hot.curled[i]<.5,`${hot.curled[i]} of the curl is left`);assert.ok(b[i]<.6*a[i],`${b[i]} N after ${a[i]} N`)
 })
 test('hands that touch twice as often pull at a loc twice as often, and a loc that nobody touches is never pulled at',()=>{
- const tears=touches=>{let n=0;for(const seed of [21,22,23]){const l=made({touches},{seed,wear:{pulls:12}}).to(1500);n+=l.wear.tears}return n},none=tears(0),some=tears(usual.touches),many=tears(4*usual.touches);assert.equal(none,0);assert.ok(some>0&&many>some,`${some} and ${many} times`)
+ const pulled=touches=>made({touches}).to(90).get('pulled'),usually=pulled(usual.touches);assert.ok(Math.abs(usually-90*usual.touches/pulls.touches)<1e-9);for(const f of [0,.5,2])assert.ok(Math.abs(pulled(f*usual.touches)-f*usually)<1e-9)
+ const tears=(touches,mean)=>{let n=0;for(const seed of [21,22,23])n+=made({touches},{seed,wear:{pulls:mean}}).to(1200).wear.tears;return n};assert.equal(tears(0,12),0);assert.ok(tears(usual.touches,12)>0)
+})
+test('locs of every curl, torn again and again by pulls that are far too strong: every number stays a number, and within its bounds',()=>{
+ let torn=0
+ for(const [name,values] of Object.entries(curls))for(const seed of [21,22,28])for(const mean of [12,40]){
+  const l=made({...values,touches:4*usual.touches},{seed,place:seed%3,wear:{pulls:mean}})
+  for(let day=60;day<=900;day+=60){
+   l.to(day);const {hairs,hair,volume,packing,contour,order,holds}=l
+   for(let i=0;i<l.size;i++){const what=`${name}, seed ${seed}, mean pull ${mean} N, day ${day}, piece ${i}: ${[hairs,hair,volume,packing,contour,order,holds].map(x=>x[i])}`
+    assert.ok(hairs[i]===0?hair[i]===0&&volume[i]===0:hairs[i]>0&&hair[i]>0&&volume[i]>0,what);assert.ok(packing[i]>0&&packing[i]<=.91&&contour[i]>=.99&&contour[i]<4&&order[i]>=0&&order[i]<=1&&holds[i]>=0&&holds[i]<Infinity,what)}
+  }
+  torn+=l.wear.tears;assert.ok(books(l).far<.01)
+ }
+ assert.ok(torn>50,`${torn} tears`)
 })

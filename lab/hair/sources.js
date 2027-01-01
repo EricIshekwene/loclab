@@ -52,6 +52,7 @@ export const sources=Object.freeze({
  joining:from('a salon that lists ways to combine thin locs','Detroit House of Locs','https://detroithouseoflocs.com/blogs/combining-thinning-locs-techniques.html'),
  splitting:from('a page about freeform locs, and a maker of locs who describes how one is ripped into two','Curl Centric; DreadHeadHQ','https://www.curlcentric.com/how-to-get-congo-dreads/'),
  extending:from('two pages about loc extensions, one of them by a shop that sells them','Curl Centric; Loc Sanity','https://www.curlcentric.com/dreadlock-extensions/'),
+ attaching:from('a shop for hair extensions that compares three ways to attach locs','The Lauren Ashtyn Collection','https://thelaurenashtyncollection.com/blogs/blog/how-to-get-instant-locs-the-best-way-to-attach-dreadlock-extensions'),
  fibres:from('sizes that a patent asks of fibres for artificial hair; how well they grip is an assumption','US patent 3790434','https://patents.google.com/patent/US3790434A/en'),
  repairing:from('a loc expert in a magazine','Yahoo Life, How to repair damaged locs','https://www.yahoo.com/lifestyle/heres-repair-damaged-locs-162036276.html'),
  flatness:from('a licensed loctician','The Digital Loctician','https://digitalloctician.com/common-causes-flat-locs/'),

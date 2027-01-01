@@ -13,6 +13,8 @@ import {Simulation} from '../simulation.js'
 import {choices} from './index.js'
 
 const {hypot,max}=Math
+/** The head on which the limits of two tests were found: 194 hairs on a square centimetre that grow .339 mm a day. Today's usual head has the measured 167 and .298. */
+const thick={fibreDensity:194,rate:.339}
 const engine=globalThis.LabEngine,view={camera:{center:[0,0,100],height:300,pitch:0,yaw:0}}
 const far=(a,b)=>max(...a.map((p,i)=>hypot(...p.map((v,k)=>v-b[i][k])))),shape=(sim,id='L01.06')=>structuredClone(sim.find(id).line)
 /** Where the root of a loc is now. */
@@ -88,14 +90,14 @@ test('undo in the middle of a swing brings back the case before the pull',()=>{
 
 test('a hand that is taken away by something else leaves the loc in its place, however hard it pulled',()=>{
  for(const [id,index,mm] of [['L01.06',6,14],['L01.06',4,25],['R01.06',3,25],['R01.06',8,60]]){
-  const sim=new Simulation(engine,'pair').open(),first=shape(sim,id),at=sim.hold({kind:'loc',id,index}),{n}=sim.find(id)
+  const sim=new Simulation(engine,'pair').open(thick),first=shape(sim,id),at=sim.hold({kind:'loc',id,index}),{n}=sim.find(id)
   for(let i=1;i<=45;i++){sim.drag(at.map((v,c)=>v+n[c]*mm*i/45));sim.integrate()}
   assert.ok(far(shape(sim,id),first)>.6*mm)
   const lost=sim.living.lost().map(({serial})=>serial);sim.halt()
   assert.ok(sim.living.scalp.quiet)
   // A pull at the limit of the grip costs the loc some of its 700 roots, and the others hold it a little differently. That new place must
   // not depend on the pull: the same loc whose same hairs are cut off at the skin without any pull must come to rest in it too.
-  const other=new Simulation(engine,'pair').open(),wait=()=>{for(let i=0;i<6;i++){other.drag(spot);other.integrate()}},spot=other.hold({kind:'loc',id,index})
+  const other=new Simulation(engine,'pair').open(thick),wait=()=>{for(let i=0;i<6;i++){other.drag(spot);other.integrate()}},spot=other.hold({kind:'loc',id,index})
   wait();for(const serial of lost)other.living.scalp.cut({kind:'hair',loc:id,serial,arcMm:0});wait();other.halt()
   const home=far(shape(sim,id),first),same=far(shape(sim,id),shape(other,id))
   console.log(`${id} held at point ${index}, pulled ${mm} mm: ${lost.length} hairs lost, rests ${home.toFixed(3)} mm from its place, ${same.toFixed(4)} mm from where the same loc without these hairs rests`)
@@ -111,7 +113,7 @@ test('when there is no room for another place in the skin, the loc that is left 
  try{
   for(const room of [8,1]){
    choices.places=room
-   const sim=new Simulation(engine,'pair').open(),{scalp}=sim.living
+   const sim=new Simulation(engine,'pair').open(thick),{scalp}=sim.living
    sim.play();pull(sim,'L01.06',4,25)
    for(let i=0;i<10;i++)sim.integrate()
    pull(sim,'R01.06',6,15,15)

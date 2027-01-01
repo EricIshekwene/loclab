@@ -121,7 +121,8 @@ test('a one-year loc: hairs that it holds weakly are drawn out instead of torn o
  let weaker=0;for(let i=0;i<N;i++){assert.ok(tension[i]<=hold.bound[i]+1e-12||hold.slid[i]>0);if(hold.drag[i]*hold.hidden[i]<strength[i])weaker++}
  assert.ok(weaker>.5*N,`${weaker} of ${N} hairs sit weaker in the loc than in the skin`)
  const one=out(),given=one.filter(x=>x>.05).length;assert.ok(given>5,`${given} hairs were drawn out`);for(let i=0;i<N;i++)near(outMm[roots.serial[i]],alive[i]?one[i]:0,1e-5,'the list of all hairs says the same')
- const back=home(),lost=sim.living.lost().length;assert.ok(far(back,first)<.5,`${far(back,first)} mm beside its place`)
+ const back=home(),lost=sim.living.lost().length;// Some hairs are torn out of the skin all the same, and without them the loc leans a little differently: its tip moves by half a millimetre or so.
+ assert.ok(lost<=.01*N,`${lost} of ${N} hairs are lost`);assert.ok(far(back.slice(0,3),first.slice(0,3))<.1&&far(back,first)<.1+.008*sim.find(id).L,`${far(back,first)} mm beside its place`)
  // Only a few hairs that hardly hold any more come out further, each time by less.
  const more=()=>{const before=last;last=out();return last.reduce((sum,x,i)=>sum+max(0,x-before[i]),0)};let last=one;const total=one.reduce((a,b)=>a+b)
  pull(sim,14);const second=more();assert.ok(second<.2*total,`${second} mm more in the second pull, ${total} mm in the first`)

@@ -44,7 +44,9 @@ test('a longer and harder wash moves more, conditioner lets more holds go, rain 
  assert.ok(holds(short)>holds(none)&&holds(three)>holds(short)&&holds(ten)>holds(three),[none,short,three,ten].map(holds).join(' '))
  // The same strokes with less friction lose more of the holds that are there.
  const bound=make().to(600),lose=slick=>{const l=new Loc({seed:5,id:1,values:usual,count,run,normal,from:bound});const before=holds(l);for(let i=0;i<20;i++)l.act({wet:1,slick,strokes:washing(usual)});return holds(l)-before};assert.ok(lose(.71)<lose(1),`${lose(.71)} and ${lose(1)}`)
- assert.ok(Math.abs(holds(rain)/holds(none)-1)<1e-9);const twisted=make([{day,kind:'retwist'}]).to(day),wet=make([{day,kind:'retwist'},{day,kind:'rain',minutes:60}]).to(day),drizzle=make([{day,kind:'retwist'},{day,kind:'rain',minutes:2}]).to(day);assert.ok(root(wet)<.5*root(twisted)&&root(drizzle)<root(twisted)&&root(drizzle)>root(wet))
+ assert.ok(Math.abs(holds(rain)/holds(none)-1)<1e-9)
+ // How much of a palm roll an hour of rain opens differs from loc to loc, so the mean of four counts.
+ const order=more=>[5,6,7,8].reduce((s,seed)=>s+root(make([{day,kind:'retwist'},...more],{seed}).to(day)),0)/4,twisted=order([]),wet=order([{day,kind:'rain',minutes:60}]),drizzle=order([{day,kind:'rain',minutes:2}]);assert.ok(wet<.5*twisted&&drizzle<twisted&&drizzle>wet,`twisted ${twisted}, after an hour of rain ${wet}, after two minutes ${drizzle}`)
 })
 test('an interlock stays in the wash where a palm roll opens, on the same head',()=>{
  // Judged where the hand brought the most order: hair that is half locked already takes little, and keeps it.

@@ -22,7 +22,7 @@ import {constantsOf} from './evidence.js'
 import {Hold} from './hold.js'
 import {gramForce,hairLaw,makeTies,readyPhase} from './strand.js'
 
-const {abs,cos,hypot,max,min,pow,sin,sqrt}=Math
+const {abs,cos,hypot,max,min,pow,round,sin,sqrt}=Math
 const fixed=constantsOf()
 
 /** Straightest end distance over hair length that a drawn hair may have.
@@ -166,7 +166,8 @@ export function createBundle({records,anchors,contour,chord=null,settings,sheetG
    */
   const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2]
   for(let r=0;r<6;r++)for(let k=0;k<6;k++){
-   const part=w*(3*dot(u[r],u[k])-1.5*c*(dot(u[r],slopes[k])+dot(slopes[r],u[k]))+c*c*dot(slopes[r],slopes[k]))
+   // On a grid of 2^-36, so that no sum is rounded: hairs that go in another order leave the same matrix, bit for bit, as in a case that is opened again.
+   const part=round(2**36*w*(3*dot(u[r],u[k])-1.5*c*(dot(u[r],slopes[k])+dot(slopes[r],u[k]))+c*c*dot(slopes[r],slopes[k])))/2**36
    standing[6*r+k]+=part
    if(records.phase[i]!==readyPhase)firm[6*r+k]+=part
   }
