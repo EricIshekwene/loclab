@@ -150,6 +150,8 @@ export interface Grown {
   lostMm: number
   // Hairs in the loc that somebody worked in: from outside, or of an end that was put back.
   added: number
+  // The end that came off last: whether it tore off by itself, and whether it was all of the loc, because its roots no longer bore it.
+  lastEnd: {day: number; mm: number; torn: boolean; whole: boolean; hairs: number} | null
   worked: Worked[]
   fresh: number
   // Growth of an average hair since the last retwist, or since the start.

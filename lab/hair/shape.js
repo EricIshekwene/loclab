@@ -141,7 +141,7 @@ export function shapeOf(loc,{at}){
  const {gathered}=loc,since=skin-gathered
  let takes=max(gathered,loc.at(0)),holds=0;for(let i=top;i>=0&&loc.at(i)+piece>gathered;i--){const more=loc.holds[i]*(min(skin,loc.at(i)+piece)-max(gathered,loc.at(i)));if(holds<placed2&&holds+more>=placed2)takes=max(takes,min(skin,loc.at(i)+piece-(placed2-holds)/loc.holds[i]));holds+=more}
  const pelt=rise(holds,placed2,2*placed2);held=max(0,min(top,ceil(takes/piece-1e-9)-1-floor(loc.at(0)/piece)))
- let above=0;for(let x=takes;x<skin-1e-9;){const i=min(n-1,floor(x/piece+1e-9)-floor(loc.at(0)/piece)),end=min(skin,loc.at(i)+piece);above+=(end-x)/cont[i];x=end}
+ let above=0;if(hairs.some(m=>m>.5))for(let x=takes;x<skin-1e-9;){const i=min(n-1,floor(x/piece+1e-9)-floor(loc.at(0)/piece)),end=min(skin,loc.at(i)+piece);above+=(end-x)/cont[i];x=end}
  const base=max(wide[held]/2,.5),height=max(above,.35*base)
  // The loc ends where only a few hairs go on. What is longer than that stands alone and has the free shape of a single hair.
  const last=min(held,loc.end)

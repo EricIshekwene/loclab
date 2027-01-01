@@ -72,7 +72,7 @@ export const HowTheyLie = () => <More title="How the locs lie">{lying.map(key =>
 const share = (value: number) => `${Math.round(100 * value)}%`, days = (n: number) => n === 0 ? 'today' : n === 1 ? 'yesterday' : `${whole(n)} days ago`
 export const sinceRetwist = ({sinceRetwist: n, day}: Grown) => day === 0 ? 'at the start' : n === null ? 'no retwist yet' : `retwist ${days(n)}`
 // Why a loc has the word for its stage: what it still waits for, as the rules in lab/hair/stages.js count it.
-const reasonOf = ({stage, reached: {half, locked, firm, closed}}: Grown) => stage === 'Starter' ? 'no bud yet'
+const reasonOf = ({stage, length, reached: {half, locked, firm, closed}}: Grown) => !length ? 'no hair here' : stage === 'Starter' ? 'no bud yet'
   : stage === 'Budding' ? `${share(half)} holds in the wash`
   : stage === 'Teen' ? closed ? `${share(locked)} locked` : 'its end is open'
   : `${share(firm)} firm`
@@ -103,6 +103,7 @@ export const countsOf = (g: Grown): Reading[] => [
   ['Broke in a comb or brush', `${whole(g.wear.combed)} hairs`],
   ['Worn through', `${whole(g.wear.wornOff)} hairs`],
   ...(g.wear.tears ? [['Torn off by a pull', `${whole(g.wear.tears)} times`, mm(g.wear.tornMm)] as Reading] : []),
+  ...(g.lastEnd ? [[g.lastEnd.whole ? 'Whole loc fell off' : g.lastEnd.torn ? 'Last end torn off' : 'Last end cut off', mm(g.lastEnd.mm), days(g.day - g.lastEnd.day)] as Reading] : []),
 ]
 
 export function GrownSwitch() {

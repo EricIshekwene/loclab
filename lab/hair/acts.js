@@ -98,10 +98,12 @@ export const acts={
   if(v.separateBy>0)l.separate(forTwist);const [from]=piecesOf(l,e.part);l.hooks(e.passes,l.at(from),l.skin,e.id??0)
   l.plot.ids.forEach((_,i)=>l.hooks(caught*e.passes,l.placeFromSkin(fresh),l.skin,(e.id??0)+1000*(i+1),{side:i+1}));strain(l,1)
  },
- /** Scissors go along the loc and take what stands out from it, of every loose tip all but the last mm before its first tangle. They see what the drawing shows, see `tipsOf`. New growth is left alone. */
+ /** Scissors go along the loc and take what stands out from it, of every loose tip all but the last mm before its first tangle. They see what the drawing shows, see `tipsOf`. A cut hair lets go of others that were wound round it, so they go along again until nothing longer is left. New growth is left alone. */
  trimfuzz(l,e){
-  const to=l.placeFromSkin(fresh/2),far=l.aside(()=>looseTips(shapeOf(l,{at:spotsOf(l.plot)}))).filter(t=>t.tip<to&&(t.shows||t.over>0&&!t.turns))
-  l.work(p=>{for(const {h,tip,held,speed,mm} of far){const off=min(held,mm)-e.mm;if(off>0)p.snip(h,tip+off/speed)}})
+  const to=l.placeFromSkin(fresh/2);for(let pass=0;pass<trims;pass++){
+   const far=l.aside(()=>looseTips(shapeOf(l,{at:spotsOf(l.plot)}))).filter(t=>t.tip<to&&(t.shows||t.over>0&&!t.turns)&&min(t.held,t.mm)>e.mm*(1+1e-6));if(!far.length)return
+   l.work(p=>{for(const {h,tip,held,speed,mm} of far)p.snip(h,tip+(min(held,mm)-e.mm)/speed)})
+  }
  },
  closetip(l,e){closed(l,e.id??0)},
  /** The loc is opened from its end on, wet and with conditioner. */
@@ -154,7 +156,7 @@ const caught=.02
 /** What a hook makes between two locs when it makes them one: windings for each loose part of a hair, and more for each mm of it, as many as in a loc that was started with a hook (`hookedPerMm` in loc.js); and loops of held hair that it draws through the other loc, one in so many mm of hair.
  * @source with a hook two locs are one at once (06-J14): one loop in 100 mm of hair is the assumption that gives this, more than a hand pulls with (6 N) everywhere along two locs that were locked before */
 export const hooked=1,hookedLoops=.01
-/** Strokes of a bead over the same place in a day. @source assumption */
-const beadRubs=200
+/** Strokes of a bead over the same place in a day (assumption), and how often scissors go along a loc at the most. */
+const beadRubs=200,trims=6
 /** What is left of a hair that a fungus breaks [mm]. @source "black dot" ringworm: hair breaks at the skin; the length is an assumption */
 const stub=1

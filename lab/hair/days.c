@@ -17,7 +17,7 @@ extern unsigned char __heap_base;
 
 // Same order as the lists in lists.js.
 enum {DAY,SIZE,FROM,FALLEN,LOST,LOSTMM,CUTMM,FARTHEST,G0,NIGHT,OWN,WIDE,REST,NEWHAIR,WIND,WINDSHARE,LOOPS,LOSS,TAIL,STIR,SQUASH,PACK,PACKLOOSE,PACKCOIL,PACKLOCKED,PACKHOLD,STIFFEN,SHRINK,UNTWIST,DRAWIN,ENDFREE,HALF,
- SEED,LOC,BROAD,LONG,REACHTIPS,REACHROOTS,REACHHOOKS,SCALESWITH,SCALESAGAINST,FRICTION,WETTER,SKIN,SINCE,KNOTS,TWISTHOLDS,HOOKHOLDS,DRAG,DRAGAT,DRAGPOWER,HALVES=75,COMBED,WORNOFF,TORN,TEARS,OUTER=82,WEAROFF,WEARIN,BARE,LINTS,LINTOUT,CATCHES,CATCHAT,HOLDSWITH,BREAKSAT,TOGETHER,PULLS,HANGS,HANGAT,LOAD,SLIDEWET,SOFTER,AWAKE,OILS,FILMS,FILMAT,GELS,GELLASTS,FLATTENS,FLATAT,RINSES,STICKS,CURLDRAG,DAMP,DAMPSINCE,ONE,GREASE,GREASEAT,OILED,FLAKES,OILSTAYS=119,TEARAT=124,GATHERED,PULLED,CURLY,CURLLEAST,CURLTOUCH,CURLHOOKS,CURLLASTS,CURLSPRINGS,KNEADS,DRAWNIN,THINS,WAYS=140,SETTINGS=200};
+ SEED,LOC,BROAD,LONG,REACHTIPS,REACHROOTS,REACHHOOKS,SCALESWITH,SCALESAGAINST,FRICTION,WETTER,SKIN,SINCE,KNOTS,TWISTHOLDS,HOOKHOLDS,DRAG,DRAGAT,DRAGPOWER,HALVES=75,COMBED,WORNOFF,TORN,TEARS,OUTER=82,WEAROFF,WEARIN,BARE,LINTS,LINTOUT,CATCHES,CATCHAT,HOLDSWITH,BREAKSAT,TOGETHER,PULLS,HANGS,HANGAT,LOAD,SLIDEWET,SOFTER,AWAKE,OILS,FILMS,FILMAT,GELS,GELLASTS,FLATTENS,FLATAT,RINSES,STICKS,CURLDRAG,DAMP,DAMPSINCE,ONE,GREASE,GREASEAT,OILED,FLAKES,OILSTAYS=119,TEARAT=124,GATHERED,PULLED,CURLY,CURLLEAST,CURLTOUCH,CURLHOOKS,CURLLASTS,CURLSPRINGS,KNEADS,DRAWNIN,THINS,NEWTON,SOAKS,WAYS=140,SETTINGS=200};
 enum {RUN,AREA,FIRST,BORN,STOPS,FALLS,NEXT,SPEED,GEN,OUT,FULL,BORNAT,STOPAT,GONEMM,CUTOFF,CUTAT,NATURAL,BREAKS,NAME,ACROSS,ALONG,STRETCHX,STRETCHY,MOVED,RUNNEXT,LOSTHAIRS,ELSEWHERE,MADEAT,AGEING,HOLES};
 enum {HAIRS,HAIR,VOLUME,HOLDS,ORD,PACKING,CONT,ADDED,STEADY,OPENS,OWNCOIL,STYLE,TURNED,LUCK,CLOSED,TANGLES,HOOKED,HOOKSUM,HOOKMADE,WORN,WORNIN,SOUND,SOUNDIN,LINT,FRAYED,FRAYS,LATER,LATERWET,LATERGAIN,ROUGH,OIL,GEL,RESIDUE,CURLED,FLAT,GAP,DARK,MOULD,HUNG,JOINS,TINT,PIECES};
 enum {FORCE=PIECES,WETFORCE,MESS,DEEP,KEEP,GAIN,OPEN,ROOM,RUBBED,STRONG,NIGHTS,RESTS,TIGHT,FREES,DAMPNIGHT,DAMPDAY,SOAKED,BYCURL,LASTS,KEEPS,TOUCHES,HOOKY,ALLPIECES}; // these last one day and are not kept
@@ -719,23 +719,70 @@ void export(outer)(number x,int torn,number grip){
  each(k,count)hole(GEN)[k]=-1;
  for(int q=0;q<(int)S[FALLEN];q++)if(fell(AGE)[q]<0)fell(AGE)[q]=0;else forget(q--);
 }
-/** 10. Hands, collars and whatever a loc gets caught in pull at it. The strongest pull of a day is spread like e^(-pull / PULLS) and takes hold anywhere along the loc. A day counts as often as hands were in the hair against the usual (`TUGS`), and `PULLED` is the sum of these days. Four times a year the program looks whether one of them was more than the loc bears between the skin and there. If so, it tears at the weakest place on that way.
+/** What the neighbours bear of the loc [N], through the hairs that are wound round theirs: for every piece in `MESS`, of all that lies from the tip to there. This loc knows only its own half of the hairs between two locs, so each counts twice. @returns the sum */
+static number besides(void){
+ const int n=(int)S[SIZE];number *sum=part(MESS),all=0;each(i,n)sum[i]=0;
+ each(h,count+(int)S[FALLEN]){
+  if(!acrossOf[h])continue;
+  word sides=0;for(word j=headOf[h];j!=nothing;j=*nextOf(T+j,h))if(isFirst(T+j,h)&&sideOfTangle(T+j))sides|=1u<<sideOfTangle(T+j);
+  for(word to=1;to<32;to++)if(sides>>to&1){
+   number x=-1e300;for(word j=headOf[h];j!=nothing;j=*nextOf(T+j,h))if(isFirst(T+j,h)&&sideOfTangle(T+j)==to)x=most(x,T[j].x);
+   sum[pieceOf(x)]+=2*S[TOGETHER]*least(weakest(h,to,0,0)*S[HOLDSWITH],S[BREAKSAT]*strongAt(holeOf(h),pieceOf(rootAt(h)-1e-9)));
+  }
+ }
+ each(i,n)all=sum[i]+=all;return all;
+}
+/** 10. Hands, collars and whatever a loc gets caught in pull at it. The strongest pull of a day is spread like e^(-pull / PULLS) and takes hold anywhere along the loc. A day counts as often as hands were in the hair against the usual (`TUGS`), and `PULLED` is the sum of these days. Four times a year the program looks whether one of them was more than the loc bears between the skin and there, and every day when few roots are left. If so, it tears at the weakest place on that way. What has grown together with a neighbour further out, or was combined with it, is held there too.
  *  What pulls takes hold of a stretch of `GRASP` mm, so nearer to the end than that only a part of the pull gets to a place. */
 enum {QUARTER=91,GRASP=15};
-/** @returns 1 when it tears. Where it does stands in `TEARAT`, and loc.js calls `rip`, because it keeps what comes off. */
-static int pulls(void){
+/** @param {number} roots - what its roots bear [N], 1e300 when there are plenty of them @returns 1 when it tears. Where it does stands in `TEARAT`, and loc.js calls `rip`, because it keeps what comes off. 2 when the roots give first, and all of it comes off */
+static int pulls(number roots){
  const number times=S[PULLED];S[PULLED]=0;if(!(times>0))return 0;
- strength(nothingGrips);const number *inPiece=part(HAIRS),*hair=part(HAIR),*contour=part(CONT),*strong=part(STRONG);number length=0,risk=0,weak=1e300;
+ strength(nothingGrips);besides();const number *inPiece=part(HAIRS),*hair=part(HAIR),*contour=part(CONT),*strong=part(STRONG),*beside=part(MESS);number length=0,risk=0,weak=roots;
  const int all=whole(S[SKIN]/piece)-(int)S[FROM],n=all<(int)S[SIZE]?all:(int)S[SIZE]; // whole pieces that have left the skin
- #define bearsAt(i) (strong[i]/least(1,(z+stretch(i)/2)/GRASP))
+ #define bearsAt(i) ((strong[i]+beside[i])/least(1,(z+stretch(i)/2)/GRASP))
  #define stretch(i) (inPiece[i]>.5?hair[i]/inPiece[i]/contour[i]:0)
  each(i,n)length+=stretch(i);if(!(length>0))return 0;
  number z=length;for(int i=n-1;i>=0;i--)if(inPiece[i]>.5){z-=stretch(i);weak=least(weak,bearsAt(i));risk+=stretch(i)*power(-weak/S[PULLS]);}
  const word who=~(word)(big)S[LOC],row=0x40000000u,c=2*(word)S[SINCE];const number limit=-ln(chance(who,row,c))*length/times;if(!(limit<risk))return 0;
- number left=chance(who,row,c+1)*risk;int at=-1;weak=1e300;z=length;
+ number left=chance(who,row,c+1)*risk;int at=-1;weak=roots;z=length;
  for(int i=n-1;i>=0;i--)if(inPiece[i]>.5){z-=stretch(i);const number b=bearsAt(i);if(b<weak){weak=b;at=i;}left-=stretch(i)*power(-weak/S[PULLS]);if(left<=0)break;}
- if(at<0)return 0;
+ if(at<0)return roots<1e300?2:0;
  S[TEARAT]=((int)S[FROM]+at+.5)*piece;return 1;
+}
+/** 11. The hairs that stand in the skin carry all that lies in the loc without a root: fallen hair, and what hangs on it. When too few of them are left, as on a bald patch, or something heavy hangs on a loc that is still loose, it is too much for them. */
+enum {FEWROOTS=4}; // with a hair in more than one of so many holes, and nothing that hangs on it, a loc is never near that
+/** The innermost place where something hangs on the loc, -1e300 when nothing does. Cuffs are squeezed on: what runs through them is held there as well as it bears. */
+static number cuffAt(void){int i=(int)S[SIZE]-1;while(i>=0&&!(part(HUNG)[i]>0))i--;return i<0?-1e300:((int)S[FROM]+i)*piece;}
+/** What the hair that stands in hole k carries of the loc [N]: until it slides out of all that holds it, or breaks at the skin. Gives a negative number when it breaks first. `cuff` = see `cuffAt`. `holding(1)` comes before. */
+static number carries(int k,number cuff){
+ if(hole(OUT)[k]>0||hole(GEN)[k]<0||hole(BORN)[k]>S[DAY])return 0;
+ const number root=rootOf(k);number held=carried(root)-carried(tipOf(k));for(word j=headOf[k];j!=nothing;j=*nextOf(T+j,k))if(kindOfTangle(T+j)!=HOOK)held+=part(TIGHT)[T[j].piece];
+ const number slides=held*S[HOLDSWITH],breaks=S[BREAKSAT]*strongAt(k,pieceOf(root-1e-9));return slides>breaks||tipOf(k)<cuff?-breaks:slides;
+}
+/** What its roots bear of the loc [N]. Where that is less than `enough`, its neighbours help. */
+static number borne(number enough){
+ const number cuff=cuffAt();number bears=0;holding(1);each(k,count){const number c=carries(k,cuff);bears+=c<0?-c:c;}
+ bears*=S[TOGETHER];return bears<enough?bears+besides():bears;
+}
+/** Weight of all that lies in the loc without a root, and of what hangs on it [N]. @param {int} wet - was it soaked today? */
+static number burden(int wet){
+ number hung=0,bulk=0;const int n=(int)S[SIZE],gone=(int)S[FALLEN];each(i,n)hung+=part(HUNG)[i];
+ each(q,gone)bulk+=fell(HAIRSPEED)[q]*most(0,fell(ROOT)[q]-fell(TIP)[q])*hole(AREA)[(int)fell(WHO)[q]];
+ return (bulk*(wet?S[SOAKS]:1)+hung)*S[NEWTON];
+}
+/** Is the day too much for the loc? @returns 0 = no, 1 = it tears at `TEARAT`, 2 = its roots no longer bear it */
+static int tooMuch(int day,int wet){
+ int stand=0;each(k,count)stand+=hole(GEN)[k]>=0&&!(hole(OUT)[k]>0)&&!(hole(BORN)[k]>S[DAY]);
+ const int few=FEWROOTS*stand<=count;number roots=1e300;
+ if(few||cuffAt()>-1e300){const number load=burden(wet);if(load>0){roots=borne(few?1e300:load);if(roots<load)return 2;}}
+ return few||day%QUARTER==0?pulls(few?roots:1e300):0;
+}
+/** So all of it comes off at the skin: hairs that hold more than they bear break there, the others slide out of it. */
+void export(comeOff)(void){
+ number mm=0;const number cuff=cuffAt();holding(1);each(k,count)if(carries(k,cuff)<0)split(k,rootOf(k)-1e-6);
+ for(int q=0;q<(int)S[FALLEN];q++){const int k=(int)fell(WHO)[q];const number l=away(count+q,fell(TIP)[q],fell(ROOT)[q]);hole(CUTOFF)[k]+=l;mm+=l;lose(k,q);forget(q--);}
+ S[CUTMM]+=mm;
 }
 /** Hair that left the skin more than `SETTLED` mm of growth ago, about a year, changes slowly: its tangles and its loose ends are looked at once in `WEEK` days, with all the strokes since the last time. */
 enum {SETTLED=110,WEEK=7};
@@ -822,7 +869,7 @@ const int first=(int)S[FROM];const word *tip=slipsTip[0],*root=slipsRoot[0],*wet
 }
 /** Strokes, water and twisting that somebody chose, on top of the day that is over. Nothing grows meanwhile. */
 void export(act)(void){live(D,0);drop(1);}
-/** Goes on until a day. Gives 0 when it is there, 1 when holes are due to get a new hair before the day `DAY`+1 is over, 2 when the list of fallen hairs is full, 3 when there are too few pieces, 4 when the day is over and the loc tears at `TEARAT`. */
+/** Goes on until a day. Gives 0 when it is there, 1 when holes are due to get a new hair before the day `DAY`+1 is over, 2 when the list of fallen hairs is full, 3 when there are too few pieces, 4 when the day is over and the loc tears at `TEARAT`, 5 when it is over and its roots no longer bear the loc. */
 int export(go)(number until,int hairsAreDone){
  number *born=hole(BORN),*stops=hole(STOPS),*fall=hole(FALLS),*next=hole(NEXT),*speed=hole(SPEED),*gen=hole(GEN),*out=hole(OUT),*full=hole(FULL),*run=hole(RUN),*area=hole(AREA),*bornAt=hole(BORNAT),*made=hole(MADEAT),*ageing=hole(AGEING),*inPiece=part(HAIRS),*hair=part(HAIR),*volume=part(VOLUME);const number thins=S[THINS],mean=1/(1-thins/2);
  while(S[DAY]<until){
@@ -845,7 +892,7 @@ int export(go)(number until,int hairsAreDone){
    }
    if(fall[k]<=day+1&&!(out[k]>0)&&gen[k]>=0)falls(k);
   }
-  live(D+DAYSIZE*d,((int)day+1)%WEEK==0);S[PULLED]+=D[DAYSIZE*d+TUGS];drop(1);if(((int)day+1)%WEEK==0)each(k,count)reachSkin(k);S[DAY]=day+1;if(((int)day+1)%QUARTER==0&&pulls())return 4;
+  live(D+DAYSIZE*d,((int)day+1)%WEEK==0);S[PULLED]+=D[DAYSIZE*d+TUGS];drop(1);if(((int)day+1)%WEEK==0)each(k,count)reachSkin(k);S[DAY]=day+1;const int gives=tooMuch((int)day+1,D[DAYSIZE*d+WET]>=1);if(gives)return 3+gives;
  }
  return 0;
 }

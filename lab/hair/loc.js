@@ -24,7 +24,7 @@ import {exp,pow,rise} from './mathx.js'
 import {bell,draw,purposes as P} from './random.js'
 import {breaks,cellsOf,drawApart,reach,rulerOf,slide,strewn} from './roots.js'
 import {usual} from './variables.js'
-import {combing,lint,loadOf,outside,pulls,scales,sunOf,wearOf} from './wear.js'
+import {combing,lint,loadOf,outside,pulls,scales,sunOf,wearOf,weight} from './wear.js'
 const {PI,ceil,floor,max,min,round,sqrt}=Math
 export {piece}
 
@@ -129,7 +129,7 @@ export class Loc{
   this.#fit(now.size,64)
   for(const name of settings)this.#s[at[name]]=now[name]??0
   retwists.forEach((r,i)=>this.#way(i,{...r,...this.#habit(i)}))
-  const wear={outer:outside.share,wearIn:outside.inside,wearOff:scales.perStroke,bare:scales.start-scales.bare,lints:lint.perStroke,lintOut:lint.washedOut,catches:combing.catches,catchAt:combing.at,holdsWith:slide.tangle*(values.friction??1)*stiff,breaksAt:breaks.hair,together:pulls.together,pulls:pulls.mean,hangs:hanging.share(values),hangAt:hanging.at,load:loadOf(values,mean,stiff)*(values.gravity??1),slideWet:L.bundleWet/max(1e-9,L.bundleDry),kneads:L.knead,thins:values.thinning??0,softer:drying.soft,awake:drying.bed,grease:sebum.perDay,oiled:(values.oilWeekly??0)/7*this.plot.width*this.plot.depth/100/scalpArea/1.3e-3/products[1].at,oilStays:products[1].at*products[1].stays,greaseAt:sebum.reach,flakes:flaking*(values.flakes??0),...surface,curly:coil(values).curvature/coil(usual).curvature,...o.wear};for(const name in wear)this.#s[more[name]]=wear[name]
+  const wear={outer:outside.share,wearIn:outside.inside,wearOff:scales.perStroke,bare:scales.start-scales.bare,lints:lint.perStroke,lintOut:lint.washedOut,catches:combing.catches,catchAt:combing.at,holdsWith:slide.tangle*(values.friction??1)*stiff,breaksAt:breaks.hair,together:pulls.together,pulls:pulls.mean,hangs:hanging.share(values),hangAt:hanging.at,load:loadOf(values,mean,stiff)*(values.gravity??1),slideWet:L.bundleWet/max(1e-9,L.bundleDry),kneads:L.knead,thins:values.thinning??0,newton:weight.newton*(values.gravity??1),soaks:weight.wet,softer:drying.soft,awake:drying.bed,grease:sebum.perDay,oiled:(values.oilWeekly??0)/7*this.plot.width*this.plot.depth/100/scalpArea/1.3e-3/products[1].at,oilStays:products[1].at*products[1].stays,greaseAt:sebum.reach,flakes:flaking*(values.flakes??0),...surface,curly:coil(values).curvature/coil(usual).curvature,...o.wear};for(const name in wear)this.#s[more[name]]=wear[name]
   this.run.set(run??new Float64Array(count));this.runNext.set(this.run);this.area.set(section);this.first.set(first);this.named.set(this.who);this.sound.fill(1);this.soundIn.fill(1);this.rough.fill(1);this.curled.fill(1);this.dark.fill(1);this.across.set(this.plot.x);this.along.set(this.plot.y);if(this.plot.stretch){this.stretchX.set(this.plot.stretch[0]);this.stretchY.set(this.plot.stretch[1])}else{this.stretchX.fill(1);this.stretchY.fill(1)}this.cutAt.fill(-1e18);this.#lucky(0);for(let k=0;k<count;k++)this.#hole(k)
   const above=aboveOf(this.start,values),laid=this.start.gel?gelOf(values.startGel??0,values.density,max(1,first.reduce((a,b)=>a+b,0)/count-above)):{};this.#s[more.drawnIn]=-Infinity;this.#s[more.gathered]=this.start===starts[5]?-Infinity:-above
   for(let i=0;i<now.size;i++){
@@ -144,7 +144,7 @@ export class Loc{
  /** Becomes what the lists of a loc of this section say, see `state`. */
  #restore({room,goneRoom,own,clock,beads,guests=noGuests,off=null,worked=[]}){
   const {seed,values,count,who,growth}=this.#given;this.guests=guests;this.count=count+guests.count;const mine=who??this.who.subarray(0,count);this.who=guests.count?behind(mine,guests.who,Float64Array):mine;this.plot=planOf(this.plan,guests)
-  /** The end that came off last, when it was cut or torn off: day, its length along the loc [mm], place, whether it was torn, and the loc as it was right before. */
+  /** The end that came off last, when it was cut or torn off: day, its length along the loc [mm], place, whether it was torn, `whole` = it was all of the loc, whose roots no longer bore it, and the loc as it was right before. */
   this.off=off;this.beads=new Map(beads);this.worked=worked
   this.clock=new Clock({seed,values,count:this.count,who:this.who,growth:this.clock?.growth??growth,same:clock})
   this.#own=null;this.#room=this.#goneRoom=0;this.#fit(room,goneRoom);own.forEach((l,i)=>{if(i<5)this.#own[i].set(l)});this.#own[5]=own[5].slice()
@@ -253,7 +253,7 @@ export class Loc{
    this.#days(from,end);let full=false
    for(let done=0,r;(r=x.go(end,done));){
     if(r===2){full=true;break}
-    if(r===4){this.rip(this.get('tearAt'));this.#days(this.day,end);done=0;continue}
+    if(r===4||r===5){if(r===4)this.rip(this.get('tearAt'));else this.#comesOff();this.#days(this.day,end);done=0;continue}
     if(r!==1)throw new Error('The loc has outgrown its pieces')
     c.to(this.day+1,k=>{x.last(k);this.#new.push(k)});for(const k of this.#new)this.#hole(k);this.#new.length=0;done=1
    }
@@ -312,14 +312,16 @@ export class Loc{
  }
  /** It tears at a place. @param {number} x @param {number} [grip] - from this place outwards something holds every hair, see `strength` */
  rip(x,grip=-1e300){const off={day:this.day,mm:this.tipTo(x),at:x,torn:true,grip,was:this.#kept()},before=this.#s[at.cutMm];this.work(p=>p.rip(x,grip));if(this.#s[at.cutMm]>before){this.off=off;this.#bare(x)}return this}
+ /** Its roots no longer bear it: all that lies in it without a root falls off at the skin, and with it what hangs on it. */
+ #comesOff(){const off={day:this.day,mm:this.tipTo(this.skin),at:this.skin,torn:true,whole:true,grip:-1e300,was:this.#kept()},lay=this.fallenCount;this.work(p=>p.comeOff());if(lay-this.fallenCount>few*this.holes)this.off=off;this.#bare(Infinity)}
  /** What hung on the part below a place is gone with it. */
  #bare(x){for(const [id,at] of this.beads)if(at<x)this.beads.delete(id);for(let i=0;i<this.size&&this.at(i)+1<x;i++)this.hung[i]=0}
  /** What it is now, without the end that came off earlier. */
  #kept(){return this.aside(()=>({...this.copy(),off:null}))}
  /** The end that came off last, as a loc without roots, or null. Every hair of it is a fallen one. */
  get lastEnd(){const {off}=this;if(!off)return null;const l=this.another({care:[],state:off.was});l.#spare(l.fallenCount);l.#with(p=>p.outer(off.at,off.torn?1:0,off.grip??-1e300));return l.relay()}
- /** Clippers: every hair that stands in the skin keeps so many mm, and what was a loc is gone. */
- shave(mm){this.off=null;this.#with(p=>p.cut(0,mm));return this}
+ /** Clippers: every hair that stands in the skin keeps so many mm, and what was a loc is gone with all that hung on it. */
+ shave(mm){this.off=null;this.#bare(Infinity);this.#with(p=>p.cut(0,mm));return this}
  /** Loose hair is made into a loc, today, in one of the ways of `starts`: what is loose along all of its length, and the looser the more. What is locked stays as it is. @param {number} way @param {{gel?:number}} [o] - gel for the whole head [g], for the ways that take some */
  begin(way,{gel=this.values.startGel??0}={}){
   const s=starts[way],mm=max(1,this.hair.subarray(0,this.size).reduce((a,b)=>a+b,0)/this.holes);if(s.order>0)this.work(x=>{this.#way(begins,{order:s.order,coil:s.coil,steady:s.pulled?s.steady:0,opens:s.pulled?s.opens:0,reach:1e9,comb:1,round:0,...(s.gel?gelOf(gel,this.values.density,mm):{})});x.retwist(begins,aboveOf(s,this.values))})
@@ -466,8 +468,8 @@ export class Loc{
   let parts=0,added=0;for(let q=0;q<this.fallenCount;q++)if(isOutside(this.who[this.fallenAt(q,'k')]))added++;else if(this.fallenAt(q,'broken')>0)parts++
   const b=this.body(),held=this.fallenCount-parts-added,length=b.reduce((s,p)=>s+p.long,0),c=this.clock;let standing=0,growing=0
   for(let k=0;k<this.count;k++)if(!this.out[k]&&c.generation[k]>=0&&c.born[k]<=this.day){standing++;if(this.day<c.stops[k])growing++}
-  const share=test=>b.reduce((s,p)=>s+(test(p)?p.long:0),0)/length
-  return {day:this.day,length,width:sqrt(4*b.reduce((s,p)=>s+p.wide*p.wide*PI/4*p.long,0)/PI/length),grams:gramsOf(this),hairs:standing+held+added,standing,growing,held,parts,added,lost:this.lost,
+  const per=sum=>length>0?sum/length:0,share=test=>per(b.reduce((s,p)=>s+(test(p)?p.long:0),0)) // of a place without any hair everything is 0
+  return {day:this.day,length,width:sqrt(4*per(b.reduce((s,p)=>s+p.wide*p.wide*PI/4*p.long,0))/PI),grams:gramsOf(this),hairs:standing+held+added,standing,growing,held,parts,added,lost:this.lost,
    loose:share(p=>p.free>stagesOf.halfLocked),half:share(p=>p.free<=stagesOf.halfLocked&&p.free>stagesOf.locked),locked:share(p=>p.free<=stagesOf.locked)}
  }
 }

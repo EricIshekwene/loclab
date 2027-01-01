@@ -11,7 +11,8 @@ import {insideFor} from './inside.js'
 import {carrying} from './root-hairs.js'
 import {hairBase,valuesOf} from './settings.js'
 import {hairsOf,looseTips} from './shape.js'
-import {books,checkTangles,head,usual} from './test-tools.mjs'
+import {summaryOf} from './summary.js'
+import {books,checkTangles,head,sameLoc,usual} from './test-tools.mjs'
 
 const {PI,abs,acos,atan2,floor,hypot,max,min}=Math,one='L01.06',where={locs:[one]},act=(kind,day,o={})=>({day,kind,where,...o}),block=await insideFor(valuesOf(usual)),sum=list=>list.reduce((a,b)=>a+b,0),middle=list=>list.sort((a,b)=>a-b)[list.length>>1]
 /** Width of a loc [mm] at a height above the skin. */
@@ -23,8 +24,8 @@ const after=(events,day=200,id=one)=>{const x=head(events)(id,day);sound(x.loc,`
 test('trimming cuts loose ends short, closing draws them in, a flame takes them off',()=>{
  const seen=(...a)=>{const {loc,shape}=after(...a),old=loc.placeFromSkin(22),tips=looseTips(shape).filter(t=>t.shows&&t.tip<old);return {loc,far:tips.map(t=>t.free),end:sum(tips.filter(t=>t.tip<shape.end+4).map(t=>t.free)),mm:loc.counts().length}}
  const plain=seen([]),trim=seen([act('trimfuzz',200,{mm:2})]),close=seen([act('closetip',200)]),burnt=seen([act('singe',200)]),long=x=>x.far.filter(mm=>mm>2.5).length
- // A few hairs come loose again, because what they were wound round was cut away.
- assert.ok(long(plain)>100,`only ${long(plain)} ends stood off before`);assert.ok(long(trim)<.12*long(plain),`${long(trim)} ends are longer than 2.5 mm after trimming to 2 mm, ${long(plain)} before`)
+ // Hairs come loose again because what they were wound round was cut away, so the scissors go along until nothing longer is left.
+ assert.ok(long(plain)>100,`only ${long(plain)} ends stood off before`);assert.equal(long(trim),0,`ends are longer than 2.5 mm after trimming to 2 mm, ${long(plain)} before`)
  assert.ok(close.end<.5*plain.end,`${close.end} mm of ends stand off the closed tip, ${plain.end} before`)
  assert.ok(burnt.mm<plain.mm-.5&&burnt.mm>plain.mm-6,`a flame made ${plain.mm} mm to ${burnt.mm}`);assert.ok(abs(trim.mm-plain.mm)<2.01,`trimming is no cut: ${plain.mm} to ${trim.mm} mm`);assert.ok(close.mm<plain.mm+.5)
  // What was drawn in stays in, until the end is cut off.
@@ -55,6 +56,21 @@ test('beads weigh what was asked, sit where they were put, hang the loc down, an
  // No drawn hair goes through the metal.
  let most=0;hairsOf(shape,{block,every:.5},({points:p,count})=>{for(let j=0;j<count;j++)for(const b of shape.beads)if(abs(p[3*j+2]-b.at)<b.long/2-.2)most=max(most,hypot(p[3*j],p[3*j+1])-b.inner)});assert.ok(most<.01,`a hair reaches ${most} mm into the metal`)
  assert.equal(put(2,230,{forDays:20}).shape.beads.length,0,'they come off again');assert.equal(put(2,210,{then:[act('cut',205,{fromTipMm:40})]}).shape.beads.length,0,'they fall with the end that they sat on')
+ const shaved=put(20,200,{then:[act('shave',200,{leftMm:10})]});assert.equal(shaved.loc.beads.size+shaved.shape.beads.length+sum([...shaved.loc.hung]),0,'clippers take them along');assert.ok(shaved.loc.counts().standing>700&&shaved.shape.length>2&&shaved.shape.length<11)
+ // A cuff is squeezed on, so it stays on loose hair too, as long as hair of the scalp runs through it.
+ const tuft=head([act('beads',1,{grams:50,atMm:10,forDays:0})],{'hair.start':5})(one,60);assert.ok(tuft.loc.beads.size===1&&!tuft.loc.off)
+})
+test('a loc falls off when nothing bears it any more, and hangs on where it was made one with its neighbour',()=>{
+ const bald=act('bald',20,{share:100,months:6,backMonths:0}),heads=head([bald]),{h,loc}=heads(one,190),then=loc.counts();assert.ok(then.standing>3&&then.standing<60&&then.held>600&&!loc.off,`${then.standing} hairs bear ${then.held}`)
+ const x=heads(one,230),l=x.loc,own=summaryOf(x.h,{...usual,ageDays:230});sound(l,'after it fell');assert.equal(l.counts().hairs,0);assert.ok(l.off.whole&&l.off.day>190&&l.off.day<=215,`it fell on day ${l.off.day}`)
+ assert.ok(own.lastEnd.whole&&own.lastEnd.hairs>800&&own.lastEnd.mm>40);assert.deepEqual([own.length,own.width,own.grams,own.locked,own.half,own.loose,own.free],[0,0,0,0,0,0,0])
+ for(const part of [own,own.root,own.reached,own.wear])for(const [key,value] of Object.entries(part))assert.ok(typeof value!=='number'||Number.isFinite(value),`${key} is ${value}`)
+ assert.ok(x.shape.length>0&&x.shape.length<.5,`its guide is ${x.shape.length} mm long`)
+ // One long step is the same as many, and nobody else loses a hair.
+ sameLoc(head([bald])(one,230).loc,l,'in one step');const beside='R01.06';sameLoc(heads(beside,230).loc,head([])(beside,230).loc,'the loc beside it')
+ // Hair that grows again begins anew.
+ const again=head([{...bald,backMonths:1}])(one,420).loc.counts();assert.ok(again.standing>600&&again.length>5,JSON.stringify(again))
+ const pair=head([{day:100,kind:'combine',where:{locs:[one,beside]},how:0},act('bald',120,{share:100,months:6,backMonths:0})])(one,500).loc;sound(pair,'on its neighbour');assert.equal(pair.counts().standing,0);assert.ok(!pair.off&&pair.counts().held>800,'it lost what its neighbour holds')
 })
 test('a repair, added hair or a split leaves the roots as the last retwist laid them',()=>{
  const care=act('retwist',195),plain=after([care]).shape,root=S=>[S.gathered,S.height,wideAt(S,1),wideAt(S,4)]
