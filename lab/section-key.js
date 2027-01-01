@@ -12,7 +12,7 @@
 // hair stays at rest. 11: every tangle is kept with its two hairs, wear, everyday
 // life, more kinds of events, and new numbers for the laws of growth. 12: locs that
 // were started with a hook or a comb begin as long as they should, and hold better.
-export const generatorVersion = 13
+export const generatorVersion = 14
 
 // Settings that never reach the hair geometry of a section.
 const unrelated = ['patch', 'cross', 'slack', 'gravity', 'stiffness', 'density', 'damping']

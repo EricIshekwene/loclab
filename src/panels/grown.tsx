@@ -77,6 +77,7 @@ export const countsOf = (g: Grown): Reading[] => [
   ['Hairs in the scalp', whole(g.standing), `${whole(g.growing)} growing`],
   ['Holes without a hair', whole(g.empty), `of ${whole(g.holes)}`],
   ['Fell out, still in the loc', whole(g.held)],
+  ['Ends that broke off, still in the loc', whole(g.parts)],
   ['Fell out and lost', whole(g.lost)],
   ['Grown since the start', mm(g.grown), 'average hair'],
   ['New since the last retwist', mm(g.since)],

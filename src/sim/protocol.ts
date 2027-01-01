@@ -130,6 +130,8 @@ export interface Grown {
   resting: number
   empty: number
   held: number
+  // Outer ends of hairs that broke, which lie in the loc too.
+  parts: number
   lost: number
   lostMm: number
   fresh: number

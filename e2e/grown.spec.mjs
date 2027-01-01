@@ -22,9 +22,11 @@ test('grown: switch', async ({app}) => {
   const now = await locs(app), [loc] = await grown(app)
   expect(now.every(l => l.own)).toBe(true)
   expect(now[0].length).toBeCloseTo(loc.length, 3)
-  // Every hair that stands in the scalp or is held is one of the loc's hairs.
-  expect(now[0].hairs).toBeGreaterThan(loc.standing * .95)
-  expect(now[0].hairs).toBeLessThan(loc.standing + loc.held + 5)
+  // Every hair that stands in the scalp or is held is drawn, and every end that broke off and lies in the loc.
+  // Only a hair that came out of the skin a day ago has nothing to show yet.
+  const all = loc.standing + loc.held + loc.parts
+  expect(now[0].hairs).toBeGreaterThan(all - 6)
+  expect(now[0].hairs).toBeLessThanOrEqual(all)
   // Settings of the older locs are gone from the card, those of the hair are there.
   await expect(app.row('diameter')).toHaveCount(0); await expect(app.row('hair.turnMm')).toBeVisible()
   if (!app.phone) await expect(app.page.getByText(`2 locs · about ${Math.round(now.reduce((sum, l) => sum + l.length, 0) / now.length)} mm long today`)).toBeVisible()
