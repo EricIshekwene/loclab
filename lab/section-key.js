@@ -9,7 +9,7 @@
 // belong to the head. 7: hairs that cross a part, and what a hand does to them. 8:
 // solved hairs run the right way round inside a loc, and crossing hairs are drawn
 // where they have grown to.
-export const generatorVersion = 8
+export const generatorVersion = 9
 
 // Settings that never reach the hair geometry of a section.
 const unrelated = ['patch', 'cross', 'slack', 'gravity', 'stiffness', 'density', 'damping']

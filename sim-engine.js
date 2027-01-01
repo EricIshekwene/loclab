@@ -325,6 +325,37 @@
     return {id:s.id,p,n,seed,r,L,line,radii,...inside,...(s.traits?{traits:s.traits,offset:s.offset}:{}),box:s.box?.slice(),patch:!!o.patch,width:o.width,depth:o.depth};
   }
 
+  // Locs that have grown together run side by side as far as that goes: every
+  // guide takes the mean direction of itself and of the neighbours that hold it
+  // at that distance from the skin. Repeated, the directions even out over the
+  // joined part of the head. Guides that are joined with nobody stay as they are.
+  function together(strands,slots) {
+    const bound=new Map(slots.filter(s=>s.body?.joined?.length).map(s=>[s.id,s.body.joined]));
+    if(!bound.size)return;
+    const place=new Map(strands.map((h,i)=>[h.id,i])),step=strands.map(h=>h.L/(h.line.length-1));
+    let way=strands.map(h=>h.line.slice(1).map((q,i)=>q.map((v,k)=>v-h.line[i][k])));
+    const unit=v=>{const l=1/(sqrt(v[0]*v[0]+v[1]*v[1]+v[2]*v[2])||1);return v.map(x=>x*l)};
+    way=way.map(l=>l.map(unit));
+    for(let round=0;round<8;round++)way=way.map((own,i)=>{
+      const beside=(bound.get(strands[i].id)??[]).filter(([id])=>place.has(id)).map(([id,mm])=>({mm,g:place.get(id)}));
+      if(!beside.length)return own;
+      return own.map((d,j)=>{
+        const x=(j+.5)*step[i],sum=d.slice();
+        for(const {mm,g} of beside){
+          const w=smooth((mm-x)/10+.5);
+          if(!(w>0))continue;
+          const t=clip(x/step[g]-.5,0,way[g].length-1),a=floor(t),b=min(way[g].length-1,a+1);
+          for(let k=0;k<3;k++)sum[k]+=w*(way[g][a][k]+(t-a)*(way[g][b][k]-way[g][a][k]));
+        }
+        return unit(sum);
+      });
+    });
+    strands.forEach((h,i)=>{
+      if(!bound.has(h.id))return;
+      for(let j=1;j<h.line.length;j++)for(let k=0;k<3;k++)h.line[j][k]=h.line[j-1][k]+step[i]*way[i][j-1][k];
+    });
+  }
+
   // Reusable uniform spatial grid. Modulo wrapping can add candidates, but the
   // exact distance test rejects them. Flat linked lists avoid allocation per cell.
   const cells=new Int32Array(32768);
@@ -827,6 +858,7 @@
     // Use the same finite support for initial spacing as for the preset
     // and subsequent motion. Legacy patch requests have no explicit boxes.
     if(o.patch&&o.patchBoxes?.length)for(const h of strands)h.patchBoxes=o.patchBoxes;
+    together(strands,selected);
     // Initial inter-guide spacing keeps the small gathering footprint at
     // each pin. Pins are fixed and do not participate in scalp projection.
     relax(strands,55,.91);
