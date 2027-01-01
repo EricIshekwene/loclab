@@ -38,6 +38,25 @@ function flatOf({box: [u, v], p, n}, width, depth) {
   return {p, along, up: n, over: cross(n, along)}
 }
 
+/** How much wider than the square its hair is, so that a view can hold all of it.
+ * @param {object} h - the square, as in `drawSquare` @param {object} s - settings of the case
+ * @returns {number} width of the hair / width of the square; two of a hundred hairs reach further
+ */
+export function widerOf(h, s) {
+  const {p, along, over} = flatOf(h, s.width, s.depth), {points, lengths, steps, count, sideMm} = h, jump = ceil(steps / 12), reach = []
+  for (let k = 0; k < count; k++) {
+    if (!(lengths[k] > 0)) continue
+    let most = 0
+    for (let i = steps; i > 0; i -= jump) {
+      const o = 3 * (k * (steps + 1) + i), x = points[o] - p[0], y = points[o + 1] - p[1], z = points[o + 2] - p[2]
+      most = max(most, abs(x * along[0] + y * along[1] + z * along[2]), abs(x * over[0] + y * over[1] + z * over[2]))
+    }
+    reach.push(most)
+  }
+  reach.sort((a, b) => a - b)
+  return max(1, 2 * (reach[floor(.98 * (reach.length - 1))] ?? 0) / sideMm)
+}
+
 /** The drawing.
  * @param {object} h - the square: {id, L, box, p, n, sideMm, count, steps, points, lengths, generation, phase, thick, who, white, position, normal, bend, wide, thin}, see `standOf` in lab/scalp/square.js
  * @param {object} s - settings of the case @param {Function} shade - `scalpShade` of lab/section.js

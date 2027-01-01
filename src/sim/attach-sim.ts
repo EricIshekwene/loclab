@@ -6,7 +6,7 @@ import {insideAll} from '../../lab/hair/inside.js'
 import {switchKey} from '../../lab/hair/settings.js'
 import {summaryOf} from '../../lab/hair/summary.js'
 import {readyHair, regions, Square} from '../../lab/scalp/square.js'
-import {heights} from '../../lab/square-drawing.js'
+import {heights, widerOf} from '../../lab/square-drawing.js'
 import {appearanceOf, sectionKey} from '../../lab/section-key.js'
 import {Crew, type Watch} from './growing'
 import type {Bare, Care, CaseState, FromSim, Grown, HairPath, Lost, Plot, Pose, Readings, Row, Settings, Stop, Strands, ToSim, Workspace} from './protocol'
@@ -80,7 +80,7 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
     const appearance = appearanceOf(settings)
     const keys: string[] = strands.map((h, i) => h.plot ? h.key : preview ? sectionKey(h, settings, appearance) : sim.sections[i].key)
     const rows: Row[] = strands.map((h, i) => ({
-      id: h.id, key: keys[i], joints: h.line.length, length: h.L, radius: h.r, root: h.p, normal: h.n, box: h.box, ...(h.plot && {plot: true}),
+      id: h.id, key: keys[i], joints: h.line.length, length: h.L, radius: h.r, root: h.p, normal: h.n, box: h.box, ...(h.plot && {plot: widerOf(h, settings)}),
     }))
     // Each worker gets the inputs of its own sections before the page asks for them.
     builders.forEach((target, w) => {
