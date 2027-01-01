@@ -17,7 +17,7 @@ extern unsigned char __heap_base;
 
 // Same order as the lists in lists.js.
 enum {DAY,SIZE,FROM,FALLEN,LOST,LOSTMM,CUTMM,FARTHEST,G0,NIGHT,OWN,WIDE,REST,NEWHAIR,WIND,WINDSHARE,LOOPS,LOSS,TAIL,STIR,SQUASH,PACK,PACKLOOSE,PACKCOIL,PACKLOCKED,PACKHOLD,STIFFEN,SHRINK,UNTWIST,DRAWIN,ENDFREE,HALF,
- SEED,LOC,BROAD,LONG,REACHTIPS,REACHROOTS,REACHHOOKS,SCALESWITH,SCALESAGAINST,FRICTION,WETTER,SKIN,SINCE,KNOTS,TWISTHOLDS,HOOKHOLDS,DRAG,DRAGAT,DRAGPOWER,HALVES=75,COMBED,WORNOFF,TORN,TEARS,OUTER=82,WEAROFF,WEARIN,BARE,LINTS,LINTOUT,CATCHES,CATCHAT,HOLDSWITH,BREAKSAT,TOGETHER,PULLS,HANGS,HANGAT,LOAD,SLIDEWET,SOFTER,AWAKE,OILS,FILMS,FILMAT,GELS,GELLASTS,FLATTENS,FLATAT,RINSES,STICKS,CURLDRAG,DAMP,DAMPSINCE,ONE,GREASE,GREASEAT,OILED,FLAKES,OILSTAYS=119,TEARAT=124,WAYS=140,SETTINGS=200};
+ SEED,LOC,BROAD,LONG,REACHTIPS,REACHROOTS,REACHHOOKS,SCALESWITH,SCALESAGAINST,FRICTION,WETTER,SKIN,SINCE,KNOTS,TWISTHOLDS,HOOKHOLDS,DRAG,DRAGAT,DRAGPOWER,HALVES=75,COMBED,WORNOFF,TORN,TEARS,OUTER=82,WEAROFF,WEARIN,BARE,LINTS,LINTOUT,CATCHES,CATCHAT,HOLDSWITH,BREAKSAT,TOGETHER,PULLS,HANGS,HANGAT,LOAD,SLIDEWET,SOFTER,AWAKE,OILS,FILMS,FILMAT,GELS,GELLASTS,FLATTENS,FLATAT,RINSES,STICKS,CURLDRAG,DAMP,DAMPSINCE,ONE,GREASE,GREASEAT,OILED,FLAKES,OILSTAYS=119,TEARAT=124,GATHERED,WAYS=140,SETTINGS=200};
 enum {RUN,AREA,FIRST,BORN,STOPS,FALLS,NEXT,SPEED,GEN,OUT,FULL,BORNAT,STOPAT,GONEMM,CUTOFF,CUTAT,NATURAL,BREAKS,NAME,ACROSS,ALONG,STRETCHX,STRETCHY,MOVED,RUNNEXT,LOSTHAIRS,ELSEWHERE,HOLES};
 enum {HAIRS,HAIR,VOLUME,HOLDS,ORD,PACKING,CONT,ADDED,STEADY,OPENS,OWNCOIL,STYLE,TURNED,LUCK,CLOSED,TANGLES,HOOKED,HOOKSUM,HOOKMADE,WORN,WORNIN,SOUND,SOUNDIN,LINT,FRAYED,FRAYS,LATER,LATERWET,LATERGAIN,ROUGH,OIL,GEL,RESIDUE,CURLED,FLAT,GAP,DARK,MOULD,HUNG,JOINS,TINT,PIECES};
 enum {FORCE=PIECES,WETFORCE,MESS,DEEP,KEEP,GAIN,OPEN,ROOM,RUBBED,STRONG,NIGHTS,RESTS,TIGHT,FREES,DAMPNIGHT,DAMPDAY,SOAKED,ALLPIECES}; // these last one day and are not kept
@@ -388,13 +388,15 @@ static void combs(number times){
 void export(comb)(number times){combs(times);drop(0);}
 /** Loose hair is combed together, stretched and turned into the loc: all new growth and, below it, the first `TOREACH` mm of the loc. What is locked
  *  already keeps its shape, and a coil or twist that is still in order is not stretched. Every piece remembers how much of its order comes from
- *  twisting, and in which ways it was twisted. A loc that is rolled gets round again, as far as it is still soft; one that is pulled through the same place again and again splits there. */
-void export(retwist)(int way){
+ *  twisting, and in which ways it was twisted. A loc that is rolled gets round again, as far as it is still soft; one that is pulled through the same place again and again splits there.
+ *  The hair that is closer to the skin than `above` mm stays as it is. `GATHERED` keeps the place down to which the hair was laid. */
+void export(retwist)(int way,number above){
  combs(S[WAYS+way*WAY+TOCOMB]);
- const number *w=S+WAYS+way*WAY,*hairs=part(HAIRS),*hair=part(HAIR),*holds=part(HOLDS);number *order=part(ORD),*contour=part(CONT),*packing=part(PACKING),*added=part(ADDED),*steady=part(STEADY),*opens=part(OPENS),*style=part(STYLE),*turned=part(TURNED),*flat=part(FLAT),*gap=part(GAP),*gel=part(GEL),*film=part(RESIDUE),below=0,near=0;
+ const number *w=S+WAYS+way*WAY,*hairs=part(HAIRS),*hair=part(HAIR),*holds=part(HOLDS);number *order=part(ORD),*contour=part(CONT),*packing=part(PACKING),*added=part(ADDED),*steady=part(STEADY),*opens=part(OPENS),*style=part(STYLE),*turned=part(TURNED),*flat=part(FLAT),*gap=part(GAP),*gel=part(GEL),*film=part(RESIDUE),below=0,near=0;int laid=0;
  for(int i=(int)S[SIZE]-1;i>=0;i--){
   if(!(hairs[i]>0))continue;
-  near+=hair[i]/hairs[i]/contour[i];if(near<w[TOLEAVES])continue;
+  near+=hair[i]/hairs[i]/contour[i];if(near<w[TOLEAVES]||(above>0&&(S[FROM]+i+1)*piece>S[SKIN]-above+1e-9))continue;
+  if(!laid){laid=1;S[GATHERED]=least(S[SKIN],(S[FROM]+i+1)*piece);}
   const number h=holds[i]*S[HALF],open=1/(1+h*h),o=order[i];if(open*(1-o)<.5&&(below+=hair[i]/hairs[i]/contour[i])>w[TOREACH])break;
   flat[i]*=1-(1-w[TOROUND])*open;gel[i]=most(gel[i],w[TOGEL]);film[i]+=w[TOFILM];
   const number more=most(0,w[TOORDER]-o)*open,had=added[i],all=had+more;order[i]=o+more;contour[i]+=(w[TOCOIL]-contour[i])*more/w[TOORDER];if(packing[i]<S[PACKCOIL])packing[i]+=(S[PACKCOIL]-packing[i])*open;
@@ -784,7 +786,7 @@ const int first=(int)S[FROM];const word *tip=slipsTip[0],*root=slipsRoot[0],*wet
  settle(n,wet>0||mist>0);
  weather(day);
  if(dries>0){S[DAMP]=dries;S[DAMPSINCE]=S[SINCE];}
- if(day[TWIST]>0)retwist((int)day[TWIST]-1);
+ if(day[TWIST]>0)retwist((int)day[TWIST]-1,0);
 }
 /** Strokes, water and twisting that somebody chose, on top of the day that is over. Nothing grows meanwhile. */
 void export(act)(void){live(D,0);drop(1);}

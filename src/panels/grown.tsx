@@ -17,7 +17,7 @@ const rows = hairSettings as (Item & {panel: string})[], name = (key: string) =>
 // Which of the engine's cards are on which card here.
 const cards: Record<string, Where> = {Head: 'head', Hair: 'hair', Growth: 'growth', Life: 'growth', Care: 'growth', Surroundings: 'growth'}
 // The first day belongs to the hair, whatever card the engine puts it on.
-const firstDay = ['start', 'startMm', 'startUneven'].map(name)
+const firstDay = ['start', 'startMm', 'startUneven', 'startAreas', 'startAbove'].map(name)
 export const cardOf = (key: string): Where => firstDay.includes(key) ? 'hair' : cards[rows.find(r => r.key === key)?.panel ?? ''] ?? 'growth'
 
 const layout: Record<Where, {top: string[]; folds: Fold[]}> = {
@@ -26,7 +26,7 @@ const layout: Record<Where, {top: string[]; folds: Fold[]}> = {
     folds: [
       {title: 'Shape of the coils', keys: ['coilRise', 'curlSpread', 'curlAlong', 'flipChance'].map(name)},
       {title: 'Thickness and color', keys: ['newHairMm', 'thinning', 'whiteShare'].map(name)},
-      {title: 'Before the locs', keys: ['startUneven', 'before', 'beforeMm'].map(name)},
+      {title: 'Before the locs', keys: ['startUneven', 'startAreas', 'startAbove', 'before', 'beforeMm'].map(name)},
       {title: 'Grip and water', keys: ['friction', 'waterUptake'].map(name)},
     ],
   },

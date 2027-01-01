@@ -11,7 +11,7 @@ function endOf(loc){const {off}=loc;if(!off)return null;if(!ends.has(off))ends.s
  * @param {object} h - section or guide of the loc: id, box, p, n @param {object} s - settings of the case @param {number} [count] - holes of the section
  * @returns {object}
  *  day; grown = growth of an average hair since day 0 [mm]
- *  length, width [mm]; grams = dry hair without water, oil or lint
+ *  length, width [mm]; grams = dry: its hair, what products and hard water have left on it, and its beads; the same weight that the motion engine moves (`gramsOf` in bending.js)
  *  holes, standing = hairs in the scalp, growing and resting among them, empty = holes without a hair today
  *  held = hairs that came out of the scalp and are still in the loc; lost = hairs that came out and fell away since day 0, lostMm = their length together [mm]; added = hairs in the loc that somebody worked in: from outside, or of an end that was put back
  *  lastEnd = {day, mm, torn, hairs} of the end that came off last and could still be put back: when, its length along the loc [mm], whether it tore off by itself, and its hairs; null without one

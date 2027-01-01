@@ -11,7 +11,7 @@ import {draws, extra} from './design.js'
 import {rootDefaults, wearBounds} from './wear.js'
 import {timeBounds} from './growth.js'
 import {hasScalp, scalpBase, scalpGroups, scalpKeys, scalpSettings, startLocks} from './scalp/settings.js'
-import {hairBase, hairKeys, hairSettings, hasHair} from './hair/settings.js'
+import {hairBase, hairKeys, hairSettings, hasHair, withTwins} from './hair/settings.js'
 import {regions as places, squareKeys, squareSettings} from './scalp/square-settings.js'
 
 export const crownPair = ['L01.06', 'R01.06']
@@ -21,16 +21,19 @@ export const stageCurls = [.8, .63, .46, .3, .21]
 export const stageDiameters = [6, 7, 7.5, 8, 9]
 export const patterns = ['Aligned', 'Staggered', 'Uneven']
 
+const {rate, fibreDensity} = withTwins({'hair.growthSpeed': hairBase['hair.growthSpeed'], 'hair.density': hairBase['hair.density']}), twinsOfPerson = {rate, fibreDensity}
 // The complete set of values a new case starts from.
 export const base = {
   ...extra, ...rootDefaults,
   balancedOverhang: true, naturalLocking: true, joinRoots: true, cohesion: 1, cycling: true, productionKey: 0,
   fieldGrowth: true, coherentRoots: true, organicShaft: true, refinePose: true, taperRoot: true, arealRoots: true,
-  idlePct: 12, hairSpreadPct: 24, fibreDensity: 194, count: 134, stage: 3, diameter: 8, length: 151, growth: 9,
+  idlePct: 12, hairSpreadPct: 24, count: 134, stage: 3, diameter: 8, length: 151, growth: 9,
   gravity: 9.81, seed: 2026, variation: .75, part: .35, bend: .5, patch: false, width: 1, depth: 1, frizz: .65,
   cross: false, finish: .7, curl: .3, tip: .45, pattern: 0, lengthSpread: .75, diameterSpread: .75,
   // Density of a dry loc with the air in it, as `locDensity` in lab/scalp/evidence.js. Cases from before 2027 were saved with 130.
   stiffness: .52, damping: .4, density: 230,
+  // Speed of growth and hairs per cm² are those of the person, in the words of the older locs. Cases from before 2027 were saved with 0.339 and 194.
+  ...twinsOfPerson,
 }
 
 // Files from before these options existed keep the behaviour they were saved with.
@@ -132,7 +135,7 @@ export const settings = [...drawn, ...growing]
 // others, under names like `scalp.skinStretch`. See lab/scalp/evidence.js.
 export {hasScalp, scalpBase, scalpGroups, scalpKeys, scalpSettings}
 // So has the growth engine, under names like `hair.growthSpeed`. See lab/hair/variables.js.
-export {hairBase, hairKeys, hairSettings, hasHair}
+export {hairBase, hairKeys, hairSettings, hasHair, withTwins}
 // And of the square in the view of the scalp, see lab/scalp/square-settings.js.
 export {places, squareKeys, squareSettings}
 export const setting = Object.fromEntries([...settings, ...scalpSettings, ...hairSettings, ...squareSettings].map(item => [item.key, item]))

@@ -55,7 +55,7 @@ function bundle(l,hair,lines,first,at){
  for(let i=0;i<size;i++){const place=(from+i)*piece,p={sound:1,soundIn:1,dark:1,curled:hair.curled,rough:hair.rough,luck:l.luckAt(place),...at(place)};ofPieces.forEach((name,q)=>{own[2][q*size+i]=p[name]??0})}
  let q=0;lines.forEach((list,j)=>list.forEach(([tip,root],gen)=>{const h={k:j,gen,tip,root,speed:1,old:1};ofFallen.forEach((name,i)=>{own[3][i*goneRoom+q]=h[name]??0});q++}))
  const guests={count:n,who,x,y,wide:new Float32Array(n).fill(wide),thin:new Float32Array(n).fill(thin),mm:new Float64Array(n),from:new Float64Array(n).fill(-1)}
- return l.another({care:[],count:0,who:new Float64Array(0),wide:[],thin:[],run:[],area:[],thick:[],time:[],plot:noHoles(plan),state:{room:size,goneRoom,own,clock:shutClock(l.day,n),beads:[],guests}}).relay()
+ return l.another({care:[],count:0,who:new Float64Array(0),wide:[],thin:[],run:[],area:[],thick:[],time:[],long:[],plot:noHoles(plan),state:{room:size,goneRoom,own,clock:shutClock(l.day,n),beads:[],guests}}).relay()
 }
 /** Two locs become one on the same piece of scalp. @param {object} l - the loc that stands there; it is changed @param {object} other - hair without roots, as a loc; the holes that it knows stay with the loc that stands @param {number} first - its rows are called by the numbers from here on */
 function unite(l,other,first){

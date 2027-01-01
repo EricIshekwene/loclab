@@ -1,6 +1,6 @@
 // Loose hair: every hole of a piece of scalp with its clock, the length its hair has today, and what was cut or pulled.
 import {defaults} from '../scalp/evidence.js'
-import {areaAt} from './areas.js'
+import {areaAt,lengthAt} from './areas.js'
 import {Clock,phases} from './clock.js'
 import {thickness} from './fibre.js'
 import {exp,pow} from './mathx.js'
@@ -19,9 +19,9 @@ export const holesOf=records=>records.hole
  * @source 01-J03, J04 (places), 01-A33 (white hair grows 10 % faster), lab/scalp/follicle.js (how width and thickness are drawn)
  */
 export function speedsOf(records,given,values,seed){
- const n=records.count,who=holesOf(records),scalp={...usualScalp,...given},mean=sqrt(scalp.hairWide*scalp.hairThin)*exp(.4*scalp.hairSpread*scalp.hairSpread),area=new Float64Array(n),thick=new Float64Array(n),time=new Float64Array(n)
- for(let k=0;k<n;k++){const here=areaAt(records.u[k],records.v[k]);area[k]=here.speed*(isWhite(seed,who[k],values)?1.1:1);time[k]=here.time;thick[k]=sqrt(records.wide[k]*records.thin[k])/mean}
- return {area,thick,time}
+ const n=records.count,who=holesOf(records),scalp={...usualScalp,...given},mean=sqrt(scalp.hairWide*scalp.hairThin)*exp(.4*scalp.hairSpread*scalp.hairSpread),area=new Float64Array(n),thick=new Float64Array(n),time=new Float64Array(n),long=new Float64Array(n)
+ for(let k=0;k<n;k++){const here=areaAt(records.u[k],records.v[k]);area[k]=here.speed*(isWhite(seed,who[k],values)?1.1:1);time[k]=here.time;long[k]=lengthAt(seed,records.u[k],records.v[k],values.startAreas??0);thick[k]=sqrt(records.wide[k]*records.thin[k])/mean}
+ return {area,thick,time,long}
 }
 /** Which holes are white comes from one draw per hole, so a hole turns white once and stays so. */
 export const isWhite=(seed,who,values)=>draw(seed,P.look,who)<values.whiteShare
@@ -29,18 +29,18 @@ export const isWhite=(seed,who,values)=>draw(seed,P.look,who)<values.whiteShare
 /** Loose hair of some holes from day 0 on.
  * @param {object} o
  * @param {number} o.seed - number of the head @param {object} o.values - values of the person @param {number} o.count - how many holes
- * @param {Int32Array} o.who - number of each hole @param {ArrayLike<number>} [o.area] - speed of its place and colour @param {ArrayLike<number>} [o.thick] - thickness of its hair @param {ArrayLike<number>} [o.time] - growing time at its place, all against the mean of the head, see `speedsOf`
+ * @param {Int32Array} o.who - number of each hole @param {ArrayLike<number>} [o.area] - speed of its place and colour @param {ArrayLike<number>} [o.thick] - thickness of its hair @param {ArrayLike<number>} [o.time] - growing time at its place, all against the mean of the head, see `speedsOf` @param {ArrayLike<number>} [o.long] - length of its hair on day 0 against the longest of the head
  * @param {{who:number,day:number,kind:string}[]} [o.touched] - hairs that were plucked or shocked @param {{day:number,share:number}[]} [o.pulls] - washing and combing
  * @param {{day:number,mm:number}[]} [o.cuts] - days on which all hair was cut to a length; day 0 with `values.startMm` comes by itself
  * @param {object[]} [o.care] - events of this hair, see events.js: `cutloose`, `pluck`, `snap`, `shed` and `childbirth` work on it; the others only move hair that lies together
  */
 export class Loose{
  #cut;#acts;#left
- constructor({seed,values,count,who,area,thick,time,touched=[],pulls=[],cuts=[],care=[]}){
+ constructor({seed,values,count,who,area,thick,time,long,touched=[],pulls=[],cuts=[],care=[]}){
   this.values=values;this.count=count;this.who=who
   this.clock=new Clock({seed,values,count,who,area,thick,time,touched,pulls});this.#acts=[{day:0,mm:values.startMm,broken:true},...cuts,...care.filter(e=>['cutloose','pluck','snap','shed','childbirth'].includes(e.kind))].sort((a,b)=>a.day-b.day)
   /** Share of the first cut that is left of the hair of each hole, because its end broke off. The same draw as in loc.js. */
-  this.#left=Float64Array.from({length:count},(_,k)=>pow(draw(seed,P.cut,who[k]),values.startUneven))
+  this.#left=Float64Array.from({length:count},(_,k)=>(long?long[k]:1)*pow(draw(seed,P.cut,who[k]),values.startUneven))
   /** Hair that was cut off the present hair of each hole [mm]. */
   this.#cut=new Float64Array(count);this.day=-1;this.to(0)
  }

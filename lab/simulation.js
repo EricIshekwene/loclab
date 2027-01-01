@@ -45,7 +45,7 @@ import {PulledHairs, readPulled} from './scalp/surface-pull.js'
 import {coreOnRay, jointsOnRay, stretchOf, surfaceId, surfaceOf, surfaceUnder} from './scalp/surface.js'
 import {appearanceOf, sectionKey} from './section-key.js'
 import {matchedRows, matchedTable} from './series.js'
-import {base, crownPair, liveKeys, lockable, specs, stageCurls, stageLengths, startingLocks, stock} from './settings.js'
+import {base, crownPair, liveKeys, lockable, specs, stageCurls, stageLengths, startingLocks, stock, withTwins} from './settings.js'
 import {growthReport, looseTrend} from './timeline.js'
 import {encode, frame, install, meeting} from './transport.js'
 
@@ -195,7 +195,7 @@ export class Simulation {
    */
   open(change = {}, other = null) {
     if (other) this.take(other)
-    this.settings = this.dressed(this.checked({...this.settings, ...change, ...(this.independent ? {patch: true} : {})}))
+    this.settings = this.dressed(this.checked({...this.settings, ...withTwins(change), ...(this.independent ? {patch: true} : {})}))
     this.generate()
     return this
   }
@@ -750,7 +750,8 @@ export class Simulation {
 
   set(key, value) {
     if (value === this.settings[key]) return
-    this.checked({...this.settings, [key]: value})
+    const change = withTwins({[key]: value})
+    this.checked({...this.settings, ...change})
     if (liveKeys.includes(key) && (key !== 'gravity' || this.playing || this.changed)) {
       if (key === 'gravity') this.staticPose = false
       this.settings[key] = value
@@ -766,20 +767,20 @@ export class Simulation {
       if (!this.locks.has('curl')) this.settings.curl = stageCurls[value]
     }
     const regrid = key === 'count' || key === 'pattern'
-    if (key !== 'slack') this.keepCare({...this.settings, [key]: value})
+    if (key !== 'slack') this.keepCare({...this.settings, ...change})
     if (regrid) {
       this.edits = {}
       this.notice('The scalp was parted again. Undo brings the previous locs back.')
     }
     if (key === 'seed') this.regroupAll()
-    this.settings[key] = value
+    Object.assign(this.settings, change)
     if (key === 'slack') { this.relink(); this.measure(); this.touch('state'); return }
     this.generate({resetSections: regrid})
   }
 
   // Several settings at once, generated once.
   setTogether(patch) {
-    const next = this.checked({...this.settings, ...patch})
+    const next = this.checked({...this.settings, ...withTwins(patch)})
     if (sameValue(next, this.settings)) return
     const regrid = next.count !== this.settings.count || next.pattern !== this.settings.pattern
     this.halt(); this.mark()
@@ -796,7 +797,7 @@ export class Simulation {
   // only time moves on. `skip` leaves out a date whose contact step has not
   // finished: the hairs then go from the last finished date to the new one.
   grow(partial, skip = false) {
-    const next = {...this.settings, ...partial}
+    const next = {...this.settings, ...withTwins(partial)}
     if (sameValue(this.settings, next)) return
     const checked = this.checked(next)
     const carry = this.canCarry(partial)
@@ -821,7 +822,7 @@ export class Simulation {
    * @limits none
    */
   lookedAt(partial) {
-    const settings = this.checked({...this.settings, ...partial})
+    const settings = this.checked({...this.settings, ...withTwins(partial)})
     // Another grid has other sections, so nothing that names one carries over.
     const regrid = settings.count !== this.settings.count || settings.pattern !== this.settings.pattern
     const events = eventsFor(this.care, this.settings, settings)

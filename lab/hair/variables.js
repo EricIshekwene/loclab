@@ -81,9 +81,16 @@ export const variables=Object.freeze([
  row('Growth','startMm','Hair cut on day 0 to','mm',80,[0,3000,1],{kind:input,spread:{law:'even',low:25,high:200},evidence:'input',...sources.choice,
   help:'No hair is longer than this on day 0. Set it to the end for hair that was never cut.'}),
  // The ends of uncut 4C hair are broken ends, and combed 4C hair stops at 50 to 70 mm because it breaks. How the lengths spread was never measured. Hair that grows and breaks at
- // random places spreads about as much as 1 does (calculated: standard deviation 0.52 of the mean, against 0.58), and a layered cut spreads it more. The dated 4C heads that set the laws fit with 1 to 1.3.
- row('Growth','startUneven','Broken ends on day 0','share',1.25,[0,1.5,.01],{spread:{law:'even',low:.5,high:1.5},evidence:assumption,ids:'02-COI-110, 111; 01-G01, G02',...sources.khumalo,
+ // random places spreads about as much as 1 does (calculated: standard deviation 0.52 of the mean, against 0.58), and a layered cut spreads it more. Heads that are started with comb coils differ widely: the coils of one dated 4C head
+ // end in a point, as with 1.25, those of another keep their width to a blunt end, as with 0.1, and two more lie between them (0.1 and 0.5). Read off photos by eye, so the spread is a guess.
+ row('Growth','startUneven','Broken ends on day 0','share',.3,[0,1.5,.01],{spread:{law:'logbell',sd:1},evidence:assumption,ids:'02-COI-110, 111; 01-G01, G02; PICTURES new growth 14, 15, 25, starting methods 01',...sources.khumalo,
   help:'0: every hair is as long as the cut. 0.5: half of the hairs are shorter than 0.7 of it. 1: all lengths are equally common. It decides how the ends of new locs taper.'}),
+ // The lengths of a few combed heads spread by 17 to 35 % of their mean (01-G01). With 0.3 in both the hairs of a head here spread by 25 %: 23 % from hair to hair in one place, 10 % from place to place. How much is which was never measured.
+ row('Growth','startAreas','Shorter places on day 0','share',.3,[0,.8,.01],{spread:{law:'even',low:0,high:.6},evidence:assumption,ids:'01-G01',...sources.khumalo,
+  help:'Hair breaks more in some places of a head than in others. 0.3: the shortest places have 30 % less than the longest. 0: cut to one length all over.'}),
+ // Counted from above, 15 mm leave about 25 % of the skin bare after three weeks and 20 % after five, before the coils themselves lie over it, most of it at the edges of the squares. The photos of one dated 4C head show 12 and 6 %, and two heads whose squares are closed after three days and after two weeks show still less: they had more loose hair, or hair that stands further out.
+ row('Growth','startAbove','Loose hair under a new loc','mm',15,[0,40,1],{spread:{law:'even',low:4,high:26},evidence:assumption,ids:'PICTURES new growth 14, 15, starting methods 01, 02',...sources.nobody,
+  help:'A comb or a finger begins to turn the hair some way over the skin, so a pad of curls stays under each new coil. 0: turned from the skin on. Twists and palm rolls leave less, braids, hooks and interlocking nothing.'}),
  // ------------------------------------------------------------ life
  row('Life','washEvery','Washed every','days',14,[1,365,1],{common:true,spread:{law:'logbell',sd:.45},evidence:professional,ids:'07-D01, W01 to W10',...sources.washing,
   help:'And right before every retwist, which is done on clean hair. Ten advice pages for locs: 7 to 30 days. More than a third of women with 4C hair wait 14 days or longer.'}),
