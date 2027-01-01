@@ -75,8 +75,8 @@ export class Neck{
  /** Ends a piece of time, with the neck in the pose of the last call of `push` or of `put`.
   * @param {ArrayLike<number>} shift - movement of the middle of the neck since rest [mm]
   * @param {ArrayLike<number>} turn - its turn, unit quaternion w, x, y, z [none]
-  * @returns {undefined} remembers how far the neck has moved against the skin, for the drag of the standing hairs
-  * @equation see `swayed` in site.js
+  * @returns {undefined} remembers how far the neck has moved against the skin, for the drag of the standing hairs, and how far the loc has let out its root hairs
+  * @equation see `swayed` and `slip` in site.js
   * @source site.js
   * @limits site-drag
   */
@@ -84,7 +84,7 @@ export class Neck{
   const {glide,place:{site}}=this,{body}=site
   for(let k=0;k<3;k++)body.shift[k]=shift[k]-glide[k]
   body.turn.set(turn)
-  site.swayed()
+  site.swayed();site.slip(site.under.now)
  }
  /** Says where the neck is now.
   * @param {ArrayLike<number>} shift - movement of the middle of the neck since rest [mm]

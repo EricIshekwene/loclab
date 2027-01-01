@@ -96,8 +96,10 @@ export const slides=(tangles,loc,damp=0)=>tangles>=1e300?Infinity:slide.tangle*(
  *  Not fitted to them: the same hairs wet, 2.2 and 4.8 mm, and 38 of 3C hair, 3.7 and 7.0 mm; there the formula goes about a quarter too far. In 14 pulls out of hair of packing .05 it gave 2.4 times less than in loose hair of .022: nothing else is known about dense hair, so further on it is taken to fall as 1 / packing
  */
 export function giveOf(mm,force,{curvature,contour,packing=slide.at,bend=slide.bend,damp=0}){
- if(!(mm>0&&force>0))return 0;const k=slide.straight*bend*(1+(softer-1)*damp)*curvature*curvature,r=force/k;return mm*(1-1/max(1,contour))*min(1,slide.at/packing)*(force===Infinity||!(k>0)?1:r<1e-3?r/2:1-log(1+r)/r)
+ if(!(mm>0&&force>0))return 0;const k=opensAt({curvature,bend,damp}),r=force/k;return mm*(1-1/max(1,contour))*min(1,slide.at/packing)*(force===Infinity||!(k>0)?1:r<1e-3?r/2:1-log(1+r)/r)
 }
+/** Pull that takes half of the coil out of a hair [N]: `k` in `giveOf`. @param {{curvature:number,bend?:number,damp?:number}} o - curl of the hair [1/mm], its stiffness when dry [N mm2], how wet it is */
+export const opensAt=({curvature,bend=slide.bend,damp=0})=>slide.straight*bend*(1+(softer-1)*damp)*curvature*curvature
 /** Stiffness of soaked hair against dry hair for a coil that is bent and twisted [share]. @source 04-FIB rows as in strands/studies/hold.mjs: .45 when it is bent, .246 when it is twisted; .37 = what the pulls in wet hair came to, `slide.damp` / 1.45 */
 const softer=.37
 /** Force at which a hair slides on after a part of it came out of a loc [N]. Its tangles and its length are spread evenly over the hair that lies inside, so the force falls with that length.

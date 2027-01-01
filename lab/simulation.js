@@ -512,7 +512,7 @@ export class Simulation {
 
   /** The root hairs of a loc as the scalp wants to know them.
    * @param {object} h - guide of the loc [mm]
-   * @returns {object} {points, stride, steps, lengths, loose, generation, phaseOf, holes}, see `drawn` in lab/scalp/index.js [mm, none]
+   * @returns {object} {points, stride, steps, lengths, loose, generation, phaseOf, holes, hold}, see `drawn` in lab/scalp/index.js; hold = how the loc holds every hair, only where the growth engine knows it [mm, none, N]
    * @equation lengths = sum of the distances between the points, where the generator does not tell them
    * @source lab/groom.js for the paths, lab/follicles.js for the phase of each hair
    * @limits without growth cycles every hair is the first of its pore, and the scalp draws which ones rest
@@ -527,8 +527,8 @@ export class Simulation {
     })
     if (grown(s)) {
       // The clock of the growth engine knows what every hair does. A pore without a hair has no phase.
-      const life = livesOf(h, s, hairs)
-      return {points, stride, steps: N, lengths: long, loose: freeMask, generation: Int32Array.from({length: hairs}, (_, k) => max(0, life(k).generation)),
+      const life = livesOf(h, s, hairs), {hidden, force, give, opens} = g.userData
+      return {points, stride, steps: N, lengths: long, loose: freeMask, hold: {hidden, force, give, opens}, generation: Int32Array.from({length: hairs}, (_, k) => max(0, life(k).generation)),
         phaseOf: (k, day) => { const {stage} = life(k, day); return stage < 4 ? {phase: stage, settled: true} : null }, holes: more => holesAt(h.box, s, more)}
     }
     return {points, stride, steps: N, lengths: long, loose: freeMask,

@@ -19,6 +19,7 @@
 // more upright. `weight` finds that pose once. It is the one in which curls and
 // standing hairs are free of load, so that in the drawn pose they carry the loc.
 import {constantsOf} from './evidence.js'
+import {Hold} from './hold.js'
 import {gramForce,hairLaw,makeTies,readyPhase} from './strand.js'
 
 const {abs,cos,hypot,max,min,pow,sin,sqrt}=Math
@@ -89,12 +90,13 @@ function descend(matrix,missing,reach){
  * @param {(number|Float64Array)} options.sheetGive - rise of the mesh node under one hair [mm/N]
  * @param {Float64Array} options.generation - number of the hair in its pore, 0 for the first [none]
  * @param {object} options.weight - {force, moment} that already hang on the neck in the drawn pose, or null [N, N mm]
+ * @param {(object|null)} options.hold - how the loc holds every hair, what `Hold` in hold.js takes; null for hairs that are fixed in the loc [N, mm, mm, N]
  * @returns {object} the bundle: law, settle, drop, fail, tear, loadShare, energy, reaction, rigidity, snapshot, restore and the arrays hairs, tension, alive, offset, standing. `atRest` is the force and moment to put on the neck in a solver that knows pulls only, so that the drawn pose stays where it is: add every further load to it. `support` is the push of the standing hairs on the neck in the drawn pose, which the weight has bent; it changes when hairs are lost. `prop` = {stiffness, turn, push} is the spring that helps them: its stiffness, the turn of the neck in which it is free of load as a unit quaternion w, x, y, z, and its push in the drawn pose, three forces (zero) and three moments. A solver that lets hairs push and stand puts weight, `support` and the push of `prop` on the neck [N, 0/1, mm, N/mm, N mm, N mm/rad, none]
  * @equation pull on the neck = sum of all pulls; moment = sum of arm x pull; each pull by laws L8, L9 and L10 in series
  * @source scalp plan L8 to L12, see strand.js
  * @limits bundle-rest-shape, bundle-short-hair, bundle-solid-neck, bundle-straight, bundle-origin, bundle-rest-lean, bundle-prop, bundle-standing
  */
-export function createBundle({records,anchors,contour,chord=null,settings,sheetGive=0,generation=null,weight=null}){
+export function createBundle({records,anchors,contour,chord=null,settings,sheetGive=0,generation=null,weight=null,hold:held=null}){
  const count=contour.length,pore=records.position,local=anchors.point,origin=anchors.origin??null
  if(records.wide.length!==count||local.length!==3*count||pore.length!==3*count)throw RangeError('Every hair needs a pore, a length and an end in the loc')
  if(!origin&&!chord)throw RangeError('Give the straight distance of every hair or the place of the neck')
@@ -112,7 +114,7 @@ export function createBundle({records,anchors,contour,chord=null,settings,sheetG
   // its curl can take up hangs loose, and starts to pull only at 0.39 of its length.
   drawn[i]=span[i]/length[i];rest[i]=max(fixed.coilRest,drawn[i])
  }
- const rest3=way.slice(),hairs=hairLaw(records,settings,{contour:length,generation}),ties=makeTies({hairs,contour:length,rest,sheetGive})
+ const rest3=way.slice(),hairs=hairLaw(records,settings,{contour:length,generation}),hold=held&&new Hold(held),ties=makeTies({hairs,contour:length,rest,sheetGive,hold})
  const strength=Float64Array.from(hairs.hold,(hold,i)=>min(hold,hairs.breakN[i]))
  const residual=new Float64Array(6),matrix=new Float64Array(36),support=new Float64Array(6),standing=new Float64Array(36)
  // firm: `standing` without the hairs that are ready to fall. rise: how far the weight has moved the neck. prop: see `hang`.
@@ -222,9 +224,9 @@ export function createBundle({records,anchors,contour,chord=null,settings,sheetG
   let sum=0
   for(let i=0,j=start;i<count;i++,j++){
    if(!alive[i]||force[j]>0)continue
-   // Between its drawn span and 0.39 of its length a truly loose hair neither pulls nor pushes.
+   // Between its drawn span and 0.39 of its length a truly loose hair neither pulls nor pushes. Nor does one that the loc has let out, as long as it has slack.
    const ratio=max(0,(reachOf[j]+offset[i])/length[i])
-   if(ratio>drawn[i]&&drawn[i]<rest[i])continue
+   if(ratio>drawn[i]&&(drawn[i]<rest[i]||hold))continue
    const grown=pow((1-drawn[i])/(1-ratio),fixed.coilExponent)
    force[j]=ties.coilN[i]*(grown-1)
    slope[j]=fixed.coilExponent*ties.coilN[i]*grown/((1-ratio)*length[i])
@@ -250,6 +252,15 @@ export function createBundle({records,anchors,contour,chord=null,settings,sheetG
   for(let i=0;i<count;i++)tension[i]=force[start+i]
   return squeezed?sum+push(extension,force,slope,start):sum
  }
+
+ /** Notes in a balance that was found how far the loc has let out every hair.
+  * @param {ArrayLike<number>} extension - distance from skin point to loc point, one per hair [mm]
+  * @returns {number} largest length that a hair has come out further, 0 for hairs that are fixed in the loc [mm]
+  * @equation see `take` in strand.js
+  * @source hold.js
+  * @limits hold-plastic, hold-late
+  */
+ function take(extension){return ties.take(extension,{offset,alive})}
 
  /** Adds up what is missing for balance in the present pose.
   * @param {Float64Array} load - force and moment on the neck [N, N mm]
@@ -515,6 +526,7 @@ export function createBundle({records,anchors,contour,chord=null,settings,sheetG
    missing=sink();angle=hypot(rise[3],rise[4],rise[5])
   }
   left.set(residual)
+  ties.rested(distance,offset,alive)
   if(help){
    const s=sin(angle/2)/angle
    prop.stiffness=help*angle/sin(angle);prop.turn.set([cos(angle/2),-s*rise[3],-s*rise[4],-s*rise[5]])
@@ -536,7 +548,7 @@ export function createBundle({records,anchors,contour,chord=null,settings,sheetG
   * @param {Float64Array} options.extension - distance of every hair in the balance your solver stands in now; without it the pulls of the last call of `law` count [mm]
   * @param {number} options.most - largest number of events [none]
   * @param {number} options.perSolve - failures between two solves [none]
-  * @returns {Array} events {type, hair, forceN, arcMm} in order, with the marks solves, capped, stillOver, unsettled and free; type is slip (hand), break (hair) or release (root); arcMm = length of the stub [N, mm, none]
+  * @returns {Array} events {type, hair, forceN, arcMm} in order, with the marks solves, capped, stillOver, unsettled and free; type is slip (hand), break (hair) or release (root); a hair that the loc holds less than its root does not fail, it slides; arcMm = length of the stub [N, mm, none]
   * @equation next to fail = largest pull / min(hold, snapping force) above 1
   * @source scalp plan L11 to L13; hold 05-12, snap 06-009, grip of a hand L13
   * @limits bundle-fail-order, bundle-fail-count, bundle-jerk, bundle-sliding
@@ -555,7 +567,10 @@ export function createBundle({records,anchors,contour,chord=null,settings,sheetG
     const told=resolve(events)??{} // not a limit: a solver may return nothing
     handN=told.handN??handN // not a limit: a solver without a hand keeps the number it was given
     if(told.extension)ties.at(told.extension,tension,stiffness,{offset,alive})
-   }else if(settle(force,moment).missingN>rough*hypot(...force))events.unsettled++
+   }else{
+    if(settle(force,moment).missingN>rough*hypot(...force))events.unsettled++
+    take(distance)
+   }
   }
   if(resolve&&extension)ties.at(extension,tension,stiffness,{offset,alive})
   if(!resolve){
@@ -596,9 +611,10 @@ export function createBundle({records,anchors,contour,chord=null,settings,sheetG
   * @returns {object} {peakN, events, unsettled}: highest pull on the way; every failure with loadN, the pull at that moment, and travelMm of the neck; solves that missed the balance by more than 1 % [N, N, mm, none]
   * @equation at each failure: largest pull / strength = 1; the load is found by closing a bracket
   * @source fibre bundle theory (10-L01, 10-L02), here with real geometry instead of equal sharing
-  * @limits bundle-jerk; the hand is taken as stiff, so the pull may fall between two failures; no hair is left afterwards, so take a `snapshot` first
+  * @limits bundle-jerk; the hand is taken as stiff, so the pull may fall between two failures; only for hairs that are fixed in the loc, since one that slides never fails; no hair is left afterwards, so take a `snapshot` first
   */
  function tear(direction,{closeness=1e-4}={}){
+  if(hold)throw Error('tear needs hairs that are fixed in the loc: one that slides never fails')
   const size=hypot(...direction),d=direction.map(x=>x/size),events=[]
   let load=.05,peakN=0,unsettled=0
   /** Largest pull over strength at a load.
@@ -676,14 +692,14 @@ export function createBundle({records,anchors,contour,chord=null,settings,sheetG
 
  const hung=weight&&origin?hang(weight.force,weight.moment??[0,0,0]):{stretchMm:0,way:[0,0,0,0,0,0],riseMm:0,leanDeg:0,propNmm:0,missingN:0} // not a limit: no moment was given
  const atRest=origin?pulledAtRest():null
- return {count,hairs,ties,atRest,support,prop,strength,contour:length,rest,offset,alive,tension,distance,standing,law,settle,drop,fail,tear,loadShare,reaction,rigidity,
+ return {count,hairs,ties,hold,atRest,support,prop,strength,contour:length,rest,offset,alive,tension,distance,standing,law,take,settle,drop,fail,tear,loadShare,reaction,rigidity,
   restReport:{...hung,lengthened,loose:rest.reduce((n,x,i)=>n+Number(span[i]<x*length[i]*(1-1e-9)),0)},
   /** Energy stored in all hairs that still hold.
    * @param {Float64Array} extension - distance of every hair, the last pose when left out [mm]
    * @returns {number} energy counted from loose hairs [N mm]
    * @equation sum of the energies of single hairs
    * @source strand.js, `energy`
-   * @limits pushes of squeezed hairs are left out
+   * @limits pushes of squeezed hairs are left out, and what was lost to friction while hairs were drawn out of the loc
    */
   energy(extension=distance){
    let sum=0
@@ -691,12 +707,12 @@ export function createBundle({records,anchors,contour,chord=null,settings,sheetG
    return sum
   },
   /** Copy of everything that can change.
-   * @returns {object} {alive, shift, turn} [0/1, mm, none]
+   * @returns {object} {alive, shift, turn} and, where the loc holds its hairs by friction, hold = {most, slid} [0/1, mm, none, N, mm]
    * @equation none, bookkeeping
    * @source this file
    * @limits none
    */
-  snapshot:()=>({alive:alive.slice(),shift:pose.shift.slice(),turn:pose.turn.slice()}),
+  snapshot:()=>({alive:alive.slice(),shift:pose.shift.slice(),turn:pose.turn.slice(),...(hold?{hold:hold.snapshot()}:{})}),
   /** Goes back to a copy, for example to undo a failure.
    * @param {object} saved - result of `snapshot` [0/1, mm, none]
    * @returns {undefined} nothing
@@ -706,6 +722,7 @@ export function createBundle({records,anchors,contour,chord=null,settings,sheetG
    */
   restore(saved){
    pose.shift.set(saved.shift);pose.turn.set(saved.turn)
+   if(saved.hold)ties.relax(saved.hold)
    for(let i=0;i<count;i++)if(alive[i]!==saved.alive[i]){
     if(origin)stand(i,saved.alive[i]?1:-1)
     alive[i]=saved.alive[i]
@@ -759,7 +776,7 @@ export const limits=[
  {id:'bundle-rest-shape',where:'createBundle',what:'Every curl and every standing hair has its shape from the pose that the neck would have without the weight of its loc. Only a hair that spans less than 0.39 of its length is truly loose.',why:'The pose was held for days to weeks and set again at every wash. The force left in the curls was never measured.',effect:'At rest the hairs carry the weight of the loc and nothing else: some pull, some are squeezed and push, and all are bent a little. A freshly tightened loc also carries leftover tension, which is not shown.',evidence:'assumption'},
  {id:'bundle-short-hair',where:'createBundle',what:'A hair that was drawn straighter than 0.98 of its length is made longer until it is not. `restReport.lengthened` counts them.',why:'The drawn neck may lie further out than a short hair can reach.',effect:'Such hairs take load first. They would otherwise pull without limit at rest.',evidence:'assumption'},
  {id:'bundle-solid-neck',where:'createBundle, place',what:'The neck is one solid piece and every hair end is fixed in it.',why:'How firmly a hair sits inside a loc was never measured.',effect:'Load is shared a little more evenly than in a soft neck.',evidence:'assumption'},
- {id:'bundle-sliding',where:'createBundle, fail',what:'No hair slides or pulls out of the loc itself.',why:'No measured grip of a hair inside a loc was found.',effect:'A hair near the outside may in truth slip out of the loc before its root lets go.',evidence:'assumption'},
+ {id:'bundle-sliding',where:'createBundle, fail',what:'In a loc of the older kind no hair slides or pulls out of the loc itself. Where `hold` is given it does.',why:'Only for locs that the growth engine has grown does anybody know what lies inside and holds a hair there, see hold.js.',effect:'In the older kind a hair near the outside may in truth slip out of the loc before its root lets go.',evidence:'assumption'},
  {id:'bundle-straight',where:'createBundle, place',what:'A hair pulls along the straight line from its pore to its end. It does not press on other hairs.',why:'Contact between 700 hairs is beyond a live model.',effect:'Friction and bunching among the root hairs are missing. They would spread the load over neighbours.',evidence:'assumption'},
  {id:'bundle-origin',where:'createBundle, settle',what:'The built-in solver needs the place of the neck (`anchors.origin`), which the shared plan did not list.',why:'Moments need an arm.',effect:'Without it `law` and `fail` with your own solver still work, `settle` stops with a message.',evidence:'derived'},
  {id:'bundle-rest-lean',where:'createBundle, hang, leanLimit',what:'The weight of a loc has turned its neck by at most 30 degrees out of the pose in which its hairs have their shape. How far it has moved the neck is not limited: 3 to 6 mm for the locs of a usual head. `restReport` tells both.',why:'Nobody has measured how far a loc rises when its weight is taken away. Root hairs alone are so soft against tilting that a loc would tip over by 37 to 145 degrees before they stop it (15 locs of a usual head).',effect:'The drawn pose is always the balance at rest, and the root hairs carry the whole weight of the loc. With 15 or 60 degrees instead of 30 a hand that lifts a loc by 2 to 10 mm feels up to 23 % less or more (7 to 10 mN at 2 mm), and a hard pull by 20 mm takes 2.5 or 1.7 N instead of 2.3 N. The stretch of a hair is counted along its direction in the drawn pose, so a loc without weight comes to rest 0.1 to 0.8 mm beside the pose in which its hairs have their shape.',evidence:'assumption'},

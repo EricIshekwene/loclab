@@ -30,7 +30,7 @@ export const limits=[
  {id:'site-steps',where:'Site.solve',what:'When a step finds no balance, it is cut into 2, 4, 8 and at most 16 parts. If that fails too, the scalp stays where it was and `failed` counts it.',why:'A hand can jump further than a real hand moves in a thirtieth of a second.',effect:'A failed step is shown as a pause of the scalp, never as a made-up shape.',evidence:'derived'},
  {id:'site-batch',where:'Site.breakHairs',what:'When many hairs are overloaded at once, an eighth of them fails before the balance is found again, and at most 200 fail in one step of 1/30 s.',why:'Every failure needs a new balance of the skin.',effect:'With fewer than nine overloaded hairs the order is exact. In a violent pull it is not.',evidence:'derived'},
  {id:'site-standing',where:'Site.solve, Site.follow',what:'The bending stiffness of the root hairs holds the neck against the skin as it was one step ago.',why:'The skin solver does not know this stiffness.',effect:'A delay of 1/30 s for forces under about 0.1 N.',evidence:'derived'},
- {id:'site-drag',where:'Site.brace',what:'The root hairs under a loc slow it down when it tips over: without a pull its neck comes to rest within about 0.1 s.',why:'Some hundred curled hairs rub on each other when they bend. How much was never measured for a loc.',effect:'A loc that is let go tips a few hundredths of a second later. Under a pull of the hand (more than about 0.1 N) it makes no difference.',evidence:'assumption'},
+ {id:'site-drag',where:'Site.brace',what:'The root hairs under a loc slow it down when it tips over: without a pull its neck comes to rest within about 0.1 s.',why:'Some hundred curled hairs rub on each other when they bend. How much was never measured for a loc.',effect:'A loc that is let go tips a few hundredths of a second later. Under a pull of the hand (more than about 0.1 N) it makes no difference. While fingers hold the neck itself it is left out: together with the delay of `site-standing` it made the force at a resting hand swing by up to a fifth.',evidence:'assumption'},
  {id:'site-led',where:'Site.solveLed, Site.pushOn',what:'While a loc swings, it leads its neck: the root hairs answer it at every moment, but the skin under them finds its new shape only every 1/30 s and moves there in a straight line.',why:'Hairs and loc have to be solved in one go, or each answers the other too late and the loc swings by itself. Skin is many times stiffer than the hairs of a loc without a hand, so it may follow later.',effect:'The skin lags by up to 1/30 s. That takes energy out of the swing and never puts any in, because every balance of the skin lowers the energy that is stored. For a loc under its own weight the skin moves by about a hundredth of a millimetre.',evidence:'derived'},
  {id:'site-rest',where:'Site.constructor',what:'The drawn pose is taken as the balance of skin, hairs and neck. The pull of the hairs at rest is held by a constant counterforce on the skin.',why:'The skin has settled under this load for days.',effect:'The dent or lift under a resting loc, about 0.02 mm, is not shown.',evidence:'assumption'},
  {id:'site-hand-hair',where:'Site.tieHair, Site.moveHair',what:'The hand holds a single hair like a stiff clamp: it never slips.',why:'Tweezers and lab clamps do not slip. The grip of two fingers on one hair was not found as a number.',effect:'With bare fingers many hairs would slip out of the hand before the root lets go.',evidence:'assumption'},
@@ -79,7 +79,7 @@ export class Site{
   * @param {number[]} options.center - middle of the window [rad]
   * @param {number[]} options.middle - middle of the head [mm]
   * @param {object} options.reach - ends of the head map [rad]
-  * @param {(object|null)} options.loc - {roots, neck, load, bar}: hairs of the loc, middle of its neck [mm], resting load {force, moment} on the neck [N, N mm], stiff first piece of the loc {from, to, radius} measured from the neck [mm]; null for bare skin
+  * @param {(object|null)} options.loc - {roots, neck, load, bar}: hairs of the loc and, in roots.hold, how it holds them, middle of its neck [mm], resting load {force, moment} on the neck [N, N mm], stiff first piece of the loc {from, to, radius} measured from the neck [mm]; null for bare skin
   * @param {(object|null)} options.hair - one single hair instead of a loc, see `tieHair`; null for none [as in `tieHair`]
   * @returns {Site} the place at rest
   * @equation none, it puts the parts together
@@ -100,7 +100,7 @@ export class Site{
   for(let i=0;i<count;i++){u[i]=roots.uv[2*i];v[i]=roots.uv[2*i+1];for(let a=0;a<3;a++)local[3*i+a]=roots.end[3*i+a]-neck[a]}
   // What the sheet gives under one hair is not counted again in the small tent of every hair.
   this.give=this.giveAt(hairTies(center,surface))
-  this.bundle=createBundle({records:{...roots,u,v,position:roots.pore},anchors:{point:local,origin:neck},contour:roots.contour,generation:roots.generation??null,settings,weight:load,sheetGive:this.give})
+  this.bundle=createBundle({records:{...roots,u,v,position:roots.pore},anchors:{point:local,origin:neck},contour:roots.contour,generation:roots.generation??null,settings,weight:load,sheetGive:this.give,hold:roots.hold??null})
   // The loc points along the piece in which its root hairs end. Without that piece it is taken to stand straight on the skin.
   const mid=3*(this.mesh.count>>1),out=this.mesh.normal.slice(mid,mid+3)
   this.body=this.sheet.setBodies([{origin:neck,bar:bar&&{...bar,stiffness:choices.bar},axis:bar?bar.to.map((x,a)=>x-bar.from[a]):out,out}])[0];this.sheet.restBars()
@@ -301,7 +301,7 @@ export class Site{
   */
  get standing(){const {springForce,pass}=this.body;return this.clamp?this.stood:springForce.map((x,i)=>x-this.rested[i]-this.extra[i]+(i<3?0:pass[i-3]))} // not a limit: `pass` has three numbers and belongs to the three moments
  /** Lets a hand take hold of the loc, or moves the hand.
-  * @param {(object|null)} leash - {local, point, length, stiffness, maxN}: place on the loc from the middle of the neck [mm], place of the hand [mm], free length between them [mm], stiffness [N/mm], largest pull before the hand slips [N]; null lets go
+  * @param {(object|null)} leash - {local, point, length, stiffness, maxN, firm}: place on the loc from the middle of the neck [mm], place of the hand [mm], free length between them [mm], stiffness [N/mm], largest pull before the hand slips [N], whether the fingers hold the neck itself [none]; null lets go
   * @returns {undefined} changes the leash of the neck
   * @equation see `bodyForces` in skin.js
   * @source skin.js
@@ -322,7 +322,7 @@ export class Site{
  brace(dt){
   const {bundle,body,base,sway,clamp}=this
   if(!bundle)return
-  const {matrix,at,bias,prop}=body.spring,slow=dt>0?choices.drag/dt:0
+  const {matrix,at,bias,prop}=body.spring,slow=dt>0&&!body.leash?.firm?choices.drag/dt:0 // not a limit: see site-drag, a neck in the fingers does not tip over
   if(clamp){matrix.fill(0);bias.fill(0);prop.stiffness=0;for(let i=0;i<6;i++)matrix[7*i]=i<3?choices.hand:choices.handTurn;at.set(clamp);return}
   for(let i=0;i<6;i++)bias[i]=bundle.support[i]+this.extra[i]
   for(let i=0;i<36;i++)matrix[i]=(1+slow)*bundle.standing[i]
@@ -342,6 +342,19 @@ export class Site{
   if(!bundle||clamp)return
   const {at}=body.spring,left=sheet.sprung(body)
   for(let i=0;i<6;i++)sway[i]=left[i]+at[i]-base[i]
+ }
+ /** Notes how far the loc has let out every hair in the balance that was found.
+  * @param {(Float64Array|null)} skin - movement of the skin under every hair, 3 per hair, when it is not the present one [mm]
+  * @returns {number} largest length that a hair has come out further [mm]
+  * @equation see `take` in strand.js, with the distances in the present pose of skin and neck
+  * @source hold.js
+  * @limits hold-plastic, hold-late
+  */
+ slip(skin=null){
+  const {bundle,sheet}=this
+  if(!bundle?.hold)return 0 // not a limit: without a hold inside the loc no hair comes out of it
+  sheet.turnBodies();sheet.spans(skin,sheet.tieCount)
+  return bundle.take(sheet.tieExtension)
  }
  /** Movement of the skin under every hair and under every point that the first piece of the loc can press on.
   * @param {Float64Array} d - movement of all nodes, 3 per node [mm]
@@ -478,7 +491,7 @@ export class Site{
   */
  solve(dt){
   const {sheet,body,report,hair}=this,leash=body?.leash,tip=sheet.tip,from=this.before,tipFrom=this.tipBefore
-  const start=sheet.snapshot(),goal=leash?{point:leash.point.slice(),length:leash.length}:null,tipGoal=tip?Array.from(tip.point):null
+  const start=sheet.snapshot(),held=this.bundle?.hold?.snapshot(),goal=leash?{point:leash.point.slice(),length:leash.length}:null,tipGoal=tip?Array.from(tip.point):null
   const at=hair&&body.spring.at,clampFrom=hair&&at.slice(),clampGoal=hair&&(this.goal??Array.from(at)),sway=this.sway?.slice() // not a limit: a hand that was not moved stays
   // Halving a step helps when hand or time move within it. When nothing does, it would be the same task again.
   const halves=goal&&from||tipGoal&&tipFrom||hair||dt>0&&dt<Infinity?choices.halves:0
@@ -493,11 +506,12 @@ export class Site{
     if(hair)for(let a=0;a<3;a++)at[a]=clampFrom[a]+(clampGoal[a]-clampFrom[a])*share
     this.brace(dt/parts)
     fine=sheet.solve(dt/parts).converged
-    if(fine)this.swayed()
+    if(fine){this.swayed();this.slip()}
    }
    if(fine){report.converged=true;report.parts=parts;break}
    sheet.restore(start)
    if(sway)this.sway.set(sway)
+   if(held)this.bundle.ties.relax(held)
   }
   report.residualN=sheet.report.residualN;report.reason=sheet.report.reason
   if(cut>halves){
@@ -576,7 +590,7 @@ export class Site{
    * @source `solve` in skin.js
    * @limits none
    */
-  const resolve=()=>{sheet.solve(0);return {extension:sheet.tieExtension}}
+  const resolve=()=>{sheet.solve(0);this.slip();return {extension:sheet.tieExtension}}
   return bundle.fail({handN:0,gripN:Infinity,extension:sheet.tieExtension,most:choices.most,perSolve:max(1,ceil(choices.batch*over)),resolve})
  }
  /** Force that the loc puts on the skin through its hairs.

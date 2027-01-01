@@ -122,7 +122,7 @@ export class Scalp{
   * @param {number} options.day - day of the case [day]
   * @param {number} options.gravity - weight under which the locs came to rest [m/s2]
   * @param {number} options.density - density of the dry locs when they came to rest, which also says how much hair is in them [kg/m3]
-  * @param {Function} options.drawn - drawn(h) -> {points, stride, steps, lengths, loose, generation, phaseOf, holes}: hairs of a loc in the resting pose, see `rootsOf` in roots.js; `phaseOf` and `holes` see `recordsOf` [mm, none]
+  * @param {Function} options.drawn - drawn(h) -> {points, stride, steps, lengths, loose, generation, phaseOf, holes, hold}: hairs of a loc in the resting pose and how it holds them, see `rootsOf` in roots.js; `phaseOf` and `holes` see `recordsOf` [mm, none]
   * @param {(object|null)} options.ledger - diary of lost hairs, or null for an empty one [none]
   * @param {object} options.cuts - cut locs, {id: {arcMm, day}} [mm, day]
   * @returns {Scalp} scalp at rest
@@ -201,7 +201,7 @@ export class Scalp{
   const here=new Set([...strands,...plots])
   this.ready=this.ready.filter(({kind,strand,feed})=>kind==='hair'||same&&here.has(strand)&&strand.feed===feed)
   for(const [id,{slot}] of this.records)if(!here.has(slot))this.records.delete(id)
-  for(const h of strands)this.locs.set(h.id,{id:h.id,root:h.p,normal:h.n,origin:h.p,strand:h,rest:null,uv:null,shift:[0,0,0],turn:[1,0,0,0],matrix:Float64Array.of(1,0,0,0,1,0,0,0,1),from:null,to:null,moved:false})
+  for(const h of strands)this.locs.set(h.id,{id:h.id,root:h.p,normal:h.n,origin:h.p,strand:h,rest:null,uv:null,shift:[0,0,0],turn:[1,0,0,0],matrix:Float64Array.of(1,0,0,0,1,0,0,0,1),from:null,to:null,moved:false,stays:null,held:null})
  }
  /** Numbers of a scalp that nobody has touched yet.
   * @returns {undefined} no active place, no movement, no time owed
@@ -224,7 +224,7 @@ export class Scalp{
   for(const place of this.sites.values())this.shelve(place)
   this.sites.clear();this.still0()
   if(this.parts)this.parts.cap.restore(this.parts.fresh)
-  for(const loc of this.locs.values()){loc.shift=[0,0,0];loc.turn=[1,0,0,0];turnMatrix(loc.turn,loc.matrix);loc.from=loc.to=null;loc.moved=false;loc.now=loc.before=loc.stays=null}
+  for(const loc of this.locs.values()){loc.shift=[0,0,0];loc.turn=[1,0,0,0];turnMatrix(loc.turn,loc.matrix);loc.from=loc.to=null;loc.moved=false;loc.now=loc.before=loc.stays=loc.held=null}
  }
  /** Takes over from an older scalp what does not depend on its history: the map of the head, windows of skin, roots.
   * @param {Scalp} old - scalp of the case before [none]
@@ -354,6 +354,8 @@ export class Scalp{
      for(let k=0;k<3;k++)body.shift[k]=shift[k]+now[k]-glide[k]
      body.turn.set(turn);loc.stays=null
     }
+    // Its hairs hang in it as the last hand has left them.
+    if(loc.held){place.site.bundle.ties.relax(loc.held);loc.held=null}
    }
   }
   if(root&&!(place.id===hand.id&&place.site.hair?.alive&&place.site.hair.held)){
@@ -499,8 +501,8 @@ export class Scalp{
   * @limits roots-drawn-length, roots-caught
   */
  rootsUnder(h){
-  const {points,stride,steps,lengths,loose,generation=null,phaseOf=null,holes=null}=this.drawn(h),records=this.recordsOf(h,lengths.length,phaseOf,holes) // not a limit: null means that nobody counts them, see recordsOf
-  return {id:h.id,...rootsOf({points,stride,steps,lengths,loose,records,generation,placeOf:this.built.map.placeOf})}
+  const {points,stride,steps,lengths,loose,generation=null,phaseOf=null,holes=null,hold=null}=this.drawn(h),records=this.recordsOf(h,lengths.length,phaseOf,holes) // not a limit: null means that nobody counts them, see recordsOf
+  return {id:h.id,...rootsOf({points,stride,steps,lengths,loose,records,generation,hold,placeOf:this.built.map.placeOf})}
  }
  /** Name of a hair, the same as everywhere in the simulator.
   * @param {string} id - name of the loc [none]
@@ -611,15 +613,16 @@ export class Scalp{
    this.drop((old.find(one=>!one.lead)??old[0]??place).key)
   }
  }
- /** Forgets how a place has moved. When its loc does not lie at home, the neck stays as it is and only glides along with the scalp.
+ /** Forgets how a place has moved. When its loc does not lie at home, the neck stays as it is and only glides along with the scalp. How far the loc has let out its hairs is kept.
   * @param {string} key - its name [none]
-  * @returns {undefined} changes sites and ready, and stays of the loc
+  * @returns {undefined} changes sites and ready, and stays and held of the loc
   * @equation none, bookkeeping
   * @source this file
   * @limits scalp-old-places
   */
  drop(key){
-  const place=this.sites.get(key)
+  const place=this.sites.get(key),hold=place.site.bundle?.hold
+  if(hold)this.locs.get(place.id).held=hold.snapshot()
   if(place.lead){
    const loc=this.locs.get(place.id),{uv,shift,turn}=loc
    loc.stays={shift:shift.slice(),turn:turn.slice(),glide:this.built.cap.slide(uv[0],uv[1],[0,0,0])}
@@ -670,7 +673,7 @@ export class Scalp{
    site.sheet.bodyShift(0,local,near)
    way=pullWay(near.map((x,a)=>x+top[a]),target,map,h.r,settings.locFriction)
    const stiffness=way.share/(max(low?0:free,10)/(100*settings.locPull)+(rope?.give??0)),maxN=(noSlip?Infinity:min(settings.gripLimit,rope?.limitN??Infinity))*way.share // not a limit: a held piece shorter than 10 mm is as stiff as 10 mm of loc; a hand that holds the loc itself has no hair in between
-   site.hold({local,point:way.first,length:(low?0:free)-way.beyond+(rope?.length??0),stiffness,maxN}) // not a limit: a hand on the neck has no loc between itself and the neck; a hand on the loc has no hair in between
+   site.hold({local,point:way.first,length:(low?0:free)-way.beyond+(rope?.length??0),stiffness,maxN,firm:low}) // not a limit: a hand on the neck has no loc between itself and the neck; a hand on the loc has no hair in between
    out={way,share:way.share,maxN}
    // What lies beyond a hand on the neck hangs free, so it does not bend like a bow.
    if(low)body.bow=place.took=null;else this.grasp(place,now,index,g)
@@ -1481,17 +1484,17 @@ export class Scalp{
   */
  takeEvents(){return this.events.splice(0)}
  /** Tension of every hair of the loc in the hand.
-  * @returns {(object|null)} {loc, tensionN: one per hair of the loc, 0 for hairs that do not hold}; null when no loc is held [N]
+  * @returns {(object|null)} {loc, tensionN, outMm}: one number per hair of the loc, 0 for hairs that do not hold; outMm = how far the loc has let it out since rest; null when no loc is held [N, mm]
   * @equation bookkeeping of the balance
-  * @source bundle.js
+  * @source bundle.js, hold.js
   * @limits none
   */
  tensions(){
   const place=this.sites.get(this.active)
   if(place?.kind!=='loc')return null
-  const {roots,site}=place,tensionN=new Float32Array(roots.place.length)
-  for(let i=0;i<roots.count;i++)if(site.bundle.alive[i])tensionN[roots.serial[i]]=max(0,site.sheet.tieForce[i]) // not a limit: a hair cannot push
-  return {loc:place.id,tensionN}
+  const {roots,site}=place,{alive,hold}=site.bundle,tensionN=new Float32Array(roots.place.length),outMm=new Float32Array(roots.place.length)
+  for(let i=0;i<roots.count;i++)if(alive[i]){tensionN[roots.serial[i]]=max(0,site.sheet.tieForce[i]);if(hold)outMm[roots.serial[i]]=hold.out(i)} // not a limit: a hair cannot push
+  return {loc:place.id,tensionN,outMm}
  }
 
  // ---- Cutting and plucking ------------------------------------------------
@@ -1575,7 +1578,7 @@ export class Scalp{
   const copy=level=>level&&{...level,data:level.data.slice()}
   return {ledger:ledger.toJSON(),cuts:{...cuts},windows,active,moved,part,span:this.span,slow:this.slow,owed,solved,quiet,slid:this.slid,finger:structuredClone(finger),readings:structuredClone(readings),kept:kept?Array.from(kept,([id,f])=>[id,f.slice()]):null,
    poses:poses.map(p=>p&&{dt:p.dt,now:Array.from(p.now,([id,x])=>[id,x.slice()])}),cap:parts.cap.snapshot(),last:last.map(copy),next:next.map(copy),
-   locs:Array.from(locs.values(),({id,origin,rest,from,to,now,before=null,stays=null})=>({id,origin:Array.from(origin),rest:structuredClone(rest),from:structuredClone(from),to:structuredClone(to),now:now?.slice()??null,before:structuredClone(before),stays:structuredClone(stays)})), // not a limit: before the first balance nothing is known
+   locs:Array.from(locs.values(),({id,origin,rest,from,to,now,before=null,stays=null,held=null})=>({id,origin:Array.from(origin),rest:structuredClone(rest),from:structuredClone(from),to:structuredClone(to),now:now?.slice()??null,before:structuredClone(before),stays:structuredClone(stays),held:structuredClone(held)})), // not a limit: before the first balance nothing is known
    sites:Array.from(sites.values(),({key,kind,id=null,owner=null,serial=null,center,pore=null,site,root=null,took=null,owed:late,lead=false,asked=false,snap=false,home=false,sleeps=null,glide=null})=>({key,kind,id,owner,serial,center,pore,root:site.hair?structuredClone(root):null,give:site.give,took:structuredClone(took),owed:late,lead,asked,snap,home,sleeps:structuredClone(sleeps),glide:structuredClone(glide),state:site.snapshot()}))}
  }
  /** Goes back to a stored state of the same case.
@@ -1614,8 +1617,8 @@ export class Scalp{
   // Files from before the slow creep have no span of their own: every balance then lasted `choices.every` steps.
   Object.assign(this,{slid:saved.slid,active:saved.active,moved:saved.moved,part:saved.part,span:saved.span??choices.every,slow:!!saved.slow,owed:saved.owed,solved:saved.solved,quiet:saved.quiet,finger:structuredClone(saved.finger),readings:structuredClone(saved.readings),kept:saved.kept&&new Map(saved.kept.map(([id,f])=>[id,f.slice()])), // not a limit: see above
    poses:saved.poses.map(p=>p&&{dt:p.dt,now:new Map(p.now.map(([id,x])=>[id,Float64Array.from(x)]))}),last:saved.last.map(copy),next:saved.next.map(copy)})
-  for(const {id,origin,rest,from,to,now,before,stays=null} of saved.locs){ // not a limit: null means that it does not lie elsewhere
-   const loc=this.locs.get(id);if(loc)Object.assign(loc,{origin:origin.slice(),rest:structuredClone(rest),from:structuredClone(from),to:structuredClone(to),now:now&&now.slice(),before:structuredClone(before),stays:structuredClone(stays)})}
+  for(const {id,origin,rest,from,to,now,before,stays=null,held=null} of saved.locs){ // not a limit: null means that it does not lie elsewhere, and that nothing was drawn out of it
+   const loc=this.locs.get(id);if(loc)Object.assign(loc,{origin:origin.slice(),rest:structuredClone(rest),from:structuredClone(from),to:structuredClone(to),now:now&&now.slice(),before:structuredClone(before),stays:structuredClone(stays),held:structuredClone(held)})}
   const place=this.sites.get(this.active)
   if(place){const before=this.last[1];this.window(place);this.last[1]=before}
   this.blend(this.part?this.part/this.span:1) // not a limit: part 0 means that the last balance is reached

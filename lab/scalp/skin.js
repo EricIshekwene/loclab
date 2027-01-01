@@ -1033,18 +1033,16 @@ export class SkinSheet{
    body.tied=R
   }
  }
- /** Forces of the hairs on skin and necks.
-  * @param {(Float64Array|null)} skin - movement of the skin under every tie, 3 per tie, when it is not the present one; the skin then gets no force [mm]
-  * @returns {undefined} adds to outer and to the residual of the bodies, fills tiePull (pull on the skin, 3 per tie) and pass of every body (the part of the turning load that goes from hair to hair, see skin-wound)
-  * @equation force = F(extension) along the line from the skin point to the body point, equal and opposite at both ends. Hairs of a wound neck: extension = `woundLength` of the straight way g = gap under `tied`, pull on the skin f = F dL/dg, moment on the neck = -(G + E + h m), G = sum r x f, E = sum F dL/d(turn of the way), h = s v' W - v' (way . G), W = sum F dL/d(far) coil, v = wound part, v' its slope, s = sign of the winding, m = `mine` of turn.js; pass = -h m
-  * @source PLAN.md L8 to L10 through the law; turn.js, all pushes are slopes of the same energy
-  * @limits a tie of no length has no direction and is treated as a plain spring; turn-coil, turn-rub
+ /** Distances between the skin points and the body points of all ties.
+  * @param {(Float64Array|null)} skin - movement of the skin under every tie, 3 per tie, when it is not the present one [mm]
+  * @param {number} all - how many ties, the hairs first and then the points of the bars [none]
+  * @returns {undefined} fills tieArm, tieGap and tieExtension
+  * @equation gap = body point - skin point; extension = |gap|, or `woundLength` of it on a wound neck
+  * @source geometry; turn.js
+  * @limits turn-coil
   */
- tieForces(skin=null){
-  const {tieCount,tieCell,tieWeight,tieRest,tieBody,tieLocal,tieArm,tieGap,tiePull,tieCoil,tieExtension,tieForce,tieStiffness,tieInside,tieSlide,d,outer,bodies,residual,arm,scalpCap,farPull}=this,{slopes}=this.kernel,row=3*this.mesh.nu,base=d.length,capAt=base+6*bodies.length,all=tieCount+this.barCount
-  farPull.fill(0);this.report.barN=0
-  for(const {knot,pass} of bodies){knot.fill(0);pass.fill(0)}
-  if(!all)return
+ spans(skin=null,all=this.tieCount+this.barCount){
+  const {tieCount,tieCell,tieWeight,tieRest,tieBody,tieLocal,tieArm,tieGap,tieCoil,tieExtension,tieInside,tieSlide,d,bodies,scalpCap}=this,row=3*this.mesh.nu
   for(let k=0,k3=0;k<all;k++,k3+=3){
    const c=3*tieCell[k],u=c+row,w0=tieWeight[4*k],w1=tieWeight[4*k+1],w2=tieWeight[4*k+2],w3=tieWeight[4*k+3],body=bodies[tieBody[k]],hair=k<tieCount,M=hair?body.tied:body.matrix,o=body.origin,s=body.shift
    const lx=tieLocal[k3],ly=tieLocal[k3+1],lz=tieLocal[k3+2],rx=M[0]*lx+M[1]*ly+M[2]*lz,ry=M[3]*lx+M[4]*ly+M[5]*lz,rz=M[6]*lx+M[7]*ly+M[8]*lz
@@ -1057,6 +1055,20 @@ export class SkinSheet{
    }
    tieArm[k3]=rx;tieArm[k3+1]=ry;tieArm[k3+2]=rz;tieGap[k3]=x;tieGap[k3+1]=y;tieGap[k3+2]=z;tieExtension[k]=hair&&body.wind[0]?woundLength(x,y,z,body.lay.way,tieCoil[k]*body.wind[0]):sqrt(x*x+y*y+z*z)
   }
+ }
+ /** Forces of the hairs on skin and necks.
+  * @param {(Float64Array|null)} skin - movement of the skin under every tie, 3 per tie, when it is not the present one; the skin then gets no force [mm]
+  * @returns {undefined} adds to outer and to the residual of the bodies, fills tiePull (pull on the skin, 3 per tie) and pass of every body (the part of the turning load that goes from hair to hair, see skin-wound)
+  * @equation force = F(extension) along the line from the skin point to the body point, equal and opposite at both ends. Hairs of a wound neck: extension = `woundLength` of the straight way g = gap under `tied`, pull on the skin f = F dL/dg, moment on the neck = -(G + E + h m), G = sum r x f, E = sum F dL/d(turn of the way), h = s v' W - v' (way . G), W = sum F dL/d(far) coil, v = wound part, v' its slope, s = sign of the winding, m = `mine` of turn.js; pass = -h m
+  * @source PLAN.md L8 to L10 through the law; turn.js, all pushes are slopes of the same energy
+  * @limits a tie of no length has no direction and is treated as a plain spring; turn-coil, turn-rub
+  */
+ tieForces(skin=null){
+  const {tieCount,tieCell,tieWeight,tieBody,tieArm,tieGap,tiePull,tieCoil,tieExtension,tieForce,tieStiffness,tieInside,tieSlide,d,outer,bodies,residual,arm,scalpCap,farPull}=this,{slopes}=this.kernel,row=3*this.mesh.nu,base=d.length,capAt=base+6*bodies.length,all=tieCount+this.barCount
+  farPull.fill(0);this.report.barN=0
+  for(const {knot,pass} of bodies){knot.fill(0);pass.fill(0)}
+  if(!all)return
+  this.spans(skin)
   if(tieCount)this.law(tieExtension,tieForce,tieStiffness)
   // A bar pushes as soon as it is lower over a skin point than its own radius, along the direction of the resting skin.
   const {normal}=this.mesh,{barFuzz:soft}=skinNumbers

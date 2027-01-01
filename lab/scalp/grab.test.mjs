@@ -29,13 +29,16 @@ test('a hand that only takes a loc moves nothing, wherever it takes it',async()=
  }
 })
 
-test('a loc that is pulled close to the skin follows the fingers, pulls back the harder the further it is drawn, and comes home',async()=>{
+test('a loc that is pulled close to the skin follows the fingers, pulls back the harder the further it is drawn, steadily while they rest, and comes home',async()=>{
  const pairs=[[new Simulation(engine,'pair').open(),[1,2]],[await grown(),[2,4]]]
  for(const [sim,places] of pairs)for(const index of places){
   const id='L01.06',h=sim.find(id),first=copy(h.line),at=sim.hold({kind:'loc',id,index}),pulls=[]
   for(let i=1;i<=60;i++){sim.drag(at.map((v,c)=>v+h.n[c]*4*min(1,i/45)));sim.integrate();if(i%15===0)pulls.push(sim.living.scalp.readings.handN)}
   const gap=hypot(...sim.find(id).line[index].map((v,c)=>v-at[c]-4*h.n[c]))
   assert.ok(gap<.06,`point ${index} is ${gap} mm away from the fingers`);assert.ok(pulls[0]>.001&&pulls[1]>1.2*pulls[0]&&pulls[2]>1.1*pulls[1]&&pulls[2]<1,`point ${index}: ${pulls} N`)
+  // The force at a resting hand once swung between .21 and .30 N: root hairs that hold the neck one step late, slowed down by their rubbing.
+  const rest=[];for(let i=0;i<60;i++){sim.integrate();if(i>=15)rest.push(sim.living.scalp.readings.handN)}
+  assert.ok(max(...rest)-min(...rest)<.1*max(...rest),`point ${index}: the force at a resting hand swings from ${min(...rest)} to ${max(...rest)} N`)
   const lost=sim.living.lost().length;sim.letGo();const step=settle(sim,id)
   assert.ok(step<9,`a step of ${step} mm on the way home`);assert.ok(far(sim.find(id).line,first)<.3,`${far(sim.find(id).line,first)} mm beside its place`);assert.equal(sim.living.lost().length,lost,'no hair is lost after the hand has let go')
  }

@@ -84,8 +84,9 @@ test('root hairs run from their hole to the first hold, as long as they are, and
 })
 test('every root hair says what draws the rest of it out of the loc, and how far it gives until then',()=>{
  for(const day of [20,150,400])for(const fixed of [false,true]){
-  const sim=open(day),h=sim.strands[0],s=sim.settings,{loc}=grownTo(h,s,footprint(h,s).hairs),{force,give,hidden,freeMask,lengths}=rootHairs(h,s,{fixed}).userData,{mm,place}=firstHolds(loc,fixed?1:0),stiff=loc.stiff;let held=0,knots=0;assert.ok(stiff>.5&&stiff<1,`hair of 2.7 GPa against 4 in the study: ${stiff}`)
+  const sim=open(day),h=sim.strands[0],s=sim.settings,{loc}=grownTo(h,s,footprint(h,s).hairs),{force,give,hidden,freeMask,lengths}=rootHairs(h,s,{fixed}).userData,one=firstHolds(loc),two=firstHolds(loc,fixed?1:0),stiff=loc.stiff;let held=0,knots=0;assert.ok(stiff>.5&&stiff<1,`hair of 2.7 GPa against 4 in the study: ${stiff}`)
   for(let k=0;k<loc.count;k++){
+   const {mm,place}=two.loose[k]?one:two // what has no second hold is held by its first
    if(!(mm[k]>0)||freeMask[k]){assert.equal(force[k],0);assert.equal(give[k],0);continue}
    assert.ok(abs(hidden[k]-max(0,loc.lengthOf(k)-mm[k]))<1e-9);const inside=loc.tanglesOn(k).filter(t=>t.place<=place[k]),turns=inside.filter(t=>t.kind!=='hook').reduce((n,t)=>n+tightAt(loc,loc.pieceAt(t.place)),0);if(force[k]===Infinity){knots++;assert.ok(inside.some(t=>t.knot));continue}
    // At least the drag of its own length, at most all of its windings on top of it; less where the others slide off it more easily. Grease and old product let both slide more easily.

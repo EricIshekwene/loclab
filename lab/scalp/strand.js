@@ -1,11 +1,13 @@
-// One hair between its pore and the loc. When it is pulled, four things give,
+// One hair between its pore and the loc. When it is pulled, five things give,
 // one behind the other, under the same pull:
 //  1. its curls open               (soft, then suddenly stiff when it is straight)
 //  2. the hair itself stretches    (very stiff until it starts to flow)
 //  3. it slides in its follicle    (soft at first, stiffer the further it moves)
 //  4. it lifts a small tent of skin (the part a 1.4 mm skin mesh cannot show)
+//  5. it is drawn out of the loc   (where the hold in the loc is known, see hold.js)
 // The hair pulls and never pushes on the skin sheet. It ends when the pull reaches
-// the weaker of two numbers: the force that snaps it, or the hold of its root.
+// the weaker of two numbers: the force that snaps it, or the hold of its root. Where
+// the loc holds it less than that, it slides out of the loc instead.
 // Forces are in newtons, lengths in millimetres. Nothing here is a statement
 // about what is good or bad for a person.
 import {uniform} from '../cycles.js'
@@ -311,21 +313,24 @@ export function hairLaw(records,settings,options={}){
  return {count,area,bending,axial,yieldN,coilN,slipLength,slipForce,hold,breakN,breakAt,weak,restRatio,curlRadius:settings.curlRadius,fibre}
 }
 
-/** The four parts of many hairs in series, ready to be asked for force thousands of times.
+/** All parts of many hairs in series, ready to be asked for force thousands of times.
  * @param {object} options - all inputs in one object [none]
  * @param {object} options.hairs - result of `hairLaw` [N, mm2]
  * @param {Float64Array} options.contour - hair length from pore to loc [mm]
  * @param {Float64Array} options.rest - end distance over length without pull [ratio]
  * @param {(number|Float64Array)} options.sheetGive - rise of the mesh node under one hair, one value or one per hair [mm/N]
- * @returns {object} {count, start, coilN, extension, compliance, forceAt, parts, at, energy} [mm, N, N/mm, N mm]
- * @equation distance(F) = length x(F) (1 + stretch(F)) + slide(F) + tent(F); the table stores ln(1 + F/unit) against distance, unit = force scale of the coil, 0.001 to 0.1 mN
- * @source laws L8, L9 and L10 of the scalp plan; sources at `coilForce`, `stretchAt`, `slipLaw`, `tentTravel`
+ * @param {(Hold|null)} options.hold - how the loc holds every hair, see hold.js; null for hairs that are fixed at their end [none]
+ * @returns {object} {count, start, coilN, give, hold, extension, compliance, forceAt, parts, at, pullAt, take, rested, relax, energy} [mm, N, N/mm, N mm]
+ * @equation distance(F) = length x(F) (1 + stretch(F)) + slide(F) + tent(F) + what the loc has let out; the table stores ln(1 + F/unit) against distance, unit = force scale of the coil, 0.001 to 0.1 mN. A second table adds the way that the hold gives under a pull that is the largest so far
+ * @source laws L8, L9 and L10 of the scalp plan; sources at `coilForce`, `stretchAt`, `slipLaw`, `tentTravel`; hold.js
  * @limits strand-table, strand-series, strand-line-end
  */
-export function makeTies({hairs,contour,rest,sheetGive=0}){
+export function makeTies({hairs,contour,rest,sheetGive=0,hold=null}){
  const {count,area,bending,yieldN,slipLength,slipForce,fibre}=hairs,nodes=tableSteps+1
  const radius=hairs.curlRadius,coilN=new Float64Array(count),give=new Float64Array(count),step=new Float64Array(count),unit=new Float64Array(count)
- const place=new Float64Array(count*nodes),slope=new Float64Array(count*nodes),cell=new Uint8Array(count)
+ const placeIn=new Float64Array(count*nodes),slopeIn=new Float64Array(count*nodes),cell=new Uint8Array(count)
+ // Where the loc lets hair out: the same tables with the hold in series, the distance up to which a hair has been drawn before, and the one from which on it slides.
+ const placeOut=hold&&new Float64Array(count*nodes),slopeOut=hold&&new Float64Array(count*nodes),edge=hold&&new Float64Array(count),top=hold&&new Float64Array(count),gone=hold&&new Float64Array(count)
  const inverse=1/fixed.coilExponent,power=1/fixed.tentExponent
  for(let i=0;i<count;i++){
   coilN[i]=coilScale(bending[i],rest[i],radius)
@@ -334,9 +339,27 @@ export function makeTies({hairs,contour,rest,sheetGive=0}){
   step[i]=log(1+yieldN[i]/unit[i])/tableSteps
   for(let k=0;k<nodes;k++){
    const force=k===tableSteps?yieldN[i]:unit[i]*expm1(k*step[i])
-   place[i*nodes+k]=extension(i,force)
-   slope[i*nodes+k]=1/(compliance(i,force)*(force+unit[i]))
+   placeIn[i*nodes+k]=extension(i,force)
+   slopeIn[i*nodes+k]=1/(compliance(i,force)*(force+unit[i]))
+   if(!hold)continue
+   placeOut[i*nodes+k]=placeIn[i*nodes+k]+hold.given(i,force)
+   slopeOut[i*nodes+k]=1/((compliance(i,force)+hold.softness(i,force))*(force+unit[i]))
   }
+  if(hold)bounds(i)
+ }
+
+ /** Works out at which distances a hair goes on being drawn out of its loc, and at which it slides.
+  * @param {number} i - number of the hair [none]
+  * @returns {undefined} fills gone, edge and top [mm]
+  * @equation gone = what the loc has let out; edge = extension(largest pull so far) + gone; top = extension(F) + given(F) + slid at F = the pull at which it slides
+  * @source this file, hold.js
+  * @limits none
+  */
+ function bounds(i){
+  const most=hold.most[i],bound=hold.bound[i]
+  gone[i]=hold.loosened(i)
+  edge[i]=extension(i,most)+gone[i]
+  top[i]=bound===Infinity?Infinity:extension(i,bound)+hold.given(i,bound)+hold.slid[i]
  }
 
  /** Distance from pore to loc at which a hair pulls with a given force.
@@ -370,24 +393,33 @@ export function makeTies({hairs,contour,rest,sheetGive=0}){
 
  /** Pull of one hair at a distance, solved without the table.
   * @param {number} i - number of the hair [none]
-  * @param {number} distance - distance between pore and loc point [mm]
+  * @param {number} distance - distance between pore and loc point, less what the loc has let out before [mm]
+  * @param {boolean} out - true while the loc lets out more [none]
   * @returns {number} pull, 0 when the hair is loose [N]
-  * @equation `extension`(F) = distance, solved by halving and Newton steps until a step is below 1e-12 of the force or the distance is met to rounding
+  * @equation `extension`(F), with the way that the hold gives when `out`, = distance, solved by halving and Newton steps until a step is below 1e-12 of the force or the distance is met to rounding
   * @source see `makeTies`
   * @limits slower than `at`; used beyond the table and in tests
   */
- function forceAt(i,distance){
+ function forceAt(i,distance,out=false){
   if(distance<=extension(i,0))return 0
   let low=0,high=yieldN[i]
-  while(extension(i,high)<distance){low=high;high*=2}
+  /** Distance at a pull.
+   * @param {number} force - pull [N]
+   * @returns {number} distance [mm]
+   * @equation see `forceAt`
+   * @source this file
+   * @limits none
+   */
+  const reach=force=>extension(i,force)+(out?hold.given(i,force):0)
+  while(reach(high)<distance){low=high;high*=2}
   // Newton on the logarithm of the pull, kept inside a shrinking bracket.
   let force=low>0?low:.5*high
   for(let k=0;k<200;k++){
-   const miss=extension(i,force)-distance
+   const miss=reach(force)-distance
    // The distance is met to its last digit.
    if(Math.abs(miss)<=4e-16*distance)return force
    if(miss>0)high=force;else low=force
-   let next=(force+unit[i])*exp(-miss/(compliance(i,force)*(force+unit[i])))-unit[i]
+   let next=(force+unit[i])*exp(-miss/((compliance(i,force)+(out?hold.softness(i,force):0))*(force+unit[i])))-unit[i]
    if(!(next>low&&next<high))next=.5*(low+high)
    if(Math.abs(next-force)<=1e-12*(force+1e-9))return next
    force=next
@@ -409,6 +441,105 @@ export function makeTies({hairs,contour,rest,sheetGive=0}){
    slip:slipForce[i]?slipLength[i]*log(1+force/slipForce[i]):slipLength[i]*force,tent:tentTravel(force,give[i])}
  }
 
+ let firm=0
+ /** Pull of one hair from a table.
+  * @param {number} i - number of the hair [none]
+  * @param {number} reach - distance from skin point to loc point, less what the loc has let out before [mm]
+  * @param {boolean} out - true while the loc lets out more [none]
+  * @returns {number} pull; `firm` is set to its slope [N, N/mm]
+  * @equation cubic curve in ln(1 + F/unit) between 41 points per hair, unit as in `makeTies`
+  * @source see `makeTies`
+  * @limits strand-table; a loose hair gives 0 and stiffness 0
+  */
+ function read(i,reach,out){
+  const place=out?placeOut:placeIn,slope=out?slopeOut:slopeIn,row=i*nodes
+  // A distance that is not a number must stay visible, so it is not taken for a loose hair.
+  if(reach<=place[row]){firm=0;return 0}
+  if(reach>=place[row+tableSteps]){
+   // The hair has started to flow. Rare, so the exact law is used.
+   const pull=forceAt(i,reach,out)
+   firm=1/(compliance(i,pull)+(out?hold.softness(i,pull):0))
+   return pull
+  }
+  let k=cell[i]
+  while(reach<place[row+k])k--
+  while(reach>=place[row+k+1])k++
+  cell[i]=k
+  const from=place[row+k],width=place[row+k+1]-from,t=(reach-from)/width,s=1-t
+  const a=slope[row+k]*width,b=slope[row+k+1]*width,rise=step[i]
+  const level=exp(k*rise+t*t*(3-2*t)*rise+t*s*(s*a-t*b))
+  firm=unit[i]*level*(6*t*s*rise+a*s*(1-3*t)+b*t*(3*t-2))/width
+  return unit[i]*(level-1)
+ }
+
+ /** Pull of one hair at its distance, in its loc as it was left.
+  * @param {number} i - number of the hair [none]
+  * @param {number} reach - distance from skin point to loc point [mm]
+  * @returns {number} pull; `firm` is set to its slope [N, N/mm]
+  * @equation up to `edge`: F(distance - gone); beyond, where the loc lets out more: F(distance - slid) from the second table; from `top` on the hair slides at one and the same pull
+  * @source see `makeTies`
+  * @limits hold-late, hold-plastic
+  */
+ function pullAt(i,reach){
+  if(!hold)return read(i,reach,false)
+  if(reach>=top[i]){firm=0;return hold.bound[i]}
+  return reach>edge[i]?read(i,reach-hold.slid[i],true):read(i,reach-gone[i],false)
+ }
+
+ /** Notes in a balance that was found how far the loc has let out every hair.
+  * @param {ArrayLike<number>} distance - distance from skin point to loc point, one per hair from `start` on [mm]
+  * @param {object} options - may be left out [none]
+  * @param {number} options.start - first place in the list [none]
+  * @param {Float64Array} options.offset - distance to add per hair [mm]
+  * @param {Uint8Array} options.alive - 0 for hairs that no longer hold [none]
+  * @returns {number} largest length that a hair has come out further [mm]
+  * @equation beyond `edge` the pull is the largest so far; beyond `top` the hair slides by what is left over
+  * @source hold.js
+  * @limits hold-plastic, hold-late
+  */
+ function take(distance,{start=0,offset=null,alive=null}={}){
+  let far=0
+  if(!hold)return far
+  for(let i=0,j=start;i<count;i++,j++){
+   const reach=distance[j]+(offset?offset[i]:0),before=gone[i] // not a limit: without a list of distances to add, none is added
+   if(alive&&!alive[i]||!(reach>edge[i]))continue
+   if(reach>=top[i])hold.slide(i,reach-extension(i,hold.bound[i]))
+   else hold.take(i,pullAt(i,reach))
+   bounds(i)
+   if(gone[i]-before>far)far=gone[i]-before
+  }
+  return far
+ }
+
+ /** Takes the present distances as those at which the hairs have come to rest in their loc.
+  * @param {ArrayLike<number>} distance - distance from skin point to loc point, one per hair [mm]
+  * @param {Float64Array} offset - distance to add per hair; made smaller for a hair that had to slide on the way [mm]
+  * @param {Uint8Array} alive - 0 for hairs that do not hold [none]
+  * @returns {undefined} changes offset and the hold
+  * @equation a hair cannot carry more than its hold, so its distance counts up to `top` only; then see `take`
+  * @source the drawn pose is the resting pose: what the growth engine says lies in the loc, lies there now
+  * @limits hold-plastic
+  */
+ function rested(distance,offset,alive){
+  if(!hold)return
+  for(let i=0;i<count;i++)if(alive[i]&&distance[i]+offset[i]>top[i])offset[i]=top[i]-distance[i]
+  take(distance,{offset,alive})
+  for(let i=0;i<count;i++)hold.first[i]=gone[i]
+ }
+
+ /** Goes back to an earlier state of all holds.
+  * @param {object} saved - result of `hold.snapshot` [N, mm]
+  * @returns {undefined} changes the hold and the distances that go with it
+  * @equation none, bookkeeping
+  * @source this file
+  * @limits none
+  */
+ function relax(saved){
+  if(!hold)return
+  hold.restore(saved)
+  for(let i=0;i<count;i++)bounds(i)
+ }
+
  /** Pull and stiffness of all hairs at their present distances.
   * @param {Float64Array} distance - distance from skin point to loc point, one per hair from `start` on [mm]
   * @param {Float64Array} force - filled with the pull [N]
@@ -418,32 +549,16 @@ export function makeTies({hairs,contour,rest,sheetGive=0}){
   * @param {Float64Array} options.offset - distance to add per hair [mm]
   * @param {Uint8Array} options.alive - 0 for hairs that no longer hold [none]
   * @returns {number} sum of all pulls [N]
-  * @equation cubic curve in ln(1 + F/unit) between 41 points per hair, unit as in `makeTies`
+  * @equation see `read` and `pullAt`
   * @source see `makeTies`
   * @limits strand-table; a loose hair gives 0 and stiffness 0
   */
  function at(distance,force,stiffness,{start=0,offset=null,alive=null}={}){
   let sum=0
-  for(let i=0,j=start,row=0;i<count;i++,j++,row+=nodes){
-   const reach=distance[j]+(offset?offset[i]:0)
-   // A distance that is not a number must stay visible, so it is not taken for a loose hair.
-   if((alive&&!alive[i])||reach<=place[row]){force[j]=0;stiffness[j]=0;continue}
-   if(reach>=place[row+tableSteps]){
-    // The hair has started to flow. Rare, so the exact law is used.
-    const pull=forceAt(i,reach)
-    force[j]=pull;stiffness[j]=1/compliance(i,pull);sum+=pull
-    continue
-   }
-   let k=cell[i]
-   while(reach<place[row+k])k--
-   while(reach>=place[row+k+1])k++
-   cell[i]=k
-   const from=place[row+k],width=place[row+k+1]-from,t=(reach-from)/width,s=1-t
-   const a=slope[row+k]*width,b=slope[row+k+1]*width,rise=step[i]
-   const level=exp(k*rise+t*t*(3-2*t)*rise+t*s*(s*a-t*b))
-   const pull=unit[i]*(level-1)
-   force[j]=pull
-   stiffness[j]=unit[i]*level*(6*t*s*rise+a*s*(1-3*t)+b*t*(3*t-2))/width
+  for(let i=0,j=start;i<count;i++,j++){
+   if(alive&&!alive[i]){force[j]=0;stiffness[j]=0;continue}
+   const reach=distance[j]+(offset?offset[i]:0),pull=hold?pullAt(i,reach):read(i,reach,false)
+   force[j]=pull;stiffness[j]=firm
    sum+=pull
   }
   return sum
@@ -453,15 +568,16 @@ export function makeTies({hairs,contour,rest,sheetGive=0}){
   * @param {number} i - number of the hair [none]
   * @param {number} distance - distance between pore and loc point [mm]
   * @returns {number} stored energy [N mm]
-  * @equation integral of the pull over the distance, 4-point Gauss rule on 2 pieces per table step
+  * @equation integral of the pull over the distance, 4-point Gauss rule on 2 pieces per table step; with a hold over the distance less what the loc has let out
   * @source calculus
-  * @limits the slide in the follicle is counted as stored, see strand-slip-springy
+  * @limits the slide in the follicle is counted as stored, see strand-slip-springy; what was drawn out of the loc is lost to friction and not counted
   */
  function energy(i,distance){
-  const from=extension(i,0)
-  if(!(distance>from))return 0
+  const from=extension(i,0),force=hold?pullAt(i,distance):forceAt(i,distance)
+  if(!(force>0))return 0
+  if(hold)distance=extension(i,force)
   // Equal steps in ln(1 + F/unit) follow the bends of the curve. E = F d - integral of d dF.
-  const force=forceAt(i,distance),top=log(1+force/unit[i]),pieces=Math.ceil(2*top/step[i])
+  const top=log(1+force/unit[i]),pieces=Math.ceil(2*top/step[i])
   let complement=0
   for(let k=0;k<pieces;k++)for(const [x,w] of gauss){
    const level=(k+x)*top/pieces,pull=unit[i]*expm1(level)
@@ -477,8 +593,8 @@ export function makeTies({hairs,contour,rest,sheetGive=0}){
   * @source first point of the table
   * @limits none
   */
- const start=i=>place[i*nodes]
- return {count,start,coilN,give,extension,compliance,forceAt,parts,at,energy}
+ const start=i=>placeIn[i*nodes]
+ return {count,start,coilN,give,hold,extension,compliance,forceAt,parts,at,pullAt,take,rested,relax,energy}
 }
 
 /** Points and weights of a sum that replaces an integral from 0 to 1.

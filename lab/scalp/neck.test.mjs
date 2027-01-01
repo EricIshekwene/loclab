@@ -17,6 +17,12 @@ const engine=globalThis.LabEngine,view={camera:{center:[0,0,100],height:300,pitc
 const far=(a,b)=>max(...a.map((p,i)=>hypot(...p.map((v,k)=>v-b[i][k])))),shape=(sim,id='L01.06')=>structuredClone(sim.find(id).line)
 /** Where the root of a loc is now. */
 const root=(sim,id='L01.06')=>{const {shift,matrix}=sim.living.scalp.rootOf(id);return {shift:Array.from(shift),matrix:Array.from(matrix)}}
+/** Place of a point that moves with a neck: o = its middle at rest [mm], turn = axis times angle [rad]. */
+const carry=(p,o,{shift,turn})=>{
+ const angle=hypot(...turn),r=p.map((x,k)=>x-o[k]);if(!angle)return p.map((x,k)=>x+shift[k])
+ const e=turn.map(x=>x/angle),dot=e.reduce((s,x,k)=>s+x*r[k],0),c=Math.cos(angle),s=Math.sin(angle),across=[e[1]*r[2]-e[2]*r[1],e[2]*r[0]-e[0]*r[2],e[0]*r[1]-e[1]*r[0]]
+ return r.map((x,k)=>o[k]+shift[k]+x*c+across[k]*s+e[k]*dot*(1-c))
+}
 const pull=(sim,id,index,mm,steps=45)=>{
  const at=sim.hold({kind:'loc',id,index}),{n}=sim.find(id)
  for(let i=1;i<=steps;i++){sim.drag(at.map((v,c)=>v+n[c]*mm*i/steps));sim.integrate()}
@@ -157,6 +163,9 @@ test('a loc that is made of single hairs is calm in the hand and comes home, how
   }
   assert.ok(!sim.playing,'the clock never stopped');assert.ok(fastest<1,`${name}: a step ${fastest} times as large as weight and spring allow`);assert.ok(start<1.6,`${name}: a step ${start} times as large as the one before`)
   // A hair that is ready to fall carries no weight at rest. Once one did, came out at the first touch, and the loc stayed half a degree askew.
-  assert.ok(far(last,first)<.1,`${name}: at the end ${far(last,first)} mm from its place, ${h.L} mm long`);assert.equal(lost(),gone,`${name}: hairs came out although nobody pulled any more`)
+  // A hair that the loc has let out in the pull hangs slack afterwards. Then the loc rests where the others hold it, which the bundle finds on its own, on a skin that stands still.
+  const {site,load,roots}=scalp.sites.get('loc:'+id),{hold}=site.bundle,out=max(...hold.most.map((_,i)=>hold.out(i))),there=site.bundle.settle(load.force,load.moment),place=first.map(p=>carry(p,roots.neck,there))
+  assert.ok(there.converged&&far(last,place)<.1,`${name}: at the end ${far(last,place)} mm from where its hairs hold it, ${h.L} mm long`)
+  assert.ok(far(last,first)<(out>.05?.25:.1),`${name}: at the end ${far(last,first)} mm from its place, ${h.L} mm long, hairs let out by up to ${out} mm`);assert.equal(lost(),gone,`${name}: hairs came out although nobody pulled any more`)
  }
 })
