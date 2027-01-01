@@ -19,13 +19,15 @@ const options = Object.fromEntries(process.argv.slice(2).map(a => { const i = a.
 const out = path.resolve(options.out ?? 'measured'), runs = Number(options.runs ?? 3), [width, height] = (options.size ?? '1440x900').split('x').map(Number)
 mkdirSync(out, {recursive: true})
 
-// Counts the drawing calls of each picture and when it was drawn.
+// Notes when a picture was put on the page. What is drawn beside the page first
+// does not count.
 function watch() {
-  const frames = window.__frames = []
-  let calls = 0
+  const frames = window.__frames = [], {prototype} = WebGL2RenderingContext, {bindFramebuffer} = prototype
+  let calls = 0, beside = null
+  prototype.bindFramebuffer = function (target, buffer) { if (target !== this.READ_FRAMEBUFFER) beside = buffer; return bindFramebuffer.call(this, target, buffer) }
   for (const name of ['drawElements', 'drawArrays', 'drawElementsInstanced', 'drawArraysInstanced']) {
-    const own = WebGL2RenderingContext.prototype[name]
-    WebGL2RenderingContext.prototype[name] = function (...a) { calls++; return own.apply(this, a) }
+    const own = prototype[name]
+    prototype[name] = function (...a) { if (!beside) calls++; return own.apply(this, a) }
   }
   const tick = now => { if (calls) frames.push([now, calls]); calls = 0; if (window.__timing) requestAnimationFrame(tick) }
   window.__time = on => { window.__timing = on; if (on) { calls = 0; frames.length = 0; requestAnimationFrame(tick) } return performance.now() }

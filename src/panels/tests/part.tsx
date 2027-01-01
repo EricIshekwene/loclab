@@ -8,7 +8,7 @@ import {Button} from '@/components/ui/button'
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from '@/components/ui/select'
 import {saveJson} from '@/state/files'
 import {lab, useCase, useSettings} from '@/state/lab'
-import {lookAt, mark, type Marked} from '@/state/marks'
+import {lookAt, mark, turn, type Marked} from '@/state/marks'
 
 type Outcome = 'touching' | 'apart' | 'outside' | 'shed'
 interface Bundle {
@@ -79,10 +79,10 @@ function TwoHairs({count, done}: {count: number; done(): void}) {
   const [pair, setPair] = useState<Pair | null>(null), [side, setSide] = useState<'0' | '1'>('0'), [load, setLoad] = useState(.04), [limit, setLimit] = useState(.05)
   const [pulled, setPulled] = useState<Pulled | null>(null), [pose, setPose] = useState<keyof Pulled['poses']>('start')
   const show = async (index: number, look: boolean) => {
-    const next = await part<Pair>('pairAt', index)
+    const mine = look ? turn('part') : null, next = await part<Pair>('pairAt', index)
     if (!next) return
     setPair(next); setPulled(null); setPose('start')
-    if (look) { mark('part', next, Number(side)); lookAt(next) }
+    if (mine?.()) { mark('part', next, Number(side)); lookAt(next) }
   }
   useEffect(() => { void show(0, false) }, [])
   useEffect(() => { if (pair && !pulled) return; if (pulled) { const d = pulled.poses[pose]; if (d) mark('part', d, pulled.side) } }, [pose, pulled])
@@ -124,7 +124,7 @@ function TwoHairs({count, done}: {count: number; done(): void}) {
 
 function Places({total, counts}: {total: number; counts: Record<Outcome, number>}) {
   const [wanted, setWanted] = useState<Outcome | 'all'>('all'), [place, setPlace] = useState<Place | null>(null)
-  const show = async (id: number, look: boolean) => { const p = await part<Place>('placeAt', id); if (!p) return; setPlace(p); if (look) { mark('part', p); lookAt(p) } }
+  const show = async (id: number, look: boolean) => { const mine = look ? turn('part') : null, p = await part<Place>('placeAt', id); if (!p) return; setPlace(p); if (mine?.()) { mark('part', p); lookAt(p) } }
   useEffect(() => { void show(1, false) }, [])
   const step = async (from: number, by: number, only = wanted) => { const id = await part<number>('nextPlace', from, only === 'all' ? '' : only, by); if (id) void show(id, true) }
   const items = [{value: 'all', label: `All places, ${whole(total)}`}, ...(Object.keys(outcomes) as Outcome[]).map(o => ({value: o as string, label: `${outcomes[o]}, ${whole(counts[o])}`}))]
@@ -153,7 +153,7 @@ function Stuck({bundle, pairs, done}: {bundle: Bundle | null; pairs: number; don
   const [hair, setHair] = useState(''), [grips, setGrips] = useState<{id: string; other: string}[]>([]), [grip, setGrip] = useState(''), [load, setLoad] = useState(.04), [limit, setLimit] = useState(.05)
   const chosen = bundle?.hairs.some(h => h.id === hair) ? hair : bundle?.hairs[0]?.id ?? '', held = grips.some(g => g.id === grip) ? grip : grips[0]?.id ?? ''
   useEffect(() => { if (!chosen) { setGrips([]); return } let live = true; void part<typeof grips>('gripsOf', chosen).then(g => { if (live && g) setGrips(g) }); return () => { live = false } }, [chosen, bundle])
-  const show = async (id: string, link: string, look: boolean) => { const g = await part<Marked | null>('group', id, link); if (g) { mark('part', g); if (look) lookAt(g) } }
+  const show = async (id: string, link: string, look: boolean) => { const mine = turn('part'), g = await part<Marked | null>('group', id, link); if (g && mine()) { mark('part', g); if (look) lookAt(g) } }
   const act = async (action: string, look = false) => {
     const r = await lab.act('Working out the bundle', 'part', 'bundle', action, {hair: chosen, grip: held, load, limit}) as Bundle | undefined
     if (r) { done(); if (r.hairs.length || action === 'pull') await show(action === 'pull' ? chosen : r.hairs.some(h => h.id === chosen) ? chosen : r.hairs[0]?.id ?? '', held, look) }

@@ -16,6 +16,9 @@ export const limits=[
   why:'Near a border of two head areas a layer such as the temple muscle fades out to nothing.',effect:'It is still drawn, but too thin to see.',evidence:'derived'},
  {id:'colour-range',where:'skinColour',what:'Lightness outside 15 to 60 is moved to the nearest end. Above 50 the hue of 50 is kept.',
   why:'The published palette stops at 50.',effect:'Very dark or very light settings keep the nearest known hue.',evidence:'assumption'},
+ {id:'lip-colour',where:'lipColours',what:'Lips have the chroma of the skin and a hue angle 15 degrees redder. The upper lip is 3 L* darker than the skin, the lower one 4 L* lighter.',
+  why:'For Black women the source says: redder, same chroma, same lightness on average. It gives no numbers. 15 degrees lead from the skin to the hue angle of 43 degrees measured on 1,000 Korean women. The split into a darker upper and a lighter lower lip is a habit of photos, set by eye.',
+  effect:'One usual colour. Real lips differ much from person to person, also with patches.',evidence:'assumption'},
  {id:'colour-cut',where:'labToRGB',what:'Colours that a screen cannot show are cut to 0 or 1 per channel.',
   why:'sRGB is smaller than CIELAB.',effect:'None for skin between L* 15 and 60.',evidence:'derived'},
  {id:'default-tone',where:'skinPatch, ruledSkin, layerColours',what:'Without a skinTone setting L* 30 is used.',
@@ -26,8 +29,8 @@ export const limits=[
   why:'A byte has 256 steps.',effect:'None with the numbers used now: tones run from 0.18 to 0.98.',evidence:'derived'},
  {id:'layer-colours',where:'layerLook, follicleTubes',what:'All layer colours and all wetness values (`rough`) are chosen by eye. Dermis and bone started from measured colours, then the dermis was made warmer and lighter (#C4B1B4 to #CDAB9E) and the bone lighter and pinker (#C0B094 to #E0C9B2). Horn, fat, galea, loose layer, lining, muscle, marrow, root and gland never had a measured start.',
   why:'No colour values exist for fresh scalp fat, galea or loose layer (08, Not found). The measured graft and dry bone looked grey next to photos of fresh tissue.',effect:'The cutaway is a teaching picture, not a colour reference.',evidence:'assumption'},
- {id:'skull-parts',where:'layerLook',what:'The skull is drawn as 30 % outer plate, 45 % spongy middle, 25 % inner plate.',
-  why:'The research has the whole thickness only.',effect:'Look of the bone only.',evidence:'assumption'},
+ {id:'skull-parts',where:'layerLook, marrowAt in skin-material.js',what:'The share of marrow in the bone follows one measured curve for the whole head: 80 % in the middle, at 49 % of the depth, and 10 % at both faces. Places with less than 10 to 30 % are drawn as solid plates, which makes the outer plate about 15 % and the inner one about 17 % of the thickness (the same study counted 19 and 15 %).',
+  why:'The curve was measured in the parietal bone, the bone under the crown, of four men of 76 to 86 years (Alexander et al. 2017, ARL-TR-7962). The pores of the plates are 0.09 mm wide, too fine for this picture.',effect:'The bone of the forehead has less marrow (72 %), deeper down, and a thicker inner plate (34 %). Younger people may have less marrow. Look of the bone only, no force uses it.',evidence:'measured'},
  {id:'cut-floor',where:'cutaway, floorDepth, top, floorOf',what:'In the head the window ends on the bone surface. The steps of the floor take 38, 10, 14, 20 and 18 % of its length. Each step lies at most 0.06 mm (or a quarter of the layer) under the top of its layer, the wall between two steps takes 3.5 % of the length, the last one 1.2 %.',
   why:'Each step shows one layer from above.',effect:'The steps are a display choice, no surgeon cuts like this.',evidence:'assumption'},
  {id:'cut-skirt',where:'cutaway, addRim',what:'In the head the walls go on 0.3 mm under the floor. Round the opening a brown strip runs under the skin, 0.015 mm deep at the rim and 0.2 mm deep 1 mm outside, and a second hidden wall stands there.',
@@ -118,6 +121,19 @@ export function skinColour(lightness){
  const low=palette[k],high=palette[k+1],t=min(1,max(0,(light-low[0])/(high[0]-low[0])))
  const a=low[1]+(high[1]-low[1])*t,b=low[2]+(high[2]-low[2])*t
  return {lab:[light,a,b],...labToRGB(light,a,b)}
+}
+
+/** Colours of the lips that go with a skin.
+ * @param {number} lightness - L* of the skin [L*]
+ * @returns {object} {upper, lower}: each with lab [CIELAB], linear RGB [0-1] and an sRGB text [none]
+ * @equation chroma of the skin; hue angle 15 degrees redder; L* 3 darker for the upper lip, 4 lighter for the lower one
+ * @source Baras et al., 914 women, 238 of them American Black (report in Dermatology News, mdedge.com/content/lips-color-characteristics-appear-vary-ethnicity-age): lips redder than the skin round them, no difference in chroma, and only in American Black women none in lightness. Hue angle 43 degrees of 1,000 lips (PMC10776892)
+ * @limits see limits: lip-colour
+ */
+export function lipColours(lightness){
+ const {lab:[light,a,b]}=skinColour(lightness),chroma=Math.hypot(a,b),hue=Math.atan2(b,a)-15*Math.PI/180
+ const [upper,lower]=[light-3,light+4].map(l=>({lab:[l,chroma*Math.cos(hue),chroma*Math.sin(hue)],...labToRGB(l,chroma*Math.cos(hue),chroma*Math.sin(hue))}))
+ return {upper,lower}
 }
 
 /** Convert a CIELAB colour to linear RGB and to sRGB text.

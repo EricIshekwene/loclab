@@ -200,7 +200,8 @@ export interface CaseState {
 export interface Notice { text: string; kind: 'info' | 'warning' }
 
 export type ToSim =
-  | {kind: 'start'; scalp: ArrayBuffer | null; ports: MessagePort[]}
+  // `scalp` is the address of the head's data. Without it locs have nothing to lie on.
+  | {kind: 'start'; scalp: string | null; ports: MessagePort[]}
   // The views show one head. With `own` a view keeps the case that it had before.
   | {kind: 'open'; workspace: Workspace; change?: Settings; own?: boolean; ticket: number}
   | {kind: 'call'; workspace: Workspace; method: string; args: unknown[]; ticket: number}
@@ -216,7 +217,7 @@ export type FromSim =
   | {kind: 'notices'; workspace: Workspace; notices: Notice[]}
   // Locs are growing for the request with this ticket: the day that all of them have reached, first and last day.
   | {kind: 'progress'; workspace: Workspace; ticket: number; day: number; from: number; to: number}
-  | {kind: 'ready'}
+  | {kind: 'ready'; error?: string}
 
 // The exact root hairs of one loc for the contact solver: centre lines, radii
 // and which hairs have a free tip.

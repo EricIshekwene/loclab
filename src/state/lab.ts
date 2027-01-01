@@ -126,7 +126,7 @@ class Lab {
   private started = false
   // Done once the first case is there. Nothing can be asked before that.
   private begun: Promise<unknown> = new Promise(() => {})
-  private readonly watchers = new Set<() => void>()
+  private readonly watchers = new Set<() => (() => void) | void>()
   private readonly tasks: Task[] = []
   private readonly shownWaiters: (() => void)[] = []
   private readonly views = new Map<string, ReturnType<Viewer['rig']['view']>>()
@@ -209,9 +209,8 @@ class Lab {
       hover: (_hit, aim) => { if (this.state.tool === 'hair') void this.point(aim) },
       view: () => this.look(),
       frame: () => {
-        const {first, done} = viewer.hair.progress
-        store.set({shapes: first, hairs: viewer.hair.complete ? 1 : Math.min(.99, done)})
-        for (const watcher of this.watchers) watcher()
+        const {first, done} = viewer.hair.progress, hairs = viewer.hair.complete ? 1 : Math.min(.99, done), then = [...this.watchers].map(watcher => watcher())
+        return () => { store.set({shapes: first, hairs}); for (const put of then) put?.() }
       },
       shown: () => { if (viewer.hair.progress.first === 1) for (const go of this.shownWaiters.splice(0)) go() },
       trouble: message => store.set({broken: message}),
@@ -421,7 +420,8 @@ class Lab {
 
   // ---- The 3D view -----------------------------------------------------------------------------
 
-  onFrame(watcher: () => void) { this.watchers.add(watcher); return () => { this.watchers.delete(watcher) } }
+  // Called for every picture. An answer that is a function is called when that picture is on the page.
+  onFrame(watcher: () => (() => void) | void) { this.watchers.add(watcher); return () => { this.watchers.delete(watcher) } }
   face(direction: Direction, now = false) {
     this.viewer.go(direction, now)
     this.remember()

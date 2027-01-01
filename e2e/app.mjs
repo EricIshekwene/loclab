@@ -73,7 +73,7 @@ export class Studio {
   async finished() { await this.still(); await this.page.evaluate(() => Promise.race([lab.viewer.whenSettled(), new Promise(r => setTimeout(r, 30000))])) }
 
   // The case that a test starts from.
-  async given(change) { await this.page.evaluate(change => lab.apply(change), change); await this.still() }
+  async given(change, timeout) { await this.page.evaluate(change => lab.apply(change), change); await this.still(timeout) }
 
   // ---- Reading -------------------------------------------------------------------
 
@@ -273,13 +273,15 @@ export class Studio {
     })
   }
   // The view as it opens: the subject whole and large, nothing over it, few controls.
-  async opening() {
+  async opening(most = 18) {
     const {inside, fills} = await this.framed(), list = await this.controls()
     expect(inside, 'all of it is on screen').toBe(1)
     expect(fills, 'as large as the free part of the screen').toBeGreaterThan(.85)
     expect(await this.free(), 'nothing lies over it').toBe(1)
-    expect(list.length, list.join(' · ')).toBeLessThanOrEqual(18)
+    expect(list.length, list.join(' · ')).toBeLessThanOrEqual(most)
   }
+  // A field that is open: does it wait for the keyboard, or for a tap first?
+  async awaits(field, ready) { await expect(field).toBeVisible(); if (ready) await expect(field).toBeFocused(); else await expect(field).not.toBeFocused() }
   async landed() { await this.page.waitForFunction(() => !lab.viewer.rig.busy, null, {timeout: 15000, polling: 40}) }
 
   // ---- Files ------------------------------------------------------------------------------

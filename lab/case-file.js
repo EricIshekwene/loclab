@@ -76,9 +76,8 @@ export function checkedCase(record, legacy = false) {
   check(Array.isArray(locks) && new Set(locks).size === locks.length && locks.every(k => lockable.includes(k)))
   check(Array.isArray(pair) && pair.length === 2 && adjacent(...pair.map(id => grid.find(h => h.id === id))))
   if (record.events === undefined) return {settings, edits, locks, pair}
-  // What is done to the head on certain days. Its own sentences say what is wrong with it.
+  // What is done to the head on certain days. Its own sentences say what is wrong with it. Locs of the older kind carry it along.
   const events = checkEvents(record.events)
-  check(!events.length || settings[switchKey] === true, 'Only locs that are made of their own hairs know care on a certain day.')
   careOf(events, grid, () => 1)
   return {settings, edits, locks, pair, events}
 }

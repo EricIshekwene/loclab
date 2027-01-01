@@ -61,13 +61,8 @@ export class SimClient {
       ports.push(port2)
       return worker
     })
-    fetch(scalpUrl).then(r => {
-      if (!r.ok) throw Error('The head data could not be loaded.')
-      return r.arrayBuffer()
-    }).then(
-      scalp => this.send({kind: 'start', scalp, ports}, [scalp, ...ports]),
-      error => this.broken(error.message),
-    )
+    // It loads the head by itself, because the page's own thread is busy at the start.
+    this.send({kind: 'start', scalp: new URL(scalpUrl, location.href).href, ports}, ports)
   }
 
   private failure: string | null = null
@@ -88,7 +83,7 @@ export class SimClient {
       this.listener.strands(m)
     } else if (m.kind === 'pose') this.listener.pose(m)
     else if (m.kind === 'state') this.listener.state(m)
-    else if (m.kind === 'ready') this.began()
+    else if (m.kind === 'ready') { if (m.error) this.broken(m.error); else this.began() }
     else if (m.kind === 'notices') this.listener.notices(m.notices)
     else if (m.kind === 'progress') { this.growing = m.ticket; this.listener.progress?.({day: m.day, from: m.from, to: m.to}) }
     else {

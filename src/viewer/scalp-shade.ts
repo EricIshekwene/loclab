@@ -13,7 +13,6 @@ export class ScalpShade {
   private readonly texture = new THREE.DataTexture(new Uint8Array(shadeSize * shadeSize), shadeSize, shadeSize, THREE.RedFormat)
   private readonly worker = new ShadeWorker({name: 'scalp shade'})
   private busy = false
-  private next: Tile[] | null = null
   onchange: (() => void) | null = null
 
   constructor() {
@@ -27,14 +26,13 @@ export class ScalpShade {
       t.needsUpdate = true
       shadeUniforms.uShaded.value = true
       this.onchange?.()
-      if (this.next) { const tiles = this.next; this.next = null; this.set(tiles) }
     }
   }
-  get settled() { return !this.busy && !this.next }
-  // An empty list turns the shading off, as for old cases without real roots.
+  get settled() { return !this.busy }
+  // An empty list turns the shading off, as for old cases without real roots. A new
+  // one may come only when the last one is done, see turns.ts.
   set(tiles: Tile[]) {
-    if (!tiles.length) { this.next = null; if (shadeUniforms.uShaded.value) { shadeUniforms.uShaded.value = false; this.onchange?.() } return }
-    if (this.busy) { this.next = tiles; return }
+    if (!tiles.length) { if (shadeUniforms.uShaded.value) { shadeUniforms.uShaded.value = false; this.onchange?.() } return }
     this.busy = true
     this.worker.postMessage(tiles)
   }

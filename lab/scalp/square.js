@@ -61,7 +61,7 @@ export const limits = [
   {id: 'square-edge', where: 'boxOf', what: 'The square stops at the edge of the hair.', why: 'There are no roots beyond it.', effect: 'A place near the hairline is moved until the whole square fits.', evidence: 'derived'},
   {id: 'square-place', where: 'Square.diary', what: 'A hair that was pulled out is missing only in the square in which it was pulled.', why: 'A hair is known by its number in the square.', effect: 'A square that overlaps an earlier one shows all its hairs. The earlier one still has its empty holes when the square goes back there.', evidence: 'derived'},
   {id: 'square-cut', where: 'standOf', what: 'All hair was cut to one length on day 0. From then on every hole keeps its own time.', why: 'The length is something to set.', effect: 'The ends are even on day 0.', evidence: 'assumption'},
-  {id: 'square-care', where: 'eventsHere', what: 'Of what is done to the head on certain days, three things reach the hair of the square: cutting loose hair, a sudden shedding and the birth of a child. Washing, sleep and rain do not.', why: 'The solved patch is a picture at rest.', effect: 'After a wash or a night the hair of the square lies as before.', evidence: 'derived'},
+  {id: 'square-care', where: 'eventsHere', what: 'Of what is done to the head on certain days, three things reach the hair of the square: cutting loose hair, a sudden shedding and the birth of a child. Washing, sleep and rain do not. On a head whose locs are not made of their own hairs, the list changes only the square.', why: 'The solved patch is a picture at rest, and the locs of the older kind have no single hairs to cut or to shed.', effect: 'After a wash or a night the hair of the square lies as before. Locs of the older kind carry the list along unchanged, and it counts for them from the moment they are made of their own hairs.', evidence: 'derived'},
   {id: 'square-curve', where: 'Square.findHair', what: 'The pointer looks at straight pieces of half a millimetre. The picture draws a smooth curve through the same points.', why: 'Speed.', effect: 'Up to 0.03 mm, less than half a hair.', evidence: 'derived'},
   {id: 'square-cover', where: 'Square.findHair', what: 'As soon as the pointer covers a hair, only a hair in front of it can still win.', why: 'The hand takes what the eye sees under the pointer.', effect: 'A hair a little beside the pointer is taken only when none lies under it.', evidence: 'derived'},
   {id: 'square-stub', where: 'Square.standing', what: 'On the day on which a hair snaps or is cut, its stub is drawn to its last whole piece of about half a millimetre.', why: 'The drawing of the day stays, only pieces of it are hidden.', effect: 'The stub looks up to half a millimetre too short until the next day.', evidence: 'derived'},
@@ -380,13 +380,20 @@ export class Square extends Simulation {
    * @param {object} next - settings that come [as in lab/settings.js]
    * @returns {undefined} changes events, gone and living
    * @equation none, `eventsFor` in lab/design.js
-   * @source this file
+   * @source `Simulation.keepCare`
    * @limits square-care
    */
   keepCare(next = this.settings) {
-    this.events = eventsFor(this.events, this.settings, next)
     this.keepLost()
+    super.keepCare(next)
   }
+  /** Whether the hair of this view takes notice of what is done on certain days.
+   * @returns {boolean} always: the square shows single hairs, whatever the locs of the head are made of [none]
+   * @equation none, bookkeeping
+   * @source this file
+   * @limits square-care
+   */
+  get heedsCare() { return true }
   /** Shows the square on the head that was on screen in another view. That is one step to undo. The same head keeps its pose.
    * @param {object} other - the case of the other view [none]
    * @returns {boolean} whether the hair had to be made anew [none]

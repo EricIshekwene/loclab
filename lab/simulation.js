@@ -65,7 +65,7 @@ const kindNames = ['root', 'wound', 'loose']
 export const limits = [
   {id: 'case-one-hand', where: 'Simulation.hold', what: 'There is one hand at a time.', why: 'A pointer is one hand, and the scalp solves one place hair by hair.', effect: 'Holding a loc at its root with one hand while the other pulls cannot be tried yet.', evidence: 'derived'},
   {id: 'case-hair-alone', where: 'Simulation.pullHair', what: 'A hair from the scalp is on its own in the hand. It touches the skin and the other locs, but not the hairs of its own loc, and the loc does not hold it back.', why: 'How strongly a loc holds one of its hairs was never measured.', effect: 'In a real loc the pull at the root is smaller than the pull of the hand.', evidence: 'assumption'},
-  {id: 'case-run-down', where: 'Simulation.runOut', what: 'When a hand has started the clock of a case that stood still, it runs on for half a second to forty seconds after the hand has opened, until skin and locs are at rest and loose hair has fallen.', why: 'Skin and hair need time to come back. After a hard pull the skin takes about half a minute.', effect: 'What still creeps after forty seconds stops where it is and goes on when time runs again. That can be so after a pull of minutes.', evidence: 'derived'},
+  {id: 'case-run-down', where: 'Simulation.runOut', what: 'When a hand has started the clock of a case that stood still, it runs on for half a second to forty seconds after the hand has opened, until skin and locs are at rest and loose hair has fallen.', why: 'Skin and hair need time to come back. After a hard pull the skin takes about half a minute.', effect: 'What still creeps then stops where it is and goes on when time runs again: 0.03 to 0.08 mm after a pull of one to thirteen seconds on a hair, see scalp-asleep in lab/scalp/index.js.', evidence: 'derived'},
   {id: 'case-still', where: 'Simulation.stir', what: 'In a case that stands still, time runs only for what a hand touches: the skin, the held loc or hair, and every loc that is pushed or taken along. All other locs keep the shape that they are drawn with, and the locs of a turned head hang as if it stood upright.', why: 'The case shows the locs as they were grown. Whoever wants them to hang and swing lets the case run.', effect: 'After a change of weight, stiffness or gravity a loc moves to its new balance only when it is touched or when the case runs.', evidence: 'derived'},
   {id: 'case-place', where: 'Simulation.comeHome, Simulation.poseOf', what: 'When something else interrupts a case that stands still while a loc is held or swings, skin and locs go to their places in one step. Undo steps and files have the locs there as well, and time runs on after they are opened until the skin is at rest.', why: 'Without time no loc can hang in the air.', effect: 'A loc jumps home when a setting is changed in the few seconds after a pull.', evidence: 'derived'},
   {id: 'case-spread', where: 'Simulation.spread, Simulation.settleContact', what: 'When both locs are drawn apart at once, the skin under them stays at rest. Locs that were drawn or pushed apart stay where they are as if clips held them, until a hand touches them or the case runs.', why: 'The scalp knows one hand at a time.', effect: 'The part looks a little wider than it would be on skin that gives way. The pull is a few hundredths of a newton.', evidence: 'assumption'},
@@ -124,7 +124,7 @@ export class Simulation {
     this.settings = this.dressed({...base, patch: this.independent})
     this.locks = this.usualLocks()
     this.edits = {}
-    // What is done to the head on certain days, see lab/hair/events.js. Only locs of the growth engine know it.
+    // What is done to the head on certain days, see lab/hair/events.js. Who takes notice of it: `heedsCare`.
     this.events = []
     this.touched = new WeakMap() // grown locs whose hairs a hand has taken today, see `handled`
     this.pair = crownPair.slice()
@@ -571,7 +571,17 @@ export class Simulation {
     const census = JSON.stringify([s.seed, s.count, s.pattern, s.fibreDensity, s.arealRoots, ...(grown(s) ? countedBy(s) : [])])
     if (!saved && this.census && census !== this.census) living.forget()
     this.census = census
-    living.plant({strands: this.strands, settings: s, gravity: this.generatedAt, saved})
+    living.plant({strands: this.strands, settings: s, gravity: this.generatedAt, density: this.formedWith.density, saved})
+  }
+  /** What the scalp has to bear now: the locs on show, the head, and what the locs weigh.
+   * @returns {object} {strands, head, gravity, density, firm}, see `step` in lab/scalp/index.js [mm, none, m/s2, kg/m3, ratio]
+   * @equation none, bookkeeping
+   * @source this file
+   * @limits none
+   */
+  get bearing() {
+    const {gravity, density, stiffness} = this.settings
+    return {strands: this.strands, head: this.head(), gravity, density, firm: firmness(stiffness)}
   }
   /** Shows the pair on its pieces of scalp, or the whole head. The skin goes back to rest first when other locs come into view.
    * @returns {undefined} changes strands and living
@@ -834,14 +844,14 @@ export class Simulation {
   // ---- Care on certain days --------------------------------------------------
 
   /** Everything that is done to this head on certain days: the list of the case, and what hands did to single hairs since the head was last grown, as events of today.
-   * @returns {object[]} list as `checkEvents` in lab/hair/events.js gives it; empty for locs of the older kind [none]
+   * @returns {object[]} list as `checkEvents` in lab/hair/events.js gives it [none]
    * @equation none, bookkeeping
    * @source `lost` in lab/scalp/host.js
-   * @limits none
+   * @limits locs of the older kind carry the list along, what hands did to their hairs is only in the scalp's diary
    */
   get care() {
     const {living, settings: s, events} = this, lost = grown(s) && living ? living.lost().filter(e => e.stubMm < Infinity) : []
-    if (!lost.length) return grown(s) ? events : []
+    if (!lost.length) return events
     const groups = new Map()
     for (const {owner, serial, state, stubMm, kept} of lost) {
       const out = state === 'out', name = [owner, out, kept].join()
@@ -852,6 +862,13 @@ export class Simulation {
     }
     return checkEvents([...events, ...groups.values()])
   }
+  /** Whether the hair of this view takes notice of what is done on certain days.
+   * @returns {boolean} true for locs that are made of their own hairs; the square of scalp always does [none]
+   * @equation none, bookkeeping
+   * @source this file
+   * @limits none
+   */
+  get heedsCare() { return grown(this.settings) }
   /** Before a head is grown again: what hands did to its hairs goes into the list, so that it stays done, and the scalp begins a new diary. What the next head cannot know is dropped.
    * @param {object} next - settings of the head that comes [as in lab/settings.js]
    * @returns {undefined} changes events and living
@@ -860,11 +877,10 @@ export class Simulation {
    * @limits none
    */
   keepCare(next = this.settings) {
-    if (!grown(this.settings)) return
     const {care} = this, kept = eventsFor(care, this.settings, next), gone = care.length - kept.length
     if (gone) this.notice(gone + (gone > 1 ? ' entries of the care list name' : ' entry of the care list names') + ' locs or hairs that this head does not have, so ' + (gone > 1 ? 'they are' : 'it is') + ' gone. Undo brings the list back.')
     this.events = gone ? checkEvents(kept) : care
-    this.living?.forget()
+    if (grown(this.settings)) this.living?.forget()
   }
   /** Sets the whole list of what is done to this head on certain days. One step to undo. Entries of later days wait for their day.
    * @param {object[]} list - events, see lab/hair/events.js [none]
@@ -875,7 +891,7 @@ export class Simulation {
    */
   setEvents(list) {
     const {settings: s} = this
-    if (!grown(s)) throw Error('Care on a certain day needs locs that are made of their own hairs.')
+    if (!this.heedsCare) throw Error('Care on a certain day needs locs that are made of their own hairs.')
     const events = checkEvents(list)
     careOf(events, partition(s), () => 1) // names a loc that is not on this head
     if (sameValue(events, this.events)) return
@@ -1267,7 +1283,7 @@ export class Simulation {
     const {living, solver, released} = this
     solver.homeward()
     if (!living.scalp.quiet) {
-      living.still({strands: this.strands, head: this.head(), gravity: this.settings.gravity}, released)
+      living.still(this.bearing, released)
       solver.homeward()
       living.carry(released); this.resetHairFrames()
     }
@@ -1299,10 +1315,12 @@ export class Simulation {
       if (this.recording.frames.length === recordLimit) this.finishRecording()
     }
     if (this.ticks % 15 === 0) { this.measure(); this.touch('state') }
-    else if (!this.living || !this.solver.quiet) {
+    else if (!this.living) {
       const now = clearance(this.strands)
       this.raisePeaks(now, this.engine.metrics(this.strands, this.facade).maxSkinIntrusion)
     }
+    // The rods know how deep they are in each other and in the skin, and keep their length.
+    else if (!this.solver.quiet) this.raisePeaks({overlap: this.solver.overlap, strain: 0}, this.solver.inSkin)
     this.moved()
     const {stopping: end, living} = this
     if (end && !this.grip && (this.ticks >= end.last || this.ticks >= end.first && living.scalp.quiet && !living.pieces.length && !this.pulled.busy && this.solver.quiet)) this.pause()
@@ -1343,7 +1361,7 @@ export class Simulation {
     if (taken?.parts) pulled.put(taken.id, structuredClone(taken))
     else if (taken && !this.released.some(r => r.id === taken.id)) this.released = [...this.others(), structuredClone(taken)]
     if (snag?.first) living.begin()
-    const lost = living ? living.step({strands, head: before, gravity, hand, firm: firmness(this.settings.stiffness), calm: this.solver.quiet}, this.released) : []
+    const lost = living ? living.step({...this.bearing, hand, calm: this.solver.quiet}, this.released) : []
     this.position.fromArray(p); this.rotation.fromArray(q)
     const head = this.head()
     if (living) { this.solver.still = resting; this.solver.upright = resting && this.staticPose }
@@ -1541,9 +1559,8 @@ export class Simulation {
     const target = moveHand(grip.at, grip.target, dt, kind === 'hair' ? handed.hairSpeed : handed.speed).slice()
     if (grip.surface) {
       // The hand holds only a hair. Through it the hand pulls the loc along, and the loc pulls its root.
-      const record = this.pulled.find(id), h = this.strands.find(t => t.id === record?.owner), {strands} = this
+      const record = this.pulled.find(id), h = this.strands.find(t => t.id === record?.owner), world = this.bearing
       if (!h) return out
-      const world = {strands, head: this.head(), gravity: this.settings.gravity}
       Object.assign(out, this.pulled.plan(record, target, {h, settings: scalpOf(this.settings), lifts: at => living.scalp.lifts(world, h.id, at), readings: living.scalp.readings}))
       if (first) { out.snag.first = true; grip.first = false }
       return out
@@ -2004,7 +2021,7 @@ export class Simulation {
     this.takeHair(serial)
     const f = this.currentHair(), hand = living.grab(f, f.state.line.length - 1)
     living.begin()
-    const {event, curve} = living.scalp.pluck({strands: this.strands, head: this.head(), gravity: this.settings.gravity}, hand)
+    const {event, curve} = living.scalp.pluck(this.bearing, hand)
     this.afterHand(living.take(this.released))
     this.changed = true
     if (event) this.notice(event.type === 'release' ? called(event.hair) + ' came out by its root at ' + force(event.forceN) + '.' : called(event.hair) + ' snapped ' + event.arcMm.toFixed(1) + ' mm above the skin at ' + force(event.forceN) + '.')

@@ -290,12 +290,13 @@ export function locStiffness({radius,square,density=fixed.locDensity},settings){
 
 /** Density of a loc with its water.
  * @param {number} wetness - 0 dry, 1 soaked [share]
+ * @param {number} dry - density of the dry loc [g/cm3]
  * @returns {number} density [g/cm3]
- * @equation density = 0.23 (1 + 1.2 wetness)
+ * @equation density = dry (1 + 1.2 wetness)
  * @source 07-W04 and 07-W11 through evidence.js, as `locWeight` in bundle.js
  * @limits an even density along the loc
  */
-export const wetDensity=wetness=>fixed.locDensity*(1+(fixed.wetWeight-1)*wetness)
+export const wetDensity=(wetness,dry=fixed.locDensity)=>dry*(1+(fixed.wetWeight-1)*wetness)
 
 /** Weight of one gram, for readers who think in grams.
  * @returns {number} weight [N]

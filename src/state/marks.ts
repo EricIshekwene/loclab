@@ -5,8 +5,18 @@ import {lab} from './lab'
 export const orange = 0xe0662f, blue = 0x2e7cc2
 export interface Marked { lines: {side: number; points: number[][]}[]; marks: {side: number; at: number[]}[]; owner?: string | null }
 
+// Hairs that are still being looked up give way when others were marked or all
+// were hidden meanwhile. Ask for a turn first, then draw only if it still counts.
+const turns = new Map<string, number>()
+export function turn(name: string) {
+  const mine = (turns.get(name) ?? 0) + 1
+  turns.set(name, mine)
+  return () => turns.get(name) === mine
+}
+
 export function mark(name: string, drawing: Marked | null, first = 0) {
   const {extras} = lab.viewer
+  turn(name)
   extras.clear(name)
   if (drawing) {
     for (const side of [0, 1]) extras.lines(`${name}:${side}`, drawing.lines.filter(l => l.side === side).map(l => l.points), side === first ? orange : blue, {width: .09, least: 2.4, over: true})

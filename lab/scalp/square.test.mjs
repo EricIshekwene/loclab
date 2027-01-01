@@ -178,7 +178,8 @@ test('a hair that was pulled out is missing until the clock of its hole brings t
   pull(square, k, 900, .1, () => square.living.lost().length && 'stop')
   assert.equal(square.living.lost()[0].state, 'out', 'this one snapped, take another')
   square.letGo()
-  for (let i = 0; i < 900 && square.playing; i++) square.integrate()
+  // The clock stops at the latest 40 seconds after a hand has let go.
+  for (let i = 0; i < 3700 && square.playing; i++) square.integrate()
   assert(!square.playing)
   // On the same day the drawing stays the same, the hair is only hidden.
   assert.equal(square.stand.lengths[k], before[k]); assert.equal(square.standing(k), 0)
@@ -234,6 +235,36 @@ test('a stub grows on, and what is done to loose hair on certain days reaches th
   // Two to three months after a sudden shedding many holes are empty.
   head.setEvents([{day: 0, kind: 'shed', share: 40}]); head.grow({ageDays: 100}); cut.adopt(head)
   assert(standing(cut) < .9 * standing(fresh({ageDays: 100, 'square.v': 1.95})), `${standing(cut)} hairs`)
+})
+
+test('care on a certain day works in the square on every head, and the head carries its list along', () => {
+  const square = fresh({ageDays: 200}), longest = s => max(...s.stand.lengths), whole = longest(square), {steps} = square
+  assert(!square.settings['hair.on'] && whole > 50, `${whole} mm`)
+  const id = square.addEvent({day: 100, kind: 'cutloose', mm: 5}), cut = longest(square)
+  // A hundred days grow about 34 mm, and no hair of this head grows twice as fast as the mean.
+  assert(cut < 5 + 100 * .6 && cut < .75 * whole, `${cut} instead of ${whole} mm`); assert.equal(square.steps, steps + 1)
+  square.undo(); assert.equal(longest(square), whole); square.redo(); assert.equal(longest(square), cut)
+  // A later day, another place, a preview and a file know it too.
+  square.addEvent({day: 300, kind: 'shed', share: 40}); assert.equal(longest(square), cut)
+  const file = plain(square.snapshot()), other = new Square(engine).open()
+  other.restore(file); assert.equal(longest(other), cut); assert.deepEqual(other.events, square.events)
+  const later = square.look({ageDays: 400}).stand.lengths; square.grow({ageDays: 400}); assert.deepEqual(square.stand.lengths, later)
+  assert.equal(square.events.length, 2); square.undo()
+  // Locs of the older kind are the same with and without the list, and still can't be given one.
+  const pair = new Simulation(engine, 'pair').open({ageDays: 200}), shape = sim => JSON.stringify(sim.inventory.map(h => [h.line, h.L, h.r])), was = shape(pair)
+  pair.adopt(square); assert.equal(shape(pair), was); assert.deepEqual(pair.events, square.events)
+  assert.throws(() => pair.addEvent({kind: 'wash'}), /made of their own hairs/)
+  const saved = plain(pair.snapshot({camera: {center: [0, 8, 53], height: 300, yaw: 0, pitch: 0}})), again = new Simulation(engine, 'pair'); again.restore(saved)
+  assert.deepEqual(again.events, square.events); assert.equal(shape(again), was)
+  assert.equal(square.adopt(again), false); assert.equal(longest(square), cut)
+  // The list counts for the locs from the moment they are made of their own hairs, and stays when they are not any more.
+  again.set('hair.on', true); assert.deepEqual(again.events, square.events)
+  again.setEvents([...again.events, {day: 150, kind: 'cut', fromTipMm: 20, where: {locs: ['L01.06']}}, {day: 160, kind: 'pluck', holes: [3, 4], where: {locs: ['L01.06']}}])
+  again.set('hair.on', false); assert.deepEqual(again.events.map(e => e.kind), ['cutloose', 'cut', 'shed'])
+  again.undo(); assert.equal(again.events.length, 4)
+  // What names a loc is gone with the parting, and what was done to the whole head stays.
+  square.setEvents([...square.events, {day: 150, kind: 'cut', fromTipMm: 20, where: {locs: ['L01.06']}}]); square.set('count', 100); assert.deepEqual(square.events.map(e => e.kind), ['cutloose', 'shed'])
+  square.undo(); square.removeEvent(id); assert.equal(longest(square), whole)
 })
 
 test('undo, a saved file and a replay give the same numbers to the last digit', () => {

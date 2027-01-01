@@ -11,11 +11,13 @@ import {Simulation} from './simulation.js'
 createRequire(import.meta.url)('../sim-engine.js')
 const engine = globalThis.LabEngine
 const recorded = JSON.parse(gunzipSync(readFileSync(new URL('./fixtures/before-split.json.gz', import.meta.url))))
+// Locs weighed 130 kg/m³ then. A new case starts from 230, which changes how they hang.
+const then = {density: 130}
 const run = (sim, steps) => { for (let i = 0; i < steps; i++) sim.integrate() }
 
 const scenarios = {
   pair: {
-    open: sim => sim.open(),
+    open: sim => sim.open(then),
     diameter: sim => sim.set('diameter', 10),
     length: sim => sim.set('length', 120),
     stage: sim => sim.set('stage', 1),
@@ -42,13 +44,13 @@ const scenarios = {
     },
     still: sim => sim.standStill(),
     random: sim => sim.randomize(),
-    preset: sim => sim.loadPreset(1),
+    preset: sim => { sim.loadPreset(1); sim.open(then) },
     plan: sim => sim.buildPlan('unlocked'),
     trial3: sim => sim.openTrial(2),
     live2: sim => { sim.play(); run(sim, 40); sim.pause() },
   },
   head: {
-    open: sim => sim.open(),
+    open: sim => sim.open(then),
     // The old page drew guides only from here on, so no hairs were carried over.
     guides: () => {},
     day90: sim => { sim.grow({ageDays: 90}); sim.awaiting = null },
@@ -67,7 +69,7 @@ const scenarios = {
       sim.pause()
     },
     random: sim => sim.randomize(),
-    preset: sim => sim.loadPreset(4),
+    preset: sim => { sim.loadPreset(4); sim.open(then) },
     weightless: sim => sim.set('gravity', 0),
   },
 }

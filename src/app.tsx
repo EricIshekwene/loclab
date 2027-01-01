@@ -15,7 +15,7 @@ import {Guard} from '@/components/app/guard'
 import {ProgressPill} from '@/components/app/progress-pill'
 import {Rail} from '@/components/app/rail'
 import {ScaleBar} from '@/components/app/scale-bar'
-import {Stage} from '@/components/app/stage'
+import {Stage, Trouble} from '@/components/app/stage'
 import {TimeCard} from '@/components/app/time-card'
 import {ToolPill} from '@/components/app/tool-pill'
 import {MenuButton, Views} from '@/components/app/top-bar'
@@ -101,6 +101,7 @@ export function App({start}: {start: Start}) {
             </footer>
           </div>
         </>}
+        <Trouble />
       </main>
       {ready && <Guard className="fixed top-24 left-1/2 -translate-x-1/2"><CommandMenu /><Dialogs /><DropZone /></Guard>}
       <Toaster position="top-center" offset={76} />

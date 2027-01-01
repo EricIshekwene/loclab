@@ -12,7 +12,7 @@ import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from '@/c
 import {contact, momentOf, useContact, type Options, type Pose, type Result, type Touch} from '@/state/contact'
 import {saveJson} from '@/state/files'
 import {lab, useCase, useLab, useSettings} from '@/state/lab'
-import {lookAt, mark} from '@/state/marks'
+import {lookAt, mark, turn} from '@/state/marks'
 
 const usual: Options = {amplitudeMm: .12, friction: .32, steps: 4, compare: true}
 const poseNames: Record<Pose, string> = {initial: 'Start', held: 'Pressed', released: 'Let go', control: 'No press'}
@@ -111,7 +111,8 @@ function Pairs({result}: {result: Result}) {
   const list = useMemo(() => moment.pairs.filter(t => search ? t.a.includes(search) || t.b.includes(search) : region(t) === where).sort((a, b) => a.gapMm - b.gapMm), [moment, where, search])
   const many = !!search && list.length > listed, found = held ? list.findIndex(t => t.a === held.a && t.b === held.b) : 0, index = Math.max(0, found), now = many ? undefined : held && found < 0 ? null : list[index]
   const show = async (pick: {a: string; b: string}, look: boolean) => {
-    const touch = moment.pairs.find(t => t.a === pick.a && t.b === pick.b), lines = await contact.pathsOf([pick.a, pick.b])
+    const mine = turn('touch'), touch = moment.pairs.find(t => t.a === pick.a && t.b === pick.b), lines = await contact.pathsOf([pick.a, pick.b])
+    if (!mine()) return
     const spot = (side: 0 | 1) => { const i = side ? touch!.edgeB : touch!.edgeA, f = side ? touch!.beta : touch!.alpha, [a, b] = [lines[side][i], lines[side][i + 1]]; return {side, at: a.map((v, k) => v + f * (b[k] - v))} }
     const drawing = {lines: lines.map((points, side) => ({side, points})), marks: touch ? [spot(0), spot(1)] : [], owner: pick.a.split('/')[0]}
     mark('touch', drawing)

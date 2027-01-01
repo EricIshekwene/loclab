@@ -11,9 +11,9 @@ export function ScaleBar({className}: {className?: string}) {
     if (!on) return
     const read = () => {
       const density = lab.viewer.rig.density(), mm = lengths.find(l => l * density >= 56) ?? 100, next = {mm, wide: Math.round(mm * density), lines: lab.viewer.floor.spacing(density)}
-      setSize(now => now.mm === next.mm && now.wide === next.wide && now.lines === next.lines ? now : next)
+      return () => setSize(now => now.mm === next.mm && now.wide === next.wide && now.lines === next.lines ? now : next)
     }
-    read()
+    read()()
     return lab.onFrame(read)
   }, [on])
   if (!on) return null
