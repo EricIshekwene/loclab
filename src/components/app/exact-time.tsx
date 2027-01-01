@@ -26,7 +26,7 @@ export function ExactTime() {
     <form className="grid gap-3" onSubmit={e => { e.preventDefault(); if (days !== undefined) go(days) }}>
       <PopoverTitle className="font-semibold">Go to an exact time</PopoverTitle>
       <div className="flex gap-2">
-        <NumberField value={amount} min={0} step={unit === 'days' ? 1 : .5} digits={3} typing={setTyped} set={setTyped} say={say} className="flex-1 rounded-4xl" aria-label="Time" aria-invalid={!!error} autoFocus />
+        <NumberField value={amount} min={0} step={unit === 'days' ? 1 : .5} digits={3} typing={setTyped} set={setTyped} say={say} className="flex-1 rounded-4xl" aria-label="Time" aria-invalid={!!error} hint="How long the locs have grown. Choose the unit beside it." autoFocus />
         <Select items={units} value={unit} onValueChange={value => setUnit(value as Unit)}>
           <Hint text="Days, weeks, months or years" side="top"><SelectTrigger className="w-28" aria-label="Unit"><SelectValue /></SelectTrigger></Hint>
           <SelectContent>{units.map(u => <SelectItem key={u.value} value={u.value}>{u.label}</SelectItem>)}</SelectContent>

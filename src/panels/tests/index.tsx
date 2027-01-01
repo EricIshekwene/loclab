@@ -41,7 +41,7 @@ export function TestsPanel({className}: {className?: string}) {
       <ul className="grid gap-1.5">
         {pages.map(({page: to, name, about, icon: Icon}) => (
           <li key={to}>
-            <button type="button" onClick={() => lab.show('tests', to)} className="flex w-full items-center gap-3 rounded-2xl bg-muted px-3 py-3 text-left outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50">
+            <button type="button" data-hint="beside" onClick={() => lab.show('tests', to)} className="flex w-full items-center gap-3 rounded-2xl bg-muted px-3 py-3 text-left outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50">
               <span className="grid size-9 shrink-0 place-items-center rounded-full bg-card text-primary"><Icon className="size-4.5" strokeWidth={1.8} aria-hidden /></span>
               <span className="grid flex-1 gap-0.5"><span className="text-sm font-medium">{name}</span><span className="text-xs leading-snug text-muted-foreground">{about}</span></span>
               <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />

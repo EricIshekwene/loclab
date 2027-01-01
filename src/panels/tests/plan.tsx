@@ -55,7 +55,7 @@ export function PlanPage() {
     <Title>What changes from trial to trial</Title>
     <RadioGroup value={scope} onValueChange={value => void lab.call('setScope', value)} className="gap-1.5" aria-label="What changes from trial to trial">
       {scopes.map(([value, name, help]) => (
-        <Label key={value} className={cn('flex items-start gap-3 rounded-2xl bg-muted px-3 py-2.5 font-normal', scope === value && 'bg-accent text-accent-foreground')}>
+        <Label key={value} data-hint="beside" className={cn('flex items-start gap-3 rounded-2xl bg-muted px-3 py-2.5 font-normal', scope === value && 'bg-accent text-accent-foreground')}>
           <RadioGroupItem value={value} className="mt-0.5 bg-card" />
           <span className="grid gap-0.5"><span className="text-sm font-medium">{name}</span><span className={cn('text-xs leading-snug', scope !== value && 'text-muted-foreground')}>{help}</span></span>
         </Label>

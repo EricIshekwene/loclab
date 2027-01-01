@@ -60,9 +60,9 @@ export function Callout({small}: {small: boolean}) {
       return () => {
         if (over) return
         box.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`
-        box.style.visibility = seen ? 'visible' : 'hidden'
+        box.style.visibility = seen ? '' : 'hidden'
         line.current?.setAttribute('points', seen ? [[spot.x, spot.y], ...ends].map(p => p.map(v => v.toFixed(1)).join()).join(' ') : '')
-        if (dot.current) { dot.current.style.transform = `translate(-50%, -50%) translate(${spot.x.toFixed(1)}px, ${spot.y.toFixed(1)}px)`; dot.current.style.visibility = seen ? 'visible' : 'hidden' }
+        if (dot.current) { dot.current.style.transform = `translate(-50%, -50%) translate(${spot.x.toFixed(1)}px, ${spot.y.toFixed(1)}px)`; dot.current.style.visibility = seen ? '' : 'hidden' }
       }
     }
     place()?.()

@@ -19,7 +19,7 @@ const nameOf = (side?: Direction) => sides.find(s => s[0] === side)?.[2]
 const right = new THREE.Vector3(), up = new THREE.Vector3(), towards = new THREE.Vector3(), at = new THREE.Vector3()
 
 export function Gizmo() {
-  const facing = useLab(s => s.facing), [turning, setTurning] = useState(false), dragged = useRef(false)
+  const facing = useLab(s => s.facing), [turning, setTurning] = useState(false), dragged = useRef(false), figure = useRef<HTMLDivElement>(null)
   const balls = useRef<Partial<Record<Direction, HTMLButtonElement | null>>>({}), lines = useRef<Partial<Record<Direction, SVGLineElement | null>>>({}), disc = useRef<SVGEllipseElement>(null)
   useEffect(() => {
     let last = ''
@@ -72,12 +72,13 @@ export function Gizmo() {
   }
   // The click that comes at the end of a drag is none. One from the keyboard always counts.
   const click = (e: MouseEvent) => { if (dragged.current && e.detail) e.stopPropagation() }
+  // The hints stand beside the whole figure. Right beside a ball they would cover the next one.
   return (
     <div
-      role="group" aria-label="Look from" data-turns onPointerDown={press} onClickCapture={click} data-turning={turning}
+      ref={figure} role="group" aria-label="Look from" data-turns onPointerDown={press} onClickCapture={click} data-turning={turning}
       className="pointer-events-auto relative size-28 cursor-grab touch-none rounded-full select-none data-[turning=true]:cursor-grabbing"
     >
-      <Hint text="Drag to turn the model. Click a letter to look from there" side="left" off={turning}>
+      <Hint text="Drag to turn the model. Click a letter to look from there" side="left" beside={figure} off={turning}>
         <div className="floating absolute inset-0 rounded-full" />
       </Hint>
       <svg viewBox="-56 -56 112 112" className="pointer-events-none absolute inset-0 size-full" aria-hidden>
@@ -86,7 +87,7 @@ export function Gizmo() {
         {sides.map(([side]) => <line key={side} ref={line => { lines.current[side] = line }} x1="0" y1="0" stroke="var(--edge)" strokeWidth="1.5" strokeOpacity=".55" />)}
       </svg>
       {sides.map(([side, letter, name, , key]) => (
-        <Hint key={side} text={facing === side && opposite[side] ? `${name}. Click again for ${nameOf(opposite[side])!.toLowerCase()}` : name} keys={key} side="left" off={turning}>
+        <Hint key={side} text={facing === side && opposite[side] ? `${name}. Click again for ${nameOf(opposite[side])!.toLowerCase()}` : name} keys={key} side="left" beside={figure} off={turning}>
           <button
             type="button" ref={ball => { balls.current[side] = ball }} aria-label={name} aria-pressed={facing === side}
             onClick={() => lab.face(facing === side && opposite[side] || side)}

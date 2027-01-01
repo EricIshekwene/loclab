@@ -36,7 +36,7 @@ export function Loader() {
   const doing = step === 'light' ? 'Adding light and shadow' : step === 'hair' ? `Drawing ${of}`
     : rising ? `Growing every hair: day ${rising.day.toLocaleString('en')} of ${rising.to.toLocaleString('en')}` : opened ? 'Working out how the hair lies' : 'Starting the simulator'
   return (
-    <div className="pointer-events-none absolute top-1/2 left-1/2" style={{translate: `calc(-50% + ${Math.round(x)}px) calc(-50% + ${Math.round(y)}px)`}}>
+    <div data-slot="loader" className="pointer-events-none absolute top-1/2 left-1/2" style={{translate: `calc(-50% + ${Math.round(x)}px) calc(-50% + ${Math.round(y)}px)`}}>
       <div className="floating pointer-events-auto grid w-72 animate-in gap-2.5 rounded-3xl px-4 pt-3.5 pb-4 duration-300 fade-in-0 zoom-in-95">
         <div className="flex min-h-7 items-center gap-2.5">
           <Spinner className="size-4 shrink-0 text-primary" aria-hidden role="presentation" />

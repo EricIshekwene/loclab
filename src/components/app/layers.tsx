@@ -43,7 +43,7 @@ export function Layers({screen}: {screen: Screen}) {
         if (over) return
         lines.current?.querySelectorAll('g').forEach((g, i) => {
           const at = drawn[i], [line, dot] = g.children
-          g.style.visibility = at ? 'visible' : 'hidden'
+          g.style.visibility = at ? '' : 'hidden'
           if (!at) return
           line.setAttribute('points', [[at.spot.x, at.spot.y], ...at.ends].map(p => p.map(v => v.toFixed(1)).join()).join(' '))
           dot.setAttribute('cx', at.spot.x.toFixed(1)); dot.setAttribute('cy', at.spot.y.toFixed(1))

@@ -60,7 +60,7 @@ export function More({title, holds, about, children, value = title}: {title: str
   return (
     <AccordionPrimitive.Item value={value} className="border-t border-line">
       <AccordionPrimitive.Header>
-        <Hint text={told} side="top" off={!told}><AccordionPrimitive.Trigger className="group flex min-h-11 w-full items-center gap-2 rounded-xl py-1.5 text-left text-sm font-medium outline-none hover:text-primary focus-visible:ring-[3px] focus-visible:ring-ring/50">
+        <Hint text={told} side="top" off={!told}><AccordionPrimitive.Trigger {...(!told && holds && {'data-hint': 'beside'})} className="group flex min-h-11 w-full items-center gap-2 rounded-xl py-1.5 text-left text-sm font-medium outline-none hover:text-primary focus-visible:ring-[3px] focus-visible:ring-ring/50">
           <span className="grid min-w-0 flex-1">{title}{holds && <span className="truncate text-[11px] leading-4 font-normal text-muted-foreground group-data-panel-open:hidden">{holds}</span>}</span>
           <ChevronDown className="size-4 shrink-0 text-muted-foreground transition-transform group-data-panel-open:rotate-180" aria-hidden />
         </AccordionPrimitive.Trigger></Hint>

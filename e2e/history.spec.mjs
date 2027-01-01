@@ -135,7 +135,7 @@ test('history: a view that can’t be opened', async ({browser}, {project}) => {
 test('history: time and collected changes go along', async ({app}) => {
   const {page} = app
   // Time that is running reaches the next view.
-  await page.getByRole('region', {name: 'Time'}).getByRole('button', {name: 'Grow'}).click()
+  await app.watchGrowth()
   await page.waitForFunction(() => Number(lab.state.draft.ageDays) > 20, null, {polling: 30})
   await tab(app, 'Scalp'); await app.still()
   expect(await app.value('ageDays')).toBeGreaterThan(20)
@@ -144,7 +144,7 @@ test('history: time and collected changes go along', async ({app}) => {
   // Collected changes wait through a change of view and through growing.
   await app.look(() => { lab.collect(true); void lab.apply({length: 120}) })
   await tab(app, 'Scalp'); await app.page.waitForFunction(() => !lab.state.task)
-  await page.keyboard.press('Space'); await page.waitForFunction(() => Number(lab.state.draft.ageDays) > 5, null, {polling: 30}); await page.keyboard.press('Space')
+  await app.watchGrowth(); await page.waitForFunction(() => Number(lab.state.draft.ageDays) > 5, null, {polling: 30}); await page.keyboard.press('Space')
   await page.waitForFunction(() => !lab.state.growing)
   expect(await app.look(() => [lab.state.draft.length, lab.state.draft.ageDays > 5, lab.case.settings.length])).toEqual([120, true, 151])
   await page.getByRole('button', {name: 'Apply'}).click()
@@ -169,7 +169,7 @@ test('history: undo while changes wait', async ({app}) => {
 // Time was stopped and taken back before the picture of its last day was there.
 test('history: undo right after time was stopped', async ({app}) => {
   const {page} = app, day = () => app.value('ageDays')
-  await page.keyboard.press('Space'); await page.waitForFunction(() => Number(lab.state.draft.ageDays) > 5, null, {polling: 30})
+  await app.watchGrowth(); await page.waitForFunction(() => Number(lab.state.draft.ageDays) > 5, null, {polling: 30})
   await page.keyboard.press('Space'); await page.keyboard.press('Control+z')
   await app.still(); expect(await day()).toBe(0)
   // Nothing of it comes back later by itself.

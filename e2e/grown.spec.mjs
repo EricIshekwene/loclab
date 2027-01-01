@@ -80,7 +80,7 @@ test('grown: choices', async ({app}) => {
   await app.row('hair.sex').getByRole('button', {name: 'Man', exact: true}).click(); await app.still()
   expect(await app.value('hair.sex')).toBe(1)
   // A rate from a study.
-  await app.openCard('Growth'); await app.choose('Rate from a study', 'Adults, 2001 study'); await app.still()
+  await app.openCard('Growth'); await app.choose('Rate from a study', '38 adults, 2001'); await app.still()
   expect(await app.value('hair.growthSpeed')).toBe(256)
 })
 
@@ -185,19 +185,19 @@ test('grown: found by its name', async ({app}) => {
 })
 
 test('grown: a long time shows how far it is, and can be stopped', async ({app}) => {
-  const {page} = app, day = () => app.value('ageDays'), pill = page.locator('div[role=status]').filter({hasText: 'Growing the locs'}), line = page.getByRole('progressbar', {name: 'Growing the locs'})
+  const {page} = app, day = () => app.value('ageDays'), card = app.loader, line = card.getByRole('progressbar', {name: 'Growing to day 36,500'})
   const years = async () => { await app.look(() => void lab.apply({ageDays: 36500})); await expect(line).toBeVisible() }
   await app.given({...on, ageDays: 0})
   // A hundred years for two locs. Everything stays usable meanwhile.
   await years()
-  await expect(pill).toContainText(/day [\d,]+ of 36,500/)
+  await expect(card).toContainText(/Growing every hair: day [\d,]+ of 36,500/)
   const before = Number(await line.getAttribute('aria-valuenow'))
   await expect.poll(async () => Number(await line.getAttribute('aria-valuenow'))).toBeGreaterThan(before)
-  await pill.getByRole('button', {name: 'Stop'}).click()
+  await card.getByRole('button', {name: 'Stop'}).click()
   await expect(app.told(/^Growing was stopped on day [\d,]+\.$/)).toBeVisible(); await app.still()
   const reached = await day()
   expect(reached).toBeGreaterThanOrEqual(30); expect(reached).toBeLessThan(36500)
-  await expect(pill).toHaveCount(0)
+  await expect(card).toHaveCount(0)
   // The locs on screen are those of this day.
   expect((await locs(app))[0].length).toBeCloseTo((await grown(app))[0].length, 3)
   await app.look(() => lab.undo()); await app.still(); expect(await day()).toBe(0)

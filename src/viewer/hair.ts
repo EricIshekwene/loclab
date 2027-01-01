@@ -645,9 +645,10 @@ export class HairLayer {
         for (const f of d.faces) f.visible = d.core.visible && loc.inView
         if (d.tufts) { d.tufts.visible = d.core.visible && loc.inView && frameUniforms.uFelted.value; d.tufts.renderOrder = 10.5 + rank }
         if (!on || !loc.inView) { for (const p of d.parts) p.object.visible = false; continue }
-        const {share = 1, layers: deep = 1} = d.section.strands, inOrder = !!d.section.body
+        // Close-ups draw only the eighths of a loc that are in the picture. A drawing that was not cut into eighths is seen as a whole.
+        const {share = 1, layers: deep = 1, batches} = d.section.strands, inOrder = !!d.section.body, inEighths = batches > 1 + deep
         for (const p of d.parts) {
-          p.object.visible = p.batch === 0 || (this.layer !== 'roots' && (loc.sight >> Math.floor((p.batch - 1) / deep) & 1) > 0)
+          p.object.visible = p.batch === 0 || (this.layer !== 'roots' && (!inEighths || (loc.sight >> Math.floor((p.batch - 1) / deep) & 1) > 0))
           if (!p.object.visible) continue
           // Hair that already fills its pixels cannot be drawn more opaquely.
           const inPicture = loc.density * grain, least = Math.min(1, .085 * inPicture / share), many = d.section.plot || (d.level === 'full' && inPicture >= solidFrom) ? 1 : Math.max(quality, least * .5)

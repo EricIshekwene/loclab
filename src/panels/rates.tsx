@@ -4,7 +4,8 @@ import {Hint} from '@/components/app/hint'
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from '@/components/ui/select'
 import {lab, useSetting} from '@/state/lab'
 
-const rates = [{group: 'Adults, 2001 study', rate: .256}, ...cohortRates.map(r => ({group: r.group, rate: r.rate}))]
+// Loussouarn and others 2016: the mean of all 427 people of African descent in it, then its groups. And an earlier study of 38 adults.
+const rates = [{group: 'Mean of 427 people', rate: .298}, ...cohortRates.map(r => ({group: r.group, rate: r.rate})), {group: '38 adults, 2001', rate: .256}]
 
 // `unit` = what one millimetre is in the unit of the setting.
 export function RateFromStudy({setting = 'rate', unit = 1}: {setting?: string; unit?: number}) {

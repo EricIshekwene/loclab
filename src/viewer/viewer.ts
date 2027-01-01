@@ -258,6 +258,8 @@ export class Viewer {
     this.sheltered = false
     this.touch()
   }
+  // What lies out of focus on the page is an old picture. Nobody turns it or touches anything in it.
+  private get idle() { return this.covered || this.haze.on }
   private cover() {
     this.covered = this.hair.unseen = true; this.whole = 0
     this.hair.release()
@@ -281,7 +283,7 @@ export class Viewer {
   // The square of scalp on show, when there is one instead of locs.
   private get plot() { return this.strands?.rows.find(r => r.plot) ?? null }
   setPose(pose: Pose) {
-    if (pose.lines && this.strands && pose.build === this.strands.build) { this.hair.setPose(pose.lines); this.sheltered = false }
+    if (pose.lines && this.strands && pose.build === this.strands.build) { this.hair.setPose(pose.lines); this.sheltered = false; this.posed = performance.now() }
     this.place(pose)
     this.extras.set(pose, this.strands?.rows ?? [])
     this.showScalp(pose)
@@ -421,13 +423,13 @@ export class Viewer {
   // ---- Camera ------------------------------------------------------------------------
 
   // Points around everything that should be in view, in the room.
-  points(what: 'all' | 'roots' = 'all') {
-    const out: number[] = [], p = new THREE.Vector3(), rows: Row[] = this.strands?.rows ?? []
-    const put = (x: number, y: number, z: number) => { p.set(x, y, z).applyMatrix4(this.model.matrixWorld); out.push(p.x, p.y, p.z) }
+  points(what: 'all' | 'roots' = 'all', now = true) {
+    const out: number[] = [], p = new THREE.Vector3(), rows: Row[] = this.strands?.rows ?? [], at = now ? this.model.matrixWorld : upright
+    const put = (x: number, y: number, z: number) => { p.set(x, y, z).applyMatrix4(at); out.push(p.x, p.y, p.z) }
     for (const loc of this.hair.locs) {
       if (loc.info.plot) continue
-      const end = what === 'roots' ? 3 : loc.live.length
-      for (let i = 0; i < end; i += 9) around(loc, i, 5, put)
+      const line = now ? loc.live : loc.rest, end = what === 'roots' ? 3 : line.length
+      for (let i = 0; i < end; i += 9) around(loc, i, 5, put, line)
     }
     if (!this.settings.patch && what === 'all') for (const q of [[0, 0, -147], [0, -76, -130], [0, 95, -125], [80, 0, -146], [-80, 0, -146], [0, -108, 0], [0, 110, 40], [0, 8, 160], [84, 0, 0], [-84, 0, 0]]) put(q[0], q[1], q[2])
     // The pieces of scalp down to their lower corners.
@@ -447,11 +449,13 @@ export class Viewer {
     if (!out.length) out.push(-100, -110, -147, 100, 110, 160)
     return new Float32Array(out)
   }
+  // When the last pose came.
+  private posed = -1e4
   // What the view is about by now. A whole head turns around its own upright axis, everything else around the
-  // middle of its box. In a picture that moves this stays as it was.
-  private survey() {
-    const points = this.points(), box = new THREE.Box3().setFromArray(points), middle = box.getCenter(new THREE.Vector3()), half = box.getSize(new THREE.Vector3()).multiplyScalar(.5)
-    if (!this.settings.patch && Math.abs(this.model.quaternion.w) > .9999) middle.x = this.model.position.x
+  // middle of its box. Hair that swings or is pulled counts where it hangs at rest, so the view stays as it is.
+  private survey(now = performance.now() - this.posed > 400) {
+    const points = this.points('all', now), box = new THREE.Box3().setFromArray(points), middle = box.getCenter(new THREE.Vector3()), half = box.getSize(new THREE.Vector3()).multiplyScalar(.5)
+    if (!this.settings.patch && (!now || Math.abs(this.model.quaternion.w) > .9999)) middle.x = now ? this.model.position.x : 0
     // From far below one only sees where the neck or the piece of scalp was cut.
     this.rig.lowest = this.settings.patch ? -1.2 : -.4
     this.rig.about({points, middle, half})
@@ -488,8 +492,8 @@ export class Viewer {
     if (this.plot) { const up = Math.atan2(out.z, flat); this.fly(rig.whole(side + yaw, up > 1.05 ? .72 : Math.max(.1, Math.min(1.2, up + .6))), now); return }
     this.fly(rig.whole(side + yaw, .34), now)
   }
-  // Brings everything back into view, from the side that the camera looks from now.
-  fit(now = false) { const {to} = this.rig.destination; this.fly(this.survey().whole(to.yaw, to.pitch), now) }
+  // Brings everything back into view, from the side that the camera looks from now. Also a loc that is being pulled.
+  fit(now = false) { const {to} = this.rig.destination; this.fly(this.survey(true).whole(to.yaw, to.pitch), now) }
   // Is all that is on show in the picture, from wherever it is looked at?
   sees() { return this.survey().sees() }
   // Does the view still hold what is on show in its middle, without much empty space around it?
@@ -532,7 +536,7 @@ export class Viewer {
     this.rig.setInsets(insets, now); this.invalidate()
   }
   // The same direction, fitted to the free area again.
-  reframe() { if (this.hair.locs.length || this.headLoaded) this.fit() }
+  reframe() { const {to} = this.rig.destination; if (this.hair.locs.length || this.headLoaded) this.fly(this.survey().whole(to.yaw, to.pitch)) }
   // The painted curls on the surface of the locs. Without them only hairs that
   // the simulator made are drawn.
   setFelt(on: boolean) { this.painted = on; frameUniforms.uFelted.value = on && feltReady(); this.invalidate() }
@@ -540,13 +544,13 @@ export class Viewer {
   setLight(name: LightName) { this.lights.use(name); this.invalidate() }
   setFlat(flat: boolean) { this.fly({lens: flat ? lens.flat : lens.normal}) }
   // One step around the subject, for the arrow keys.
-  nudge(x: number, y: number) { if (this.covered) return; this.rig.hold(this.front); this.rig.turn(x * .12, y * .12); this.touch(); this.events.view() }
-  zoom(factor: number) { if (!this.covered) this.rig.scroll(Math.log(factor), this.front()); this.touch() }
+  nudge(x: number, y: number) { if (this.idle) return; this.rig.hold(this.front); this.rig.turn(x * .12, y * .12); this.touch(); this.events.view() }
+  zoom(factor: number) { if (!this.idle) this.rig.scroll(Math.log(factor), this.front()); this.touch() }
   // Turning from outside of the picture, as the axes at the edge of the screen do. The ball that is held follows the pointer.
   readonly orbit = {
     start: () => { this.rig.hold(this.front); this.dragging = true },
-    move: (dx: number, dy: number, time: number) => { if (this.covered) return; this.rig.drag(dx, dy, time, 1 / 40); this.touch(); this.events.view() },
-    end: (time: number) => { if (!this.covered) this.rig.release(time); this.dragging = false; this.touch() },
+    move: (dx: number, dy: number, time: number) => { if (this.idle) return; this.rig.drag(dx, dy, time, 1 / 40); this.touch(); this.events.view() },
+    end: (time: number) => { if (!this.idle) this.rig.release(time); this.dragging = false; this.touch() },
   }
   setLayer(layer: Layer) { this.layer = layer; this.hair.setLayer(layer); this.reshade(); this.invalidate() }
   // The chosen loc is lit up, unless the hand works on single hairs.
@@ -623,8 +627,7 @@ export class Viewer {
     }
     canvas.addEventListener('pointerdown', e => {
       canvas.focus({preventScroll: true})
-      // The picture is an old one, so nothing in it can be touched.
-      if (this.covered) return
+      if (this.idle) return
       canvas.setPointerCapture(e.pointerId)
       const p = at(e)
       pointers.set(e.pointerId, p)
@@ -646,7 +649,7 @@ export class Viewer {
       const p = at(e)
       if (!pointers.has(e.pointerId)) { if (e.pointerType === 'mouse') this.hoverAt(p.x, p.y); return }
       pointers.set(e.pointerId, p)
-      if (this.covered) { if (drag) { drag.x = p.x; drag.y = p.y } return }
+      if (this.idle) { if (drag) { drag.x = p.x; drag.y = p.y } return }
       if (pinch && pointers.size === 2) {
         const m = measure()
         rig.pan(m.x - pinch.x, m.y - pinch.y, pinch.depth)
@@ -683,7 +686,7 @@ export class Viewer {
       if (!d) return
       if (d.turns) canvas.style.cursor = 'default'
       if (d.started) {
-        if (d.kind === 'turn-view') rig.release(e.timeStamp)
+        if (d.kind === 'turn-view' && !this.idle) rig.release(e.timeStamp)
         if (d.kind === 'held') this.letGo(d)
         this.touch()
         return
@@ -709,7 +712,7 @@ export class Viewer {
     let wheelSpot: THREE.Vector3 | null = null, wheelTime = 0
     canvas.addEventListener('wheel', e => {
       e.preventDefault()
-      if (this.covered) return
+      if (this.idle) return
       const p = at(e)
       // One gesture keeps its spot, also when the hair moves under the pointer.
       if (!wheelSpot || e.timeStamp - wheelTime > 220) wheelSpot = grab(p.x, p.y)
@@ -785,7 +788,7 @@ export class Viewer {
   private hoverTime = 0
   private hoverAt(x: number, y: number) {
     const now = performance.now()
-    if (x >= 0 && (this.covered || now - this.hoverTime < 40)) return
+    if (x >= 0 && (this.idle || now - this.hoverTime < 40)) return
     this.hoverTime = now
     const hit = x < 0 ? null : this.pick(x, y, 3)
     // Whether a single hair is there is known a moment later, see `point`.
@@ -1256,14 +1259,14 @@ export class Viewer {
 // Points around the hair of a loc at one place of its guide (index of its x): as far out as
 // the loc is thick and a little more, and where its hairs were really drawn. Roots that nobody
 // separates grow into a mat that is much wider than the loc.
-function around(loc: HairLayer['locs'][number], i: number, more: number, put: (x: number, y: number, z: number) => void) {
-  const {live} = loc, r = loc.info.radius + more, [x, y, z] = [live[i], live[i + 1], live[i + 2]], spread = loc.shown?.section.body?.spread
+function around(loc: HairLayer['locs'][number], i: number, more: number, put: (x: number, y: number, z: number) => void, live = loc.live) {
+  const r = loc.info.radius + more, [x, y, z] = [live[i], live[i + 1], live[i + 2]], spread = loc.shown?.section.body?.spread
   const six = (x: number, y: number, z: number, a: number, b: number, c: number) => { for (const s of [-1, 1]) { put(x + s * a, y, z); put(x, y + s * b, z); put(x, y, z + s * c) } }
   six(x, y, z, r, r, r)
   if (spread?.length === 2 * live.length) { const q = 2 * i; six(x + spread[q], y + spread[q + 1], z + spread[q + 2], spread[q + 3], spread[q + 4], spread[q + 5]) }
 }
 function halton(i: number, base: number) { let f = 1, r = 0; while (i > 0) { f /= base; r += f * (i % base); i = Math.floor(i / base) } return r }
-const middle = new THREE.Vector3(0, 8, 53), offset = new THREE.Vector3()
+const middle = new THREE.Vector3(0, 8, 53), offset = new THREE.Vector3(), upright = new THREE.Matrix4()
 const caster = new THREE.Raycaster(), local = new THREE.Ray(), inverse = new THREE.Matrix4(), start = new THREE.Vector3(), toEye = new THREE.Vector3()
 const none: Label[] = []
 const cornersOf = ({min, max}: THREE.Box3) => [min.x, max.x].flatMap(x => [min.y, max.y].flatMap(y => [min.z, max.z].flatMap(z => [x, y, z])))

@@ -37,7 +37,7 @@ function LocHair({className}: {className?: string}) {
 function Parting({children}: {children?: ReactNode}) {
   const pattern = Number(useSetting('pattern') ?? 0)
   return (
-    <More title="Parting">
+    <More title="Parting" about="How the scalp is parted into squares, one for each loc">
       <div data-setting="pattern" className="mb-1 flex items-center"><span className="flex-1 text-sm">Pattern</span><LockButton name="pattern" label="Pattern" /></div>
       <ToggleGroup value={[String(pattern)]} onValueChange={([value]) => { if (value) void lab.apply({pattern: Number(value)}) }} className="w-full gap-1 rounded-full bg-muted p-1" aria-label="Parting pattern">
         {(patterns as string[]).map((name, i) => <ToggleGroupItem key={name} value={String(i)} hint={patternHints[i]} className="h-8 flex-1 rounded-full text-muted-foreground aria-pressed:bg-accent aria-pressed:text-accent-foreground">{name}</ToggleGroupItem>)}

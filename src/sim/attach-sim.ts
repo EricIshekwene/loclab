@@ -359,20 +359,21 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
       // A preview that is not applied leaves the case as it was.
       const before = build, wasLooking = looking, {steps} = history
       let value: unknown
-      if (method === 'play') { alive = true; leaving = null }
+      if (method === 'play') { wake(true); leaving = null }
       if (method === 'pause') rest(sim)
       else if (back || method === 'redo') await travel(sim, back, ticket)
       else {
         if (!await crew.before(sim, coming(sim, method, args), watch(sim, ticket))) { sim.notice('Stopped. The case is as it was.'); answer(null); return }
-        // The first hand or another gravity starts time, when it waits for something else.
+        // The first hand or another gravity starts time, when it waits for something else. Hair that hangs still would not show another gravity at all.
+        if (method === 'set' && args[0] === 'gravity') wake(true)
         if (method === 'pullHair' || method === 'hold' && (args[0] as {kind: string}).kind !== 'crossing' || method === 'set' && motionKeys.has(args[0] as string)) live(sim)
         // A newer date takes the place of one whose hairs are still meeting.
         value = history.act(sim, () => (sim as any)[method](...args, ...(method === 'grow' ? [true] : [])))
       }
       const now = showing!
-      if (placing.has(method)) alive = false
+      if (placing.has(method)) wake(false)
       // Some actions start it themselves.
-      else if (now.playing && !now.resting && leaving !== now) alive = true
+      else if (now.playing && !now.resting && leaving !== now) wake(true)
       try {
         // Something newer waits. It shows what this one has changed as well.
         if (!await crew.after(now, watch(now, ticket))) { reportValues(now); answer(value); return }
@@ -473,6 +474,8 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
 
   // ---- Time -------------------------------------------------------------------
 
+  // Real physics is on or off for the page, which has to hear about it even if nothing else has changed.
+  function wake(on: boolean) { if (alive !== on) { alive = on; sent.state = -1 } }
   // While physics is on, time runs. After a change of the hair it starts again once the scalp has worked out what the next pull needs.
   function live(sim: Sim) {
     if (!alive || sim.playing && !sim.resting) return
@@ -482,7 +485,7 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
   }
   // Physics goes off: the head turns back upright into the middle, the hair swings back to where it hangs, and time stops once all of it is there.
   function rest(sim: Sim) {
-    alive = false
+    wake(false)
     if (!sim.playing || sim.resting) return
     if (!sim.living) { sim.pause(); return }
     sim.letGo()
@@ -528,6 +531,7 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
         const sim: Sim = showing, now = performance.now(), passed = Math.min(.1, (now - clock) / 1000)
         clock = now
         owed = Math.min(owed + passed, 3 / 90)
+        const known = sent.pose === sim.revision.pose && sent.state === sim.revision.state
         let steps = 0
         // A clock that runs for a hand stops by itself, also between two steps.
         while (sim.playing && owed >= 1 / 90 && steps < 3) {
@@ -539,7 +543,8 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
           if (recent.length > 20) recent.shift()
           speed = Math.min(1, recent.reduce((a, b) => a + b, 0) / recent.length)
           const sleeps = sim.playing && asleep(sim)
-          if (!sleeps || !slept) report(sim)
+          // While all hair sleeps only the clock goes on. Nothing of that has to be told, also not with the next answer.
+          if (sleeps && slept && known) sent = {...sent, pose: sim.revision.pose, state: sim.revision.state}; else report(sim)
           slept = sleeps
           // What gives way while time runs has no request that it could answer.
           const notices = sim.takeNotices()
@@ -552,7 +557,7 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
     } catch (error) {
       // Time stands still then, and somebody is told why.
       if (!showing) return
-      alive = false; leaving = null
+      wake(false); leaving = null
       showing.pause(); report(showing)
       post({kind: 'notices', workspace: showing.workspace as Workspace, notices: [{kind: 'warning', text: wordsFor(error, 'The hair stopped moving, because something in the calculation went wrong. “Back to rest” in the card Tools brings it back.')}]})
     } finally {

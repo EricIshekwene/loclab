@@ -153,7 +153,7 @@ export function OneHair() {
           <Slider value={grip} min={1} max={100} step={1} aria-label="Place of the grip" onValueChange={v => void lab.call('setGrip', v)} />
         </div>
         <Material material={material} />
-        <Button variant="secondary" size="sm" onClick={() => void lab.physics()} hint={physics ? 'The hair hangs still again' : 'Switches real physics on'} keys="Space">{physics ? 'Switch real physics off' : 'Let go and watch it fall'}</Button>
+        <Button variant="secondary" size="sm" onClick={() => void lab.physics()} hint={physics ? 'The hair hangs still again' : 'Switches real physics on'} keys="Space">{physics ? 'Switch real physics off' : 'Watch it fall'}</Button>
         <Button variant="secondary" size="sm" onClick={() => void lab.call('hairRecord').then(r => { if (r) saveJson(`LocLab-${read!.id.replace('/', '-')}`, r) })} hint="A file with its shape and its numbers">Save this hair</Button>
       </>}
       {read && <Readings label={'Hair ' + read.id} rows={[

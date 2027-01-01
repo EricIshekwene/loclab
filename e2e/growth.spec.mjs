@@ -60,17 +60,16 @@ test('growth: the length of today', async ({app}) => {
 
 test('growth: let it run', async ({app}) => {
   const {page} = app, shown = () => app.look(() => Number(lab.state.draft.ageDays ?? lab.case.settings.ageDays))
-  await card(app).getByRole('button', {name: 'Grow'}).click()
+  await app.watchGrowth()
   await expect.poll(shown).toBeGreaterThan(20)
-  await card(app).getByRole('button', {name: 'Stop'}).click(); await app.still()
+  await page.getByRole('status').getByRole('button', {name: 'Stop'}).click(); await app.still()
   const stopped = await day(app)
   expect(stopped).toBeGreaterThan(20); expect(stopped).toBeLessThan(365)
-  await page.evaluate(() => document.activeElement.blur())
-  await page.keyboard.press('Space')
+  // The round button is not for time: it stops the growth, and that is all it does then.
+  await app.menu('Watch the hair grow')
   await expect.poll(shown).toBeGreaterThan(stopped + 10)
   await page.keyboard.press('Escape'); await app.still()
-  expect(await day(app)).toBeGreaterThan(stopped + 5)
-  await expect(card(app).getByRole('button', {name: 'Grow'})).toBeVisible()
+  expect(await day(app)).toBeGreaterThan(stopped + 5); expect(await app.look(() => [lab.state.growing, lab.state.physics])).toEqual([false, false])
   // By keyboard on the track, and a longer track.
   const now = await day(app)
   await card(app).getByRole('slider', {name: 'Time'}).focus()
