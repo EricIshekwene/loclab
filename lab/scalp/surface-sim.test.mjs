@@ -18,9 +18,9 @@ const ray=(to,back=[40,-260,60])=>{const size=hypot(...back);return {origin:to.m
  * @param {Function} until - until(readings): true to stop [none]
  * @returns {number} way of the hand [mm] */
 const drag=(from,mm,until=()=>false)=>{for(let s=1;s<=2*mm;s++){sim.drag(from.map((x,a)=>x+[.35,-.9,.25][a]*s*.5));sim.integrate();if(!sim.grip||until(sim.readings))return s/2}return mm}
-/** Lets time run until the case comes to rest.
+/** Lets time run until the case comes to rest. The clock stops at the latest 40 seconds after a hand has let go.
  * @returns {number} steps [none] */
-const rest=()=>{let n=0;while(sim.playing&&n<700){sim.integrate();n++}assert.ok(!sim.playing,'the case never comes to rest');return n}
+const rest=()=>{let n=0;while(sim.playing&&n<3700){sim.integrate();n++}assert.ok(!sim.playing,'the case never comes to rest');return n}
 /** A pointer that touches one hair and no other in front of it.
  * @param {string} id - name of the hair [none]
  * @returns {object} pointer, as `ray` */

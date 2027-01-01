@@ -178,7 +178,8 @@ test('a hair that was pulled out is missing until the clock of its hole brings t
   pull(square, k, 900, .1, () => square.living.lost().length && 'stop')
   assert.equal(square.living.lost()[0].state, 'out', 'this one snapped, take another')
   square.letGo()
-  for (let i = 0; i < 900 && square.playing; i++) square.integrate()
+  // The clock stops at the latest 40 seconds after a hand has let go.
+  for (let i = 0; i < 3700 && square.playing; i++) square.integrate()
   assert(!square.playing)
   // On the same day the drawing stays the same, the hair is only hidden.
   assert.equal(square.stand.lengths[k], before[k]); assert.equal(square.standing(k), 0)
