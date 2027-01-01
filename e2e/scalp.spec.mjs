@@ -84,7 +84,8 @@ test('scalp: pull a hair', async ({app}) => {
   const first = await hair(app)
   await app.tap([first.x, first.y]); await expect.poll(async () => (await out(app)).length).toBe(1)
   const [one] = await out(app), next = await hair(app, [spot.serial, first.serial])
-  await app.tap([next.x, next.y])
+  // Two quick taps at one spot would go closer.
+  await page.waitForTimeout(450); await app.tap([next.x, next.y])
   await expect.poll(async () => { const list = await out(app); return list.length === 1 && list[0] !== one }).toBe(true)
   await app.openCard('Tools'); await app.press('Undo all pulls')
   await expect.poll(() => out(app)).toEqual([])

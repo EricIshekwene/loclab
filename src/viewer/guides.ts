@@ -39,6 +39,7 @@ export class GuideTable {
       data[last + 4 * i] = body?.wide[j] ?? 0; data[last + 4 * i + 1] = body?.dark[j] ?? 0; data[last + 4 * i + 2] = body?.ahead?.[j] ?? 0; data[last + 4 * i + 3] = body?.full?.[j] ?? 0
     }
     if (moved) this.twist(rest, now, n, end)
+    aside(now, n).forEach((v, k) => { data[mid + 4 * k + 3] = v })
     this.texture.value.needsUpdate = true
     return moved
   }
@@ -65,6 +66,22 @@ export class GuideTable {
     }
   }
   dispose() { this.texture.value.dispose() }
+}
+
+// The direction that a guide comes least close to. Seen from there its tube can be
+// wrapped in rings without a pinch, wherever the guide bends to.
+const ways = [[1, 0, 0], [0, 1, 0], [0, 0, 1], [1, 1, 0], [1, -1, 0], [1, 0, 1], [1, 0, -1], [0, 1, 1], [0, 1, -1], [1, 1, 1], [1, 1, -1], [1, -1, 1], [-1, 1, 1]].map(w => w.map(v => v / Math.hypot(...w)))
+function aside(line: Float32Array, n: number) {
+  let best = ways[0], least = Infinity
+  for (const way of ways) {
+    let close = 0
+    for (let i = 1; i < n && close < least; i++) {
+      const x = line[3 * i] - line[3 * i - 3], y = line[3 * i + 1] - line[3 * i - 2], z = line[3 * i + 2] - line[3 * i - 1]
+      close = Math.max(close, Math.abs(x * way[0] + y * way[1] + z * way[2]) / (Math.hypot(x, y, z) || 1))
+    }
+    if (close < least) { least = close; best = way }
+  }
+  return best
 }
 const r = new THREE.Vector3(), l = new THREE.Vector3(), r0 = new THREE.Vector3(), l0 = new THREE.Vector3()
 const delta = new THREE.Quaternion(), last = new THREE.Quaternion(), stepA = new THREE.Quaternion(), stepB = new THREE.Quaternion()

@@ -145,18 +145,21 @@ test('care: from the menu and from a typed time', async ({app}) => {
 test('care: on a square of scalp', async ({app}) => {
   await app.given({...on, ageDays: 120})
   await app.look(() => lab.open('scalp')); await app.still(); await app.openCard('Growth')
-  const plot = () => app.look(() => lab.case.plot), before = await plot()
-  // Locs are cared for, this hair is loose.
-  await app.button('Add care on a certain day').click()
-  expect((await chooser(app).getByRole('button').allInnerTexts()).filter(Boolean).sort()).toEqual(['cutloose', 'shed', 'childbirth'].map(labelOf).sort())
-  await chooser(app).getByRole('button', {name: labelOf('cutloose'), exact: true}).click()
-  await onDay(form(app), 90); await done(app)
-  const cut = await plot()
-  expect(cut.meanMm).toBeLessThan(before.meanMm - 5); expect(cut.hairs).toBe(before.hairs)
-  await expect(mark(app, 'Cut loose hair on day 90')).toBeVisible()
-  await app.look(() => lab.undo()); await app.still(); expect(await plot()).toEqual(before)
-  // Without locs of single hairs there is no list.
-  await app.given({'hair.on': false}); await expect(app.button('Add care on a certain day')).toHaveCount(0)
+  const plot = () => app.look(() => lab.case.plot)
+  // These hairs are single ones on every head, whatever its locs are made of.
+  for (const single of [true, false]) {
+    await app.given({'hair.on': single})
+    const before = await plot()
+    // Locs are cared for, this hair is loose.
+    await app.button('Add care on a certain day').click()
+    expect((await chooser(app).getByRole('button').allInnerTexts()).filter(Boolean).sort()).toEqual(['cutloose', 'shed', 'childbirth'].map(labelOf).sort())
+    await chooser(app).getByRole('button', {name: labelOf('cutloose'), exact: true}).click()
+    await onDay(form(app), 90); await done(app)
+    const cut = await plot()
+    expect(cut.meanMm).toBeLessThan(before.meanMm - 5); expect(cut.hairs).toBe(before.hairs)
+    await expect(mark(app, 'Cut loose hair on day 90')).toBeVisible()
+    await app.look(() => lab.undo()); await app.still(); expect(await plot()).toEqual(before)
+  }
   await app.look(() => lab.open('pair')); await app.still()
 })
 

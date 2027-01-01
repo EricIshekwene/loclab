@@ -522,12 +522,14 @@ uniform int uSpan;
 out vec3 vNormal, vWorld;
 flat out float vRow;
 vec3 now(int row, int i, int last) { return texelFetch(uGuides, ivec2(uSpan + clamp(i, 0, last), row), 0).xyz; }
+// A direction that this guide never runs along.
+float aside(int row, int i) { return texelFetch(uGuides, ivec2(uSpan + i, row), 0).w; }
 void main() {
   int row = int(loc.x), last = int(loc.y);
   float at = ring.x * loc.y;
   int i = min(int(at), last - 1);
   vec3 a = now(row, i, last), b = now(row, i + 1, last), p = mix(a, b, at - float(i));
-  vec3 t = normalize(now(row, i + 2, last) - now(row, i - 1, last)), u = normalize(cross(t, abs(t.z) < .9 ? vec3(0., 0., 1.) : vec3(1., 0., 0.))), v = cross(t, u);
+  vec3 t = normalize(now(row, i + 2, last) - now(row, i - 1, last)), u = normalize(cross(t, vec3(aside(row, 0), aside(row, 1), aside(row, 2)))), v = cross(t, u);
   vec3 n = cos(ring.y) * u + sin(ring.y) * v;
   vec4 world = modelMatrix * vec4(p + n * loc.z, 1.);
   vNormal = mat3(modelMatrix) * n; vWorld = world.xyz; vRow = loc.x;

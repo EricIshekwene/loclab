@@ -53,12 +53,13 @@ const onScalp = new Set(['cutloose', 'shed', 'childbirth'])
 const day = (settings: Settings, {single}: EventKind) => Number(settings[single!] ?? -1)
 
 const hasList = (settings: Settings) => settings[switchKey] === true
-// Every kind that this case knows, and those that can still be added.
-export const kindsOf = (settings: Settings, square = false) => square ? hasList(settings) ? grownKinds.filter(k => onScalp.has(k.kind)) : [] : hasList(settings) ? grownKinds : olderKinds
+// Every kind that this case knows, and those that can still be added. The hairs on a
+// square of scalp are single ones on every head, whatever its locs are made of.
+export const kindsOf = (settings: Settings, square = false) => square ? grownKinds.filter(k => onScalp.has(k.kind)) : hasList(settings) ? grownKinds : olderKinds
 export const openKinds = (settings: Settings, square = false) => kindsOf(settings, square).filter(k => !k.single || day(settings, k) < 0)
 export function eventsOf(settings: Settings, list: CareEvent[] = [], square = false): CareEvent[] {
   const kinds = kindsOf(settings, square)
-  return (hasList(settings) ? list.filter(e => kinds.some(k => k.kind === e.kind)) : kinds.filter(k => day(settings, k) >= 0).map(k => ({id: k.kind, kind: k.kind, day: day(settings, k)}))).sort((a, b) => a.day - b.day)
+  return (square || hasList(settings) ? list.filter(e => kinds.some(k => k.kind === e.kind)) : kinds.filter(k => day(settings, k) >= 0).map(k => ({id: k.kind, kind: k.kind, day: day(settings, k)}))).sort((a, b) => a.day - b.day)
 }
 
 // A new one, with the usual values. New habits start from those that hold now.
