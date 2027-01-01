@@ -5,20 +5,22 @@ import {Tornado} from 'lucide-react'
 import {Life} from '#lab/hair/life.js'
 import {valuesOf} from '#lab/hair/settings.js'
 import {Popover, PopoverContent, PopoverTitle, PopoverTrigger} from '@/components/ui/popover'
-import {useSetting, useSettings} from '@/state/lab'
+import {useCase, useSetting, useSettings} from '@/state/lab'
 import {about} from '@/state/time'
+import {marksOf, useEvents} from './care'
 import {SettingRow} from './setting-row'
 
 const every = 'hair.retwistEvery', by = 'hair.retwistBy'
 
 export function Retwists({span, room, place}: {span: number; room: number; place: (day: number) => string}) {
   const settings = useSettings(), seed = settings.seed, weeks = settings[every]
-  const days = useMemo(() => new Life({seed: Number(seed), values: valuesOf(settings)}).before(span + 1).retwists as number[], [seed, weeks, span])
-  // Marks need room to be hit, dots need room to be told apart.
-  const each = room / Math.max(1, days.length)
-  if (each >= 26) return days.map(day => <Mark key={day} day={day} left={place(day)} />)
+  // What is done to the whole head on a certain day moves the next ones. It has its own mark.
+  const care = useCase(c => c.events), days = useMemo(() => new Life({seed: Number(seed), values: valuesOf(settings), care: care?.filter(e => !e.where)}).before(span + 1, true).retwists as number[], [seed, weeks, span, care])
+  // Marks need room to be hit, also beside something that somebody planned, and dots need room to be told apart.
+  const each = room / Math.max(1, days.length), planned = marksOf(useEvents(), span, room), free = (day: number) => planned.every(p => Math.abs(p.day - day) * room / span >= 23)
   if (each < 7) return null
-  return days.map(day => <span key={day} aria-hidden className="absolute top-0.5 size-1.5 -translate-x-1/2 rounded-full bg-primary/60" style={{left: place(day)}} />)
+  return days.map(day => each >= 26 && free(day) ? <Mark key={day} day={day} left={place(day)} />
+    : <span key={day} aria-hidden className="absolute top-0.5 size-1.5 -translate-x-1/2 rounded-full bg-primary/60" style={{left: place(day)}} />)
 }
 
 function Mark({day, left}: {day: number; left: string}) {
@@ -26,15 +28,15 @@ function Mark({day, left}: {day: number; left: string}) {
   return (
     <Popover>
       <PopoverTrigger render={
-        <button type="button" style={{left}} aria-label={`Retwist on day ${day}`}
+        <button type="button" style={{left}} aria-label={`Usual retwist on day ${day}`}
           className="absolute -top-1.5 z-10 grid size-5 -translate-x-1/2 place-items-center rounded-full border border-edge/60 bg-card text-primary outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-expanded:border-primary aria-expanded:bg-accent">
           <Tornado className="size-3" aria-hidden />
         </button>} />
       <PopoverContent side="top" sideOffset={10} className="w-80 gap-3 rounded-3xl p-4">
         <div className="flex items-start gap-3">
           <span className="grid size-9 shrink-0 place-items-center rounded-full bg-accent text-primary"><Tornado className="size-4.5" aria-hidden /></span>
-          <div className="grid gap-0.5"><PopoverTitle className="font-semibold">Retwist on day {day.toLocaleString('en')}</PopoverTitle>
-            <p className="text-xs text-muted-foreground">{about(day)}{day > now ? ', still ahead of the day on screen' : ''}. The days follow from the habit below and are never exactly the same number of weeks apart.</p></div>
+          <div className="grid gap-0.5"><PopoverTitle className="font-semibold">Usual retwist on day {day.toLocaleString('en')}</PopoverTitle>
+            <p className="text-xs text-muted-foreground">{about(day)[0].toUpperCase() + about(day).slice(1)}{day > now ? ', still to come' : ''}. The days follow from the habit below and are never exactly the same number of weeks apart.</p></div>
         </div>
         <SettingRow name={every} />
         <SettingRow name={by} />

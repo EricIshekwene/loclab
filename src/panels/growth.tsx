@@ -1,17 +1,15 @@
 // How the hair grows, what holds it and what is done to it.
 import {useEffect, useState} from 'react'
-import {ChevronDown, Plus} from 'lucide-react'
 import {switches} from '#lab/settings.js'
 import {Card, closePanel, Folds, More} from '@/components/app/panel'
-import {EventFields} from '@/components/app/event-editor'
+import {Care} from '@/components/app/care'
 import {LoosePlot} from '@/components/app/loose-plot'
 import {SettingRow} from '@/components/app/setting-row'
 import {mm, Note, Readings, signed, Stat, Title, um, whole} from '@/components/app/stats'
 import {SwitchRow} from '@/components/app/switch-row'
 import {Button} from '@/components/ui/button'
-import {DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger} from '@/components/ui/dropdown-menu'
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from '@/components/ui/select'
-import {available, eventsOf, kindOf, moved, type CareEvent} from '@/state/events'
+import {eventsOf, kindsOf} from '@/state/events'
 import {saveJson} from '@/state/files'
 import {lab, useCase, useLab, useSettings} from '@/state/lab'
 import {about} from '@/state/time'
@@ -39,42 +37,6 @@ function useSummary() {
   }, [settings, selected, pair, settling, workspace])
   return summary
 }
-function CareRow({event}: {event: CareEvent}) {
-  const kind = kindOf(event.kind)!, Icon = kind.icon, [open, setOpen] = useState(false)
-  return (
-    <li className="rounded-2xl bg-muted">
-      <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex w-full items-center gap-2.5 rounded-2xl px-3 py-2 text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
-        <Icon className="size-4 text-primary" aria-hidden />
-        <span className="flex-1 text-sm font-medium">{kind.name}</span>
-        <span className="tabular text-xs text-muted-foreground">Day {event.day.toLocaleString('en')}</span>
-        <ChevronDown className={'size-4 text-muted-foreground transition-transform ' + (open ? 'rotate-180' : '')} aria-hidden />
-      </button>
-      {open && <div className="px-3 pb-3"><EventFields event={event} title={false} /></div>}
-    </li>
-  )
-}
-
-export function Care() {
-  const settings = useSettings(), events = eventsOf(settings), free = available(settings), day = Number(settings.ageDays ?? 0)
-  const add = (kind: string) => void lab.apply(moved({id: kind, kind, day: 0}, day || 30))
-  return <>
-    <Title action={free.length > 0 && (
-      <DropdownMenu>
-        <DropdownMenuTrigger render={<Button variant="secondary" size="xs"><Plus />Add</Button>} />
-        <DropdownMenuContent align="end" className="w-64">
-          {free.map(({kind, name, icon: Icon, help}) => (
-            <DropdownMenuItem key={kind} onClick={() => add(kind)} className="items-start gap-2.5 py-2">
-              <Icon className="mt-0.5 text-primary" /><span className="grid gap-0.5"><span className="font-medium">{name}</span><span className="text-xs text-muted-foreground">{help}</span></span>
-            </DropdownMenuItem>
-          ))}
-        </DropdownMenuContent>
-      </DropdownMenu>
-    )}>Care on a certain day</Title>
-    {events.length ? <ul className="grid gap-1.5">{events.map(event => <CareRow key={event.id} event={event} />)}</ul>
-      : <Note>Nothing is done to the hair. Add a retwist or a separation and it appears on the time track.</Note>}
-  </>
-}
-
 export function GrowthPanel({className}: {className?: string}) {
   const square = useSquare(), grown = useGrown(), Kind = square ? SquareGrowth : grown ? GrownGrowth : ShapedGrowth
   return <Kind className={className} />
@@ -92,7 +54,9 @@ function GrownGrowth({className}: {className?: string}) {
       </div>
       <Note className="mt-1.5">Loc {loc?.id} on day {day.toLocaleString('en')}.{!selected && ' Click another loc to see its growth.'}</Note>
 
-      <Title>Speed and care</Title>
+      <Care />
+
+      <Title>Speed and habits</Title>
       <SettingRow name="hair.growthSpeed" />
       <RateFromStudy setting="hair.growthSpeed" unit={1000} />
       <GrownRows on="growth" but="hair.growthSpeed" />
@@ -112,7 +76,7 @@ function ShapedGrowth({className}: {className?: string}) {
   const row = useCase(c => c.growth.find(g => g.id === c.selected) ?? c.growth[0]), day = Number(settings.ageDays ?? 0)
   const history = (row?.history ?? {}) as Record<string, number>, on = (key: string) => !!settings[key]
   const locked = (history.natural ?? 0) + (history.bound ?? 0), {holding = [], locking, trend = []} = summary ?? {}
-  const events = eventsOf(settings).map(e => ({day: e.day, name: kindOf(e.kind)?.name ?? e.kind}))
+  const events = eventsOf(settings).map(e => ({day: e.day, name: kindsOf(settings).find(k => k.kind === e.kind)!.name}))
   return (
     <Card title="Growth" onClose={closePanel} className={className}>
       <div className="grid grid-cols-3 gap-1.5">

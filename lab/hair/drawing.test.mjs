@@ -1,0 +1,64 @@
+// The drawing of a grown loc: what it tells the view about its size, and the closed body that fills its inside.
+import assert from 'node:assert/strict'
+import test, {before} from 'node:test'
+import {loadEngine} from '../engine.js'
+import {Simulation} from '../simulation.js'
+import {footprint} from '../follicles.js'
+import {insideAll} from './inside.js'
+import {drawGrown} from './drawing.js'
+
+let block, engine
+before(async () => { block = await insideAll(); engine = await loadEngine() })
+const noCare = {'hair.retwistEvery': 0, 'hair.separateBy': 0}
+function loc(settings, level) {
+  const sim = new Simulation(engine, 'pair')
+  sim.open({'hair.on': true, ...settings})
+  const h = sim.strands.find(x => x.id === 'L01.06'), drawing = drawGrown(h, sim.settings, level, {block, count: footprint(h, sim.settings).hairs, shade: () => null})
+  return {h, drawing}
+}
+// Radius of the closed body at every ring, with its height over the skin.
+function rings({core: {place}, body: {wide}}, h) {
+  const list = []
+  for (let k = 0; k < place.length; k += 4) { const z = place[k + 3] / (wide.length - 1) * h.L; if (!list.length || Math.abs(list.at(-1).z - z) > 1e-4) list.push({z, points: []}); list.at(-1).points.push([place[k], place[k + 1], place[k + 2]]) }
+  return list.map(({z, points}) => { const m = [0, 1, 2].map(c => points.reduce((a, p) => a + p[c], 0) / points.length); return {z, r: Math.max(...points.map(p => Math.hypot(p[0] - m[0], p[1] - m[1], p[2] - m[2])))} })
+}
+// Every drawn point, in mm of the head, with the joint that it belongs to.
+function* pointsOf({strands: {place, points}}) { for (let i = 0; i < points; i++) yield [place[4 * i], place[4 * i + 1], place[4 * i + 2], place[4 * i + 3]] }
+
+for (const [name, settings] of [['with the usual care', {ageDays: 200}], ['in a mat', {ageDays: 365, ...noCare}]])
+  test(`the view knows how far the hair of a loc reaches, ${name}`, () => {
+    const {h, drawing} = loc(settings, 'full'), {spread} = drawing.body, joints = h.radii.length - 1, {line} = h
+    assert.equal(spread.length, 6 * (joints + 1))
+    let inside = 0, all = 0
+    for (const [x, y, z, at] of pointsOf(drawing)) {
+      const j = Math.min(joints, Math.round(at)), q = 6 * j, off = [x - line[j][0], y - line[j][1], z - line[j][2]]
+      all++; if (off.every((v, c) => Math.abs(v - spread[q + c]) <= spread[q + 3 + c] + .05)) inside++
+    }
+    assert.ok(all > 50_000); assert.ok(inside / all > .9, `${(100 * inside / all).toFixed(1)}% of the points lie inside`)
+  })
+
+test('a mat is much wider than its loc, and the view hears of it', () => {
+  const {h, drawing: {body}} = loc({ageDays: 365, ...noCare}, 'far'), j = 3, across = Math.max(body.spread[6 * j + 3], body.spread[6 * j + 4])
+  assert.ok(across > 2 * h.radii[j], `${across} mm beside a loc of ${h.radii[j]} mm`)
+})
+
+test('where a loc comes out of a mat, its closed body begins only where no light gets in', () => {
+  const {h, drawing} = loc({ageDays: 365, ...noCare}, 'mid'), {mat, closed, dark, ahead, wide} = drawing.body, step = h.L / (wide.length - 1)
+  assert.ok(mat > 20 && mat < h.L - 15, `the mat ends ${mat} mm over the skin`)
+  // From the end of the mat to there, the light falls to about a twentieth.
+  let lost = 0
+  for (let z = mat; z < closed; z += .1) { const q = z / step, a = Math.floor(q); lost += .1 * (dark[a] + (q - a) * (dark[a + 1] - dark[a])) }
+  assert.ok(lost > 1.8 && lost < 8, `e^-${lost.toFixed(1)}`)
+  const list = rings(drawing, h)
+  for (const {z, r} of list) if (z < closed) assert.ok(r < .3, `${r} mm at ${z} mm`)
+  for (let i = 1; i < list.length; i++) assert.ok(list[i].r - list[i - 1].r < .5 * (list[i].z - list[i - 1].z) + .05, `a step at ${list[i].z} mm`)
+  assert.ok(Math.max(...list.map(x => x.r)) > 1.5, 'further out the loc is filled')
+  // For the light it counts how far the end of the mat is, and behind it how far the tip.
+  ahead.forEach((mm, j) => assert.ok(Math.abs(mm - ((j * step < mat ? mat : h.L) - j * step)) < .01))
+})
+
+test('without a mat the loc is filled from its root on', () => {
+  const {h, drawing} = loc({ageDays: 365}, 'mid'), list = rings(drawing, h)
+  assert.equal(drawing.body.mat, 0); assert.equal(drawing.body.closed, 0)
+  assert.ok(list.filter(x => x.z > 8 && x.z < h.L - 15).every(x => x.r > 1.5))
+})

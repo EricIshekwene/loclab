@@ -1,6 +1,8 @@
 import {useSyncExternalStore} from 'react'
 
-const narrow = matchMedia('(max-width: 767px)')
-const watch = (listener: () => void) => { narrow.addEventListener('change', listener); return () => narrow.removeEventListener('change', listener) }
-// Phones get sheets from the bottom instead of cards at the side.
-export const usePhone = () => useSyncExternalStore(watch, () => narrow.matches)
+// wide: cards at the side. phone: cards are sheets from the bottom. low: a phone
+// on its side, with a narrow rail and all bars in one row.
+export type Screen = 'wide' | 'phone' | 'low'
+const narrow = matchMedia('(max-width: 767px)'), low = matchMedia('(max-height: 499px) and (min-width: 560px)')
+const watch = (listener: () => void) => { for (const m of [narrow, low]) m.addEventListener('change', listener); return () => { for (const m of [narrow, low]) m.removeEventListener('change', listener) } }
+export const useScreen = () => useSyncExternalStore(watch, (): Screen => low.matches ? 'low' : narrow.matches ? 'phone' : 'wide')
