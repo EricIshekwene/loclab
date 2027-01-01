@@ -239,7 +239,7 @@ test('scalp: one head in every view', async ({app}) => {
   await app.openCard('Head'); await app.type('hair.age', 61); await app.type('width', 1.05)
   await app.openCard('Hair'); await app.type('hair.turnMm', 8)
   const {seed} = await app.values()
-  await page.getByRole('tab', {name: 'Two locs'}).click(); await expect.poll(() => app.look(() => lab.case.workspace ?? lab.state.workspace)).toBe('pair'); await app.still()
+  await page.getByRole('tab', {name: 'Two locs'}).click(); await expect.poll(() => app.look(() => lab.state.workspace)).toBe('pair'); await app.still()
   expect(await app.values()).toMatchObject({seed, 'hair.age': 61, width: 1.05, 'hair.turnMm': 8})
   await page.getByRole('tab', {name: 'Scalp'}).click(); await expect.poll(() => app.look(() => lab.state.workspace)).toBe('scalp'); await app.still()
   expect(await app.values()).toMatchObject({seed, 'hair.age': 61, width: 1.05, 'hair.turnMm': 8, 'square.side': 20})
