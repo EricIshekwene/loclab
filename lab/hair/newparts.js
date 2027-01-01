@@ -8,6 +8,11 @@
 // A few hairs stood on no section of the old grid, between two sections or at the edge of the head, and so the simulation had none of
 // them. They have been washed and worn like all the others, loose. On a real head they belonged to the loc beside them, so that is how
 // they are treated: they stay long when it stays, and are cut like its own hairs when it moves away.
+//
+// Hair that changes its loc is combed free and takes its new way over the scalp at once. Hair that stays with its loc keeps the way to the
+// old middle of the section in the books until it falls. The drawing gives it the new way and takes what is missing, 1 to 2 mm in the mean
+// and up to 10 mm, from its waves in the next centimetres (`turn` in shape.js).
+// Limit: a real loc comes to the middle of its new part only as far as new growth lets it, so within about a month. Here it stands there at once.
 import {forTwist,hooked,hookedLoops} from './acts.js'
 import {Life} from './life.js'
 import {Loc,hookedPerMm} from './loc.js'
@@ -48,8 +53,8 @@ export function sortedTo({given,box,near,parents,stands,day,event:e,heard}){
   old.push({loc,box,near:[],body:false,left:cutFree(loc,i=>beside[i].body?Infinity:beside[i].free,1).map(i=>loc.lengthOf(i))})
  }
  const l=regroup({given,box,near,parents:old,takes:(j,p)=>j<p.loc.holes?mine.has(p.loc.who[j]):p.body});l.part(l.plot.ids,{...forTwist,force:Infinity})
- // Short hair that came out of another loc has nothing any more that keeps it up there.
- const own=new Set(old.flatMap(p=>p.body?[...p.loc.who]:[]));l.work(f=>{for(let k=0;k<l.holes;k++)if(!own.has(l.who[k]))f.stand(k,0)})
+ // Hair that came out of another loc is combed free and laid over the scalp to this one. When it is too short to get there, it stands on the skin.
+ const own=new Set(old.flatMap(p=>p.body?[...p.loc.who]:[]));l.work(f=>{for(let k=0;k<l.holes;k++)if(!own.has(l.who[k]))f.lead(k)})
  const here=old.filter(p=>p.body&&p.free>-Infinity),left=old.flatMap(p=>p.left)
  // Where only one of them is left, further out than the end of the second longest, there is nothing to hook together.
  if(here.length>1&&!united(here)){const ends=here.map(p=>p.loc.at(p.loc.end)).sort((a,b)=>a-b);l.hooks(hooked,ends[1],here.reduce((m,p)=>max(m,p.free),-Infinity),e.id??0,{perMm:hookedPerMm,loops:hookedLoops})}

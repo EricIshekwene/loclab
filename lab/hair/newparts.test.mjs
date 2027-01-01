@@ -4,12 +4,13 @@ import {after as last,test} from 'node:test'
 import {Worker} from 'node:worker_threads'
 import {sectionsOf,ungrown} from '../design.js'
 import {loadEngine} from '../engine.js'
+import {footprint} from '../follicles.js'
 import {adjacent,partition} from '../grid.js'
 import {patterns} from '../settings.js'
 import {Simulation} from '../simulation.js'
 import {growTogether} from './crew.js'
 import {checkEvents,eventKind} from './events.js'
-import {forgetTold,guideFor,isTold,nameOf} from './grown.js'
+import {forgetTold,grownTo,guideFor,hairsAlong,isTold,nameOf} from './grown.js'
 import {insideFor} from './inside.js'
 import {looks} from './lists.js'
 import {Loc} from './loc.js'
@@ -50,6 +51,20 @@ test('a loc keeps its length when it moves; what it loses at the root is cut whe
   // It holds as well as before further out, where nothing has changed.
   const bears=(l,mm)=>l.strength()[l.pieceAt(l.placeFromTip(mm))];assert.ok(bears(l,20)>.8*bears(old,20),`${bears(l,20)} N instead of ${bears(old,20)}`)
  }
+})
+test('hair that goes to another loc takes the way there at once, and no root is drawn tighter than that of a loc that always stood there',async()=>{
+ const list=[parts(120,70,{pattern:2})],was=head([]),now=head(list);let came=0
+ for(const id of [one,'L02.05','R03.04']){
+  const x=now(id,120),l=asNow(x),mine=new Set(comes(x.h).flatMap(from=>[...asNow(was(from,120)).who]));for(const k of stands(l))if(!mine.has(l.who[k])){came++;assert.equal(l.run[k],l.runNext[k],`${id}: hair ${k}`)}
+  const long=sum([...l.runNext.subarray(0,l.holes)])/l.holes;assert.ok(long>4.5&&long<7,`${id}: ${long} mm over the scalp`)
+ }
+ assert.ok(came>1200,`${came} hairs have changed their loc`)
+ // 18 days after a retwist: how far a hair gets from its hole with its first 6 mm.
+ const engine=await loadEngine(),taut=async(events,more,day)=>{
+  const sim=new Simulation(engine,'pair').open({...hairBase,'hair.on':true,ageDays:1,...more});if(events.length)sim.setEvents(events);await sim.grow({ageDays:day});const s=sim.settings,block=await insideFor(valuesOf(s))
+  return sim.strands.slice(0,2).map(h=>{const count=footprint(h,s).hairs,{loc}=grownTo(h,s,count);let all=0,straight=0;assert.equal(loc.day-loc.past.retwists.at(-1),18);hairsAlong(h,s,count,{block,every:.25,want:()=>false,stubs:()=>7},y=>{if(!y.standing||y.mm<12)return;const n=3*Math.min(y.count-1,Math.round(6/y.step)),p=y.points;all++;straight+=Math.hypot(p[n]-p[0],p[n+1]-p[1],p[n+2]-p[2])>.9*n/3*y.step});return straight/all})
+ }
+ const [always,parted]=[await taut([],{count:70,pattern:1},200),await taut(list,{},212)];always.forEach((a,i)=>{assert.ok(a<.12,`${a} of a loc that always stood there`);assert.ok(parted[i]<a+.04,`${parted[i]} of the hairs are taut after new parts, ${a} without them`)})
 })
 test('where no loc comes to, the loose hair starts one',()=>{
  const list=[parts(300,200)],now=head(list),cells=gridAt(usual,checkEvents(list)),empty=cells.filter(c=>!c.from.some(f=>f.to===c.box));assert.equal(cells.length,200);assert.equal(empty.length,66)
