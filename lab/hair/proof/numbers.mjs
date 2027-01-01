@@ -53,7 +53,7 @@ async function results(){
 
 const list=numbers.filter(r=>physical.includes(r.evidence)&&r.low!==null)
 if(process.argv[2]==='do'){
- const jobs=JSON.parse(readFileSync(process.argv[3],'utf8')),done=[]
+ const jobs=JSON.parse(process.argv[3]),done=[]
  for(const [i,value] of jobs){
   // Number -1 stands for the engine as it is; -2 and below for one in which the fitting numbers are off by a millionth, to see what chance alone does.
   if(i===-1)now={...now,file:'',source:''};else if(i<-1){const text=readFileSync(new URL('laws.js',here),'utf8');now={...now,file:'laws.js',source:text.replace('l.value]))',`l.value*(1+${-i}e-6)]))`)}}else now={...now,...change(list[i],value)}
@@ -62,9 +62,9 @@ if(process.argv[2]==='do'){
  console.log(JSON.stringify(done))
 }else{
  const only=process.argv.slice(2),chosen=list.map((r,i)=>({r,i})).filter(({r})=>!pictures.includes(r.file)&&(!only.length||only.includes(r.file))),controls=[-2,-3,-4,-5,-6,-7]
- const all=[[-1,0],...controls.map(c=>[c,0]),...chosen.flatMap(({r,i})=>[[i,r.low],[i,r.high]])],size=24,parts=[];for(let i=0;i<all.length;i+=size)parts.push(all.slice(i,i+size))
- const dir=mkdtempSync(tmpdir()+'/numbers-'),files=parts.map((p,i)=>{const f=`${dir}/${i}.json`;writeFileSync(f,JSON.stringify(p));return f});console.log(`${chosen.length} numbers, ${all.length} runs of ${heads*each*2} locs`)
- const got=(await apart(import.meta.url,files.map(f=>['do',f]),{cores:+process.env.CORES||4})).flat();rmSync(dir,{recursive:true})
+ const all=[[-1,0],...controls.map(c=>[c,0]),...chosen.flatMap(({r,i})=>[[i,r.low],[i,r.high]])],size=6,parts=[];for(let i=0;i<all.length;i+=size)parts.push(all.slice(i,i+size))
+ console.log(`${chosen.length} numbers, ${all.length} runs of ${heads*each*2} locs`)
+ const got=(await apart(import.meta.url,parts.map(p=>['do',JSON.stringify(p)]),{cores:+process.env.CORES||4,keep:true})).flat()
  const base=got[0],names=Object.keys(base),moved=(x,n)=>abs(base[n])<(n.startsWith('locked')?.05:1e-9)?0:100*(x[n]/base[n]-1),noise=Object.fromEntries(names.map(n=>[n,max(...controls.map((_,i)=>abs(moved(got[1+i],n))))]))
  console.log('\nHow much chance alone moves a result when nothing but the last figures of the laws change');table(['result','today','by chance'],names.map(n=>[n,+base[n].toPrecision(3),`${noise[n].toFixed(1)} %`]))
  const rows=chosen.map(({r},j)=>{

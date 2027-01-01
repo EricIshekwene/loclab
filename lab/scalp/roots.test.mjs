@@ -40,6 +40,8 @@ test('a hair that comes to a loc along the skin just above its first piece is ti
  const line=pieces([[0,0,0],[0,0,4],[0,3,6],[0,80,6]],20),top=pointAt(line,14),beside=tied(line,[[7,11,0],[1,14,6],[1,80,6]],14)
  assert.ok(far(beside.at,[1,14,6])<1&&far(beside.at,top)<5,`tied at ${beside.at}, ${far(beside.at,top)} mm from the end of the first piece at ${top}`);assert.ok(beside.mm>7)
  const under=tied(line,[[0,9,4],[0,10,6],[0,80,6]],14);assert.ok(Math.abs(under.mm-shortest)<.01,`${under.mm} mm`)
+ // A hair that passes that height beside the loc and ends right at it is tied at its end, with its whole length.
+ const ends=tied(line,[[7,9,0],[6,9.2,5],[.5,9.8,6.2]],14);assert.ok(far(ends.at,[.5,9.8,6.2])<1e-9&&Math.abs(ends.mm-ends.long)<1e-9,`tied at ${ends.at} after ${ends.mm} of ${ends.long} mm`)
 })
 
 test('after two years no hair of a loc that hangs close past its own root is tied far away from its first piece',()=>{

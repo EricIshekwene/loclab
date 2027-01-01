@@ -31,7 +31,7 @@ const task=process.argv[2]==='do'?JSON.parse(process.argv[3]):null
 if(task){const locs=sample();console.log(JSON.stringify(task.map(change=>results(locs,change))))}
 else{
  const ten=lawList.flatMap(l=>[.9,1.1].map(f=>({key:l.key,f,change:{[l.key]:f>1&&l.high<=l.value?l.value:l.value*f}}))),far=quick?[]:lawList.flatMap(l=>['low','high'].map(end=>({key:l.key,end,change:{[l.key]:l[end]}})))
- const all=[{change:{}},...ten,...far],cores=4,lists=Array.from({length:cores},(_,i)=>all.filter((_,j)=>j%cores===i)),got=await apart(import.meta.url,lists.map(l=>['do',JSON.stringify(l.map(x=>x.change)),...(quick?['quick']:[])]),{cores})
+ const all=[{change:{}},...ten,...far],size=quick?8:3,lists=Array.from({length:Math.ceil(all.length/size)},(_,i)=>all.slice(i*size,(i+1)*size)),got=await apart(import.meta.url,lists.map(l=>['do',JSON.stringify(l.map(x=>x.change)),...(quick?['quick']:[])]),{cores:+process.env.CORES||4,keep:true})
  lists.forEach((l,i)=>l.forEach((x,j)=>{x.out=got[i][j]}));const base=all[0].out
  // A share near 0 or 1 is no good measure of change: what is under 5 % today is left out.
  const change=(x,name)=>base[name]<(name.startsWith('locked')?.05:1e-9)?0:100*(x.out[name]/base[name]-1)
