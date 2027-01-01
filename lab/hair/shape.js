@@ -502,7 +502,7 @@ export function hairsOf(S,{block,every=.5,want=()=>true,stubs=0,way=upright,hole
   *  turn = how much longer its way over the scalp has become since it grew [mm]: the parting changed, and the loc stands in another place now. The hair takes that from its waves behind the place where the loc takes it, over `reach` mm
   *  A loose root end that is wound into another loc begins there instead: start = that place, exit = direction from there to this loc, along = direction in which it goes round there, wound = hair that does [mm], low = height of that place [mm]
   */
- const hair=(one,gen,tip,root,speed,standing,cut,upTo,piece0,place0=-1)=>{
+ const hair=(one,gen,tip,root,speed,standing,{cut,ageing},upTo,piece0,place0=-1)=>{
   const {p,who,zero,start:[x0,y0,z0],exit:[e0,e1,e2],guest,along:turns1,wound=0,low=0,turn=0}=one,first=standing||!!turns1;tip+=turn;root+=turn;const mm=(root-tip)*speed,all=max(3,ceil(mm/every)+1),step=mm/(all-1),part=min(all,max(3,ceil(upTo/step)+2)),count=min(all,part+ceil(1.5*max(3,min(v.turnMm,longestTurn))/step)),stands=zero-root,length=zero-tip
   if(places.length<count+8){const room=2*count+16;points=new Float32Array(3*room);places=new Float32Array(room);bend=new Float32Array(room);hand=new Float32Array(room);coilX=new Float32Array(room);coilY=new Float32Array(room)}
   const tuft=tuftAround(one.over);coils(who,gen,cut+mm,step,min(all,count+8),tuft,i=>zero-stands-(root-tip)*i/(all-1))
@@ -569,20 +569,19 @@ export function hairsOf(S,{block,every=.5,want=()=>true,stubs=0,way=upright,hole
   lengthen(count,step);if(standing)even(min(count-1,round(rootZone/step)));for(let i=1;i<count&&places[i]<=12;i++)clear(i,.06)
   tighten(count,step,standing) // of a part, one turn and a half more than needed is made, because a hair gives way to what comes behind
   if(S.beads.length)press(part)
-  take({hole:guest?guest.hole:one.k,generation:gen,part:piece0,q:place0,points,places,count:part,step,whole:part===all,standing,height:far,cut,mm,guest})
+  take({hole:guest?guest.hole:one.k,generation:gen,part:piece0,q:place0,points,places,count:part,step,whole:part===all,standing,height:far,cut,ageing,mm,guest})
  }
  const three=(list,k)=>[list[3*k],list[3*k+1],list[3*k+2]],own=(k,run)=>({k,p:site[k],who:loc.who[k],zero:skin+run,start:holes?three(holes,k):[at[2*k],at[2*k+1],0],exit:exit?three(exit,k):out,over:[at[2*k],at[2*k+1]],run,turn:run-loc.run[k],give:since===Infinity?skin-takes:since>1e-6?(skin-takes)*(1+run/since):run})
  for(let k=0;k<loc.count;k++){
   if(loc.out[k]||c.generation[k]<0||c.born[k]>loc.day)continue
   const upTo=want(k)&&!ties?.gone.has(k)?ties?.until.get(k)??Infinity:typeof stubs==='function'?stubs(k):stubs;if(!(upTo>0))continue
   const tip=loc.tipOf(k),root=loc.rootOf(k),mm=loc.lengthOf(k);if(root-tip<.3)continue
-  // Hair that this hole made before the present tip: it grew longer than `startMm` before day 0, or its end was cut off since.
-  hair(own(k,loc.runNext[k]),c.generation[k],tip,root,mm/(root-tip),true,max(0,c.made(k)-mm),upTo,loc.breaks[k])
+  hair(own(k,loc.runNext[k]),c.generation[k],tip,root,mm/(root-tip),true,standingHair(loc,k),upTo,loc.breaks[k])
  }
  loc.fallen.forEach((f,q)=>{
   if(!want(f.k)||!(f.root-f.tip>.5))return
   const led=ties?.led.get(q);if(led===null)return // it lies in a neighbour
-  const {mm,cut}=fallenHair(loc,f),one=own(f.k,loc.run[f.k]);hair(led?{...one,start:led.at,exit:led.exit,along:led.along,low:led.low,wound:led.woundMm,give:one.zero-led.from}:one,f.gen,f.tip,f.root,mm/(f.root-f.tip),false,cut,Infinity,f.part,q)
+  const known=fallenHair(loc,f),{mm}=known,one=own(f.k,loc.run[f.k]);hair(led?{...one,start:led.at,exit:led.exit,along:led.along,low:led.low,wound:led.woundMm,give:one.zero-led.from}:one,f.gen,f.tip,f.root,mm/(f.root-f.tip),false,known,Infinity,f.part,q)
  })
  // Hairs of the neighbours that have grown into this loc or lie in it. They run at its surface, on the side that they come from, in the ring of places right outside its own.
  if(ties?.guests.length){
@@ -591,11 +590,15 @@ export function hairsOf(S,{block,every=.5,want=()=>true,stubs=0,way=upright,hole
    const [i,f]=pieceAt(S,x.height);let best=0,most=-Infinity;for(const q of free){const p=ring[q];turned(p,of(S.turns,i,f),1/p[4],xy);const d=xy[0]*x.side[0]+xy[1]*x.side[1]-.02*(p[4]-outer);if(d>most){most=d;best=q}}if(free.size>1)free.delete(best)
    let near=0,least=Infinity;for(let k=0;k<loc.holes;k++){const d=hypot(site[k][2]-ring[best][2],site[k][3]-ring[best][3]);if(d<least){least=d;near=k}}
    const from=min(takes-.01,(S.first+i+f)*piece),zero=from+x.give
-   hair({k:near,p:ring[best],who:x.who,over:[at[2*near],at[2*near+1]],run:0,zero,start:x.at,exit:x.exit,along:x.along,low:x.low,wound:x.woundMm,give:x.give,guest:x},x.generation,x.tip+zero,x.root+zero,x.speed,x.standing,x.cut,Infinity,x.part)
+   hair({k:near,p:ring[best],who:x.who,over:[at[2*near],at[2*near+1]],run:0,zero,start:x.at,exit:x.exit,along:x.along,low:x.low,wound:x.woundMm,give:x.give,guest:x},x.generation,x.tip+zero,x.root+zero,x.speed,x.standing,x,Infinity,x.part)
   }
  }
 }
-/** Hair that a fallen hair still has [mm], and how much of its hole's hair lay before its present tip. @param {object} loc @param {{k:number,gen:number,tip:number,root:number,speed:number,old:boolean,zero:number,born:number}} f - see `loc.fallen` */
-export const fallenHair=(loc,f)=>({mm:mmBetween(f.tip,f.root,f.speed,f.old,f.zero),cut:f.old?200+max(0,f.tip-f.zero+loc.first[f.k]):max(0,f.speed*(f.tip-f.born-loc.run[f.k]))})
+/** What a standing hair made before its present tip: it grew longer than `startMm` before day 0, or its end was cut off since. `ageing` = share of its growing time that each mm took, see `lay` in days.c.
+ * @param {object} loc @param {number} k - hole @returns {{cut:number,ageing:number}} */
+export const standingHair=(loc,k)=>({cut:max(0,loc.clock.made(k)-loc.lengthOf(k)),ageing:loc.clock.ageing(k)})
+/** Hair that a fallen hair still has [mm], how much it had made before its present tip, and `ageing` as above. Hair from outside has neither a fine start nor an age. @param {object} loc @param {{k:number,gen:number,tip:number,root:number,speed:number,old:boolean,zero:number,born:number}} f - see `loc.fallen` */
+export const fallenHair=(loc,f)=>({mm:mmBetween(f.tip,f.root,f.speed,f.old,f.zero),cut:f.ageing>0?max(0,madeBefore(loc,f)):200,ageing:f.ageing})
+const madeBefore=(loc,{k,gen,old,tip,born,speed})=>{const way=tip-born-loc.run[k];return (old||gen===0?loc.madeAt[k]:0)+way*(way>0?speed:1)}
 /** Flat skin under an upright loc. */
 const level={side:[1,0,0],along:[0,1,0],out:[0,0,1],above:(x,y,z)=>z}

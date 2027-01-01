@@ -20,7 +20,7 @@ export const phases={growing:0,shrinking:1,resting:2,ready:3,empty:4}
 /** The root shrinks during the first 16 days after growth stops. @source 01-B03, C02: regression 2 to 3 weeks, counted within rest */
 export const shrinkDays=16
 /** What the clock knows of the present hair of every hole, by name: see the class. */
-export const lives=['generation','born','stops','ready','falls','next','speed','white']
+export const lives=['generation','born','stops','ready','falls','next','speed','white','plan']
 /** No hair of this hole is white yet. */
 export const never=2**31-1
 /** Years from the first white hair of a head to the day on which every new hair is white. */
@@ -100,6 +100,8 @@ export class Clock{
   this.generation=new Int32Array(count);this.born=new Float64Array(count);this.stops=new Float64Array(count);this.ready=new Float64Array(count);this.falls=new Float64Array(count);this.next=new Float64Array(count);this.speed=new Float64Array(count)
   /** Number of the first white hair of each hole. */
   this.white=new Int32Array(count).fill(never)
+  /** Day on which the present hair would stop growing by itself, whatever hands or illness did to it. */
+  this.plan=new Float64Array(count)
   this.day=0;if(same){this.factor.set(same.factor);this.time.set(same.time);for(const list of lives)this[list].set(same[list]);this.day=same.day;for(const [w,l] of same.touched)this.touched.set(w,[...l])}else for(let k=0;k<count;k++)this.#start(k)
  }
  /** Everything that is known of these holes today, as plain lists: goes into another clock as `same`, also in another worker. */
@@ -166,7 +168,7 @@ export class Clock{
    if(phase===1){this.ready[k]=(1-q)*rest;this.#leave(k,0)}
    else{this.ready[k]=min(-1e-3,this.stops[k]*.1);this.falls[k]=-r.wait*log(draw(seed,P.wait,w,0));this.#empty(k,0)}
   }
-  this.#own(k,0,phase===3?this.next[k]:this.born[k])
+  this.plan[k]=this.stops[k];this.#own(k,0,phase===3?this.next[k]:this.born[k])
   this.#touch(k)
  }
  #before(age){ // birthday of a hair whose season clock shows `age` on day 0
@@ -174,7 +176,7 @@ export class Clock{
   const goal=this.#season(0)-age;let t=-age;for(let i=0;i<12;i++){const f=this.#season(t)-goal;if(abs(f)<1e-9)break;t-=f/(1+a*cos(2*PI*(t+this.rates.summer-180)/year))}
   return t
  }
- #birth(k){const g=++this.generation[k];this.born[k]=this.next[k];this.#own(k,g);this.stops[k]=this.#when(this.born[k],this.#growing(k,g,false));this.#after(k,g)}
+ #birth(k){const g=++this.generation[k];this.born[k]=this.next[k];this.#own(k,g);this.stops[k]=this.plan[k]=this.#when(this.born[k],this.#growing(k,g,false));this.#after(k,g)}
  /** Which hairs an event of the present day takes: those of the `holes` it names, or `hairs` of them by chance. @param {(k:number)=>boolean} [able] - further condition */
  pick(e,able=()=>true){
   const {seed,day}=this,fit=k=>this.generation[k]>=0&&this.born[k]<=day&&day<this.falls[k]&&able(k);if(e.holes)return e.holes.filter(k=>k<this.count&&fit(k))
@@ -233,14 +235,16 @@ export class Clock{
  }
  /** Phase of hole k on the present day. */
  phase(k){const d=this.day;return d<this.born[k]||d>=this.falls[k]?phases.empty:d<this.stops[k]?phases.growing:d<this.stops[k]+min(shrinkDays,.5*(this.ready[k]-this.stops[k]))?phases.shrinking:d<this.ready[k]?phases.resting:phases.ready}
+ /** Share of its growing time that each mm of the hair of hole k takes [1/mm]: a hair gets thinner on the way. */
+ ageing(k){const all=this.speed[k]*(this.growth.at(this.plan[k])-this.growth.at(this.born[k]));return this.generation[k]<0||!(all>0)?0:1/all}
  /** Length of the hair of hole k as if nothing had ever been cut from it, on the present day [mm]. */
- made(k){return this.generation[k]<0?0:this.speed[k]*(this.growth.at(min(this.day,this.stops[k]))-this.growth.at(this.born[k]))}
- /** The whole life of one hole from day 0 to `day`: one entry per hair {generation, born, stops, ready, falls, speed}.
+ made(k,day=this.day){return this.generation[k]<0?0:this.speed[k]*(this.growth.at(min(day,this.stops[k]))-this.growth.at(this.born[k]))}
+ /** The whole life of one hole from day 0 to `day`: one entry per hair {generation, born, stops, ready, falls, speed, plan}.
   * @equation the same calls as `to`, for a single hole
   */
  life(k,day){
   const one=new Clock({seed:this.seed,values:this.values,count:1,who:Int32Array.of(this.who[k]),area:[this.factor[k]],time:[this.time[k]],pulls:this.pulls,touched:this.touched.get(this.who[k])??[],growth:this.growth})
-  const list=[],note=()=>{if(one.generation[0]>=0)list.push({generation:one.generation[0],born:one.born[0],stops:one.stops[0],ready:one.ready[0],falls:one.falls[0],speed:one.speed[0]})}
+  const list=[],note=()=>{if(one.generation[0]>=0)list.push({generation:one.generation[0],born:one.born[0],stops:one.stops[0],ready:one.ready[0],falls:one.falls[0],speed:one.speed[0],plan:one.plan[0]})}
   one.to(day,note);if(one.generation[0]>=0)note();return list
  }
 }

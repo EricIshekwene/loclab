@@ -58,6 +58,6 @@ export class Loose{
  generation(k){return max(0,this.clock.generation[k])}
  /** Whether the hair of this hole is white today. */
  white(k){return this.clock.generation[k]>=this.clock.white[k]}
- /** Thickness at a place `m` [mm made before it] against the full thickness of this hair. */
- thick(k,m){const c=this.clock,made=c.made(k);return thickness(this.values,m,min(1,(c.stops[k]>c.born[k]?(min(this.day,c.stops[k])-c.born[k])/(c.stops[k]-c.born[k]):0)*(made>0?m/made:0)))}
+ /** Thickness at a place `m` [mm made before it] against the mean thickness of this hair. */
+ thick(k,m){const c=this.clock;return thickness(this.values,m,m*c.ageing(k))}
 }

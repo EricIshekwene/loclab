@@ -17,11 +17,11 @@ extern unsigned char __heap_base;
 
 // Same order as the lists in lists.js.
 enum {DAY,SIZE,FROM,FALLEN,LOST,LOSTMM,CUTMM,FARTHEST,G0,NIGHT,OWN,WIDE,REST,NEWHAIR,WIND,WINDSHARE,LOOPS,LOSS,TAIL,STIR,SQUASH,PACK,PACKLOOSE,PACKCOIL,PACKLOCKED,PACKHOLD,STIFFEN,SHRINK,UNTWIST,DRAWIN,ENDFREE,HALF,
- SEED,LOC,BROAD,LONG,REACHTIPS,REACHROOTS,REACHHOOKS,SCALESWITH,SCALESAGAINST,FRICTION,WETTER,SKIN,SINCE,KNOTS,TWISTHOLDS,HOOKHOLDS,DRAG,DRAGAT,DRAGPOWER,HALVES=75,COMBED,WORNOFF,TORN,TEARS,OUTER=82,WEAROFF,WEARIN,BARE,LINTS,LINTOUT,CATCHES,CATCHAT,HOLDSWITH,BREAKSAT,TOGETHER,PULLS,HANGS,HANGAT,LOAD,SLIDEWET,SOFTER,AWAKE,OILS,FILMS,FILMAT,GELS,GELLASTS,FLATTENS,FLATAT,RINSES,STICKS,CURLDRAG,DAMP,DAMPSINCE,ONE,GREASE,GREASEAT,OILED,FLAKES,OILSTAYS=119,TEARAT=124,GATHERED,PULLED,CURLY,CURLLEAST,CURLTOUCH,CURLHOOKS,CURLLASTS,CURLSPRINGS,KNEADS,DRAWNIN,WAYS=140,SETTINGS=200};
-enum {RUN,AREA,FIRST,BORN,STOPS,FALLS,NEXT,SPEED,GEN,OUT,FULL,BORNAT,STOPAT,GONEMM,CUTOFF,CUTAT,NATURAL,BREAKS,NAME,ACROSS,ALONG,STRETCHX,STRETCHY,MOVED,RUNNEXT,LOSTHAIRS,ELSEWHERE,HOLES};
+ SEED,LOC,BROAD,LONG,REACHTIPS,REACHROOTS,REACHHOOKS,SCALESWITH,SCALESAGAINST,FRICTION,WETTER,SKIN,SINCE,KNOTS,TWISTHOLDS,HOOKHOLDS,DRAG,DRAGAT,DRAGPOWER,HALVES=75,COMBED,WORNOFF,TORN,TEARS,OUTER=82,WEAROFF,WEARIN,BARE,LINTS,LINTOUT,CATCHES,CATCHAT,HOLDSWITH,BREAKSAT,TOGETHER,PULLS,HANGS,HANGAT,LOAD,SLIDEWET,SOFTER,AWAKE,OILS,FILMS,FILMAT,GELS,GELLASTS,FLATTENS,FLATAT,RINSES,STICKS,CURLDRAG,DAMP,DAMPSINCE,ONE,GREASE,GREASEAT,OILED,FLAKES,OILSTAYS=119,TEARAT=124,GATHERED,PULLED,CURLY,CURLLEAST,CURLTOUCH,CURLHOOKS,CURLLASTS,CURLSPRINGS,KNEADS,DRAWNIN,THINS,WAYS=140,SETTINGS=200};
+enum {RUN,AREA,FIRST,BORN,STOPS,FALLS,NEXT,SPEED,GEN,OUT,FULL,BORNAT,STOPAT,GONEMM,CUTOFF,CUTAT,NATURAL,BREAKS,NAME,ACROSS,ALONG,STRETCHX,STRETCHY,MOVED,RUNNEXT,LOSTHAIRS,ELSEWHERE,MADEAT,AGEING,HOLES};
 enum {HAIRS,HAIR,VOLUME,HOLDS,ORD,PACKING,CONT,ADDED,STEADY,OPENS,OWNCOIL,STYLE,TURNED,LUCK,CLOSED,TANGLES,HOOKED,HOOKSUM,HOOKMADE,WORN,WORNIN,SOUND,SOUNDIN,LINT,FRAYED,FRAYS,LATER,LATERWET,LATERGAIN,ROUGH,OIL,GEL,RESIDUE,CURLED,FLAT,GAP,DARK,MOULD,HUNG,JOINS,TINT,PIECES};
 enum {FORCE=PIECES,WETFORCE,MESS,DEEP,KEEP,GAIN,OPEN,ROOM,RUBBED,STRONG,NIGHTS,RESTS,TIGHT,FREES,DAMPNIGHT,DAMPDAY,SOAKED,BYCURL,LASTS,KEEPS,TOUCHES,HOOKY,ALLPIECES}; // these last one day and are not kept
-enum {WHO,GENERATION,TIP,ROOT,HAIRSPEED,BIRTH,OLD,PART,AGE,BROKEN,GONES};
+enum {WHO,GENERATION,TIP,ROOT,HAIRSPEED,BIRTH,OLD,PART,AGE,BROKEN,AGES,GONES};
 // Of every hair, for its tip and then for its root end: how far it is on the way to its next winding, windings it has made.
 enum {SUM,MADE,ENDS=4};
 // A day: how far its water wets the hair (0 to 1), how the hair is twisted at its end (0 = not, else number of the way + 1), friction of hair on hair against the usual one, what the sun takes from hair that lies outside (as the exponent of e),
@@ -92,12 +92,16 @@ static int pieceOf(number x){const int i=whole(x/piece+1e-12)-(int)S[FROM],n=(in
 /** Volume of the first `mm` of a hair against its full cross section [mm]. A hair is thin at the tip it was born with: thickness .4 + .6 smooth(mm / own), as in
  *  fibre.js. This is the exact sum of its square, so that what is taken out of the books is what was laid in, in steps of any size. */
 static number filled(number mm,number own){const number u=mm<=0?0:mm>=own?1:mm/own,u2=u*u,u3=u2*u;return own*(.16*u+.48*(u3-u2*u2/2)+.36*u2*u3*(1.8-2*u+u2*4/7))+(mm>own?mm-own:0);}
-/** Lays hair of hole k from place a to b into the pieces, `sign` -1 takes it out. `start` = place of the tip it was born with, NaN when it is as thick there as everywhere. */
-static void lay(int k,number a,number b,number speed,number sign,number start){
- number *hairs=part(HAIRS),*hair=part(HAIR),*volume=part(VOLUME);const number area=hole(AREA)[k],own=most(1e-6,S[NEWHAIR]);
+/** The same sum with each place weighted by its distance from the tip [mm2]. */
+static number weighted(number mm,number own){const number u=mm<=0?0:mm>=own?1:mm/own,u2=u*u,u4=u2*u2;return own*own*(.08*u2+u4*(.36-.192*u+.54*u2-u2*u*4.32/7+.18*u4))+(mm>own?(mm*mm-own*own)/2:0);}
+/** Lays hair of hole k from place a to b into the pieces, `sign` -1 takes it out. `made` = hair that it had made when the place a left the skin [mm].
+ *  Its section there: small at the tip that it was born with, see `filled`, and less and less towards the end of its growing time, 1 - THINS x q where a share q = made x `ageing` of it was over. The measured section is the mean over that time. Hair from outside has no `ageing` and the same section everywhere. */
+static void lay(int k,number a,number b,number speed,number sign,number made,number ageing){
+ number *hairs=part(HAIRS),*hair=part(HAIR),*volume=part(VOLUME);const number thins=S[THINS]*ageing,area=hole(AREA)[k]/(ageing>0?1-S[THINS]/2:1),own=ageing>0?most(1e-6,S[NEWHAIR]):-1e300;
  for(number x=a;x<b-1e-12;){
-  const int i=whole(x/piece+1e-12),j=i-(int)S[FROM];const number end=least(b,(i+1)*piece),l=(end-x)*speed;
-  hairs[j]+=sign*(end-x)/piece;hair[j]+=sign*l;volume[j]+=sign*area*(start==start?filled(speed*(end-start),own)-filled(speed*(x-start),own):l);x=end;
+  const int i=whole(x/piece+1e-12),j=i-(int)S[FROM];const number end=least(b,(i+1)*piece),l=(end-x)*speed,m=made+(x-a)*speed;
+  const number mm=m<own?filled(m+l,own)-filled(m,own)-thins*(weighted(m+l,own)-weighted(m,own)):l*(1-thins*(m+l/2));
+  hairs[j]+=sign*(end-x)/piece;hair[j]+=sign*l;volume[j]+=sign*area*mm;x=end;
   if(sign<0&&hairs[j]<1e-9)hairs[j]=hair[j]=volume[j]=0; // empty: what is left of the sums is rounding, and everything that is counted for each hair would divide by it
  }
 }
@@ -107,33 +111,34 @@ static int stoodOnDay0(int k){return isOld(k)&&hole(BORN)[k]<0;}
 static int kindOf(int k){return stoodOnDay0(k)?1+(hole(NATURAL)[k]>0):0;}
 /** Growth at which the present hair of hole k was born. For a hair that stood on the head on day 0 it is 0, or as much as its place has gone along with the skin since it rests (`MOVED`, see `hang`). */
 static number bornOf(int k){return stoodOnDay0(k)?hole(MOVED)[k]:most(0,hole(BORNAT)[k]);}
-/** Place where a hair would have begun if all of it had grown with its speed since then; NaN when its tip was cut before day 0. What stood on day 0 (below the run and `born`) counts 1 mm of hair for each mm. */
-static number begins(int k,number speed,number born,int old){const number r=hole(RUN)[k]+born;return old==1?0./0.:old?r-hole(FIRST)[k]/speed:r;}
+/** Hair that a hair of hole k had made at the growth `born` [mm]: nothing when it was born then, more when it grew before day 0. What stood on day 0 (below the run and `born`) counts 1 mm of hair for each mm. `old` as in `kindOf`. */
+static number madeOf(int k,int old,int generation){return old||generation==0?hole(MADEAT)[k]:0;}
 /** Is the present hair of hole k as thick as it gets where it leaves the skin at the growth b? */
-static int isFull(int k,number b){const int old=kindOf(k);return old==1||hole(SPEED)[k]*(b-(old?0:hole(BORNAT)[k]))+(old?hole(FIRST)[k]:0)>1.2*S[NEWHAIR];}
+static int isFull(int k,number b){return madeOf(k,0,(int)hole(GEN)[k])+hole(SPEED)[k]*(b-bornOf(k))>=S[NEWHAIR];}
 /** Hair that the present hair of hole k made between the growth a and b of today. */
 static void grow(int k,number a,number b){
  if(hole(GEN)[k]<0)return;
  const number from=most(a,hole(BORNAT)[k]),to=least(b,hole(STOPAT)[k]);if(!(to>from))return;
- const number s=hole(SPEED)[k],r=hole(RUN)[k];lay(k,from+r,to+r,s,1,isFull(k,from)?0./0.:begins(k,s,bornOf(k),kindOf(k)));
+ const number s=hole(SPEED)[k],r=hole(RUN)[k];lay(k,from+r,to+r,s,1,madeOf(k,0,(int)hole(GEN)[k])+s*(from-bornOf(k)),hole(AGEING)[k]);
 }
 /** Place of the tip of the hair of hole k: where it was born, how long it was on day 0, or where it was cut last. */
 static number tipOf(int k){return most((stoodOnDay0(k)?-hole(FIRST)[k]:0)+bornOf(k)+hole(RUN)[k],hole(CUTAT)[k]);}
-/** Hair of hole k between two places goes into the pieces, or with `sign` -1 out of them. Gives its length [mm]. `born` as in `bornOf`; `old` as in `kindOf`. */
-static number between(int k,number from,number to,number speed,number born,int old,number sign){
- const number r=hole(RUN)[k]+born;number mm=0;
- if(old&&from<r){const number end=least(to,r);if(end>from){lay(k,from,end,1,sign,old==1?0./0.:r-hole(FIRST)[k]);mm+=end-from;}}
- const number a=most(from,r);if(to>a){lay(k,a,to,speed,sign,begins(k,speed,born,old));mm+=speed*(to-a);}
+/** Hair h between two places goes into the pieces, or with `sign` -1 out of them. Gives its length [mm]. */
+static number between(int h,number from,number to,number sign){
+ const int q=h-count,stands=h<count,k=stands?h:(int)fell(WHO)[q],old=stands?kindOf(k):(int)fell(OLD)[q];
+ const number speed=stands?hole(SPEED)[k]:fell(HAIRSPEED)[q],r=hole(RUN)[k]+(stands?bornOf(k):fell(BIRTH)[q]),made=madeOf(k,old,(int)(stands?hole(GEN)[k]:fell(GENERATION)[q])),ageing=stands?hole(AGEING)[k]:fell(AGES)[q];number mm=0;
+ if(old&&from<r){const number end=least(to,r);if(end>from){lay(k,from,end,1,sign,made-(r-from),ageing);mm+=end-from;}}
+ const number a=most(from,r);if(to>a){lay(k,a,to,speed,sign,made+speed*(a-r),ageing);mm+=speed*(to-a);}
  return mm;
 }
-static number away(int k,number from,number to,number speed,number born,int old){return between(k,from,to,speed,born,old,-1);}
+static number away(int h,number from,number to){return between(h,from,to,-1);}
 /** Place where the hair of hole k leaves the skin today, or where its root end is when it has stopped. */
 static number rootOf(int k){return most((hole(STOPS)[k]<=0?hole(MOVED)[k]:least(hole(STOPAT)[k],S[SKIN]))+hole(RUN)[k],tipOf(k));}
 /** A hair that rests keeps its place in the loc while the loc grows on: its root stands in the skin, so the hair between its last hold and the skin is drawn out. When nothing holds it any more it hangs from its root like every other loose hair: all of it goes along with the skin. */
 static void hang(int k){
  if(hole(OUT)[k]>0||hole(GEN)[k]<0||hole(BORN)[k]>S[DAY]||numberOf[k]>0)return;
- const number tip=tipOf(k),root=rootOf(k),far=S[SKIN]+hole(RUN)[k]-root,speed=hole(SPEED)[k];const int old=kindOf(k);if(!(far>1e-9))return;
- between(k,tip,root,speed,bornOf(k),old,-1);hole(MOVED)[k]+=far;hole(BORNAT)[k]+=far;hole(STOPAT)[k]+=far;if(hole(CUTAT)[k]>-1e17)hole(CUTAT)[k]+=far;between(k,tip+far,root+far,speed,bornOf(k),old,1);
+ const number tip=tipOf(k),root=rootOf(k),far=S[SKIN]+hole(RUN)[k]-root;if(!(far>1e-9))return;
+ between(k,tip,root,-1);hole(MOVED)[k]+=far;hole(BORNAT)[k]+=far;hole(STOPAT)[k]+=far;if(hole(CUTAT)[k]>-1e17)hole(CUTAT)[k]+=far;between(k,tip+far,root+far,1);
 }
 /** The same for a hair that is too short to reach from its place in the loc to the skin, even drawn straight: a stub, or stubble. */
 static void reachSkin(int k){
@@ -309,11 +314,11 @@ static void tie(int a,word kind,number x,word who,word row,word c){
 /** The hair of hole k comes out of the skin. Its root end is loose in the loc from now on; what holds it, holds it under its new number. */
 static void falls(int k){
  const int q=(int)S[FALLEN]++,old=kindOf(k);const number r=hole(RUN)[k],root=hole(STOPS)[k]<=0?hole(MOVED)[k]:hole(STOPAT)[k],born=bornOf(k);
- fell(WHO)[q]=k;fell(GENERATION)[q]=hole(GEN)[k];fell(TIP)[q]=tipOf(k);fell(ROOT)[q]=most(root+r,fell(TIP)[q]);fell(HAIRSPEED)[q]=hole(SPEED)[k];fell(BIRTH)[q]=born;fell(OLD)[q]=old;fell(PART)[q]=hole(BREAKS)[k];fell(AGE)[q]=fell(BROKEN)[q]=0;
+ fell(WHO)[q]=k;fell(GENERATION)[q]=hole(GEN)[k];fell(TIP)[q]=tipOf(k);fell(ROOT)[q]=most(root+r,fell(TIP)[q]);fell(HAIRSPEED)[q]=hole(SPEED)[k];fell(BIRTH)[q]=born;fell(OLD)[q]=old;fell(PART)[q]=hole(BREAKS)[k];fell(AGE)[q]=fell(BROKEN)[q]=0;fell(AGES)[q]=hole(AGEING)[k];
  hole(OUT)[k]=1;olderOf[q]=lastOf[k];lastOf[k]=q;rename(k,count+q);newEnd(count+q,1);rank(count+q);
 }
-/** The hair of hole k as it stands on day 0, from its tip to the skin; `cut` = its tip was cut, so it is as thick as the rest. */
-void export(first)(int k,int cut){const number l=hole(FIRST)[k],r=hole(RUN)[k];hole(NATURAL)[k]=!cut;lay(k,r-l,r,1,1,cut?0./0.:r-l);newEnd(k,0);}
+/** The hair of hole k as it stands on day 0, from its tip to the skin; `cut` = its tip was cut. */
+void export(first)(int k,int cut){const number l=hole(FIRST)[k],r=hole(RUN)[k];hole(NATURAL)[k]=!cut;lay(k,r-l,r,1,1,hole(MADEAT)[k]-l,hole(AGEING)[k]);newEnd(k,0);}
 /** Last day of the hair of hole k before its hole gets the next one. */
 void export(last)(int k){const int d=(int)(S[DAY]-S[G0]);if(!(hole(OUT)[k]>0)&&hole(GEN)[k]>=0)falls(k);grow(k,G[d],G[d+1]);hole(FULL)[k]=hole(BREAKS)[k]=hole(MOVED)[k]=0;hole(CUTAT)[k]=-1e18;
  // After new parts the next hair of this hole goes another way over the scalp. What lies in the loc stays where it is.
@@ -322,8 +327,8 @@ void export(last)(int k){const int d=(int)(S[DAY]-S[G0]);if(!(hole(OUT)[k]>0)&&h
 /** Lays all hairs into the pieces once more, after this loc has taken them over from locs of an earlier parting, and counts what holds them (regroup.js). */
 void export(relay)(void){
  number *inPiece=part(HAIRS),*hair=part(HAIR),*volume=part(VOLUME),*holds=part(HOLDS);each(i,room)inPiece[i]=hair[i]=volume[i]=0;
- each(k,count)if(!(hole(OUT)[k]>0)&&hole(GEN)[k]>=0&&hole(BORN)[k]<=S[DAY])between(k,tipOf(k),rootOf(k),hole(SPEED)[k],bornOf(k),kindOf(k),1);
- each(q,(int)S[FALLEN])between((int)fell(WHO)[q],fell(TIP)[q],fell(ROOT)[q],fell(HAIRSPEED)[q],fell(BIRTH)[q],(int)fell(OLD)[q],1);
+ each(k,count)if(!(hole(OUT)[k]>0)&&hole(GEN)[k]>=0&&hole(BORN)[k]<=S[DAY])between(k,tipOf(k),rootOf(k),1);
+ each(q,(int)S[FALLEN])between(count+q,fell(TIP)[q],fell(ROOT)[q],1);
  curls((int)S[SIZE]);each(i,(int)S[SIZE])holds[i]=hair[i]>0?2*part(TANGLES)[i]/hair[i]*part(KEEPS)[i]:0;
 }
 
@@ -360,7 +365,7 @@ static void drop(int today){
    fell(AGE)[q]+=(((number)slipsTip[0][n]+slipsRoot[0][n])*strokes[2*i]+((number)slipsTip[1][n]+slipsRoot[1][n])*strokes[2*i+1])/(2147483648.*4096);
   }
   if(fell(AGE)[q]<-ln(chance(nameOf(h),rowOf(h,1),0xfffffff0u)))continue;
-  const int k=(int)fell(WHO)[q];const number made=away(k,tip,root,fell(HAIRSPEED)[q],fell(BIRTH)[q],(int)fell(OLD)[q]);lose(k,q);S[LOSTMM]+=made;hole(GONEMM)[k]+=made;forget(q--);
+  const int k=(int)fell(WHO)[q];const number made=away(h,tip,root);lose(k,q);S[LOSTMM]+=made;hole(GONEMM)[k]+=made;forget(q--);
  }
 }
 /** What becomes of a hair that a hand has just taken: 0 = what nothing holds in the loc is gone at once, 1 = all of it is gone, 2 = it lies in the loc like one that fell by itself. */
@@ -371,7 +376,7 @@ void export(pluck)(int k,int away){falls(k);handled(away);}
 static int split(int h,number x){
  const int stands=h<count,k=holeOf(h);const number tip=tipAt(h);if((stands&&(hole(OUT)[k]>0||hole(GEN)[k]<0))||!(tip<x)||!(x<=rootAt(h)))return -1;
  const int q=(int)S[FALLEN]++,n=count+q,o=h-count,old=stands?kindOf(k):(int)fell(OLD)[o];
- fell(WHO)[q]=k;fell(GENERATION)[q]=stands?hole(GEN)[k]:fell(GENERATION)[o];fell(TIP)[q]=tip;fell(ROOT)[q]=x;fell(HAIRSPEED)[q]=stands?hole(SPEED)[k]:fell(HAIRSPEED)[o];fell(BIRTH)[q]=stands?bornOf(k):fell(BIRTH)[o];fell(OLD)[q]=old;fell(PART)[q]=stands?hole(BREAKS)[k]:fell(PART)[o];fell(AGE)[q]=0;fell(BROKEN)[q]=1;
+ fell(WHO)[q]=k;fell(GENERATION)[q]=stands?hole(GEN)[k]:fell(GENERATION)[o];fell(TIP)[q]=tip;fell(ROOT)[q]=x;fell(HAIRSPEED)[q]=stands?hole(SPEED)[k]:fell(HAIRSPEED)[o];fell(BIRTH)[q]=stands?bornOf(k):fell(BIRTH)[o];fell(OLD)[q]=old;fell(PART)[q]=stands?hole(BREAKS)[k]:fell(PART)[o];fell(AGE)[q]=0;fell(BROKEN)[q]=1;fell(AGES)[q]=stands?hole(AGEING)[k]:fell(AGES)[o];
  olderOf[q]=lastOf[k];lastOf[k]=q;const word first=headOf[h];word j=first,end=nothing;const int all=numberOf[h];int m=0,across=0;
  for(;j!=nothing&&T[j].x<x;m++){tangle *t=T+j;end=j;across+=isFirst(t,h)&&sideOfTangle(t);const word more=*nextOf(t,h);if(isFirst(t,h))t->a=(t->a&~hairBits)|(word)n;else t->b=(word)n;j=more;}
  headOf[n]=m?first:nothing;tailOf[n]=end;numberOf[n]=m;acrossOf[n]=across;if(m)*nextOf(T+end,n)=nothing;headOf[h]=j;if(j==nothing)tailOf[h]=nothing;else *lastBefore(T+j,h)=nothing;numberOf[h]=all-m;acrossOf[h]-=across;each(f,ENDS)E[f*hairs+n]=E[f*hairs+h];limitOf[2*n]=limitOf[2*h];
@@ -387,10 +392,10 @@ void export(lead)(int k){
  loosen(k,-1e300,1e300);const number way=hole(RUNNEXT)[k]-hole(RUN)[k];
  if(way!=0){
   const int stands=!(hole(OUT)[k]>0)&&hole(GEN)[k]>=0&&hole(BORN)[k]<=S[DAY],old=kindOf(k);const number tip=tipOf(k),root=rootOf(k),speed=hole(SPEED)[k];
-  if(stands)between(k,tip,root,speed,bornOf(k),old,-1);
+  if(stands)between(k,tip,root,-1);
   for(int q=lastOf[k];q>=0;q=olderOf[q])fell(BIRTH)[q]-=way; // what lies in the loc stays where it is
   hole(RUN)[k]=hole(RUNNEXT)[k];if(hole(CUTAT)[k]>-1e17)hole(CUTAT)[k]+=way;
-  if(stands)between(k,tip+way,root+way,speed,bornOf(k),old,1);
+  if(stands)between(k,tip+way,root+way,1);
  }
  reachSkin(k);
 }
@@ -433,7 +438,7 @@ void export(retwist)(int way,number above){
 /** A hand takes a part of the fallen hair q out of this loc: what lies between two places, one of them beyond an end of the hair. When both are, the whole hair is gone, and the last one of the list takes its number. @returns 0 = nothing, 1 = a part, 2 = the whole hair */
 int export(clip)(int q,number from,number to){
  const int k=(int)fell(WHO)[q],h=count+q;const number tip=fell(TIP)[q],root=fell(ROOT)[q],a=most(from,tip),b=least(to,root);if(!(a<b)||(a>tip&&b<root))return 0;
- const number made=away(k,a,b,fell(HAIRSPEED)[q],fell(BIRTH)[q],(int)fell(OLD)[q]);S[LOSTMM]+=made;hole(GONEMM)[k]+=made;
+ const number made=away(h,a,b);S[LOSTMM]+=made;hole(GONEMM)[k]+=made;
  if(a>tip){fell(ROOT)[q]=a;loosen(h,a,1e300);rank(h);return 1;}
  if(b<root){fell(TIP)[q]=b;loosen(h,-1e300,b);rank(h);return 1;}
  lose(k,q);forget(q);return 2;
@@ -510,11 +515,11 @@ void export(cut)(number x,number left){
  each(k,count){
   if(hole(OUT)[k]>0||hole(GEN)[k]<0||hole(BORN)[k]>S[DAY])continue;
   const int old=kindOf(k);const number tip=tipOf(k),root=rootOf(k),to=shaved?placeOn(k,left):least(x,root);if(!(tip<to))continue;
-  const number mm=away(k,tip,to,hole(SPEED)[k],bornOf(k),old);hole(CUTOFF)[k]+=mm;S[CUTMM]+=mm;hole(CUTAT)[k]=to;
+  const number mm=away(k,tip,to);hole(CUTOFF)[k]+=mm;S[CUTMM]+=mm;hole(CUTAT)[k]=to;
  }
  for(int q=0;q<(int)S[FALLEN];q++){
   const int k=(int)fell(WHO)[q];const number tip=fell(TIP)[q],root=fell(ROOT)[q],to=least(x,root);if(!(tip<x))continue;
-  const number mm=away(k,tip,to,fell(HAIRSPEED)[q],fell(BIRTH)[q],(int)fell(OLD)[q]);hole(CUTOFF)[k]+=mm;S[CUTMM]+=mm;
+  const number mm=away(count+q,tip,to);hole(CUTOFF)[k]+=mm;S[CUTMM]+=mm;
   if(root>x){fell(TIP)[q]=x;continue;}
   lose(k,q);forget(q--);
  }
@@ -566,7 +571,7 @@ void export(combOut)(number x,number times,number damp){
   if(far<mm){const int o=split(k,to-far/hole(SPEED)[k]);if(o>=0){fell(AGE)[o-count]=-1;S[COMBED]+=1;}}
  }
  for(int q=0;q<(int)S[FALLEN];q++)if(fell(AGE)[q]<0){
-  const int k=(int)fell(WHO)[q];const number l=away(k,fell(TIP)[q],fell(ROOT)[q],fell(HAIRSPEED)[q],fell(BIRTH)[q],(int)fell(OLD)[q]);hole(GONEMM)[k]+=l;S[LOSTMM]+=l;lose(k,q);forget(q--);
+  const int k=(int)fell(WHO)[q];const number l=away(count+q,fell(TIP)[q],fell(ROOT)[q]);hole(GONEMM)[k]+=l;S[LOSTMM]+=l;lose(k,q);forget(q--);
  }
  for(int i=0;i<used;i++)if(T[i].a!=nothing&&T[i].x<x)untie((word)i);
  unmade(pieceOf(x));drop(0);if(!(x<S[SKIN]))each(k,count)hang(k);
@@ -574,7 +579,7 @@ void export(combOut)(number x,number times,number damp){
 /** Scissors take the tip of hair h off at the place x. */
 void export(snip)(int h,number x){
  const int k=holeOf(h),q=h-count;const number tip=tipAt(h);if(!(x>tip&&x<rootAt(h)))return;
- const number l=h<count?away(k,tip,x,hole(SPEED)[k],bornOf(k),kindOf(k)):away(k,tip,x,fell(HAIRSPEED)[q],fell(BIRTH)[q],(int)fell(OLD)[q]);hole(CUTOFF)[k]+=l;S[CUTMM]+=l;
+ const number l=away(h,tip,x);hole(CUTOFF)[k]+=l;S[CUTMM]+=l;
  if(h<count)hole(CUTAT)[k]=x;else fell(TIP)[q]=x;loosen(h,-1e300,x);rank(h);
 }
 /** Lets the compiler work on two pieces at a time: the arrays never overlap. */
@@ -696,7 +701,7 @@ static void divide(number x,number grip){
 static void tear(number x,number grip){
  number mm=0;divide(x,grip);
  for(int q=0;q<(int)S[FALLEN];q++)if(fell(AGE)[q]<0){
-  const int k=(int)fell(WHO)[q];const number l=away(k,fell(TIP)[q],fell(ROOT)[q],fell(HAIRSPEED)[q],fell(BIRTH)[q],(int)fell(OLD)[q]);hole(CUTOFF)[k]+=l;mm+=l;lose(k,q);forget(q--);
+  const int k=(int)fell(WHO)[q];const number l=away(count+q,fell(TIP)[q],fell(ROOT)[q]);hole(CUTOFF)[k]+=l;mm+=l;lose(k,q);forget(q--);
  }
  S[CUTMM]+=mm;S[TORN]+=mm;S[TEARS]+=mm>0;
 }
@@ -819,7 +824,7 @@ const int first=(int)S[FROM];const word *tip=slipsTip[0],*root=slipsRoot[0],*wet
 void export(act)(void){live(D,0);drop(1);}
 /** Goes on until a day. Gives 0 when it is there, 1 when holes are due to get a new hair before the day `DAY`+1 is over, 2 when the list of fallen hairs is full, 3 when there are too few pieces, 4 when the day is over and the loc tears at `TEARAT`. */
 int export(go)(number until,int hairsAreDone){
- number *born=hole(BORN),*stops=hole(STOPS),*fall=hole(FALLS),*next=hole(NEXT),*speed=hole(SPEED),*gen=hole(GEN),*out=hole(OUT),*full=hole(FULL),*run=hole(RUN),*area=hole(AREA),*inPiece=part(HAIRS),*hair=part(HAIR),*volume=part(VOLUME);
+ number *born=hole(BORN),*stops=hole(STOPS),*fall=hole(FALLS),*next=hole(NEXT),*speed=hole(SPEED),*gen=hole(GEN),*out=hole(OUT),*full=hole(FULL),*run=hole(RUN),*area=hole(AREA),*bornAt=hole(BORNAT),*made=hole(MADEAT),*ageing=hole(AGEING),*inPiece=part(HAIRS),*hair=part(HAIR),*volume=part(VOLUME);const number thins=S[THINS],mean=1/(1-thins/2);
  while(S[DAY]<until){
   const number day=S[DAY];const int d=(int)(day-S[G0]);const number a=G[d],b=G[d+1];
   const int need=whole((b+S[FARTHEST])/piece)-(int)S[FROM]+1;if(need>room)return 3;
@@ -833,8 +838,9 @@ int export(go)(number until,int hairsAreDone){
    if(stops[k]>day&&born[k]<day+1){
     // A hair of full thickness that grows all day: its new hair is one or two short stretches.
     if(full[k]>0&&stops[k]>=day+1){
-     const number x=a+run[k],y=b+run[k],s=speed[k],q=s*area[k];const int i=whole(x/piece+1e-12),j=i-(int)S[FROM];const number edge=(i+1)*piece,l=least(y,edge)-x;
-     inPiece[j]+=l/piece;hair[j]+=s*l;volume[j]+=q*l;if(y>edge){const number m=y-edge;inPiece[j+1]+=m/piece;hair[j+1]+=s*m;volume[j+1]+=q*m;}
+     const number x=a+run[k],y=b+run[k],s=speed[k],q=s*area[k]*mean;const int i=whole(x/piece+1e-12),j=i-(int)S[FROM];const number edge=(i+1)*piece,l=least(y,edge)-x;
+     const number thinner=thins*ageing[k],here=1-thinner*((gen[k]==0?made[k]:0)+s*(a-most(0,bornAt[k])+l/2)); // its section in the middle of the stretch, see `lay`
+     inPiece[j]+=l/piece;hair[j]+=s*l;volume[j]+=q*l*here;if(y>edge){const number m=y-edge;inPiece[j+1]+=m/piece;hair[j+1]+=s*m;volume[j+1]+=q*m*(here-thinner*s*(l+m)/2);}
     }else{grow(k,a,b);full[k]=isFull(k,b);}
    }
    if(fall[k]<=day+1&&!(out[k]>0)&&gen[k]>=0)falls(k);

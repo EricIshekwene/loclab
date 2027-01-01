@@ -43,7 +43,7 @@ export const variables=Object.freeze([
  row('Hair','newHairMm','New hair reaches full thickness after','mm',70,[0,120,1],{level:'along',spread:{law:'even',low:50,high:80},evidence:measured,ids:'01-F01',...sources.hutchinson,
   help:'Every new hair starts finer. It is thinner over its first centimetres.'}),
  row('Hair','thinning','Thinner towards the end of growth','share',.2,[0,.5,.01],{level:'along',spread:{law:'even',low:.1,high:.3},evidence:measured,ids:'01-F02',...sources.hutchinson,
-  help:'Hairs get thinner before they stop growing. Loss of cross-section through the growing phase of one hair.'}),
+  help:'Hairs get thinner before they stop growing. This is the cross-section that one hair loses through its growing phase. The widths that people measured are means over hairs of any age. So a young hair is thicker than they say and an old one thinner, and the weight of a whole loc changes by only a few percent.'}),
  row('Hair','whiteFrom','White hair begins at','years',44,[10,120,1],{spread:{law:'bell',sd:10},evidence:measured,ids:'08-H03 to H07; 01-A33',...sources.anaba,
   help:'The age at which the first hairs turn white. From then on more holes make white hair every year, and after 35 years all of them. White hair grows 10 % faster. Hair that is there keeps its color, so a long loc turns white from the root.'}),
  row('Hair','waterUptake','Takes up water','x usual hair',1,[.2,3,.05],{spread:{law:'even',low:.6,high:1.5},evidence:assumption,ids:'03-FRI-073, 076, 081',...sources.nobody,

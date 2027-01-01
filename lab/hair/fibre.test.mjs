@@ -30,6 +30,7 @@ test('chance: spread between hairs and along a hair, flips per turn, both hands 
  assert.ok(Math.abs(flips/places-.3)<.02,`flips per turn ${flips/places}`);assert.ok(Math.abs(left/300-.5)<.1);assert.ok(Math.abs(sd(logs)-.12)<.006,`${sd(logs)}`)
  const link=p=>{const m=mean(logs);return mean(p.map(([a,b])=>(a-m)*(b-m)))/sd(logs)**2};assert.ok(link(near)>.9&&Math.abs(link(far))<.06,`1 mm ${link(near)}, ${20} mm ${link(far)}, alike over ${alike} mm`)
 })
-test('thickness: fine start, full after 70 mm, thinner at the end',()=>{
- assert.equal(thickness(usual,0,0),.4);assert.ok(Math.abs(thickness(usual,70,0)-1)<1e-12);assert.ok(Math.abs(thickness(usual,300,1)**2-.8)<1e-12)
+test('thickness: fine start, full after 70 mm, a fifth less section at the end of growth, and the measured section in the mean',()=>{
+ const at=(mm,share)=>thickness(usual,mm,share)**2,near=(a,b)=>assert.ok(Math.abs(a-b)<1e-12,`${a} instead of ${b}`);near(thickness(usual,0,0)/thickness(usual,70,0),.4);near(at(300,1)/at(300,0),.8)
+ near(mean(Array.from({length:101},(_,i)=>at(200,i/100))),1)
 })

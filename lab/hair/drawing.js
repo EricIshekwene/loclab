@@ -82,14 +82,14 @@ export function ink(seed, who, generation, white) {
 /** What is known about the look of one hair that `hairsAlong` hands out: who it is, its colour, both sides of it where it is full grown [um], and how far its growth has come.
  * @param {object} x - the hair @param {object} loc @param {object} rows - both as `grownTo` gives them
  */
-export function lookOf({hole: k, generation, standing, guest}, loc, rows, {seed}, values) {
+export function lookOf({hole: k, generation, guest}, loc, rows, {seed}, values) {
   // A hair of this head has the colour that its hole had when it grew, also when it came off and was put back. Hair that was bought has a colour of its own, and its rows know of no white.
-  const from = guest?.loc ?? loc, hole = guest ? guest.hole : k, {born, stops, white} = from.clock, grew = from.grewIn(hole), who = grew < 0 ? from.who[hole] : grew
-  const {wide, thin} = guest?.rows ?? rows, grown = standing && stops[hole] > born[hole] ? min(1, max(0, (loc.day - born[hole]) / (stops[hole] - born[hole]))) : .5
-  return {who, colour: ink(seed, who, generation, generation >= white[hole]), wide: wide[hole], thin: thin[hole], grown}
+  const from = guest?.loc ?? loc, hole = guest ? guest.hole : k, {white} = from.clock, grew = from.grewIn(hole), who = grew < 0 ? from.who[hole] : grew
+  const {wide, thin} = guest?.rows ?? rows
+  return {who, colour: ink(seed, who, generation, generation >= white[hole]), wide: wide[hole], thin: thin[hole]}
 }
-/** Its thickness as a share, and its light, in the distance m from its root end [mm]. */
-const thicknessOf = (values, m, grown) => m > values.newHairMm && !values.thinning ? 1 : thickness(values, m, grown)
+/** Its thickness as a share, and its light, where m mm of it were made before. `ageing` = share of its growing time that each of them took, 0 for hair from outside. */
+const thicknessOf = (values, m, ageing) => !ageing || m > values.newHairMm && !values.thinning ? 1 : thickness(values, m, m * ageing)
 const lightOf = (seed, who, m) => .86 + .28 * draw(seed, P.look, who, floor(m / 3), 33)
 
 /** The openings of the skin with what is known about each hole: both widths of its hair, and whether that hair grows, rests or has fallen.
@@ -150,7 +150,7 @@ export function drawGrown(h, s, level, {block, count, shade}) {
       ties.guests.forEach((x, i) => { x.name = count + held + i; guests.push({name: x.name, id: x.id, hole: x.hole, generation: x.generation, part: x.part, standing: x.standing}) })
     }
     hairsAlong(h, s, count, {block, every: plan.every, want: chosen, stubs: first.mm, ties}, x => {
-      const {hole: k, points, places, count: n, mm, cut, step, standing, generation, guest} = x, name = guest ? guest.name : standing ? k : numbers.get(x.q)
+      const {hole: k, points, places, count: n, mm, cut, ageing, step, standing, generation, guest} = x, name = guest ? guest.name : standing ? k : numbers.get(x.q)
       generated += n - 1; longest = max(longest, mm)
       if (!guest) { all++; length += mm }
       if (standing && !guest) {
@@ -162,9 +162,9 @@ export function drawGrown(h, s, level, {block, count, shade}) {
       }
       if (x.height > .3) freeEnds++
       if (!x.whole) return
-      const {who, colour: [r, g, b], wide, thin, grown} = lookOf(x, loc, rows, s, values), thick = !guest && k < count ? widths[k] : sqrt(wide * thin) / 1000
+      const {who, colour: [r, g, b], wide, thin} = lookOf(x, loc, rows, s, values), thick = !guest && k < count ? widths[k] : sqrt(wide * thin) / 1000
       const add = i => {
-        const j = 3 * i, m = cut + (n - 1 - i) * step, w = thick * thicknessOf(values, m, grown), light = lightOf(seed, who, m)
+        const j = 3 * i, m = cut + (n - 1 - i) * step, w = thick * thicknessOf(values, m, ageing), light = lightOf(seed, who, m)
         hairs.add(points[j], points[j + 1], points[j + 2], joint(places[i]), w, min(255, round(r * light)), min(255, round(g * light)), min(255, round(b * light)))
       }
       // The first stretch: from the skin to where the hair has joined the others.
@@ -248,13 +248,13 @@ export function endsAt(h, s, heights, {block, count}) {
   const {loc, rows} = grownTo(h, s, count), {values} = loc, {seed} = s, out = heights.map(() => [])
   hairsAlong(h, s, count, {block, every: levels.full.every, want: () => true, stubs: first.mm, ties: crossersOf(h, s, count)}, x => {
     if (!x.whole) return
-    const {points: p, places, count: n, cut, step, generation} = x
+    const {points: p, places, count: n, cut, ageing, step, generation} = x
     let look = null
     heights.forEach((z, q) => {
       for (let i = 0; i < n - 1; i++) {
         if (places[i] < z === places[i + 1] < z) continue
         const f = (z - places[i]) / (places[i + 1] - places[i]), j = 3 * i, m = cut + (n - 1 - i - f) * step
-        const {who, colour, wide, thin, grown} = look ??= lookOf(x, loc, rows, s, values), part = thicknessOf(values, m, grown), light = lightOf(seed, who, m), way = [0, 1, 2].map(c => p[j + 3 + c] - p[j + c]), long = hypot(...way) || 1
+        const {who, colour, wide, thin} = look ??= lookOf(x, loc, rows, s, values), part = thicknessOf(values, m, ageing), light = lightOf(seed, who, m), way = [0, 1, 2].map(c => p[j + 3 + c] - p[j + c]), long = hypot(...way) || 1
         out[q].push(...way.map((w, c) => p[j + c] + f * w), ...way.map(w => w / long), wide / 1000 * part, thin / 1000 * part, PI * draw(seed, P.look, who, generation, 35), ...colour.map(c => min(255, c * light)))
       }
     })

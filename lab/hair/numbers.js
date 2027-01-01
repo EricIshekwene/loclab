@@ -334,11 +334,11 @@ within('days.c',[
  ['x=x<-700?-70','return k*6.9',35,'e to a power and the natural logarithm (fdlibm)',maths],
  ['enum {LIMIT,','static number c',13,'Draws at random from counters (murmur3)',maths],
  ['static void up','static int pi',7,'Places in memory and rounding',computing],
- ['static number fil','number way=0',19,'Thickness along a new hair (sum of a smooth step) and lengths, rounding; a hair counts as full after 1.2 of the way to its full thickness',maths],
+ ['static number fil','number way=0',19,'Thickness along a hair (sums of a smooth step), lengths, rounding',maths],
  ['const number o=m','tangle *t=T+j;const int m',12,'Rounding, ranks packed in eight bits',computing],
  ['static inline int b','headOf[b]=he',17,'Ranks packed in eight bits, "nothing" as a huge number',computing],
  ['for(int n=0;n<9&&(*x','T[j]=(tangle){(',25,'Search for a partner around an end: tries, cells, draws packed in sixteen bits',computing],
- ['void export(f','hole(RUN)[k]=hole(RUNNEXT)[k];i',20,'Tables of slipping in quarter steps, "nothing" as a huge number',computing],
+ ['void export(f','hole(RUN)[k]=hole(RUNNEXT)[k];i',18,'Tables of slipping in quarter steps, "nothing" as a huge number',computing],
  ['near+=hair[i','if(from<2){n',25,'Rounding, ranks packed in eight bits',computing],
  ['if(rootEnd&&','const int sh',15,'Table of crossing hairs, "unknown" and "nothing"',computing],
  ['for(int i=pieceOf(f','if(h<count)h',8,'Rounding, tries, and "nothing" as a huge number',computing],
@@ -362,7 +362,7 @@ of('drawing.js',[
  ['const open = «.85»','How much less dark a plait is inside, because every strand comes to the surface again and again','share',[.5,1],assumption],['strands > 1 ? «.35» : .5','Half width of the dark inside of a loc made of strands, against its own','share',[.2,.5],assumption],
  ['m) => «.86» + .28','Lightness of a hair changes along it: at least this share','share',[.5,1],assumption],['.86 + «.28» * draw(seed','and at most so much more','share',[0,1],assumption]
 ])
-within('drawing.js',[['','',111,'How finely a loc is drawn from which distance, how dark the unseen inside is, sizes of lists, rounding: the picture only',computing]])
+within('drawing.js',[['','',110,'How finely a loc is drawn from which distance, how dark the unseen inside is, sizes of lists, rounding: the picture only',computing]])
 within('crew.js',[['','',4,'Room in lists',computing]])
 within('crowd.js',[['','',24,'File of a solved patch: step, unit, letters at its head, distance between two hairs by which the nearest patch is chosen',computing]])
 within('inside.js',[['','',25,'File of a solved block: step, unit, letters at its head, distance by which the nearest block is chosen',computing]])

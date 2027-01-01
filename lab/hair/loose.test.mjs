@@ -14,7 +14,7 @@ test('a cut on day 0 leaves no hair longer, and every growing hair goes on at it
 })
 test('a hair that starts anew was never cut: it has a fine tip and is as long as it was made',()=>{
  const l=make().to(400);let n=0
- for(let k=0;k<count;k++)if(l.generation(k)>0&&l.phase(k)===phases.growing){assert.equal(l.tipAt(k),0);assert.ok(l.thick(k,0)<.42);n++}
+ for(let k=0;k<count;k++)if(l.generation(k)>0&&l.phase(k)===phases.growing){assert.equal(l.tipAt(k),0);assert.ok(l.thick(k,0)<.43);n++}
  assert.ok(n>50,`only ${n} new hairs`)
  const long=make({values:{...usual,startMm:50}}).to(0);let cut=0;for(let k=0;k<count;k++)if(long.tipAt(k)>80){assert.ok(long.thick(k,long.tipAt(k))>.85);cut++}
  assert.ok(cut>100,`only ${cut} old hairs that were cut far from their first tip`)

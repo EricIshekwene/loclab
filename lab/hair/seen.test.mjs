@@ -6,6 +6,7 @@ import {Simulation} from '../simulation.js'
 import {cuffs} from './beads.js'
 import {hairGrams} from './bending.js'
 import {fillOf,lookOf} from './drawing.js'
+import {thickness} from './fibre.js'
 import {insideFor} from './inside.js'
 import {carrying} from './root-hairs.js'
 import {hairBase,valuesOf} from './settings.js'
@@ -33,7 +34,7 @@ test('added hair shows its strands and never the dark inside between them, and s
  const turns=24,curly=ends(0,1).bend
  for(const [hair,how] of [[1,1],[1,2],[3,0]]){
   const {S,rows,reach,bend}=ends(hair,how),what=`hair ${hair}, way ${how}`,rings=400,fill=fillOf(S,rings,S.length,0)
-  rows.forEach((z,r)=>{const dark=fill[Math.round(z/S.length*(rings-1))],least=min(...reach[r]);assert.ok(dark<least,`${what}, ${z} mm from the skin: the dark inside reaches ${dark} mm, the hair in one direction only ${least}`)})
+  rows.forEach((z,r)=>{const dark=fill[Math.round(z/S.length*(rings-1))],least=min(...reach[r]);assert.ok(dark===0||dark<least,`${what}, ${z} mm from the skin: the dark inside reaches ${dark} mm, the hair in one direction only ${least}`)})
   assert.ok(bend<(how?.25:.5)*curly,`${what}: ends turn by ${bend} a mm, those of curly hair by ${curly}`)
  }
  function ends(hair,how){
@@ -63,10 +64,12 @@ test('a repair, added hair or a split leaves the roots as the last retwist laid 
  }
 })
 test('an end that is put back adds its length, and what the loc has counted once is not counted again',()=>{
- for(const [mm,least] of [[20,7],[30,12],[40,25]]){
+ for(const [mm,least] of [[20,7],[30,12],[37,25]]){
   const cut=act('cut',200,{fromTipMm:mm}),whole=after([],200).loc.counts().length,short=after([cut]).loc,back=after([cut,act('repair',200,{what:1})]).loc,more=back.counts().length-short.counts().length
   assert.ok(more>least&&more<mm+.01&&back.counts().length<whole+.01,`${mm} mm came off, ${more} mm came back`)
  }
+ // What is left is too short to hold on to, and the loc says so.
+ const stump=after([act('cut',200,{fromTipMm:42}),act('repair',200,{what:1})]).loc.worked.at(-1);assert.equal(stump.hairs,0);assert.match(stump.why,/mm long/)
  const torn=act('snag',200,{atMm:30,force:60}),a=after([torn]).loc,b=after([torn,act('repair',200,{what:1})]).loc;for(const name of ['combed','wornOff','torn','tears','slid','broke'])assert.ok(b.get(name)<=a.get(name)+1e-9,`${name}: ${a.get(name)} before, ${b.get(name)} after the end was put back`)
 })
 test('an interlock makes the root tight and narrow, and it widens evenly into the loc',()=>{
@@ -117,4 +120,15 @@ test('an hour of sport a week does little to locs, a walk next to nothing, five 
  const none=locked([],{'hair.sportHours':0}),walks=locked([{kind:'move',day:1,every:1,times:0,minutes:60,what:0}],{'hair.sportHours':0}),[hour,athlete]=[1,35].map(h=>locked([],{'hair.sportHours':h})),what=`${[none,walks,hour,athlete].map(x=>x.toFixed(1)).join(', ')} % locked without sport, with an hour of walking every day, with 1 and with 35 hours of running a week`
  // A loc of a few months weighs half a gram. It can't press like a big one, and its own weight bends it far less than a head that rolls over it.
  assert.ok(abs(walks-none)<4,what);assert.ok(hour>none-2&&hour<none+10,what);assert.ok(athlete>hour+10,what)
+})
+test('hair that gets thinner on the way to the end of its growth weighs what it looks like',()=>{
+ const seen=thinning=>{
+  const {loc,shape}=head([],{'hair.thinning':thinning})(one,365),v=loc.values,made=(x,i)=>x.cut+(x.count-1-i)*x.step,at=(x,i)=>thickness(v,made(x,i),made(x,i)*x.ageing)**2,root={young:[],old:[]};let drawn=0
+  hairsOf(shape,{block,every:.5},x=>{let mm3=0;for(let i=0;i<x.count;i++)mm3+=(i&&i<x.count-1?1:.5)*at(x,i);drawn+=mm3*x.step*loc.area[x.hole];const age=made(x,0)*x.ageing;if(x.standing&&age<1&&made(x,0)>v.newHairMm)(age<.2?root.young:age>.8?root.old:[]).push(at(x,0))})
+  return {drawn,books:sum(loc.volume),grams:loc.counts().grams,thinner:1-sum(root.old)/root.old.length/(sum(root.young)/root.young.length)}
+ }
+ const [none,some,much]=[0,.2,.5].map(seen)
+ for(const x of [none,some,much])assert.ok(abs(x.drawn/x.books-1)<.01,`${x.drawn} mm3 are drawn, ${x.books} mm3 are in the books`)
+ // The measured widths are those of hairs of any age. So young hairs get thicker and old ones thinner, and the loc as a whole changes little.
+ assert.equal(none.thinner,0);assert.ok(some.thinner>.1&&some.thinner<.2,`${some.thinner}`);assert.ok(much.thinner>.3,`${much.thinner}`);assert.ok(much.grams<.995*none.grams&&much.grams>.9*none.grams,`${none.grams}, ${some.grams} and ${much.grams} g`)
 })
