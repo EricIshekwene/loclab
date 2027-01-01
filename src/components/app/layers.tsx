@@ -83,7 +83,7 @@ function Name({layer, title, words, thicknessMm, depthMm, wide}: Label & {wide: 
           wide ? 'min-h-8 rounded-xl px-3 text-sm' : 'min-h-6 rounded-lg px-2 text-[11px] leading-tight [@media(min-height:600px)]:min-h-7')}>
           <span className="flex-1 font-medium">{name}</span><span className="tabular text-xs whitespace-nowrap text-muted-foreground">{thick(thicknessMm)}</span>
         </button>} />
-      <PopoverContent side={wide ? 'left' : 'bottom'} sideOffset={wide ? 20 : 6} className="w-64 gap-1 rounded-2xl p-3 text-xs leading-relaxed">
+      <PopoverContent aria-label={name} side={wide ? 'left' : 'bottom'} sideOffset={wide ? 20 : 6} className="w-64 gap-1 rounded-2xl p-3 text-xs leading-relaxed">
         <p>{words[0].toUpperCase() + words.slice(1)}.{from}</p>
         {other && <p className="text-muted-foreground">In a textbook: {other}.</p>}
       </PopoverContent>

@@ -98,7 +98,7 @@ test('under: names, lines and words', async ({app}) => {
   await page.keyboard.press('Escape'); await expect(said).toHaveCount(0); await expect(named(app)).toBeVisible()
   // By hand the view may go anywhere, the lines follow.
   const before = await lines(app)
-  await page.keyboard.press('ArrowLeft'); await app.landed(); await expect.poll(async () => Math.abs((await lines(app))[0].at[0] - before[0].at[0])).toBeGreaterThan(1)
+  await page.locator('canvas').first().focus(); await page.keyboard.press('ArrowLeft'); await app.landed(); await expect.poll(async () => Math.abs((await lines(app))[0].at[0] - before[0].at[0])).toBeGreaterThan(1)
   await leads(app)
 })
 

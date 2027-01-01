@@ -494,7 +494,8 @@ export class Viewer {
       for (let i = 3 * Math.max(1, Math.floor(begin) + 1); i < last && i / 3 - 1 < end; i += 3) {
         a.fromArray(live, i - 3); b.fromArray(live, i)
         if (i / 3 > end) b.lerp(a, i / 3 - end)
-        const off = Math.sqrt(local.distanceSqToSegment(a, b, onRay, onLoc)), middle = onRay.distanceTo(local.origin)
+        // Right on the middle line rounding can make the square a little less than nothing.
+        const off = Math.sqrt(Math.max(0, local.distanceSqToSegment(a, b, onRay, onLoc))), middle = onRay.distanceTo(local.origin)
         if (off > info.radius + (slack && Math.max(.6, slack / this.rig.density(middle)))) continue
         // Its surface lies in front of its middle. Where the pointer is on the
         // loc, the spot is exactly under the pointer.

@@ -13,6 +13,25 @@ async function details(app, which = 0) {
   return id
 }
 
+// A pointer exactly on the middle line of a loc once went through it: its distance came out a hair less than nothing.
+test('loc: met right on its middle line', async ({app}) => {
+  await app.landed()
+  const {asked, missed} = await app.look(() => {
+    const {viewer} = lab, missed = []; let asked = 0
+    for (const id of lab.case.pair) {
+      const {live} = viewer.hair.find(id)
+      for (let i = 6; i < live.length - 6; i += 3) {
+        const {x, y} = viewer.locate(live.subarray(i, i + 3)), near = viewer.pick(x + 1, y, 0)
+        // Another part of the hair may lie in front.
+        if (near?.id !== id || Math.abs(near.at - i / 3) > 1.5) continue
+        for (const [a, b] of [[0, 0], [5e-4, 0], [-5e-4, 0], [0, 5e-4], [0, -5e-4]]) { asked++; if (viewer.pick(x + a, y + b, 0)?.id !== id) missed.push(`${id} ${i / 3} ${a} ${b}`) }
+      }
+    }
+    return {asked, missed}
+  })
+  expect(asked).toBeGreaterThan(60); expect(missed).toEqual([])
+})
+
 test('loc: details', async ({app}) => {
   const {page} = app, id = await details(app), other = await app.look(() => lab.case.pair[1])
   const {length, hairs} = await app.look(() => lab.case.growth.find(g => g.id === lab.case.selected))
