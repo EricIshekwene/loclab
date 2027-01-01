@@ -33,13 +33,20 @@ export function App({start}: {start: Start}) {
   const [ready, setReady] = useState(false), first = useRef(true)
   const Panel = panel && panelOf[panel]
   useKeys()
-  // Tell the camera which part of the screen is free.
+  // Tell the camera which part of the screen is free. On a phone that depends on
+  // how high the bars at the bottom are, and a card can take 42 % of the screen.
+  const bars = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!ready) return
-    const high = innerHeight
-    lab.setInsets(alone ? {left: 24, right: 24, top: 24, bottom: 24} : phone ? {left: 0, right: 0, top: 64, bottom: panel ? high * .42 + 190 : 206}
-      : {left: panel ? 440 : 96, right: innerWidth < 1100 ? 24 : 96, top: 64, bottom: 116}, first.current)
-    first.current = false
+    const tell = () => {
+      const high = innerHeight, taken = phone ? high - (bars.current?.getBoundingClientRect().top ?? high) + 8 : 0
+      lab.setInsets(alone ? {left: 24, right: 24, top: 24, bottom: 24} : phone ? {left: 0, right: panel ? 72 : 0, top: 64, bottom: panel ? taken + 8 + .42 * high : taken}
+        : {left: panel ? 440 : 96, right: innerWidth < 1100 ? 24 : 96, top: 64, bottom: 116}, first.current)
+      first.current = false
+    }
+    tell()
+    addEventListener('resize', tell)
+    return () => removeEventListener('resize', tell)
   }, [ready, phone, panel, alone])
 
   return (
@@ -70,8 +77,10 @@ export function App({start}: {start: Start}) {
               <Guard><CollectPill /></Guard>
               {phone ? <>
                 {Panel && <Guard key={panel}><Panel className="max-h-[42dvh] slide-in-from-bottom-4" /></Guard>}
-                <Guard><TimeCard beside={<Chance small />} /></Guard>
-                <div className="floating pointer-events-auto rounded-[24px] p-1"><Rail flat /></div>
+                <div ref={bars} className="grid gap-2">
+                  <Guard><TimeCard beside={<Chance small />} /></Guard>
+                  <div className="floating pointer-events-auto rounded-[24px] p-1"><Rail flat /></div>
+                </div>
               </> : (
                 <div className="grid grid-cols-[1fr_minmax(0,40rem)_1fr] items-end gap-4">
                   <div><ScaleBar className="visible" /></div>
