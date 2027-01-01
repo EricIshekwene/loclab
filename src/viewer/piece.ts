@@ -2,6 +2,7 @@
 // down to the bone in the cut faces, with the roots that lie in them.
 import * as THREE from 'three'
 import type {Settings} from '@/sim/protocol'
+import {Hull} from './hull'
 import type {Label, Piece} from './scalp.worker'
 import type {Openings} from './section'
 import {bufferGeometry, some, type Skins} from './skin'
@@ -22,6 +23,8 @@ function openSides(box: number[], all: number[][]) {
 export class Pieces {
   readonly group = new THREE.Group()
   labels: Label[][] = []
+  // How far the scalp reaches in every direction, for the camera.
+  hull: Hull | null = null
   // From the skin to the lower side of the bone in mm, once it is known.
   get thickness() { return Math.max(0, ...this.labels.map(list => list.reduce((sum, l) => sum + l.thicknessMm, 0))) }
   private made = ''
@@ -52,10 +55,15 @@ export class Pieces {
       add(p.tissue, tissue, 'Cut layers')
       if (some(p.roots)) add(p.roots, roots, 'Roots').raycast = () => {}
     }
+    const solid = this.group.children.filter(o => o.name !== 'Roots') as THREE.Mesh[], box = new THREE.Box3()
+    for (const {geometry} of solid) { geometry.computeBoundingBox(); box.union(geometry.boundingBox!) }
+    const {x, y, z} = box.getCenter(new THREE.Vector3())
+    this.hull = solid.length ? new Hull(x, y, z, box.getSize(new THREE.Vector3()).length() / 2) : null
+    for (const {geometry} of solid) this.hull!.add(geometry)
     this.labels = pieces.map(p => p.labels)
     // The roots move like the layers they stand in.
     const middle = pieces[0]?.tissue as {near: Float32Array; far: Float32Array} | undefined
     if (middle) roots.setDepths(middle.near[3], middle.far[0])
   }
-  clear() { for (const o of this.group.children) (o as THREE.Mesh).geometry.dispose(); this.group.clear(); this.labels = [] }
+  clear() { for (const o of this.group.children) (o as THREE.Mesh).geometry.dispose(); this.group.clear(); this.labels = []; this.hull = null }
 }

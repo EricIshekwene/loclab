@@ -49,7 +49,7 @@ export function useKeys() {
       else if (key === 'r') void lab.act('Standing the head upright', 'straighten')
       else if (key === '+' || key === '=') lab.viewer.zoom(.8)
       else if (key === '-') lab.viewer.zoom(1.25)
-      else if (key.startsWith('arrow') && at === document.querySelector('canvas')) lab.viewer.nudge(key === 'arrowleft' ? -1 : key === 'arrowright' ? 1 : 0, key === 'arrowup' ? 1 : key === 'arrowdown' ? -1 : 0)
+      else if (key.startsWith('arrow') && at.closest('canvas, [data-turns]')) lab.viewer.nudge(key === 'arrowleft' ? -1 : key === 'arrowright' ? 1 : 0, key === 'arrowup' ? 1 : key === 'arrowdown' ? -1 : 0)
       else return
       e.preventDefault()
     }

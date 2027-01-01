@@ -141,8 +141,7 @@ class Lab {
   private readonly watchers = new Set<() => (() => void) | void>()
   private readonly tasks: Task[] = []
   private readonly shownWaiters: (() => void)[] = []
-  private readonly views = new Map<string, ReturnType<Viewer['rig']['view']>>()
-  private framed: {tall: number; x: number; y: number; z: number} | null = null
+  private readonly views = new Map<string, {view: View; away: boolean}>()
   private scene = ''
   private under = ''
 
@@ -174,11 +173,11 @@ class Lab {
         store.set({shown: rows.length && !rows[0].plot ? {locs: rows.length, longMm: rows.reduce((sum, row) => sum + row.length, 0) / rows.length} : null})
         const fresh = viewer.setStrands(this.onstrands(message)), scene = message.workspace + (message.settings.patch && message.workspace !== 'scalp' ? ':pair' : '')
         if (fresh) {
-          // Each scene keeps its own view.
-          if (this.scene && this.scene !== scene) this.views.set(this.scene, viewer.rig.view())
+          // Each scene keeps its own view. Where nobody has zoomed, all of it is in the middle again.
+          if (this.scene && this.scene !== scene) this.views.set(this.scene, {view: viewer.rig.destination.to, away: this.state.away})
           const known = this.views.get(scene)
           this.scene = scene
-          if (known) { viewer.fly(known, true); this.look() } else this.face('threeQuarter', true)
+          if (!known) this.face('threeQuarter', true); else { viewer.fly(known.view, true); if (!known.away) viewer.fit(true); this.look() }
         } else if (message.workspace === 'scalp' && this.under !== placeOf(message.settings)) this.face('threeQuarter', true)
         else if (whole && !viewer.sees()) this.fit()
         // The square of scalp stays where it is on the screen, and the head moves below it.
@@ -583,27 +582,13 @@ class Lab {
 
   // Called for every picture. An answer that is a function is called when that picture is on the page.
   onFrame(watcher: () => (() => void) | void) { this.watchers.add(watcher); return () => { this.watchers.delete(watcher) } }
-  face(direction: Direction, now = false) {
-    this.viewer.go(direction, now)
-    this.remember()
-    store.set({facing: direction, away: false})
-  }
-  fit() { this.viewer.fit(); this.remember(); store.set({away: false}) }
-  // The camera flies there. Compare later views with where it is going.
-  private remember() { const {to} = this.viewer.rig.destination; this.framed = {tall: to.tall, x: to.target.x, y: to.target.y, z: to.target.z} }
-  // The camera moved by hand.
-  private look() {
-    const {rig} = this.viewer
-    if (rig.flying) return
-    const facing = rig.facing()
-    const {framed} = this, size = framed ? rig.tall / framed.tall : 1
-    const away = !!framed && (Math.abs(Math.log(size)) > .06 || Math.hypot(rig.target.x - framed.x, rig.target.y - framed.y, rig.target.z - framed.z) > .09 * framed.tall)
-    store.set({facing, away})
-  }
-  setInsets(insets: Insets, now = false) { this.viewer?.setInsets(insets, now); if (this.viewer && !this.state.away) this.refit() }
-  private refit() { this.viewer.reframe(); this.remember() }
+  face(direction: Direction, now = false) { this.viewer.go(direction, now); store.set({facing: direction, away: false}) }
+  fit() { this.viewer.fit(); store.set({away: false}) }
+  // The camera moved by hand. Turning keeps the whole model in the middle. Zooming and moving the picture do not, and then there is a way back.
+  private look() { const {rig} = this.viewer; if (!rig.flying) store.set({facing: rig.facing(), away: rig.moved}) }
+  setInsets(insets: Insets, now = false) { this.viewer?.setInsets(insets, now); if (this.viewer && !this.state.away) this.viewer.reframe() }
   // Longer, shorter or wider hair stays in view, unless somebody has moved the camera.
-  private follow() { if (!this.state.away && !this.viewer.rig.busy && !this.viewer.holds()) this.refit() }
+  private follow() { if (!this.state.away && !this.viewer.rig.busy && !this.viewer.holds()) this.viewer.reframe() }
   // Under the skin: the head is cut open under a loc, or in the middle of the view. Two locs and a square
   // stand on a cut piece of scalp already. Null closes it, and the camera goes back to where it was.
   lookUnder(id: string | null) {

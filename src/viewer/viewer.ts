@@ -8,6 +8,7 @@ import {CameraRig, directions, lens, type Direction, type Insets, type View} fro
 import {Extras} from './extras'
 import {feltReady, loadFelt} from './felt'
 import {HairLayer, layers, type Layer} from './hair'
+import {Hull} from './hull'
 import {frameUniforms} from './hair-materials'
 import {loadHead, shelterHead} from './head'
 import {Pieces} from './piece'
@@ -90,6 +91,7 @@ export class Viewer {
   private readonly window = new ScalpWindow(this.skins)
   private readonly shade = new ScalpShade()
   private head: THREE.Mesh | null = null
+  private headHull: Hull | null = null
   private frameTarget: THREE.WebGLRenderTarget
   private sumTarget: THREE.WebGLRenderTarget
   private readonly makeTarget: (samples: number, depth: boolean, type: THREE.TextureDataType) => THREE.WebGLRenderTarget
@@ -180,6 +182,7 @@ export class Viewer {
     this.skins.onchange = () => { if (this.skins.opened) this.opening.done(this.hair.complete); this.hair.shadowChanged = true; if (this.peeks) this.lookUnder(); this.redraw() }
     this.scene.add(this.model, this.lights.group, this.floor.group)
     this.rig.camera.layers.enableAll()
+    this.rig.skin = this.skinBetween
     this.rig.reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches
     this.watch = new ResizeObserver(() => this.resize())
     this.watch.observe(canvas.parentElement ?? canvas)
@@ -197,6 +200,7 @@ export class Viewer {
     if (!this.disposed) await this.warm(head)
     if (this.disposed) return
     this.head = this.window.head = head
+    this.headHull = new Hull(0, 8, 30, 105).add(head.geometry)
     this.shape.add(head)
     this.floor.under(head)
     this.arrange()
@@ -404,28 +408,53 @@ export class Viewer {
     if (!out.length) out.push(-100, -110, -147, 100, 110, 160)
     return new Float32Array(out)
   }
+  // What the view is about by now. A whole head turns around its own upright axis, everything else around the
+  // middle of its box. In a picture that moves this stays as it was.
+  private survey() {
+    const points = this.points(), box = new THREE.Box3().setFromArray(points), middle = box.getCenter(new THREE.Vector3()), half = box.getSize(new THREE.Vector3()).multiplyScalar(.5)
+    if (!this.settings.patch && Math.abs(this.model.quaternion.w) > .9999) middle.x = this.model.position.x
+    // From far below one only sees where the neck or the piece of scalp was cut.
+    this.rig.lowest = this.settings.patch ? -1.2 : -.4
+    this.rig.about({points, middle, half})
+    return this.rig
+  }
+  // How far skin reaches from a point in a direction. Head and scalp are only known roughly, so a little is taken off.
+  private readonly skinBetween = (from: THREE.Vector3, way: THREE.Vector3) => {
+    const crop = !!this.settings.patch, hull = crop ? this.patch.hull : this.headHull, {head} = this
+    if (!hull || !head && !crop) return 0
+    inverse.copy((crop ? this.patch.group : head!).matrixWorld).invert()
+    start.copy(from).applyMatrix4(inverse)
+    return Math.max(0, hull.exit(start, toEye.copy(from).add(way).applyMatrix4(inverse).sub(start)) - hull.rough)
+  }
+  // The surface in the middle of the picture: hair or skin, or the hair that comes closest to it.
+  private readonly front = () => {
+    const {rig} = this, x = rig.width / 2 + rig.offset.x, y = rig.height / 2 + rig.offset.y, hit = this.pick(x, y, 0)
+    if (hit) return hit.point
+    let best = .5 * rig.height, found: THREE.Vector3 | null = null
+    for (const {live, info} of this.hair.locs) for (let i = 0; i < live.length && !info.plot; i += 3) {
+      const spot = rig.project(a.fromArray(live, i).applyMatrix4(this.model.matrixWorld)), off = Math.hypot(spot.x - x, spot.y - y)
+      if (spot.depth > 0 && off < best) { best = off; found = a.clone() }
+    }
+    return found
+  }
   go(direction: Direction, now = false) {
-    const {yaw, pitch} = directions[direction]
-    if (direction !== 'threeQuarter' || !this.settings.patch) return this.fly(this.rig.frame(this.points(), yaw, pitch), now)
+    const {yaw, pitch} = directions[direction], rig = this.survey()
+    if (direction !== 'threeQuarter' || !this.settings.patch) return this.fly(rig.whole(yaw, pitch), now)
     // A piece of scalp is best seen from a little higher, and from the side its hair grows on.
     const out = new THREE.Vector3()
     for (const loc of this.hair.locs) out.add(new THREE.Vector3(...loc.info.normal as [number, number, number]))
     out.applyQuaternion(this.model.quaternion).normalize()
     const flat = Math.hypot(out.x, out.y), side = flat > .5 ? Math.atan2(out.x, -out.y) : 0
     // Single hairs are looked at from obliquely above, wherever on the head they stand.
-    if (this.plot) { const up = Math.atan2(out.z, flat); this.fly(this.rig.frame(this.points(), side + yaw, up > 1.05 ? .72 : Math.max(.1, Math.min(1.2, up + .6))), now); return }
-    this.fly(this.rig.frame(this.points(), side + yaw, .34), now)
+    if (this.plot) { const up = Math.atan2(out.z, flat); this.fly(rig.whole(side + yaw, up > 1.05 ? .72 : Math.max(.1, Math.min(1.2, up + .6))), now); return }
+    this.fly(rig.whole(side + yaw, .34), now)
   }
-  // Bring everything back into view from where the camera is now.
-  fit(now = false) { const {to} = this.rig.destination; this.fly(this.rig.frame(this.points(), to.yaw, to.pitch), now) }
+  // Brings everything back into view, from the side that the camera looks from now.
+  fit(now = false) { const {to} = this.rig.destination; this.fly(this.survey().whole(to.yaw, to.pitch), now) }
   // Is all that is on show in the picture, from wherever it is looked at?
-  sees() { return this.rig.sees(this.points()) }
-  // Does the view still hold what is on show, without much empty space around it?
-  holds() {
-    const {to} = this.rig.destination, best = this.rig.frame(this.points(), to.yaw, to.pitch), size = 2 * best.distance * Math.tan(best.lens / 360 * Math.PI) / to.tall
-    const beside = best.target.sub(to.target).applyQuaternion(turnA.copy(this.rig.camera.quaternion).invert())
-    return size < 1.05 && size > .72 && Math.hypot(beside.x, beside.y) < .15 * to.tall
-  }
+  sees() { return this.survey().sees() }
+  // Does the view still hold what is on show in its middle, without much empty space around it?
+  holds() { return !this.survey().moved }
   // Closer to one loc, or to its root.
   focus(id: string, root = false) {
     const loc = this.hair.find(id)
@@ -471,8 +500,14 @@ export class Viewer {
   setLight(name: LightName) { this.lights.use(name); this.invalidate() }
   setFlat(flat: boolean) { this.fly({lens: flat ? lens.flat : lens.normal}) }
   // One step around the subject, for the arrow keys.
-  nudge(x: number, y: number) { this.rig.stop(); this.rig.turn(x * .12, y * .12, this.rig.target.clone()); this.touch(); this.events.view() }
-  zoom(factor: number) { this.rig.scroll(Math.log(factor), this.rig.target); this.touch() }
+  nudge(x: number, y: number) { this.rig.hold(this.front); this.rig.turn(x * .12, y * .12); this.touch(); this.events.view() }
+  zoom(factor: number) { this.rig.scroll(Math.log(factor), this.front()); this.touch() }
+  // Turning from outside of the picture, as the axes at the edge of the screen do. The ball that is held follows the pointer.
+  readonly orbit = {
+    start: () => { this.rig.hold(this.front); this.dragging = true },
+    move: (dx: number, dy: number, time: number) => { this.rig.drag(dx, dy, time, 1 / 40); this.touch(); this.events.view() },
+    end: (time: number) => { this.rig.release(time); this.dragging = false; this.touch() },
+  }
   setLayer(layer: Layer) { this.layer = layer; this.hair.setLayer(layer); this.reshade(); this.invalidate() }
   // The chosen loc is lit up, unless the hand works on single hairs.
   choose(id: string) { this.chosen = id; if (this.hair.choose(this.tool === 'hair' ? '' : id)) this.invalidate() }
@@ -533,22 +568,15 @@ export class Viewer {
   private listen() {
     const {canvas, rig} = this, pointers = new Map<number, {x: number; y: number}>()
     const at = (e: {clientX: number; clientY: number}) => { const r = canvas.getBoundingClientRect(); return {x: e.clientX - r.left, y: e.clientY - r.top} }
-    // The spot exactly under the pointer: on the hair, on the skin, or in the
-    // plane through the middle of the subject.
-    const grab = (x: number, y: number) => {
-      const hit = this.pick(x, y, 0)
-      if (hit) return hit.point.clone()
-      rig.ray(x, y, caster)
-      plane.setFromNormalAndCoplanarPoint(b.set(0, 0, 1).applyQuaternion(rig.camera.quaternion), rig.target)
-      return caster.ray.intersectPlane(plane, new THREE.Vector3()) ?? rig.target.clone()
-    }
-    const depthOf = (p: THREE.Vector3) => rig.project(p).depth
+    // The spot exactly under the pointer, on hair or skin. Beside the model it is the surface in the middle of the picture.
+    const grab = (x: number, y: number) => this.pick(x, y, 0)?.point ?? this.front()
     interface Drag {
-      kind: 'turn-view' | 'pan' | 'held'; x: number; y: number; from: {x: number; y: number}; spot: THREE.Vector3; depth: number; started: boolean; tool: Tool
+      kind: 'turn-view' | 'pan' | 'held'; x: number; y: number; from: {x: number; y: number}; depth: number; started: boolean; turns?: boolean; tool: Tool
       hit: Hit | null; start: any; waiting: boolean; over?: boolean; touch?: boolean; quaternion?: THREE.Quaternion; position?: THREE.Vector3
     }
-    let drag: Drag | null = null, pinch: {length: number; x: number; y: number; spot: THREE.Vector3} | null = null, tapped = {time: 0, x: 0, y: 0}
+    let drag: Drag | null = null, pinch: {length: number; x: number; y: number; spot: THREE.Vector3 | null; depth: number} | null = null, tapped = {time: 0, x: 0, y: 0}
 
+    const depthOf = (spot: THREE.Vector3 | null) => spot ? rig.project(spot).depth : rig.distance
     const measure = () => {
       const [p, q] = [...pointers.values()]
       return {length: Math.max(8, Math.hypot(p.x - q.x, p.y - q.y)), x: (p.x + q.x) / 2, y: (p.y + q.y) / 2}
@@ -562,14 +590,16 @@ export class Viewer {
       if (pointers.size === 2) {
         if (drag?.kind === 'held' && drag.started) this.letGo(drag)
         drag = null
-        const m = measure(); pinch = {...m, spot: grab(m.x, m.y)}
+        const m = measure(), spot = grab(m.x, m.y)
+        rig.hold(this.front)
+        pinch = {...m, spot, depth: depthOf(spot)}
         return
       }
-      const spot = grab(p.x, p.y), sideways = e.button === 1 || e.button === 2 || e.shiftKey
+      const sideways = e.button === 1 || e.button === 2 || e.shiftKey
       // The chosen loc can be pulled without a tool. Everything else turns the view.
       const under = !sideways && this.tool === 'look' && this.chosen ? this.pick(p.x, p.y) : null
       const tool = sideways ? 'look' : under?.kind === 'loc' && under.id === this.chosen ? 'pull' : this.tool, view = tool === 'look'
-      drag = {kind: sideways ? 'pan' : view ? 'turn-view' : 'held', ...p, from: p, spot, depth: depthOf(spot), started: false, tool, hit: null, start: null, waiting: false}
+      drag = {kind: sideways ? 'pan' : view ? 'turn-view' : 'held', ...p, from: p, depth: rig.distance, started: false, tool, hit: null, start: null, waiting: false}
       if (drag.kind === 'held' && (tool === 'pull' || tool === 'hair')) drag.hit = this.pick(p.x, p.y)
       drag.touch = e.pointerType !== 'mouse'
     })
@@ -579,8 +609,9 @@ export class Viewer {
       pointers.set(e.pointerId, p)
       if (pinch && pointers.size === 2) {
         const m = measure()
-        rig.pan(m.x - pinch.x, m.y - pinch.y, depthOf(pinch.spot))
+        rig.pan(m.x - pinch.x, m.y - pinch.y, pinch.depth)
         rig.approach(pinch.length / m.length, pinch.spot)
+        pinch.depth = depthOf(pinch.spot)
         pinch = {...pinch, ...m}
         this.touch(); this.events.view()
         return
@@ -591,10 +622,13 @@ export class Viewer {
         drag.started = true
         this.dragging = true
         if (drag.kind === 'held') this.beginHold(drag)
+        if (drag.kind === 'pan') { drag.depth = depthOf(grab(drag.from.x, drag.from.y)); rig.hold(this.front) }
       }
+      // A hand that found nothing to hold turns the view.
+      if (drag.kind === 'turn-view' && !drag.turns) { drag.turns = true; rig.hold(this.front) }
       const dx = p.x - drag.x, dy = p.y - drag.y
       drag.x = p.x; drag.y = p.y
-      if (drag.kind === 'turn-view') rig.drag(dx, dy, drag.spot, e.timeStamp)
+      if (drag.kind === 'turn-view') rig.drag(dx, dy, e.timeStamp)
       else if (drag.kind === 'pan') rig.pan(dx, dy, drag.depth)
       else this.moveHeld(drag, p)
       if (drag.kind !== 'held') this.events.view()
@@ -608,7 +642,7 @@ export class Viewer {
       this.dragging = this.holdsLoc = false
       if (!d) return
       if (d.started) {
-        if (d.kind === 'turn-view') rig.release(d.spot, e.timeStamp)
+        if (d.kind === 'turn-view') rig.release(e.timeStamp)
         if (d.kind === 'held') this.letGo(d)
         this.touch()
         return
@@ -616,9 +650,9 @@ export class Viewer {
       if (e.type !== 'pointerup' || e.button !== 0) return
       const p = at(e), twice = e.timeStamp - tapped.time < 420 && Math.hypot(tapped.x - p.x, tapped.y - p.y) < 18
       const hit = this.pick(p.x, p.y)
-      if (twice && hit) {
-        // Closer to that spot.
-        this.fly({target: hit.point, distance: Math.max(this.rig.distance * .36, 32)})
+      if (twice) {
+        // Closer to that spot, or back to the whole from beside the model.
+        if (hit) this.fly({target: hit.point, distance: Math.max(rig.distance * .36, 32)}); else { this.fit(); this.events.view() }
         tapped.time = 0
         return
       }
@@ -691,7 +725,7 @@ export class Viewer {
     if (drag.waiting || !drag.start) return
     const dx = p.x - drag.from.x, dy = p.y - drag.from.y, {camera} = this.rig
     if (drag.tool === 'turn') {
-      const k = Math.max(.0026, Math.min(.0066, 1 / (105 * this.rig.density())))
+      const k = this.rig.grain
       const q = drag.quaternion.clone().premultiply(turnA.setFromAxisAngle(b.set(1, 0, 0).applyQuaternion(camera.quaternion), dy * k)).premultiply(turnA.setFromAxisAngle(b.set(0, 0, 1), dx * k))
       this.events.drag({quaternion: q.toArray()})
       return
@@ -1157,7 +1191,7 @@ function around(loc: HairLayer['locs'][number], i: number, more: number, put: (x
 }
 function halton(i: number, base: number) { let f = 1, r = 0; while (i > 0) { f /= base; r += f * (i % base); i = Math.floor(i / base) } return r }
 const middle = new THREE.Vector3(0, 8, 53), offset = new THREE.Vector3()
-const caster = new THREE.Raycaster(), local = new THREE.Ray(), inverse = new THREE.Matrix4(), plane = new THREE.Plane()
+const caster = new THREE.Raycaster(), local = new THREE.Ray(), inverse = new THREE.Matrix4(), start = new THREE.Vector3(), toEye = new THREE.Vector3()
 const none: Label[] = []
 const cornersOf = ({min, max}: THREE.Box3) => [min.x, max.x].flatMap(x => [min.y, max.y].flatMap(y => [min.z, max.z].flatMap(z => [x, y, z])))
 const a = new THREE.Vector3(), b = new THREE.Vector3(), onRay = new THREE.Vector3(), onLoc = new THREE.Vector3(), way = new THREE.Vector3(), turnA = new THREE.Quaternion()

@@ -1,6 +1,6 @@
-// The whole screen. The head lies behind everything. Cards float around it and
-// tell the camera how much room they take, so that the head stays in the middle
-// of what is free.
+// The whole screen. The head lies behind everything, in the middle. Cards float
+// around it and tell the camera how much room they take. The head makes way only
+// for a card that would otherwise lie on top of it.
 import {useEffect, useRef, useState, type CSSProperties} from 'react'
 import {Focus} from 'lucide-react'
 import {cn} from 'cn'
@@ -12,6 +12,7 @@ import {Dialogs} from '@/components/app/dialogs'
 import {DropZone} from '@/components/app/drop-zone'
 import {Gizmo} from '@/components/app/gizmo'
 import {Guard} from '@/components/app/guard'
+import {Hint} from '@/components/app/hint'
 import {Layers} from '@/components/app/layers'
 import {ProgressPill} from '@/components/app/progress-pill'
 import {Rail} from '@/components/app/rail'
@@ -77,7 +78,7 @@ export function App({start}: {start: Start}) {
             {/* On a small screen the names of the layers stand where the small axes are. */}
             <div className={cn('absolute flex flex-col items-end gap-2', small ? 'top-16 right-2' : 'top-5 right-5', small && named && 'invisible')}>
               <Gizmo />
-              {away && <Button variant="ghost" className="floating pointer-events-auto h-10 animate-in rounded-full bg-card px-3.5 fade-in-0" onClick={() => lab.fit()}><Focus className="text-primary" />Fit</Button>}
+              {away && <Hint text="Bring the whole model back into the middle" keys="F" side="left"><Button variant="ghost" className="floating pointer-events-auto h-10 animate-in rounded-full bg-card px-3.5 fade-in-0" onClick={() => lab.fit()}><Focus className="text-primary" />Fit</Button></Hint>}
             </div>
             {/* On a small screen the tool in the hand stands beside the hair, not on top of it. */}
             {small && (

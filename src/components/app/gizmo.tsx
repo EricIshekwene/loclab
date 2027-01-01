@@ -1,8 +1,9 @@
-// Which way the head is seen from. Each ball is a side of the head. It turns
-// with the camera, and a click flies to that side. The ball of the opposite side
-// then lies hidden behind it, so another click goes there. Left and right are
-// named as the locs are: L05.03 grows on the left side, as seen from the front.
-import {useEffect, useRef} from 'react'
+// Which way the head is seen from. It turns with the camera, and a drag on it turns
+// the camera. Each ball is a side of the head, and a click flies to that side. The
+// ball of the opposite side then lies hidden behind it, so another click goes there.
+// Left and right are named as the locs are: L05.03 grows on the left side, as seen
+// from the front.
+import {useEffect, useRef, useState, type MouseEvent, type PointerEvent as Press} from 'react'
 import * as THREE from 'three'
 import {cn} from 'cn'
 import {lab, useLab} from '@/state/lab'
@@ -18,17 +19,18 @@ const nameOf = (side?: Direction) => sides.find(s => s[0] === side)?.[2]
 const right = new THREE.Vector3(), up = new THREE.Vector3(), towards = new THREE.Vector3(), at = new THREE.Vector3()
 
 export function Gizmo() {
-  const facing = useLab(s => s.facing)
-  const balls = useRef<Partial<Record<Direction, HTMLButtonElement | null>>>({}), lines = useRef<Partial<Record<Direction, SVGLineElement | null>>>({})
+  const facing = useLab(s => s.facing), [turning, setTurning] = useState(false), dragged = useRef(false)
+  const balls = useRef<Partial<Record<Direction, HTMLButtonElement | null>>>({}), lines = useRef<Partial<Record<Direction, SVGLineElement | null>>>({}), disc = useRef<SVGEllipseElement>(null)
   useEffect(() => {
     let last = ''
     const place = () => {
       const {camera} = lab.viewer.rig, turned = camera.quaternion.toArray().map(v => v.toFixed(3)).join()
       if (turned === last) return
       right.set(1, 0, 0).applyQuaternion(camera.quaternion); up.set(0, 1, 0).applyQuaternion(camera.quaternion); towards.set(0, 0, 1).applyQuaternion(camera.quaternion)
-      const places = sides.map(([side, , , axis]) => { at.fromArray(axis); return {side, x: at.dot(right) * 35, y: -at.dot(up) * 35, depth: at.dot(towards)} })
+      const places = sides.map(([side, , , axis]) => { at.fromArray(axis); return {side, x: at.dot(right) * 35, y: -at.dot(up) * 35, depth: at.dot(towards)} }), open = Math.abs(towards.z) * 35
       return () => {
         last = turned
+        disc.current?.setAttribute('ry', open.toFixed(1))
         for (const {side, x, y, depth} of places) {
           const ball = balls.current[side], line = lines.current[side]
           if (ball) {
@@ -43,18 +45,53 @@ export function Gizmo() {
     place()?.()
     return lab.onFrame(place)
   }, [])
+  // The model turns as if the ball under the pointer was held. A press that does not move stays a click.
+  const press = (e: Press<HTMLDivElement>) => {
+    dragged.current = false
+    if (e.button !== 0 || !e.isPrimary) return
+    const plate = e.currentTarget, {pointerId} = e, {orbit} = lab.viewer, over = new AbortController(), {signal} = over
+    let {clientX: x, clientY: y} = e
+    addEventListener('pointermove', (e: PointerEvent) => {
+      if (e.pointerId !== pointerId) return
+      if (!dragged.current) {
+        if (Math.hypot(e.clientX - x, e.clientY - y) < 3) return
+        dragged.current = true
+        plate.setPointerCapture(pointerId)
+        orbit.start()
+        setTurning(true)
+      }
+      orbit.move(e.clientX - x, e.clientY - y, e.timeStamp)
+      x = e.clientX; y = e.clientY
+    }, {signal})
+    const end = (e: PointerEvent) => {
+      if (e.pointerId !== pointerId) return
+      over.abort()
+      if (dragged.current) { orbit.end(e.timeStamp); setTurning(false) }
+    }
+    addEventListener('pointerup', end, {signal}); addEventListener('pointercancel', end, {signal})
+  }
+  // The click that comes at the end of a drag is none. One from the keyboard always counts.
+  const click = (e: MouseEvent) => { if (dragged.current && e.detail) e.stopPropagation() }
   return (
-    <div role="group" aria-label="Look from" className="relative size-28 select-none">
-      <svg viewBox="-56 -56 112 112" className="absolute inset-0 size-full" aria-hidden>
+    <div
+      role="group" aria-label="Look from" data-turns onPointerDown={press} onClickCapture={click} data-turning={turning}
+      className="pointer-events-auto relative size-28 cursor-grab touch-none rounded-full select-none data-[turning=true]:cursor-grabbing"
+    >
+      <Hint text="Drag to turn the model. Click a letter to look from there" side="left" off={turning}>
+        <div className="floating absolute inset-0 rounded-full" />
+      </Hint>
+      <svg viewBox="-56 -56 112 112" className="pointer-events-none absolute inset-0 size-full" aria-hidden>
+        {/* The turntable that the model stands on, seen as the camera sees it. */}
+        <ellipse ref={disc} rx="35" fill="var(--tile)" fillOpacity=".7" stroke="var(--line)" />
         {sides.map(([side]) => <line key={side} ref={line => { lines.current[side] = line }} x1="0" y1="0" stroke="var(--edge)" strokeWidth="1.5" strokeOpacity=".55" />)}
       </svg>
       {sides.map(([side, letter, name, , key]) => (
-        <Hint key={side} text={facing === side && opposite[side] ? `${name}. Click again for ${nameOf(opposite[side])!.toLowerCase()}` : name} keys={key} side="left">
+        <Hint key={side} text={facing === side && opposite[side] ? `${name}. Click again for ${nameOf(opposite[side])!.toLowerCase()}` : name} keys={key} side="left" off={turning}>
           <button
             type="button" ref={ball => { balls.current[side] = ball }} aria-label={name} aria-pressed={facing === side}
             onClick={() => lab.face(facing === side && opposite[side] || side)}
-            className={cn('pointer-events-auto absolute top-1/2 left-1/2 grid size-7 place-items-center rounded-full border border-edge bg-card text-[11px] font-semibold text-foreground outline-none',
-              'transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50',
+            className={cn('absolute top-1/2 left-1/2 grid size-7 place-items-center rounded-full border border-edge bg-card text-[11px] font-semibold text-foreground outline-none',
+              'transition-colors hover:border-primary hover:bg-accent hover:text-accent-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50', turning && 'cursor-grabbing',
               'data-[behind=true]:bg-tile data-[behind=true]:text-muted-foreground aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-primary-foreground')}
           >{letter}</button>
         </Hint>
