@@ -127,7 +127,8 @@ npm run dev        # the app at http://localhost:5173
 npm run build      # the website in dist/
 npm test           # simulator, growth, skin, contact, geometry
 npm run typecheck
-npm run e2e        # every control in a real browser, on a desktop and a phone size
+npx playwright install chromium   # once, for the next line
+npm run e2e        # every control of the built app in a real browser, on a desktop and a phone size
 ```
 
 `node lab/build.mjs --offline` also writes the two offline files, and `node e2e/pictures.mjs` takes the pictures of this page. The contact solver is WebAssembly and is included. To build it from its C source, install `ziglang==0.13.0` and run `python lab/field/compile.py`.
@@ -159,9 +160,14 @@ Vercel builds from `main` with [vercel.json](vercel.json). `/`, `/head`, `/two-l
 
 LocLab is a research prototype. It simulates locs on a head, so that ideas for their care can be tried on many kinds of locs before they reach a person. It does not predict what happens on a particular head, and a good result here does not show that something is safe for people. Timing, strength and retention have not been compared with maintained locs over years.
 
+## Contributing
+
+Help is welcome, also without code: say where a loc looks or moves wrong, or point to a study that measured what LocLab still estimates. [CONTRIBUTING.md](CONTRIBUTING.md) tells how, and how to set up, test and send a change.
+
 ## Sources and credits
 
-- [Mint African Man Head](https://mint.gg/free-3d-models/african-man-head), CC0, scaled by 0.155 in Blender. All packages and their licences are listed in the app under **Licences**.
+- [Mint African Man Head](https://mint.gg/free-3d-models/african-man-head), CC0, scaled by 0.155 in Blender. Mint made it with its model generator, and names no person that it shows.
+- [THIRD-PARTY.md](THIRD-PARTY.md) lists the work of others in LocLab and its licenses.
 - Hair growth: [Loussouarn, 2001](https://doi.org/10.1046/j.1365-2133.2001.04350.x), [Loussouarn et al., 2016](https://doi.org/10.1684/ejd.2015.2726).
 - Light on hair: [Marschner et al., 2003](https://doi.org/10.1145/882262.882345).
 - Names of the stages: [Dr Locs](https://drlocs.com/blogs/articles/the-5-stages-of-locs).
