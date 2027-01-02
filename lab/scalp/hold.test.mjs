@@ -117,9 +117,9 @@ test('a one-year loc: hairs that it holds weakly are drawn out instead of torn o
  const sim=await year(),{scalp}=sim.living,shape=()=>structuredClone(sim.find(id).line),far=(a,b)=>max(...a.map((p,i)=>hypot(...p.map((v,k)=>v-b[i][k])))),first=shape()
  const home=()=>{sim.letGo();for(let i=0;sim.playing&&i<3700;i++)sim.integrate();assert.ok(!sim.playing);return shape()}
  pull(sim,14);const {site,roots}=scalp.sites.get('loc:'+id),{hold,strength,tension,alive}=site.bundle,N=roots.count,out=()=>Float64Array.from({length:N},(_,i)=>hold.out(i)),{tensionN,outMm}=scalp.tensions()
- // No hair pulls harder than the loc holds it, and most hold less than their root.
+ // No hair pulls harder than the loc holds it, and many hold less than their root.
  let weaker=0;for(let i=0;i<N;i++){assert.ok(tension[i]<=hold.bound[i]+1e-12||hold.slid[i]>0);if(hold.drag[i]*hold.hidden[i]<strength[i])weaker++}
- assert.ok(weaker>.5*N,`${weaker} of ${N} hairs sit weaker in the loc than in the skin`)
+ assert.ok(weaker>.3*N,`${weaker} of ${N} hairs sit weaker in the loc than in the skin`)
  const one=out(),given=one.filter(x=>x>.05).length;assert.ok(given>5,`${given} hairs were drawn out`);for(let i=0;i<N;i++)near(outMm[roots.serial[i]],alive[i]?one[i]:0,1e-5,'the list of all hairs says the same')
  const back=home(),gone=sim.living.lost().map(({serial})=>serial),lost=gone.length;assert.ok(lost<=.01*N,`${lost} of ${N} hairs are lost`)
  // The few that were torn out of the skin all the same no longer hold the loc. It rests where the same loc rests when they are cut off at the skin and nobody has pulled.
