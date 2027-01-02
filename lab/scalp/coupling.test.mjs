@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import '../../sim-engine.js'
 import {Simulation} from '../simulation.js'
-import {balance,choices as own,push} from './coupling.js'
+import {balance,press,choices as own,push} from './coupling.js'
 import {defaults} from './evidence.js'
 import {Rods,choices,surfaces} from './rods.js'
 
@@ -89,6 +89,28 @@ test('the give of a group can come as one matrix or loc by loc, the forces are t
   worst=max(worst,...list.flatMap((one,c)=>one.force.map((x,i)=>abs(x-forces[c][i]))))
  }
  assert.ok(places>900&&worst<1e-9,`a force differs by ${worst} N`)
+})
+
+test('where nothing rubs, one number per place gives the same pushes as three',()=>{
+ const r=dice(31),smooth={...law,mu:0}
+ let worst=0,places=0,most=0
+ for(let k=0;k<160;k++){
+  const many=2+Math.floor(7*r()),count=1+Math.floor(30*r()),own=Array.from({length:many},()=>[]),list=Array.from({length:count},(_,c)=>{
+   const n=[r()-.5,r()-.5,r()-.5],l=hypot(...n),dent=1.5*r()-.3,a=Math.floor(many*r()),b=(a+1+Math.floor((many-1)*r()))%many
+   own[a].push(c);if(c%4)own[b].push(c)
+   return placeAt({c,x:n[0]/l,y:n[1]/l,z:n[2]/l,at:n.map(v=>v/l*(8-dent)),free:[0,0,0].map(()=>.3*(r()-.5))})
+  })
+  const blocks=own.filter(l=>l.length).map(own=>{
+   const n=3*own.length,wide=n+2,J=Float64Array.from({length:n*wide},()=>.6*(r()-.5)),block=new Float64Array(n*n)
+   for(let p=0;p<n;p++)for(let q=0;q<n;q++)for(let i=0;i<wide;i++)block[p*n+q]+=J[p*wide+i]*J[q*wide+i]
+   return {own,block}
+  })
+  const along=blocks.map(({own,block})=>{const n=own.length,out=new Float64Array(n*n),way=c=>[list[c].x,list[c].y,list[c].z];for(let p=0;p<n;p++)for(let q=0;q<n;q++)for(let a=0;a<3;a++)for(let b=0;b<3;b++)out[p*n+q]+=way(own[p])[a]*block[(3*p+a)*3*n+3*q+b]*way(own[q])[b];return {own,block:out}})
+  balance(list,blocks,smooth);const forces=list.map(one=>one.force.slice());for(const one of list)one.force=[0,0,0]
+  press(list,along,smooth);places+=count
+  for(const [c,one] of list.entries())one.force.forEach((x,i)=>{worst=max(worst,abs(x-forces[c][i]));most=max(most,abs(x))})
+ }
+ assert.ok(places>1500&&most>.1&&worst<1e-6,`a push differs by ${worst} of ${most} N`)
 })
 
 test('two pieces touch where their surfaces lie deepest in each other',()=>{
