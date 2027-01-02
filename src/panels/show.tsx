@@ -10,6 +10,7 @@ import {Kbd} from '@/components/ui/kbd'
 import {ToggleGroup, ToggleGroupItem} from '@/components/ui/toggle-group'
 import {lab, useCase, useLab} from '@/state/lab'
 import {switchKey} from '#lab/hair/settings.js'
+import type {Workspace} from '@/sim/protocol'
 import {layerIn} from '@/state/views'
 import type {Layer} from '@/viewer/hair'
 import type {LightName} from '@/viewer/light'
@@ -33,19 +34,19 @@ export const flags: {flag: Flag; name: string; note: string; words: string; inve
 ]
 
 // Locs of nothing but their own hairs have nothing painted on them.
-// On a square of scalp every hair is drawn with every point anyway, and there are no guides.
-export const flagsOf = (ownHairs: boolean, square = false) => square ? flags.filter(f => f.flag !== 'felt' && f.flag !== 'finest').map(f => f.flag === 'shadows' ? {...f, note: 'Hairs cast shadows on the skin and each other.'} : f)
-  : flags.filter(f => !ownHairs || f.flag !== 'felt')
+// On a square of scalp every hair is drawn with every point anyway, and there are no guides. Only the whole head stands over a floor.
+export const flagsOf = (ownHairs: boolean, workspace: Workspace) => flags.filter(({flag}) => workspace === 'scalp' ? flag !== 'felt' && flag !== 'finest' : !ownHairs || flag !== 'felt')
+  .map(f => f.flag === 'shadows' && workspace === 'scalp' ? {...f, note: 'Hairs cast shadows on the skin and each other.'} : f.flag === 'grid' && workspace !== 'head' ? {...f, name: 'Scale', note: 'A scale in millimetres.'} : f)
 export const layersOf = (square: boolean) => layers.filter(([layer]) => !square || layerIn('scalp', layer) === layer).map(([layer, name, about]) => [layer, name, square && layer === 'hair' ? 'Every single hair.' : about] as typeof layers[number])
 
 export function ShowPanel({className}: {className?: string}) {
-  const layer = useLab(s => layerIn(s.workspace, s.layer)), light = useLab(s => s.light), square = useSquare(), ownHairs = useCase(c => c.settings[switchKey] === true) ?? false
+  const layer = useLab(s => layerIn(s.workspace, s.layer)), light = useLab(s => s.light), workspace = useLab(s => s.workspace), square = useSquare(), ownHairs = useCase(c => c.settings[switchKey] === true) ?? false
   return (
     <Card title="What to show" onClose={closePanel} className={className}>
       <Choice label="Layer" all={layersOf(square)} value={layer} pick={value => lab.setLayer(value)} />
       <Choice label="Light" all={lights} value={light} pick={value => lab.setView({light: value})} title />
       <UnderSwitch />
-      {flagsOf(ownHairs, square).map(item => <Flick key={item.flag} {...item} />)}
+      {flagsOf(ownHairs, workspace).map(item => <Flick key={item.flag} {...item} />)}
       {ownHairs && !square && layer === 'hair' && <Drawn />}
       <Note className="mt-2">None of this changes the simulation.</Note>
       <Button variant="secondary" size="sm" className="mt-3 w-full" onClick={() => lab.hide(true)} hint="Only the model stays. M or Esc brings everything back."><EyeOff />Hide all panels<Kbd className="ml-1 pointer-coarse:hidden">M</Kbd></Button>

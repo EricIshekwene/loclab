@@ -29,7 +29,7 @@ export function readTime(text: string): {amount: number; unit: TimeUnit} | null 
 }
 
 export const plainNumber = (value: number, digits = 6) => String(Number(value.toFixed(digits)))
-export const withUnit = (value: number, {unit = '', digits}: Limits = {}) => plainNumber(value, digits) + (unit && !/^[%°/]/.test(unit) ? ' ' : '') + unit
+export const withUnit = (value: number, {unit = '', digits}: Limits = {}) => plainNumber(value, digits) + (unit && !/^[%°/]/.test(unit) ? ' ' : '') + (value === 1 && /^[a-z]{3,}s$/.test(unit) ? unit.slice(0, -1) : unit)
 
 // The nearest number that the field takes. `why` says in words what stood in the way.
 export function fitNumber(typed: number, limits: Limits): {value: number; why: string} {

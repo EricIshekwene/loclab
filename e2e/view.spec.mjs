@@ -241,9 +241,11 @@ test('view: switches', async ({app}) => {
     if (name === 'No perspective') { await expect(scale).toBeVisible(); expect(await app.look(() => lab.viewer.rig.camera.fov)).toBeLessThan(5) }
     await flip(name).click()
   }
-  await flip('Scale and floor grid').click()
+  // There is no floor under two locs, so nothing promises lines on it.
+  await expect(flip('Scale and floor grid')).toHaveCount(0)
+  await flip('Scale').click()
   await expect(scale).toBeVisible()
-  await flip('Scale and floor grid').click()
+  await flip('Scale').click()
   await expect(scale).toBeHidden()
   await app.menu('Shadows: turn off')
   expect(await app.look(() => lab.state.shadows)).toBe(false)

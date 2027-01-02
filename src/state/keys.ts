@@ -41,7 +41,7 @@ export function useKeys() {
       if (typing && !left || mod || e.altKey || all(windows).some(e => !passing(e))) return
       if (key === 'escape') {
         if (state.alone) lab.hide(false); else if (lab.stoppable) lab.stopHere()
-        else if (state.task?.stop) state.task.stop()
+        else if (state.task?.stop) state.task.stop(); else if (state.making?.long) lab.undo()
         else if (state.under !== null) lab.lookUnder(null)
         else if (state.physics) void lab.physics(false)
         else if (state.tool !== 'look') lab.setTool('look')

@@ -13,8 +13,8 @@ interface NumberFieldProps extends Omit<ComponentProps<"input">, "value" | "type
   set(value: number | null): void
   // Every number on the way there, for what follows the typing.
   typing?(value: number | null): void
-  // Why it is another number than was typed, or nothing.
-  say?(why: string): void
+  // Why it is another number than was typed, or nothing. `to` is the number that it becomes.
+  say?(why: string, to?: number): void
   // One press of an arrow key. `grid` is what a typed number is rounded to.
   step?: number
   // Nothing is an answer as well.
@@ -59,7 +59,7 @@ function NumberField({
   // Both tell whether the number was taken as it was typed.
   function take(next: number) {
     const { value: fitting, why } = fitNumber(next, limits)
-    say?.(why)
+    say?.(why, fitting)
     if (fitting !== value) set(fitting)
     return !why
   }

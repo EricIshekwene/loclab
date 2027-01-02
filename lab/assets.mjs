@@ -58,10 +58,12 @@ write('face.bin', Buffer.from(fuzz.raw, 'base64'))
 // simulator starts, so that the browser has its fast version of the code ready
 // when the first real locs arrive.
 {
-  const {loadEngine} = await import('./engine.js'), {Simulation} = await import('./simulation.js')
+  const {loadEngine} = await import('./engine.js'), {Simulation} = await import('./simulation.js'), {packShapes} = await import('./scalp/hang.js')
   const scalp = readFileSync(new URL('scalp.bin', out))
   const sim = new Simulation(await loadEngine(scalp.buffer.slice(scalp.byteOffset, scalp.byteOffset + scalp.length)), 'head', {})
   sim.open()
+  // How its locs hang. To find that takes the longest part of the opening, so the page starts with it.
+  write('hung.bin', packShapes())
   const {velocity, ...h} = sim.strands[60]
   write('sample.json', Buffer.from(JSON.stringify({h, settings: sim.settings})))
 

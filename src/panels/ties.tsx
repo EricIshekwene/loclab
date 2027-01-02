@@ -37,7 +37,7 @@ export function Ties({id}: {id: string}) {
           </li>
         ))}
       </ul>
-      <Note className="mt-1.5">Hairs that lie in both, and the pull that parts them near the skin. The hairs are counted. The pull is a value of the model, nobody has measured it.</Note>
+      <Note className="mt-1.5">Hairs that lie in both locs, counted. The pull parts them near the skin. It is a value of the model, nobody has measured it.</Note>
     </> : <Note>{ties ? 'It shares no hair with the locs beside it.' : 'Counting the hairs they share.'}</Note>}
   </>
 }

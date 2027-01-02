@@ -1,5 +1,5 @@
 // Opening files and handing files to the person.
-import {unchanged} from '@/sim/words'
+import {unchanged, wordsFor} from '@/sim/words'
 import {tell} from './tell'
 import {lab} from './lab'
 import {viewOf} from './views'
@@ -55,29 +55,31 @@ function refusal(format: string) {
 // A case, a study with trial plans or a contact trial. It opens in the view that
 // it belongs to. When something in it is wrong, nothing changes.
 export async function openFile(file: File) {
-  await lab.run('Opening ' + file.name, async () => {
-    const refuse = (why: string) => { throw Error(unchanged(why)) }
-    if (file.size > largest) refuse('This file is larger than 256 MB, so it can’t be a LocLab case.')
-    let record: any
-    try { record = JSON.parse(await file.text()) } catch { refuse('This file can’t be read. LocLab opens the .json files that it saved.') }
-    const version = String(record?.version ?? record?.format ?? ''), why = refusal(version)
-    if (why) refuse(why)
-    if (version.startsWith('LocLab.Study')) {
-      if (await lab.openRecord(record)) { lab.show('tests', 'plan'); tell('The trial plan is open.') }
-      return
-    }
-    const trial = version === 'LocLab.Field.1', data = trial ? record.input : record
-    if (!data?.settings || trial && refusal(String(data.version ?? ''))) refuse('Something in this file is missing, so it can’t be opened.')
-    const c = record.config
-    if (trial && !(typeof c?.compare === 'boolean' && c.friction >= 0 && c.friction <= 1 && c.amplitudeMm >= 0 && c.amplitudeMm <= .24 && [4, 8, 16].includes(c.steps))) refuse('The settings of this contact test can’t be read.')
-    const view = await lab.openRecord(data)
-    if (!view) return
-    if (view.camera) lab.lookLike(view.camera)
-    lab.setLayer(view.display === 'guide' ? 'guides' : view.display === 'roots' ? 'roots' : 'hair')
-    lab.setView({trace: !!view.trace, probes: !!view.showProbes})
-    lab.offerUndo(`${file.name} is open.`)
-    if (trial) { lab.store.set({trial: {amplitudeMm: c.amplitudeMm, friction: c.friction, steps: c.steps, compare: c.compare}}); lab.show('tests', 'roots'); tell('The contact test is ready to run again with the same press.') }
-  }, true)
+  // Of several files one after the other each message says which one it is about.
+  await lab.run('Opening ' + file.name, () => read(file).catch(error => { throw Error(`Can’t open ${file.name}. ${unchanged(wordsFor(error))}`) }), true)
+}
+async function read(file: File) {
+  const refuse = (why: string) => { throw Error(why) }
+  if (file.size > largest) refuse('This file is larger than 256 MB, so it can’t be a LocLab case.')
+  let record: any
+  try { record = JSON.parse(await file.text()) } catch { refuse('This file can’t be read. LocLab opens the .json files that it saved.') }
+  const version = String(record?.version ?? record?.format ?? ''), why = refusal(version)
+  if (why) refuse(why)
+  if (version.startsWith('LocLab.Study')) {
+    if (await lab.openRecord(record)) { lab.show('tests', 'plan'); tell('The trial plan is open.') }
+    return
+  }
+  const trial = version === 'LocLab.Field.1', data = trial ? record.input : record
+  if (!data?.settings || trial && refusal(String(data.version ?? ''))) refuse('Something in this file is missing.')
+  const c = record.config
+  if (trial && !(typeof c?.compare === 'boolean' && c.friction >= 0 && c.friction <= 1 && c.amplitudeMm >= 0 && c.amplitudeMm <= .24 && [4, 8, 16].includes(c.steps))) refuse('The settings of this contact test can’t be read.')
+  const view = await lab.openRecord(data)
+  if (!view) return
+  if (view.camera) lab.lookLike(view.camera)
+  lab.setLayer(view.display === 'guide' ? 'guides' : view.display === 'roots' ? 'roots' : 'hair')
+  lab.setView({trace: !!view.trace, probes: !!view.showProbes})
+  lab.offerUndo(`${file.name} is open.`)
+  if (trial) { lab.store.set({trial: {amplitudeMm: c.amplitudeMm, friction: c.friction, steps: c.steps, compare: c.compare}}); lab.show('tests', 'roots'); tell('The contact test is ready to run again with the same press.') }
 }
 export function chooseFile() {
   const input = document.createElement('input')

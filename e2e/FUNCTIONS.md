@@ -38,8 +38,8 @@ another view, says so.
 | Fit loc | Card of the loc: "Show the whole loc" | loc: closer |
 | Dismiss selection | X on the label ("Let go of this loc"), or Esc | loc: details |
 | Play | Play button beside the time track, Space, or the switch "Real physics" in the card "Tools" | tools: real physics |
-| Static | The same button or switch. "Back to rest" in the card "Tools" brings everything home | tools: real physics |
-| Earth | Card "Tools": "Let the hair hang" | tools: real physics |
+| Static | The same button or switch. "Back to rest" in the card "Tools", under "Other ways back", brings everything home | tools: real physics |
+| Earth | Card "Tools", under "Other ways back": "Let the hair hang" | tools: real physics |
 | Tabs Hair, Growth, Vary, Inspect, Trials | Cards Hair, Head, Growth, Tools, Tests, and the card of a loc | start: cards |
 | Reset all | Card "Hair": "Reset everything" | hair: start again |
 | Presets, Apply | Menu "New head…" | hair: new head |
@@ -120,7 +120,7 @@ another view, says so.
 | Run contact trial, Cancel | "Press the two roots", "Cancel" | tests: root contact |
 | Press and release: amount, friction, steps | "How hard and how long" | tests: root contact |
 | Start, Hold, Release, Control | "Moment to show" | tests: root contact |
-| Region | "Between which locs" | tests: root contact |
+| Region | "Between which locs", the pressed locs and their neighbours first | tests: neighbours in groups |
 | Search | "Find a hair by its name" | tests: root contact |
 | Pair | List "Hairs that touch" | tests: root contact |
 | Trace both hairs, Hide trace | "Show both hairs", "Hide them" | tests: root contact |
@@ -225,6 +225,21 @@ another view, says so.
 | Nothing hangs in front of the opening, and it stays while a loc is pulled | The same look | window: cut open under a loc at the side |
 | The same while a loc is pulled or the hair gets another length | The window stays where it is | window: it stays open while a loc is pulled and while the hair gets another length |
 | The same where the middle of the view lies | Without a chosen loc | window: in the middle of the view, and only on the full head |
+| What is shown from close by lies in the part that no card covers | "Show the next one" in "Hairs that cross over", "Zoom to its root", "Show the whole loc", "Look under the skin" | tests: a hair that crosses over lies beside the card |
+| The neighbour of the chosen loc, lit up a little | The full head, while the card of a loc is open | full: neighbours |
+| The label of a hair that was let go keeps away from the hand | The label beside the hair | scalp: the label keeps away from the hand |
+| A loc without a single hair | Its card and the card "Growth" say that no hair is left | care: a loc without a single hair |
+| What the cards "Tools" and "Hair" can do, by its name | Menu: "Undo all pulls", "Back to rest", "Put lost hairs back", "Let the hair hang", "Push locs apart…". What can't be used right now says why | tools: by name |
+| A long change taken back while it is worked out | "Cancel" in the loader after 4 seconds, or Esc | loader: what takes long can be taken back |
+| Two locs of real hairs come together with their piece of scalp | By itself | full: two locs come together with their scalp |
+| The picture keeps its proportions while the window changes its size | By itself | picture: in proportion while the window changes |
+| A word when the graphics card stops, and no second error after it | A message | faults: the graphics card stops |
+| A mistyped address opens LocLab | By itself | start: a mistyped address |
+| A message on a touch screen goes by itself, also where the finger was last | By itself | sizes: a message goes by itself |
+| A double click means one thing. What comes to lie under the pointer with the first press is not hit by the second | Every button, list and form | start: a double click means one thing |
+| A loc lights up and has its label as soon as a hand presses on it | "Pull a loc" | tools: a loc is taken at once |
+| What the habits of the head do already | A line in the form of a wash, a retwist or an interlocking | care: what the habits do already |
+| A card that is open before its case is there shows the values of that case | By itself | start: a card before the case is there |
 | Take back and redo steps of every view in the order in which they were made | The same two buttons and keys. The view changes when the step can only be seen in another one | history: steps of all views |
 | A case stays when the page is loaded again, also with its pulled hairs | By itself. Back and Forward of the browser go through the views | history: reload and the browser’s Back |
 | The case of the visit before | Menu "Open your last case" | faults: a case that LocLab breaks on |

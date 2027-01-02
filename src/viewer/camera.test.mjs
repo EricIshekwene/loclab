@@ -175,3 +175,29 @@ test('hair right before the camera does not turn the view inside out', () => {
     near(rig.target.distanceTo(rig.subject.middle), 0, .01, 'the whole model again'); assert.equal(rig.busy, false)
   }
 })
+
+test('a close-up lies in the part that no card covers, and in the middle of the screen where that is possible', () => {
+  const roll = dice(11), card = {left: 456, right: 96, top: 64, bottom: 116}
+  for (const [width, height, insets] of [[1440, 900], [1440, 900, card], [1512, 740, card], [390, 844, {left: 0, right: 160, top: 124, bottom: 208}], [844, 390, {left: 404, right: 108, top: 60, bottom: 90}]]) {
+    const {rig, to} = setUp({width, height, insets}), {left, right, top, bottom} = rig.insets
+    // Without the skin in front of what runs into the head, which keeps the camera further away.
+    rig.skin = null
+    for (let i = 0; i < 40; i++) {
+      // A hair of 5 to 60 mm that begins somewhere on the head.
+      const from = new THREE.Vector3(2 * roll() - 1, 2 * roll() - 1, roll()).normalize().multiplyScalar(95).add(new THREE.Vector3(0, 8, 53)), way = new THREE.Vector3(roll() - .5, roll() - .5, roll() - .5).normalize().multiplyScalar(5 + 55 * roll())
+      const points = Float32Array.from({length: 60}, (_, k) => from.getComponent(k % 3) + way.getComponent(k % 3) * Math.floor(k / 3) / 19), margin = 1.1 + .15 * roll()
+      const view = rig.frame(points, 6.28 * roll(), .1 + roll(), margin)
+      to(view, 1e5 * i)
+      const at = Array.from({length: 20}, (_, k) => rig.project(new THREE.Vector3().fromArray(points, 3 * k))), xs = at.map(p => p.x), ys = at.map(p => p.y), free = [width - left - right, height - top - bottom]
+      const edge = (1 - 1 / margin) / 2, [least, most, high, low] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)]
+      assert.ok(least > left + edge * free[0] - 2 && most < width - right - edge * free[0] + 2, `from ${least} to ${most} of ${left} to ${width - right}`)
+      assert.ok(high > top + edge * free[1] - 2 && low < height - bottom - edge * free[1] + 2, `from ${high} to ${low} of ${top} to ${height - bottom}`)
+      // As large as it can be, as long as no end comes too close to the lens, and no further to the side than it has to be.
+      const part = Math.max((most - least) / free[0], (low - high) / free[1]) * margin, depths = at.map(p => p.depth), front = Math.min(...depths)
+      assert.ok(view.distance < 20.1 || part > .97 || front < .51 * (Math.max(...depths) - front), `it takes ${part} of what it could, from ${view.distance} mm`)
+      assert.ok(front > .49 * (Math.max(...depths) - front), 'an end lies right at the lens')
+      const middle = (least + most) / 2, room = [left + edge * free[0] + (most - least) / 2, width - right - edge * free[0] - (most - least) / 2]
+      near(middle, Math.max(room[0], Math.min(room[1], width / 2)), .02 * width, 'middle of the close-up')
+    }
+  }
+})

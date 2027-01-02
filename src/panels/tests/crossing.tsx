@@ -26,7 +26,7 @@ export function CrossingPage() {
   }, [settings, pair.join(), released, settling])
   // The mark is gone as soon as its loc is left.
   const marked = selected && list?.some(e => e.id === shown && e.owner === selected) ? shown : ''
-  const look = async (entry: Entry) => { setShown(entry.id); await lab.call('choose', entry.owner); await lab.showHair(entry.serial) }
+  const look = async (entry: Entry) => { setShown(entry.id); await lab.call('choose', entry.owner); await lab.showHair(entry.serial, entry.mm) }
   const next = () => { if (list?.length) void look(list[(list.findIndex(e => e.id === shown) + 1) % list.length]) }
   return <>
     <Title>{both}</Title>

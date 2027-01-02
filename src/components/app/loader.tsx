@@ -37,14 +37,15 @@ export function Loader() {
   const aside = Math.min(Math.max(x, insets.left + 8 + wide / 2 - half), half - 8 - wide / 2)
   const of = workspace === 'scalp' ? plot ? `${plot.toLocaleString('en')} single hairs` : 'the single hairs' : workspace === 'pair' ? 'the hair of both locs' : `the hair of ${locs ?? 'all'} locs`
   const doing = step === 'light' ? 'Adding light and shadow' : step === 'hair' ? `Drawing ${of}`
-    : rising ? `Growing every hair: day ${rising.day.toLocaleString('en')} of ${rising.to.toLocaleString('en')}` : meeting !== null ? 'Moving apart hairs that overlap' : started ? 'Working out how the hair lies' : 'Starting the simulator'
+    : rising ? `Growing every hair: day ${rising.day.toLocaleString('en')} of ${rising.to.toLocaleString('en')}` : meeting !== null ? 'Moving apart hairs that overlap' : started ? workspace === 'head' && locs ? `Working out how ${locs} locs hang` : 'Working out how the hair lies' : 'Starting the simulator'
   return (
     <div data-slot="loader" className="pointer-events-none absolute top-1/2 left-1/2" style={{translate: `calc(-50% + ${Math.round(aside)}px) calc(-50% + ${Math.round(y)}px)`}}>
       <div style={{width: wide}} className="floating pointer-events-auto grid animate-in gap-2.5 rounded-3xl px-4 pt-3.5 pb-4 duration-300 fade-in-0 zoom-in-95">
         <div className="flex min-h-7 items-center gap-2.5">
           <Spinner className="size-4 shrink-0 text-primary" aria-hidden role="presentation" />
           <p role="status" className="min-w-0 flex-1 truncate text-sm font-medium">{text}</p>
-          {rising && <Button size="xs" variant="ghost" className="-mr-2" onClick={() => lab.stopHere()} hint="The hair stays on the day it reached">Stop</Button>}
+          {rising ? <Button size="xs" variant="ghost" className="-mr-2 pointer-coarse:h-10 pointer-coarse:px-4" onClick={() => lab.stopHere()} hint="The hair stays on the day it reached">Stop</Button>
+            : making?.long && <Button size="xs" variant="ghost" className="-mr-2 pointer-coarse:h-10 pointer-coarse:px-4" onClick={() => lab.undo()} hint="The hair stays as it was before">Cancel</Button>}
         </div>
         <Progress value={100 * share} aria-label={text} getAriaValueText={() => doing} className="*:data-[slot=progress-track]:h-1" />
         <p aria-hidden className="tabular flex justify-between gap-3 text-xs text-muted-foreground"><span>{doing}</span><span>{Math.floor(100 * share)}%</span></p>

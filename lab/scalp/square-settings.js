@@ -2,6 +2,11 @@
 //
 // Only lists, so that the page can read them without the simulator.
 
+/** One degree. The page shows angles in degrees, so their sliders go from one whole degree to the next.
+ * @type {number} [rad]
+ */
+const degree = Math.PI / 180
+
 /** The settings of the square, in the form of lab/settings.js. All other settings belong to the head and are the same in every view.
  * @returns {object[]} entries {key, group, panel, label, help, unit, value, min, max, step, evidence} [unit named in each entry]
  * @equation none, bookkeeping
@@ -9,10 +14,10 @@
  * @limits none
  */
 export const squareSettings = [
-  {key: 'square.hairMm', group: 'square', panel: 'hair', label: 'Hair cut on day 0 to', help: 'Length out of the skin when time starts. From then on the hair grows.', unit: 'mm', value: 6, min: 2, max: 300, step: 1, evidence: 'input'},
+  {key: 'square.hairMm', group: 'square', panel: 'hair', label: 'Hair cut on day 0 to', help: 'Length of the hair when time starts. Measured from the skin on. From then on the hair grows.', unit: 'mm', value: 6, min: 2, max: 300, step: 1, evidence: 'input'},
   {key: 'square.side', group: 'square', panel: 'place', label: 'Size of the square', help: 'Length of one side, measured along the skin.', unit: 'mm', value: 20, min: 10, max: 40, step: 1, evidence: 'input'},
-  {key: 'square.u', group: 'square', panel: 'place', label: 'From side to side', help: 'Angle from the middle of the head. Minus is the side of the locs whose names start with L.', unit: 'rad', value: 0, min: -1.2, max: 1.2, step: .01, evidence: 'input'},
-  {key: 'square.v', group: 'square', panel: 'place', label: 'From front to back', help: 'Angle from the top of the head. Minus is towards the forehead.', unit: 'rad', value: .35, min: -1, max: 2.1, step: .01, evidence: 'input'},
+  {key: 'square.u', group: 'square', panel: 'place', label: 'From side to side', help: 'Moves the square from side to side. Counted as the angle from the middle of the head. Minus is the side of the locs whose names start with L.', unit: 'rad', value: 0, min: -69 * degree, max: 69 * degree, step: degree, evidence: 'input'},
+  {key: 'square.v', group: 'square', panel: 'place', label: 'From front to back', help: 'Moves the square to the front or back. Counted as the angle from the top of the head. Minus is towards the forehead.', unit: 'rad', value: .35, min: -58 * degree, max: 121 * degree, step: degree, evidence: 'input'},
 ]
 /** Names of these settings.
  * @returns {string[]} the four keys [none]

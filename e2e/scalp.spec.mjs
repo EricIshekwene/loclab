@@ -3,7 +3,7 @@ import {createRequire} from 'node:module'
 import {faults} from './faults.mjs'
 import {alone, expect, setting, test} from './app.mjs'
 
-const {limits} = createRequire(import.meta.url)('../lab/scalp/square.js'), {regions, squareUses} = createRequire(import.meta.url)('../lab/scalp/square-settings.js')
+const {Square} = createRequire(import.meta.url)('../lab/scalp/square.js'), {regions, squareUses} = createRequire(import.meta.url)('../lab/scalp/square-settings.js')
 test.use({workspace: 'scalp'})
 
 const plot = app => app.look(() => lab.case.plot), out = app => app.look(() => lab.case.released.map(r => r.id))
@@ -107,6 +107,32 @@ test('scalp: pull a hair', async ({app}) => {
   await app.openCard('Tools'); await app.press('Undo all pulls')
   await expect.poll(() => out(app)).toEqual([])
   await app.button('Close tools').click(); await app.physics(false); await rest(app)
+})
+
+// A hair that is let go falls back and takes its label along. Once the buttons of the label came to lie under the hand that
+// had just let go, and whoever wanted to take the same hair again pressed one of them.
+test('scalp: the label keeps away from the hand', async ({app}) => {
+  test.setTimeout(200_000)
+  await app.physics(true); await ready(app)
+  const first = await hair(app), {serial} = first, mm = await app.look(() => { const {viewer} = lab; return viewer.rig.density(viewer.locate(viewer.hair.locs[0].info.root).depth) })
+  // How often a press would meet the label, from the moment of letting go until the hair is home.
+  const under = (x, y) => app.look(async ([x, y]) => {
+    const end = performance.now() + 1500
+    let times = 0
+    while (performance.now() < end) { await new Promise(requestAnimationFrame); if (document.elementFromPoint(x, y)?.closest('[role=group]')) times++ }
+    return times
+  }, [x, y])
+  for (const [right, up] of [[1.6, .5], [-1.6, .5], [.1, 1.8], [.6, -.6]]) {
+    const {x, y} = await over(app, serial), to = [x + right * mm, y - up * mm]
+    await app.drag([x, y], to, {steps: 6, wait: 50})
+    expect(await under(...to), `${right} mm to the right and ${up} mm up`).toBe(0)
+    await expect(label(app, serial)).toBeVisible(); await rest(app)
+  }
+  // Whoever goes to the label finds it where it is.
+  const box = await label(app, serial).boundingBox(), on = [box.x + box.width - 24, box.y + box.height / 2]
+  if (!app.phone) { await app.page.mouse.move(...on, {steps: 6}); await app.page.waitForTimeout(300); expect(await under(...on)).toBeGreaterThan(0) }
+  await label(app, serial).getByRole('button', {name: 'Put the hair back'}).click(); await expect.poll(() => out(app)).toEqual([])
+  await app.physics(false); await rest(app)
 })
 
 test('scalp: pull it out', async ({app}) => {
@@ -247,7 +273,7 @@ test('scalp: places', async ({app}) => {
   }
   await app.type('square.side', 30)
   expect((await plot(app)).areaMm2).toBeGreaterThan(700)
-  await app.unfold('Exact place'); await app.type('square.u', .2)
+  await app.unfold('Exact place'); await app.type('square.u', 12)
   expect((await plot(app)).place ?? '').toBe('')
   await line(app, /^30 × 30 mm of the scalp · /)
 })
@@ -341,8 +367,10 @@ test('scalp: menu', async ({app}) => {
 test('scalp: what is left out', async ({app}) => {
   await app.openCard('Hair')
   const part = await app.unfold('What is left out here')
-  await expect(part.getByRole('listitem')).toHaveCount(limits.length)
-  for (const {what} of limits) await expect(part.getByText(what)).toBeVisible()
+  // The list in plain words. A test in lab/scalp/square.test.mjs checks that it covers all limits of this view.
+  const told = Square.prototype.leftOut()
+  await expect(part.getByRole('listitem')).toHaveCount(told.length)
+  for (const {what} of told) await expect(part.getByText(what)).toBeVisible()
 })
 
 test('scalp: layers and light', async ({app}) => {

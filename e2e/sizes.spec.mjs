@@ -76,6 +76,15 @@ test('sizes: the label of a loc', async ({app}, {project}) => {
   }
 })
 
+// The browser remembers where a finger was last. A message that comes to lie there took it for a mouse that rests on it, and stayed over the menu for good.
+test('sizes: a message goes by itself', async ({app}) => {
+  const {page} = app, message = app.told('Nothing was pulled.')
+  await app.look(() => { lab.offerUndo('Nothing was pulled.') }); await expect(message).toBeVisible()
+  const box = await message.boundingBox(); await page.mouse.move(box.x + 40, box.y + box.height / 2)
+  await expect(message).toBeHidden({timeout: 8000})
+  await page.mouse.move(2, 400)
+})
+
 test('sizes: turning a phone keeps the card', async ({app}) => {
   test.skip(!app.phone, 'a screen on a desk is not turned')
   const {page} = app, rail = page.getByRole('navigation', {name: 'Settings'}), track = page.getByRole('slider', {name: 'Time', exact: true})

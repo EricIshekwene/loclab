@@ -83,9 +83,14 @@ test('start: the first moments', async ({browser}, {project}) => {
   const app = await alone(browser, project, '/', async context => {
     await context.route(/\/assets\/index-[^/]*\.js$/, async route => { await held; await route.continue() })
   }, {until: 'commit'}), {page} = app
-  await expect(page.getByText('Opening LocLab')).toBeVisible()
+  // The mark and the word stand where the loader comes next, so the eye stays where it is.
+  const middle = async what => { const {x, y, width, height} = await what.boundingBox(); return [x + width / 2, y + height / 2] }, word = page.getByText('Opening LocLab')
+  await expect(word).toBeVisible(); await expect(word.locator('svg')).toBeVisible()
+  const at = await middle(word)
   go()
   await expect(page.getByRole('status').filter({hasText: 'Opening the full head'})).toBeVisible(); await expect(app.loader).toContainText('Drawing the hair of')
+  const then = await middle(app.loader)
+  for (const i of [0, 1]) expect(Math.abs(at[i] - then[i]), `pixels from the word to the loader, ${'xy'[i]}`).toBeLessThan(12)
   await expect(page.getByText('Opening LocLab')).toHaveCount(0)
   await page.waitForFunction(() => window.lab?.viewer, null, {timeout: 30_000})
   const grounds = await app.look(async () => {
@@ -97,6 +102,45 @@ test('start: the first moments', async ({browser}, {project}) => {
   expect(grounds.seen).not.toContain('false:true'); expect(grounds.end).toBe(true); expect(grounds.bald, 'looks at a head whose locs are not known yet').toBe(0)
   await app.still(); expect(app.trouble).toEqual([])
   await app.context.close()
+})
+
+// The first half of a double click closes a form or opens a card. The second half hit whatever lay under the pointer by then.
+test('start: a double click means one thing', async ({app}) => {
+  const {page} = app, twice = async what => {
+    await what.scrollIntoViewIfNeeded()
+    const {x, y, width, height} = await what.boundingBox(), at = [x + width / 2, y + height / 2]
+    if (app.phone) { await app.tap(at); await page.waitForTimeout(70); await app.tap(at) } else await page.mouse.dblclick(...at)
+  }
+  const menu = page.getByRole('dialog', {name: 'LocLab menu'})
+  await twice(page.getByRole('button', {name: 'LocLab menu'})); await page.waitForTimeout(400); await expect(menu).toBeVisible()
+  await page.keyboard.press('Escape'); await expect(menu).toHaveCount(0)
+  await app.openCard('Growth'); const before = await app.look(() => lab.case.settings)
+  const list = app.card.getByRole('group', {name: 'What is done'})
+  await twice(app.button('Add care on a certain day')); await page.waitForTimeout(400); await expect(list).toBeVisible()
+  await twice(list.getByRole('button', {name: 'Retwist', exact: true})); await page.waitForTimeout(400)
+  const form = app.card.getByRole('form', {name: 'Add: retwist'}); await expect(form).toBeVisible(); expect(await app.look(() => lab.case.settings)).toEqual(before)
+  await twice(form.getByRole('button', {name: 'Cancel', exact: true})); await page.waitForTimeout(400); await expect(form).toHaveCount(0); await expect(list).toHaveCount(0)
+  expect(await app.look(() => lab.case.settings)).toEqual(before)
+  // Two clicks on the same thing are two.
+  await app.openCard('Hair'); const fold = app.card.getByRole('heading', {level: 3}).getByRole('button').first()
+  await twice(fold); await page.waitForTimeout(400); await expect(fold).toHaveAttribute('aria-expanded', 'false'); await fold.click(); await expect(fold).toHaveAttribute('aria-expanded', 'true')
+})
+
+// The cards told values of another head, or none, until the case had arrived.
+test('start: a card before the case is there', async ({browser}, {project}) => {
+  let go, held = Promise.resolve()
+  const app = await alone(browser, project, '/two-locs', context => context.route(/\/assets\/sim\.worker-[^/]*\.js$/, async route => { await held; await route.continue() })), {page} = app
+  await app.still(); await app.look(() => lab.apply({length: 90})); await app.still()
+  await expect.poll(() => app.look(() => sessionStorage.getItem('loclab-case')?.includes('"length":90'))).toBe(true)
+  for (const [address, long] of [[page.url(), 90], [null, 151]]) {
+    held = new Promise(open => { go = open })
+    // A tab that was never there has no case of its own.
+    if (address) await page.reload({waitUntil: 'commit'}); else { await app.look(() => sessionStorage.clear()); await page.goto('about:blank'); await page.goto('/two-locs?test', {waitUntil: 'commit'}) }
+    await page.waitForFunction(() => window.lab?.viewer, null, {timeout: 30_000})
+    await app.openCard('Hair'); await expect(app.row('length').getByRole('spinbutton')).toHaveValue(String(long)); expect(await app.look(() => !!lab.case)).toBe(false)
+    go(); await app.still(); await expect(app.row('length').getByRole('spinbutton')).toHaveValue(String(long)); expect(await app.look(() => lab.state.coming)).toBe(null)
+  }
+  expect(app.trouble).toEqual([]); await app.context.close()
 })
 
 // Locs of real hairs stand as soon as the head is there, because LocLab brings along how long and
@@ -160,6 +204,13 @@ test('start: what the menu finds', async ({app}) => {
   await expect(app.card).toHaveAttribute('aria-label', 'Growth'); await expect(form).toBeVisible()
   await app.given({serviceDay: 30})
   await search(setting.capture.label); await options.filter({hasText: setting.capture.label}).first().click(); await expect(app.row('capture')).toBeInViewport()
+})
+
+test('start: a mistyped address', async ({browser}, {project}) => {
+  const app = await alone(browser, project, '/fullhead')
+  await app.page.waitForFunction(() => window.lab?.case && !lab.state.task, null, {timeout: 60_000})
+  await expect(app.page.getByRole('tab', {name: 'Full head'})).toHaveAttribute('aria-selected', 'true'); expect(app.trouble).toEqual([])
+  await app.context.close()
 })
 
 // Addresses from earlier versions still open the same case.

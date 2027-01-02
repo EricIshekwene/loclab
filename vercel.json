@@ -9,7 +9,8 @@
     { "source": "/two-locs", "destination": "/index.html" },
     { "source": "/scalp", "destination": "/index.html" },
     { "source": "/LocLab.html", "destination": "/index.html" },
-    { "source": "/TwoLocs.html", "destination": "/index.html" }
+    { "source": "/TwoLocs.html", "destination": "/index.html" },
+    { "source": "/([^.]*)", "destination": "/index.html" }
   ],
   "headers": [
     {

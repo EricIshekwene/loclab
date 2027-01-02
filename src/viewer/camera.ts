@@ -147,16 +147,16 @@ export class CameraRig {
   // Where the middle of the view lies on the canvas: in the middle of the screen, and only as far to
   // the side as a card would otherwise cover the model. From above to below it lies in the middle of what is free.
   private goal = {x: 0, y: 0}
-  private place() {
-    this.known.pitch = NaN
-    const {insets: {left, right, top, bottom}, width, height} = this, {points, middle} = this.subject, {pitch} = this.destination.to, far = this.roomFor(pitch), c = cos(pitch), s = sin(pitch)
+  private place() { this.known.pitch = NaN; this.goal = this.middleAt(this.destination.to.pitch) }
+  private middleAt(pitch: number) {
+    const {insets: {left, right, top, bottom}, width, height} = this, {points, middle} = this.subject, far = this.roomFor(pitch), c = cos(pitch), s = sin(pitch)
     let wide = 0
     for (let i = 0; i < points.length; i += 3) {
       const r = hypot(points[i] - middle.x, points[i + 1] - middle.y), h = points[i + 2] - middle.z
       wide = max(wide, r / sqrt(max(1, (far - h * s) ** 2 - (r * c) ** 2)))
     }
     const half = min(wide * 1.08 * height / (2 * tan(this.opening / 2)), max(80, width - left - right) / 2)
-    this.goal = {x: clamp(width / 2, left + half, max(left + half, width - right - half)) - width / 2, y: (top - bottom) / 2}
+    return {x: clamp(width / 2, left + half, max(left + half, width - right - half)) - width / 2, y: (top - bottom) / 2}
   }
 
   // ---- The camera in the room -------------------------------------------------
@@ -319,21 +319,27 @@ export class CameraRig {
     this.place()
   }
 
-  // A close-up: the view in a given direction that shows a few points inside the free area.
+  // A close-up: the tightest view in a given direction that shows a few points in the part that no card covers. Like the whole
+  // model they lie in the middle of the screen, and only as far to the side as a card would otherwise cover them.
   frame(points: Float32Array, yaw: number, pitch: number, margin = 1.08): View {
-    const back = orient(yaw, pitch).invert(), {across: tx, up: ty} = this.free(margin)
-    let a = -Infinity, b = -Infinity, c = -Infinity, d = -Infinity
-    for (let i = 0; i < points.length; i += 3) {
-      const p = spot.set(points[i], points[i + 1], points[i + 2]).applyQuaternion(back)
-      a = max(a, p.z + p.x / tx); b = max(b, p.z - p.x / tx); c = max(c, p.z + p.y / ty); d = max(d, p.z - p.y / ty)
+    const back = orient(yaw, pitch).invert(), {insets: {left, right, top, bottom}, width, height} = this, at = this.middleAt(pitch), unit = 2 * tan(this.opening / 2) / height
+    // The edges of that part, a little further in, as slopes from the middle of the view.
+    const edges = (from: number, to: number) => [(from + to) / 2 - max(80, to - from) / 2 / margin, (from + to) / 2 + max(80, to - from) / 2 / margin].map(v => v * unit)
+    const [l, r] = edges(left - width / 2 - at.x, width / 2 - right - at.x), [d, u] = edges(at.y + bottom - height / 2, at.y + height / 2 - top)
+    const all = Array.from({length: points.length / 3}, (_, i) => spot.fromArray(points, 3 * i).applyQuaternion(back).clone())
+    let a = -Infinity, b = Infinity, c = -Infinity, e = Infinity, near = Infinity, deep = -Infinity
+    for (const p of all) { a = max(a, p.x + r * p.z); b = min(b, p.x + l * p.z); c = max(c, p.y + u * p.z); e = min(e, p.y + d * p.z); near = min(near, p.z); deep = max(deep, p.z) }
+    // How far away the camera has to be for both directions. A hair that points at the camera would fit with its end right at the lens, so it stays
+    // further away than that. The turning point lies in the middle of the subject, not at its front.
+    const middle = (near + deep) / 2, far = max((a - b) / (r - l), (c - e) / (u - d), deep + .5 * (deep - near), middle + 20), y = (c - u * far + e - d * far) / 2
+    // From the middle of what is free it goes towards the middle of the screen, as far as there is room. What is nearer moves more, so that takes a few steps.
+    let x = (a - r * far + b - l * far) / 2
+    for (let step = 0; step < 4; step++) {
+      let west = Infinity, east = -Infinity
+      for (const p of all) { const slope = (p.x - x) / (far - p.z); west = min(west, slope); east = max(east, slope) }
+      x = clamp(x + ((west + east) / 2 + at.x * unit) * (far - middle), a - r * far, b - l * far)
     }
-    // The tightest distance for each direction, and the middle that goes with it.
-    const x = (a - b) / 2 * tx, y = (c - d) / 2 * ty, far = max((a + b) / 2, (c + d) / 2)
-    // The turning point lies in the middle of the subject, not at its front.
-    let near = Infinity, deep = -Infinity
-    for (let i = 0; i < points.length; i += 3) { const z = spot.set(points[i], points[i + 1], points[i + 2]).applyQuaternion(back).z; near = min(near, z); deep = max(deep, z) }
-    const middle = (near + deep) / 2
-    return {yaw, pitch, target: new THREE.Vector3(x, y, middle).applyQuaternion(orient(yaw, pitch)), distance: clamp(far - middle, 20, 60000), lens: this.camera.fov}
+    return {yaw, pitch, target: new THREE.Vector3(x, y, middle).applyQuaternion(orient(yaw, pitch)), distance: min(far - middle, 60000), lens: this.camera.fov}
   }
 
   // Does the whole model lie in the free area, from where the camera is or is on its way to?

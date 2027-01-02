@@ -86,6 +86,7 @@ export class Viewer {
   probe = ''
   // The loc that a drag pulls, because it was clicked before.
   chosen = ''
+  private neighbour = ''
   private painted = true
 
   private readonly scene = new THREE.Scene()
@@ -125,6 +126,7 @@ export class Viewer {
   private opened = ''
   private size = {width: 1, height: 1}
   private disposed = false
+  private lost = false
   // Hair that is only there in part is not shown. From the moment that locs need other hairs until all of those are
   // there, nothing is drawn: the last picture stays. `veiled` lasts until the picture of the new hair is on the page.
   private covered = false
@@ -202,7 +204,8 @@ export class Viewer {
     this.watch.observe(canvas.parentElement ?? canvas)
     this.resize()
     this.listen()
-    canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); this.events.trouble('The graphics card of this device stopped, so nothing can be drawn any more.') })
+    // The browser can give it back later. By then the shapes are gone from the memory of the page, so the page has to be opened anew.
+    canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); this.lost = true; this.events.trouble('The graphics card of this device stopped, so nothing can be drawn any more.') })
     this.skins.onmissing = () => this.events.missing(this.settings.patch ? 'The piece of scalp could not be made' : 'The fine pattern and the layers of the skin could not be made')
   }
 
@@ -253,7 +256,8 @@ export class Viewer {
     this.showScalp(message.pose)
     // Single hairs need a shadow picture that fits closely around them.
     if (first || other || this.plot) this.frameLights()
-    if (this.covered || !first && this.layer !== 'guides' && !message.preview && this.hair.unready(message.anew)) this.cover()
+    // Two locs of the head on screen are drawn already, but the piece of scalp under them still has to be cut.
+    if (this.covered || !first && !message.preview && (!this.grounded || this.layer !== 'guides' && this.hair.unready(message.anew))) this.cover()
     this.invalidate()
     return first || other
   }
@@ -598,7 +602,9 @@ export class Viewer {
   }
   setLayer(layer: Layer) { this.layer = layer; this.hair.setLayer(layer); this.reshade(); this.invalidate() }
   // The chosen loc is lit up, unless the hand works on single hairs.
-  choose(id: string) { this.chosen = id; if (this.hair.choose(this.tool === 'hair' ? '' : id)) this.invalidate() }
+  choose(id: string) { this.chosen = id; if (this.hair.choose(this.tool === 'hair' ? '' : id, this.neighbour)) this.invalidate() }
+  // The one that a card calls its neighbour is lit up too, more faintly, so that a name in a list has a place on the head.
+  setNeighbour(id: string) { this.neighbour = id; this.choose(this.chosen) }
   setTool(tool: Tool) { this.tool = tool; this.choose(this.chosen) }
 
   // ---- Pointing at things --------------------------------------------------------------
@@ -790,6 +796,7 @@ export class Viewer {
     if (!grip) { drag.kind = 'turn-view'; return }
     this.holdsLoc = grip.kind === 'loc'
     drag.waiting = true
+    if (loc && tool === 'pull') this.canvas.style.cursor = 'grabbing'
     drag.quaternion = this.model.quaternion.clone()
     drag.position = this.offsetOf()
     this.events.hold(grip).then(start => {
@@ -990,7 +997,7 @@ export class Viewer {
 
   private readonly draw = (now: number) => {
     this.raf = 0
-    if (this.disposed || this.taking) return
+    if (this.disposed || this.taking || this.lost) return
     if (this.aside) { this.again = true; return }
     if (this.fresh) { this.fresh = false; this.next(); return }
     if (this.covered && !this.uncover(now)) return

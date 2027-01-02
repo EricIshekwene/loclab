@@ -202,7 +202,7 @@ test('no two near pieces are missing in the list, however the locs move',()=>{
 })
 
 test('a hard pull on the full head: eight quick rounds lead to the same place as thirty strict ones',()=>{
- const usual={rounds:choices.rounds,close:choices.close,next:choices.next}
+ const usual={rounds:choices.rounds,most:choices.most,close:choices.close,next:choices.next}
  /** The pull, and where all joints of all locs are in the end. */
  const pull=change=>{
   Object.assign(choices,change)
@@ -214,8 +214,8 @@ test('a hard pull on the full head: eight quick rounds lead to the same place as
    return sim.solver.rods.map(rod=>rod.x.slice())
   }finally{Object.assign(choices,usual)}
  }
- const quick=pull({}),strict=pull({rounds:30,close:2e-5,next:[1,0,1]}),rough=pull({rounds:1})
+ const quick=pull({}),strict=pull({rounds:30,close:2e-5,next:[1,0,1]}),rough=pull({rounds:1,most:1})
  const apart=(one,two)=>max(...one.map((x,a)=>x.reduce((most,v,k)=>max(most,abs(v-two[a][k])),0)))
- assert.ok(apart(quick,strict)<.4,'the quick way ends '+apart(quick,strict)+' mm beside the strict one')
+ assert.ok(apart(quick,strict)<.2,'the quick way ends '+apart(quick,strict)+' mm beside the strict one')
  assert.ok(apart(rough,strict)>.8,'one round must not be enough, otherwise this test shows nothing: '+apart(rough,strict))
 })

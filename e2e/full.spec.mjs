@@ -146,14 +146,20 @@ test('full: a loc from the side goes over the face', async ({app}) => {
 })
 
 test('full: neighbours', async ({app}) => {
-  const {page} = app, id = await inFront(app)
+  const {page} = app, id = await inFront(app), lit = () => app.look(() => Object.fromEntries([...lab.viewer.hair.lit].filter(([, light]) => light > 0)))
   await details(app, id)
+  // As long as the card is open the neighbour is lit up as well, more faintly. A name alone says nothing about its place.
+  const first = await app.look(id => lab.case.pair.find(other => other !== id), id)
+  await expect.poll(lit).toEqual({[id]: 1, [first]: .45})
   // Any of its neighbours.
   await app.card.getByRole('combobox', {name: 'Neighbour'}).click()
   await expect(page.getByRole('option').nth(2)).toBeVisible()
   const names = (await page.getByRole('option').allInnerTexts()).map(t => t.trim()); expect(names.length).toBeGreaterThan(2)
   const near = names.at(-1); await page.getByRole('option', {name: near}).click()
   await expect.poll(() => app.look(() => [...lab.case.pair].sort())).toEqual([id, near].sort())
+  await expect.poll(lit).toEqual({[id]: 1, [near]: .45})
+  await app.look(() => lab.show(null)); await expect.poll(lit).toEqual({[id]: 1})
+  await app.look(() => lab.show('loc')); await expect.poll(lit).toEqual({[id]: 1, [near]: .45})
   // Only these two, then all again.
   await app.press(`Hide all locs but ${id} and ${near}`); await expect.poll(() => locs(app)).toBe(2)
   await app.press('Show all locs again'); await expect.poll(() => locs(app)).toBe(134)
@@ -178,6 +184,23 @@ test('full: one head in every view', async ({app}) => {
   // One step back undoes what came from the other view.
   await page.getByRole('button', {name: 'Undo', exact: true}).first().click(); await app.still()
   expect(await app.value('length')).toBe(90)
+})
+
+// Two locs of real hairs are drawn already on the head, so they could be shown at once. The piece of scalp under them still has to be cut.
+test('full: two locs come together with their scalp', async ({app}) => {
+  await app.given({'hair.on': true, count: 30, ageDays: 24})
+  await app.look(() => {
+    window.seen = {pair: 0, bare: 0}
+    const one = () => {
+      const {viewer} = lab
+      if (viewer.hair.locs.length === 2 && !viewer.veiled) { seen.pair++; if (viewer.patch.waits || !viewer.patch.group.children.length) seen.bare++ }
+      if (!seen.enough) requestAnimationFrame(one)
+    }
+    one()
+  })
+  await app.page.getByRole('tab', {name: 'Two locs'}).click(); await app.still()
+  const {pair, bare} = await app.look(() => { seen.enough = true; return seen })
+  expect(pair).toBeGreaterThan(0); expect(bare, 'pictures of two locs without their scalp').toBe(0)
 })
 
 test('full: number of locs and parting', async ({app}) => {

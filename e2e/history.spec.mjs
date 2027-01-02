@@ -88,8 +88,8 @@ test('history: files of another view', async ({app}) => {
 })
 
 test('history: reload and the browser’s Back', async ({browser}, {project}) => {
-  // It opens LocLab four times.
-  test.setTimeout(200_000)
+  // It opens LocLab five times.
+  test.setTimeout(240_000)
   const app = await alone(browser, project, '/two-locs'), {page} = app
   await begun(app); await app.fine(.4); await app.still()
   const path = () => new URL(page.url()).pathname
@@ -106,6 +106,10 @@ test('history: reload and the browser’s Back', async ({browser}, {project}) =>
   await page.reload(); await expect(app.told('Your case is back.')).toBeVisible({timeout: 30_000}); await begun(app); await app.still()
   expect(await app.look(() => [lab.state.workspace, lab.state.layer, lab.case.settings.length, lab.case.settings.ageDays, lab.case.released[0]?.id])).toEqual(['pair', 'roots', 120, 30, id])
   expect(await lines(app)).toEqual(before)
+  // One that LocLab kept before locs hung by their own weight comes back with locs that do, not with the high arches of that time.
+  await app.look(() => { for (const key of ['loclab-case', 'loclab-file']) sessionStorage.setItem(key, sessionStorage.getItem(key).replace('"hangs":true,', '')) })
+  await page.reload(); await expect(app.told('What you had pulled is at rest again.')).toBeVisible({timeout: 30_000}); await begun(app); await app.still()
+  expect(await app.look(() => [lab.case.settings.hangs, lab.case.settings.length, lab.case.settings.ageDays, lab.case.released.length])).toEqual([true, 120, 30, 0])
   // Reloaded right after a change, the light part has to do.
   await app.look(() => { void lab.apply({length: 100}) }); await app.still(); await page.reload(); await begun(app); await app.still()
   expect(await app.value('length')).toBe(100)

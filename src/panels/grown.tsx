@@ -69,17 +69,23 @@ export const GrownFolds = ({on}: {on: Where}) => <Folds holds={grownFolds(on)}><
 export const lies = {'How the locs lie': lying}
 export const HowTheyLie = () => <More title="How the locs lie">{lying.map(key => <SettingRow key={key} name={key} />)}</More>
 
-const share = (value: number) => `${Math.round(100 * value)}%`, days = (n: number) => n === 0 ? 'today' : n === 1 ? 'yesterday' : `${whole(n)} days ago`
+// After clippers at 0 mm, or on a bald patch, a loc can be without a single hair. Nothing can be measured on it then.
+export const bald = (g: Grown) => !(g.width > 0)
+export const lengthOf = (g: Grown) => bald(g) ? '0' : g.length.toFixed(0)
+export const wide = (g: Grown) => bald(g) ? 'no hair is left' : `${g.width.toFixed(1)} mm wide`
+export const share = (value: number) => Number.isFinite(value) ? `${Math.round(100 * value)}%` : '–'
+const days = (n: number) => n === 0 ? 'today' : n === 1 ? 'yesterday' : `${whole(n)} days ago`
 export const sinceRetwist = ({sinceRetwist: n, day}: Grown) => day === 0 ? 'at the start' : n === null ? 'no retwist yet' : `retwist ${days(n)}`
 // Why a loc has the word for its stage: what it still waits for, as the rules in lab/hair/stages.js count it.
-const reasonOf = ({stage, length, reached: {half, locked, firm, closed}}: Grown) => !length ? 'no hair here' : stage === 'Starter' ? 'no bud yet'
+const reasonOf = (g: Grown) => bald(g) ? 'no hair is left' : reached(g)
+const reached = ({stage, reached: {half, locked, firm, closed}}: Grown) => stage === 'Starter' ? 'no bud yet'
   : stage === 'Budding' ? `${share(half)} holds in the wash`
   : stage === 'Teen' ? closed ? `${share(locked)} locked` : 'its end is open'
   : `${share(firm)} firm`
 // Everything that a loc can say about itself, counted from its hairs.
 export const countsOf = (g: Grown): Reading[] => [
   ['Stage', g.stage, reasonOf(g)],
-  ['Length', mm(g.length), `${mm(g.width)} wide`],
+  ['Length', `${bald(g) ? '0' : g.length.toFixed(1)} mm`, wide(g)],
   ['Weight, dry', `${g.grams.toFixed(2)} g`],
   ['Hairs in the scalp', whole(g.standing), `${whole(g.growing)} growing`],
   ['Holes without a hair', whole(g.empty), `of ${whole(g.holes)}`],
@@ -92,7 +98,8 @@ export const countsOf = (g: Grown): Reading[] => [
   ['New growth, loose', mm(g.root.loose), 'no hold within 10 mm'],
   ['New growth, half locked', mm(g.root.half), 'a hold every 4 to 10 mm'],
   ['New hair that no hand has laid', mm(g.fresh), 'pulled straight'],
-  ['Free hair between two holds', mm(g.free)],
+  // Without a single hold the whole hair is free.
+  ['Free hair between two holds', g.free < 1e5 ? mm(g.free) : '–', g.free < 1e5 || bald(g) ? undefined : 'nothing holds yet'],
   ['Locked', share(g.locked), 'under 4 mm free'],
   ['Half locked', share(g.half), '4 to 10 mm'],
   ['Still loose', share(g.loose), 'over 10 mm'],

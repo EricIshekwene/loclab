@@ -43,7 +43,7 @@ class Contact {
     if (!result && !running || message.preview) return message
     if (message.rows.length !== this.keys.length || message.rows.some((r, i) => r.key !== this.keys[i])) {
       this.close()
-      tell(running ? 'The contact test stopped, because the case changed.' : 'The contact test is closed, because the case changed.')
+      tell(`The contact test ${running ? 'stopped' : 'is closed'}. It belongs to the hair that was on screen.`)
       return message
     }
     return this.posed(message, pose)

@@ -110,12 +110,12 @@ const started = (workspace, change) => new Simulation(engine, workspace, {scalp:
 test('undo and redo return to the exact same state, step by step', () => {
   const sim = started('pair', {ageDays: 7}), states = [], names = []
   const steps = [
-    () => sim.set('diameter', 10), () => sim.grow({ageDays: 30}), () => sim.set('stiffness', .8),
-    () => sim.takeHair(3), () => { sim.hold({kind: 'loc', id: 'L01.06', index: 12}); sim.drag([-24, 20, 150]); sim.letGo() }, () => sim.settleContact(), () => sim.randomize(), () => sim.loadPreset(0), () => sim.showCrossing(true),
+    () => sim.set('diameter', 10), () => sim.grow({ageDays: 30}), () => sim.set('damping', .8),
+    () => sim.takeHair(3), () => { sim.hold({kind: 'loc', id: 'L01.06', index: 12}); sim.drag([-24, 20, 150]); sim.letGo() }, () => sim.settleContact(), () => sim.randomize(), () => sim.loadPreset(0), () => sim.showCrossing(true), () => sim.set('stiffness', .8),
   ]
   states.push(picture(sim)); names.push('')
   for (const step of steps) { step(); states.push(picture(sim)) }
-  // Stiffness acts at once and makes no step of its own, so it is undone together with the next one.
+  // Damping only counts while something moves. It makes no step of its own, so it is undone together with the next one.
   const kept = states.filter((_, i) => i !== 3)
   assert.equal(sim.past.length, kept.length - 1)
   for (let i = kept.length - 2; i >= 0; i--) {
@@ -174,6 +174,19 @@ test('a saved case opens again with the same pose, hairs and settings', () => {
   const range = structuredClone(file); range.settings.diameter = 40
   assert.throws(() => other.restore(range))
   assert.deepEqual(gap(kept, picture(other)), {size: 0, path: ''})
+})
+
+test('locs of a file from before they hung by their own weight keep their arches, until someone lets the hair hang', () => {
+  const told = [], sim = new Simulation(engine, 'pair'), {notice} = sim, lines = of => of.strands.map(h => h.line.map(p => p.slice()))
+  sim.notice = function (text, ...rest) { told.push(text); return notice.call(this, text, ...rest) }
+  const old = new Simulation(engine, 'pair').open({hangs: false}), file = JSON.parse(JSON.stringify(old.snapshot({camera: {center: [0, 0, 0], height: 300, pitch: 0, yaw: 0}}))), hanging = new Simulation(engine, 'pair').open({})
+  delete file.settings.hangs
+  sim.open({}).restore(file); assert.equal(sim.settings.hangs, false); assert.deepEqual(lines(sim), lines(old)); assert.match(told.at(-1), /before locs hung by their own weight/)
+  sim.earth(); assert.ok(sim.playing && sim.settings.hangs); assert.deepEqual(lines(sim), lines(hanging)); assert.notDeepEqual(lines(sim), lines(old))
+  // Time runs, and they stay where they hang now.
+  for (let i = 0; i < 45; i++) sim.integrate()
+  lines(sim).forEach((line, i) => line.forEach((p, j) => assert.ok(Math.hypot(...p.map((x, c) => x - hanging.strands[i].line[j][c])) < .1)))
+  sim.undo(); assert.deepEqual(lines(sim), lines(old)); assert.equal(sim.settings.hangs, false)
 })
 
 test('a file of the same head opens while the locs on screen still come to rest', () => {
@@ -246,18 +259,39 @@ test('after day 0 the hairs of two older locs are led past each other, from day 
 })
 
 test('sections keep their name until something changes them', () => {
-  const sim = started('head'), first = structuredClone(sim.sections), {stiffness} = sim.settings
-  sim.set('stiffness', .9)
+  const sim = started('head'), first = structuredClone(sim.sections)
+  sim.set('damping', .9)
   sim.set('slack', 9)
   assert.deepEqual(sim.sections, first)
-  // Stiffer locs would hang in wider arches once they are laid anew.
-  sim.set('stiffness', stiffness)
   sim.adjust('L01.06', {diameter: 9})
   const changed = sim.sections.filter((s, i) => s.key !== first[i].key).map(s => s.id)
   // Neighbours that touch the thicker loc move with it. Most of the head stays as it was.
   assert.ok(changed.includes('L01.06') && changed.length < sim.sections.length / 2, changed.length + ' sections changed')
   sim.undo()
   assert.deepEqual(sim.sections, first)
+})
+
+test('gravity, stiffness and weight lay still hair anew, and act on swinging locs at once', () => {
+  const sim = new Simulation(engine, 'pair').open({}), lines = () => sim.strands.map(h => h.line.map(p => p.slice())), first = structuredClone(sim.sections), old = lines()
+  const far = (a, b) => Math.max(...a.flatMap((line, i) => line.map((p, j) => Math.hypot(...p.map((x, k) => x - b[i][j][k])))))
+  for (const [key, value] of [['stiffness', .9], ['density', 120], ['gravity', 2]]) {
+    const usual = sim.settings[key]; sim.set(key, value)
+    const laid = lines(), names = sim.sections.map(s => s.key)
+    assert.ok(names.every((name, i) => name !== first[i].key), key + ': both locs are made anew'); assert.ok(!sim.stale)
+    if (key !== 'density') assert.ok(far(laid, old) > 5, key + ': the locs hang in wider arches')
+    sim.undo(); assert.equal(far(lines(), old), 0, key + ': undo brings the old shape back'); assert.deepEqual(sim.sections, first)
+    // While physics runs, nothing is made anew. The locs bend at once, with the natural bends that they have.
+    sim.play(); sim.set(key, value); assert.deepEqual(sim.sections, first); assert.ok(sim.stale)
+    for (let i = 0; i < 180; i++) sim.integrate()
+    if (key !== 'density') assert.ok(far(lines(), old) > 5 && far(lines(), laid) > 1, key + ': they rise, to another place than the one at rest')
+    // Then physics goes off, as the page does it: from there on they hang as on still hair.
+    sim.resting = true; sim.runOut()
+    for (let i = 0; i < 4000 && sim.playing; i++) sim.integrate()
+    assert.ok(!sim.playing && !sim.stale); assert.deepEqual(sim.sections.map(s => s.key), names); assert.equal(far(lines(), laid), 0)
+    sim.set(key, usual); assert.deepEqual(sim.sections, first); assert.equal(far(lines(), old), 0); assert.ok(sim.staticPose)
+  }
+  // What only counts while something moves leaves still hair as it is.
+  assert.ok(!sim.shapes('damping') && sim.shapes('gravity') && sim.shapes('scalp.wetness'))
 })
 
 test('a kept case changes places with the one on screen, and nothing happens between equal ones', () => {

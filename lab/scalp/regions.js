@@ -263,7 +263,7 @@ function mix(keys,share,value){
  * @param {number} u - place from side to side [rad]
  * @param {number} v - place from front to back [rad]
  * @param {object} settings - `scalpThickness` is used [factor]
- * @returns {object} {whole, horn, epidermis, dermis, fat, galea, loose, lining, muscle, skull, slide [mm], press [N], region}; `whole` is the sum of the eight soft layers; `slide` is the published glide at the region, for information; `press` is K without the setting `pressStiffness`
+ * @returns {object} {whole, horn, epidermis, dermis, fat, galea, loose, lining, muscle, skull, slide [mm], press [N], neck [ratio], region}; `whole` is the sum of the eight soft layers; `slide` is the published glide at the region, for information; `press` is K without the setting `pressStiffness`; `neck` is the part of the muscle that belongs to the neck, the rest is the one of the temple, 0 where there is none
  * @equation layer = sum over regions of share x table; fat + (factor - 1) x whole, the rest shared in proportion
  * @source 01-layers (table by region), 09-contact (K by site)
  * @limits see limits: region-tables, region-fat-share, region-missing-setting, region-press-places, region-map-edge
@@ -274,6 +274,7 @@ export function tissueAt(u,v,settings=usual){
  const nearest=shareOut(here,tissueAnchors,tissueShare,softness.tissue)
  let whole=0
  for(const layer of softLayers)whole+=out[layer]=mix(tissueKeys,tissueShare,key=>layerTable[key][layer].mm)
+ out.neck=out.muscle&&tissueShare[tissueKeys.indexOf('nape')]*layerTable.nape.muscle.mm/out.muscle
  if(factor!==1){
   const wanted=whole*factor,rest=whole-out.fat
   const least=min(out.fat,mix(tissueKeys,tissueShare,key=>layerTable[key].fat.low)),most=max(out.fat,mix(tissueKeys,tissueShare,key=>layerTable[key].fat.high))
@@ -289,6 +290,30 @@ export function tissueAt(u,v,settings=usual){
  out.press=mix(pressKeys,pressShare,key=>pressTable[key].K)
  out.region=tissueKeys[nearest]
  return out
+}
+
+/** Depths at which a block of scalp changes, where its layers have a given thickness.
+ * @param {object} at - result of `tissueAt` [mm]
+ * @returns {object} {thick: from the skin down through the bone, galea: lower face of the galea, loose: lower face of the loose layer} [mm]
+ * @equation sums of the layers from the skin down
+ * @source `tissueAt`; what is bound to the skin and what stays with the bone: see limit tissue-moves in skin-material.js
+ * @limits none
+ */
+function blockOf(at){
+ const sheet=at.horn+at.epidermis+at.dermis+at.fat+at.galea
+ return {thick:at.whole+at.skull,galea:sheet,loose:sheet+at.loose}
+}
+/** The blocks of scalp under the locs of a crop, as thick as they are drawn.
+ * @param {object[]} strands - locs on show: patch, patchBoxes [none, rad]
+ * @param {object} settings - scalp settings, see `tissueAt` [none]
+ * @returns {(object[]|null)} one per piece, see `blockOf`; null for the whole head [mm]
+ * @equation the layers in the middle of the piece
+ * @source `tissueAt`
+ * @limits none
+ */
+export function blocksOf(strands,settings){
+ const boxes=strands[0]?.patch?strands[0].patchBoxes:null
+ return boxes?boxes.map(([u,v])=>blockOf(tissueAt(u,v,settings))):null
 }
 
 /** The whorl at the crown.

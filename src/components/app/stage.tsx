@@ -19,7 +19,7 @@ export function Stage({workspace, change, trials, loading, ready}: Start & {load
   useEffect(() => lab.viewer?.blur(loading), [loading])
   return (
     <div className="absolute inset-0">
-      <canvas ref={canvas} tabIndex={0} role="img" aria-busy={loading} className="size-full touch-none outline-none focus-visible:shadow-[inset_0_0_0_3px_var(--ring)]"
+      <canvas ref={canvas} tabIndex={0} role="img" aria-busy={loading} className="size-full touch-none object-cover outline-none focus-visible:shadow-[inset_0_0_0_3px_var(--ring)]"
         aria-label={`3D view of ${plot ? `${plot.sideMm} by ${plot.sideMm} mm of scalp with ${plot.hairs} single hairs` : crop ? 'two locs' : `a head with ${locs ?? ''} locs`} on day ${day ?? 0}. Arrow keys turn it, plus and minus zoom.`} />
       {loading && <Loader />}
       <CutHint />

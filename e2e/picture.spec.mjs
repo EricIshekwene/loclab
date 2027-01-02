@@ -78,6 +78,26 @@ test('picture: hairs bend round from near', async ({app}) => {
 })
 
 // A loc that comes very near to the eye is cut by the picture. It was an empty pipe there, with the light page shining through its walls.
+// Until the first picture of the new size is ready, the old one fills the window. Stretched to it, both locs looked thin or fat for a moment.
+test('picture: in proportion while the window changes', async ({app}) => {
+  test.skip(app.phone, 'a phone is turned, and then everything is laid out anew')
+  const {page} = app, size = page.viewportSize()
+  // How wide the dark hair is for its height, in the part of the window that no card covers.
+  const shape = async () => {
+    const file = await page.screenshot({clip: {x: 0, y: 60, width: page.viewportSize().width, height: size.height - 320}})
+    return page.evaluate(async bytes => {
+      const image = await createImageBitmap(new Blob([Uint8Array.from(atob(bytes), c => c.charCodeAt(0))])), sheet = new OffscreenCanvas(image.width, image.height).getContext('2d')
+      sheet.drawImage(image, 0, 0); const {data} = sheet.getImageData(0, 0, image.width, image.height), {centre} = lab.viewer.rig, box = [1e9, 0, 1e9, 0]
+      for (let y = 0; y < image.height; y++) for (let x = 0; x < image.width; x++) if (Math.abs(x - innerWidth / 2 - centre.x) < 260 && data[4 * (y * image.width + x)] < 70) { box[0] = Math.min(box[0], x); box[1] = Math.max(box[1], x); box[2] = Math.min(box[2], y); box[3] = Math.max(box[3], y) }
+      return (box[1] - box[0]) / (box[3] - box[2])
+    }, file.toString('base64'))
+  }
+  await app.finished(); const before = await shape()
+  await app.look(() => { lab.viewer.taking = true })
+  try { await page.setViewportSize({width: 1000, height: size.height}); expect(await shape() / before).toBeCloseTo(1, 1) }
+  finally { await app.look(() => { lab.viewer.taking = false }); await page.setViewportSize(size); await app.landed(); await app.still() }
+})
+
 test('picture: a loc that the picture cuts through is full of hair', async ({app}) => {
   await close(app)
   const canvas = app.page.locator('canvas').first(), box = await canvas.boundingBox(), half = Math.min(box.width, box.height) / 8

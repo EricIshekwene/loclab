@@ -20,7 +20,7 @@ import {saveJson} from '@/state/files'
 import {lab, useCase, useLab, useSettings} from '@/state/lab'
 import {hairName} from '@/state/names'
 import {viewOf} from '@/state/views'
-import {countsOf, sinceRetwist} from './grown'
+import {countsOf, lengthOf, sinceRetwist, wide} from './grown'
 import {useSquare} from './square'
 import {Ties} from './ties'
 
@@ -46,11 +46,14 @@ function LocDetails({className}: {className?: string}) {
   const pair = useCase(c => c.pair) ?? [], neighbours = useCase(c => c.neighbours) ?? [], other = pair.find(p => p !== id) ?? '', two = useLab(s => s.workspace === 'pair')
   const single = viewOf(useLab(s => s.workspace)).tools.includes('hair'), head = useWhole(), under = useLab(s => s.under), small = useScreen() !== 'wide'
   const values = useCase(c => c.edits[c.selected]), now = useCase(c => c.traits), crop = !!settings.patch, sections = useCase(c => c.sections) ?? [], halves = partsOf(id, sections)
+  // On the head a name in a list says little. As long as this card is open, the neighbour is lit up there as well.
+  const named = id && !two ? other : ''
+  useEffect(() => { lab.viewer.setNeighbour(named); return () => lab.viewer.setNeighbour('') }, [named])
   if (!id || !(growth || grown)) return null
   return (
     <Card title={'Loc ' + id} onClose={closePanel} className={className}>
       {grown && <div className="grid grid-cols-2 gap-1.5">
-        <Stat label="Length" value={grown.length.toFixed(0)} unit="mm" note={`${grown.width.toFixed(1)} mm wide`} hint="From the skin to its end, hanging" />
+        <Stat label="Length" value={lengthOf(grown)} unit="mm" note={wide(grown)} hint="From the skin to its end, hanging" />
         <Stat label="New growth, straight" value={grown.since.toFixed(1)} unit="mm" note={sinceRetwist(grown)} hint="Hair grown since the last retwist, pulled straight" />
         <Stat label="Hairs in the scalp" value={whole(grown.standing)} note={`${whole(grown.growing)} growing`} hint="Hairs of this loc that stand in the skin" />
         <Stat label="Fell out, still inside" value={whole(grown.held)} note={`${whole(grown.lost)} lost`} hint="Fell out of the skin, held by others. Lost ones fell to the ground." />
@@ -115,10 +118,10 @@ function Own({id, values = none, now, only}: {id: string; values?: Record<string
         </div>
       })}
       <div className="mt-2 grid grid-cols-2 gap-1.5">
-        <Button type="submit" size="sm" disabled={!changed} hint="Makes this loc again with the values above" why="Type a value first">Apply to {id}</Button>
+        <Button type="submit" size="sm" disabled={!changed} hint="Makes this loc again with the values above" why="No value above has changed yet">Apply to {id}</Button>
         <Button type="button" size="sm" variant="secondary" disabled={!Object.keys(values).length} onClick={() => void lab.act('Changing loc ' + id, 'adjust', id, {})} hint="Takes its own values away again" why="This loc has no values of its own">As generated</Button>
       </div>
-      <Note className="mt-1">An empty field uses the generated value. Own values lock the number of locs and the parting.</Note>
+      <Note className="mt-1">An empty field uses the generated value. With own values Randomize keeps the number of locs and the parting. Another parting takes them away.</Note>
     </form>
   )
 }
@@ -170,7 +173,7 @@ export function OneHair() {
       {empty && <Note>{lost ? 'This hair came out by its root. The next one grows from its hole when time goes on.' : 'No hair stands in this hole today. Its next one comes when time goes on.'}</Note>}
       {free && <>
         {current?.serial === number - 1 && <div className="grid gap-1">
-          <div className="flex items-baseline text-sm"><span className="flex-1">Hold it at</span><span className="tabular font-medium">{grip}%</span><span className="ml-1 text-xs text-muted-foreground">of its length{read?.gripMm ? `, ${read.gripMm.toFixed(1)} mm` : ''}</span></div>
+          <div className="flex items-baseline text-sm"><span className="flex-1">Hold it at</span><span className="tabular font-medium">{grip}%</span><span className="ml-1 text-xs text-muted-foreground">of its length{read?.length ? `, ${(read.length * grip / 100).toFixed(1)} mm` : ''}</span></div>
           <Slider value={grip} min={1} max={100} step={1} aria-label="Place of the grip" onValueChange={v => lab.holdAt(v as number)} />
           <Note>The dot on the hair marks this place. Drag it there.</Note>
         </div>}

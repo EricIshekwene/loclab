@@ -344,6 +344,12 @@ lap()
   under('loc on the skin: skin inside the loc at 2 N, mm',inside(),.6)
   found['loc on the skin at 2 N: sinks by mm']=+(-neck.shift[2]).toFixed(2)
   neck.force=[0,0,-.2];neck.shift[2]=-12;solve(bed);under('loc pushed through the skin comes out again: skin inside it, mm',inside(),.2)
+  // The list of skin points under it. While a search goes on it only grows: laid anew each time it can go to and fro between two choices for ever.
+  const listed=()=>Array.from(bed.tieCell.subarray(bed.tieCount,bed.tieCount+bed.barCount)),to=x=>{neck.shift.set([x,0,-1]);bed.turnBodies()}
+  to(0);bed.layBars();const few=listed();assert(few.length>10&&!bed.layBars(true)&&!bed.layBars(true,true));assert.deepEqual(listed(),few,'nothing is missing, so nothing changes')
+  to(6);assert(bed.layBars(true,true));const more=listed();assert(more.length>few.length);assert.deepEqual(more.slice(0,few.length),few,'what was in the list stays there');assert.equal(new Set(more).size,more.length,'no point twice')
+  to(0);assert(!bed.layBars(true,true));assert.deepEqual(listed(),more);assert(!bed.layBars(true,true));to(6);assert(!bed.layBars(true,true),'back and forth finds nothing new')
+  bed.layBars();assert(listed().length<more.length,'a new search begins with a new list')
  }
  one.pull(one.out,8);one.body.leash.maxN=1;for(let i=8;i<=16;i++){one.pull(one.out,i);solve(sheet)}
  assert(sheet.report.slipping&&abs(sheet.report.leashN-1)<1e-12&&sheet.report.leashSlipMm>0)

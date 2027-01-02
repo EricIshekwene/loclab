@@ -12,8 +12,10 @@ const {PI,sin,cos,min,max,abs,floor,ceil,round,sqrt,hypot,exp}=Math
  * @limits a reviewer should find nothing missing here
  */
 export const limits=[
- {id:'thin-label',where:'cutLabels, cutaway',what:'A layer thinner than 0.01 mm gets no label.',
-  why:'Near a border of two head areas a layer such as the temple muscle fades out to nothing.',effect:'It is still drawn, but too thin to see.',evidence:'derived'},
+ {id:'thin-label',where:'labelsAt, cutLabels, cutaway',what:'A layer thinner than 0.01 mm gets no label, a muscle thinner than 0.5 mm gets none either.',
+  why:'The muscles of temple and neck end at a border. Thickness is mixed over some cm between two head areas, so there they fade out to nothing.',effect:'It is still drawn, but too thin to see.',evidence:'derived'},
+ {id:'two-muscles',where:'labelsAt, layerLook, neckMuscle',what:'The muscle layer stands for two: the temple muscle at the side, and the muscles of the neck (trapezius and the ones under it) at the nape. Between them the larger part gives the name. The thin flat muscles of forehead and back of the head, which belong to the galea, have no layer.',
+  why:'One layer is enough for the pull of a hair, which ends above it. The thickness of the flat muscles on the head itself was found for the forehead only.',effect:'Both have the same colour and grain. In truth the neck has several muscles in different directions, with sheets between them.',evidence:'assumption'},
  {id:'colour-range',where:'skinColour',what:'Lightness outside 15 to 60 is moved to the nearest end. Above 50 the hue of 50 is kept.',
   why:'The published palette stops at 50.',effect:'Very dark or very light settings keep the nearest known hue.',evidence:'assumption'},
  {id:'lip-colour',where:'lipColours',what:'Lips have the chroma of the skin and a hue angle 15 degrees redder. The upper lip is 3 L* darker than the skin, the lower one 4 L* lighter.',
@@ -94,10 +96,18 @@ export const layerLook={
  fat:{title:'Fat with fibre walls',words:'soft lobes; growing bulbs sit here',colour:'#EBC98C',second:'#DBA866',rough:.27,source:'08-X13 order only, yellower than K10 #A18772',kind:'assumption'},
  galea:{title:'Galea',words:'tough sheet that carries the pull',colour:'#DCC4BA',second:'#C09A8E',rough:.33,source:'08-X13 wet pink-white sheet',kind:'assumption'},
  loose:{title:'Loose layer',words:'thin wet sheets; the scalp slides here',colour:'#B98F86',second:'#6E4A45',rough:.26,source:'08-X13, X14; no colour value found',kind:'assumption'},
- muscle:{title:'Temple muscle',words:'under the sheet at the temple',colour:'#8E4A3C',second:'#6B3028',rough:.36,source:'08-X14 cadaver #8B4939, K10 #776260',kind:'assumption'},
+ muscle:{title:'Temple muscle',words:'closes the jaw; only at the sides of the head',colour:'#8E4A3C',second:'#6B3028',rough:.36,source:'08-X14 cadaver #8B4939, K10 #776260',kind:'assumption'},
  lining:{title:'Bone lining (pericranium)',words:'thin skin of the bone',colour:'#C9A28F',second:'#AE7F6D',rough:.34,source:'08-X14 order only',kind:'assumption'},
  skull:{title:'Skull',words:'bone',colour:'#E0C9B2',second:'#8A4A3A',rough:.55,source:'08-X01 #C0B094, made lighter and pinker by eye; marrow chosen',kind:'assumption'}
 }
+
+/** Name and plain words of the muscle layer where it belongs to the neck.
+ * @type {object} {title, words} [none]
+ * @equation none, names
+ * @source anatomy: trapezius, splenius and semispinalis capitis end at the back of the skull
+ * @limits see limits: two-muscles
+ */
+const neckMuscle={title:'Neck muscles',words:'hold the head up; they end at the back of the skull'}
 
 /** Measured skin colours, darkest first: L*, a*, b*.
  * @type {number[][]} rows of L*, a*, b* [CIELAB, none]
@@ -180,7 +190,7 @@ export function hexToLinear(hex){
  * @param {function} surface - (u, v, out) writes the skin point [rad, mm]
  * @param {function} tissueAt - (u, v, settings) gives layer thickness by name, may be null [mm]
  * @param {object} settings - scalp settings passed on to tissueAt [none]
- * @returns {function} (u, v) => {point, normal, bounds}; bounds are depths of the nine lower layer faces [mm]
+ * @returns {function} (u, v) => {point, normal, bounds, neck}; bounds are depths of the nine lower layer faces [mm], neck is the part of the muscle that belongs to the neck [ratio]
  * @equation normal = Pu x Pv from central differences; bounds = running sum of thickness
  * @source surface from lab/grid.js; thickness from lab/scalp/regions.js
  * @limits normals are smoothed over 0.04 rad (about 3.7 mm)
@@ -190,7 +200,7 @@ export function siteReader(surface,tissueAt,settings){
 /** Reads point, normal and layer depths at one place.
  * @param {number} u - side angle [rad]
  * @param {number} v - front to back angle [rad]
- * @returns {object} {point [mm], normal [none], bounds [mm]}
+ * @returns {object} {point [mm], normal [none], bounds [mm], neck [ratio]}
  * @equation normal = Pu x Pv
  * @source see siteReader
  * @limits see siteReader
@@ -205,16 +215,18 @@ export function siteReader(surface,tissueAt,settings){
   const normal=[pu[1]*pv[2]-pu[2]*pv[1],pu[2]*pv[0]-pu[0]*pv[2],pu[0]*pv[1]-pu[1]*pv[0]],size=hypot(...normal)
   for(let k=0;k<3;k++)normal[k]/=size
   const bounds=new Float64Array(9)
+  let neck=0
   if(tissueAt){
    const tissue=tissueAt(u,v,settings)
    let sum=0
+   neck=tissue.neck??0 // not a limit: a head without these tables has no neck
    for(let k=0;k<9;k++){
     const mm=tissue[layerOrder[k]]
     if(!(mm>=0))throw Error('tissueAt gave no thickness for '+layerOrder[k])
     bounds[k]=sum+=mm
    }
   }
-  return {point,normal,bounds}
+  return {point,normal,bounds,neck}
  }
 }
 
@@ -611,20 +623,21 @@ function ruledSkin(read,corners,step,rgb,settings){
  * @limits thickness is the value at the label, it changes along the cut
  */
 function cutLabels(read,frame,halfWidth){
- const {point,normal,bounds}=read(...frame.toUV(.86*halfWidth,0))
- return labelsAt(point,normal,bounds)
+ const {point,normal,bounds,neck}=read(...frame.toUV(.86*halfWidth,0))
+ return labelsAt(point,normal,bounds,neck)
 }
 
 /** Names, thickness and places of all layers under one point of the skin.
  * @param {number[]} point - point on the skin [mm]
  * @param {number[]} normal - outward unit normal [none]
  * @param {Float64Array} bounds - depths of the nine lower layer faces [mm]
+ * @param {number} neck - part of the muscle that belongs to the neck [ratio]
  * @returns {object[]} {layer, title, words, thicknessMm, depthMm, point} from the skin down [mm]
  * @equation middle of the layer
  * @source 01-layers names
- * @limits see limits: thin-label
+ * @limits see limits: thin-label, two-muscles
  */
-function labelsAt(point,normal,bounds){
+function labelsAt(point,normal,bounds,neck){
 /** Makes the label of one layer.
  * @param {string} layer - layer key [none]
  * @param {number} k - its place in the order [index]
@@ -635,9 +648,9 @@ function labelsAt(point,normal,bounds){
  */
  return layerOrder.flatMap((layer,k)=>{
   const top=k?bounds[k-1]:0,thick=bounds[k]-top // not a limit: the first layer starts at the skin
-  if(thick<.01)return [] // not a limit: a layer that is missing here gets no name
-  const depth=layer==='skull'?top+min(.5,thick/2):top+thick/2 // not a limit: the bone label sits near its surface so it stays in view
-  return [{layer,title:layerLook[layer].title,words:layerLook[layer].words,thicknessMm:thick,depthMm:depth,point:point.map((x,i)=>x-normal[i]*depth)}]
+  if(thick<(layer==='muscle'?.5:.01))return []
+  const depth=layer==='skull'?top+min(.5,thick/2):top+thick/2,{title,words}=layer==='muscle'&&neck>.5?neckMuscle:layerLook[layer] // not a limit: the bone label sits near its surface so it stays in view
+  return [{layer,title,words,thicknessMm:thick,depthMm:depth,point:point.map((x,i)=>x-normal[i]*depth)}]
  })
 }
 
@@ -758,8 +771,8 @@ export function block({surface,tissueAt,settings={},box,open=[true,true,true,tru
   }
   roots=follicleTubes({records:{...moved,bend:lean},hairs:chosen.map(x=>x.k),path:flat,maximum,seed,room,trim})
  }
- const face=open[0]?[box[0]+.72*half[0],box[1]-half[1]]:[box[0],box[1]],{point,normal,bounds}=read(...face)
- return {tissue:out.arrays(),skin:skinPatch({surface,box,step:fine,settings}),roots,skipped:left,labels:labelsAt(point,normal,bounds)}
+ const face=open[0]?[box[0]+.72*half[0],box[1]-half[1]]:[box[0],box[1]],{point,normal,bounds,neck}=read(...face)
+ return {tissue:out.arrays(),skin:skinPatch({surface,box,step:fine,settings}),roots,skipped:left,labels:labelsAt(point,normal,bounds,neck)}
 }
 
 /** Length of the way from the middle line of the head to the start of a cut face,

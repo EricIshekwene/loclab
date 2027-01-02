@@ -78,7 +78,7 @@ export const limits=[
   why:'Where the hairs of a bundle touch is not worked out.',effect:'Which of the pores gets more and which less of the load of a wound loc is a guess. The sum is right. `pass` of the neck tells it.',evidence:'assumption'},
  {id:'skin-neck-first',where:'floating, easeNeck',what:'A single neck without a fingertip is balanced alone first, then together with the skin.',
   why:'Slack hairs turn taut one after the other. That takes many small steps, and without the skin each of them is a hundred times faster.',effect:'None on the balance: the whole system is still brought to the same left-over force.',evidence:'derived'},
- {id:'skin-bar',where:'layBars, tieForces',what:'The stiff first piece of a loc is a round bar that the skin cannot enter. It presses along the direction of the resting skin and slides on it without friction. Which skin points it can touch is chosen at the start of a step and checked at its end.',
+ {id:'skin-bar',where:'layBars, tieForces',what:'The stiff first piece of a loc is a round bar that the skin cannot enter. It presses along the direction of the resting skin and slides on it without friction. Which skin points it can touch is chosen at the start of a step and checked at its end. When they still change after the third time, points are only added to the list, none is taken off it.',
   why:'A loc that is pulled flat lies on the scalp. Its rubbing there was never measured.',effect:'A loc that is dragged over the scalp close to its root pulls a little too hard on its hairs: by up to the friction of the loc times its push on the skin.',evidence:'assumption'},
  {id:'skin-neck-free',where:'tieForces, SkinSheet',what:'A neck without a bar is not stopped by the skin.',
   why:'One single hair has no loc that could lie on the skin.',effect:'The caller must not load such a neck into the skin. A neck with all hairs slack floats.',evidence:'assumption'},
@@ -866,12 +866,13 @@ export class SkinSheet{
  /** Chooses the skin points that the bars of the necks can touch in the present pose.
   * The push goes along the direction of the resting skin, so it still works when a bar has been pushed through the skin.
   * @param {boolean} check - true: only when a bar has met a skin point that is not in the list yet [none]
-  * @returns {boolean} true when the list is new
+  * @param {boolean} keep - true: what is missing is then added to the list, instead of choosing all points anew. A list that is laid anew after every balance can go to and fro between two choices without end [none]
+  * @returns {boolean} true when the list has changed
   * @equation a skin point at the side distance w from the axis is met at the height sqrt(r^2 - w^2) - lap; lap = how far the bar was in the skin at rest
   * @source geometry of a round bar on a surface
   * @limits skin-bar
   */
- layBars(check=false){
+ layBars(check=false,keep=false){
   const {bodies,tieCount:first,barRoom,tieCell,tieWeight,tieRest,tieBody,tieInside,tieLocal,tieSlide,barLength,barStiffness,slide,d}=this,{rest,normal,area,fixed,count,nu,nv}=this.mesh,near=skinNumbers.barMargin
   if(!barRoom)return false
   if(check){
@@ -879,7 +880,8 @@ export class SkinSheet{
    this.barMark.fill(0)
    for(let k=first;k<first+this.barCount;k++)this.barMark[tieCell[k]]=1
   }
-  let k=first
+  const begin=check&&keep?first+this.barCount:first
+  let k=begin
   for(let b=0;b<bodies.length;b++){
    const {bar,matrix:M,origin:o,shift:s}=bodies[b]
    if(!bar)continue
@@ -893,7 +895,10 @@ export class SkinSheet{
     const height=t*rise-up,wide=max(0,(x-t*way[0])**2+(y-t*way[1])**2+(z-t*way[2])**2-height*height) // not a limit: keeps rounding out of the root
     if(wide>=radius*radius)continue
     const meet=sqrt(radius*radius-wide)-lap
-    if(check){if(height<meet-.02&&!this.barMark[n])return this.layBars();continue}
+    if(check){
+     if(height>=meet-.02||this.barMark[n])continue
+     if(!keep)return this.layBars()
+    }
     if(height>meet+near||k===first+barRoom)continue
     const i=k-first
     tieCell[k]=n;tieBody[k]=b;tieInside[k]=1;tieWeight[4*k]=1;tieWeight[4*k+1]=tieWeight[4*k+2]=tieWeight[4*k+3]=0
@@ -902,9 +907,8 @@ export class SkinSheet{
     barLength[i]=meet;barStiffness[i]=stiffness*area[n];k++
    }
   }
-  if(check)return false
-  this.barCount=k-first
-  return true
+  this.barCount=check&&!keep?this.barCount:k-first
+  return k>begin
  }
  /** Remembers how far the bars reach into the skin at rest. The drawn pose is a balance, so there they do not push.
   * @returns {undefined} sets lap of every bar
@@ -1795,12 +1799,13 @@ export class SkinSheet{
   * If it does not find it, `converged` is false, `reason` says why and time does not move on: call again to continue from where it stopped, or from the last balance when the end was worse than the start.
   * @param {number} dt - time since the last solve; 0 = at once, Infinity = fully eased [s]
   * @param {boolean} again - with dt = 0: the end of the last step once more, for example without a hair that has failed in it. No time passes for the skin, and the cap keeps mass and damping of that step [none]
+  * @param {number} most - largest number of Newton steps [none]
   * @returns {object} report, the same object every time: {converged, reason, newton, cg, residualN: sum of the left-over forces, limitN: its limit, balanceN: size of the missing total force, tipForce: force of the skin on the tip, tipSlipShare: share of the push that slides, tipSquashMm, barN: push of the bars on the skin, all points together, gripGap, leashN: largest pull of a hand, leashSlipMm, slipping, tiesOutside, tiesMoved} [none, N, mm]
   * @equation kappa f_elastic(taken e - gone) + past = loads, the law of relaxation() over one step dt (see beginStep)
   * @source PLAN.md L7
   * @limits skin has no mass; dt = 0 and Infinity leave out the mass and damping of the cap as well, unless `again` is set
   */
- solve(dt=0,again=false){
+ solve(dt=0,again=false,most=this.newtonLimit){
   if(!(dt>=0))throw new Error('solve needs a time step of zero or more seconds')
   const {report}=this
   report.newton=0;report.cg=0;report.eased=0;report.converged=false;report.reason=''
@@ -1826,12 +1831,12 @@ export class SkinSheet{
     fits=true
    }
    if(left<=limit){
-    if(!this.settleTip()&&!this.layBars(true)){report.converged=true;break}
+    if(!this.settleTip()&&!this.layBars(true,rounds>=3)){report.converged=true;break}
     if(rounds++===this.roundLimit){report.reason='the grip of the tip or the skin under a loc kept changing';break}
     left=this.evaluate();limit=this.allowed();before=left
     continue
    }
-   if(report.newton>=this.newtonLimit){report.reason='too many Newton steps';break}
+   if(report.newton>=most){report.reason='too many Newton steps';break}
    this.linearize(careful);report.newton++
    if(!this.prepare()){if(careful){report.reason='the stiffness is not positive';break}careful=true;continue}
    share=min(.1,max(.1*limit/left,.5*min(1,left/before)**1.5));before=left

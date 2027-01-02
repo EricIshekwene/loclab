@@ -29,6 +29,14 @@ export function sameValue(x, y) {
   const keys = Object.keys(x)
   return keys.length === Object.keys(y).length && keys.every(k => Object.hasOwn(y, k) && sameValue(x[k], y[k]))
 }
+// The same for what was worked out, not typed in: two browsers can round the last digit of a sine or a power differently.
+function sameWorkedOut(x, y) {
+  if (typeof x === 'number' && typeof y === 'number') return abs(x - y) < 1e-6
+  if (x === y) return true
+  if (!x || !y || typeof x !== 'object' || typeof y !== 'object') return false
+  const keys = Object.keys(x)
+  return keys.length === Object.keys(y).length && keys.every(k => Object.hasOwn(y, k) && sameWorkedOut(x[k], y[k]))
+}
 
 function vector(a, n = 3, limit = 3000) {
   check(Array.isArray(a) && a.length === n && a.every(x => Number.isFinite(x) && abs(x) <= limit))
@@ -195,7 +203,7 @@ export function checkedPose(o, independent, guides) {
       check(length > .0001 && length < max(20, 2 * h.L / (h.line.length - 1)))
     }
     if (!legacy) {
-      check(!h.history && !a.history || sameValue(h.history, a.history))
+      check(!h.history && !a.history || sameWorkedOut(h.history, a.history))
       check(sameLinks(h.links ?? [], a.links ?? []))
       check(equal(a.offset, h.offset) && Object.keys(h.traits).every(k => same(a.traits[k], h.traits[k])))
       check(a.rest.length === h.rest.length && a.rest.every((p, i) => equal(p, h.rest[i])))

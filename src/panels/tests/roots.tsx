@@ -9,11 +9,12 @@ import {SwitchRow} from '@/components/app/switch-row'
 import {Button} from '@/components/ui/button'
 import {Input} from '@/components/ui/input'
 import {Progress} from '@/components/ui/progress'
-import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from '@/components/ui/select'
+import {Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue} from '@/components/ui/select'
 import {contact, momentOf, useContact, type Options, type Pose, type Result, type Touch} from '@/state/contact'
 import {saveJson} from '@/state/files'
 import {lab, useCase, useLab, useSettings} from '@/state/lab'
 import {lookAt, mark, turn} from '@/state/marks'
+import {inGroups, type Region} from './neighbours'
 
 const usual: Options = {amplitudeMm: .12, friction: .32, steps: 4, compare: true}
 const poseNames: Record<Pose, string> = {initial: 'Start', held: 'Pressed', released: 'Let go', control: 'No press'}
@@ -74,7 +75,7 @@ function Outcome({result}: {result: Result}) {
     <div className="mt-3 grid gap-2">
       <Choice label="Moment to show" value={pose} set={p => contact.show(p)} options={poses.map(value => ({value, name: poseNames[value], hint: poseHints[value]}))} />
       <div className="grid grid-cols-2 gap-1.5">
-        <Stat label="Pairs of hairs that touch" value={whole(metrics.betweenHairPairs)} note="between different locs" />
+        <Stat label="Pairs of hairs that touch" value={whole(metrics.betweenHairPairs)} note="between different locs" hint="Hairs less than 1 µm apart count as touching. “Hairs that touch over time” counts only hairs that meet." />
         <Stat label="Deepest overlap of these" value={(metrics.maxBetweenMm * 1000).toFixed(1)} unit="µm" note={`${whole(metrics.betweenOverlaps)} ${metrics.betweenOverlaps === 1 ? 'place overlaps' : 'places overlap'}`} />
       </div>
       {(pose === 'held' || pose === 'released') && <Torn share={result.loaded.held.metrics.maxHairStrain} />}
@@ -139,12 +140,12 @@ function Pairs({result}: {result: Result}) {
     const both = [...a].filter(name => b.has(name)).length
     return {both, pressed: a.size - both, alone: b.size - both}
   }, [result, where, search])
-  const items = regions.map(r => ({value: r.id, label: `${r.id.replace(' + ', ' and ')}, ${whole(r.n)} ${r.n === 1 ? 'pair' : 'pairs'}`}))
+  const named = (r: Region) => ({value: r.id, label: `${r.id.replace(' + ', ' and ')}, ${whole(r.n)} ${r.n === 1 ? 'pair' : 'pairs'}`}), items = regions.map(named)
   return (
     <div className="grid gap-2">
       {regions.length > 1 && <Select items={items} value={where} onValueChange={v => { setWhere(String(v)); setHeld(null); mark('touch', null) }} disabled={!!search}>
         <Hint text="Neighbours whose hairs touch, and how many" side="top"><SelectTrigger size="sm" className="w-full" aria-label="Between which locs"><SelectValue /></SelectTrigger></Hint>
-        <SelectContent>{items.map(i => <SelectItem key={i.value} value={i.value}>{i.label}</SelectItem>)}</SelectContent>
+        <SelectContent>{inGroups(regions, result.input.pair).map(g => <SelectGroup key={g.title}><SelectLabel>{g.title}</SelectLabel>{g.of.map(named).map(i => <SelectItem key={i.value} value={i.value}>{i.label}</SelectItem>)}</SelectGroup>)}</SelectContent>
       </Select>}
       {turnover && <Note>After letting go, {whole(turnover.both)} pairs touch with and without the press, {whole(turnover.pressed)} only with it and {whole(turnover.alone)} only without it.</Note>}
       <Hint text="Hairs are named after their loc and number" side="top"><Input type="search" value={query} onChange={e => { setQuery(e.target.value); setHeld(null) }} placeholder={`Find a hair, such as ${example}`} maxLength={20} autoComplete="off" aria-label="Find a hair by its name" aria-invalid={!!search && !list.length} className="h-9" /></Hint>

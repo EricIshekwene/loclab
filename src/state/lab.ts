@@ -5,9 +5,9 @@ import {tell, tellAnew, untell, warn, type Action} from './tell'
 import {switchKey} from '#lab/hair/settings.js'
 import {relations} from '#lab/scalp/evidence.js'
 import {squareUses} from '#lab/scalp/square-settings.js'
-import {setting} from '#lab/settings.js'
+import {setting, stock} from '#lab/settings.js'
 import {SimClient} from '@/sim/client'
-import {motionKeys, redraws, remakes, type CaseState, type HairKind, type Opened, type Settings, type Strands, type Workspace} from '@/sim/protocol'
+import {layKeys, motionKeys, redraws, remakes, type CaseState, type HairKind, type Opened, type Settings, type Strands, type Workspace} from '@/sim/protocol'
 import {wordsFor} from '@/sim/words'
 import type {Direction, Insets, View} from '@/viewer/camera'
 import type {Layer} from '@/viewer/hair'
@@ -28,7 +28,8 @@ export type PanelName = 'hair' | 'head' | 'growth' | 'tools' | 'tests' | 'loc' |
 export interface Task { text: string; since: number; share?: number; stop?(): void }
 // Hair that is being made, from the request until its picture is on the page: first the simulator works, then
 // the hairs are drawn, and light and shadow come last. `grown`: locs had to grow for it, which takes longest.
-export interface Making { text: string; step: 'work' | 'hair' | 'light'; grown: boolean; met?: boolean }
+// `back`: one step back takes it back. That is offered as soon as it takes `long`.
+export interface Making { text: string; step: 'work' | 'hair' | 'light'; grown: boolean; met?: boolean; back?: boolean; long?: boolean }
 
 export interface AppState {
   workspace: Workspace
@@ -86,8 +87,10 @@ export interface AppState {
   under: string | null
   // The locs on screen and how long they are on average, also while time is dragged.
   shown: {locs: number; longMm: number} | null
-  // The day of a case that is on its way to a view, or null.
-  coming: number | null
+  // The settings of a case that is on its way to a view, or null. Until it is there, the cards and the time card show them.
+  coming: Settings | null
+  // The loc that a hand has pressed on, until the simulator holds it.
+  taking: string
   // The mouse rests here on the cut side of a piece of scalp. A click there names its layers.
   over: {x: number; y: number} | null
   // How fast motion runs compared with real time.
@@ -106,17 +109,21 @@ export interface AppState {
 const store = makeStore<AppState>({
   workspace: 'head', cases: {}, draft: {}, together: false, task: null, making: null, meeting: null, freshCare: null, shapes: 0, hairs: 0, broken: '', kept: true, panel: null, tall: false, page: '', spotlight: '', plan: null,
   menu: false, dialog: '', physics: false, tool: 'look', held: 0, letGo: false, layer: 'hair', light: 'studio', alone: false, felt: true, shadows: true, grid: false, flat: false, finest: false,
-  probes: false, trace: false, facing: 'threeQuarter', away: false, under: null, over: null, shown: null, coming: null, speed: 1, span: 365, growing: false, rising: null, dropped: 0, trial: null,
+  probes: false, trace: false, facing: 'threeQuarter', away: false, under: null, over: null, shown: null, coming: null, taking: '', speed: 1, span: 365, growing: false, rising: null, dropped: 0, trial: null,
 })
 export const useLab = <R,>(pick: (state: AppState) => R) => useStore(store, pick)
 const empty: Settings = {}
+// A head that nobody has changed yet: the third stage, with every other value as usual.
+const untouched: Settings = {...stock(3)}
+for (const {key, value} of Object.values(setting) as {key: string; value?: number}[]) if (value !== undefined) untouched[key] ??= value
 export const caseOf = (s: AppState) => s.cases[s.workspace]
 export const useCase = <R,>(pick: (state: CaseState) => R): R | undefined => useStore(store, s => { const c = caseOf(s); return c && pick(c) })
 // The value of a setting as it is on screen, applied or not.
-export const useSetting = (key: string) => useStore(store, s => s.draft[key] ?? caseOf(s)?.settings[key])
-export const useSettings = () => useStore(store, s => caseOf(s)?.settings ?? empty)
+const settingsOf = (s: AppState) => s.coming ?? caseOf(s)?.settings ?? empty
+export const useSetting = (key: string) => useStore(store, s => s.draft[key] ?? settingsOf(s)[key])
+export const useSettings = () => useStore(store, settingsOf)
 // The day that the hair on screen has reached. While a case is on its way to this view, its day stands there already.
-const reached = (s: AppState) => Number(s.coming ?? caseOf(s)?.settings.ageDays ?? 0)
+const reached = (s: AppState) => Number(settingsOf(s).ageDays ?? 0)
 export const useReached = () => useStore(store, reached)
 // The day that somebody is going to.
 export const useDay = () => useStore(store, s => Number(s.draft.ageDays ?? reached(s)))
@@ -126,6 +133,15 @@ interface FoundHair { id: string; kind: HairKind; owner: string; serial: number;
 function shareOf(line: number[][], index: number) {
   const steps = line.map((p, i) => i ? Math.hypot(p[0] - line[i - 1][0], p[1] - line[i - 1][1], p[2] - line[i - 1][2]) : 0), sum = (list: number[]) => list.reduce((a, b) => a + b, 0)
   return Math.min(100, Math.max(1, Math.round(100 * sum(steps.slice(0, index + 1)) / (sum(steps) || 1))))
+}
+// The beginning of a line, up to a given length.
+function beginning(line: number[][], mm: number) {
+  const out = line.slice(0, 1)
+  for (let i = 1, left = mm; i < line.length && left > 0; i++) {
+    const a = line[i - 1], step = Math.hypot(line[i][0] - a[0], line[i][1] - a[1], line[i][2] - a[2]), part = Math.min(1, left / (step || 1))
+    out.push(a.map((v, k) => v + part * (line[i][k] - v))); left -= step
+  }
+  return out
 }
 
 const growthKeys = new Set(['ageDays', 'rate', 'serviceDay', 'capture', 'separationDay', 'cohesion', 'wearDays', 'mixMm', 'idlePct', 'hairSpreadPct',
@@ -137,6 +153,10 @@ const doing = (change: Settings) => Object.keys(change).every(ofScalp) ? 'Changi
   : 'square.u' in change || 'square.v' in change ? 'Moving the square' : 'count' in change || 'pattern' in change ? 'Parting the scalp again' : 'seed' in change ? 'Making another head' : 'Updating the hair'
 
 // Other values, other locs, or another place under the square of scalp.
+// What is one step to take back. Going back and forward are none.
+const steps = new Set(remakes); for (const method of ['undo', 'redo']) steps.delete(method)
+// So long a change may take until its loader offers to take it back, in ms.
+const patience = 4000
 const makes = (method: string) => remakes.has(method) || method === 'choose' || method === 'moveTo'
 
 // Some settings can't be larger than another one. Then the smaller one gives
@@ -195,7 +215,7 @@ class Lab {
     const found = readOwn(), own = found === 'broke' ? null : found
     if (own) workspace = own.view; else this.last = readLast()
     const day = Number(own?.light.settings.ageDays ?? change?.ageDays ?? 0)
-    store.set({workspace, coming: day, span: spanFor(day)})
+    store.set({workspace, coming: {...untouched, ...own?.light.settings, ...(!own && change)}, span: spanFor(day)})
     followAddress(workspace, view => void this.open(view, undefined, true))
     try { this.viewer = this.view(canvas) } catch (error) {
       console.warn(error)
@@ -285,8 +305,10 @@ class Lab {
     } finally { this.openings--; this.arrived() }
   }
   // A case that the browser has kept. Hair that is made in another way by now no longer fits a whole case. Its light part always does.
-  private async reopen({file, light, camera, look, moving}: Kept): Promise<{whole: boolean} | null> {
+  // A whole case from before locs hung by their own weight would bring its high arches back, so there the light part has to do as well.
+  private async reopen({file: kept, light, camera, look, moving}: Kept): Promise<{whole: boolean} | null> {
     let opened: Opened | null = null
+    const file = light.settings.hangs === undefined ? null : kept
     try { opened = file ? await this.client.file(file, moving) : null } catch { /* the light part is next */ }
     const whole = !!opened
     try { opened ??= await this.client.file(light) } catch { return null }
@@ -360,9 +382,12 @@ class Lab {
       tap: (hit, _event, aim) => this.tap(hit, aim),
       hold: grip => {
         if (grip.aim) { store.set({letGo: false}); return this.holdHair(grip.aim) }
-        // The label of a loc goes where the hand is.
-        store.set({letGo: false, ...(grip.kind === 'loc' && {held: grip.index})})
-        return this.call('hold', grip)
+        // The label of a loc goes where the hand is, and the loc lights up at once: the first answer can take a second or two.
+        const loc = grip.kind === 'loc' ? grip.id : undefined
+        store.set({letGo: false, ...(loc && {held: grip.index, taking: loc})})
+        if (!loc) return this.call('hold', grip)
+        viewer.choose(loc)
+        return this.call('hold', grip).finally(() => { store.set({taking: ''}); viewer.choose(this.case?.selected ?? '') })
       },
       drag: target => this.client.drag(this.state.workspace, target),
       drop: () => { store.set({letGo: true}); void this.call('letGo') },
@@ -397,12 +422,8 @@ class Lab {
     if (!this.switching && state.playing !== this.state.physics) this.switched(state.playing)
     // A changed scalp comes without new hair, so the viewer hears about it here.
     if (before && skinOf(before) !== skinOf(state.settings)) this.viewer.dress(state.settings)
-    this.viewer.choose(state.selected)
-    if (!before || this.viewer.extras.chosenHair !== state.hair) {
-      this.viewer.extras.chosenHair = state.hair
-      this.viewer.extras.refresh()
-      this.viewer.invalidate()
-    }
+    this.viewer.choose(this.state.taking || state.selected)
+    this.brighten(!before)
     if (day > span * .985 || span > spanFor(day) * 2.1) store.set({span: spanFor(day)})
     if (cases[state.workspace] && cases[state.workspace]!.steps !== state.steps) this.follow()
     // The details card is about a loc, or about a hair of the square.
@@ -412,10 +433,13 @@ class Lab {
   // ---- Asking the simulator ---------------------------------------------------------
 
   // Run something and show what is being done if it takes a while. With `making` the locs get other hairs by it.
-  async run<T>(text: string, job: (tell: (news: Partial<Task>) => void) => Promise<T>, making = false): Promise<T | undefined> {
+  async run<T>(text: string, job: (tell: (news: Partial<Task>) => void) => Promise<T>, making = false, back = false): Promise<T | undefined> {
     let task: Task = {text, since: performance.now()}
     this.tasks.push(task); store.set({task: this.tasks[0]})
-    if (making) { this.makers++; this.ending = false; store.set({making: {text, step: 'work', grown: false}}) }
+    if (making) {
+      this.makers++; this.ending = false; store.set({making: {text, step: 'work', grown: false, back}})
+      clearTimeout(this.longer); this.longer = window.setTimeout(() => { const {making} = this.state; if (making?.back) store.set({making: {...making, long: true}}) }, patience)
+    }
     let stopping = false
     const tell = (news: Partial<Task>) => {
       if (stopping) return
@@ -440,6 +464,7 @@ class Lab {
   }
   // How many requests for other hair are on their way. The newest one tells what is being made.
   private makers = 0
+  private longer = 0
   private step(step: Making['step']) { const {making} = this.state; if (making && making.step !== step) store.set({making: {...making, step}}) }
   // The picture of the hair is on the page. It can still be that of an older request.
   private made() { if (this.makers || this.state.meeting !== null) this.step('work'); else store.set({making: null}) }
@@ -452,8 +477,10 @@ class Lab {
   // Like call, but the one who asks deals with a failure.
   async ask(method: string, ...args: unknown[]): Promise<any> { await this.begun; return this.client.call(this.state.workspace, method, ...args) }
   act(text: string, method: string, ...args: unknown[]) { return this.send(makes(method), text, method, ...args) }
+  // Normal gravity and real physics. Locs of an older file still stand in the arches of their time, so they are laid anew before.
+  hang() { return this.case?.settings.hangs || this.case?.plot ? this.call('earth') : this.send(true, 'Letting the locs hang', 'earth') }
   private send(making: boolean, text: string, method: string, ...args: unknown[]) {
-    return this.run(text, async () => { await this.begun; return this.client.call(this.state.workspace, method, ...args) }, making)
+    return this.run(text, async () => { await this.begun; return this.client.call(this.state.workspace, method, ...args) }, making, steps.has(method))
   }
 
   // ---- Settings -------------------------------------------------------------------------
@@ -466,8 +493,8 @@ class Lab {
     if (this.state.together) return
     const keys = Object.keys(change)
     if (keys.every(key => motionKeys.has(key))) {
-      if (this.case?.playing) for (const key of keys) void this.call('set', key, change[key])
-      return
+      if (this.case?.playing) { for (const key of keys) void this.call('set', key, change[key]); return }
+      if (!keys.some(key => layKeys.has(key))) return
     }
     if (keys.every(ofScalp)) { if (this.case) this.viewer.dress({...this.case.settings, ...draft}, true); return }
     void this.client.look(this.state.workspace, draft).catch(() => {})
@@ -539,27 +566,35 @@ class Lab {
     return this.state.workspace === 'pair' ? [...pair].sort((a, b) => Number(b === selected) - Number(a === selected)) : selected ? [selected, ...neighbours] : []
   }
   // False when the simulator has refused it. The message has told why.
+  // What the simulator answers, or false when it has refused.
   private async change(text: string, method: string, ...args: unknown[]) {
-    let done = false
-    await this.run(text, async () => { await this.begun; await this.client.call(this.state.workspace, method, ...args); done = true }, makes(method))
-    return done
+    let answer: unknown = false
+    await this.run(text, async () => { await this.begun; answer = await this.client.call(this.state.workspace, method, ...args) ?? true }, makes(method), steps.has(method))
+    return answer
+  }
+  // Waits until the page knows something that comes with one of the next messages, and no longer than anything is going on.
+  private until(known: () => boolean) {
+    return new Promise<void>(done => { const look = () => { if (known() || !this.state.task) { end(); done() } }, end = store.subscribe(look); look() })
   }
   private kindOf(event: CareEvent) { return kindsOf(this.case?.settings ?? empty, this.state.workspace === 'scalp').find(k => k.kind === event.kind)! }
   // The form closes with the first press, so that a second one cannot add the same thing again. What the simulator refuses stands in the form again.
   async addCare(event: CareEvent | null) {
     if (!event) return
     store.set({plan: null})
-    const {name, single} = this.kindOf(event), {day} = event, today = Number(this.case?.settings.ageDays ?? 0), on = `${name} on day ${day.toLocaleString('en')}`, sections = new Set(this.case?.sections), had = new Set(this.case?.events.map(e => e.id))
+    const {name, single} = this.kindOf(event), {day} = event, today = Number(this.case?.settings.ageDays ?? 0), on = `${name} on day ${day.toLocaleString('en')}`, sections = new Set(this.case?.sections), before = this.case?.steps ?? 0
     const done = single ? await this.apply({[single]: day}).then(() => eventsOf(this.case?.settings ?? empty).some(e => e.kind === event.kind))
       : await this.change(day > today ? 'Planning it' : `Growing from day ${day.toLocaleString('en')} on`, 'addEvent', event)
     if (!done) { if (!this.state.plan) store.set({plan: event}); return }
-    const added = this.case?.events.find(e => !had.has(e.id)) as CareEvent | undefined
+    const find = () => this.case?.events.find(e => e.id === done) as CareEvent | undefined
+    // When something newer was asked for meanwhile, this one comes with the hair of that.
+    if (!single) await this.until(() => !!find())
+    const added = single ? undefined : find(), say = (text: string, more?: Action) => { if ((this.case?.steps ?? 0) > before + 1) tell(text); else this.offerUndo(text, more) }
     store.set({freshCare: single ? event.kind : added?.id})
     const nothing = added && idle(added, this.case?.grown), other = event.kind === 'split' ? this.case?.sections.find(id => !sections.has(id)) : undefined, half = event.where?.locs?.[0]
-    if (nothing) return this.offerUndo(nothing.all ? `${on} changed nothing. ${nothing.text}` : `${on}. ${nothing.text}`)
+    if (nothing) return say(nothing.all ? `${on} changed nothing. ${nothing.text}` : `${on}. ${nothing.text}`)
     // Two locs only shows one of the halves.
-    if (other && half) return this.offerUndo(`${on}. The other half of ${half} is ${other}.`, this.state.workspace === 'pair' ? {label: 'Show both halves', onClick: () => void this.act('Opening ' + other, 'choose', half, other)} : undefined)
-    this.offerUndo(`${on}. ${day > today ? 'It happens when time gets there.' : 'The day is on the time track.'}`)
+    if (other && half) return say(`${on}. The other half of ${half} is ${other}.`, this.state.workspace === 'pair' ? {label: 'Show both halves', onClick: () => void this.act('Opening ' + other, 'choose', half, other)} : undefined)
+    say(`${on}. ${day > today ? 'It happens when time gets there.' : 'The day is on the time track.'}`)
   }
   changeCare(event: CareEvent) {
     const {single} = this.kindOf(event)
@@ -634,7 +669,8 @@ class Lab {
     if (on === physics) { if (tool) this.take(tool); return }
     this.switched(on, tool)
     this.switching++
-    await this.call(on ? 'play' : 'pause')
+    if (!on && this.case?.stale) await this.run('Updating the hair', () => this.ask('pause'), true)
+    else await this.call(on ? 'play' : 'pause')
     if (--this.switching || this.state.workspace !== workspace) return
     const playing = !!this.case?.playing
     if (playing !== this.state.physics) this.switched(playing)
@@ -644,7 +680,13 @@ class Lab {
     store.set({physics: on})
     if (on) this.take(tool ?? (moves(now) ? now : viewOf(workspace).tools[0])); else if (moves(now)) this.take('look')
   }
-  private take(tool: Tool) { this.viewer.setTool(tool); if (tool !== 'hair') void this.point(null); store.set({tool}) }
+  private take(tool: Tool) { this.viewer.setTool(tool); if (tool !== 'hair') void this.point(null); store.set({tool}); this.brighten() }
+  // The hair that was taken last is bright while it is the one that counts: with the hair tool in the hand, on the chosen loc, and on a square of scalp.
+  private brighten(anew = false) {
+    const state = this.case, {extras} = this.viewer, hair = state?.released.find(r => r.id === state.hair), id = hair && (state!.plot || this.state.tool === 'hair' || hair.owner === state!.selected) ? hair.id : ''
+    if (extras.chosenHair === id && !anew) return
+    extras.chosenHair = id; extras.refresh(); this.viewer.invalidate()
+  }
   // What moves the hair or the head needs physics, so that goes on with it. Without a tool a drag turns the view.
   setTool(tool: Tool) { if (moves(tool)) void this.physics(true, tool); else this.take(tool) }
 
@@ -722,8 +764,9 @@ class Lab {
   // Another view of the same head.
   async open(workspace: Workspace, change?: Settings, back = false) {
     if (workspace === this.state.workspace && !change) return
-    const day = change?.ageDays ?? this.state.coming ?? this.case?.settings.ageDays
-    if (day !== undefined) store.set({coming: Number(day)})
+    const from = this.state.coming ?? this.case?.settings
+    // Where the square lies and how large it is stays as it was there.
+    if (from || change) store.set({coming: {...untouched, ...this.state.cases[workspace]?.settings, ...from, ...change}})
     this.enter(workspace, back)
     // The first request takes the view that is asked for when it is sent.
     if (!this.sent) { await this.begun; return }
@@ -898,13 +941,15 @@ class Lab {
     this.grip = {id: held.id, index: held.index}
     return held.at
   }
-  // Point out where one hair of the chosen loc runs, without moving it.
-  async showHair(serial: number) {
+  // Point out where one hair of the chosen loc runs, without moving it. One that reaches over to the other loc is seen as far as
+  // that place, `crosses` mm from its root, together with the beginning of both locs. Otherwise a long hair leaves its root very small.
+  async showHair(serial: number, crosses = 0) {
     const found = await this.call('showHair', serial) as {line: number[][]; free: boolean} | undefined
     if (!found) return
-    const {viewer} = this
+    const {viewer} = this, pair = crosses ? this.case?.pair ?? [] : []
+    const roots = pair.flatMap(id => { const live = viewer.hair.find(id)?.live; return live ? beginning(Array.from({length: live.length / 3}, (_, i) => [...live.subarray(3 * i, 3 * i + 3)]), 10) : [] })
     viewer.extras.find(found.free ? null : found.line)
-    viewer.inspect(found.line, this.case?.selected || this.case?.pair[0])
+    viewer.inspect(crosses ? [...beginning(found.line, crosses + 3), ...roots] : found.line, this.case?.selected || this.case?.pair[0])
     this.away()
   }
   // The same without going there, for the next hair. Where none stands, and with null, the mark goes away.
