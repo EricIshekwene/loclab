@@ -16,8 +16,11 @@
 // 15: every loc hangs down to rest by its own weight (lab/scalp/hang.js), and a loc of
 // real hairs tells how far up its root hairs are fixed. 16: new laws of growth, in which a
 // firm loc goes on getting firmer and bad luck of a place passes; loose ends, added hair,
-// beads and worked roots are drawn as what was done to them asks.
-export const generatorVersion = 16
+// beads and worked roots are drawn as what was done to them asks. 17: the laws of growth
+// once more, now that a walk bends a loc less than a pillow does; a loc is white from the root,
+// falls off when its roots no longer bear it, hangs as one body with those it was made one
+// with, and holds hair from outside with its own curl.
+export const generatorVersion = 17
 
 // Settings that never reach the hair geometry of a section.
 const unrelated = ['patch', 'cross', 'slack', 'gravity', 'stiffness', 'density', 'damping']
