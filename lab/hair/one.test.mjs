@@ -61,10 +61,13 @@ test('locs that were made one hang by their common weight: a short pair that was
 })
 // Three in a row at the crown, among all others: they have a long way to fall, and the loc behind them is in the way.
 test('locs that were made one come to lie beside their neighbours and over the head, not in them',async()=>{
- const ids=['L01.06','R01.06','L02.06']
+ const ids=['L01.06','R01.06','L02.06'],grow=async list=>{const sim=new Simulation(engine,'head').open({...hairBase,'hair.on':true,ageDays:1});sim.setEvents(list);await sim.grow({ageDays:200});return [sim.strands.filter(h=>ids.includes(h.id)),sim.strands.filter(h=>!ids.includes(h.id)),sim]}
+ const [,plain]=await grow([]),before=clearance(plain).overlap
  for(const [how,deep] of [[0,.4],[1,2]]){
-  const sim=new Simulation(engine,'head').open({...hairBase,'hair.on':true,ageDays:1});sim.setEvents([combine(ids,{day:150,how})]);await sim.grow({ageDays:200})
-  const {overlap,ids:who}=clearance(sim.strands);assert.ok(overlap<deep,`${who} lie ${overlap.toFixed(2)} mm deep in each other`);assert.ok(engine.metrics(sim.strands).maxSkinIntrusion<.1)
+  const [body,others,sim]=await grow([combine(ids,{day:150,how})])
+  for(const h of others){const {overlap,ids:who}=clearance([h,...body]);assert.ok(overlap<deep,`${who} lie ${overlap.toFixed(2)} mm deep in each other`)}
+  // All the others lie as they did.
+  const {overlap,ids:who}=clearance(others);assert.ok(overlap<before+.05,`${who} lie ${overlap.toFixed(2)} mm deep in each other, without the join ${before.toFixed(2)} mm`);assert.ok(engine.metrics(sim.strands).maxSkinIntrusion<.1)
  }
 })
 test('both halves fill one round body as evenly as a loc by itself, each on its own side',async()=>{

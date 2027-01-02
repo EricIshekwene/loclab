@@ -6,8 +6,9 @@
 // always be an inch or so of roots that are never loc'd at any one time" (05-R01).
 //
 //   Starter   No bud yet.
-//   Budding   There is a bud: a first place that would not come undone in the wash. It is at least half locked, with a hold in
-//             every 10 mm, and the pattern that the hand laid is gone there for the most part. "A pea shaped knot" (05-B03).
+//   Budding   There is a bud: a first place, as long as a pea is wide, that would not come undone in the wash. It is at least half
+//             locked, with a hold in every 10 mm, and the pattern that the hand laid is gone there for the most part.
+//             "A pea shaped knot" (05-B03).
 //   Teen      It does not come undone in the wash any more: nine tenths of it is at least half locked, a hold in every 10 mm.
 //             "Shampooing your hair will no longer unlock or unravel" (05-T17).
 //   Mature    Four fifths of it is locked, a hold in every 4 mm, and its end is closed: no coil is seen there, and it is locked
@@ -26,16 +27,21 @@ export const rules=Object.freeze({
  root:25,       // stretch next to the skin that is never locked [mm along the loc]; of a loc shorter than twice that its inner half
  few:.06,       // fewer of its hairs than this share are single ends that stand out beyond the loc
  along:8,       // the stretch over which it is asked whether new growth is still loose [mm along the loc], see `rootOf`
- bud:{order:.6,skin:12.7}, // what may be left of the pattern where hair is half locked, and hair next to the skin where no bud is looked for [mm] (05-R01)
+ bud:{order:.6,skin:12.7,long:5}, // what may be left of the pattern where hair is half locked, hair next to the skin where no bud is looked for [mm] (05-R01), and the least length of a bud [mm along the loc]: small peas are 5 to 6 mm wide
  teen:.9,       // share that is at least half locked
  mature:.8,     // share that is locked
  end:{pieces:3,order:.4}, // pieces of 2 mm of hair that are the end, and what may be left of the coil there
  rooted:{free:2,share:.5}, // free hair between two holds [mm], and the share of the loc that has no more
 })
 
-/** Is there a bud in this piece of a loc? Loose hair that a start leaves under its coil (from `gathered` to 0) is none until a hand lays it, and neither is what has just grown.
+/** Can this piece of a loc be part of a bud? Loose hair that a start leaves under its coil (from `gathered` to 0) is none until a hand lays it, and neither is what has just grown.
  * @param {import('./loc.js').Loc} loc @param {object} p - one of its rows, `loc.body()` */
 export const isBud=(loc,p)=>p.free<=stagesOf.halfLocked&&p.order<=rules.bud.order&&(p.place>=0||p.place<min(0,loc.gathered>-Infinity?loc.gathered:0))&&p.place<=loc.skin-rules.bud.skin
+/** The longest bud of a loc, and of several that are equally long the one next to the tip: a stretch without a gap, see `isBud`. A single piece that holds is 1 mm long, and nobody would see or feel it.
+ * @param {import('./loc.js').Loc} loc @param {object[]} rows - of the loc from its tip on, `loc.body()` @returns {{from:number,to:number,long:number}|null} its first and last row, and its length [mm]; null when none is long enough */
+export function budOf(loc,rows){
+ let best=null,from=0,long=0;rows.forEach((p,i)=>{if(!isBud(loc,p)){long=0;return}if(!long)from=i;long+=p.long;if(long>=rules.bud.long&&!(best?.long>=long))best={from,to:i,long}});return best
+}
 /** How much of a loc is not locked yet, from the skin on: the loose stretch, and after it the one that is half locked. What loose, half locked and locked mean stands in `stagesOf` of laws.js.
  * Single hairs hold here and there also in loose hair. So a stretch ends where the next 8 mm of the loc, about the width of a loc, hold on the mean as often as the next word asks for.
  * @param {object[]} body - rows of the loc from its tip on, `loc.body()` @returns {{loose:number,half:number}} [mm along the loc]; a loc that is loose all over gives its whole length */
@@ -49,9 +55,8 @@ export function rootOf(body){
  * @returns {{stage:number,name:string,bud:boolean,half:number,locked:number,firm:number,coil:number,closed:boolean}} stage = place in `stageNames`; half, locked, firm = shares of the judged part with a hold at least every 10, 4 and 2 mm; coil = the most that is left of the coil in the end (1 = all of it); closed = next to nothing is left of it, and most of the end is locked */
 export function stageOf(loc,body=loc.body(),standing=loc.counts().standing){
  const {root,few,teen,mature,end,rooted}=rules,least=few*standing;let first=0;while(first<body.length-1&&body[first].hairs<least)first++
- const rows=body.slice(first),all=rows.reduce((s,p)=>s+p.long,0),inner=min(root,all/2);let far=all,half=0,locked=0,firm=0,long=0,budded=false
+ const rows=body.slice(first),all=rows.reduce((s,p)=>s+p.long,0),inner=min(root,all/2);let far=all,half=0,locked=0,firm=0,long=0;const budded=budOf(loc,rows)!==null
  for(const p of rows){
-  if(!budded&&isBud(loc,p))budded=true
   const inside=max(0,min(p.long,far-inner));far-=p.long;if(!inside)continue
   long+=inside;if(p.free<=stagesOf.halfLocked)half+=inside;if(p.free<=stagesOf.locked)locked+=inside;if(p.free<=rooted.free)firm+=inside
  }

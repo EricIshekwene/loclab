@@ -48,11 +48,30 @@ test('added hair shows its strands and never the dark inside between them, and s
   return {S,rows,reach,bend:middle(bends)}
  }
 })
+test('straight hair that is braided in looks like a braid, not like a brush, and the curls beside it stay curls',()=>{
+ const share=(list,k)=>list.sort((a,b)=>a-b)[floor(k*(list.length-1))]
+ for(const day of [200,228]){
+  const {shape:S,loc}=after([act('addhair',200,{mm:60,hair:1,how:1})],day),bought={away:[],turn:[]},own={away:[],turn:[]},turns=[]
+  // Photographs of braids: a strand is back where it was after about three and a half widths, also some weeks later.
+  for(let i=0;i<S.n;i++){const end=S.length-(S.s[i]+S.s[i+1])/2;if(end>8&&end<36)turns.push(2*PI*(S.s[i]-S.s[i+1])/abs(S.phase[i+1]-S.phase[i])/S.rolled[i])}
+  assert.ok(share(turns,0)>3&&share(turns,1)<4.5,`day ${day}: a turn takes ${share(turns,0)} to ${share(turns,1)} widths`)
+  // The last 5 mm of every end that stands off by more than 1 mm: how far it leans away from the loc, and how much it turns on the way.
+  hairsOf(S,{block,every:.5},({points:p,count,hole})=>{
+   const i=count-1,z=p[3*i+2],end=S.length-z;if(count<20||end<3||end>50||hypot(p[3*i],p[3*i+1])<wideAt(S,z)/2+1)return
+   const step=j=>[0,1,2].map(c=>p[3*j+c]-p[3*j-3+c]),to=hole<loc.holes?own:bought,d=[0,1,2].map(c=>p[3*i+c]-p[3*i-18+c]);let turn=0;for(let j=i-9;j<=i;j++){const a=step(j-1),b=step(j);turn+=acos(max(-1,min(1,sum(a.map((x,c)=>x*b[c]))/hypot(...a)/hypot(...b))))}
+   to.away.push(180/PI*acos(min(1,abs(d[2])/hypot(...d))));to.turn.push(turn)
+  })
+  const what=`day ${day}, ${bought.turn.length} straight and ${own.turn.length} curly ends`;assert.ok(bought.turn.length>50&&own.turn.length>3,what)
+  assert.ok(share(bought.away,.5)<45&&share(bought.away,.9)<60,`${what}: half of the straight ones lean by more than ${share(bought.away,.5)} degrees, a tenth by more than ${share(bought.away,.9)}`)
+  assert.ok(share(bought.turn,.9)<.5,`${what}: the straight ones turn by ${share(bought.turn,.9)} rad`);assert.ok(share(own.turn,.5)>2,`${what}: the curly ones turn by ${share(own.turn,.5)} rad`)
+ }
+})
 test('beads weigh what was asked, sit where they were put, hang the loc down, and are gone with the hair that they sat on',()=>{
  for(const grams of [.1,2,20,50])for(const half of [2,5]){const c=cuffs(grams,half),brass=8.5e-3*PI*(c.outer**2-c.inner**2)*c.long*c.count;assert.ok(abs(brass-grams)<1e-9*grams+1e-12,`${grams} g became ${brass} g`);assert.ok(c.inner<half&&c.outer>half&&c.long<=10.001)}
  const put=(grams,day,{then=[],...more}={})=>after([act('beads',195,{grams,atMm:20,forDays:0,...more}),...then],day),{loc,shape}=put(20,200)
  assert.ok(abs(sum([...loc.hung])*hairGrams-20)<1e-6)
- const at=sum(shape.beads.map(b=>b.at))/shape.beads.length,from=shape.length-at;assert.ok(abs(from-20)<4,`the middle of the cuffs is ${from} mm from the end`)
+ // A row of cuffs that is longer than the loc has room for beyond that place begins at its end.
+ const at=sum(shape.beads.map(b=>b.at))/shape.beads.length,from=shape.length-at,half=(shape.beads.at(-1).at-shape.beads[0].at+shape.beads[0].long)/2;assert.ok(abs(from-max(20,half))<4,`the middle of the cuffs is ${from} mm from the end`)
  // No drawn hair goes through the metal.
  let most=0;hairsOf(shape,{block,every:.5},({points:p,count})=>{for(let j=0;j<count;j++)for(const b of shape.beads)if(abs(p[3*j+2]-b.at)<b.long/2-.2)most=max(most,hypot(p[3*j],p[3*j+1])-b.inner)});assert.ok(most<.01,`a hair reaches ${most} mm into the metal`)
  assert.equal(put(2,230,{forDays:20}).shape.beads.length,0,'they come off again');assert.equal(put(2,210,{then:[act('cut',205,{fromTipMm:40})]}).shape.beads.length,0,'they fall with the end that they sat on')

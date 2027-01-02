@@ -18,7 +18,7 @@ const {abs,floor,hypot,max,min}=Math
 
 const index=list=>Object.freeze(Object.fromEntries(list.map((name,i)=>[name,i]))),S=index(settings),H=index(ofHoles),P=index(ofPieces),F=index(ofFallen)
 /** What a hole and its hair bring along, apart from where the hole stands in its section. */
-const ofHole=['run','area','first','born','stops','falls','next','speed','generation','out','full','bornAt','stopAt','gone','cutOff','cutAt','natural','breaks','moved','lostHairs','elsewhere','madeAt','ageing']
+const ofHole=['run','area','first','born','stops','falls','next','speed','generation','out','full','bornAt','stopAt','gone','cutOff','cutAt','natural','breaks','moved','lostHairs','elsewhere','madeAt','ageing','straight']
 /** What the books of a hole count: hair that came out of the loc, hair that was cut off [mm], and hairs that are gone as a whole. */
 const books=['gone','cutOff','lostHairs']
 /** Numbers of a piece that are mixed, and those that come from the loc that brings most of the hair there; how it was twisted and when, `laid`, comes from the one that brings most of the order. */
@@ -72,7 +72,7 @@ export function regroup({given,box,near,parents,takes,keeps=(k,p)=>p.body,split=
   for(const [w,list] of p.clock.touched)if(slot.get(w)<holes&&!seen.has(w)){seen.add(w);clock.touched.push([w,[...list]])}}
  const known=new Set(Array.from({length:holes},(_,k)=>k));for(const p of old)for(let k=0;k<p.n;k++){
   const at=p.row[k];if(at<0)continue
-  if(!known.has(at)){known.add(at);for(const name of ['run','area','first','madeAt'])set(name,at,p.hole(name,k));set('runNext',at,p.hole('run',k));clock.factor[at]=p.clock.factor[k];clock.time[at]=p.clock.time[k];clock.white[at]=p.clock.white[k]}
+  if(!known.has(at)){known.add(at);for(const name of ['run','area','first','madeAt','straight'])set(name,at,p.hole(name,k));set('runNext',at,p.hole('run',k));clock.factor[at]=p.clock.factor[k];clock.time[at]=p.clock.time[k];clock.white[at]=p.clock.white[k]}
   // Hair that lay apart from its hole brings its books along. When it comes back to it, it is no longer elsewhere.
   if(k>=p.loc.holes&&!p.names){const mm=p.loc.guests.mm[k-p.loc.holes];for(const name of books)set(name,at,get(name,at)+p.hole(name,k));if(at<holes)set('elsewhere',at,get('elsewhere',at)-mm);else guests.mm[at-holes]+=mm}
  }

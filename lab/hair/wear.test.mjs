@@ -30,8 +30,8 @@ test('old ends are more worn than new growth, cotton wears more than satin, and 
  const satin=make({values:{nightCover:1}}).to(5*365);assert.ok(mean(satin,satin.worn,2,20)<.6*end)
  // Where the head does not lie at night. The rest of the day rubs everywhere, so it is left out here.
  const quiet={nightCover:0,headrest:0,sportHours:0,flakes:0,touches:0},near=l=>mean(l,l.worn,l.counts().length-15,l.counts().length);assert.ok(near(make({values:quiet,normal:[0,0,1]}).to(5*365))<.3*near(make({values:quiet}).to(5*365)))
- // On cotton the outer hairs of the oldest ends are bare after six to ten years. Nobody measured it: that is where the assumption puts it.
- const old=make({values:{nightCover:0}}).to(8*365);assert.ok(layersLeft(mean(old,old.worn,2,20))<2.5&&layersLeft(end)>1.5,`${layersLeft(end)} layers left after 5 years, ${layersLeft(mean(old,old.worn,2,20))} after 8`)
+ // On cotton the outer hairs of the oldest ends have two of their seven layers left after ten years. Nobody measured it: that is where the assumption puts it.
+ const old=make({values:{nightCover:0}}).to(10*365);assert.ok(layersLeft(mean(old,old.worn,2,20))<2.5&&layersLeft(end)>3,`${layersLeft(end)} layers left after 5 years, ${layersLeft(mean(old,old.worn,2,20))} after 10`)
 })
 test('sun takes strength from the outer hairs alone, and none from hair that never sees it',()=>{
  const l=make().to(5*365),dark=make({values:{sunHours:0}}).to(5*365),out=mean(l,l.sound,2,20);assert.ok(Math.abs(out/Math.exp(-5*365*sunOf(usual.sunHours))-1)<.1,`${out}`);assert.equal(mean(l,l.soundIn,2,20),1);assert.equal(mean(dark,dark.sound,2,20),1);assert.ok(mean(l,l.dark,2,20)<out&&mean(dark,dark.dark,2,20)===1)

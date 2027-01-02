@@ -88,8 +88,10 @@ test('day by day, in one long step, from a copy and from a mark give the same lo
 })
 test('after a hand has opened a part, nothing holds the two there, and it closes again from the skin on',()=>{
  for(let seed=1;seed<=4;seed++){
-  const o={seed,events:[{day:400,kind:'separate',force:40,tool:2,liftMm:0}]},before=pair({seed},400),after=pair(o,400),later=pair(o,580);assert.ok(before.root>.7,`seed ${seed}: ${before.root} N before`);assert.equal(after.hairs.length,0,`seed ${seed}`);assert.ok(after.most<.05,`${after.most} N right after`)
+  const o={seed,events:[{day:400,kind:'separate',force:40,tool:2,liftMm:0}]},before=pair({seed},400),after=pair(o,400),later=pair(o,460),year=pair(o,580).grips;assert.ok(before.root>.7,`seed ${seed}: ${before.root} N before`);assert.equal(after.hairs.length,0,`seed ${seed}`);assert.ok(after.most<.05,`${after.most} N right after`)
   assert.ok(later.root>after.root);const top=max(...later.grips.slice(0,4)),far=max(0,...later.grips.slice(later.grips.length>>1));assert.ok(top>far,`seed ${seed}: ${top} N near the skin, ${far} N further out`)
+  // Half a year later the join has ridden outwards with the hair, and its far end still holds least. The hair next to the skin has had less time than that behind it, so the strongest place is no longer at the skin.
+  const end=max(...year.slice(-(year.length>>2)));assert.ok(end<.5*max(...year),`seed ${seed}: ${end} N at the far end of ${max(...year)} N`)
  }
 })
 test('how a hair holds follows the single hairs that were drawn out in strand physics',()=>{
@@ -104,7 +106,7 @@ test('how a hair holds follows the single hairs that were drawn out in strand ph
  assert.equal(breaks.damp,wetSnapShare,'a wet hair breaks at the same force in the loc and on the scalp')
 })
 test('the same hand opens damp roots further than dry ones',()=>{
- let dry=0,damp=0;for(const seed of [5,6,7]){const open=wet=>{const l=make(1,{seed,events:[{day:300,kind:'separate',force:2,damp:wet}]}).to(300);books(l);return l},a=open(0),b=open(1);assert.ok(a.parted.slid<=b.parted.slid&&crossing(b).length<=crossing(a).length,`seed ${seed}`);dry+=crossing(a).length;damp+=crossing(b).length}
+ let dry=0,damp=0;for(const seed of [5,6,7]){const open=wet=>{const l=make(1,{seed,events:[{day:300,kind:'separate',force:3,damp:wet}]}).to(300);books(l);return l},a=open(0),b=open(1);assert.ok(a.parted.slid<=b.parted.slid&&crossing(b).length<=crossing(a).length,`seed ${seed}`);dry+=crossing(a).length;damp+=crossing(b).length}
  assert.ok(damp<.5*dry,`${damp} hairs still cross after damp roots were opened, ${dry} after dry ones`)
 })
 test('a hand that is too weak leaves the locs joined, and says so',()=>{

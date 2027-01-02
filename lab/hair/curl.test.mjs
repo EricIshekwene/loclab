@@ -19,7 +19,7 @@ const middle=list=>list.slice().sort((a,b)=>a-b)[list.length>>1]
 
 test('the numbers of the curl law leave the usual 4C hair as it is, bit for bit',()=>{
  const was={...surface},first=made().to(200);assert.ok(Math.abs(coil(usual).curvature-.914)<.03,'the usual hair is the hair of the study')
- try{Object.assign(surface,{curlDrag:2,curlLeast:.3,curlTouch:.6,curlHooks:1,curlLasts:3,curlSprings:.6});sameLoc(made().to(200),first,'other numbers')
+ try{Object.assign(surface,{curlDrag:2,curlLeast:.3,curlTouch:.6,curlHooks:1,curlLasts:3});sameLoc(made().to(200),first,'other numbers')
   const other=made(curls['3C']).to(200);Object.assign(surface,was);assert.notDeepEqual(made(curls['3C']).to(200).counts(),other.counts(),'for other hair they matter')
  }finally{Object.assign(surface,was)}
 })

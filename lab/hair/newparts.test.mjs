@@ -43,9 +43,10 @@ test('every hair goes to the section of its root or stays with the loc that it l
  }
 })
 test('a loc keeps its length when it moves; what it loses at the root is cut where it begins',()=>{
- const was=head([]),now=head([parts(200,150)])
+ // New parts end with a retwist, and that draws the loose hair at the roots out. So they are compared with a retwist of the same day.
+ const was=head([{kind:'retwist',day:200}]),now=head([parts(200,150)])
  for(const id of [one,'L02.03','R05.02']){
-  const x=now(id,200),l=asNow(x),[from]=comes(x.h),old=asNow(was(from,200)),w=l.worked.at(-1);assert.deepEqual(w.locs,[from]);assert.equal(w.kind,'newpart');assert.ok(Math.abs(long(l)-long(old))<.12*long(old),`${from} was ${long(old)} mm long, ${id} is ${long(l)}`)
+  const x=now(id,200),l=asNow(x),[from]=comes(x.h),old=asNow(was(from,200)),w=l.worked.at(-1);assert.deepEqual(w.locs,[from]);assert.equal(w.kind,'newpart');assert.ok(Math.abs(long(l)-long(old))<.03*long(old),`${from} was ${long(old)} mm long, ${id} is ${long(l)}`)
   // Hairs of this section that came out of other locs are as long as the loose hair was, those of the loc itself reach down to its end as before.
   const mine=new Set(old.who),own=[],others=[];for(const k of stands(l))(mine.has(l.who[k])?own:others).push(l.lengthOf(k));const far=list=>list.sort((a,b)=>a-b)[Math.floor(.9*list.length)];assert.ok(others.length>20);assert.ok(w.cut>.5*others.length);assert.ok(far(others)<.6*far(own),`${far(others)} and ${far(own)} mm`)
   // It holds as well as before further out, where nothing has changed.
