@@ -126,10 +126,10 @@ test('tools: pull a loc', async ({app}) => {
   const {page} = app, [id] = await pair(app), start = await line(app, id), label = page.getByRole('group', {name: 'Loc ' + id}), view = await app.camera()
   await app.openCard('Tools')
   await app.button('Pull a loc').click()
-  await expect(app.button('Pull a loc')).toHaveAttribute('aria-pressed', 'true')
   // Hair that hangs still can't be pulled, so real physics goes on with the tool.
   await expect.poll(() => app.look(() => [lab.state.physics, lab.case.playing])).toEqual([true, true])
-  await app.button('Close tools').click()
+  // On a phone the card makes room for the hair by itself.
+  if (!app.phone) { await expect(app.button('Pull a loc')).toHaveAttribute('aria-pressed', 'true'); await app.button('Close tools').click() }
   await expect(app.hand.getByRole('button', {name: 'Pull a loc'})).toHaveAttribute('aria-pressed', 'true')
   // It follows the hand, and its label tells the force.
   const [from, to] = await tight(app, id, .55), away = async () => apart(await line(app, id), start)

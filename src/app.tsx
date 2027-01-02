@@ -82,7 +82,7 @@ export function App({start}: {start: Start}) {
               <div className={cn('grid justify-items-center gap-2', low && Panel && 'ml-[calc(var(--side)+1rem)]')}><Views />{!small && <Guard><ToolPill /></Guard>}</div>
             </header>
             {/* On a small screen the names of the layers stand where the small axes are, and the loader and a tall card need the room. */}
-            <div id="axes" className={cn('absolute flex flex-col items-end gap-2', small ? 'top-16 right-2' : 'top-5 right-5', low && Panel && tooled && 'max-[735px]:top-32', small && (named || loading || tall) && 'invisible')}>
+            <div id="axes" className={cn('absolute flex flex-col items-end gap-2', small ? 'top-16 right-2' : 'top-5 right-5', low && Panel && tooled && 'max-[763px]:top-32', phone && tooled && 'max-[359px]:invisible', small && (named || loading || tall) && 'invisible')}>
               <Gizmo small={small} />
               {away && <Hint text="Bring the whole model back into the middle" keys="F" side="left"><Button variant="ghost" className="floating pointer-events-auto h-10 animate-in rounded-full bg-card px-3.5 fade-in-0" onClick={() => lab.fit()}><Focus className="text-primary" />Fit</Button></Hint>}
             </div>
@@ -93,7 +93,8 @@ export function App({start}: {start: Start}) {
               </div>
             )}
             {!phone && (
-              <div className={cn('absolute flex items-start', low ? 'inset-y-3 gap-2' : 'top-26 bottom-30 left-5 gap-3')}>
+              // In a narrow window the bar for the hand reaches over the card, which then stands below it.
+              <div className={cn('absolute flex items-start', low ? 'inset-y-3 gap-2' : 'top-26 bottom-30 left-5 gap-3', !low && Panel && tooled && 'max-[1391px]:top-31')}>
                 {low ? <div className="pt-13"><Rail bare /></div> : <Rail />}
                 {Panel && <Guard key={panel}><Panel className="max-h-full w-(--side) slide-in-from-left-2" /></Guard>}
               </div>

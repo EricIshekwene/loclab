@@ -126,6 +126,16 @@ test('sizes: the axis figure leaves the hair free', async ({app}) => {
   }
 })
 
+// With the scissors the bar for the hand got wider. It lay over the card beside it, and on a tablet over the axis figure.
+test('sizes: the bar for the hand has its own place', async ({app}) => {
+  await app.look(() => lab.open('pair')); await app.still(); await app.physics(true)
+  for (const size of app.phone ? [[390, 664], [375, 553], [360, 640], [740, 360]] : [[1280, 720], [1024, 700], [768, 900]]) for (const card of [null, 'tools']) {
+    await turn(app, size); await app.look(card => lab.show(card), card); await app.page.waitForTimeout(350)
+    await expect.poll(() => wrong(app), {message: `${size.join(' × ')}, ${card ?? 'no card'}`, timeout: 6000}).toEqual([])
+  }
+  await app.look(() => lab.show(null)); await app.physics(false)
+})
+
 // A tall card hid what is being made, and the button that stops it.
 test('sizes: a tall card leaves the loader in sight', async ({app}) => {
   test.skip(!app.phone, 'a large screen has room for both')

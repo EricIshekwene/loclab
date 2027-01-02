@@ -16,7 +16,8 @@ import {Pulling, usePull} from './pulling'
 const ofTest = ({tool}: AppState) => tool !== 'look' && !moves(tool)
 export const pillShown = (s: AppState) => s.physics || ofTest(s)
 
-const stacked = 'h-12 min-w-13 flex-col gap-0.5 rounded-2xl px-1.5 text-[11px] leading-tight font-medium'
+// Five of them leave room for the small axes on a phone that is 360 points wide.
+const stacked = 'h-12 min-w-11.5 flex-col gap-0.5 rounded-2xl px-[3px] text-[11px] leading-tight font-medium'
 export function ToolPill({small = false}: {small?: boolean}) {
   const shown = useLab(pillShown), physics = useLab(s => s.physics), tool = useLab(s => s.tool), workspace = useLab(s => s.workspace), settings = useSettings()
   const pull = usePull(), hair = useCase(c => c.released.find(r => r.id === c.hair))
@@ -33,7 +34,7 @@ export function ToolPill({small = false}: {small?: boolean}) {
         return (
           <Hint key={id} text={can ? help : tied} keys={key} side="bottom">
             <Button variant="ghost" size="sm" aria-pressed={held} aria-disabled={!can} aria-label={small ? name : undefined} onClick={() => { if (can) lab.setTool(held && physics ? 'look' : id) }}
-              className={cn('text-muted-foreground aria-pressed:bg-accent aria-pressed:text-accent-foreground', small ? stacked : 'rounded-full px-3 text-[13px] pointer-coarse:h-9', !can && 'opacity-50')}>
+              className={cn('text-muted-foreground aria-pressed:bg-accent aria-pressed:text-accent-foreground', small ? stacked : 'rounded-full px-3 text-[13px] max-[799px]:px-2.5 pointer-coarse:h-9', !can && 'opacity-50')}>
               <Icon className={cn('size-4', held && 'text-primary')} strokeWidth={1.8} />{small ? <span aria-hidden>{word}</span> : name}
             </Button>
           </Hint>

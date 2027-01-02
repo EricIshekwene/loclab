@@ -45,8 +45,8 @@ test('loc: details', async ({app}) => {
   await options.filter({hasText: next}).first().click(); await app.still()
   expect(await app.look(() => lab.case.pair)).toEqual([id, next])
   expect(await chosen(app)).toBe(id)
-  // Put it down: on its label, with Esc, or by clicking beside it.
-  if (app.phone) await app.card.getByRole('button', {name: `Close loc ${id}`}).click()
+  // Put it down: on its label, with Esc, or by clicking beside it. Beside its own card the label is only a name.
+  await app.card.getByRole('button', {name: `Close loc ${id}`}).click()
   await label(app, id).getByRole('button', {name: 'Let go of this loc'}).click()
   await expect.poll(() => chosen(app)).toBe('')
   await expect(app.card).toBeHidden()
@@ -67,11 +67,13 @@ test('loc: closer', async ({app}) => {
   expect(root.tall).toBeLessThan(start.tall * .5)
   await app.press('Show the whole loc'); await app.landed()
   expect((await app.camera()).tall).toBeGreaterThan(root.tall * 1.5)
-  // From the label as well. On a phone that is one short line without this button.
-  if (app.phone) { await app.press('Zoom to its root'); await app.landed(); await app.card.getByRole('button', {name: `Close loc ${id}`}).click() }
-  else await label(app, id).getByRole('button', {name: 'Zoom to the root'}).click()
+  // From the label as well, once the card is closed. On a phone the label is one short line without this button.
+  if (app.phone) { await app.press('Zoom to its root'); await app.landed() }
+  await app.card.getByRole('button', {name: `Close loc ${id}`}).click()
+  if (!app.phone) await label(app, id).getByRole('button', {name: 'Zoom to the root'}).click()
   await app.landed()
-  expect((await app.camera()).tall).toBeCloseTo(root.tall, 0)
+  // About as near as before: it looks for the side from which the root is free, and without the card there is more room.
+  const near = (await app.camera()).tall; expect(near).toBeLessThan(start.tall * .5); expect(near / root.tall).toBeGreaterThan(.5); expect(near / root.tall).toBeLessThan(2)
   // The way back: both locs whole, as large as the screen allows.
   expect((await app.framed()).inside).toBeLessThan(.9)
   await page.getByRole('button', {name: 'Fit', exact: true}).click()

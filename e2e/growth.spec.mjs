@@ -141,7 +141,9 @@ test('growth: care', async ({app}) => {
     const form = await plan(name)
     // Nothing happens before it is added.
     expect(await app.value(key)).toBeLessThan(0)
-    await form.getByRole('spinbutton', {name: 'On day'}).fill('30'); await page.keyboard.press('Enter')
+    // Enter only takes the day. The button adds the care.
+    await form.getByRole('spinbutton', {name: 'On day'}).fill('30'); await page.keyboard.press('Enter'); expect(await app.value(key)).toBeLessThan(0)
+    await form.getByRole('button', {name: 'Add', exact: true}).click()
     await expect.poll(() => app.value(key)).toBe(30)
     // In the list of the card.
     await app.card.getByRole('button', {name: new RegExp(`^${name}\\s*Day 30`)}).click()
