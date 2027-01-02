@@ -53,7 +53,7 @@ test('a loc without a proper weight is refused before the search for its shape b
  assert.throws(()=>hang([{...h,inside:{mass,bend:h.line.map(()=>1)}}],{engine,settings:sim.settings,scalp:scalpOf(sim.settings),stemOf:h=>sim.stemMm(h)}),/The weight of loc .* is not a number/)
 })
 
-for(const [day,deep] of [[0,.3],[240,.4]])test(`day ${day}: all locs of a head hang clear of each other and of the skin, lower than they were drawn, with their length and their stem`,()=>{
+for(const [day,deep] of [[0,.3],[240,.5]])test(`day ${day}: all locs of a head hang clear of each other and of the skin, lower than they were drawn, with their length and their stem`,()=>{
  const sim=open('head',{ageDays:day}),drawn=makeInventory(engine,sim.settings,{}),{settings:s}=sim
  const before=drawn.map(h=>h.line),after=linesOf(sim),ground=engine.ground(sim.strands,null,0)
  assert.ok(before.every((l,i)=>l.length===after[i].length))

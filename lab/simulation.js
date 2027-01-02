@@ -1849,7 +1849,8 @@ export class Simulation {
       living.carry(released); this.resetHairFrames()
     }
     // A part that still falls has no place. One that lies on something stays there.
-    this.loose = this.loose.filter(h => !solver.byId.get(h.id).awake)
+    const stays = this.loose.filter(h => !solver.byId.get(h.id).awake)
+    if (stays.length < this.loose.length) { this.loose = stays; this.touch('strands', 'pose'); this.onStrands?.(this) }
     anchor(this.probes, this.owners(), this.head())
   }
   /** Lets the time that runs for a hand come to its end by itself.

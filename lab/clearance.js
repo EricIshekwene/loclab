@@ -52,8 +52,10 @@ function pairGap(a,b) {
 }
 
 // Locs that somebody combined lie in each other on purpose where they are one
-// body (`part`, see `unite` in sim-engine.js), and on the last way to it.
-const oneBody = (a,b) => a.one && b.one && a.guide.part.with.includes(b.guide.id)
+// body (`part`, see `unite` in sim-engine.js), and on the last way to it. A loc
+// is not compared with itself, and so not with a part that was cut off it.
+const locOf = guide => guide._whole ?? guide
+const oneBody = (a,b) => locOf(a.guide)===locOf(b.guide) || a.one && b.one && a.guide.part.with.includes(locOf(b.guide).id)
 
 // Hash collisions can only add candidates. Every segment fits within
 // its midpoint ball of radius cover. Two balls within band must occupy
@@ -82,7 +84,7 @@ export function clearance(ss) {
     const X = floor(a.mid[0]/size), Y = floor(a.mid[1]/size), Z = floor(a.mid[2]/size)
     for (let z=Z-1;z<=Z+1;z++) for (let y=Y-1;y<=Y+1;y++) for (let x=X-1;x<=X+1;x++) {
       for (let b=cells[hash(x,y,z)];b;b=b.next) {
-        if (a.guide===b.guide || oneBody(a,b)) continue
+        if (oneBody(a,b)) continue
         const cutoff = min(band,best)+1e-10, range = a.cover+b.cover+cutoff
         const dx = a.mid[0]-b.mid[0], dy = a.mid[1]-b.mid[1], dz = a.mid[2]-b.mid[2]
         const squared = dx*dx+dy*dy+dz*dz

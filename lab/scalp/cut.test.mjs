@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import '../../sim-engine.js'
+import {clearance} from '../clearance.js'
 import {insideAll} from '../hair/inside.js'
 import {hairBase} from '../hair/settings.js'
 import {replay} from '../replay.mjs'
@@ -61,6 +62,17 @@ test('a hand that holds the loc beyond the cut keeps that part, and lets it fall
  const held=own.line[sim.grip.index];assert.ok(hypot(...held.map((x,k)=>x-sim.grip.at[k]))<1.5,'it hangs in the hand')
  sim.letGo();let n=0;while(sim.loose.length&&n++<180)sim.integrate();assert.equal(sim.loose.length,0)
  assert.equal(body(sim).cut[1],arcMm)
+})
+
+test('a part that still falls is gone when time stops on still hair, and the page hears of it',()=>{
+ const sim=opened();let told=0;sim.onStrands=()=>told++;sim.cutLoc({id,arcMm:90});for(let k=0;k<9;k++)sim.integrate()
+ assert.equal(sim.loose.length,1);const before=told,{strands}=sim.revision;sim.pause()
+ assert.equal(sim.loose.length,0);assert.equal(told,before+1);assert.equal(sim.revision.strands,strands+1)
+})
+
+test('the faces of a cut that touch each other do not count as locs that press on each other',()=>{
+ const sim=opened(),deep=()=>clearance(sim.allBodies).overlap,before=deep();sim.play();sim.integrate();sim.sever({id,arcMm:106,part:id+'#1'})
+ assert.equal(sim.loose.length,1);assert.ok(deep()<before+.01,`${before} -> ${deep()} mm`)
 })
 
 test('a part that is tied to another loc hangs from it, and falls when the ties are as soft as those of the older engine',()=>{

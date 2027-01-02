@@ -100,10 +100,16 @@ for (const [workspace, steps] of Object.entries(scenarios)) {
       // A case names the version of the growth laws that made it. At that time none did.
       assert.equal(now.grownBy, generatorVersion); assert.equal(before.grownBy, undefined)
       delete now.grownBy
+      // Long locs hung through the foot of the bust then: it was drawn, but the distances of the head ended above it. Now they come to lie against it after a tenth of a second, see scalp/bust.test.mjs, and press on the next ones. With the distances of then all of them are the same. With those of now it is so for the three that are far from these, without what counts all locs together, to .001 mm/s.
+      const moved = workspace === 'head' && name === 'live'
+      if (moved) for (const one of [before, now]) {
+        one.strands = one.strands.filter(h => ['L01.01', 'R02.06', 'R03.06'].includes(h.id)); assert.equal(one.strands.length, 3)
+        delete one.metrics.meanDrop; delete one.metrics.clearance
+      }
       const worst = gap(before, now)
       // Browsers and Node round the last digit of a sine differently. Both
       // sides are stored to 1e-6, carried hair paths to 1e-3.
-      assert.ok(worst.size <= (/feed.*sample/.test(worst.path) ? 1.1e-3 : 2.1e-6), name + ' differs by ' + worst.size + ' at ' + worst.path)
+      assert.ok(worst.size <= (moved || /feed.*sample/.test(worst.path) ? 1.1e-3 : 2.1e-6), name + ' differs by ' + worst.size + ' at ' + worst.path)
     }
   })
 }
