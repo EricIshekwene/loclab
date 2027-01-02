@@ -165,6 +165,20 @@ test('files: motion', async ({app, browser}, {project}) => {
   expect(json.format).toBe('LocLab.Motion.5')
 })
 
+// Saved by the version of 1 January 2027. Its locs grew by the laws of that time.
+test('files: real hairs from an earlier version', async ({app}) => {
+  const old = JSON.parse(await read('fixtures/grown-before.json'))
+  await choose(app, 'grown.json', JSON.stringify(old))
+  await expect(app.told('This case is from an older version.')).toBeVisible({timeout: 60_000})
+  await app.still()
+  const now = await app.look(() => { const {settings, pair, events, edits} = lab.case; return {day: settings.ageDays, pair, real: settings['hair.on'], events: events.map(e => [e.kind, e.day]), edits, locs: lab.viewer.hair.locs.length} })
+  expect(now).toEqual({day: old.settings.ageDays, pair: old.pair, real: true, events: old.events.map(e => [e.kind, e.day]), edits: old.edits, locs: 2})
+  // Saved again, it opens as it is.
+  const saved = await app.file(() => app.menu('Save this case')), lines = await app.look(() => lab.viewer.hair.locs.map(l => [...l.live]))
+  await choose(app, 'again.json', saved.body.toString()); await opened(app, 'again.json')
+  expect(await app.look(() => lab.viewer.hair.locs.map(l => [...l.live]))).toEqual(lines)
+})
+
 // These four were saved with the interface from before the redesign.
 test('files: from earlier versions', async ({app}) => {
   const old = JSON.parse(await read('fixtures/pair-before-redesign.json'))

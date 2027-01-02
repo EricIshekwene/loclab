@@ -14,7 +14,7 @@
 import {Quaternion, Ray, Vector3} from 'three'
 import {capacity, resolution} from './capacity.js'
 import {clearance} from './clearance.js'
-import {checkedAttachments, checkedPose, checkedSettings, checkedStudy, sameValue} from './case-file.js'
+import {checkedAttachments, checkedPose, checkedSettings, checkedStudy, handsOf, sameValue, withoutPose} from './case-file.js'
 import {followCrossing, layCrossing, pullCrossing} from './crossing.js'
 import {eventsFor, makeInventory, makePairInventory, plan, sectionsOf, shuffleSeed, ungrown, unusedRound, varied} from './design.js'
 import {drawPlan, firstUnused, trialKey} from './draw-study.js'
@@ -47,7 +47,7 @@ import {choices as rodChoices, firmness, Rods, stiffPart} from './scalp/rods.js'
 import {hasScalp, scalpBase, scalpKeys, scalpOf, withoutScalp} from './scalp/settings.js'
 import {PulledHairs, readPulled} from './scalp/surface-pull.js'
 import {coreOnRay, jointsOnRay, stretchOf, surfaceId, surfaceOf, surfaceUnder} from './scalp/surface.js'
-import {appearanceOf, sectionKey} from './section-key.js'
+import {appearanceOf, generatorVersion, sectionKey} from './section-key.js'
 import {matchedRows, matchedTable} from './series.js'
 import {base, bounds, crownPair, liveKeys, lockable, specs, stageCurls, stageDiameters, stageLengths, startingLocks, stock, withTwins} from './settings.js'
 import {growthReport, looseTrend} from './timeline.js'
@@ -1079,15 +1079,7 @@ export class Simulation {
   // What hands did to single hairs of grown locs since the head was last grown, as events of today without a number.
   handsToday() {
     const {living, settings: s} = this, lost = grown(s) && living ? living.lost().filter(e => e.stubMm < Infinity) : []
-    const groups = new Map()
-    for (const {owner, serial, state, stubMm, kept} of lost) {
-      const out = state === 'out', name = [owner, out, kept].join()
-      // A root that let go while its loc was pulled stays in the loc like a hair that fell by itself. What a hand pulled out of it is gone.
-      if (!groups.has(name)) groups.set(name, {day: s.ageDays, kind: out ? 'pluck' : 'snap', where: {locs: [owner]}, holes: [], away: kept ? 2 : 1, ...(out ? {} : {leftMm: []})})
-      const {holes, leftMm} = groups.get(name)
-      holes.push(serial); leftMm?.push(stubMm)
-    }
-    return [...groups.values()]
+    return handsOf(lost, s.ageDays)
   }
   /** Whether the hair of this view takes notice of what is done on certain days.
    * @returns {boolean} true for locs that are made of their own hairs; the square of scalp always does [none]
@@ -2744,6 +2736,7 @@ export class Simulation {
       ...(this.events.length ? {events: this.events} : {}),
       // A hair that has gone back into the surface of its loc is no longer chosen.
       released: this.released, hairIdNow: this.released.some(r => r.id === this.hair) || this.pulled.find(this.hair) ? this.hair : '', gripPercent: this.gripPercent, showProbes, staticPose: this.staticPose,
+      ...(grown(s) ? {grownBy: generatorVersion} : {}),
       settings: {...s}, scope: this.scope, generatedAt: this.generatedAt, ...(this.living ? {formedWith: {...this.formedWith}} : {}), changed: this.changed, locks: [...this.locks],
       edits: this.edits, pair: this.pair.slice(), shift: this.shift, selected: this.selected, strands: own(strands),
       background: own(s.patch ? this.inventory.filter(h => !this.pair.includes(h.id)) : []), head: this.head(), ticks: this.ticks, camera,
@@ -2761,25 +2754,27 @@ export class Simulation {
     const now = this.inventory.length ? this.entry('Open file') : null
     // The clock stops before the file is read. While it ends, locs go to their places, and that would overwrite the lines from the file.
     this.halt()
+    const {changed} = record
     let c, archive, scalp = null, pulled = []
     try {
       c = checkedPose(record, this.independent, make)
-      for (const h of c.inventory) {
+      if (c.regrown) { record = withoutPose(record); archive = new Map() }
+      else for (const h of c.inventory) {
         h.line = c.lines.get(h.id).map(p => p.slice())
         if (c.velocities.has(h.id)) h.velocity = c.velocities.get(h.id)
         if (c.rolls.has(h.id)) h.roll = c.rolls.get(h.id)
         if (c.feeds.has(h.id)) h.feed = c.feeds.get(h.id)
       }
-      ({archive} = checkedAttachments(record, c))
+      if (!c.regrown) ({archive} = checkedAttachments(record, c))
       if (this.living && record.scalp) { scalp = readHost(record.scalp); pulled = readPulled(record.pulled ?? [], c.inventory) }
     } catch (error) {
       if (now) this.bringBack(now)
       throw error
     }
-    const {legacy} = c, settings = this.dressed(c.settings), plain = this.living && !hasScalp(record.settings)
+    const {legacy, regrown} = c, settings = this.dressed(c.settings), plain = this.living && !hasScalp(record.settings)
     this.awaiting = this.due = null
     Object.assign(this, {
-      older: c.older, rests: c.rests, glanced: null, inventory: c.inventory, settings, locks: new Set(plain ? [...c.locks, ...scalpKeys] : c.locks), edits: c.edits, pair: c.pair.slice(), selected: record.selected || '',
+      older: c.older, rests: c.rests, glanced: null, inventory: c.inventory, settings, locks: new Set(plain ? [...c.locks, ...scalpKeys] : c.locks), edits: c.edits, pair: c.pair.slice(), selected: !regrown || c.pair.includes(record.selected) ? record.selected || '' : '',
       events: c.events,
       staticPose: record.staticPose ?? (!record.changed && record.ticks === 0 && settings.gravity === 9.81),
       generatedAt: c.gravity, formedWith: c.formedWith, changed: legacy ? true : !!record.changed, ticks: record.ticks, shift: record.shift.slice(),
@@ -2790,14 +2785,15 @@ export class Simulation {
     this.targetPosition.copy(this.position); this.targetRotation.copy(this.rotation)
     this.crop()
     this.pulled.restore(pulled)
-    this.probes = legacy ? makeProbes(this.owners()) : record.probes
-    if (legacy) anchor(this.probes, this.owners(), this.head())
+    this.probes = legacy || regrown ? makeProbes(this.owners()) : record.probes
+    if (legacy || regrown) anchor(this.probes, this.owners(), this.head())
     try { this.replantFile(scalp) } catch (error) {
       if (now) this.bringBack(now)
       throw error
     }
     if (now) { if (!now.due) this.remember(now); this.future.length = 0 }
     if (plain) this.notice('This file is from before the living scalp. It got the usual scalp, and all its settings are locked.')
+    else if (regrown) this.notice('This case is from an older version. Its locs were grown anew and can look different.' + (changed ? ' What you had pulled is at rest again.' : ''))
     else if (this.living && !Object.hasOwn(record.settings, 'hangs')) this.notice('This file is from before locs hung by their own weight, so they stand in the arches of that time. “Let the hair hang” in the Tools card brings them down.')
     this.publish(); this.measure(); this.noteOpened(); this.touch('state')
     if (this.living && record.settling) { this.stir(); this.runOut() }

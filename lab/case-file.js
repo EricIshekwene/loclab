@@ -14,6 +14,7 @@ import {on as grown} from './hair/grown.js'
 import {checkNames, gridAt} from './hair/parting.js'
 import {completedHair, hairBase, hasHair, nowCalled, switchKey, wrongHair} from './hair/settings.js'
 import {completed, hasScalp, scalpKeys, wrongIn} from './scalp/settings.js'
+import {generatorVersion} from './section-key.js'
 import {base, bounds, lockable, olderFileDefaults, specs} from './settings.js'
 
 const {abs, max, round, PI} = Math
@@ -142,6 +143,32 @@ export function fileWorkspace(o) {
   return null
 }
 
+/** What hands did to single hairs of grown locs, as events of that day.
+ * @param {object[]} lost - entries {owner, serial, state, stubMm, kept}, see `lost` in lab/scalp/host.js
+ * @param {number} day - the day on which it happened
+ * @returns {object[]} `pluck` and `snap` events without a number, one for each loc and kind, for `checkEvents`
+ */
+export function handsOf(lost, day) {
+  const groups = new Map()
+  for (const {owner, serial, state, stubMm, kept} of lost) {
+    const out = state === 'out', name = [owner, out, kept].join()
+    // A root that let go while its loc was pulled stays in the loc like a hair that fell by itself. What a hand pulled out of it is gone.
+    if (!groups.has(name)) groups.set(name, {day, kind: out ? 'pluck' : 'snap', where: {locs: [owner]}, holes: [], away: kept ? 2 : 1, ...(out ? {} : {leftMm: []})})
+    const {holes, leftMm} = groups.get(name)
+    holes.push(serial); leftMm?.push(stubMm)
+  }
+  return [...groups.values()]
+}
+// The same from a file: the diary of its scalp names every hair that came out, tore or was cut on that day. The last entry of a hair counts.
+function lostIn(scalp) {
+  const last = new Map((scalp?.scalp?.ledger?.events ?? []).map(e => [e.hair, e])), away = new Set(scalp?.away)
+  return [...last].map(([hair, {type, arcMm = 0}]) => { const at = hair.lastIndexOf('/H'); return {owner: hair.slice(0, at), serial: Number(hair.slice(at + 2)) - 1, state: type === 'release' ? 'out' : 'cut', stubMm: arcMm, kept: !away.has(hair)} })
+}
+
+// What a file says besides its pose. The pose belongs to the locs that the case was made with, so a case whose locs were grown anew is left without one.
+export const withoutPose = o => ({...o, shift: [0, 0, 0], ticks: 0, changed: false, staticPose: o.settings.gravity === 9.81, peaks: {}, feedStats: null,
+  released: [], hairIdNow: '', pulled: [], gripPercent: 100, probes: null, scalp: null, settling: false})
+
 // A complete case with its pose. `guides(settings, edits, pair, older)` makes
 // the reference guides that the file is compared with.
 export function checkedPose(o, independent, guides) {
@@ -163,6 +190,12 @@ export function checkedPose(o, independent, guides) {
   check(['unlocked', 'seeds', 'growth'].includes(o.scope ?? 'unlocked'))
   check((o.independentPair === true) === independent && (!independent || settings.patch))
 
+  // Locs of real hairs follow the growth laws of this version. A case that another version has grown keeps its settings and everything that was done to it, also the hairs that came out on its day. Its locs are grown anew, and hang by their own weight also when they didn't at that time.
+  if (grown(settings) && o.grownBy !== generatorVersion) {
+    if (!Object.hasOwn(o.settings, 'hangs')) settings.hangs = true
+    const done = checkEvents([...events, ...handsOf(lostIn(o.scalp), settings.ageDays)])
+    return {legacy, regrown: true, older: false, rests: null, settings, edits, locks, pair, events: done, camera, gravity, formedWith, inventory: guides({...settings, gravity, ...formedWith}, edits, pair, false, done)}
+  }
   let inventory = guides({...settings, gravity, ...formedWith}, edits, pair, false, events)
   check(Array.isArray(o.strands) && Array.isArray(o.background) &&
     o.strands.length === (settings.patch ? 2 : sectionsToday(settings, events).length) && o.background.length === inventory.length - o.strands.length)
