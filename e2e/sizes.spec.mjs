@@ -93,16 +93,18 @@ test('sizes: the window for an exact time', async ({app}, {project}) => {
 test('sizes: the label of a loc', async ({app}, {project}) => {
   test.setTimeout(120_000)
   const {page} = app, id = await app.look(() => lab.case.pair[0]), label = page.getByRole('group', {name: 'Loc ' + id, exact: true})
+  // The label glides to its place, a little longer than the camera.
+  const clear = what => expect.poll(() => wrong(app), {message: what, timeout: 6000}).toEqual([])
   for (const size of sizes[project.name]) {
     await turn(app, size)
     await app.look(id => { lab.choose(id); lab.show(null) }, id); await expect(label).toBeVisible(); await app.landed()
-    expect.soft(await wrong(app), `${size.join(' × ')}, a loc`).toEqual([])
+    await clear(`${size.join(' × ')}, a loc`)
     await label.getByRole('button', {name: 'Details'}).click(); await expect(app.card).toHaveAttribute('aria-label', 'Loc ' + id)
     await page.waitForTimeout(350); await app.landed()
-    expect.soft(await wrong(app), `${size.join(' × ')}, the card of a loc`).toEqual([])
+    await clear(`${size.join(' × ')}, the card of a loc`)
     // Beside another card it still leads to the card of the loc.
     await app.openCard('Hair'); await page.waitForTimeout(350); await app.landed()
-    expect.soft(await wrong(app), `${size.join(' × ')}, a loc beside a card`).toEqual([])
+    await clear(`${size.join(' × ')}, a loc beside a card`)
     await label.getByRole('button', {name: /details/i}).click(); await expect(app.card).toHaveAttribute('aria-label', 'Loc ' + id)
   }
 })
@@ -147,6 +149,7 @@ test('sizes: the form of a care', async ({app}) => {
 
 // The browser remembers where a finger was last. A message that comes to lie there took it for a mouse that rests on it, and stayed over the menu for good.
 test('sizes: a message goes by itself', async ({app}) => {
+  test.skip(!app.phone, 'under a mouse that rests on it a message stays')
   const {page} = app, message = app.told('Nothing was pulled.')
   await app.look(() => { lab.offerUndo('Nothing was pulled.') }); await expect(message).toBeVisible()
   const box = await message.boundingBox(); await page.mouse.move(box.x + 40, box.y + box.height / 2)

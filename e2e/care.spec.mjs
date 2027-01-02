@@ -46,8 +46,8 @@ test('care: a day, a place and its values', async ({app}) => {
   await expect(form(app).getByRole('spinbutton', {name: 'On day'})).toHaveValue('120'); await expect(form(app)).toContainText('· today')
   await onDay(form(app), 60); await expect(form(app)).toContainText('About 2 months · 60 days ago')
   await pick(app, form(app), 'Where', 'Crown')
-  // Enter in a field takes its value and adds the wash.
-  await app.type('wash.minutes', 8); await expect(form(app)).toHaveCount(0)
+  // Enter in a field only takes its value. The button adds the wash.
+  await app.type('wash.minutes', 8); await expect(form(app)).toBeVisible(); expect(await list(app)).toEqual([]); await done(app)
   expect(await list(app)).toEqual([expect.objectContaining({kind: 'wash', day: 60, where: {region: 'crown'}, minutes: 8, pressure: 5, product: 1})])
   await expect(line(app, 'Wash', 60)).toContainText('Crown · Rubbing 8 min · Shampoo')
   await expect(app.told('Wash on day 60. The day is on the time track.')).toBeVisible()
@@ -239,7 +239,7 @@ test('care: again and again', async ({app}) => {
   // No end, unless a number is given.
   await expect(app.row('separate.times')).toContainText('for ever')
   const times = app.row('separate.times').getByRole('spinbutton'); await times.fill('3'); await times.press('Tab')
-  await app.type('separate.every', 30); await expect(form(app)).toHaveCount(0)
+  await app.type('separate.every', 30); await done(app)
   const [event] = await list(app); expect(event).toMatchObject({kind: 'separate', day: 10, every: 30, times: 3})
   await expect(line(app, 'Separate roots', 10)).toContainText('every 30 days · 3 times')
   // The engine counts the same days as the rings on the time track.
@@ -405,10 +405,10 @@ test('care: by keyboard, and what a screen reader meets', async ({app}) => {
   await expect(form(app)).toBeFocused(); await faults(app, 'the form')
   await page.keyboard.press('Tab'); await expect(form(app).getByRole('button', {name: /^More about/})).toBeFocused()
   await page.keyboard.press('Tab'); await expect(form(app).getByRole('spinbutton', {name: 'On day'})).toBeFocused()
-  // The first night ends on day 1. A day that was changed is only said first, and the next Enter adds it.
+  // The first night ends on day 1. A day that was changed is said first, and the button adds the night.
   await page.keyboard.type('0'); await page.keyboard.press('Enter')
   await expect(form(app).getByRole('alert')).toHaveText('The least here is 1.'); await faults(app, 'the form with a word about its day')
-  expect(await list(app)).toEqual([]); await page.keyboard.press('Enter'); await app.still()
+  expect(await list(app)).toEqual([]); await tabTo('Add'); await page.keyboard.press('Enter'); await app.still()
   expect(await list(app)).toEqual([expect.objectContaining({kind: 'sleep', day: 1})])
   expect(await focused()).toBe('Add care on a certain day')
   await line(app, 'Night', 1).focus(); await page.keyboard.press('Enter')

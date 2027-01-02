@@ -46,7 +46,7 @@ export function ScalpGroups({fold}: {fold: Fold}) {
     return (
       <div key={id} className={i ? 'mt-3' : ''}>
         {fold.groups.length > 1 && <Title>{label}</Title>}
-        {mine.length < keys.length ? <Note className="-mt-1 mb-1.5">How many hairs rest is set in the Growth card. <button type="button" className="rounded-sm text-primary underline underline-offset-2 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50" onClick={() => lab.showSetting(from, 'growth')}>Show it</button></Note>
+        {mine.length < keys.length ? <Note className="-mt-1 mb-1.5">How many hairs rest is set in the Growth card. <button type="button" data-hint="beside" className="rounded-sm text-primary underline underline-offset-2 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50" onClick={() => lab.showSetting(from, 'growth')}>Show it</button></Note>
           : help && <Note className="-mt-1 mb-1.5">{help}</Note>}
         {mine.map(key => <Fragment key={key}><SettingRow name={key} />{key === 'scalp.wetness' && <WetLook />}</Fragment>)}
       </div>
