@@ -17,15 +17,15 @@ export interface ViewInfo {
   opening: string
   // The address that opens it.
   path: string
-  // What a drag can do here while physics is on. A loc is pulled where there are locs, a single hair where it is large
+  // What the hand can do here. A loc is pulled and cut where there are locs, a single hair where it is large
   // enough to be seen. The first one is in the hand as soon as physics goes on.
   tools: Tool[]
   panels: PanelName[]
 }
 const panels: PanelName[] = ['hair', 'head', 'growth', 'tools', 'tests']
 export const views: ViewInfo[] = [
-  {view: 'head', name: 'Full head', about: 'Every loc on the head', hint: 'The whole head with all its locs', words: 'whole all locs', opening: 'Opening the full head', path: '/', tools: ['pull', 'turn', 'move'], panels},
-  {view: 'pair', name: 'Two locs', about: 'Two neighbours with all their hairs', hint: 'Two locs side by side, down to single hairs', words: 'pair close strand crop', opening: 'Opening two locs', path: '/two-locs', tools: ['pull', 'hair', 'turn', 'move'], panels},
+  {view: 'head', name: 'Full head', about: 'Every loc on the head', hint: 'The whole head with all its locs', words: 'whole all locs', opening: 'Opening the full head', path: '/', tools: ['pull', 'cut', 'turn', 'move'], panels},
+  {view: 'pair', name: 'Two locs', about: 'Two neighbours with all their hairs', hint: 'Two locs side by side, down to single hairs', words: 'pair close strand crop', opening: 'Opening two locs', path: '/two-locs', tools: ['pull', 'hair', 'cut', 'turn', 'move'], panels},
   {view: 'scalp', name: 'Scalp', about: 'A square of skin with single hairs', hint: 'A small square of scalp with every single hair', words: 'square skin root follicle single hair strand close', opening: 'Opening the scalp', path: '/scalp', tools: ['hair'], panels: ['hair', 'head', 'growth', 'tools']},
 ]
 export const viewOf = (view: View) => views.find(v => v.view === view)!

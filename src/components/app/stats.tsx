@@ -34,12 +34,7 @@ export function Title({children, action}: {children: ReactNode; action?: ReactNo
   return <div className="mt-4 mb-1.5 flex min-h-7 items-center gap-2 [.scroller>&]:first:mt-0"><h3 className="flex-1 text-sm font-medium">{children}</h3>{action}</div>
 }
 export const mm = (value: number | null | undefined, digits = 1) => value == null || !Number.isFinite(value) ? '–' : `${value.toFixed(digits)} mm`
-// A pull reads as the weight that would pull as hard. Newtons mean little to most people, so they stand behind it.
-export function grams(newtons: number) {
-  const g = 101.97 * newtons
-  return g < .05 ? '0 g' : g < 9.95 ? g.toFixed(1) + ' g' : g < 999.5 ? Math.round(g) + ' g' : (g / 1000).toFixed(2) + ' kg'
-}
-export const force = (newtons: number) => `${grams(newtons)} · ${newtons.toFixed(newtons < .0995 ? 3 : 2)} N`
+export {force, grams} from '@/state/weight'
 // Short lengths in thousandths of a millimetre, from one millimetre on in millimetres.
 export const um = (value: number) => Math.abs(value) < .99995 ? `${(value * 1000).toFixed(1)} µm` : `${value.toFixed(Math.abs(value) < 9.995 ? 2 : 1)} mm`
 export const percent = (share: number) => { const n = share * 100; return (n < .00005 ? '0' : n.toFixed(n >= 9.95 ? 1 : n >= 1 ? 2 : n >= .01 ? 3 : 4)) + ' %' }

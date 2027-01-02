@@ -95,6 +95,16 @@ test('full: as much hair as the picture can show', async ({app}) => {
   expect(longest, 'ms that the page stood still').toBeLessThan(700)
 })
 
+// One loc is shorter afterwards. The head still has as many locs, and another view and the kept case know of the cut.
+test('full: cut a loc', async ({app}) => {
+  const id = 'L01.01', now = () => app.look(id => { const row = lab.viewer.strands.rows.find(r => r.id === id); return {locs: lab.state.shown.locs, cuts: lab.case.cuts.map(c => c.id), left: row?.cut ? Math.round(row.cut[1]) : null} }, id), {locs} = await now()
+  await app.menu('Cut a loc'); expect(await app.look(() => lab.state.tool)).toBe('cut')
+  await app.tap(await app.on(id, .7)); await expect(app.told(`${id} is cut`)).toBeVisible()
+  const cut = await now(); expect(cut).toEqual({locs, cuts: [id], left: cut.left}); expect(cut.left).toBeGreaterThan(40)
+  await app.page.getByRole('tab', {name: 'Two locs'}).click(); await app.still(); expect((await now()).cuts).toEqual([id])
+  await app.page.getByRole('tab', {name: 'Full head'}).click(); await app.still(); expect(await now()).toEqual(cut)
+})
+
 // As in a CAD program: wherever one zooms in and turns, the camera stays outside of the skin and the head in the picture.
 test('full: the camera never gets into the head', async ({app}) => {
   const {page} = app, seen = () => app.look(() => {

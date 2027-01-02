@@ -195,6 +195,8 @@ test('grown: single hairs stay in their loc', async ({app}) => {
   expect(await app.look(() => lab.state.tool)).toBe('hair')
   await app.given(on)
   expect(await app.look(() => lab.state.tool)).toBe('look')
+  // On a phone the card has made room for the hair when the tool was taken.
+  if (app.phone) await app.openCard('Tools')
   await expect(app.card.getByRole('button', {name: 'Pull a hair'})).toBeDisabled()
   await expect(app.card).toContainText('Single hairs of grown locs can’t be pulled yet.')
   await app.look(() => lab.show(null))

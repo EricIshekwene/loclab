@@ -8,7 +8,7 @@ import {canPull, tied, viewOf} from './views'
 const sides: Record<string, Direction> = {'1': 'front', '2': 'crown', '3': 'back', '4': 'left', '5': 'right', '0': 'threeQuarter'}
 export const keys: [string, string][] = [
   ['Space', 'Switch real physics on, or off'], ['1 2 3 4 5', 'Front, crown, back, left side, right side'], ['0', 'Three-quarter view'], ['F', 'Bring everything back into view'],
-  ['P H', 'Pull a loc, pull a hair'], ['V', 'What to show'], ['M', 'Hide all panels, or bring them back'],
+  ['P H', 'Pull a loc, pull a hair'], ['C', 'Cut a loc'], ['V', 'What to show'], ['M', 'Hide all panels, or bring them back'],
   ['+ −', 'Zoom'], ['Arrow keys', 'Turn the view'], ['R', 'Stand the head upright'], ['?', 'This help'], ['Esc', 'Stop what takes long, close the skin, switch physics off, let go of the loc, close the card'],
 ]
 
@@ -53,8 +53,8 @@ export function useKeys() {
       if (key === ' ' && !(control && byKeys)) { control?.blur(); if (lab.stoppable) lab.stopHere(); else void lab.physics() }
       else if (key === '?') lab.store.set({dialog: 'help'})
       else if (sides[key]) lab.face(sides[key])
-      else if (key === 'p' || key === 'h') {
-        const tool = key === 'p' ? 'pull' : 'hair'
+      else if (key === 'p' || key === 'h' || key === 'c') {
+        const tool = key === 'p' ? 'pull' : key === 'h' ? 'hair' : 'cut'
         if (!viewOf(state.workspace).tools.includes(tool)) return
         if (canPull(tool, state.workspace, lab.case?.settings)) lab.setTool(state.tool === tool ? 'look' : tool); else tell(tied)
       } else if (key === 'v') { lab.hide(false); lab.show(state.panel === 'show' ? null : 'show') }
