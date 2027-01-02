@@ -5,6 +5,7 @@ import {useEffect, useRef, useState, type CSSProperties} from 'react'
 import {Focus} from 'lucide-react'
 import {cn} from 'cn'
 import {Callout} from '@/components/app/callout'
+import {CutLine} from '@/components/app/cut-line'
 import {Chance} from '@/components/app/chance'
 import {CollectPill} from '@/components/app/collect-pill'
 import {CommandMenu} from '@/components/app/command-menu'
@@ -72,6 +73,7 @@ export function App({start}: {start: Start}) {
         {ready && <>
           {/* A label points at something in the picture. While that lies blurred behind the loader it points at nothing. */}
           {!alone && <div className="group/labels" data-loading={loading || undefined}>
+            <Guard className="hidden"><CutLine /></Guard>
             <Guard className="absolute bottom-40 left-1/2 -translate-x-1/2">{named && <Layers screen={screen} />}<Callout small={small} /></Guard>
           </div>}
           <div inert={alone} className={cn('pointer-events-none absolute inset-0 flex flex-col', small ? 'p-3 pb-[max(.75rem,env(safe-area-inset-bottom))]' : 'p-5', low && 'pl-[max(.75rem,env(safe-area-inset-left))]', alone && 'invisible')}>

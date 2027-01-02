@@ -64,6 +64,49 @@ test('tools: a loc is taken at once', async ({app}) => {
   expect(await app.look(() => { delete lab.call; return [lab.viewer.chosen, lab.case.selected, lab.state.taking] })).toEqual([b, b, ''])
 })
 
+// A line shows where the scissors go through, a tap cuts, and one step back makes the loc whole again.
+test('tools: cut a loc', async ({app}) => {
+  const {page} = app, [id] = await pair(app), mark = page.locator('[data-slot=cut-line]')
+  const now = () => app.look(id => { const {rows} = lab.viewer.strands; return {cuts: lab.case.cuts.map(c => c.id), rows: rows.filter(r => r.of).length, left: rows.find(r => r.id === id).cut?.map(Math.round) ?? null, physics: lab.state.physics} }, id)
+  await app.openCard('Tools'); await app.button('Cut a loc').click(); await expect.poll(() => tool(app)).toBe('cut')
+  // On a phone the card makes room for the hair by itself.
+  if (!app.phone) { await expect(app.button('Cut a loc')).toHaveAttribute('aria-pressed', 'true'); await app.button('Close tools').click() }
+  await expect(app.page.getByRole('toolbar', {name: 'The tool in the hand'})).toBeVisible(); await app.landed()
+  // A drag turns the view, on a loc as well. That cuts nothing.
+  const from = await app.on(id, .6), view = await app.camera()
+  await app.drag(from, [from[0] + 50, from[1] + 10]); await app.landed()
+  expect(await app.camera()).not.toEqual(view); expect(await now()).toEqual({cuts: [], rows: 0, left: null, physics: false})
+  const [x, y] = await app.on(id, .6)
+  if (!app.phone) {
+    await page.mouse.move(x - 5, y - 5); await page.mouse.move(x, y); await expect(mark).toHaveText(/^\d+ mm$/)
+    // It lies across the loc, right where the pointer is, and is wider than the loc.
+    const {turn, half, off} = await app.look(([x, y]) => { const {cut} = lab.state, at = lab.viewer.across(cut.id, cut.at); return {turn: at.turn, half: at.half, off: Math.hypot(at.x - x, at.y - y)} }, [x, y])
+    expect(off).toBeLessThan(half); const box = await mark.locator('div').first().boundingBox(); expect(Math.abs(Math.hypot(box.width, box.height) - 2 * half)).toBeLessThan(6 + Math.abs(Math.sin(2 * turn)) * 6)
+  }
+  await app.tap([x, y])
+  const told = app.told(new RegExp(`^${id} is cut \\d+ mm from the skin\\. Estimated force at the scissors: [\\d.]+ k?g · [\\d.]+ N`))
+  await expect(told).toBeVisible(); await expect(told.getByRole('button', {name: 'Undo'})).toBeVisible(); await expect(mark).toHaveCount(0)
+  const {cuts, left, physics} = await now(), long = Number((await told.textContent()).match(/cut (\d+) mm/)[1])
+  expect(cuts).toEqual([id]); expect(Math.abs(left[1] - long)).toBeLessThan(2); expect(left[0]).toBe(0); expect(physics).toBe(false)
+  // What came off falls out of the picture, and then time stands still again.
+  await expect.poll(async () => [(await now()).rows, await app.look(() => lab.case.playing)], {timeout: 40_000}).toEqual([0, false])
+  await page.keyboard.press('Control+z'); await app.still(); expect(await now()).toEqual({cuts: [], rows: 0, left: null, physics: false})
+  await page.keyboard.press('Control+Shift+Z'); await app.still(); expect((await now()).cuts).toEqual([id])
+  // Esc puts the scissors down. Then a tap chooses a loc, as always.
+  await page.keyboard.press('Escape'); expect(await tool(app)).toBe('look')
+  await app.tap(await app.on(id, .3)); await expect.poll(() => app.look(() => lab.case.selected)).toBe(id); expect((await now()).cuts).toEqual([id])
+})
+
+test('tools: scissors while physics is on', async ({app}) => {
+  const {page} = app, [id] = await pair(app), now = () => app.look(() => [lab.state.tool, lab.state.physics, lab.case.cuts.length])
+  await page.keyboard.press('p'); await expect(app.hand).toBeVisible(); await app.hand.evaluate(e => Promise.all(e.getAnimations().map(a => a.finished)))
+  await app.hand.getByRole('button', {name: 'Cut a loc'}).click(); expect(await now()).toEqual(['cut', true, 0])
+  await app.tap(await app.on(id, .6)); await expect.poll(now).toEqual(['cut', true, 1])
+  // Real physics can be switched off and on with the scissors in the hand.
+  await app.physics(false); await still(app); expect(await now()).toEqual(['cut', false, 1])
+  await app.physics(true); expect(await now()).toEqual(['cut', true, 1]); await app.physics(false)
+})
+
 // The label lay over the locs, which are small on a phone.
 test('tools: on a small screen the bar tells the force', async ({app}) => {
   if (!app.phone) return

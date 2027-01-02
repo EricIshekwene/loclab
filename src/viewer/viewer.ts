@@ -26,7 +26,7 @@ import {freeSide} from '../../lab/scalp/window.js'
 import {scalpUV} from '../../lab/scalp/shader-chunks.js'
 import {Finish, Floor} from './stage'
 
-export type Tool = 'look' | 'turn' | 'move' | 'pull' | 'hair' | 'probe' | 'crossing'
+export type Tool = 'look' | 'turn' | 'move' | 'pull' | 'hair' | 'cut' | 'probe' | 'crossing'
 // `skin`: how far away the pointer meets skin that is drawn, Infinity where there is none.
 export type Hit = {kind: 'loc'; id: string; index: number; at: number; point: THREE.Vector3; distance: number; skin: number}
   // `cut`: on the cut side of a piece of scalp.
@@ -759,6 +759,14 @@ export class Viewer {
     }
     return room
   }
+  // Where a cut across a loc would lie in the picture: its middle, how it is turned, half its length in pixels, and how far from the skin it is [mm].
+  across(id: string, at: number) {
+    const loc = this.hair.find(id)
+    if (!loc) return null
+    const {live, info} = loc, last = live.length / 3 - 1, i = Math.max(0, Math.min(last - 1, Math.floor(at))), way = Math.max(0, Math.min(1, at - i)), joint = (k: number) => this.locate([live[3 * k], live[3 * k + 1], live[3 * k + 2]])
+    const from = joint(Math.max(0, i - 1)), to = joint(Math.min(last, i + 2)), spot = this.locate([0, 1, 2].map(k => live[3 * i + k] + (live[3 * i + 3 + k] - live[3 * i + k]) * way))
+    return {x: spot.x, y: spot.y, inside: spot.inside, turn: Math.atan2(to.y - from.y, to.x - from.x) + Math.PI / 2, half: info.radius * loc.swell * this.rig.density(Math.max(1, spot.depth)) + 7, mm: (i + way) * info.length / last}
+  }
   toModel(world: THREE.Vector3) { return world.clone().applyMatrix4(inverse.copy(this.model.matrixWorld).invert()) }
   modelRay(x: number, y: number) {
     local.copy(this.rig.ray(x, y, caster).ray).applyMatrix4(inverse.copy(this.model.matrixWorld).invert())
@@ -796,7 +804,7 @@ export class Viewer {
         pinch = {...m, spot, depth: depthOf(spot)}
         return
       }
-      const sideways = e.button === 1 || e.button === 2 || e.shiftKey, tool = sideways ? 'look' : this.tool, view = tool === 'look'
+      const sideways = e.button === 1 || e.button === 2 || e.shiftKey, tool = sideways ? 'look' : this.tool, view = tool === 'look' || tool === 'cut'
       drag = {kind: sideways ? 'pan' : view ? 'turn-view' : 'held', ...p, from: p, depth: rig.distance, started: false, tool, hit: null, start: null, waiting: false}
       if (drag.kind === 'held' && (tool === 'pull' || tool === 'hair')) drag.hit = this.pick(p.x, p.y)
       drag.touch = e.pointerType !== 'mouse'
@@ -850,6 +858,8 @@ export class Viewer {
       if (e.type !== 'pointerup' || e.button !== 0) return
       const p = at(e), twice = e.timeStamp - tapped.time < 420 && Math.hypot(tapped.x - p.x, tapped.y - p.y) < 18
       const hit = this.pick(p.x, p.y)
+      // Scissors cut once, also at a double click.
+      if (twice && this.tool === 'cut') return
       if (twice) {
         // Closer to that spot, or back to the whole from beside the model.
         if (hit) this.fly({target: hit.point, distance: Math.max(rig.distance * .36, 32)}); else { this.fit(); this.events.view() }
@@ -961,7 +971,7 @@ export class Viewer {
     this.hoverTime = now
     const hit = x < 0 ? null : this.pick(x, y, 3)
     // Whether a single hair is there is known a moment later, see `point`.
-    if (this.tool !== 'hair') this.canvas.style.cursor = hit?.kind === 'loc' && this.tool === 'pull' ? 'grab' : hit?.kind === 'loc' || hit?.cut && !this.named ? 'pointer' : 'default'
+    if (this.tool !== 'hair') this.canvas.style.cursor = hit?.kind === 'loc' && this.tool === 'pull' ? 'grab' : hit?.kind === 'loc' && this.tool === 'cut' ? 'crosshair' : hit?.kind === 'loc' || hit?.cut && !this.named ? 'pointer' : 'default'
     this.events.hover(hit, x < 0 ? null : this.aimAt(x, y, false, hit), x, y)
   }
 

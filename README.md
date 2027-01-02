@@ -23,7 +23,9 @@ All three show the same head. What you change in one view is there in the next.
 
 **Change the hair and the head.** Real hairs can stand in straight parts, in parts that stray, or without any. The locs can cover the whole head or only a part of it, while clippers keep the rest short. Every setting has one line that says what it does and where its value comes from. Lock what should stay, press **Randomize**, and undo it right beside the button. **Apply changes together** collects several changes and makes the hair once.
 
-**Switch on real physics.** The hair hangs still until you press the play button beside the time track. Then it moves in real time, and a small bar says what your hand can do: pull a loc, pull a hair, turn the head. The label shows the force, and how far the skin rises. A loc swings home when you let go. A hair comes out by its root, snaps, or stays.
+**Switch on real physics.** The hair hangs still until you press the play button beside the time track. Then it moves in real time, and a small bar says what your hand can do: pull a loc, pull a hair, cut a loc, turn the head. The label shows the force, and how far the skin rises. A loc swings home when you let go. A hair comes out by its root, snaps, or stays.
+
+**Cut a loc.** Take the scissors from the card Tools. A line shows where they go through and how far from the skin that is. The piece that comes off falls, and what stays on the head springs up and grows on.
 
 **Look under the skin.** Open the scalp at the root of a loc. Every layer down to the bone has its name, its thickness and a line to it.
 
@@ -41,6 +43,7 @@ All three show the same head. What you change in one view is there in the next.
 | 1 2 3 4 5, 0 | Front, crown, back, left side, right side, three-quarter view |
 | F | Bring everything back into view |
 | P, H | Pull a loc, pull a hair. Both switch real physics on |
+| C | Cut a loc |
 | V | What to show |
 | M | Hide all panels, or bring them back |
 | Ctrl K | Search every setting and command |
@@ -66,7 +69,7 @@ What the picture leaves out or assumes:
 - An older loc is drawn 2 to 4 % smaller than its weight counts.
 - Hair that is not complete is never shown as the result. While you drag the time track, the hairs of the last day are only laid along the new shape of their loc.
 - With real physics off, every loc lies along a line that is in balance. It was not let fall to get there.
-- The neck is drawn down to the floor. The head that LocLab uses was cut off there, and the simulator knows nothing of this part.
+- The neck goes down to the floor, because the head that LocLab uses was cut off there. Locs touch this foot like the rest of the bust, but it has no skin that moves.
 - A still picture is the average of 24. Without a graphics card it is the average of 6, or one picture with four times the pixels for a whole head.
 
 Forces are values of a model. LocLab shows no limit for what is safe or harmful, because nobody has measured one for a scalp with locs.
@@ -146,6 +149,7 @@ Vercel builds from `main` with [vercel.json](vercel.json). `/`, `/head`, `/two-l
 - Older locs show too much skin after months without a retwist. Real hairs fill the parts.
 - An older loc's weight comes from its size, so it can gain more than its hairs grow.
 - On a computer that is slower than real time a quick pull is too hard: the hand moves in real time, the hair in its own. In a test the same pull reached 0.9 N at full speed and 3.2 N at a tenth of it. The card Tools shows the speed.
+- Only Undo puts back a piece that was cut off. No published test has ever cut a loc, so the force at the scissors is an estimate.
 - The orange mark of a chosen hair can be a few seconds late, and after a cut it still has the old length.
 - A soaked loc of 25 cm falls over in a pull, and a hand cannot bring a loc closer to the skin than about 15 mm.
 - The skin above the upper lip has a crumpled spot.

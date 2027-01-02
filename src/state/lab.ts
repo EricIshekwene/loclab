@@ -15,11 +15,13 @@ import type {LightName} from '@/viewer/light'
 import {Viewer, type Aim, type Hit, type Tool} from '@/viewer/viewer'
 import {followAddress, showAddress} from './address'
 import {eventsOf, idle, kindsOf, openKinds, planOf, type CareEvent} from './events'
+import {wholeName} from './names'
 import {reading, type Item} from './reading'
 import {keepLight, keepWhole, lightOf, markOf, markTrying, readLast, readOwn, sameStep, type Kept} from './kept'
 import {makeStore, useStore} from './store'
 import {lastDay, spanFor, widerSpan} from './time'
 import {canPull, layerIn, moves, viewOf} from './views'
+import {force} from './weight'
 
 // `loc` belongs to the chosen loc and `show` to the 3D view. The others are in
 // the rail.
@@ -70,6 +72,8 @@ export interface AppState {
   tool: Tool
   // Where the chosen loc was clicked, as a place along its guide.
   held: number
+  // Where the scissors would go through, while the pointer is on a loc.
+  cut: {id: string; at: number} | null
   // The hand has let go. What the readings say about a pull is over, also while the simulator is still in the middle of a step.
   letGo: boolean
   layer: Layer
@@ -115,7 +119,7 @@ export interface AppState {
 
 const store = makeStore<AppState>({
   workspace: 'head', cases: {}, draft: {}, together: false, task: null, making: null, meeting: null, freshCare: null, shapes: 0, hairs: 0, broken: '', kept: true, panel: null, tall: false, page: '', spotlight: '', plan: null,
-  menu: false, dialog: '', physics: false, tool: 'look', held: 0, letGo: false, layer: 'hair', light: 'studio', alone: false, felt: true, shadows: true, grid: false, flat: false, finest: false,
+  menu: false, dialog: '', physics: false, tool: 'look', held: 0, cut: null, letGo: false, layer: 'hair', light: 'studio', alone: false, felt: true, shadows: true, grid: false, flat: false, finest: false,
   probes: false, trace: false, facing: 'threeQuarter', away: false, under: null, over: null, shown: null, coming: null, taking: '', speed: 1, span: 365, growing: false, rising: null, laying: null, parted: 0, dropped: 0, trial: null,
 })
 export const useLab = <R,>(pick: (state: AppState) => R) => useStore(store, pick)
@@ -409,6 +413,7 @@ class Lab {
       drop: () => { store.set({letGo: true}); void this.call('letGo') },
       hover: (hit, aim, x, y) => {
         if (this.state.tool === 'hair') void this.point(aim)
+        if (this.state.tool === 'cut') store.set({cut: hit?.kind === 'loc' ? {id: hit.id, at: hit.at!} : null})
         this.restAt(hit?.kind === 'head' && hit.cut && !viewer.named ? {x, y} : null)
       },
       view: () => this.look(),
@@ -698,9 +703,9 @@ class Lab {
   private switched(on: boolean, tool?: Tool) {
     const {workspace, tool: now} = this.state
     store.set({physics: on})
-    if (on) this.take(tool ?? (moves(now) ? now : viewOf(workspace).tools[0])); else if (moves(now)) this.take('look')
+    if (on) this.take(tool ?? (moves(now) || now === 'cut' ? now : viewOf(workspace).tools[0])); else if (moves(now)) this.take('look')
   }
-  private take(tool: Tool) { this.viewer.setTool(tool); if (tool !== 'hair') void this.point(null); store.set({tool}); this.brighten() }
+  private take(tool: Tool) { this.viewer.setTool(tool); if (tool !== 'hair') void this.point(null); store.set({tool, cut: null}); this.brighten() }
   // The hair that was taken last is bright while it is the one that counts: with the hair tool in the hand, on the chosen loc, and on a square of scalp.
   private brighten(anew = false) {
     const state = this.case, {extras} = this.viewer, hair = state?.released.find(r => r.id === state.hair), id = hair && (state!.plot || this.state.tool === 'hair' || hair.owner === state!.selected) ? hair.id : ''
@@ -895,6 +900,7 @@ class Lab {
     this.restAt(null)
     if (this.state.alone) { this.hide(false); return }
     if (this.state.tool === 'hair') { void this.pickHair(aim); return }
+    if (this.state.tool === 'cut') { if (hit?.kind === 'loc') void this.cutLoc(hit.id, hit.at!); return }
     // The cut side of the scalp tells what its layers are.
     if (hit?.kind === 'head' && hit.cut && !this.whole) { if (this.state.under === null) this.lookUnder(''); return }
     if (this.state.workspace === 'scalp') {
@@ -917,6 +923,16 @@ class Lab {
     this.viewer.choose(id)
     store.set({held: at})
     void this.call('choose', id)
+  }
+  // Scissors go through a loc where it was tapped. What comes off falls, and can be taken into the hand.
+  private async cutLoc(id: string, at: number) {
+    const place = this.viewer.across(id, at)
+    store.set({cut: null})
+    if (!place) return
+    const whole = wholeName(id), made = await this.act('Cutting ' + whole, 'cutLoc', {id, arcMm: place.mm}) as {forceN: number; arcMm: number; part: string} | null | undefined
+    // A mouse that came to rest just before the cut has pointed there once more.
+    store.set({cut: null})
+    if (made) this.offerUndo(`${whole === id ? `${id} is cut ${Math.round(made.arcMm)} mm from the skin` : `The piece of ${whole} is cut in two`}. Estimated force at the scissors: ${force(made.forceN)}.`)
   }
   leave() { this.viewer.choose(''); this.viewer.extras.find(null); if (this.state.panel === 'loc') this.show(null); void this.call('deselect') }
 

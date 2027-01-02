@@ -255,6 +255,9 @@ another view, says so.
 | A message on a touch screen goes by itself, also where the finger was last | By itself | sizes: a message goes by itself |
 | A double click means one thing. What comes to lie under the pointer with the first press is not hit by the second | Every button, list and form | start: a double click means one thing |
 | A loc lights up and has its label as soon as a hand presses on it | "Pull a loc" | tools: a loc is taken at once |
+| Cut a loc with scissors: a line shows where, and the force is told | "Cut a loc" in the card Tools and in the menu, or C | tools: cut a loc |
+| Scissors while the hair moves | "Cut a loc" in the bar for real physics | tools: scissors while physics is on |
+| A cut loc in the other views | By itself | full: cut a loc |
 | What the habits of the head do already | A line in the form of a wash, a retwist or an interlocking | care: what the habits do already |
 | A card that is open before its case is there shows the values of that case | By itself | start: a card before the case is there |
 | Take back and redo steps of every view in the order in which they were made | The same two buttons and keys. The view changes when the step can only be seen in another one | history: steps of all views |

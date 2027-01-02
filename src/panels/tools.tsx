@@ -1,6 +1,6 @@
 // What the hand can do in this view, and the forces on the hair.
 import type {ComponentType} from 'react'
-import {Hand, Move3d, Rotate3d, Spline, type LucideProps} from 'lucide-react'
+import {Hand, Move3d, Rotate3d, Scissors, Spline, type LucideProps} from 'lucide-react'
 import {cn} from 'cn'
 import {Hint} from '@/components/app/hint'
 import {Card, closePanel, Folds, makeRoom, More} from '@/components/app/panel'
@@ -22,6 +22,7 @@ export interface ToolItem { tool: Tool; name: string; word: string; help: string
 export const tools: ToolItem[] = [
   {tool: 'pull', name: 'Pull a loc', word: 'Pull loc', help: 'Drag any loc. Beside the hair, dragging turns the view.', key: 'P', icon: Hand},
   {tool: 'hair', name: 'Pull a hair', word: 'Pull hair', help: 'Press on one hair and drag it. Beside the hair, dragging turns the view.', key: 'H', icon: Spline},
+  {tool: 'cut', name: 'Cut a loc', word: 'Cut loc', help: 'Tap a loc where it should be cut. Dragging turns the view.', key: 'C', icon: Scissors},
   {tool: 'turn', name: 'Turn the head', word: 'Turn head', help: 'Drag to nod or shake the head.', icon: Rotate3d},
   {tool: 'move', name: 'Move the head', word: 'Move head', help: 'Drag to move the head through the room.', icon: Move3d},
   // These two are offered by the test with crossing hairs.
@@ -33,9 +34,9 @@ const byHand = new Set<Tool>(['turn', 'move'])
 function Tiles({of, label}: {of: ToolItem[]; label: string}) {
   const tool = useLab(s => s.tool), workspace = useLab(s => s.workspace), settings = useSettings()
   return (
-    <div className={cn('grid gap-1.5', of.length > 1 && 'grid-cols-2')} role="group" aria-label={label}>
+    <div className={cn('grid gap-1.5', of.length > 2 ? 'grid-cols-3' : of.length > 1 && 'grid-cols-2')} role="group" aria-label={label}>
       {of.map(({tool: id, name, help, key, icon: Icon}) => { const can = canPull(id, workspace, settings); return (
-        <Hint key={id} text={can ? help : tied} keys={can ? key : undefined} side="top"><button type="button" aria-pressed={tool === id} aria-disabled={!can} onClick={() => { if (!can) return; lab.setTool(tool === id ? 'look' : id); if (tool !== id) makeRoom() }} className={cn('flex flex-col justify-center gap-1.5 rounded-2xl bg-muted px-3 text-left text-[13px] font-medium outline-none transition-colors',
+        <Hint key={id} text={can ? help : tied} keys={can ? key : undefined} side="top"><button type="button" aria-pressed={tool === id} aria-disabled={!can} onClick={() => { if (!can) return; lab.setTool(tool === id ? 'look' : id); if (tool !== id) makeRoom() }} className={cn('flex flex-col justify-center gap-1.5 rounded-2xl bg-muted px-2.5 text-left text-[13px] font-medium outline-none transition-colors',
           'hover:text-primary aria-disabled:cursor-default aria-disabled:opacity-50 aria-disabled:hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-pressed:bg-accent aria-pressed:text-accent-foreground aria-pressed:ring-1 aria-pressed:ring-primary/50', of.length > 1 ? 'h-16' : 'h-12 flex-row items-center justify-start gap-2.5')}>
           <Icon className="size-4.5 text-primary" strokeWidth={1.8} aria-hidden />{name}
         </button></Hint>
@@ -49,9 +50,9 @@ export const ToolsPanel = ({className}: {className?: string}) => useSquare() ? <
 // What the hand can take hold of, and how to undo it.
 function Pulls({of}: {of: ToolItem[]}) {
   const tool = useLab(s => s.tool), workspace = useLab(s => s.workspace), settings = useSettings(), changed = useCase(c => c.changed || !c.staticPose), out = useCase(c => !!(c.readings?.lost?.release || c.readings?.lost?.break)), physics = useLab(s => s.physics)
-  const free = tool === 'turn' ? 'A drag turns the head now.' : tool === 'move' ? 'A drag moves the head now.' : 'A drag turns the view now. ' + (physics ? 'Choose above what the hand takes.' : 'Choose what to pull. That switches real physics on.')
+  const free = tool === 'turn' ? 'A drag turns the head now.' : tool === 'move' ? 'A drag moves the head now.' : 'A drag turns the view now. ' + (physics ? 'Choose above what the hand does.' : 'Choose what it should do. Pulling switches real physics on.')
   return <>
-    <Tiles of={of} label="Pull" />
+    <Tiles of={of} label={of.length > 1 ? 'Pull or cut' : 'Pull'} />
     <Note className="mt-1.5">{of.find(t => t.tool === tool)?.help ?? free}{of.some(t => !canPull(t.tool, workspace, settings)) && ' ' + tied}</Note>
     <Button variant="secondary" size="sm" className="mt-2 w-full" disabled={!changed && !out} onClick={() => void lab.act('Letting go of all pulls', 'releasePulls')} hint="Everything hangs as before the first pull. Hairs that came out today are back. Cut ones stay cut." why="Nothing has been pulled yet">Undo all pulls</Button>
     <LostHairs />
