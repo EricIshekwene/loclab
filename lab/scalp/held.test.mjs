@@ -32,6 +32,18 @@ test('a moment in which a hand pulls a loc hard is saved, and the opened case go
  assert.deepEqual(all(other),all(sim));assert.ok(sim.playing&&other.playing)
 })
 
+test('a file opens in another browser too, which rounds the last digits differently',()=>{
+ // Two browsers work out a sine or a power with another last digit. Once the growth of every loc had to be the same to the last one, and such a file was refused. What somebody typed in is the same everywhere.
+ const typed=['settings','formedWith','generatedAt','camera'];let turn=0
+ const elsewhere=(x,by)=>typeof x==='number'?Number.isInteger(x)?x:x*(1+((turn=(turn*5+3)%16)-7.5)*by):Array.isArray(x)?x.map(v=>elsewhere(v,by)):x&&typeof x==='object'?Object.fromEntries(Object.entries(x).map(([k,v])=>[k,typed.includes(k)?v:elsewhere(v,by)])):x
+ const id='R01.06',sim=new Simulation(engine,'pair').open({ageDays:30});sim.play();jerk(sim,id,18,[12,4,15],12)
+ const file=plain(sim.snapshot(view)),other=new Simulation(engine,'pair').open();assert.ok(file.strands.every(h=>h.history),'every loc says how it grew')
+ other.restore(elsewhere(file,3e-16));assert.ok(off(lines(other),lines(sim))<1e-9);other.play();for(let i=0;i<5;i++)other.integrate()
+ // A case that was changed by hand is still refused.
+ const changed=plain(file);for(const [key,value] of Object.entries(changed.strands[0].history))if(typeof value==='number'){changed.strands[0].history[key]=value+.001;break}
+ assert.throws(()=>other.restore(changed),/doesn’t fit a case/)
+})
+
 test('a loc that is pulled again in a case opened anew goes the same way, number for number',()=>{
  // The scalp keeps the roots of a pulled loc ready. Once they still knew where the last hand was, and the loc jumped there first, by up to 50 mm.
  const sim=new Simulation(engine,'pair'),id='R01.06',pull=()=>{const ways=[];sim.open();sim.putAllBack();sim.play();const at=sim.hold({kind:'loc',id,index:18}).slice();for(let i=1;i<=14;i++){sim.drag(at.map((v,c)=>v+[40,10,30][c]*min(1,i/12)));sim.integrate();ways.push(lines(sim))}sim.letGo();return ways}
