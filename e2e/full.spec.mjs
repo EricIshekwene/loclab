@@ -199,8 +199,9 @@ test('full: two locs come together with their scalp', async ({app}) => {
     one()
   })
   await app.page.getByRole('tab', {name: 'Two locs'}).click(); await app.still()
-  const {pair, bare} = await app.look(() => { seen.enough = true; return seen })
-  expect(pair).toBeGreaterThan(0); expect(bare, 'pictures of two locs without their scalp').toBe(0)
+  // The loader has just gone, so the next moment has to be seen as well.
+  await expect.poll(() => app.look(() => seen.pair)).toBeGreaterThan(0)
+  expect(await app.look(() => { seen.enough = true; return seen.bare }), 'moments with two locs without their scalp').toBe(0)
 })
 
 test('full: number of locs and parting', async ({app}) => {
