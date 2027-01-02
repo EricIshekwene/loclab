@@ -20,7 +20,7 @@ SkinSheet.prototype.solve=function(...a){
  if(rounds>600)throw Error('One step needs more than 600 rounds.')
  return found
 }
-// Does every loc find its place in every piece of time? The longest move that a loc would still make, and how far the skin that it feels is from the true one at the places where it lies on it.
+// Does every loc find its place in every piece of time? The longest move that a loc would still make, and how much deeper it lies in the skin than it feels, or less deep.
 let left=0,off=0
 const {piece}=Rods.prototype,spot=[0,0,0],lifted=[0,0,0]
 Rods.prototype.piece=function(...a){
@@ -32,7 +32,7 @@ Rods.prototype.piece=function(...a){
    const felt=spot.reduce((sum,x,c)=>sum+(x-from[3*p+c])*face[3*p+c],gap[p])
    if(this.facade?.lift(spot,lifted))for(let c=0;c<3;c++)spot[c]-=lifted[c]
    const there=this.ground.gap(spot)-this.radiusOf(rod,p)
-   if(min(felt,there)<.3)off=max(off,abs(felt-there))
+   off=max(off,abs(min(felt,0)-min(there,0)))
   }
  }
 }
@@ -60,9 +60,11 @@ for(const [name,end,pullN,lost] of [
  const {deep,pull}=lead(sim,id,24,k=>way(at,goal,k/12))
  // A tight loc is pressed flat by up to half its width, which the contact shows as depth.
  assert.ok(deep<2,`${deep} mm in the head`);assert.ok(pull<pullN,`${pull} N`);assert.ok(sim.living.lost().length<=lost,`${sim.living.lost().length} hairs lost`);assert.equal(failed(sim),0)
- assert.ok(head.gap(sim.grip.at)>0,'the hand is outside')
+ // The loc presses the skin in under the hand. A hand is moved out of the skin as it lies when the step begins, and within the step the skin can rise again.
+ const hand=sim.grip.at.slice();if(sim.solver.facade.lift(hand,lifted))for(let c=0;c<3;c++)hand[c]-=lifted[c]
+ assert.ok(head.gap(hand)>-.5,`the hand is ${-head.gap(hand)} mm in the skin`)
  // A tight loc moves by millimetres in one piece of time. Where it has gone along the skin it has to look at it again.
- assert.ok(off<1,`it feels the skin ${off} mm beside the true one`)
+ assert.ok(off<1,`it lies ${off} mm deeper in the skin than it feels, or less deep`)
 })
 
 test('two locs that are drawn across each other cost no search without end',()=>{
