@@ -33,6 +33,9 @@ test('growth: time', async ({app}) => {
   // The unit can be typed as well.
   box = await exactly(app, '4 weeks'); await expect(box).toContainText('Day 28'); await expect(box.getByRole('combobox', {name: 'Unit'})).toContainText('weeks')
   await page.keyboard.press('Enter'); await at(app, 28); await app.still()
+  // The short ways name whole days as days.
+  box = await exactly(app, 90); await expect(box.getByRole('button', {name: '52 days', exact: true})).toBeVisible()
+  await box.getByRole('button', {name: '25 days', exact: true}).click(); await at(app, 25); await app.still()
   box = await exactly(app, 2, 'years')
   await box.getByRole('button', {name: 'Go', exact: true}).click(); await expect.poll(() => day(app)).toBeGreaterThan(729); await app.still()
   // The track grew with it.
@@ -173,9 +176,41 @@ test('growth: care', async ({app}) => {
 
 test('growth: speed', async ({app}) => {
   await app.openCard('Growth')
-  await app.choose('Rate from a study', /South Africa/)
+  await app.choose('Speed from a study', /South Africa/)
   await expect.poll(() => app.value('rate')).not.toBe(await app.usual('rate'))
   for (const key of ['rate', 'idlePct', 'fibreDensity']) await app.use(key)
+})
+
+// Whatever Randomize changes on this card can be locked here, under the same name and with the same lock in every view.
+test('growth: locks', async ({app}) => {
+  const {page} = app, lock = key => app.row(key).getByRole('button', {name: /^Lock/}), before = await app.values()
+  await app.openCard('Growth')
+  await expect(app.row('rate')).toContainText('Growth speed')
+  await lock('rate').click(); await expect(lock('rate')).toHaveAttribute('aria-pressed', 'true')
+  await app.look(() => { lab.anyHead = () => 11 }); await page.getByRole('button', {name: 'Randomize'}).click(); await app.still()
+  const other = await app.values()
+  expect(other.rate).toBe(before.rate); expect(other.fibreDensity).not.toBe(before.fibreDensity)
+  // Without the lock it changes too, and nothing else on the card does.
+  await page.keyboard.press('Control+z'); await app.still(); await lock('rate').click()
+  await page.getByRole('button', {name: 'Randomize'}).click(); await app.still()
+  const free = await app.values(); expect(free.rate).not.toBe(before.rate)
+  for (const key of await app.keysIn(app.card)) if (!['rate', 'fibreDensity'].includes(key)) { expect(free[key], key).toBe(before[key]); await expect(lock(key), key).toHaveCount(0) }
+  await page.keyboard.press('Control+z'); await app.still()
+})
+
+// The Growth card says how many hairs rest. Another number in the Head card once said something else about the same hairs.
+test('growth: one number for resting hairs', async ({app}) => {
+  const {page} = app, roots = async () => { await app.openCard('Head'); return app.unfold('Hair roots') }, row = name => app.card.locator(`[data-setting="${name}"]`)
+  const part = await roots()
+  await expect(row('scalp.readyShare')).toHaveCount(1); await expect(row('scalp.restingShare')).toHaveCount(0)
+  await part.getByRole('button', {name: 'Show it'}).click()
+  await expect(app.card).toHaveAttribute('aria-label', 'Growth'); await expect(row('idlePct')).toBeInViewport()
+  // Without a clock for every hair the scalp decides, and shows its number.
+  await app.given({cycling: false}); await roots(); await expect(row('scalp.restingShare')).toHaveCount(1)
+  // The menu knows only what is there.
+  const entries = async () => { await page.getByRole('button', {name: /^LocLab/}).click(); await page.getByPlaceholder('What do you want to do?').fill('Resting hairs'); await expect(page.getByRole('option', {name: /^Resting hairs/}).first()).toBeVisible(); const n = await page.getByRole('option', {name: /^Resting hairs/}).count(); await page.keyboard.press('Escape'); await expect(page.getByPlaceholder('What do you want to do?')).toBeHidden(); return n }
+  expect(await entries()).toBe(2)
+  await app.given({cycling: true}); expect(await entries()).toBe(1)
 })
 
 test('growth: switches', async ({app}) => {
@@ -209,7 +244,7 @@ test('growth: what has grown', async ({app}) => {
   await expect(app.card).toContainText('on day 365')
   const fold = await app.unfold('What has grown')
   await expect(fold.getByRole('img')).toBeVisible()
-  await expect(fold).toContainText('Root hairs in both locs')
+  await expect(fold).toContainText('Root hairs in both locs'); await expect(fold).toContainText('New hair, along the hair')
   // The numbers are those of the simulator.
   const row = await app.look(() => lab.case.growth.find(g => g.id === lab.case.pair[0]))
   await expect(fold).toContainText(row.length.toFixed(1)); await expect(fold).toContainText(row.loose.toFixed(1))

@@ -1,4 +1,5 @@
 // Opening files and handing files to the person.
+import {generatorVersion} from '#lab/section-key.js'
 import {unchanged, wordsFor} from '@/sim/words'
 import {tell} from './tell'
 import {lab} from './lab'
@@ -44,12 +45,13 @@ export async function savePicture() {
 const largest = 268435456
 // The newest of each kind of file that this LocLab can open.
 const newest: Record<string, number> = {LocLab: 3, 'LocLab.Square': 1, 'LocLab.Study': 2, 'LocLab.Field': 1}
+const newer = () => `A newer LocLab has saved this file. ${location.protocol === 'file:' ? 'Open it in the newest one.' : 'Reload the page to get the newest one, then open it again.'}`
 // Why a file can't be opened. Empty when it looks right.
 function refusal(format: string) {
   const [, kind, number] = /^(LocLab(?:\.[A-Za-z]+)*)\.(\d+)$/.exec(format) ?? []
   if (!kind) return 'This is not a LocLab case or study.'
   if (!newest[kind]) return 'This file holds results of LocLab, not a case. LocLab opens cases, trial plans and contact tests.'
-  if (Number(number) > newest[kind]) return `A newer LocLab has saved this file. ${location.protocol === 'file:' ? 'Open it in the newest one.' : 'Reload the page to get the newest one, then open it again.'}`
+  if (Number(number) > newest[kind]) return newer()
   return ''
 }
 // A case, a study with trial plans or a contact trial. It opens in the view that
@@ -73,7 +75,8 @@ async function read(file: File) {
   if (!data?.settings || trial && refusal(String(data.version ?? ''))) refuse('Something in this file is missing.')
   const c = record.config
   if (trial && !(typeof c?.compare === 'boolean' && c.friction >= 0 && c.friction <= 1 && c.amplitudeMm >= 0 && c.amplitudeMm <= .24 && [4, 8, 16].includes(c.steps))) refuse('The settings of this contact test can’t be read.')
-  const view = await lab.openRecord(data)
+  // What doesn't fit here can be right where it was saved.
+  const view = await lab.openRecord(data).catch((error: unknown) => { throw data.grownBy > generatorVersion ? Error(newer()) : error })
   if (!view) return
   if (view.camera) lab.lookLike(view.camera)
   lab.setLayer(view.display === 'guide' ? 'guides' : view.display === 'roots' ? 'roots' : 'hair')

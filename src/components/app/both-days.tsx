@@ -3,10 +3,15 @@ import {Button} from '@/components/ui/button'
 import {useDay} from '@/state/lab'
 import {goTo} from './exact-time'
 import {whole} from './stats'
+import {screenNow} from './use-screen'
+
+// What goes once somebody looks at the hair: on a small screen the window of a mark would lie right over the roots.
+export const folds = 'in-data-looking:hidden'
+const look = (button: HTMLElement) => { if (screenNow() !== 'wide') button.closest<HTMLElement>('[data-slot=popover-content]')?.setAttribute('data-looking', '') }
 
 export function BothDays({day}: {day: number}) {
   const now = useDay(), show = (to: number, word: string, hint: string) => (
-    <Button type="button" variant="secondary" size="sm" aria-pressed={now === to} onClick={() => goTo(to)} hint={hint} className="tabular aria-pressed:bg-accent aria-pressed:text-accent-foreground">
+    <Button type="button" variant="secondary" size="sm" aria-pressed={now === to} onClick={e => { look(e.currentTarget); goTo(to) }} hint={hint} className="tabular aria-pressed:bg-accent aria-pressed:text-accent-foreground">
       {word}{' '}<span className="font-normal text-muted-foreground in-aria-pressed:text-accent-foreground">day {whole(to)}</span>
     </Button>
   )

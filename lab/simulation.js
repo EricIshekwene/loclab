@@ -14,9 +14,9 @@
 import {Quaternion, Ray, Vector3} from 'three'
 import {capacity, resolution} from './capacity.js'
 import {clearance} from './clearance.js'
-import {checkedAttachments, checkedPose, checkedSettings, checkedStudy, sameValue} from './case-file.js'
+import {checkedAttachments, checkedPose, checkedSettings, checkedStudy, handsOf, sameValue, withoutPose} from './case-file.js'
 import {followCrossing, layCrossing, pullCrossing} from './crossing.js'
-import {eventsFor, makeInventory, makePairInventory, plan, sectionsOf, shuffleSeed, ungrown, unusedRound, varied} from './design.js'
+import {eventsFor, makingInventory, plan, sectionsOf, shuffleSeed, ungrown, unusedRound, varied} from './design.js'
 import {drawPlan, firstUnused, trialKey} from './draw-study.js'
 import {filamentFlexure, poseFilament, resetFilament} from './filament.js'
 import {advanceReleased, movedGuides, movedHead} from './filament-motion.js'
@@ -39,14 +39,14 @@ import {hairBase} from './hair/settings.js'
 import {summaryOf} from './hair/summary.js'
 import {surfaceOfGrown} from './hair/surface.js'
 import {neighboursOf} from './hair/ties.js'
-import {hang, resting, restKeys} from './scalp/hang.js'
+import {hanging, resting, restKeys} from './scalp/hang.js'
 import {choices as scalpChoices} from './scalp/index.js'
 import {blocksOf} from './scalp/regions.js'
 import {choices as rodChoices, firmness, Rods, stiffPart} from './scalp/rods.js'
 import {hasScalp, scalpBase, scalpKeys, scalpOf, withoutScalp} from './scalp/settings.js'
 import {PulledHairs, readPulled} from './scalp/surface-pull.js'
 import {coreOnRay, jointsOnRay, stretchOf, surfaceId, surfaceOf, surfaceUnder} from './scalp/surface.js'
-import {appearanceOf, sectionKey} from './section-key.js'
+import {appearanceOf, generatorVersion, sectionKey} from './section-key.js'
 import {matchedRows, matchedTable} from './series.js'
 import {base, crownPair, liveKeys, lockable, specs, stageCurls, stageDiameters, stageLengths, startingLocks, stock, withTwins} from './settings.js'
 import {growthReport, looseTrend} from './timeline.js'
@@ -66,6 +66,10 @@ const kindNames = ['root', 'wound', 'loose']
 
 // The older locs are made one by one, so after day 0 the hairs of two neighbours run through each other until they have met.
 const meets = s => !grown(s) && !!(s.cycling && s.arealRoots && s.coherentRoots) && s.ageDays > 0
+// What comes later than today changes nothing yet.
+const doneBy = (settings, events) => grown(settings) ? until(events, settings.ageDays) : []
+// Goes through something that pauses without a pause.
+function inOneGo(steps) { for (;;) { const {done, value} = steps.next(); if (done) return value } }
 
 /** Everything that this file cuts, freezes or assumes about hands and the living scalp.
  * @returns {object[]} entries {id, where, what, why, effect, evidence} [none]
@@ -86,14 +90,14 @@ export const limits = [
 
 /** A force in words.
  * @param {number} n - force [N]
- * @returns {string} for example 0.40 N (41 g)
+ * @returns {string} for example 41 g (0.40 N), in the order of every other place on the page
  * @equation 1 N = 101.97 gram-force
  * @source definition of the gram-force, 9.80665 m/s2
  * @limits none
  */
 const force = n => {
   const grams = 101.97 * n
-  return n.toFixed(2) + ' N (' + (grams < 1000 ? round(grams) + ' g' : (grams / 1000).toFixed(2) + ' kg') + ')'
+  return (grams < 1000 ? round(grams) + ' g' : (grams / 1000).toFixed(2) + ' kg') + ' (' + n.toFixed(2) + ' N)'
 }
 
 /** A hair as the interface calls it.
@@ -159,8 +163,9 @@ export class Simulation {
     this.formedWith = {stiffness: base.stiffness, density: base.density}
     // Resting lines that came with a file and differ from the ones found here (Map of id → points), or null.
     this.rests = null
-    // The guides that a preview showed last, until the case itself is laid anew.
+    // The guides that a preview showed last, until the case itself is laid anew, and the name of their case.
     this.glanced = null
+    this.glancedKey = ''
     this.ticks = 0
     this.solver = null
     this.grip = null
@@ -309,7 +314,7 @@ export class Simulation {
       ...this.pulled.records.map(r => ({id: r.id, kind: kindNames[r.kind], owner: r.owner, serial: r.serial, material: 'illustrative', gone: r.snaps ? 'snapped' : r.parts.length ? undefined : 'out'}))]
   }
   /** The numbers for the screen.
-   * @returns {(object|null)} as `readings` in lab/scalp/host.js; for a hair from the surface of a loc: kind hair, its name, pull of the hand on it and what the pull does to it, and what the root of its loc does; null for a head that does not give way
+   * @returns {(object|null)} as `readings` in lab/scalp/host.js, and `weightN`, what the whole loc weighs; for a hair from the surface of a loc: kind hair, its name, pull of the hand on it and what the pull does to it, and what the root of its loc does; null for a head that does not give way
    * @equation none, bookkeeping
    * @source lab/scalp/host.js, lab/scalp/surface-pull.js
    * @limits none; none of these numbers says what is good or bad for a person
@@ -317,7 +322,7 @@ export class Simulation {
   get readings() {
     const {living, grip, pulled} = this
     if (!living) return null
-    const now = living.readings
+    const now = {...living.readings, weightN: this.solver?.byId?.get(living.readings.loc)?.weighs?.[0] ?? 0}
     if (!grip?.surface) return now
     const own = pulled.readings(grip.id, grip.at, {h: this.find(pulled.find(grip.id)?.owner), settings: scalpOf(this.settings), pullN: pulled.pullN})
     return {...now, kind: 'hair', hair: grip.id, loc: own ? pulled.find(grip.id).owner : now.loc, pullN: pulled.pullN, peakN: pulled.peakN, ...(own ? {coilMm: own.coilMm, stretchMm: own.stretchMm, slipMm: own.slipMm} : {})}
@@ -366,8 +371,20 @@ export class Simulation {
 
   // Guides are a pure function of the case, so the last few sets are kept.
   // Going back to one, by undo or by hand, returns it at once.
-  // A glance is quicker: locs that hang start from the shape that was seen last. It is not kept.
-  drawn(settings, edits, pair, older = false, events = [], glance = false) {
+  // A glance is quicker: locs that hang start from the shape that was seen last. Only the last one is kept.
+  drawn(...of) { return inOneGo(this.drawing(...of)) }
+  /** The name of a case by everything that decides its guides.
+   * @param {object} settings - settings of the case [as in lab/settings.js]
+   * @param {object} edits - own values of single locs [as in `fields` of lab/design.js]
+   * @param {(string[]|null)} pair - names of the two locs, for a view that shows only these [none]
+   * @param {boolean} older - true for a file whose sharp bends are no longer generated that way [none]
+   * @param {object[]} events - what is done to the head on certain days [as in lab/hair/events.js]
+   * @returns {string} the same text for the same guides; the order of the settings does not count [none]
+   * @equation none, bookkeeping
+   * @source this file
+   * @limits none
+   */
+  caseKey(settings, edits, pair, older = false, events = []) {
     // The scalp moves the guides of a case. It does not change how they are made.
     const used = withoutScalp(settings)
     for (const key of ['patch', 'cross', 'slack', 'damping']) delete used[key]
@@ -376,57 +393,75 @@ export class Simulation {
     if (settings.hangs) for (const key of restKeys(grown(settings))) if (key in settings) used[key] = settings[key]
     // Two locs can hang against the side of their piece, which is as deep as the scalp is thick.
     if (settings.hangs && this.independent && 'scalp.scalpThickness' in settings) used['scalp.scalpThickness'] = settings['scalp.scalpThickness']
-    // What comes later than today changes nothing yet.
-    const done = grown(settings) ? until(events, settings.ageDays) : []
-    const key = JSON.stringify([used, edits, this.independent ? pair : null, older, ...(done.length ? [done] : [])])
+    const done = doneBy(settings, events)
+    return JSON.stringify([Object.entries(used).sort(), edits, this.independent ? pair : null, older, ...(done.length ? [done] : [])])
+  }
+  /** Makes the guides of a case. It pauses after every round in which its locs look for their place, so that somebody else can have the processor, or has enough of it: nothing has changed then.
+   * @param {object} settings - as in `caseKey` [as named there]
+   * @param {object} edits - as in `caseKey` [as named there]
+   * @param {(string[]|null)} pair - as in `caseKey` [none]
+   * @param {boolean} older - as in `caseKey` [none]
+   * @param {object[]} events - as in `caseKey` [as named there]
+   * @param {boolean} glance - true for a preview, which has to come quickly [none]
+   * @returns {Generator<{share: number, locs: number}>} how far the locs are, see `settling`; at the end the guides [share, none, mm]
+   * @equation see `hanging` in lab/scalp/hang.js
+   * @source this file
+   * @limits hang-own, hang-brief
+   */
+  *drawing(settings, edits, pair, older = false, events = [], glance = false) {
+    const key = this.caseKey(settings, edits, pair, older, events), brief = glance && settings.hangs, byName = list => new Map(list.map(h => [h.id, h]))
     let inventory = this.generated.get(key)
     if (inventory) this.generated.delete(key)
     else {
-      const brief = glance && settings.hangs, own = Object.keys(edits).length > 0, lay = brief ? this.glance() : own ? this.among(pair, older, events) : this.lay
-      inventory = this.independent
-        ? makePairInventory(this.engine, settings, edits, pair, older, done, lay)
-        : makeInventory(this.engine, settings, edits, older, done, lay)
-      if (brief) return this.glanced = inventory
+      if (brief && this.glanced && this.glancedKey === key) return this.glanced
+      const steps = makingInventory(this.engine, settings, edits, this.independent ? pair : null, older, doneBy(settings, events)), own = Object.keys(edits).length > 0
+      let step, first = true
+      while (!(step = steps.next()).done) {
+        const [locs, options] = step.value
+        // Where single locs have their own values, the others lie as they do without them. So only what has changed moves, and only that has to be drawn again.
+        if (!brief) yield* this.settling(locs, options, own ? {among: byName(yield* this.drawing(options, {}, pair, older, events))} : {})
+        // The locs of the first day, which come after those of the case, keep their drawn lines in a preview: it shows no hairs that are measured by them.
+        else if (first) yield* this.settling(locs, options, {seen: byName(this.glanced ?? this.inventory)})
+        first = false
+      }
+      inventory = step.value
+      if (brief) { this.glancedKey = key; return this.glanced = inventory }
       while (this.generated.size >= keptInventories) this.generated.delete(this.generated.keys().next().value)
     }
     this.generated.set(key, inventory)
     return inventory
   }
-  /** Lets fresh guides hang down to rest. Given to the generator, which calls it once all locs are drawn.
-   * @param {object[]} locs - all guides of a case, as drawn; they get new lines [mm]
+  /** Lets fresh guides hang down to rest, round by round.
+   * @param {object[]} locs - all guides of a case, as drawn; at the end they get new lines [mm]
    * @param {object} settings - settings of that case [as in lab/settings.js]
-   * @param {object} [from] - where to begin: {seen} or {among}, guides by name, see `hang` [mm]
-   * @returns {undefined} changes the lines
-   * @equation see `hang` in lab/scalp/hang.js
+   * @param {object} [from] - where to begin: {seen} or {among}, guides by name, see `hanging` [mm]
+   * @returns {Generator<{share: number, locs: number}>} part of the rounds that is done, and how many locs there are [share, none]
+   * @equation see `hanging` in lab/scalp/hang.js
    * @source this file
    * @limits none
    */
-  lay = (locs, settings, from = {}) => { hang(locs, {engine: this.engine, settings, scalp: {...scalpOf(scalpBase), ...scalpOf(settings)}, stemOf: h => this.stemMm(h, settings), ...from}) }
-  /** The same for a head in which single locs have their own values. The others lie as they do without these values, so only what has changed moves, and only that has to be drawn again.
-   * @param {(string[]|null)} pair - as in `drawn` [none]
-   * @param {boolean} older - as in `drawn` [none]
-   * @param {object[]} events - as in `drawn` [none]
-   * @returns {Function} like `lay`. The head without own values comes from `drawn`, which keeps the last ones [none]
-   * @equation see `hang` in lab/scalp/hang.js
-   * @source this file
-   * @limits hang-own
-   */
-  among(pair, older, events) {
-    return (locs, settings) => this.lay(locs, settings, {among: new Map(this.drawn(settings, {}, pair, older, events).map(h => [h.id, h]))})
+  *settling(locs, settings, from = {}) {
+    for (const share of hanging(locs, {engine: this.engine, settings, scalp: {...scalpOf(scalpBase), ...scalpOf(settings)}, stemOf: h => this.stemMm(h, settings), ...from})) yield {share, locs: locs.length}
   }
-  /** The same for a preview, which has to come quickly.
-   * @returns {Function} like `lay`; it lays the locs of the case itself. The ones of the first day, which the generator hands over after them, keep their drawn lines: a preview shows no hairs that are measured by them [none]
-   * @equation see `hang` in lab/scalp/hang.js
+  // The same in one go.
+  lay = (...of) => inOneGo(this.settling(...of))
+  /** Would an action have to lay locs at rest before it could show this case? That can take long, so whoever can wait does it before, see `laying`.
+   * @param {object} of - settings, edits, pair, events and older of the case [see `caseKey`]
+   * @returns {boolean} false when the guides are still there, and where nothing hangs: in files from before, and on a square of scalp [none]
+   * @equation none, bookkeeping
    * @source this file
-   * @limits hang-brief
+   * @limits none
    */
-  glance() {
-    let laid = false
-    return (locs, settings) => {
-      if (!laid) this.lay(locs, settings, {seen: new Map((this.glanced ?? this.inventory).map(h => [h.id, h]))})
-      laid = true
-    }
-  }
+  unlaid({settings, edits, pair, events, older = false}) { return !!settings.hangs && !older && this.owners().length > 0 && !this.generated.has(this.caseKey(settings, edits, pair, older, events)) }
+  /** Makes the guides of such a case with pauses. The action that needs them finds them ready.
+   * @param {object} of - as in `unlaid` [see `caseKey`]
+   * @param {boolean} glance - as in `drawing` [none]
+   * @returns {Generator<{share: number, locs: number}>} see `drawing` [share, none]
+   * @equation none, bookkeeping
+   * @source this file
+   * @limits none
+   */
+  laying({settings, edits, pair, events, older = false}, glance = false) { return this.drawing(settings, edits, pair, older, events, glance) }
   /** Does a setting decide how the locs hang at rest, so that they have to be laid anew after a change of it?
    * @param {string} key - full name of the setting [none]
    * @returns {boolean} true for gravity and for what makes a loc stiffer or heavier; not while physics runs, when all of these act on the swinging locs [none]
@@ -456,7 +491,7 @@ export class Simulation {
   /** The case that the next action brings, for actions that show another case at once: a look, a step back or forward, the baseline, a file. All others go through `generate`, which can wait.
    * @param {string} method - name of the action [none]
    * @param {Array} args - what it is called with [none]
-   * @returns {object|null} settings, edits, pair and events of that case; null when its guides are still there [none]
+   * @returns {object|null} settings, edits, pair and events of that case, and whether it is an older one; null when its guides are still there [none]
    * @equation none, bookkeeping
    * @source this file
    * @limits none
@@ -465,13 +500,25 @@ export class Simulation {
     if (method === 'look') return this.lookedAt(args[0])
     if (method === 'restore') {
       let found = null
-      try { checkedPose(args[0], this.independent, (settings, edits, pair, older, events = []) => { found = {settings, edits, pair, events}; throw Error('enough') }) } catch { /* the action itself says what is wrong with a file */ }
+      try { checkedPose(args[0], this.independent, (settings, edits, pair, older, events = []) => { found = {settings, edits, pair, events, older}; throw Error('enough') }) } catch { /* the action itself says what is wrong with a file */ }
       return found
     }
     const e = method === 'undo' ? this.past.at(-1) : method === 'redo' ? this.future.at(-1) : method === 'swapBaseline' ? this.baseline : null
-    return e && !e.inventory ? {settings: {...e.settings, gravity: e.generatedAt}, edits: e.edits, pair: e.due?.resetSections ? crownPair : e.pair, events: e.events ?? []} : null
+    return e && !e.inventory ? {settings: {...e.settings, gravity: e.generatedAt, ...e.formedWith}, edits: e.edits, pair: e.due?.resetSections ? crownPair : e.pair, events: e.events ?? [], older: e.older} : null
   }
-  /** Lays the guides that `generate` was waiting for. While `waits` is on, a case whose locs still have to grow is only noted in `due`.
+  /** The day on which growing was stopped becomes the day of the case that waits for its guides.
+   * @param {number} day - that day [day]
+   * @returns {undefined} changes the case; its guides are still missing
+   * @equation none, bookkeeping
+   * @source this file
+   * @limits none
+   */
+  stayOn(day) {
+    if (day === this.settings.ageDays) return
+    const settings = {...this.settings, ageDays: day}
+    Object.assign(this, this.chosenThen(settings, this.events), {settings})
+  }
+  /** Takes up the guides that `generate` was waiting for. While `waits` is on, a case whose locs still have to grow or to find their place at rest is only noted in `due`.
    * @param {number} [day] - day on which growing was stopped: the case stays on it [day]
    * @returns {undefined} changes the case
    * @equation none, bookkeeping
@@ -481,11 +528,8 @@ export class Simulation {
   finish(day = this.settings.ageDays) {
     const {due, waits} = this
     if (!due) return
+    this.stayOn(day)
     this.due = null; this.waits = false
-    if (day !== this.settings.ageDays) {
-      const settings = {...this.settings, ageDays: day}
-      Object.assign(this, this.chosenThen(settings, this.events), {settings})
-    }
     try { this.generate(due) } finally { this.waits = waits }
     if (due.play) this.play()
   }
@@ -494,14 +538,16 @@ export class Simulation {
     // What an older change still had to do is done with this one.
     resetSections ||= !!this.due?.resetSections
     this.due = null
-    // On a head of another width a loc can be split the other way, so its halves can have other neighbours.
-    if (!resetSections && grown(this.settings) && this.events.some(changes)) {
+    // Where the chosen locs are no neighbours on this head, it has its first two again. On a head of another width a loc can be
+    // split the other way, and a loc that was split or parted anew has no place among locs of the older kind.
+    if (!resetSections) {
       const grid = this.gridOf(), [a, b] = this.pair.map(id => grid.find(c => c.id === id))
       resetSections = !a || !b || !adjacent(a, b)
     }
     // Hairs are known by the number of their hole in a loc. In a loc that was made of others the same number means another hole.
     const made = new Map(this.inventory.map(h => [h.id, h.was?.key]))
-    if (this.waits && this.ungrown({settings: this.settings, edits: this.edits, pair: resetSections ? crownPair : this.pair, events: this.events}).length) { this.due = {resetSections}; return }
+    const of = {settings: this.settings, edits: this.edits, pair: resetSections ? crownPair : this.pair, events: this.events}
+    if (this.waits && (this.ungrown(of).length || this.unlaid(of))) { this.due = {resetSections}; return }
     this.carried = null
     // A square of scalp has no locs that could meet.
     this.awaiting = meets(this.settings) && this.owners().length ? {} : null
@@ -515,7 +561,7 @@ export class Simulation {
     if (this.independent) this.settings.patch = true
     this.older = false
     this.rests = this.glanced = null
-    this.inventory = this.guides(this.settings, this.edits, resetSections ? crownPair : this.pair, false, this.events)
+    this.inventory = this.guides(this.settings, this.edits, of.pair, false, this.events)
     this.archive.clear()
     if (resetSections) { this.pair = crownPair.slice(); this.selected = '' }
     this.crop()
@@ -929,12 +975,16 @@ export class Simulation {
     if (regrid) {
       this.edits = {}
       this.notice('The scalp was parted again. Undo brings the previous locs back.')
-    } else if (next.pattern === evenly) Object.assign(this, this.chosenThen(next, this.events))
+    } else if (this.parts(next)) Object.assign(this, this.chosenThen(next, this.events))
     if (key === 'seed') this.regroupAll()
     Object.assign(this.settings, change)
     if (key === 'slack') { this.relink(); this.measure(); this.touch('state'); return }
     this.generate({resetSections: regrid})
   }
+
+  // Can the sections of the head be others with these settings, although it has the same number of locs? In an even parting they
+  // depend on the hair. And only locs of real hairs can be split, combined or parted anew, so without them such locs are gone.
+  parts(next) { return next.pattern === evenly || grown(next) !== grown(this.settings) }
 
   // Several settings at once, generated once.
   setTogether(patch) {
@@ -945,7 +995,7 @@ export class Simulation {
     const bare = sameValue(withoutScalp(next), withoutScalp(this.settings)) && !scalpKeys.some(key => next[key] !== this.settings[key] && this.shapes(key))
     if (!bare) this.keepCare(next)
     if (next.seed !== this.settings.seed) this.regroupAll()
-    if (!regrid && next.pattern === evenly) Object.assign(this, this.chosenThen(next, this.events))
+    if (!regrid && this.parts(next)) Object.assign(this, this.chosenThen(next, this.events))
     this.settings = next
     if (bare) { this.reskin(); return }
     if (regrid) this.edits = {}
@@ -1040,18 +1090,11 @@ export class Simulation {
     const {events} = this, hands = this.handsToday()
     return hands.length ? checkEvents([...events, ...hands]) : events
   }
-  // What hands did to single hairs of grown locs since the head was last grown, as events of today without a number.
+  // What hands did to single hairs of grown locs since the head was last grown, as events of today without a number. In a view
+  // whose first locs still grow there is no scalp yet, and no hand has been there.
   handsToday() {
-    const {living, settings: s} = this, lost = grown(s) && living ? living.lost().filter(e => e.stubMm < Infinity) : []
-    const groups = new Map()
-    for (const {owner, serial, state, stubMm, kept} of lost) {
-      const out = state === 'out', name = [owner, out, kept].join()
-      // A root that let go while its loc was pulled stays in the loc like a hair that fell by itself. What a hand pulled out of it is gone.
-      if (!groups.has(name)) groups.set(name, {day: s.ageDays, kind: out ? 'pluck' : 'snap', where: {locs: [owner]}, holes: [], away: kept ? 2 : 1, ...(out ? {} : {leftMm: []})})
-      const {holes, leftMm} = groups.get(name)
-      holes.push(serial); leftMm?.push(stubMm)
-    }
-    return [...groups.values()]
+    const {living, settings: s} = this, lost = grown(s) && living?.scalp ? living.lost().filter(e => e.stubMm < Infinity) : []
+    return handsOf(lost, s.ageDays)
   }
   /** Whether the hair of this view takes notice of what is done on certain days.
    * @returns {boolean} true for locs that are made of their own hairs; the square of scalp always does [none]
@@ -1212,14 +1255,15 @@ export class Simulation {
   }
   noteOpened() { this.openedDraws.add(this.settings.productionKey); this.openedSeeds.add(this.settings.seed) }
 
-  buildPlan(scope = this.scope) {
+  // `from` is any number: other numbers give other trials. Without one they follow from the head itself, as in older plans.
+  buildPlan(scope = this.scope, from = null) {
     this.scope = scope
     const s = this.settings
     if (scope === 'growth' && !s.arealRoots) throw Error('This older case has no individual hairs. Load a preset first.')
     this.noteOpened()
     this.study = scope === 'growth'
-      ? drawPlan(s, this.locks, this.pair, this.edits, firstUnused(s.productionKey, this.openedDraws), this.events)
-      : plan(s, this.locks, specs, scope === 'seeds', this.pair, this.edits, unusedRound(s.seed, this.openedSeeds), this.events)
+      ? drawPlan(s, this.locks, this.pair, this.edits, firstUnused(s.productionKey, this.openedDraws, from ?? s.productionKey), this.events)
+      : plan(s, this.locks, specs, scope === 'seeds', this.pair, this.edits, unusedRound(s.seed, this.openedSeeds, from ?? 0), this.events)
     this.baseline ??= this.entry('Baseline')
     this.touch('state')
   }
@@ -1529,7 +1573,7 @@ export class Simulation {
     this.targetPosition.copy(this.position)
     this.targetRotation.copy(this.rotation)
   }
-  /** Ends the time that ran for a hand: skin, locs, single hairs and test hairs go to their places at once, if they are not there yet.
+  /** Ends the time that ran for a hand: skin, locs, single hairs and test hairs go to their places at once, if they are not there yet. Loose hairs have fallen by then.
    * @returns {undefined} changes the case
    * @equation balance of the skin under locs in their places, see `still` and `homeward`
    * @source lab/scalp/host.js, lab/scalp/rods.js
@@ -1537,6 +1581,7 @@ export class Simulation {
    */
   comeHome() {
     const {living, solver, released} = this
+    living.pieces = []
     solver.homeward()
     if (!living.scalp.quiet) {
       living.still(this.bearing, released)
@@ -2368,10 +2413,13 @@ export class Simulation {
   cutHair({serial, arcMm}) {
     const {living} = this
     if (!living) throw Error('This head does not give way. Hairs are cut on the living scalp.')
-    const {steps} = this
+    // A cut that is refused leaves the hair in its place and makes no step to undo. Where no hair stands, `takeHair` says why.
+    const {steps} = this, fits = long => { if (!(arcMm > 0 && arcMm < long)) throw Error('This hair is ' + long.toFixed(1) + ' mm long.') }
+    const known = typeof serial === 'string' ? 0 : this.hairReadings(serial).length ?? this.hairOf(this.find(this.active)).userData.lengths?.[serial]
+    if (known) fits(known)
     this.takeHair(serial)
-    const f = this.currentHair(), long = materialLength(f)
-    if (!(arcMm > 0 && arcMm < long)) throw Error('This hair is ' + long.toFixed(1) + ' mm long.')
+    const f = this.currentHair()
+    fits(materialLength(f))
     this.stepSince(steps)
     const {forceN} = living.scalp.cut({kind: 'hair', loc: f.owner, serial, arcMm})
     this.afterHand(living.take(this.released))
@@ -2552,6 +2600,22 @@ export class Simulation {
       startLoose: h.history?.baseLoose ?? h.traits.growth, loose: h.history?.loose ?? h.traits.growth, rate: h.history?.rate ?? s.rate}
   }
 
+  /** What a loc of another case says about itself, without that case being on screen.
+   * @param {object} of - that case: settings, own values of single locs (`edits`) and what is done to it (`care`) [as in lab/settings.js]
+   * @param {string} [id] - name of the loc [none]
+   * @returns {any} the same as `growthOf` gives for a loc that is made of its own hairs; null when that case has none of this name [mm, g, days]
+   * @equation none, bookkeeping
+   * @source lab/hair/summary.js, lab/hair/ties.js
+   * @limits null for the older kind of locs. The loc and the ones beside it grow for it, up to nine of them
+   */
+  growthIn({settings, edits, care}, id = this.active) {
+    if (!grown(settings)) return null
+    const grid = this.gridOf({settings, edits, events: care}), own = grid.find(g => g.id === id)
+    if (!own) return null
+    const of = cells => sectionsOf(settings, edits, care, cells).map(x => x.h), [h] = of([own])
+    return {id, ...summaryOf(h, settings), neighbours: neighboursOf(h, of(grid.filter(g => g.id !== id && adjacent(h, g))), settings)}
+  }
+
   // What one loc is made with: drawn by chance or set by hand.
   traitsOf(id = this.active) {
     const h = this.find(id), {history} = h
@@ -2707,6 +2771,8 @@ export class Simulation {
       ...(this.events.length ? {events: this.events} : {}),
       // A hair that has gone back into the surface of its loc is no longer chosen.
       released: this.released, hairIdNow: this.released.some(r => r.id === this.hair) || this.pulled.find(this.hair) ? this.hair : '', gripPercent: this.gripPercent, showProbes, staticPose: this.staticPose,
+      // Which laws have grown it. With a higher number than its own an older LocLab knows that it can't understand everything in here.
+      grownBy: generatorVersion,
       settings: {...s}, scope: this.scope, generatedAt: this.generatedAt, ...(this.living ? {formedWith: {...this.formedWith}} : {}), changed: this.changed, locks: [...this.locks],
       edits: this.edits, pair: this.pair.slice(), shift: this.shift, selected: this.selected, strands: own(strands),
       background: own(s.patch ? this.inventory.filter(h => !this.pair.includes(h.id)) : []), head: this.head(), ticks: this.ticks, camera,
@@ -2724,25 +2790,27 @@ export class Simulation {
     const now = this.inventory.length ? this.entry('Open file') : null
     // The clock stops before the file is read. While it ends, locs go to their places, and that would overwrite the lines from the file.
     this.halt()
+    const {changed} = record
     let c, archive, scalp = null, pulled = []
     try {
       c = checkedPose(record, this.independent, make)
-      for (const h of c.inventory) {
+      if (c.regrown) { record = withoutPose(record); archive = new Map() }
+      else for (const h of c.inventory) {
         h.line = c.lines.get(h.id).map(p => p.slice())
         if (c.velocities.has(h.id)) h.velocity = c.velocities.get(h.id)
         if (c.rolls.has(h.id)) h.roll = c.rolls.get(h.id)
         if (c.feeds.has(h.id)) h.feed = c.feeds.get(h.id)
       }
-      ({archive} = checkedAttachments(record, c))
+      if (!c.regrown) ({archive} = checkedAttachments(record, c))
       if (this.living && record.scalp) { scalp = readHost(record.scalp); pulled = readPulled(record.pulled ?? [], c.inventory) }
     } catch (error) {
       if (now) this.bringBack(now)
       throw error
     }
-    const {legacy} = c, settings = this.dressed(c.settings), plain = this.living && !hasScalp(record.settings)
+    const {legacy, regrown} = c, settings = this.dressed(c.settings), plain = this.living && !hasScalp(record.settings)
     this.awaiting = this.due = null
     Object.assign(this, {
-      older: c.older, rests: c.rests, glanced: null, inventory: c.inventory, settings, locks: new Set(plain ? [...c.locks, ...scalpKeys] : c.locks), edits: c.edits, pair: c.pair.slice(), selected: record.selected || '',
+      older: c.older, rests: c.rests, glanced: null, inventory: c.inventory, settings, locks: new Set(plain ? [...c.locks, ...scalpKeys] : c.locks), edits: c.edits, pair: c.pair.slice(), selected: !regrown || c.pair.includes(record.selected) ? record.selected || '' : '',
       events: c.events,
       staticPose: record.staticPose ?? (!record.changed && record.ticks === 0 && settings.gravity === 9.81),
       generatedAt: c.gravity, formedWith: c.formedWith, changed: legacy ? true : !!record.changed, ticks: record.ticks, shift: record.shift.slice(),
@@ -2753,14 +2821,15 @@ export class Simulation {
     this.targetPosition.copy(this.position); this.targetRotation.copy(this.rotation)
     this.crop()
     this.pulled.restore(pulled)
-    this.probes = legacy ? makeProbes(this.owners()) : record.probes
-    if (legacy) anchor(this.probes, this.owners(), this.head())
+    this.probes = legacy || regrown ? makeProbes(this.owners()) : record.probes
+    if (legacy || regrown) anchor(this.probes, this.owners(), this.head())
     try { this.replantFile(scalp) } catch (error) {
       if (now) this.bringBack(now)
       throw error
     }
     if (now) { if (!now.due) this.remember(now); this.future.length = 0 }
     if (plain) this.notice('This file is from before the living scalp. It got the usual scalp, and all its settings are locked.')
+    else if (regrown) this.notice('This case is from ' + (record.grownBy > generatorVersion ? 'a newer' : 'an older') + ' version. Its locs were grown anew and can look different.' + (changed ? ' What you had pulled is at rest again.' : ''))
     else if (this.living && !Object.hasOwn(record.settings, 'hangs')) this.notice('This file is from before locs hung by their own weight, so they stand in the arches of that time. “Let the hair hang” in the Tools card brings them down.')
     this.publish(); this.measure(); this.noteOpened(); this.touch('state')
     if (this.living && record.settling) { this.stir(); this.runOut() }

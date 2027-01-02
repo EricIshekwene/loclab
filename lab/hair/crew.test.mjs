@@ -49,4 +49,4 @@ test('a case that waits for its locs is the same afterwards as one that grows th
  forgetTold();assert.equal(waits.ungrown(waits.coming('look',[{ageDays:33}])).length,2);assert.equal(waits.coming('grow',[{ageDays:33}]),null)
  const file=JSON.parse(JSON.stringify(waits.snapshot({camera:{center:[0,0,0],height:200,pitch:0,yaw:0}}))),empty=new Simulation(engine,'pair').open({'hair.on':true}),next=empty.coming('restore',[file]);forgetTold();assert.equal(next.settings.ageDays,90);assert.equal(empty.ungrown(next).length,2);assert.equal(empty.settings.ageDays,0);assert.equal(empty.coming('restore',[{}]),null)
 })
-test('an old case never waits',()=>{const c=new Simulation(engine,'pair').open({});c.waits=true;c.grow({ageDays:40});assert.equal(c.due,null);assert.equal(c.settings.ageDays,40);assert.deepEqual(c.ungrown(),[])})
+test('an old case has nothing to grow, so it never waits for that',()=>{const c=new Simulation(engine,'pair').open({hangs:false});c.waits=true;c.grow({ageDays:40});assert.equal(c.due,null);assert.equal(c.settings.ageDays,40);assert.deepEqual(c.ungrown(),[])})

@@ -31,7 +31,8 @@ export interface Window {
 }
 // `under`: a loc stands at `center`.
 export interface WindowAsk {center: number[]; toward: number[]; sideMm: number; under: boolean; refine: boolean; width: number; depth: number; sections: {id: string; box: number[]; openings: Openings}[]}
-export interface PieceAsk {box: number[]; open: boolean[]; refine: boolean; width: number; depth: number; openings: Openings | null}
+// `areas`: the root areas that the piece carries, each with the openings of its hairs.
+export interface PieceAsk {box: number[]; refine: boolean; width: number; depth: number; areas: {box: number[]; openings: Openings | null}[]}
 export type ToScalp =
   | {kind: 'patterns'}
   | {kind: 'pores'; ticket: number; sets: Openings[]}
@@ -60,9 +61,22 @@ function rootsOf(box: number[], openings: Openings, {refine, width, depth, setti
   for (let k = 0; k < count; k++) if (phase[k] === 4) records.phase[k] = 4
   return records
 }
-function piece({box, open, openings}: PieceAsk, head: Head): Piece {
-  const records = openings?.count ? rootsOf(box, openings, head) : null
-  return block({surface: skinOf(head), tissueAt, settings: head.settings, box, open, records, path: records ? folliclePath : null, seed: glandSeed(box, head.seed)})
+// The roots of several areas in one list. Every value that belongs to a root stands in an array with one or more numbers for each.
+function joined(lists: Records[]): Records | null {
+  const [first, ...more] = lists
+  if (!more.length) return first ?? null
+  const count = lists.reduce((sum, l) => sum + l.count, 0)
+  return Object.fromEntries(Object.entries(first).map(([name, value]) => {
+    if (!ArrayBuffer.isView(value)) return [name, value]
+    const parts = lists.map(l => l[name as 'u']), all = new (value.constructor as Float64ArrayConstructor)(parts.reduce((sum, p) => sum + p.length, 0))
+    let at = 0
+    for (const p of parts) { all.set(p, at); at += p.length }
+    return [name, all]
+  }).concat([['count', count]])) as Records
+}
+function piece({box, areas}: PieceAsk, head: Head): Piece {
+  const records = joined(areas.flatMap(({box, openings}) => openings?.count ? [rootsOf(box, openings, head)] : []))
+  return block({surface: skinOf(head), tissueAt, settings: head.settings, box, records, path: records ? folliclePath : null, seed: glandSeed(box, head.seed)})
 }
 function windowIn({center, toward, sideMm, under, sections}: WindowAsk, head: Head): Window {
   const sets = sections.flatMap(({id, box, openings}) => openings.count ? [{id, records: rootsOf(box, openings, head), seed: glandSeed(box, head.seed)}] : [])

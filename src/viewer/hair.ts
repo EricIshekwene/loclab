@@ -235,6 +235,13 @@ export class HairLayer {
     this.shadowChanged = true
   }
 
+  // Where all joints are now, in the order of `setPose`.
+  get pose() {
+    const out = new Float32Array(this.locs.reduce((sum, l) => sum + l.live.length, 0))
+    this.locs.reduce((at, l) => { out.set(l.live, at); return at + l.live.length }, 0)
+    return out
+  }
+
   private enclose(loc: Loc) {
     const {live, info} = loc
     // All around a square of scalp, from below the skin up to the ends of its hair.
@@ -367,8 +374,8 @@ export class HairLayer {
       const cut = this.cuts.get(loc.id)
       if (cut) { const [a, b] = this.jointsOf(cut, drawn.length, drawn.rest.length / 3); u.uCut.value.set(a || -1e4, cut[1] < drawn.length ? b : 1e5) } else u.uCut.value.set(-1e4, 1e5)
       u.uRow.value = loc.row; u.uJoints.value = drawn.rest.length / 3 - 1; u.uMoved.value = loc.moved; u.uSwell.value = loc.swell; u.uRadius.value = loc.info.radius * loc.swell; u.uOval.value = section.body?.flat ?? 1; u.uGrown.value = !!section.body
-      // Of a loc of real hairs only the outline lights up: its hairs are what one wants to see.
-      if (u.uTint) u.uTint.value = (this.lit.get(loc.id) ?? 0) * (section.body ? .18 : 1)
+      // Of a loc of real hairs only the outline lights up: its hairs are what one wants to see. From near that is so for every loc.
+      if (u.uTint) u.uTint.value = (this.lit.get(loc.id) ?? 0) * (section.body ? .18 : 1 - .7 * THREE.MathUtils.smoothstep(loc.density, 5, 14))
       if (u.uFeltAt) feltOn(loc.info.radius, loc.info.length, loc.row, u.uFeltAt.value)
     }
     for (const p of parts) {

@@ -8,15 +8,17 @@ import {CameraRig, directions, lens, type Direction, type Insets, type View} fro
 import {Beads} from './beads'
 import {Extras} from './extras'
 import {feltComes, feltReady, loadFelt} from './felt'
-import {HairLayer, layers, type Layer} from './hair'
+import {HairLayer, layers, type Cut, type Layer} from './hair'
+import {between, wayHome} from './homing'
 import {Hull} from './hull'
 import {frameUniforms} from './hair-materials'
 import {loadHead, shelterHead} from './head'
 import {Pieces} from './piece'
+import {Room} from './room'
 import {Lights, lightUniforms, type LightName} from './light'
 import {layerNow, setHeadSize, setSkin} from './scalp'
 import {ScalpShade} from './scalp-shade'
-import {sideBySide, Turns} from './turns'
+import {clearSide, inFront, sideBySide, Turns} from './turns'
 import {Skins} from './skin'
 import type {Section} from './section'
 import {ScalpWindow} from './window'
@@ -37,6 +39,7 @@ export interface Ray { origin: number[]; direction: number[] }
 export interface Aim { ray: Ray; tolerance: number; pixel: number; skin: number }
 // What a drag takes hold of. For a single hair it is the hair that is aimed at.
 export interface Grip { kind: Tool | 'loc'; id?: string; index?: number; aim?: Aim }
+type Shown = NonNullable<ReturnType<HairLayer['find']>>
 export interface Events {
   want(jobs: Wanted[]): void
   // The hairs of a loc of real hairs where it is cut through.
@@ -60,6 +63,8 @@ export interface Events {
   trouble(message: string): void
   // A part of the picture can't be had, and the rest goes on without it.
   missing(what: string): void
+  // So many locs are cut off in the picture, because they would hang in front of the root that one looks at.
+  parted?(locs: number): void
 }
 
 const software = /swiftshader|llvmpipe|softpipe|software|basic render/i
@@ -240,6 +245,7 @@ export class Viewer {
   // ---- Showing the simulation -----------------------------------------------------
 
   setStrands(message: Strands) {
+    this.homing = null
     // While a slider moves, the hairs on screen follow it as well as they can. The true ones are made when it has stopped.
     if (message.preview && !message.rows.some(r => r.plot)) { this.lookAt(message); return false }
     const first = !this.strands, other = this.strands?.workspace !== message.workspace || this.strands?.settings.patch !== message.settings.patch
@@ -252,6 +258,8 @@ export class Viewer {
     this.sheltered = false
     this.arrange()
     this.place(message.pose)
+    // At a root one goes on looking at it, and other locs may hang in front of it now.
+    if (this.root) this.part(this.root.id, this.rig.destination.to)
     this.extras.set(message.pose, message.rows)
     this.showScalp(message.pose)
     // Single hairs need a shadow picture that fits closely around them.
@@ -298,11 +306,25 @@ export class Viewer {
   // The square of scalp on show, when there is one instead of locs.
   private get plot() { return this.strands?.rows.find(r => r.plot) ?? null }
   setPose(pose: Pose) {
-    if (pose.lines && this.strands && pose.build === this.strands.build) { this.hair.setPose(pose.lines); this.beads.place(this.hair.locs); this.sheltered = false; this.posed = performance.now() }
+    const {model} = this, lines = this.strands && pose.build === this.strands.build ? pose.lines : null
+    const from = pose.home && lines && !this.covered && !this.rig.reducedMotion ? {lines: this.hair.pose, place: model.position.clone(), turn: model.quaternion.clone()} : null
+    if (lines) this.lay(lines)
     this.place(pose)
+    this.homing = from && lines ? {from: from.lines, to: lines, place: [from.place, model.position.clone()], turn: [from.turn, model.quaternion.clone()], began: performance.now()} : null
     this.extras.set(pose, this.strands?.rows ?? [])
     this.showScalp(pose)
     this.touch()
+  }
+  private lay(lines: Float32Array) { this.hair.setPose(lines); this.beads.place(this.hair.locs); this.sheltered = false; this.posed = performance.now() }
+  // Hair and head on their way home, after physics was switched off.
+  private homing: {from: Float32Array; to: Float32Array; place: THREE.Vector3[]; turn: THREE.Quaternion[]; began: number} | null = null
+  private goHome() {
+    if (!this.homing) return
+    const {homing: {from, to, place, turn, began}, model} = this, t = Math.min(1, (performance.now() - began) / wayHome), share = t * t * (3 - 2 * t)
+    this.lay(t < 1 ? between(from, to, share, middle.toArray()) : to)
+    model.position.lerpVectors(place[0], place[1], share); model.quaternion.slerpQuaternions(turn[0], turn[1], share); model.updateMatrixWorld(true)
+    if (t === 1) this.homing = null
+    this.touched = performance.now(); this.gathered = 0
   }
   // The skin, and the hairs that are no longer where they grew.
   private showScalp(pose: Pose) {
@@ -384,6 +406,8 @@ export class Viewer {
     const {rig, model} = this, narrow = !open && rig.width - rig.insets.left - rig.insets.right < 300
     const points = open ? this.window.corners().flatMap(p => model.localToWorld(b.fromArray(p)).toArray()) : narrow ? this.besideNames(side) : cornersOf(new THREE.Box3().setFromObject(this.patch.group))
     a.copy(side.up).multiplyScalar(open ? 1 : .3).add(side.out).normalize().applyQuaternion(this.model.quaternion)
+    // The names come with the first picture from there, and that has to show what they name.
+    if (open) this.makeWay()
     this.fly(this.rig.frame(new Float32Array(points), Math.atan2(a.x, -a.y), Math.asin(Math.max(-1, Math.min(1, a.z))), narrow ? 1.1 : 1.25), now)
   }
   // The names point at places near one edge of the cut side. From there 11 mm inwards, from the hair over the skin down into the bone.
@@ -544,14 +568,66 @@ export class Viewer {
   // Does the view still hold what is on show in its middle, without much empty space around it?
   holds() { return !this.survey().strays(.97, 1.15, .004) }
   // Closer to one loc, or to its root.
-  focus(id: string, root = false) { const view = this.near(id, root); if (view) this.fly(view) }
+  focus(id: string, root = false) { const view = this.near(id, root); if (view) { this.fly(view); if (root) this.part(id, view) } }
   near(id: string, root = false): View | null {
     const loc = this.hair.find(id)
     if (!loc) return null
     const points: number[] = [], p = new THREE.Vector3(), {live} = loc, end = root ? Math.min(live.length, 12) : live.length
     for (let i = 0; i < end; i += 3) around(loc, i, root ? 4 : 6, (x, y, z) => { p.set(x, y, z).applyMatrix4(this.model.matrixWorld); points.push(p.x, p.y, p.z) })
-    const {yaw, pitch} = this.outside(loc.info.normal, root ? .85 : .45)
-    return this.rig.frame(new Float32Array(points), yaw, pitch, root ? 1.2 : 1.12)
+    const {yaw, pitch} = this.outside(loc.info.normal, root ? .85 : .45), all = new Float32Array(points), view = this.rig.frame(all, yaw, pitch, root ? 1.2 : 1.12)
+    if (!root) return view
+    const side = this.overRoot(loc, view)
+    return this.rig.frame(all, side.yaw, side.pitch, 1.2)
+  }
+  // The side from which the root of a loc is seen best. From straight above it other locs often hang over it, and its own hair.
+  private overRoot(loc: Shown, {yaw, pitch, distance}: View) {
+    const {place, out, over} = this.aroundRoot(loc, distance)
+    return clearSide(place, out, over, distance, {yaw, pitch}, [Math.max(this.rig.lowest, -.35), 1.35])
+  }
+  // The root that one looks at from close by, and how much is drawn of the locs that would hang in front of it all the same. They
+  // are there for the simulation, and come back into the picture with the next view.
+  private root: {id: string; tall: number; cuts: Map<string, Cut>} | null = null
+  private part(id: string, view: Pick<View, 'yaw' | 'pitch' | 'target' | 'distance' | 'lens'>) {
+    const loc = this.hair.find(id)
+    if (!loc) return this.leaveRoot()
+    const {yaw, pitch, target, distance, lens} = view, eye = [target.x + distance * Math.sin(yaw) * Math.cos(pitch), target.y - distance * Math.cos(yaw) * Math.cos(pitch), target.z + distance * Math.sin(pitch)]
+    const {place, over, of} = this.aroundRoot(loc, distance), cuts = new Map<string, Cut>()
+    for (const i of inFront(place, over, eye, 1.5)) {
+      // One that stands there with its own root can't be taken out of the way.
+      const {loc: other, along} = of[i], to = along - 1.5 * other.info.radius
+      if (other !== loc && to > 2) cuts.set(other.id, [0, Math.min(to, cuts.get(other.id)?.[1] ?? Infinity)])
+    }
+    this.root = {id, tall: 2 * distance * Math.tan(THREE.MathUtils.degToRad(lens) / 2), cuts}
+    this.makeWay(); this.sheltered = false
+    this.events.parted?.(cuts.size)
+    this.invalidate()
+  }
+  private leaveRoot() {
+    if (!this.root) return
+    this.root = null; this.makeWay(); this.sheltered = false
+    this.events.parted?.(0)
+    this.invalidate()
+  }
+  // What hangs in front of an open window, or of a root that somebody looks at, is drawn only up to there.
+  private makeWay() { this.hair.setCuts(!this.window.open && this.root ? this.root.cuts : this.window.cuts(this.hair.locs)) }
+  private aroundRoot(loc: Shown, distance: number) {
+    const {model} = this, p = new THREE.Vector3(), root = new THREE.Vector3().fromArray(loc.live), over: number[] = [], of: {loc: Shown; along: number}[] = []
+    const out = new THREE.Vector3().fromArray(loc.info.normal), side = a.set(0, 0, 1).cross(out).lengthSq() > .1 ? a.normalize().clone() : new THREE.Vector3(1, 0, 0), up = out.clone().cross(side)
+    // A ring around it, as wide as the loc, and its middle, a little above the skin.
+    const place = Array.from({length: 7}, (_, k) => {
+      p.copy(root).addScaledVector(out, .8)
+      if (k) p.addScaledVector(side, 1.1 * loc.info.radius * Math.cos(k * Math.PI / 3)).addScaledVector(up, 1.1 * loc.info.radius * Math.sin(k * Math.PI / 3))
+      return p.applyMatrix4(model.matrixWorld).toArray() as number[]
+    })
+    for (const other of this.hair.locs) {
+      const {live} = other
+      for (let i = 0, along = 0; i < live.length; i += 3) {
+        if (i) along += Math.hypot(live[i] - live[i - 3], live[i + 1] - live[i - 2], live[i + 2] - live[i - 1])
+        if (other === loc && along < 14 || p.fromArray(live, i).distanceToSquared(root) > (distance + 10) ** 2) continue
+        p.applyMatrix4(model.matrixWorld); over.push(p.x, p.y, p.z, .97 * other.info.radius); of.push({loc: other, along})
+      }
+    }
+    return {place, out: out.applyQuaternion(model.quaternion).toArray() as number[], over, of}
   }
   // Looking at a place on the head from outside of it.
   private outside(normal: ArrayLike<number>, lift: number) {
@@ -569,6 +645,7 @@ export class Viewer {
     this.fly(this.rig.frame(new Float32Array(out), yaw, pitch, 1.25))
   }
   fly(view: Partial<View>, now = false) {
+    this.leaveRoot()
     const time = performance.now()
     now ||= this.covered
     this.rig.fly(view, time, now ? 1 : 420)
@@ -653,6 +730,34 @@ export class Viewer {
   locate(p: ArrayLike<number>) {
     const spot = this.rig.project(b.set(p[0], p[1], p[2]).applyMatrix4(this.model.matrixWorld))
     return {...spot, inside: spot.depth > 0 && spot.x > 0 && spot.y > 0 && spot.x < this.size.width && spot.y < this.size.height}
+  }
+  // What lies where in the picture, for a label that should hide little of it: the face counts most. Of the loc `resting` it is
+  // the line at rest that counts, because it falls back there.
+  room(resting = '') {
+    const {width, height} = this.size, room = new Room(width, height), {rig, settings} = this, hull = this.headHull, dense = (depth: number) => rig.density(Math.max(1, depth))
+    if (!settings.patch && hull) {
+      const eye = this.toModel(rig.camera.position)
+      for (let pitch = -84; pitch <= 84; pitch += 8) for (let yaw = -180, step = Math.min(90, 8 / Math.cos(pitch * Math.PI / 180)); yaw < 180; yaw += step) {
+        const p = pitch * Math.PI / 180, q = yaw * Math.PI / 180, x = Math.sin(q) * Math.cos(p), y = -Math.cos(q) * Math.cos(p), z = Math.sin(p), far = hull.along(x, y, z)
+        const px = hull.x + far * x, py = hull.y + far * y, pz = hull.z + far * z, toward = Math.hypot(eye.x - px, eye.y - py, eye.z - pz)
+        if (x * (eye.x - px) + y * (eye.y - py) + z * (eye.z - pz) < .1 * toward) continue
+        const spot = this.locate([px, py, pz])
+        room.mark(spot.x, spot.y, 8 * dense(spot.depth), Math.abs(yaw) < 42 && pz > -68 && pz < 50 ? 3 : .35)
+      }
+    } else if (settings.patch) for (const {root: [x, y, z], box: [u, v, w, h], plot, length} of this.strands?.rows ?? []) {
+      const wide = Number(settings.width ?? 1), long = Number(settings.depth ?? 1), outer = Math.hypot(x / wide, (y - 8) / long, z - 53), deep = this.patch.thickness || 14
+      for (const r of [outer - deep, outer - deep / 2, outer, ...(plot ? [outer + length / 2] : [])]) for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) {
+        const a = u + i * w / 4, b = v + j * h / 4, spot = this.locate([wide * r * Math.sin(a), 8 + long * r * Math.sin(b) * Math.cos(a), 53 + r * Math.cos(b) * Math.cos(a)])
+        room.mark(spot.x, spot.y, outer * Math.max(w, h) / 7 * dense(spot.depth), .5)
+      }
+    }
+    for (const {id, live, rest, info} of this.hair.locs) {
+      if (info.plot) continue
+      const line = id === resting ? rest : live
+      let last = this.locate(line), i = 3
+      for (; i < line.length; i += 3) { const spot = this.locate([line[i], line[i + 1], line[i + 2]]); room.band(last, spot, Math.max(4, info.radius * dense(spot.depth)), 1); last = spot }
+    }
+    return room
   }
   toModel(world: THREE.Vector3) { return world.clone().applyMatrix4(inverse.copy(this.model.matrixWorld).invert()) }
   modelRay(x: number, y: number) {
@@ -1005,7 +1110,9 @@ export class Viewer {
     const passed = now - this.last, dt = this.wasMoving ? Math.min(2, Math.max(.001, passed / 1000)) : 1 / 60, continuous = this.wasMoving && passed < 5000
     this.last = now
     const flying = this.rig.tick(now, dt)
+    this.goHome()
     if (flying) this.events.view()
+    else if (this.root && this.rig.tall > 3 * this.root.tall) this.leaveRoot()
     if (this.lightUp() || flying) { this.touched = performance.now(); this.gathered = 0 }
     // Before the first complete picture, what arrives is no motion that has to look smooth.
     const from = performance.now(), filled = !(this.filling && this.hair.waits), moving = flying || this.dragging || (filled && from - this.touched < 140), filling = !moving && this.filling
@@ -1138,8 +1245,7 @@ export class Viewer {
     } else { this.fitTargets(this.scale); rig.jitter = {x: 0, y: 0}; rig.apply(); lightUniforms.uSpin.value = 0 }
     // Too slow for every step of a motion, so the last shade stays until it ends.
     if ((still || filling) && !this.sheltered && (this.head || this.settings.patch) && this.hair.locs.length) {
-      // Locs that hang in front of an open window are shown only up to there.
-      this.hair.setCuts(this.window.cuts(this.hair.locs))
+      this.makeWay()
       if (this.head && !this.settings.patch) {
         const {lines, radii} = this.hair.bodies()
         shelterHead(this.head, lines, radii)
@@ -1151,7 +1257,7 @@ export class Viewer {
     const height = this.size.height * this.ratio
     this.hair.update(rig.camera, height, model.matrixWorld, still ? 1 : this.quality, this.fixedLevel, this.scale * this.finer)
     // No shadow on the ground before something stands on it.
-    this.floor.update(rig.pitch, rig.density(), !this.settings.patch && this.headLoaded)
+    this.floor.update(rig.pitch, rig.density(), !!this.head?.visible)
     // The studio turns with the viewer, so the light is good from all sides.
     if (this.lights.follow(rig.yaw, rig.pitch)) this.hair.shadowChanged = true
     // The first shapes already cast the shadows of the finished locs.

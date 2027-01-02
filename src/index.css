@@ -111,6 +111,8 @@
 }
 
 /* More is waiting below the lower edge of a card. */
+/* The band of light over a bar whose end nobody knows. */
+@keyframes band { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
 @utility fading { mask-image: linear-gradient(to top, transparent, #000 2.5rem); }
 
 @media (prefers-reduced-motion: reduce) {

@@ -3,12 +3,14 @@
 import { Progress as ProgressPrimitive } from "@base-ui/react/progress"
 import { cn } from "cn"
 
+// `waits`: nothing tells how long this part takes. A band of light runs over the bar, so nobody thinks that it has stopped.
 function Progress({
   className,
   children,
   value,
+  waits = false,
   ...props
-}: ProgressPrimitive.Root.Props) {
+}: ProgressPrimitive.Root.Props & { waits?: boolean }) {
   return (
     <ProgressPrimitive.Root
       value={value}
@@ -19,6 +21,7 @@ function Progress({
       {children}
       <ProgressTrack>
         <ProgressIndicator />
+        {waits && <span aria-hidden data-slot="progress-band" className="absolute inset-y-0 left-0 w-2/5 animate-[band_1.6s_ease-in-out_infinite] bg-linear-to-r from-transparent via-orange to-transparent motion-reduce:hidden" />}
       </ProgressTrack>
     </ProgressPrimitive.Root>
   )

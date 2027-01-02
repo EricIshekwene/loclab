@@ -28,8 +28,8 @@ export function Layers({screen}: {screen: Screen}) {
     let over = false
     const place = () => {
       const {viewer} = lab, all = viewer.layerNames
-      // The names come together with the first picture that shows their layers.
-      if (all !== found) return () => { if (!over) setFound(all) }
+      // The names come together with the first picture that shows their layers. On the way there it doesn't yet.
+      if (all !== found) return all.length && viewer.rig.flying ? undefined : () => { if (!over) setFound(all) }
       if (all.length > 1 && !viewer.rig.busy && !viewer.dragging) {
         const rise = viewer.locate(all[0].point).y - viewer.locate(all.at(-1)!.point).y
         if (Math.abs(rise) > 6) setBoneUp(rise > 0)

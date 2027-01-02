@@ -7,7 +7,7 @@ import {valuesOf} from '#lab/hair/settings.js'
 import {Popover, PopoverContent, PopoverTitle, PopoverTrigger} from '@/components/ui/popover'
 import {useCase, useDay, useSettings} from '@/state/lab'
 import {about} from '@/state/time'
-import {BothDays} from './both-days'
+import {BothDays, folds} from './both-days'
 import {marksOf, useEvents} from './care'
 import {Hint} from './hint'
 import {SettingRow} from './setting-row'
@@ -38,11 +38,10 @@ function Mark({day, left}: {day: number; left: string}) {
         <div className="flex items-start gap-3">
           <span className="grid size-9 shrink-0 place-items-center rounded-full bg-accent text-primary"><Tornado className="size-4.5" aria-hidden /></span>
           <div className="grid gap-0.5"><PopoverTitle className="font-semibold">Usual retwist on day {day.toLocaleString('en')}</PopoverTitle>
-            <p className="text-xs text-muted-foreground">{about(day)[0].toUpperCase() + about(day).slice(1)}{day > now ? ', still to come' : ''}. The days follow from the habit below and are never exactly the same number of weeks apart.</p></div>
+            <p className={`text-xs text-muted-foreground ${folds}`}>{about(day)[0].toUpperCase() + about(day).slice(1)}{day > now ? ', still to come' : ''}. The days follow from the habit below and are never exactly the same number of weeks apart.</p></div>
         </div>
         <BothDays day={day} />
-        <SettingRow name={every} />
-        <SettingRow name={by} />
+        <div className={`grid gap-3 ${folds}`}><SettingRow name={every} /><SettingRow name={by} /></div>
       </PopoverContent>
     </Popover>
   )

@@ -35,6 +35,13 @@ test('start: help', async ({app}) => {
     await expect(box).toBeVisible(); await expect(box).toContainText(words)
     await page.keyboard.press('Escape'); await expect(box).toBeHidden()
   }
+  // The title and the way out stay while the text runs, and all keys stand on one line below each other.
+  await app.menu(/^How LocLab works/, 'How LocLab works')
+  const help = page.getByRole('dialog', {name: 'How LocLab works'})
+  await help.locator('.scroller').evaluate(e => { e.scrollTop = e.scrollHeight })
+  await expect(help.getByRole('heading', {name: 'How LocLab works'})).toBeInViewport({ratio: 1}); await expect(help.getByRole('button', {name: 'Close'})).toBeInViewport({ratio: 1})
+  if (!app.phone) { await expect(help.getByText('Redo', {exact: true})).toHaveCount(1); expect(new Set(await help.locator('dd').evaluateAll(list => list.map(e => Math.round(e.getBoundingClientRect().x))))).toHaveProperty('size', 1) }
+  await page.keyboard.press('Escape'); await expect(help).toBeHidden()
   // The licences of everything that is built in.
   await app.menu(/^What the model can/, 'What the model can')
   const link = page.getByRole('dialog').getByRole('link', {name: 'the free work of others'})
@@ -96,7 +103,7 @@ test('start: the first moments', async ({browser}, {project}) => {
   const grounds = await app.look(async () => {
     const seen = new Set(), {viewer} = lab
     let bald = 0
-    for (let i = 0; i < 400 && !(viewer.headLoaded && viewer.floor.group.visible); i++) { seen.add(`${viewer.headLoaded}:${viewer.floor.group.visible}`); if (viewer.headLoaded && viewer.head.visible && !viewer.hair.locs.length) bald++; await new Promise(r => setTimeout(r, 25)) }
+    for (let i = 0; i < 400 && !(viewer.headLoaded && viewer.floor.group.visible); i++) { seen.add(`${!!viewer.head?.visible}:${viewer.floor.group.visible}`); if (viewer.headLoaded && viewer.head.visible && !viewer.hair.locs.length) bald++; await new Promise(r => setTimeout(r, 25)) }
     return {seen: [...seen], end: viewer.headLoaded && viewer.floor.group.visible, bald}
   })
   expect(grounds.seen).not.toContain('false:true'); expect(grounds.end).toBe(true); expect(grounds.bald, 'looks at a head whose locs are not known yet').toBe(0)
@@ -126,17 +133,18 @@ test('start: a double click means one thing', async ({app}) => {
   await twice(fold); await page.waitForTimeout(400); await expect(fold).toHaveAttribute('aria-expanded', 'false'); await fold.click(); await expect(fold).toHaveAttribute('aria-expanded', 'true')
 })
 
-// The cards told values of another head, or none, until the case had arrived.
+// The cards and the day told values of another head, or none, until the case had arrived.
 test('start: a card before the case is there', async ({browser}, {project}) => {
   let go, held = Promise.resolve()
   const app = await alone(browser, project, '/two-locs', context => context.route(/\/assets\/sim\.worker-[^/]*\.js$/, async route => { await held; await route.continue() })), {page} = app
-  await app.still(); await app.look(() => lab.apply({length: 90})); await app.still()
+  await app.still(); await app.look(() => lab.apply({length: 90, ageDays: 20})); await app.still()
   await expect.poll(() => app.look(() => sessionStorage.getItem('loclab-case')?.includes('"length":90'))).toBe(true)
-  for (const [address, long] of [[page.url(), 90], [null, 151]]) {
+  for (const [address, long, day] of [[page.url(), 90, 20], [null, 151, 0]]) {
     held = new Promise(open => { go = open })
     // A tab that was never there has no case of its own.
     if (address) await page.reload({waitUntil: 'commit'}); else { await app.look(() => sessionStorage.clear()); await page.goto('about:blank'); await page.goto('/two-locs?test', {waitUntil: 'commit'}) }
     await page.waitForFunction(() => window.lab?.viewer, null, {timeout: 30_000})
+    await expect(app.time.getByRole('button', {name: new RegExp(`^Day ${day}\\.`)})).toBeVisible()
     await app.openCard('Hair'); await expect(app.row('length').getByRole('spinbutton')).toHaveValue(String(long)); expect(await app.look(() => !!lab.case)).toBe(false)
     go(); await app.still(); await expect(app.row('length').getByRole('spinbutton')).toHaveValue(String(long)); expect(await app.look(() => lab.state.coming)).toBe(null)
   }
@@ -193,6 +201,15 @@ test('start: what the menu finds', async ({app}) => {
   // Nothing to take back: it is found, and says so.
   while (await app.look(() => lab.case.canUndo)) { await app.look(() => lab.undo()); await app.still() }
   await search('undo'); await expect(options.first()).toHaveText(/Undo\s*nothing to take back/); await expect(options.first()).toHaveAttribute('aria-disabled', 'true')
+  // What can't be used may be pale, but the reason has to be read. The checker of the access tests leaves both out.
+  expect(await options.first().locator('[data-slot=command-shortcut]').evaluate(el => {
+    const brush = document.createElement('canvas').getContext('2d', {willReadFrequently: true}), light = ([r, g, b]) => [r, g, b].map(v => v / 255).map(v => v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4).reduce((sum, v, i) => sum + v * [.2126, .7152, .0722][i], 0)
+    const over = [], alpha = []; for (let at = el; at; at = at.parentElement) { const {backgroundColor, opacity} = getComputedStyle(at); over.unshift([backgroundColor, +opacity]); alpha.push(+opacity) }
+    brush.canvas.width = brush.canvas.height = 1; brush.fillStyle = '#fff'; brush.fillRect(0, 0, 1, 1)
+    for (const [colour] of over) { brush.fillStyle = colour; brush.fillRect(0, 0, 1, 1) }
+    const ground = light(brush.getImageData(0, 0, 1, 1).data); brush.globalAlpha = alpha.reduce((a, b) => a * b, 1); brush.fillStyle = getComputedStyle(el).color; brush.fillRect(0, 0, 1, 1)
+    const text = light(brush.getImageData(0, 0, 1, 1).data); return (Math.max(text, ground) + .05) / (Math.min(text, ground) + .05)
+  }), 'contrast of the reason').toBeGreaterThanOrEqual(4.5)
   await close(); await app.given({length: 120})
   await search('undo'); await expect(options.first()).toContainText('Undo'); await expect(options.first()).not.toHaveAttribute('aria-disabled', 'true'); await options.first().click(); await app.still(); expect(await app.value('length')).not.toBe(120)
   await search('redo'); await expect(options.first()).not.toHaveAttribute('aria-disabled', 'true'); await close()
@@ -204,6 +221,23 @@ test('start: what the menu finds', async ({app}) => {
   await expect(app.card).toHaveAttribute('aria-label', 'Growth'); await expect(form).toBeVisible()
   await app.given({serviceDay: 30})
   await search(setting.capture.label); await options.filter({hasText: setting.capture.label}).first().click(); await expect(app.row('capture')).toBeInViewport()
+})
+
+// Reset stood only in a card that nobody opens for that.
+test('start: back to the very first head', async ({app}) => {
+  const first = await app.values(); await app.given({length: 200})
+  await app.menu('Reset everything'); const said = app.told('Everything is back to the start.'); await expect(said).toBeVisible(); expect(await app.value('length')).toBe(first.length)
+  await said.getByRole('button', {name: 'Undo'}).click(); await app.still(); expect(await app.value('length')).toBe(200)
+})
+
+// "Day 0" did not look like a button, and nobody found how to let time run.
+test('start: the day leads to growth', async ({app}) => {
+  const {page} = app, day = app.time.getByRole('button', {name: /Type an exact time/}), plate = await day.evaluate(e => getComputedStyle(e).backgroundColor), card = await app.time.evaluate(e => getComputedStyle(e.closest('.floating') ?? e.querySelector('.floating') ?? e).backgroundColor)
+  expect(plate).not.toBe(card); expect(plate).not.toMatch(/, 0\)$|transparent/)
+  // The round button says what it is on every screen.
+  await expect(app.time.getByText('Physics', {exact: true})).toBeVisible()
+  await day.click(); const box = page.getByRole('dialog', {name: 'Go to an exact time'}), names = await box.getByRole('button').evaluateAll(list => list.map(b => b.textContent.trim()))
+  expect(names[0]).toBe('Watch the hair grow'); await page.keyboard.press('Escape'); await expect(box).toBeHidden()
 })
 
 test('start: a mistyped address', async ({browser}, {project}) => {
@@ -272,7 +306,7 @@ test('start: failure', async ({browser}, {project}) => {
 // Someone who asked for less motion gets none.
 test('start: reduced motion', async ({browser}, {project}) => {
   const app = await alone(browser, project, '/two-locs', async () => {}, {reducedMotion: 'reduce'})
-  await app.page.waitForFunction(() => window.lab?.case && !lab.state.task && lab.viewer.hair.first === undefined, null, {timeout: 60_000}).catch(() => {})
+  await app.page.waitForFunction(() => window.lab?.case && !lab.state.task && lab.viewer.hair.complete, null, {timeout: 60_000})
   await app.still()
   const steps = await app.look(async () => {
     const {rig} = lab.viewer, seen = new Set()

@@ -110,11 +110,38 @@ test('care: a wash needs locs of real hairs', async ({app}) => {
   await app.look(() => lab.undo()); await app.still(); expect(await app.value('hair.on')).toBe(false)
 })
 
+// The parts between older locs stay bare for ever. The card says so after a few months and leads to locs that fill them.
+test('care: months without a retwist', async ({app}) => {
+  const {card} = app, note = card.getByText('show more bare skin than real ones'), way = card.getByRole('button', {name: 'Change to real hairs', exact: true}), real = () => app.value('hair.on')
+  await app.given({ageDays: 200}); await app.openCard('Growth'); await expect(note).toBeVisible(); await expect(way).toHaveCount(1)
+  // Not long after one there is nothing to say.
+  await app.given({serviceDay: 150}); await expect(note).toHaveCount(0); await app.given({serviceDay: -1}); await expect(note).toBeVisible()
+  await way.click(); await app.still(); expect(await real()).toBe(true); await expect(way).toHaveCount(0)
+  await app.look(() => lab.undo()); await app.still(); expect(await real()).toBe(false)
+  // One retwist is all that an older loc takes. Its form leads on to a habit, and there is one way to it, not two.
+  await plan(app, 'Retwist'); await expect(note).toHaveCount(0); await expect(way).toHaveCount(1); await expect(form(app)).toContainText('These older locs take one retwist.')
+  await way.click(); await app.still(); expect(await real()).toBe(true); await expect(form(app)).toHaveCount(0); await expect(app.row('hair.retwistEvery')).toBeInViewport({ratio: .9})
+  await app.look(() => lab.undo()); await app.still(); expect(await real()).toBe(false)
+})
+
+// Enter added the care at once, before anything else was said about it. And Esc closed the whole card.
+test('care: the keys in its form', async ({app}) => {
+  const {page} = app, day = form(app).getByRole('spinbutton', {name: 'On day'}), before = await app.value('serviceDay')
+  await app.openCard('Growth'); await plan(app, 'Retwist')
+  await day.fill('90'); await day.press('Enter'); await expect(day).toHaveValue('90'); await expect(form(app)).toBeVisible(); await app.still(); expect(await app.value('serviceDay')).toBe(before)
+  await page.keyboard.press('Escape'); await expect(form(app)).toHaveCount(0); await expect(app.card).toHaveAttribute('aria-label', 'Growth')
+  // The list of what can be done closes before the card as well.
+  await app.button('Add care on a certain day').click(); await expect(chooser(app)).toBeVisible(); await page.keyboard.press('Escape'); await expect(chooser(app)).toHaveCount(0); await expect(app.card).toBeVisible()
+  await page.keyboard.press('Escape'); await expect(app.card).toHaveCount(0)
+})
+
 // What a retwist does could only be seen by typing two days, one after the other.
 test('care: the day before, and the day itself', async ({app}) => {
   const {page} = app, both = async (name, day, title = name) => {
     await mark(app, name).click(); const box = page.getByRole('dialog', {name: title, exact: true}), [before, after] = [box.getByRole('button', {name: `Before day ${day - 1}`}), box.getByRole('button', {name: `After day ${day}`})]
     await before.click(); await app.still(); expect(await app.value('ageDays')).toBe(day - 1); await expect(before).toHaveAttribute('aria-pressed', 'true')
+    // On a small screen only the name and both buttons are left of the window, so that the roots can be seen.
+    if (app.phone) expect((await box.boundingBox()).height).toBeLessThan(135)
     // The window stays, so that one can go back and forth.
     await after.click(); await app.still(); expect(await app.value('ageDays')).toBe(day); await expect(after).toHaveAttribute('aria-pressed', 'true'); await expect(before).toHaveAttribute('aria-pressed', 'false')
     await page.keyboard.press('Escape'); await expect(box).toHaveCount(0)

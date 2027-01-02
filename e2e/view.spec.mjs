@@ -12,6 +12,9 @@ test('view: directions', async ({app}) => {
     await looksFrom(side)
     await expect(ball(shown)).toHaveAttribute('aria-pressed', 'true')
   }
+  // A finger is wider than a ball. A press close to one means the nearest.
+  await page.keyboard.press('1'); await looksFrom('front')
+  const {x, y, width, height} = await ball('Crown').boundingBox(); await app.tap([x + width / 2 + 17, y + height / 2 - 6]); await looksFrom('crown')
   const keys = {1: 'front', 2: 'crown', 3: 'back', 4: 'left', 5: 'right'}
   for (const [key, side] of Object.entries(keys)) { await page.keyboard.press(key); await looksFrom(side) }
   await page.keyboard.press('0'); await app.landed()
@@ -149,8 +152,11 @@ test('view: fit', async ({app}) => {
 test('view: layers', async ({app}) => {
   await show(app)
   const seen = () => app.look(() => { const {hair} = lab.viewer; return {layer: lab.state.layer, guides: hair.guides.visible, cores: hair.locs.some(l => l.shown?.core.visible), hairs: hair.locs.some(l => l.shown?.parts.some(p => p.object.visible))} })
+  const fit = async () => { await app.page.keyboard.press('f'); await app.landed(); return (await app.camera()).tall }, whole = await fit()
   await app.press('Roots'); await app.finished()
   expect(await seen()).toEqual({layer: 'roots', guides: false, cores: false, hairs: true})
+  // Root hairs alone are much shorter than the locs, so the view comes closer.
+  expect(await fit() / whole).toBeLessThan(.7)
   await app.press('Guides'); await app.finished()
   expect(await seen()).toEqual({layer: 'guides', guides: true, cores: false, hairs: false})
   await app.press('Hair'); await app.finished()
@@ -211,6 +217,23 @@ test('view: two locs beside each other', async ({app}) => {
     expect(await app.look(() => [lab.case.selected, lab.case.pair.includes(lab.case.selected)])).toEqual([id, true])
     for (const share of await seen()) expect(share, `how much of each is seen after "Go to ${id}"`).toBeGreaterThan(.8)
     expect((await app.framed()).inside, id).toBe(1)
+  }
+})
+
+// In a staggered parting the columns stand half a row apart. Cut along the edges of both root areas, the scalp looked broken in two.
+test('view: two locs on one piece of scalp', async ({app}) => {
+  for (const pattern of [0, 1, 2]) {
+    await app.given({pattern, count: 40})
+    for (const id of ['L01.03', 'R02.02']) {
+      await app.look(id => lab.goToLoc(id), id); await app.still(); await app.finished()
+      const found = await app.look(() => {
+        const {patch, strands} = lab.viewer, skins = patch.group.children.filter(o => o.name === 'Skin'), at = skins[0].geometry.getAttribute('uv'), ends = values => [Math.min(...values), Math.max(...values)]
+        const off = [0, 1].flatMap(k => { const piece = ends(Array.from({length: at.count}, (_, i) => at.getComponent(i, k))), areas = ends(strands.rows.flatMap(({box}) => [-1, 1].map(side => box[k] + side * Math.abs(box[k + 2]) / 2))); return piece.map((v, i) => Math.abs(v - areas[i])) })
+        return {pieces: skins.length, names: patch.labels.length, off: Math.max(...off)}
+      })
+      expect(found.pieces, `${id}, parting ${pattern}`).toBe(1); expect(found.names).toBe(1)
+      expect(found.off, 'the piece ends where the root areas end').toBeLessThan(1e-4)
+    }
   }
 })
 

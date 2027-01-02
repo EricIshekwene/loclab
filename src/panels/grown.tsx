@@ -2,12 +2,15 @@
 // growth engine with their names, texts and cards, so a new one there appears
 // here by itself: at the top of its card when it is a common one, in the last
 // fold of its card otherwise.
+import {cn} from 'cn'
 import {hairSettings} from '#lab/settings.js'
 import {switchKey} from '#lab/hair/settings.js'
+import type {ReactNode} from 'react'
 import {Folds, More} from '@/components/app/panel'
 import {SettingRow, type Item} from '@/components/app/setting-row'
-import {mm, whole, type Reading} from '@/components/app/stats'
+import {mm, Note, whole, type Reading} from '@/components/app/stats'
 import {SwitchRow} from '@/components/app/switch-row'
+import {Button} from '@/components/ui/button'
 import type {Grown} from '@/sim/protocol'
 import {lab, useCase, useSetting} from '@/state/lab'
 
@@ -57,6 +60,18 @@ export const without = (key: string, group: string) => older.has(group) && !shar
 export const useGrown = () => useSetting(switchKey) === true
 // Cases from before this engine keep the hair they were saved with.
 export const useGrowable = () => useCase(c => c.settings[switchKey] !== undefined) === true
+
+// What only locs of real hairs can show, said where somebody misses it on the older ones. They are other locs, so nobody gets them by accident.
+export function ToRealHairs({children, className, then}: {children: ReactNode; className?: string; then?(): void}) {
+  const grown = useGrown(), possible = useGrowable()
+  if (grown || !possible) return null
+  return (
+    <div className={cn('grid justify-items-start gap-2', className)}>
+      <Note>{children}</Note>
+      <Button type="button" variant="secondary" size="sm" onClick={() => { void lab.realHairs(true); then?.() }} hint="Undo brings these locs back">Change to real hairs</Button>
+    </div>
+  )
+}
 
 export const GrownRows = ({on, but = ''}: {on: Where; but?: string}) => layout[on].top.filter(key => key !== but).map(key => <SettingRow key={key} name={key} />)
 export const grownFolds = (on: Where) => Object.fromEntries(layout[on].folds.map(f => [f.title, f.keys]))

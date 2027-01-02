@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {eventKinds} from '../../lab/hair/events.js'
-import {again, briefly, habitOf} from './reading.ts'
+import {again, briefly, habitOf, inHand} from './reading.ts'
 
 const optionsOf = kind => eventKinds.find(k => k.kind === kind).options.filter(o => o.ready && o.key !== 'every' && o.key !== 'times').map(({min = 0, max = 0, step = 1, ...o}) => ({min, max, step, ...o}))
 const every = eventKinds.flatMap(k => k.options).find(o => o.key === 'every')
@@ -35,4 +35,8 @@ test('no number in such a line stands alone, whatever is chosen', () => {
       if (/\d/.test(part) && !options.some(o => o.options?.includes(part))) assert.match(part, /^[A-Z][a-z].*\d|^[\d,.]+ [a-z]{3}/, `${kind}: "${part}"`)
     }
   }
+})
+test('a loc in the hand: its weight, or what it is pressed against', () => {
+  // 15.8 mN: a loc of the opening case. Lifted it weighs up to 1.6 times as much, shaken 4 times, pressed against others 190 times.
+  for (const [times, words] of [[1, 'its weight in your hand'], [4, 'its weight in your hand'], [190, 'pressed on head or locs']]) assert.equal(inHand({handN: times * .0158, weightN: .0158}), words)
 })

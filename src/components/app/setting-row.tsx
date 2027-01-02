@@ -4,7 +4,7 @@ import {useEffect, useRef, useState, type PointerEvent, type ReactNode, type Ref
 import {Lock, LockOpen, RotateCcw} from 'lucide-react'
 import {cn} from 'cn'
 import {bendOf, placeOf, valueAt} from '#lab/scale.js'
-import {lockable, setting, stock} from '#lab/settings.js'
+import {lockable, setting, stock, withTwins} from '#lab/settings.js'
 import {NumberField} from '@/components/ui/number-field'
 import {Popover, PopoverContent, PopoverTrigger} from '@/components/ui/popover'
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from '@/components/ui/select'
@@ -110,10 +110,15 @@ export function LockButton({name, label}: {name: string; label: string}) {
   )
 }
 
+// Randomize changes the speed and the number of hairs of an older loc under the name that the growth engine has for them. So the lock has that name too.
+const lockOf = (name: string) => lockable.includes(name) ? name : Object.keys(withTwins({[name]: 1})).find(key => key !== name && lockable.includes(key)) ?? ''
+
 export function SettingRow({name, disabled}: {name: string; disabled?: boolean}) {
   const item = itemOf(name), value = Number(useSetting(name) ?? item.value ?? item.min), stage = Number(useCase(c => c.settings.stage) ?? 3), {bright, row} = useSpotlight(name)
+  // A case from before the growth engine has none of its settings, and Randomize leaves such a value alone.
+  const held = lockOf(name), known = useCase(c => held === name || held in c.settings)
   return <ValueLine name={name} item={item} value={value} usual={Number((stock(stage) as unknown as Record<string, number>)[name] ?? item.value)} disabled={disabled} bright={bright} row={row}
-    set={next => void lab.apply({[name]: next})} preview={next => lab.preview({[name]: next})} lock={lockable.includes(name) ? <LockButton name={name} label={item.label} /> : name.startsWith('square.') && <span className="w-7 pointer-coarse:w-10" />} />
+    set={next => void lab.apply({[name]: next})} preview={next => lab.preview({[name]: next})} lock={held && known ? <LockButton name={held} label={item.label} /> : <span className="w-7 pointer-coarse:w-10" />} />
 }
 
 // One layout for every value: what it is called, then columns that stand in the

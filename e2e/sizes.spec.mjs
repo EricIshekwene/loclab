@@ -28,7 +28,7 @@ const wrong = app => app.look(() => {
     else if (!b.contains(document.elementFromPoint(x, y))) faults.push(`${name(b)} is covered`)
     if (b.scrollWidth > b.clientWidth + 1) faults.push(`the words of ${name(b)} are cut off`)
   }
-  const bars = [...document.querySelectorAll('.floating')].filter(seen).filter(e => !e.parentElement.closest('.floating') && !sides.contains(e)).concat(sides).map(e => [name(e), e.getBoundingClientRect()])
+  const bars = [...document.querySelectorAll('.floating')].filter(seen).filter(e => !e.parentElement.closest('.floating') && !sides.contains(e)).concat(seen(sides) ? sides : []).map(e => [name(e), e.getBoundingClientRect()])
   bars.forEach(([a, r], i) => { for (const [b, q] of bars.slice(i + 1)) if (Math.min(r.right, q.right) - Math.max(r.left, q.left) > 1 && Math.min(r.bottom, q.bottom) - Math.max(r.top, q.top) > 1) faults.push(`"${a}" and "${b}" lie on each other`) })
   return faults
 })
@@ -59,6 +59,37 @@ test('sizes: every button can be reached', async ({app}, {project}) => {
   }
 })
 
+// On a phone on its side the last entries of the menu lay below the screen. Keys help nobody there either.
+test('sizes: the menu', async ({app}, {project}) => {
+  const {page} = app, box = page.getByRole('dialog', {name: 'LocLab menu'})
+  for (const size of sizes[project.name]) {
+    await turn(app, size); await app.look(() => lab.show(null))
+    await page.getByRole('button', {name: 'LocLab menu'}).click(); await expect(box).toBeVisible()
+    await box.evaluate(e => Promise.all(e.getAnimations({subtree: true}).map(a => a.finished.catch(() => {}))))
+    const at = await box.boundingBox(), where = size.join(' × ')
+    expect.soft(at.y >= 0 && at.y + at.height <= size[1], `${where}: ${JSON.stringify(at)} lies on the screen`).toBe(true)
+    await expect.soft(box.getByText('Type to find any setting'), where).toBeInViewport({ratio: .98})
+    const last = box.getByRole('option').last(); await last.scrollIntoViewIfNeeded(); await expect.soft(last, where).toBeInViewport({ratio: .98})
+    await expect.soft(box.locator('[data-slot=command-shortcut]:visible').filter({hasText: /^(Ctrl .|\?)$/}), where).toHaveCount(app.phone ? 0 : await box.locator('[data-slot=command-shortcut]').filter({hasText: /^(Ctrl .|\?)$/}).count())
+    await page.keyboard.press('Escape'); await expect(box).toBeHidden()
+  }
+})
+
+// On a small phone its title, its field and "Go" once lay above the screen.
+test('sizes: the window for an exact time', async ({app}, {project}) => {
+  const {page} = app, box = page.getByRole('dialog', {name: 'Go to an exact time'})
+  await app.given({ageDays: 25})
+  for (const size of sizes[project.name]) {
+    await turn(app, size); await app.look(() => lab.show(null)); await app.landed()
+    await app.time.getByRole('button', {name: /^Day 25/}).click(); await expect(box).toBeVisible()
+    await box.evaluate(e => Promise.all(e.getAnimations({subtree: true}).map(a => a.finished.catch(() => {}))))
+    const at = await box.boundingBox()
+    expect.soft(at.x >= 0 && at.y >= 0 && at.x + at.width <= size[0] && at.y + at.height <= size[1], `${size.join(' × ')}: ${JSON.stringify(at)} lies on the screen`).toBe(true)
+    for (const part of [box.getByRole('spinbutton', {name: 'Time'}), ...await box.getByRole('button').all()]) { await part.scrollIntoViewIfNeeded(); await expect.soft(part, size.join(' × ')).toBeInViewport({ratio: .98}) }
+    await page.keyboard.press('Escape'); await expect(box).toBeHidden()
+  }
+})
+
 test('sizes: the label of a loc', async ({app}, {project}) => {
   test.setTimeout(120_000)
   const {page} = app, id = await app.look(() => lab.case.pair[0]), label = page.getByRole('group', {name: 'Loc ' + id, exact: true})
@@ -76,6 +107,44 @@ test('sizes: the label of a loc', async ({app}, {project}) => {
   }
 })
 
+// On small screens the axis figure lay over hair, and over the button that turns physics off.
+test('sizes: the axis figure leaves the hair free', async ({app}) => {
+  test.skip(!app.phone, 'a large screen has room beside the hair')
+  for (const view of ['pair', 'head']) {
+    await app.look(view => lab.open(view), view); await app.still(); await app.fine(.25)
+    for (const size of [[390, 664], [375, 553], [664, 390]]) {
+      const where = `${view}, ${size.join(' × ')}`; await turn(app, size); await app.look(() => lab.show(null)); await app.landed()
+      expect.soft(await app.look(() => {
+        const r = document.querySelector('#axes [data-turns]').getBoundingClientRect(), hit = []
+        for (let i = 1; i < 8; i++) for (let j = 1; j < 8; j++) { const found = lab.viewer.pick(r.left + r.width * i / 8, r.top + r.height * j / 8, 0); if (found?.kind === 'loc') hit.push(found.id) }
+        return hit
+      }), `${where}: locs behind the figure`).toEqual([])
+      await app.physics(true); await app.landed(); expect.soft(await wrong(app), `${where}, physics on`).toEqual([]); await app.physics(false)
+    }
+  }
+})
+
+// A tall card hid what is being made, and the button that stops it.
+test('sizes: a tall card leaves the loader in sight', async ({app}) => {
+  test.skip(!app.phone, 'a large screen has room for both')
+  const {loader} = app, day = await app.value('ageDays')
+  await turn(app, [390, 664]); await app.openCard('Hair'); if (!await app.look(() => lab.state.tall)) await app.button('Tall card').click()
+  await app.look(() => { void lab.apply({ageDays: 1500}) }); await expect(loader).toBeVisible(); const cancel = loader.getByRole('button', {name: 'Cancel'}); await expect(cancel).toBeVisible()
+  const [box, card] = [await loader.boundingBox(), await app.card.boundingBox()]
+  expect(box.y).toBeGreaterThanOrEqual(0); expect(box.y + box.height).toBeLessThanOrEqual(card.y + 1); expect(await wrong(app)).toEqual([])
+  await cancel.click(); await app.still(); expect(await app.value('ageDays')).toBe(day); await app.button('Tall card').click()
+})
+
+// The button that adds a care lay below the screen.
+test('sizes: the form of a care', async ({app}) => {
+  test.skip(!app.phone, 'a large screen has room for all of it')
+  const {page} = app, form = app.card.getByRole('form')
+  await turn(app, [390, 664]); await app.openCard('Growth'); await app.button('Add care on a certain day').click()
+  await app.card.getByRole('group', {name: 'What is done'}).getByRole('button', {name: 'Retwist', exact: true}).click(); await expect(form).toBeVisible()
+  await expect(form.getByRole('button', {name: 'Add', exact: true})).toBeInViewport({ratio: 1}); expect(await wrong(app)).toEqual([])
+  await page.keyboard.press('Escape'); await expect(form).toHaveCount(0)
+})
+
 // The browser remembers where a finger was last. A message that comes to lie there took it for a mouse that rests on it, and stayed over the menu for good.
 test('sizes: a message goes by itself', async ({app}) => {
   const {page} = app, message = app.told('Nothing was pulled.')
@@ -83,6 +152,28 @@ test('sizes: a message goes by itself', async ({app}) => {
   const box = await message.boundingBox(); await page.mouse.move(box.x + 40, box.y + box.height / 2)
   await expect(message).toBeHidden({timeout: 8000})
   await page.mouse.move(2, 400)
+})
+
+// A finger can't hover. One that rests on a control learns what it does, and does not use it.
+test('sizes: a finger that rests learns what a button does', async ({app}) => {
+  test.skip(!app.phone, 'a mouse hovers')
+  const {page} = app, button = page.getByRole('button', {name: 'Randomize', exact: true}), tip = page.locator('[data-slot=tooltip-content][data-open]'), before = await app.values()
+  const {x, y, width, height} = await button.boundingBox(), at = [x + width / 2, y + height / 2]
+  await app.drag(at, at, {steps: 1}, async () => { await expect(tip).toBeVisible({timeout: 2000}); await expect(tip).toContainText(await button.getAttribute('data-hint').then(text => text.split('. ')[0])) })
+  await page.waitForTimeout(300); expect(await app.values()).toEqual(before)
+  // The next touch is meant for what it hits, and takes the words away.
+  await app.tap(at); await expect.poll(() => app.value('seed')).not.toBe(before.seed); await expect(tip).toHaveCount(0); await app.still()
+})
+
+test('sizes: words under the tools, and a taller card', async ({app}) => {
+  test.skip(!app.phone, 'a large screen has room for both')
+  const {page} = app, bar = page.getByRole('toolbar', {name: 'Real physics'})
+  await app.physics(true); await expect(bar).toBeVisible()
+  const words = (await bar.getByRole('button').allInnerTexts()).map(t => t.trim()); expect(words.length).toBeGreaterThan(2); for (const word of words) expect(word).toMatch(/^[A-Z][a-z]+( [a-z]+)?$/)
+  await app.physics(false)
+  await app.openCard('Hair'); await app.landed(); const tall = async () => (await app.card.boundingBox()).height, low = await tall(), switched = app.button('Tall card')
+  await switched.click(); await expect.poll(tall).toBeGreaterThan(1.3 * low); await expect(switched).toHaveAttribute('aria-pressed', 'true')
+  await switched.click(); await expect.poll(tall).toBeLessThan(low + 2); await app.landed()
 })
 
 test('sizes: turning a phone keeps the card', async ({app}) => {

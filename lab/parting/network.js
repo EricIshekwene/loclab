@@ -186,10 +186,11 @@ export function solveBundle(hairs,links,{driver=null,axis=null,load=0,limit=.05}
  }
  // Remove every over-limit grip in the same equilibrium together, then
  // redistribute. Each pass either finishes or removes at least one grip.
+ // A grip that holds up to 0 is none, also where nothing pulls at it.
  for(;;){
    balance()
    const count=slipped.length
-   for(let i=0;i<links.length;i++)if(!off[i]&&norm(r,3*i)>limit){
+   for(let i=0;i<links.length;i++)if(!off[i]&&(norm(r,3*i)>limit||!limit)){
      off[i]=1;slipped.push(links[i].id);r.fill(0,3*i,3*i+3)
    }
    if(slipped.length===count)break

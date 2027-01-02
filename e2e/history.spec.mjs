@@ -29,8 +29,8 @@ test('history: steps of all views', async ({app}) => {
   await page.getByRole('button', {name: 'Redo'}).click(); await app.still(); expect(await seen()).toEqual(['pair', 120, usual, 1])
   // In the Scalp view nobody sees a hair of a loc. So the step is taken back where it was made.
   await tab(app, 'Scalp'); await app.still()
-  await page.keyboard.press('Control+z'); await app.still(); expect(await seen()).toEqual(['pair', 120, usual, 0])
-  await expect(app.told('That step was made in the view “Two locs”.')).toBeVisible()
+  await page.keyboard.press('Control+z'); await expect(app.told('That step was made in the view “Two locs”.')).toBeVisible()
+  await app.still(); expect(await seen()).toEqual(['pair', 120, usual, 0])
   await expect(page.getByRole('tab', {name: 'Two locs'})).toHaveAttribute('aria-selected', 'true')
   expect(new URL(page.url()).pathname).toBe('/two-locs')
 })
@@ -196,6 +196,15 @@ test('history: undo while changes wait', async ({app}) => {
   await app.page.getByRole('button', {name: 'Redo'}).click(); await app.still(); expect(await app.value('length')).toBe(130)
   await app.page.getByRole('button', {name: 'Redo'}).click(); await app.still(); expect(await app.value('length')).toBe(120)
   await app.page.keyboard.press('Control+z'); await app.still(); expect(await app.value('length')).toBe(130)
+})
+
+// A step forward was lost when the step back before it had not been answered yet.
+test('history: back and forth without a pause', async ({app}) => {
+  await app.given({length: 140}); await app.given({length: 120})
+  for (const [keys, long] of [['zy', 120], ['zzyy', 120], ['zyz', 140], ['y', 120]]) {
+    for (const key of keys) await app.page.keyboard.press('Control+' + key)
+    await app.still(); expect(await app.value('length'), `Ctrl and ${[...keys].join(', ')}`).toBe(long)
+  }
 })
 
 // Time was stopped and taken back before the picture of its last day was there.

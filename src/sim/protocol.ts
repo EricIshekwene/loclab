@@ -5,7 +5,7 @@ export type Workspace = 'head' | 'pair' | 'scalp'
 export type Settings = Record<string, number | boolean>
 export type Level = 'draft' | 'far' | 'near' | 'mid' | 'full' | 'core'
 // What makes the hair anew. It does not wait until the locs of an older change have grown.
-export const remakes = new Set(['set', 'setTogether', 'grow', 'adjust', 'redrawLengths', 'randomize', 'loadPreset', 'setEvents', 'addEvent', 'removeEvent', 'undo', 'redo', 'swapBaseline'])
+export const remakes = new Set(['set', 'setTogether', 'grow', 'adjust', 'redrawLengths', 'randomize', 'loadPreset', 'setEvents', 'addEvent', 'removeEvent', 'undo', 'redo', 'swapBaseline', 'growBeside'])
 // These settings act on hair that moves. Then they need no new hair.
 export const motionKeys = new Set(['gravity', 'stiffness', 'damping', 'density'])
 // Two of them lay hair anew that hangs still. Gravity decides as well how locs hang, but a change of it switches real physics on.
@@ -64,6 +64,8 @@ export interface Readings {
   // Pull of the hand now, and the largest since it took hold.
   // The pull along the loc or hair at its root, and what the hand feels: the same together with the weight that it carries.
   pullN: number; handN: number; peakN: number
+  // What the whole loc weighs.
+  weightN: number
   // How the skin rises and slides, how the root of the loc turns.
   liftMm: number; slideMm: number; turnDeg: number
   // Hairs that hold, hairs that are tight, share of the hardest tenth, largest pull in one hair.
@@ -112,6 +114,8 @@ export interface Pose {
   hairs: HairPath[]
   crossing: number[][] | null
   speed: number
+  // Physics was switched off: the hair is back where it hangs, and can glide there on screen.
+  home?: boolean
   // Null while the skin is at rest.
   skin: {levels: (SkinGrid | null)[]} | null
   pieces: Piece[]
@@ -178,6 +182,13 @@ export interface Grown {
   // Hairs that broke under a comb, hairs that wore through, and what a strong pull tore off.
   wear: {combed: number; wornOff: number; tears: number; tornMm: number}
 }
+// A loc beside it that it has grown together with. hairs = hairs that lie in both, joinedMm = how far from the skin the two are
+// one, holds = pull that parts them there [N].
+export interface Tie { id: string; hairs: number; joinedMm: number; holds: number }
+// The case that is kept to compare with, on the day on screen, and its loc of the name that was asked for.
+export interface KeptLoc { settings: Settings; events: Care[]; loc: Grown & {neighbours: Tie[]} | null }
+// Where the kept case is wanted: on another day, or with the two locs on screen.
+export interface Standing { day?: number; pair?: string[] }
 // What stands on the square of scalp today. Counts and mm. Its hairs name `id` as their owner.
 export interface Plot { id: string; place: string | null; sideMm: number; areaMm2: number; holes: number; hairs: number; meanMm: number; longestMm: number; heightMm: number; earlier: number }
 export interface PlanCase { name: string; split: string; stage: number; count: number; current: boolean; opened: boolean }
@@ -234,7 +245,9 @@ export interface CaseState {
   gripPercent: number
   material: string
   scope: string
+  // Is there a case to compare with? Another number in `keeps` means that another one is kept.
   baseline: boolean
+  keeps: number
   plan: Plan | null
   recorded: number
   readings: Readings | null
@@ -270,6 +283,7 @@ export type FromSim =
   | {kind: 'notices'; workspace: Workspace; notices: Notice[]}
   // Locs are growing for the request with this ticket: the day that all of them have reached, first and last day.
   | {kind: 'progress'; workspace: Workspace; ticket: number; day: number; from: number; to: number}
+  | {kind: 'laying'; workspace: Workspace; ticket: number; share: number; locs: number}
   // The new hair of two locs is not on the page yet, because their hairs still overlap: how far they are on their way past each other. Null when nothing waits for that.
   | {kind: 'meeting'; share: number | null}
   | {kind: 'ready'; error?: string}

@@ -19,11 +19,11 @@ const open = async (app, place = null) => {
 }
 const closed = async app => { await expect(named(app)).toHaveCount(0); expect(await app.look(() => [lab.state.under, !!lab.viewer.openedSkin])).toEqual([null, false]) }
 const near = (a, b) => { expect(Math.abs(a.yaw - b.yaw)).toBeLessThan(.01); expect(Math.abs(a.pitch - b.pitch)).toBeLessThan(.01); expect(a.tall / b.tall).toBeCloseTo(1, 2); for (const i of [0, 1, 2]) expect(Math.abs(a.target[i] - b.target[i])).toBeLessThan(1) }
-// What the lines lead from and to, in the order of the names.
+// What the lines lead from and to, in the order of the names. A name can stand there for a moment before its line has a place.
 const lines = app => app.page.evaluate(() => {
   const card = document.querySelector('[aria-label="Under the skin"]'), svg = card.parentElement.previousElementSibling, {width, height} = lab.viewer.rig
   return [...card.querySelectorAll('[data-layer]')].map((row, i) => {
-    const g = svg.children[i], box = row.getBoundingClientRect(), points = g.querySelector('polyline').getAttribute('points').split(' ').map(p => p.split(',').map(Number)), {point} = lab.viewer.layerNames.find(l => l.layer === row.dataset.layer), at = lab.viewer.locate(point)
+    const g = svg.children[i], box = row.getBoundingClientRect(), points = (g.querySelector('polyline').getAttribute('points') ?? '0,0 0,0').split(' ').map(p => p.split(',').map(Number)), {point} = lab.viewer.layerNames.find(l => l.layer === row.dataset.layer), at = lab.viewer.locate(point)
     return {layer: row.dataset.layer, text: row.innerText, seen: getComputedStyle(g).visibility === 'visible', from: points[0], to: points.at(-1), row: [card.getBoundingClientRect().left, box.top + box.height / 2], at: [at.x, at.y], inside: at.x > 0 && at.x < width && at.y > 0 && at.y < height}
   })
 })
@@ -144,6 +144,34 @@ test('under: the loc in front, and then another one', async ({app}) => {
   await app.look(() => lab.lookUnder('L01.06')); await open(app, 'At the root of loc L01.06')
   await app.menu('R03.04'); await open(app, 'At the root of loc R03.04'); expect(await root('R03.04')).toBeLessThan(.01); await leads(app)
   expect(await app.look(() => [lab.state.under, lab.case.selected])).toEqual(['R03.04', 'R03.04'])
+})
+
+// Other locs hung in front of the opening, and the names stood in the air before anything was cut open. What one looks at lies free
+// from the first name on, and the camera stays there.
+test('under: the opening lies free when its names come', async ({app}) => {
+  for (const id of ['L04.08', 'L06.05']) {
+    const seen = await app.look(id => new Promise(done => {
+      const watch = new MutationObserver(() => {
+        if (!document.querySelector('[aria-label="Under the skin"] [data-layer]')) return
+        watch.disconnect()
+        // Places on the cut side, from one edge to the other and down to the bone.
+        const {viewer} = lab, {skinView, skinLabels} = viewer, {point, normal: n, toward: t, halfWidth} = skinView ?? {}, {flying} = viewer.rig, hidden = []
+        if (!point) return done({flying, hidden: ['no cut side yet']})
+        const across = [n[1] * t[2] - n[2] * t[1], n[2] * t[0] - n[0] * t[2], n[0] * t[1] - n[1] * t[0]], deep = skinLabels.reduce((sum, l) => sum + (l.layer === 'skull' ? 0 : l.thicknessMm), 0)
+        for (let i = -3; i <= 3; i++) for (let j = 0; j < 5; j++) {
+          const {x, y} = viewer.locate(point.map((v, k) => v + across[k] * i / 3.4 * halfWidth - n[k] * (j + .4) / 5 * deep)), hit = viewer.pick(x, y, 0)
+          if (hit?.kind === 'loc' && hit.id !== id) hidden.push(hit.id)
+        }
+        done({flying, hidden})
+      })
+      watch.observe(document.body, {childList: true, subtree: true}); lab.lookUnder(id)
+    }), id)
+    expect(seen, id).toEqual({flying: false, hidden: []})
+    await open(app, 'At the root of loc ' + id); const {tall, yaw, pitch} = await app.camera(); await app.finished()
+    expect(await app.camera(), 'nothing takes the camera away').toMatchObject({tall, yaw, pitch}); expect(tall).toBeLessThan(150); await leads(app)
+    await app.page.keyboard.press('Escape'); await closed(app); await app.landed()
+    await expect.poll(() => app.look(() => lab.viewer.hair.cuts.size), {message: 'every loc is whole again'}).toBe(0)
+  }
 })
 
 // The names follow the layers when the piece of scalp moves, and when a pull moves the skin.

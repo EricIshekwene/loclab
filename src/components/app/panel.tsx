@@ -8,7 +8,7 @@ import {lab, useLab} from '@/state/lab'
 import {listed} from '@/state/short'
 import {Hint} from './hint'
 import {itemOf} from './setting-row'
-import {useScreen} from './use-screen'
+import {screenNow, useScreen} from './use-screen'
 
 // Whoever works with the keyboard is back where a card was opened when it closes.
 let opener: HTMLElement | null = null
@@ -54,6 +54,8 @@ export function Card({title, note, back, onClose, action, children, className, l
   )
 }
 export const closePanel = () => lab.show(null)
+// What the hand does next happens on the model. On a small screen the card covers most of it, so it goes.
+export const makeRoom = () => { if (screenNow() !== 'wide') closePanel() }
 
 // The settings in each fold of a card.
 const Inside = createContext<Record<string, string[]>>({})

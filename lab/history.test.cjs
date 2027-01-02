@@ -35,6 +35,13 @@ for(const seed of [1,4,2026,2029,2147483645,2147483646]){
  }
 }
 for(const bad of [-1,2147483646,'0',0.1,null,Infinity])assert.throws(()=>plan(base,locked,specs,false,pair,edits,bad))
+// Any round can be the first. So two visits don't show the same twelve heads, and one that was seen stays out.
+{
+ const input={...base,seed:2026},heads=first=>plan(input,locked,specs,true,pair,edits,unusedRound(input.seed,new Set([input.seed]),first)).cases.map(c=>c.settings.seed)
+ assert.equal(new Set([0,815,1e9,2147483645].flatMap(heads)).size,48)
+ assert.equal(unusedRound(input.seed,new Set([input.seed]),815),815)
+ assert.equal(unusedRound(input.seed,new Set([input.seed,heads(815)[7]]),815),816)
+}
 const growth=drawPlan(base,locked,pair,edits)
 assert.equal(trialKey(growth,growth.cases[6]),growth.cases[6].settings.productionKey)
 const h0=structuredClone(growth.cases[0].settings)

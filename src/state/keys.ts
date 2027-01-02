@@ -2,7 +2,7 @@
 import {useEffect} from 'react'
 import {tell} from './tell'
 import type {Direction} from '@/viewer/camera'
-import {lab} from './lab'
+import {cancels, lab} from './lab'
 import {canPull, tied, viewOf} from './views'
 
 const sides: Record<string, Direction> = {'1': 'front', '2': 'crown', '3': 'back', '4': 'left', '5': 'right', '0': 'threeQuarter'}
@@ -41,7 +41,8 @@ export function useKeys() {
       if (typing && !left || mod || e.altKey || all(windows).some(e => !passing(e))) return
       if (key === 'escape') {
         if (state.alone) lab.hide(false); else if (lab.stoppable) lab.stopHere()
-        else if (state.task?.stop) state.task.stop(); else if (state.making?.long) lab.undo()
+        else if (state.task?.stop) state.task.stop(); else if (cancels(state)) lab.cancel()
+        else if (state.plan) lab.store.set({plan: null})
         else if (state.under !== null) lab.lookUnder(null)
         else if (state.physics) void lab.physics(false)
         else if (state.tool !== 'look') lab.setTool('look')

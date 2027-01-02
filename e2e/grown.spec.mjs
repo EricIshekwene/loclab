@@ -52,6 +52,36 @@ for (const [name, folds] of Object.entries({...cards, Hair: [...cards.Hair, 'How
     test.info().annotations.push({type: 'settings', description: keys.join(' ')})
   })
 
+// Half of a split loc, and some locs of a new parting, are unknown to the older kind. With one of them on screen the switch ended in an error, and on the full head nothing worked after it.
+const offWithHalf = view => async ({app}) => {
+  test.setTimeout(180_000)
+  const now = () => app.look(() => ({pair: lab.case.pair, selected: lab.case.selected, real: lab.case.settings['hair.on'], locs: lab.viewer.hair.locs.length}))
+  if (view === 'Full head') { await app.page.getByRole('tab', {name: view}).click(); await app.still() }
+  await app.given({...on, count: 30, ageDays: 24}, 90_000)
+  await app.look(() => lab.addCare({kind: 'split', day: 10, where: {locs: ['L01.06']}})); await app.still(90_000)
+  await app.look(() => lab.call('choose', 'L01.06b')); await app.still(90_000)
+  const half = await now(); expect(half).toMatchObject({selected: 'L01.06b', real: true}); expect(half.pair).toContain('L01.06b')
+  await app.openCard('Hair'); await app.toggle('hair.on', false)
+  expect(await now()).toEqual({pair: ['L01.06', 'R01.06'], selected: '', real: false, locs: view === 'Two locs' ? 2 : 30})
+  await app.look(() => lab.undo()); await app.still(90_000); expect(await now()).toEqual(half)
+}
+test('grown: off with half of a split loc on screen', offWithHalf('Two locs'))
+test('grown: off with half of a split loc on the full head', offWithHalf('Full head'))
+
+// Whoever went back before the first locs of a view were grown waited for ever, and nothing could be done any more.
+test('grown: a view that is left while it opens', async ({app}) => {
+  test.setTimeout(180_000)
+  await app.given({...on, ageDays: 60}, 90_000)
+  const view = name => app.page.getByRole('tab', {name}), now = () => app.look(() => [lab.state.workspace, lab.case?.workspace, lab.case?.settings.ageDays, lab.viewer.hair.locs.length]), before = await now()
+  await view('Full head').click(); await expect(app.loader).toContainText('Growing'); await view('Two locs').click()
+  await app.still(20_000); expect(await now()).toEqual(before)
+  await view('Full head').click(); await expect(app.loader).toContainText('Growing'); await view('Scalp').click()
+  await app.still(30_000); expect((await now()).slice(0, 3)).toEqual(['scalp', 'scalp', 60])
+  // What was begun goes on when somebody comes back to it.
+  await view('Two locs').click(); await app.still(30_000); expect(await now()).toEqual(before)
+  await app.given({ageDays: 64}); expect((await now())[2]).toBe(64)
+})
+
 test('grown: every setting has a place', async ({app}) => {
   await app.given({...on, ageDays: 0})
   const seen = []
@@ -82,7 +112,7 @@ test('grown: choices', async ({app}) => {
   await app.row('hair.sex').getByRole('button', {name: 'Man', exact: true}).click(); await app.still()
   expect(await app.value('hair.sex')).toBe(1)
   // A rate from a study.
-  await app.openCard('Growth'); await app.choose('Rate from a study', '38 adults, 2001'); await app.still()
+  await app.openCard('Growth'); await app.choose('Speed from a study', '38 adults, 2001'); await app.still()
   expect(await app.value('hair.growthSpeed')).toBe(256)
 })
 

@@ -104,12 +104,23 @@ export function describe(s,local={},cells,events=[],body=guideFor){
 }
 // `lay` lets the locs hang to rest, see `hang` in lab/scalp/hang.js. Without it, and in cases from before, they keep the lines that the generator drew.
 export function makeInventory(E,s,edits,legacyRest=false,events=[],lay=null){
- return buildInventory(E,s,edits,legacyRest,undefined,events,lay)
+ return inOneGo(building(E,s,edits,legacyRest,undefined,events,!!lay),lay)
 }
 // The section grid supplies addresses and seeded traits. Only these two
 // sections enter either the current or the day-zero mechanical solve.
 export function makePairInventory(E,s,edits,ids=['L01.06','R01.06'],legacyRest=false,events=[],lay=null){
- return buildInventory(E,{...s,patch:true},edits,legacyRest,cellsOf(withShares(s,edits),ids,events),events,lay)
+ return inOneGo(building(E,{...s,patch:true},edits,legacyRest,cellsOf(withShares(s,edits),ids,events),events,!!lay),lay)
+}
+// The same with pauses: whoever goes through it gets the drawn locs with their settings, and lays them before asking for the next ones. After those of the case come, for older locs, those of its first day. The guides are the last answer. `ids` = the two locs, or null for the whole head.
+export function *makingInventory(E,s,edits,ids=null,legacyRest=false,events=[]){
+ return yield* ids?building(E,{...s,patch:true},edits,legacyRest,cellsOf(withShares(s,edits),ids,events),events,true):building(E,s,edits,legacyRest,undefined,events,true)
+}
+function inOneGo(steps,lay){
+ for(;;){
+  const {done,value}=steps.next()
+  if(done)return value
+  lay(...value)
+ }
 }
 function cellsOf(s,ids,events=[]){
  if(!Array.isArray(ids)||ids.length!==2)throw Error('Select two neighbouring sections.')
@@ -131,7 +142,7 @@ export function ungrown(s,edits={},ids=null,events=[]){
 export function sectionsOf(s,edits={},events=[],cells=undefined){
  const all=[];describe(s,edits,cells,events,h=>{all.push({h,get count(){return footprint(h,s).hairs}});return null});return all
 }
-function buildInventory(E,s,edits,legacyRest,cells,events=[],lay=null){
+function *building(E,s,edits,legacyRest,cells,events=[],hangs=false){
  s=withShares(s,edits)
  const options=cells?{...s,patchBoxes:cells.map(c=>c.box.slice())}:{...s,patch:false}
  const slots=describe(s,edits,cells,events)
@@ -160,7 +171,7 @@ function buildInventory(E,s,edits,legacyRest,cells,events=[],lay=null){
  }
  if(s.arealRoots&&!legacyRest)relaxExtremes(inv,E,s)
  // So far the locs have drawn shapes. Now each of them hangs down from its root by its own weight and stiffness, over the head and the other locs.
- if(s.hangs&&lay&&!legacyRest)lay(inv,options)
+ if(s.hangs&&hangs&&!legacyRest)yield [inv,options]
  // Locs that somebody combined hang as one body. That comes last, because everything above keeps locs apart.
  if(grown(s))E.unite(inv,slots,options)
  for(let h of inv)h.rest=h.line.map(p=>p.slice())
@@ -170,7 +181,7 @@ function buildInventory(E,s,edits,legacyRest,cells,events=[],lay=null){
  // Day-zero contours use the same support, active sections and edits.
  // Omit the temporary geometry from the serialized case.
  if(s.arealRoots&&!grown(s)&&(s.ageDays>0||s.serviceDay===0)){
-   const start=buildInventory(E,{...s,ageDays:0,serviceDay:-1,separationDay:-1},edits,legacyRest,cells,[],lay)
+   const start=yield* building(E,{...s,ageDays:0,serviceDay:-1,separationDay:-1},edits,legacyRest,cells,[],hangs)
    inv.forEach((h,i)=>Object.defineProperty(h,'_start',{value:start[i]}))
  }
  return inv
@@ -224,8 +235,11 @@ function seedRows(source,round){
  }
  return rows
 }
-export function unusedRound(source,viewed){
- for(let round=0;round<2147483646;round++){
+// The next round without a head that somebody has seen, from `first` on. Any round can be the first: a head is only unseen
+// for the last check when it isn't the same one after every start.
+export function unusedRound(source,viewed,first=0){
+ for(let k=0;k<2147483646;k++){
+   const round=(first+k)%2147483646
    if(seedRows(source,round).every(({key})=>!viewed.has(key)))return round
  }
  throw Error('No unused seed round')

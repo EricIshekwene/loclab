@@ -181,6 +181,10 @@ another view, says so.
 | What the hand is missing when one drags a hair of the scalp without a tool | A message with the button for it | scalp: a click says what is missing |
 | The names of the layers, by a click on the cut side of a piece of scalp | The cut side itself. A word at the pointer says so | under: a click on the cut side names its layers |
 | The day before a care and the day itself | "Before" and "After" in its window | care: the day before, and the day itself |
+| The same head once with its care and once without, in one table, and one press shows the other one | Page "With and without care", for locs of real hairs | tests: a head with and without care |
+| One case to compare with, the same in every view | "Keep this case", "Change over", also in the menu | tests: the kept case in another view |
+| The way to locs of real hairs where the older ones end: one retwist only, bare skin after months | Form of a retwist, card "Growth" | care: months without a retwist |
+| Enter takes a number and adds nothing yet, and Esc closes the form before the card | Form of a care | care: the keys in its form |
 | Changing to locs of real hairs where a care needs them | "Change to real hairs" in the list of care. It says that other locs come, with Undo | care: a wash needs locs of real hairs |
 | One Esc for a window, also when a tip stands over it | Everywhere | access: one Esc for a window under a tip |
 | Saving while the hair grows keeps the day on the screen | Menu "Save this case" | files: save while the hair grows |
@@ -188,6 +192,8 @@ another view, says so.
 | Two tabs, each with its own case. The next visit begins with the one that was changed last | By itself | history: the last case of two tabs |
 | A word when the browser keeps nothing | A message, once | faults: a browser that keeps nothing |
 | The number of a head can be typed in | Card "Head", "Number of the head" | head: its number |
+| Back to the very first head, by its name | Menu "Reset everything" | start: back to the very first head |
+| Time runs on by itself | "Watch the hair grow", the first button behind the day | start: the day leads to growth |
 | Another head after every start | "Randomize" | hair: another head after every start |
 | What a care did, and why it did nothing | The message after it, and its line in the card | care: nothing came of it |
 | Both halves of a loc that was split | "Show both halves" in the message | care: added hair and both halves of a loc |
@@ -207,6 +213,8 @@ another view, says so.
 | Change it, take it off | Its line in the card, or its mark on the track of the time card | care: change it and take it off |
 | The same for a day that was typed, or by its name | "Add care on this day…" in the exact time, menu | care: from the menu and from a typed time |
 | What of it reaches a square of scalp | The same card in the view "Scalp" | care: on a square of scalp |
+| A lock for every value of growth that "Randomize" changes | Cards "Growth" and "Head" | growth: locks |
+| That wet hair looks dry in the picture | Card "Head", "Hair size and curl" | head: wet hair looks dry |
 | Settings of the skin, the hair roots and the hand | Cards "Head" and "Tools" | head: every setting says where it comes from |
 | Drag any hair that the pointer lies on | Tool "Pull a hair" in Two locs | tools: pull a hair |
 | Hairs that came out or broke | Card "Tools" | tools: hairs lost |
@@ -223,6 +231,11 @@ another view, says so.
 | The scalp cut open under a loc, in the middle of the view or at the edge of a piece: every layer down to the bone, with the roots | Switch "Look under the skin" in "What to show", button on the label and in the card of a loc, menu | under: every way in and out |
 | The name of every layer, its thickness, what it does, and a line to it | The card "Under the skin" beside the picture | under: names, lines and words |
 | Nothing hangs in front of the opening, and it stays while a loc is pulled | The same look | window: cut open under a loc at the side |
+| Its names come together with the picture that shows what they name, and the view stays there | The same look | under: the opening lies free when its names come |
+| The root of a loc from a side where nothing hangs over it. What still would is cut off in the picture, and the label says so | "Zoom to its root" | full: the root of a loc lies free |
+| A label that hides neither the face nor the loc it is about | By itself | full: the label of a loc leaves the face free |
+| The label waits where a loc that was let go will hang | By itself | tools: the label waits where the loc will hang |
+| Long locs without a dark line at the height of the floor | By itself | full: the floor lies behind the hair |
 | The same while a loc is pulled or the hair gets another length | The window stays where it is | window: it stays open while a loc is pulled and while the hair gets another length |
 | The same where the middle of the view lies | Without a chosen loc | window: in the middle of the view, and only on the full head |
 | What is shown from close by lies in the part that no card covers | "Show the next one" in "Hairs that cross over", "Zoom to its root", "Show the whole loc", "Look under the skin" | tests: a hair that crosses over lies beside the card |
@@ -230,6 +243,10 @@ another view, says so.
 | The label of a hair that was let go keeps away from the hand | The label beside the hair | scalp: the label keeps away from the hand |
 | A loc without a single hair | Its card and the card "Growth" say that no hair is left | care: a loc without a single hair |
 | What the cards "Tools" and "Hair" can do, by its name | Menu: "Undo all pulls", "Back to rest", "Put lost hairs back", "Let the hair hang", "Push locs apart…". What can't be used right now says why | tools: by name |
+| Real physics off brings every loc back to rest within moments | The same button, switch or key | tools: physics off means still |
+| The card makes room for the hair once a tool was chosen, on a small screen | By itself | tools: the card makes room for the hand |
+| A jump of many years, step by step, and "Cancel" is heard in each of them | "Cancel" in the loader, or Esc | loader: a jump of decades |
+| A view or a file that takes long can be given up | The same | loader: a view that takes long can be given up |
 | A long change taken back while it is worked out | "Cancel" in the loader after 4 seconds, or Esc | loader: what takes long can be taken back |
 | Two locs of real hairs come together with their piece of scalp | By itself | full: two locs come together with their scalp |
 | The picture keeps its proportions while the window changes its size | By itself | picture: in proportion while the window changes |
@@ -245,5 +262,12 @@ another view, says so.
 | The case of the visit before | Menu "Open your last case" | faults: a case that LocLab breaks on |
 | Take back a file that was opened in another view | One step, with the view it was opened from | history: files of another view |
 | Stop the picture that is being saved | "Cancel" in the line above the time card | faults: one head |
+| A case of real hairs from another version keeps its settings and its care, and its locs are grown anew | Menu "Open a file…", with a message | files: real hairs from an earlier version |
+| A file from a newer LocLab says so | The same | files: from a newer LocLab |
+| A file that is opened while the hair grows stays on its own day | The same | files: opened while the hair grows |
+| A case that was saved with a turned head opens upright and says so | The same | files: a turned head |
+| The loader keeps its shape with a file name of any length | The same | loader: a file with a long name |
+| A view can be left at any moment, also while its first locs still grow | The tabs of the views | grown: a view that is left while it opens |
+| Back from real hairs while a loc is on screen that only they can make | Card "Hair", "Real hairs only" | grown: off with half of a split loc on screen |
 | Files that are damaged | A sentence says so, and nothing changes | faults: damaged files |
 | Parts of LocLab that stop or do not arrive | They are started again. When that does not help, a message says what is missing | faults: a worker that does not arrive |

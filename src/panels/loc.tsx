@@ -6,7 +6,7 @@ import {fields} from '#lab/design.js'
 import {evenly} from '#lab/grid.js'
 import {Hint} from '@/components/app/hint'
 import {useWhole} from '@/components/app/layers'
-import {Card, closePanel, Folds, More} from '@/components/app/panel'
+import {Card, closePanel, Folds, makeRoom, More} from '@/components/app/panel'
 import {Line, Said} from '@/components/app/setting-row'
 import {force, mm, Note, Readings, Stat, whole} from '@/components/app/stats'
 import {useSpotlight} from '@/components/app/spotlight'
@@ -26,7 +26,7 @@ import {Ties} from './ties'
 
 const own: [key: string, name: string, unit: string, digits: number, about: string][] = [
   ['length', 'Length at the start', 'mm', 1, 'How long this loc is on day 0'], ['diameter', 'Thickness', 'mm', 2, 'How thick this loc is'],
-  ['growth', 'Loose hair at the start', 'mm', 1, 'Loose hair between skin and loc on day 0'], ['rate', 'Growth rate', 'mm/day', 3, 'How fast the hairs of this loc grow'],
+  ['growth', 'Loose hair at the start', 'mm', 1, 'Loose hair between skin and loc on day 0'], ['rate', 'Growth speed', 'mm/day', 3, 'How fast the hairs of this loc grow'],
   ['u', 'Root, sideways', '%', 1, 'Larger is further right, as you see the face'],
   ['v', 'Root, front to back', '%', 1, 'Larger is further back on the head'],
   ['share', 'Hair of this loc', 'times', 2, '1 is as much as the others get'],
@@ -163,7 +163,7 @@ export function OneHair() {
       <Said text={said} />
       <div className="grid grid-cols-2 gap-1.5">
         <Button variant="secondary" size="sm" onClick={show} hint="Marks this hair in the picture and goes there">Show it</Button>
-        <Button variant="secondary" size="sm" onClick={() => { lab.setTool('hair'); if (!square) { lab.viewer.focus(selected, true); lab.away() } }} hint="Then press on any hair and drag it">Pick by hand</Button>
+        <Button variant="secondary" size="sm" onClick={() => { lab.setTool('hair'); if (!square) { lab.viewer.focus(selected, true); lab.away() } makeRoom() }} hint="Then press on any hair and drag it">Pick by hand</Button>
         {free ? <>
           <Button size="sm" onClick={() => { void lab.call('selectHair', read!.id); lab.setTool('hair') }} hint="Puts it into your hand, ready to drag">Pull it</Button>
           <Button variant="secondary" size="sm" onClick={() => { void lab.call('putHairBack', read!.id); lab.setTool('look') }} hint="Back to its place among the others">Put it back</Button>

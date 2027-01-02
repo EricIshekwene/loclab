@@ -110,7 +110,7 @@ const time = (key, extras) => {
 }
 const growing = [
   time('ageDays', {label: 'Time since day 0', unit: 'days', evidence: design, help: 'Whole days of growth after the start.', dated: true}),
-  time('rate', {label: 'Growth rate', unit: 'mm/day', evidence: measured, source: loussouarn,
+  time('rate', {label: 'Growth speed', unit: 'mm/day', evidence: measured, source: loussouarn,
     help: 'Average length each growing hair adds per day.'}),
   time('serviceDay', {label: 'Retwist on day', unit: 'days', evidence: design, dated: true,
     help: 'Gathers loose hair into the loc once.', optional: true}),
@@ -122,7 +122,7 @@ const growing = [
   time('wearDays', {label: 'Loosens halfway in', unit: 'days', help: 'Time until the roots have relaxed halfway.'}),
   time('mixMm', {label: 'Spread across the part', unit: 'mm', help: 'How far a loose tuft tries to reach sideways.'}),
   time('idlePct', {label: 'Resting hairs', unit: '%', evidence: measured, source: loussouarn,
-    help: 'Share of hairs that rest at the start. Resting hairs do not grow.'}),
+    help: 'Share of hairs that rest at the start. Resting hairs do not grow. 427 people of African descent had 12 % on average, most of them between about 5 and 20 % (Loussouarn 2016). An older study of 38 African adults found 18 %.'}),
   time('hairSpreadPct', {label: 'Difference between hairs', unit: '%', help: 'How much the rate differs inside one loc.'}),
   time('fibreDensity', {label: 'Hairs per cm²', unit: '/cm²', evidence: measured, source: loussouarn,
     help: 'Root hairs on each square centimetre of scalp.'}),

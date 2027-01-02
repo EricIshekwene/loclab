@@ -7,4 +7,5 @@ const narrow = matchMedia('(max-width: 767px)'), low = matchMedia('(max-height: 
 const watch = (listener: () => void) => { for (const m of [narrow, low]) m.addEventListener('change', listener); return () => { for (const m of [narrow, low]) m.removeEventListener('change', listener) } }
 // Whoever works with a finger has no right button, no keys and nothing to hover with.
 export const byFinger = () => matchMedia('(pointer: coarse)').matches
-export const useScreen = () => useSyncExternalStore(watch, (): Screen => low.matches ? 'low' : narrow.matches ? 'phone' : 'wide')
+export const screenNow = (): Screen => low.matches ? 'low' : narrow.matches ? 'phone' : 'wide'
+export const useScreen = () => useSyncExternalStore(watch, screenNow)

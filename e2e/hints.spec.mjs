@@ -88,7 +88,12 @@ test('hints: they come and go', async ({app}) => {
   const undo = app.button('Undo all pulls'); await expect(undo).toBeDisabled(); await undo.hover(); await expect(tip).toContainText('Nothing has been pulled yet'); await away()
   // The day under the pointer, which goes along with it.
   const track = await app.time.getByRole('slider', {name: 'Time'}).evaluate(e => { const r = e.closest('[data-hint]').getBoundingClientRect(); return [r.x, r.y + r.height / 2, r.width] })
-  await page.mouse.move(track[0] + .25 * track[2], track[1]); await expect(tip).toContainText('Day 91'); await page.mouse.move(track[0] + .5 * track[2], track[1]); await expect(tip).toContainText(/Day 18[23]/); await away()
+  await page.mouse.move(track[0] + .25 * track[2], track[1]); await expect(tip).toContainText('Day 91'); await page.mouse.move(track[0] + .5 * track[2], track[1]); await expect(tip).toContainText(/Day 18[23]/)
+  // Whoever goes on by the keys gets another day, so the tip is gone.
+  await app.look(() => document.querySelector('[aria-label="Time"] input[type=range]').focus()); await page.keyboard.press('ArrowRight'); await expect(tip).toHaveCount(0); await app.still(); await page.keyboard.press('Control+z'); await app.still(); await away()
+  // A window that closes gives the focus back to its button, but that is no question what the button does.
+  await page.getByRole('button', {name: 'LocLab menu'}).click(); await expect(page.getByPlaceholder('What do you want to do?')).toBeVisible(); await page.mouse.move(700, 420)
+  await page.keyboard.press('Escape'); await expect(page.getByPlaceholder('What do you want to do?')).toBeHidden(); await page.waitForTimeout(800); await expect(tip).toHaveCount(0)
   // What a setting means stands beside the card, so that it hides neither the number nor the slider. It is gone at the first press.
   await app.openCard('Hair')
   const row = app.row('length'), slider = await row.locator('[data-slot="slider-track"]').boundingBox(), card = await app.card.boundingBox()

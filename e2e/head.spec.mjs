@@ -77,6 +77,14 @@ test('head: every setting says where it comes from', async ({app}) => {
   await expect(box).toContainText(source.slice(0, 20))
 })
 
+// Whoever makes the hair wet looks for it in the picture.
+test('head: wet hair looks dry', async ({app}) => {
+  await app.look(() => lab.showSetting('scalp.wetness', 'head')); const row = app.row('scalp.wetness'), note = app.card.getByText('Wet hair looks dry in the picture. Only its weight and its softness count.')
+  await expect(row).toBeVisible(); await expect(note).toHaveCount(0)
+  await app.slide('scalp.wetness', .6); await expect(note).toBeInViewport({ratio: .9}); await app.still()
+  await row.getByRole('button', {name: /^Reset/}).click(); await app.still(); await expect(note).toHaveCount(0)
+})
+
 test('head: a setting is found by its name', async ({app}) => {
   // The search opens the card, unfolds the group and lights the setting up.
   const key = 'scalp.skinTension'

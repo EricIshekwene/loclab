@@ -2,13 +2,14 @@
 // can do. Their names, texts and groups come from the simulator, so a new
 // setting there appears here by itself. A group that no fold knows gets a fold
 // of its own.
-import type {ReactNode} from 'react'
+import {Fragment, type ReactNode} from 'react'
 import {switchKey} from '#lab/hair/settings.js'
 import {scalpGroups} from '#lab/settings.js'
 import {Folds, More} from '@/components/app/panel'
 import {SettingRow} from '@/components/app/setting-row'
 import {Note, Title} from '@/components/app/stats'
-import {useCase, useLab, useSetting} from '@/state/lab'
+import {lab, useCase, useLab, useSetting, useSettings} from '@/state/lab'
+import {useCalm} from '@/state/press'
 
 interface Group { id: string; label: string; help: string; keys: string[] }
 interface Fold { title: string; groups: Group[]; seen?: () => ReactNode }
@@ -32,14 +33,30 @@ export const cardOf = (key: string) => byHand.has(key) ? 'tools' as const : 'hea
 // Older cases have a head that does not give way. They have none of these settings.
 export const useLiving = () => !!useCase(c => Object.keys(c.settings).some(key => key.startsWith('scalp.')))
 
+// Where every hair has its own clock, how many rest follows from that clock, and the scalp has no share of its own to set.
+// Real hairs also know by themselves which of them are ready to fall.
+export function byClock(key: string, settings: Readonly<Record<string, unknown>>, square: boolean) {
+  const real = !square && !!settings[switchKey]
+  return key === 'scalp.restingShare' && (square || real || !!(settings.cycling && settings.arealRoots)) || key === 'scalp.readyShare' && real
+}
 export function ScalpGroups({fold}: {fold: Fold}) {
-  return <>{fold.seen?.()}{fold.groups.map(({id, label, help, keys}, i) => (
-    <div key={id} className={i ? 'mt-3' : ''}>
-      {fold.groups.length > 1 && <Title>{label}</Title>}
-      {help && <Note className="-mt-1 mb-1.5">{help}</Note>}
-      {keys.map(key => <SettingRow key={key} name={key} />)}
-    </div>
-  ))}</>
+  const settings = useSettings(), square = useLab(s => s.workspace === 'scalp'), from = square || settings[switchKey] ? 'hair.restMonths' : 'idlePct'
+  return <>{fold.seen?.()}{fold.groups.map(({id, label, help, keys}, i) => {
+    const mine = keys.filter(key => !byClock(key, settings, square))
+    return (
+      <div key={id} className={i ? 'mt-3' : ''}>
+        {fold.groups.length > 1 && <Title>{label}</Title>}
+        {mine.length < keys.length ? <Note className="-mt-1 mb-1.5">How many hairs rest is set in the Growth card. <button type="button" className="rounded-sm text-primary underline underline-offset-2 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50" onClick={() => lab.showSetting(from, 'growth')}>Show it</button></Note>
+          : help && <Note className="-mt-1 mb-1.5">{help}</Note>}
+        {mine.map(key => <Fragment key={key}><SettingRow name={key} />{key === 'scalp.wetness' && <WetLook />}</Fragment>)}
+      </div>
+    )
+  })}</>
+}
+// Whoever makes the hair wet looks for it in the picture.
+function WetLook() {
+  const words = useCalm(Number(useSetting('scalp.wetness') ?? 0) > 0 ? 'Wet hair looks dry in the picture. Only its weight and its softness count.' : '')
+  return words && <Note className="mb-1.5">{words}</Note>
 }
 // What of these values one can see.
 function SeenOfHairs() {

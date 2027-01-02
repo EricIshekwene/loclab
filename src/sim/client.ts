@@ -3,6 +3,7 @@
 import type {CaseState, Exact, FromBuilder, FromSim, Helper, Level, Notice, Opened, Pose, Settings, Stop, Strands, ToBuilder, ToSim, Workspace} from './protocol'
 import type {Section} from '@/viewer/section'
 import {Hired} from './hire'
+import {Homes} from './homes'
 import guidesUrl from '@/generated/guides.json?url'
 import hungUrl from '@/generated/hung.bin?url'
 import scalpUrl from '@/generated/scalp.bin?url'
@@ -20,6 +21,8 @@ export interface Listener {
   view?(workspace: Workspace): void
   // Locs are growing: the day that all of them have reached, first and last day. Null when they are done.
   progress?(at: {day: number; from: number; to: number} | null): void
+  // Locs are looking for the place where they hang at rest: share of the way, and how many they are. Null when they are there.
+  laying?(at: {share: number; locs: number} | null): void
   // How far the hairs of two locs are on their way past each other, while their new hair waits for that.
   meeting?(share: number | null): void
 }
@@ -35,13 +38,13 @@ export class SimClient {
   // `of`: the worker that was asked, if it was not the simulator.
   private readonly waiting = new Map<number, {resolve(value: any): void; reject(error: Error): void; of?: number}>()
   private readonly listener: Listener
-  private readonly homes = new Map<string, number>()
+  private readonly homes = new Homes(() => this.builders.length)
   // Answers so far from each worker. A worker then knows which of its finished
   // hairs were still on their way when a new list was made.
   private readonly received: number[] = []
   private ticket = 0
-  // The request whose locs are growing.
-  private growing = -1
+  // The request whose locs are growing or being laid.
+  private busy = -1
   private began!: () => void
 
   constructor(listener: Listener, workers = 0) {
@@ -98,19 +101,18 @@ export class SimClient {
 
   private receive(m: FromSim) {
     if (m.kind === 'strands') {
-      // Row i was sent to worker i modulo the number of workers.
-      m.rows.forEach((row, i) => this.homes.set(row.key, i % this.builders.length))
-      if (this.homes.size > 4000) for (const key of [...this.homes.keys()].slice(0, 2000)) this.homes.delete(key)
+      this.homes.learn(m.rows.map(row => row.key))
       this.listener.strands(m)
     } else if (m.kind === 'pose') this.listener.pose(m)
     else if (m.kind === 'state') this.listener.state(m)
     else if (m.kind === 'ready') { if (m.error) this.broken(m.error); else this.began() }
     else if (m.kind === 'notices') this.listener.notices(m.notices)
     else if (m.kind === 'view') this.listener.view?.(m.workspace)
-    else if (m.kind === 'meeting') this.listener.meeting?.(m.share)
-    else if (m.kind === 'progress') { this.growing = m.ticket; this.listener.progress?.({day: m.day, from: m.from, to: m.to}) }
+    else if (m.kind === 'meeting') { if (m.share !== null) this.listener.laying?.(null); this.listener.meeting?.(m.share) }
+    else if (m.kind === 'progress') { this.busy = m.ticket; this.listener.progress?.({day: m.day, from: m.from, to: m.to}) }
+    else if (m.kind === 'laying') { this.busy = m.ticket; this.listener.progress?.(null); this.listener.laying?.({share: m.share, locs: m.locs}) }
     else {
-      if (m.ticket === this.growing) { this.growing = -1; this.listener.progress?.(null) }
+      if (m.ticket === this.busy) { this.busy = -1; this.listener.progress?.(null); this.listener.laying?.(null) }
       if (m.notices.length) this.listener.notices(m.notices)
       this.settle(m.ticket, m.value, m.error)
     }
@@ -133,9 +135,9 @@ export class SimClient {
   // Show other settings without applying them. `null` goes back to the case.
   look(workspace: Workspace, change: Settings | null) { return this.ask(ticket => ({kind: 'look', workspace, change, ticket})) }
   drag(workspace: Workspace, target: unknown) { this.send({kind: 'drag', workspace, target}) }
-  // Locs that are growing stop within a moment. The case then stays on the day that all of them have reached.
-  // With `skip` it keeps its time, and the locs are finished with the change that follows.
-  stopGrowing(skip = false) { this.send({kind: 'stop', skip}) }
+  // Locs that are growing stop within a moment. The case then stays on the day that all of them have reached. What shows another case at once,
+  // such as a file, a step back or another view, is given up. With `skip` the case keeps its time, and its locs are finished with the change that follows.
+  stop(skip = false) { this.send({kind: 'stop', skip}) }
 
   // Everything that should be built now, in order. It replaces the last list.
   build(jobs: Wanted[]) {
@@ -144,7 +146,7 @@ export class SimClient {
     this.builders.forEach(({worker}, i) => worker.postMessage({kind: 'build', jobs: lists[i], received: this.received[i]}))
   }
   // The worker that has the guides of a loc. A pose is named after a #.
-  private homeOf(key: string) { return this.homes.get(key.split('#')[0]) ?? 0 }
+  private homeOf(key: string) { return this.homes.find(key.split('#')[0]) ?? 0 }
   private askBuilder(key: string, build: (ticket: number) => ToBuilder): Promise<any> {
     const ticket = ++this.ticket, of = this.homeOf(key)
     return new Promise((resolve, reject) => { this.waiting.set(ticket, {resolve, reject, of}); this.builders[of].worker.postMessage(build(ticket)) })
@@ -155,5 +157,5 @@ export class SimClient {
   ends(key: string, at: number[]): Promise<Float32Array[]> { return this.askBuilder(key, ticket => ({kind: 'ends', key, at, ticket})) }
   keepPose(key: string, pose: string, x: Float32Array) { this.builders[this.homeOf(key)].worker.postMessage({kind: 'pose', key, pose, x} satisfies ToBuilder, [x.buffer]) }
   forgetPoses() { for (const {worker} of this.builders) worker.postMessage({kind: 'forget-poses'} satisfies ToBuilder) }
-  stop() { this.sim.terminate(); for (const builder of this.builders) builder.end() }
+  end() { this.sim.terminate(); for (const builder of this.builders) builder.end() }
 }

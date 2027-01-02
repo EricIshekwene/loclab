@@ -44,11 +44,14 @@ function watch() {
   const look = () => {
     const {lab} = window
     if (lab?.viewer) {
+      // The shapes of all locs have arrived. They still lie behind the loader, out of focus.
       if (!times.shapes && lab.state.shapes === 1) times.shapes = performance.now()
+      // What a person calls a first look: the loader is gone, and every loc stands there in focus.
+      if (!times.clear && times.shapes && !lab.viewer.veiled && !lab.state.making && !document.querySelector('[data-slot=loader]')) times.clear = window.__drawn()
       if (!times.hairs && lab.viewer.hair.complete && lab.viewer.hair.locs.length) times.hairs = performance.now()
       if (times.hairs && !times.settled && lab.viewer.settled) times.settled = performance.now()
     }
-    if (!times.settled) setTimeout(look, 16)
+    if (!times.settled || !times.clear) setTimeout(look, 16)
   }
   look()
 }
@@ -63,9 +66,9 @@ const report = {machine: {platform: process.platform, arch: process.arch, browse
 async function ready(page, old) {
   if (old) {
     await page.waitForFunction(() => window.LocLab, null, {timeout: 300000, polling: 50})
-    return page.evaluate(async () => { await LocLab.ready(); const t = performance.now(); return {shapes: t, hairs: t, settled: t} })
+    return page.evaluate(async () => { await LocLab.ready(); const t = performance.now(); return {shapes: t, clear: t, hairs: t, settled: t} })
   }
-  await page.waitForFunction(() => window.__times?.settled, null, {timeout: 300000, polling: 100})
+  await page.waitForFunction(() => window.__times?.settled && window.__times.clear, null, {timeout: 300000, polling: 100})
   return page.evaluate(() => ({...window.__times}))
 }
 
@@ -153,7 +156,7 @@ for (const {name, old, url, result} of pages) {
   if (!old) result.whileTurning = await page.evaluate(() => { const {quality, scale} = lab.viewer.stats(); return {shareOfHairs: quality, scaleOfPicture: scale} })
   await page.context().close()
   const of = key => round(middle(result.first.map(r => r[key])) / 1000)
-  console.log(name, 'first look', of('shapes') + ' s, all hair', of('hairs') + ' s, finished', of('settled') + ' s, again', round(result.again[0].settled / 1000) + ' s, turning', result.turning.perSecond, 'pictures a second' + (result.turningAllHairs ? ', with every hair ' + result.turningAllHairs.perSecond : ''))
+  console.log(name, 'behind the loader', of('shapes') + ' s, clear on screen', of('clear') + ' s, all hair', of('hairs') + ' s, finished', of('settled') + ' s, again', round(Math.max(result.again[0].clear, result.again[0].settled) / 1000) + ' s, turning', result.turning.perSecond, 'pictures a second' + (result.turningAllHairs ? ', with every hair ' + result.turningAllHairs.perSecond : ''))
 }
 await free.close()
 writeFileSync(path.join(out, 'report.json'), JSON.stringify(report, null, 1))

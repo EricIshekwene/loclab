@@ -168,17 +168,17 @@ export class Hanging extends Rods{
   for(const rod of busy){rod.move(most);way=max(way,rod.end(t,both)*t)}
   return way
  }
- /** Several rounds of the same kind.
+ /** Several rounds of the same kind. It pauses after each of them.
   * @param {number} count - how many [none]
   * @param {number} most - longest way of any place in one of them [mm]
   * @param {number} t - time for which each of them stands [s]
   * @param {(object[]|null)} log - see `hang` [as in `hang`]
-  * @returns {undefined} moves the locs
+  * @returns {Generator<undefined>} moves the locs by one round each time; what it gives says nothing [none]
   * @equation see `round`
   * @source this file
   * @limits hang-rounds
   */
- rounds(count,most,t,log){for(let k=0;k<count;k++){const way=this.round(t,most);log?.push({way,overlap:this.overlap,touch:this.used,mended:this.mended})}}
+ *rounds(count,most,t,log){for(let k=0;k<count;k++){const way=this.ground.run(()=>this.round(t,most));log?.push({way,overlap:this.overlap,touch:this.used,mended:this.mended});yield}}
  /** Locs that stay although a moving one is pressed into them.
   * @returns {object[]} locs, each once [none]
   * @equation dent = need - distance of the middle lines > `choices.pressed`; need = both radii + `choices.apart`
@@ -199,15 +199,17 @@ export class Hanging extends Rods{
  /** The whole search. Where some locs stay, the others go round them. One that cannot be avoided joins the search, and all that move look once more.
   * @param {number[][]} plan - groups of rounds, as in `choices.plan` [as named there]
   * @param {(object[]|null)} log - see `hang` [as in `hang`]
-  * @returns {undefined} moves the locs
-  * @equation see `round`
+  * @returns {Generator<number>} moves the locs by one round each time, and gives the part of the plan that is done. When they look once more it begins at 0 again [share]
+  * @equation see `round`; done = rounds so far / rounds of the plan
   * @source this file
   * @limits hang-rounds, hang-own
   */
- search(plan,log){
+ *search(plan,log){
+  const all=plan.reduce((sum,[count])=>sum+count,0)
   for(let turn=0;;turn++){
-   for(const part of plan)this.rounds(...part,log)
-   const more=turn<choices.turns?this.pressed():[]
+   let done=0
+   for(const part of plan)for(const _ of this.rounds(...part,log))yield ++done/all
+   const more=turn<choices.turns?this.ground.run(()=>this.pressed()):[]
    if(!more.length)return
    for(const rod of more)rod.stays=false
    // Locs that have grown together move together.
@@ -363,7 +365,7 @@ function begin(h,stemMm,stays,before,seen){
  const laid=before?._laid&&pointsOf(before._laid)
  return stays?{...h,line:laid,rest:laid,stays}:{...h,line:carried(h,laid?{...before,rest:laid}:seen,stemMm),rest:h.line}
 }
-/** Lets the locs of a case hang down until they are at rest.
+/** Lets the locs of a case hang down until they are at rest, one round at a time. Between two rounds somebody else can have the processor, or give up: nothing has changed then.
  * @param {object[]} strands - fresh guides, all of one case: id, seed, L, r, radii, line = as drawn, width, depth; they get their lines at rest [mm]
  * @param {object} options - the case [see below]
  * @param {object} options.engine - `LabEngine` [none]
@@ -373,19 +375,19 @@ function begin(h,stemMm,stays,before,seen){
  * @param {(Map<string, object>|null)} options.seen - for a preview: guides in the shape that was seen last, by name of the loc; null for the shape of the case [mm]
  * @param {(Map<string, object>|null)} options.among - for a head in which single locs have their own values: the guides of the same head without these values, at rest, by name of the loc; null when no loc has any [mm]
  * @param {(object[]|null)} log - receives one entry per round: longest way, deepest overlap of two locs, number of places that touch, locs whose numbers broke [mm, mm, none, none]
- * @returns {undefined} changes `line` of every guide, and keeps the same places in the hidden `_laid` of each, 3 per joint
+ * @returns {Generator<number>} gives the part of the rounds that is done after each of them, see `search`; at the end it changes `line` of every guide, and keeps the same places in the hidden `_laid` of each, 3 per joint. A shape that is known already needs no round [share]
  * @equation least of bending energy + weight x height, with no two bodies in the same place; every loc keeps its root, its stem and its length
  * @source elastic rods under their own weight (rods.js). The result depends on nothing but the case: the same case hangs the same way again, whatever was open before
  * @limits hang-alone, hang-keep, hang-rounds, hang-stem, hang-brief, hang-own; for a head that stands upright
  */
-export function hang(strands,{engine,settings,scalp,stemOf,seen=null,among=null},log=null){
+export function *hanging(strands,{engine,settings,scalp,stemOf,seen=null,among=null},log=null){
  if(!strands.length)return
  const stems=strands.map(stemOf),links=engine.links(strands,settings),name=nameOf(strands,{settings,scalp},links,stems,among),known=ready.get(name)??found.get(name) // not a limit: a shape that nobody knows yet is looked for now
  let lines=known
  if(!lines){
   const stay=among?staying(strands,among,links,stems):new Set(),starts=strands.map((h,i)=>begin(h,stems[i],stay.has(h),among?.get(h.id),seen?.get(h.id))),places=new Map(starts.map((h,i)=>[h,stems[i]]))
   const rods=new Hanging(starts,{engine,settings,scalp,stemOf:places.get.bind(places),links})
-  rods.ground.run(()=>rods.search(seen?choices.brief:choices.plan,log))
+  yield* rods.search(seen?choices.brief:choices.plan,log)
   lines=rods.rods.map(rod=>rod.x)
  }
  if(known||!seen){
@@ -395,6 +397,16 @@ export function hang(strands,{engine,settings,scalp,stemOf,seen=null,among=null}
  }
  strands.forEach((h,i)=>{h.line=pointsOf(lines[i]);Object.defineProperty(h,'_laid',{value:lines[i],configurable:true})})
 }
+/** The same in one go.
+ * @param {object[]} strands - as in `hanging` [mm]
+ * @param {object} options - as in `hanging` [as named there]
+ * @param {(object[]|null)} log - as in `hanging` [as named there]
+ * @returns {undefined} changes the guides as `hanging` does
+ * @equation see `hanging`
+ * @source this file
+ * @limits hang-rounds
+ */
+export function hang(strands,options,log=null){const steps=hanging(strands,options,log);while(!steps.next().done);}
 /** The same locs, at rest in shapes that are already known: those of a file that another version has saved.
  * @param {object[]} strands - guides of the case [mm]
  * @param {Map<string, number[][]>} rests - line at rest of every loc, by its name [mm]

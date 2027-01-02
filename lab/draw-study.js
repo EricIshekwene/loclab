@@ -8,10 +8,11 @@ function validBlock(block){
 function available(block,key){
  return !offsets.some(n=>30*block+n===key)
 }
-export function firstUnused(key,used=new Set()){
+export function firstUnused(key,used=new Set(),from=key){
  // At most one block per used key can intersect a candidate. Do not recycle
  // a trial that a user has previewed manually, including a reserved draw.
- const start=(Math.floor(key/30)+1)%blockCount
+ // `from`: any number. The search begins behind it, so other numbers give other draws.
+ const start=(Math.floor(from/30)+1)%blockCount
  for(let i=0;i<=Math.min(blockCount-1,used.size+1);i++){
   const block=(start+i)%blockCount
   if(available(block,key)&&offsets.every(n=>!used.has(30*block+n)))return block

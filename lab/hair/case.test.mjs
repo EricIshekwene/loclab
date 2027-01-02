@@ -1,12 +1,13 @@
 // Grown locs inside a case: care on certain days, undo, saving and opening, the two views, single hairs that a hand takes.
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import {readFileSync} from 'node:fs'
 import {loadEngine} from '../engine.js'
 import {Simulation} from '../simulation.js'
 import {hairBase} from '../settings.js'
 import {footprint,production} from '../follicles.js'
 import {rootsOf} from '../scalp/roots.js'
-import {sectionKey} from '../section-key.js'
+import {generatorVersion,sectionKey} from '../section-key.js'
 import {surface} from './agents.js'
 import {coil} from './fibre.js'
 import {grownTo,livesOf} from './grown.js'
@@ -46,6 +47,23 @@ test('a saved case opens as it was, with its care, and grows on in the same way'
  const file=save(open(30));assert.equal(file.events,undefined);const sim=open(5);sim.addEvent({kind:'wash'});sim.restore(file);assert.deepEqual(sim.events,[]);sim.undo();assert.equal(sim.events.length,1)
  const broken={...file,events:[{kind:'wash',day:2,minutes:900}]},was=print(sim);assert.throws(()=>sim.restore(broken),/minutes|Rubbing/);assert.equal(print(sim),was)
 })
+test('a case that was grown with other laws opens with its settings and its care, and its locs are grown anew',()=>{
+ // Saved by the version of 1 January 2027, before locs hung by their own weight: day 60, a wash, two retwists, another pair, one loc with a length of its own.
+ const old=JSON.parse(readFileSync(new URL('../../e2e/fixtures/grown-before.json',import.meta.url),'utf8')),sim=open(5);sim.addEvent({kind:'wash'});sim.takeNotices();const was=print(sim),words=()=>sim.takeNotices().map(n=>n.text).join(' ')
+ assert.notEqual(old.grownBy,generatorVersion);const view=sim.restore(old);assert.match(words(),/older version.*grown anew/);assert.deepEqual(view.camera.center,old.camera.center)
+ for(const [key,value] of Object.entries(old.settings))assert.deepEqual(sim.settings[key],value,key);assert.equal(sim.settings.hangs,true)
+ assert.deepEqual([sim.pair,sim.selected,sim.edits,[...sim.locks].sort(),sim.events],[old.pair,old.selected,old.edits,[...old.locks].sort(),old.events]);assert.deepEqual([sim.released,sim.ticks,sim.changed],[[],0,false])
+ // They are the locs that grow here from the same settings and the same care.
+ const same=new Simulation(engine,'pair').open({},{...sim,care:sim.events});assert.deepEqual(same.owners().map(h=>[h.id,h.L,h.r,h.radii,h.line]),sim.owners().map(h=>[h.id,h.L,h.r,h.radii,h.line]));assert.notEqual(sim.owners()[0].L,old.strands.find(h=>h.id===sim.owners()[0].id).L)
+ // Saved again it belongs to this version and opens as it is. One step back leads to what was there before.
+ const file=save(sim),now=print(sim);assert.equal(file.grownBy,generatorVersion);sim.undo();assert.equal(print(sim),was);sim.restore(file);assert.equal(words(),'');assert.equal(print(sim),now)
+ // Hairs that came out or were cut on the day of the file stay out, although the scalp of that time is gone: the numbers of their holes stand in its diary.
+ const pulled=structuredClone(old),at=old.pair[0];pulled.changed=true;pulled.scalp.away=[at+'/H0045'];pulled.scalp.scalp.ledger.events=[{type:'cut',hair:at+'/H0045',day:60,arcMm:9},{type:'release',hair:at+'/H0045',day:60},{type:'cut',hair:at+'/H0050',day:60,arcMm:4}]
+ sim.restore(pulled);assert.match(words(),/at rest again/);assert.deepEqual(sim.events.slice(old.events.length).map(({kind,day,where,holes,leftMm,away})=>({kind,day,where,holes,leftMm,away})),[{kind:'pluck',day:60,where:{locs:[at]},holes:[44],leftMm:undefined,away:1},{kind:'snap',day:60,where:{locs:[at]},holes:[49],leftMm:[4],away:2}])
+ assert.ok(!hole(sim,44,at).length||hole(sim,44,at)[0].mm<1,'pulled out');sim.restore(file)
+ // What says that it comes from this version has to fit.
+ const broken=structuredClone(file);broken.strands[0].L+=1;assert.throws(()=>sim.restore(broken),/fit a case/);assert.equal(print(sim),now)
+})
 test('a hair that a hand pulls out leaves an empty hole and comes back by its clock, and what is left of a cut hair grows on',()=>{
  const sim=open(200),of=sim.hairsOf('L01.06').filter(x=>x.state==='growing'&&x.holdMm>8),a=of[3].hole,b=of[40].hole;sim.pluck(a);sim.cutHair({serial:b,arcMm:3});sim.pause();assert.equal(sim.living.lost().length,2);assert.equal(sim.events.length,0);assert.deepEqual(sim.care.map(e=>[e.kind,e.holes]),[['pluck',[a]],['snap',[b]]])
  const count=footprint(sim.find('L01.06'),sim.settings).hairs,rate=livesOf(sim.find('L01.06'),sim.settings,count)(b).rate
@@ -68,6 +86,21 @@ test('care that names what another head does not have is dropped, the rest stays
  const sim=open(90);sim.setEvents([{kind:'wash',day:10},{kind:'cut',day:20,fromTipMm:3,where:{locs:['L01.06']}},{kind:'pluck',day:30,hairs:9,where:{locs:['L01.06']}},{kind:'pluck',day:40,holes:[5],hairs:1,where:{locs:['L01.06']}}])
  const kinds=()=>sim.events.map(e=>e.day);sim.set('hair.washEvery',4);assert.deepEqual(kinds(),[10,20,30,40]);sim.set('hair.density',sim.settings['hair.density']+40);assert.deepEqual(kinds(),[10,20,30],'other holes, so nobody knows which hair number 5 is');sim.undo();sim.set('seed',4711);assert.deepEqual(kinds(),[10,20,30]);sim.set('count',sim.settings.count-10);assert.deepEqual(kinds(),[10]);assert.ok(sim.takeNotices().some(n=>/care list/.test(n.text)))
  sim.loadPreset(1);assert.deepEqual(sim.events,[])
+})
+test('without real hairs the locs that only they can make give way to the first two',()=>{
+ // The half of a split loc beside the other half, and a loc that only new parts have. Once with two locs, once on a whole head.
+ const split={kind:'split',day:10,where:{locs:['L01.06']}},first=['L01.06','R01.06']
+ for(const [view,care,id,more] of [['pair',split,'L01.06b',{}],['pair',{kind:'newpart',day:10,count:220},'L01.16',{}],['head',split,'L01.06b',{count:30}]]){
+  const sim=open(24,view,more);sim.addEvent(care);sim.choose(id);assert.ok(sim.pair.includes(id)&&sim.find(id),`${view}: ${id} is on screen`);const was=print(sim),{selected,steps}=sim
+  for(const change of [()=>sim.set('hair.on',false),()=>sim.setTogether({'hair.on':false,ageDays:30})]){
+   const look=sim.look({'hair.on':false});assert.ok(look.strands.length>1&&look.strands.every(h=>h.line.length>1))
+   change();assert.deepEqual([sim.pair,sim.selected,sim.steps],[first,'',sim.steps]);assert.ok(sim.owners().every(h=>h?.line.length>1),`${view}: both locs stand there`);assert.ok(!sim.find(id))
+   sim.undo();assert.equal(print(sim),was);assert.equal(sim.selected,selected)
+  }
+  assert.ok(sim.steps>steps)
+ }
+ // Two locs that both kinds have stay chosen.
+ const sim=open(24);sim.choose('L02.04');const {pair}=sim;sim.set('hair.on',false);assert.deepEqual(sim.pair,pair)
 })
 test('a plan of trials carries the care, also through a file',()=>{
  const sim=open(40);sim.setEvents([{kind:'wash',day:7},{kind:'cut',day:9,fromTipMm:3,where:{locs:['R01.06']}}]);sim.buildPlan('seeds');assert.equal(sim.planState().stale,false);const file=JSON.parse(JSON.stringify(sim.studyRecord()));sim.openTrial(0);assert.deepEqual(sim.events.map(e=>e.kind),['wash','cut']);assert.equal(sim.planState().cases[0].current,true)

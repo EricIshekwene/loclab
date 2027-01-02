@@ -39,7 +39,7 @@ export function PlanPage() {
   const label = (t: PlanCase, p = plan!) => (p.scope === 'growth' ? 'growth ' : 'head ') + t.name
   const opened = plan?.cases.filter(t => t.split === 'evaluation' && t.opened).length ?? 0, dull = scope === 'growth' ? noVariety(settings) : ''
 
-  const make = () => void lab.act('Making twelve trials', 'buildPlan', scope)
+  const make = () => void lab.act('Making twelve trials', 'buildPlan', scope, lab.anyHead())
   const save = async () => {
     const record = await lab.call('studyRecord')
     if (record) saveJson(`LocLab-study-${record.input.seed}-${record.scope}-${record.scope === 'growth' ? 'B' + record.block : 'R' + (record.round || 0)}-${workspace}`, record)

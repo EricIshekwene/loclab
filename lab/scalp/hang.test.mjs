@@ -93,7 +93,7 @@ test('a preview comes near the shape of the case, and does not change the case',
 })
 
 for(const ageDays of [0,240])test(`day ${ageDays}: a loc with its own values moves, and with it only the locs that it runs into`,t=>{
-  const {search}=Hanging.prototype,seen=[];t.after(()=>{Hanging.prototype.search=search});Hanging.prototype.search=function(...all){search.apply(this,all);seen.push(this)}
+  const {search}=Hanging.prototype,seen=[];t.after(()=>{Hanging.prototype.search=search});Hanging.prototype.search=function(...all){seen.push(this);return search.apply(this,all)}
   const sim=open('head',{ageDays}),first=linesOf(sim),keys=sim.sections.map(s=>s.key),moved=()=>sim.strands.filter((h,i)=>h.line.length!==first[i].length||far(h.line,first[i])>0).map(h=>h.id)
   const overlap=()=>clearance(sim.strands).overlap,before=overlap()
   sim.adjust('L01.06',{diameter:9});const thicker=linesOf(sim),names=moved()

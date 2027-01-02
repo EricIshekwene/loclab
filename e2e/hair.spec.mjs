@@ -56,6 +56,8 @@ test('hair: how the locs differ', async ({app}) => {
   await app.openCard('Hair')
   const fold = await app.unfold('How the locs differ'), keys = await app.keysIn(fold)
   expect(keys.length).toBeGreaterThan(3)
+  // It draws the hair in at the root and opens no part, so that is its name.
+  await expect(app.row('part')).toContainText('Drawn in at the root')
   for (const key of keys) await app.use(key)
 })
 

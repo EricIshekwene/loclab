@@ -1,6 +1,5 @@
 // Runs the simulator behind a message port: normally in its own worker, or on
 // the page when a browser does not allow workers for local files.
-import {Quaternion} from 'three'
 import {checkedCase, checkedStudy} from '../../lab/case-file.js'
 import {loadEngine} from '../../lab/engine.js'
 import {Simulation} from '../../lab/simulation.js'
@@ -14,13 +13,13 @@ import {Crew, type Watch} from './growing'
 import {headOf, History, type Case, type Head, type Sim} from './history'
 import {lightFormat, motionKeys, remakes} from './protocol'
 import {unchanged, wordsFor} from './words'
-import type {Bare, Care, CaseState, FromSim, Grown, HairPath, Helper, Light, Lost, Opened, Plot, Pose, Readings, Row, Settings, Stop, Strands, ToSim, Workspace} from './protocol'
+import type {Bare, Care, CaseState, FromSim, Grown, HairPath, Helper, Light, Lost, Opened, Plot, Pose, Readings, Row, Settings, Standing, Stop, Strands, ToSim, Workspace} from './protocol'
 
 type Port = {postMessage(message: unknown, transfer?: Transferable[]): void; onmessage: ((e: MessageEvent) => void) | null}
 
 // What the page may ask for. Everything else in the simulator stays inside.
 const actions = new Set(['set', 'setTogether', 'grow', 'toggleLock', 'lockAll', 'loadPreset', 'adjust', 'redrawLengths', 'randomize',
-  'setScope', 'buildPlan', 'trialWarnings', 'openTrial', 'holdBaseline', 'swapBaseline', 'studyRecord', 'choose', 'deselect',
+  'setScope', 'buildPlan', 'trialWarnings', 'openTrial', 'holdBaseline', 'swapBaseline', 'growBeside', 'keptGrowth', 'studyRecord', 'choose', 'deselect',
   'isolate', 'crownPair', 'play', 'pause', 'standStill', 'earth', 'releasePulls', 'settleContact', 'spread', 'hold', 'letGo', 'straighten',
   'hairAt', 'pullHair', 'pluck', 'cutHair', 'putAllBack', 'takeHair', 'pickHair', 'showHair', 'selectHair', 'putHairBack', 'setHairMaterial', 'setGrip', 'hairReadings', 'hairRecord', 'crossings',
   'crossingRecord', 'nextCrossing', 'showCrossing', 'part', 'contactSetup', 'growthOf', 'growthReport', 'growthSummary', 'hairsOf', 'tanglesOf', 'setEvents', 'addEvent', 'removeEvent', 'matched', 'matchedFile', 'undo', 'redo',
@@ -30,14 +29,15 @@ const actions = new Set(['set', 'setTogether', 'grow', 'toggleLock', 'lockAll', 
 // list doesn't look at them and goes ahead meanwhile. Everything else waits.
 const ahead = new Set(['set', 'setTogether', 'grow', 'toggleLock', 'lockAll', 'loadPreset', 'adjust', 'redrawLengths', 'randomize', 'setScope', 'buildPlan',
   'trialWarnings', 'openTrial', 'deselect', 'pause', 'letGo', 'setHairMaterial', 'setGrip', 'growthOf', 'growthReport', 'growthSummary', 'hairsOf', 'tanglesOf', 'setEvents', 'addEvent', 'removeEvent', 'matched', 'matchedFile',
-  'undo', 'redo', 'motionRecord'])
+  'undo', 'redo', 'motionRecord', 'holdBaseline', 'swapBaseline', 'growBeside', 'keptGrowth'])
 // What counts hairs that touch. For that the pair has to meet, also where nobody has asked for it yet.
 const counting = (method: string, args: unknown[]) => ['crossings', 'crossingRecord', 'nextCrossing', 'contactSetup'].includes(method) || method === 'part' && args[0] === 'scan'
 // What a hand wants to take. It lets go of that when the case changes.
 const grips = new Set(['hold', 'hairAt', 'pullHair', 'takeHair', 'pickHair'])
 // After these the hair has to stay as they have put it, so physics goes off.
 const placing = new Set(['loadPreset', 'openTrial', 'spread'])
-const unturned = new Quaternion()
+// A preview may take this long before a newer one takes its place [ms].
+const patience = 600
 
 async function headData(address: string | null) {
   if (!address) return null
@@ -52,15 +52,16 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
   let engine: unknown, builders: MessagePort[] = [], build = 0, sent = {state: -1, pose: -1, lost: null as Lost[] | null, bare: null as Bare[] | null}, showing: Sim | null = null
   let looking = false, running = false, speed = 1, anew = true
   // Real physics. Once somebody has switched it on, time runs on through every change, until they switch it off. Otherwise the hair
-  // hangs still. `leaving`: it was switched off, and the head is still on its way back.
-  let alive = false, leaving: Sim | null = null
-  // Locs grow side by side in the workers that draw the hairs.
-  let crew = new Crew([]), stopping = false, skipping = false
+  // hangs still. `returned`: it was just switched off, and the page doesn't know yet that everything is back in its place.
+  let alive = false, returned = false
+  // Locs grow side by side in the workers that draw the hairs, and find their place at rest here, round by round.
+  let crew = new Crew([], breathe), stopping = false, skipping = false
   const watch = (sim: Sim, ticket: number, stale = () => false): Watch => {
     stopping = skipping = false
     return {
       stopped: () => stopping || stale(), skipped: () => skipping || queue.some(m => m.kind === 'open' || m.kind === 'file' || m.kind === 'call' && remakes.has(m.method)),
       onRound: round => post({kind: 'progress', workspace: sim.workspace as Workspace, ticket, ...round}),
+      onLaid: at => post({kind: 'laying', workspace: sim.workspace as Workspace, ticket, ...at}),
     }
   }
   let work: Promise<void> = Promise.resolve()
@@ -183,14 +184,14 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
       carried: sim.carried && {...sim.carried, residuals: undefined}, settling: !!sim.awaiting,
       growth: own || plot ? [] : sim.pair.map((id: string) => sim.growthOf(id)), grown: own && !early ? sim.pair.map((id: string) => grownOf(sim, id)) : [], events: sim.events as Care[], traits: plot ? {} : sim.traitsOf(),
       released: sim.freed as CaseState['released'],
-      hair: sim.chosenHair, gripPercent: sim.gripPercent, material: sim.material, scope: sim.scope, baseline: !!sim.baseline,
+      hair: sim.chosenHair, gripPercent: sim.gripPercent, material: sim.material, scope: sim.scope, baseline: !!sim.baseline, keeps: history.keeps,
       plan: plot ? null : sim.planState(), recorded: sim.recording?.frames.length ?? 0, readings: readingsOf(sim),
     }
   }
   function report(sim: Sim) {
-    // The page still shows the hair before. Places of other guides would pull it out of shape.
-    if (held === sim) { reportValues(sim); tellMeeting(); return }
-    if (sent.pose !== sim.revision.pose) { sent.pose = sim.revision.pose; postPose(poseOf(sim, true)) }
+    // The page still shows the hair before. Places of other guides would pull it out of shape. A view whose first locs still grow has none at all.
+    if (held === sim || sim.due) { reportValues(sim); tellMeeting(); return }
+    if (sent.pose !== sim.revision.pose) { sent.pose = sim.revision.pose; postPose({...poseOf(sim, true), home: returned}); returned = false }
     if (sent.state !== sim.revision.state) { sent.state = sim.revision.state; const state = stateOf(sim); told.set(sim, state); post(state) }
   }
   // The same while the locs of a case are still missing: its values count already, everything else is as it was.
@@ -254,21 +255,34 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
     sent = {...sent, state: -1, pose: sim.revision.pose}
     tellMeeting()
   }
+  // The newest step is a case whose hair has not been on screen yet.
+  let unseen = false
+  // What was on screen before another view or a file was opened. It can come back until the hair of the new one is there, or something is done to it.
+  let wayBack: (() => void) | null = null
+  function goBack() { const back = wayBack; wayBack = null; back?.(); return !!back }
   // Brings a view to the front. It takes over the head of the view before it.
   async function present(workspace: Workspace, ticket: number, change?: Settings) {
     if (workspace === 'scalp') await loadLoose()
     const last = showing && showing.workspace !== workspace ? showing : null, known = sims.get(workspace), sim = known ?? make(workspace)
-    if (last) park(last)
+    if (last && !await parked(last, ticket)) throw Error('Stopped. The view is as it was.')
     if (!known) { sim.open(change, last && headOf(last) as unknown as Sim); sims.set(workspace, sim) }
-    else if (last) history.over(sim, headOf(last))
+    let taken = !known
+    if (known && last) {
+      for (const of of history.returning(sim, headOf(last))) if (!await crew.before(sim, of, watch(sim, ticket))) throw Error('Stopped. The view is as it was.')
+      taken = history.over(sim, headOf(last))
+    }
     if (!known || last || looking) front(sim)
+    wayBack = last && (() => {
+      if (taken && !(known && history.takeBack(sim))) sims.delete(workspace)
+      showing = last; front(last)
+    })
     if (known && !last && change) history.act(sim, () => sim.grow(change))
     else if (sim.due) history.fresh = sim
     sent = {...sent, state: -1}
     try { if (!await crew.after(sim, watch(sim, ticket), !!last)) return sim }
     catch (error) {
       // It can't be shown. It goes back to what it had, and the view before stays.
-      if (last) { showing = last; if (!history.takeBack(sim)) sims.delete(workspace); front(last) }
+      goBack()
       throw error
     }
     history.fresh = null
@@ -297,15 +311,26 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
     if (view === 'scalp') await loadLoose()
     const known = sims.get(view), sim = known ?? make(view), head = light ? checkedHead(record) : null
     const next = head ? {settings: sim.dressed({...head.settings, patch: sim.settings.patch}) as Settings, edits: head.edits, pair: head.pair, events: head.care} : coming(sim, 'restore', [record])
-    if (!await crew.before(sim, next, watch(sim, ticket))) { (last ?? sim).notice('Stopped. The case is as it was.'); return null }
+    const gaveUp = () => { (last ?? sim).notice('Stopped. The case is as it was.'); return null }
+    if (!await crew.before(sim, next, watch(sim, ticket))) return gaveUp()
     // A file that is refused changes nothing, so physics goes on.
     const went = last?.playing && !last.resting && !!last.living
-    if (last) park(last)
+    if (last && !await parked(last, ticket)) return gaveUp()
     let opened: Partial<Opened>
     try { opened = history.open(last, sim, () => !head ? sim.restore(record) : known ? sim.adopt(head as Sim) : sim.open({}, head as Sim)) as Partial<Opened> } catch (error) { if (went) { wake(true); live(last!) } throw error }
     sims.set(view, sim)
-    // Hair that was on its way when the file was made comes to rest here.
-    if ((moving || record.moving) && !head) { sim.play(); rest(sim) }
+    wayBack = last && (() => {
+      if (last === sim) { history.cancel(sim); return }
+      history.go(sim, last, true); history.future.pop()
+      if (!known || !history.takeBack(sim)) sims.delete(view)
+      showing = last; front(last)
+    })
+    // Hair that was on its way when the file was made comes to rest here, and a head that was turned stands upright again.
+    if ((moving || record.moving) && !head) {
+      const turned = Math.abs(sim.targetRotation.w) < .999
+      sim.play(); rest(sim)
+      if (turned) sim.notice('The head was turned when this case was saved. It stands upright while physics is off.')
+    }
     if (sim !== last) front(sim)
     report(sim)
     return head ? {view, study: false} : {...opened, view, study: false}
@@ -316,14 +341,16 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
     const next = history.next(sim, back)
     if (!next) return
     const to = next.here ? sim : sims.get(next.view) ?? make(next.view)
-    for (const of of history.needs(sim, to, back)) if (!await crew.before(to, of, watch(to, ticket))) { sim.notice('Stopped. The case is as it was.'); return }
-    if (to !== sim) park(sim)
+    const gaveUp = () => sim.notice('Stopped. The case is as it was.')
+    for (const of of history.needs(sim, to, back)) if (!await crew.before(to, of, watch(to, ticket))) return gaveUp()
+    if (to !== sim && !await parked(sim, ticket)) return gaveUp()
     history.go(sim, to, back)
     if (to === sim) return
     sims.set(next.view, to)
     front(to)
   }
-  const coming = (sim: Sim, method: string, args: unknown[]) => sim.coming(method, args) as Case | null
+  // The kept case on another day or from another view grows afterwards, like any change.
+  const coming = (sim: Sim, method: string, args: unknown[]) => method === 'swapBaseline' && !history.asKept(sim, args[0] as Standing) ? null : sim.coming(method, args) as Case | null
 
   async function handle(message: ToSim) {
     if (message.kind === 'start') {
@@ -353,8 +380,14 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
       if (!solved && wantsGrown(message)) await (opens(message) ? loadGuides() : loadSolved())
       anew = message.kind !== 'call' || remakes.has(message.method)
       if (message.kind === 'open' || message.kind === 'file') {
+        unseen = false
         const opened = message.kind === 'file' ? await openFile(message.record, message.ticket, message.moving) : void await present(message.workspace, message.ticket, message.change)
-        if (await meet()) report(showing!)
+        if (await meet()) { wayBack = null; report(showing!) }
+        else if (stopping && goBack()) {
+          if (message.kind === 'open') throw Error('Stopped. The view is as it was.')
+          showing!.notice('Stopped. The case is as it was.'); report(showing!); answer(null)
+          return
+        }
         answer(opened)
         if (showing?.playing) void run()
         if (early && showing) { early = false; await breathe(); sent.state = -1; report(showing) }
@@ -368,8 +401,9 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
       if (!sim || sim.workspace !== message.workspace) { answer(null); return }
       if (message.kind === 'look') {
         if (message.change) {
-          // A newer look, or the end of looking, takes the place of one that still grows.
-          if (!await crew.before(sim, coming(sim, 'look', [message.change]), watch(sim, message.ticket, () => queue.some(m => m.kind === 'look')))) { answer(); return }
+          // A newer look, or the end of looking, takes the place of one that needs long. A quick one is shown all the same, so that something is seen while a slider moves.
+          const began = performance.now(), on = watch(sim, message.ticket, () => performance.now() - began > patience && queue.some(m => m.kind === 'look'))
+          if (!await crew.before(sim, coming(sim, 'look', [message.change]), {...on, stopped: () => on.stopped() || on.skipped()}, true)) { answer(); return }
           const {settings, strands, stand} = sim.look(message.change) as {settings: Settings; strands: any[]; stand?: any}
           looking = true
           show(sim, stand ? [squareAt(stand, settings)] : strands, settings, true)
@@ -381,24 +415,30 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
       if (!actions.has(method)) throw Error('Unknown action ' + method)
       if (counting(method, args)) sim.askToMeet()
       if (sim.awaiting && !ahead.has(method) && !(method === 'choose' && !args[1] && sim.pair.includes(args[0] as string)) && !await met(sim, method)) { answer(null); return }
+      if (remakes.has(method)) wayBack = null
       // A preview that is not applied leaves the case as it was.
       const before = build, wasLooking = looking, {steps} = history, {awaiting} = sim
       let value: unknown
-      if (method === 'play') { wake(true); leaving = null }
-      if (method === 'pause') rest(sim)
+      if (method === 'play') wake(true)
+      if (method === 'pause') {
+        if (sim.stale && !await laidAnew(sim, ticket)) { sim.notice('Stopped. Real physics stays on.'); answer(null); return }
+        rest(sim)
+      }
       else if (back || method === 'redo') await travel(sim, back, ticket)
       else {
         if (!await crew.before(sim, coming(sim, method, args), watch(sim, ticket))) { sim.notice('Stopped. The case is as it was.'); answer(null); return }
         // The first hand or another gravity starts time, when it waits for something else. Hair that hangs still would not show another gravity at all.
         if (method === 'set' && args[0] === 'gravity') wake(true)
         if (method === 'pullHair' || method === 'hold' && (args[0] as {kind: string}).kind !== 'crossing' || method === 'set' && motionKeys.has(args[0] as string)) live(sim)
-        // It takes the place of a change whose hairs are still meeting.
+        // It takes the place of a change whose hairs are still meeting. What nobody has seen is nothing that somebody could want to go back to.
+        const hidden = unseen && held === sim
         value = history.act(sim, () => (sim as any)[method](...args))
+        if (hidden && history.steps > steps) history.forgetUnseen(sim)
       }
       const now = showing!
       if (placing.has(method)) wake(false)
       // Some actions start it themselves.
-      else if (now.playing && !now.resting && leaving !== now) wake(true)
+      else if (now.playing && !now.resting) wake(true)
       try {
         // Something newer waits. It shows what this one has changed as well.
         if (!await crew.after(now, watch(now, ticket))) { reportValues(now); answer(value); return }
@@ -412,13 +452,15 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
       if (wasLooking && before === build && held !== now && remakes.has(method)) { looking = false; show(now, shown(now), now.settings, false) }
       // Its new values count at once, its hair when it is finished.
       if (now.awaiting && (remakes.has(method) || now.awaiting !== awaiting)) { reportValues(now); tellMeeting(); await meet() }
+      if (history.steps > steps) unseen = !back && method !== 'redo' && held === now
       report(now); answer(value)
       // A question holds the hairs up for one piece at most, also when the page asks one thing after another.
       if (now.awaiting && queue.length && !looking) { anew = !!held; if (now.settleGrowth(24)) report(now); else tellMeeting() }
       if (now.playing) run()
       void getReady()
     } catch (error) {
-      if (showing) report(showing)
+      // Whatever else is wrong by now: without an answer the page would wait for ever.
+      try { if (showing) report(showing) } catch (second) { console.warn(second) }
       answer(undefined, message.kind === 'file' ? unchanged(wordsFor(error, 'This file can’t be opened, because something in it is damaged.')) : wordsFor(error))
     }
   }
@@ -432,12 +474,12 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
     }
     return true
   }
-  // The same until something else is asked for. Says whether it has come to an end now.
+  // The same until something else is asked for, or somebody has had enough of it. Says whether it has come to an end now.
   async function meet() {
-    const sim = showing
-    while (sim?.awaiting && sim === showing && !looking && !queue.length) {
+    const sim = showing, others = () => queue.length || stopping || skipping
+    while (sim?.awaiting && sim === showing && !looking && !others()) {
       await breathe()
-      if (!queue.length && sim.settleGrowth(24)) return true
+      if (!others() && sim.settleGrowth(24)) return true
       tellMeeting()
     }
     return false
@@ -452,11 +494,15 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
       catch (error) {
         if (history.fresh === sim) history.takeBack(sim); else history.cancel(sim)
         sim.notice(wordsFor(error), 'warning')
-        report(sim); post({kind: 'notices', workspace: sim.workspace as Workspace, notices: sim.takeNotices()})
+        report(sim)
       }
+      // Nobody waits for this answer, but it ends what the page tells about it.
+      post({kind: 'answer', ticket: 0, notices: sim.takeNotices()})
     }
     anew = !!held
-    if (await meet()) { report(showing!); void getReady() }
+    stopping = skipping = false
+    if (await meet()) { wayBack = null; report(showing!); void getReady() }
+    else if (stopping && goBack()) { showing!.notice('Stopped. The view is as it was.'); report(showing!); post({kind: 'answer', ticket: 0, notices: showing!.takeNotices()}) }
     anew = false
   }
 
@@ -482,7 +528,7 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
   port.onmessage = ({data}: MessageEvent<ToSim | Stop | Helper>) => {
     if (data.kind === 'stop') { if (data.skip) skipping = true; else stopping = true; return }
     // The helpers are known at once: one of them may be replaced while the start still waits for its turn.
-    if (data.kind === 'start') { builders = data.ports; crew = new Crew(builders) }
+    if (data.kind === 'start') { builders = data.ports; crew = new Crew(builders, breathe) }
     if (data.kind === 'helper') {
       builders[data.index]?.close(); builders[data.index] = data.port; crew.replace(data.index, data.port)
       // It needs the guides of its locs. Those that are growing come when they are done.
@@ -510,30 +556,31 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
   // While physics is on, time runs. After a change of the hair it starts again once the scalp has worked out what the next pull needs.
   function live(sim: Sim) {
     if (!alive || sim.playing && !sim.resting) return
-    leaving = null
     sim.play()
     void run()
   }
-  // Physics goes off: the head turns back upright into the middle, the hair swings back to where it hangs, and time stops once all of it is there.
+  // Physics goes off: the hand opens and time stops. The head stands upright in the middle and the hair hangs where it does without a hand.
+  // To swing there would take seconds, in which a word says "Off" beside hair that moves. So the page only lets what it shows glide home.
   function rest(sim: Sim) {
     wake(false)
     if (!sim.playing || sim.resting) return
     if (!sim.living) { sim.pause(); return }
-    // After a change of gravity, stiffness or weight the locs have no place to swing back to. They are laid anew at once.
-    if (sim.stale) { anew = true; park(sim); return }
     sim.letGo()
-    sim.targetPosition.set(0, 0, 0); sim.targetRotation.identity()
-    leaving = sim
+    // After a change of gravity, stiffness or weight the locs have another place, and are laid anew.
+    if (sim.stale) anew = true; else returned = true
+    park(sim)
   }
-  function home(sim: Sim) {
-    if (leaving !== sim || sim.position.lengthSq() || sim.rotation.angleTo(unturned) > 1e-6) return
-    leaving = null
-    sim.comeToRest()
+  // Gravity, stiffness or weight have changed while time ran. The locs look for their new place while everybody can still have enough of it.
+  const laidAnew = (sim: Sim, ticket: number) => crew.before(sim, {settings: sim.settings, edits: sim.edits, pair: sim.pair, events: sim.events} as Case, watch(sim, ticket))
+  async function parked(sim: Sim, ticket: number) {
+    if (sim.stale && !await laidAnew(sim, ticket)) return false
+    park(sim)
+    return true
   }
   // The same at once, for a view that goes out of sight.
   function park(sim: Sim) {
     const moves = sim.playing && !sim.resting && !!sim.living
-    alive = false; leaving = null
+    alive = false
     if (moves) sim.switchTo(true)
     sim.pause()
     if (!moves) return
@@ -569,7 +616,7 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
         let steps = 0
         // A clock that runs for a hand stops by itself, also between two steps.
         while (sim.playing && owed >= 1 / 90 && steps < 3) {
-          sim.integrate(); home(sim); owed -= 1 / 90; steps++
+          sim.integrate(); owed -= 1 / 90; steps++
           if (performance.now() - now > 28) { owed = Math.min(owed, 1 / 90); break }
         }
         if (steps) {
@@ -591,7 +638,7 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
     } catch (error) {
       // Time stands still then, and somebody is told why.
       if (!showing) return
-      wake(false); leaving = null
+      wake(false)
       showing.pause(); report(showing)
       post({kind: 'notices', workspace: showing.workspace as Workspace, notices: [{kind: 'warning', text: wordsFor(error, 'The hair stopped moving, because something in the calculation went wrong. “Back to rest” in the card Tools brings it back.')}]})
     } finally {

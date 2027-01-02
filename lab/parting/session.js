@@ -158,7 +158,8 @@ export class Parting {
     const axis = new Vector3(...a.p).sub(new Vector3(...b.p)).normalize()
     if (driver?.startsWith(b.id + '/')) axis.negate()
     const options = {driver, axis: driver ? axis.toArray() : null, load: driver ? load : 0, limit}
-    const result = links.length ? solveBundle(hairs, links, options) : {hairs: [], links: [], slipped: [], maxEdgeErrorMm: 0, maxPinDriftMm: 0, residual: 0, iterations: 0, status: 'unresolved'}
+    // Sticking the hairs together is no trial of strength, so no grip slips then, however little it holds.
+    const result = links.length ? solveBundle(hairs, links, first ? {...options, limit: .2} : options) : {hairs: [], links: [], slipped: [], maxEdgeErrorMm: 0, maxPinDriftMm: 0, residual: 0, iterations: 0, status: 'unresolved'}
     if (first) { this.since = this.now.day; this.initial = before }
     const gone = new Set([...departed, ...result.slipped])
     this.grips = kept.filter(g => !gone.has(g.id))

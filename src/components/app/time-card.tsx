@@ -3,7 +3,7 @@
 // The round button before it is for real physics. The hair hangs still until somebody switches that on.
 import {useEffect, useRef, useState, type PointerEvent, type ReactElement, type ReactNode} from 'react'
 import {Slider} from '@base-ui/react/slider'
-import {ChevronsRight, Pause, Play} from 'lucide-react'
+import {ChevronsRight, ChevronUp, Pause, Play} from 'lucide-react'
 import {cn} from 'cn'
 import {Button} from '@/components/ui/button'
 import {Popover, PopoverContent, PopoverTrigger} from '@/components/ui/popover'
@@ -18,20 +18,21 @@ import {ExactTime} from './exact-time'
 import {Hint, patience} from './hint'
 import {Retwists} from './retwists'
 
-// Switches real physics on and off, and says which of both it is.
-function Physics({named}: {named: boolean}) {
+// Switches real physics on and off, and says which of both it is. On a small screen its word stands under it, like those of the
+// tools: a round play button beside the time alone would promise that time runs on.
+function Physics({small}: {small: boolean}) {
   const on = useLab(s => s.physics), Icon = on ? Pause : Play
   return (
     <Hint text={on ? 'Switch real physics off, so the hair hangs still' : 'Switch real physics on, then pull the hair'} keys="Space" side="top">
       <button type="button" aria-pressed={on} aria-label="Real physics" onClick={() => void lab.physics()}
-        className={cn('group/physics flex shrink-0 items-center rounded-full text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50', named && '-my-1 -ml-1 gap-2.5 py-1 pr-3 pl-1 hover:bg-muted')}>
-        <span className={cn('grid size-10 place-items-center rounded-full transition-colors', on ? 'bg-accent text-primary ring-1 ring-primary/50' : 'bg-primary text-primary-foreground group-hover/physics:bg-primary/85')}>
-          <Icon className={cn('size-5 fill-current', !on && 'translate-x-px')} strokeWidth={0} aria-hidden />
+        className={cn('group/physics flex shrink-0 items-center text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50', small ? 'w-12 flex-col gap-0.5 rounded-2xl' : '-my-1 -ml-1 gap-2.5 rounded-full py-1 pr-3 pl-1 hover:bg-muted')}>
+        <span className={cn('grid place-items-center rounded-full transition-colors', small ? 'size-8.5' : 'size-10', on ? 'bg-accent text-primary ring-1 ring-primary/50' : 'bg-primary text-primary-foreground group-hover/physics:bg-primary/85')}>
+          <Icon className={cn('fill-current', small ? 'size-4.5' : 'size-5', !on && 'translate-x-px')} strokeWidth={0} aria-hidden />
         </span>
-        {named && (
+        {small ? <span aria-hidden className={cn('text-[11px] leading-3 font-medium', on ? 'text-primary' : 'text-muted-foreground')}>Physics</span> : (
           <span aria-hidden className="grid w-12">
             <span className="text-[13px] leading-5 font-semibold tracking-tight">Physics</span>
-            <span className={cn('text-[11px] leading-4', on ? 'font-medium text-primary' : 'text-muted-foreground')}>{on ? 'On' : 'Off'}</span>
+            <span className={cn('text-[11px] leading-4', on ? 'font-medium text-primary group-hover/physics:text-accent-foreground' : 'text-muted-foreground')}>{on ? 'On' : 'Off'}</span>
           </span>
         )}
       </button>
@@ -57,7 +58,7 @@ export function TimeCard({beside, track: where = 'beside'}: {beside?: ReactNode;
   const small = !!beside
   const shown = useDay(), settings = useSettings(), applied = useReached()
   const square = useSquare(), grown = useGrown() || square, span = useLab(s => s.span), last = lastDay(settings)
-  const [room, setRoom] = useState(500), box = useRef<HTMLDivElement>(null), dragging = useRef(false), stretch = useRef<ReturnType<typeof setInterval>>(undefined)
+  const [room, setRoom] = useState(500), box = useRef<HTMLDivElement>(null), field = useRef<HTMLInputElement>(null), dragging = useRef(false), stretch = useRef<ReturnType<typeof setInterval>>(undefined)
   useEffect(() => {
     if (!box.current) return
     const watch = new ResizeObserver(([entry]) => setRoom(entry.contentRect.width))
@@ -113,16 +114,19 @@ export function TimeCard({beside, track: where = 'beside'}: {beside?: ReactNode;
     </div>
   )
   return (
-    <section aria-label="Time" className={cn('floating pointer-events-auto w-full rounded-[28px]', !small ? 'px-4 pt-3 pb-2.5' : where === 'below' ? 'px-2.5 pt-2.5 pb-2' : 'p-1.5 pr-2.5')}>
-      <div className="flex items-center gap-3">
-        <Physics named={!small} />
+    <section aria-label="Time" className={cn('floating pointer-events-auto w-full min-w-0 rounded-[28px]', !small ? 'px-4 pt-3 pb-2.5' : where === 'below' ? 'px-2.5 pt-2.5 pb-2' : 'p-1.5 pr-2.5')}>
+      <div className={cn('flex items-center', small ? 'gap-2' : 'gap-3')}>
+        <Physics small={small} />
         <Popover>
           <Hint text="Type an exact day, or watch the hair grow" side="top"><PopoverTrigger render={
-            <button type="button" className={cn('group -mx-1 grid rounded-2xl px-2 py-1 text-left outline-none hover:bg-muted focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-expanded:bg-accent', where === 'none' ? 'min-w-0 flex-1' : 'w-29 shrink-0')} aria-label={`Day ${shown}. Type an exact time.`}>
-              <span className="tabular truncate text-[17px] leading-5 font-semibold tracking-tight">Day {shown.toLocaleString('en')}</span>
-              <span className="tabular truncate text-[11px] leading-4 text-muted-foreground group-aria-expanded:text-accent-foreground">{about(shown)}</span>
+            <button type="button" className={cn('group flex items-center gap-1 rounded-2xl bg-secondary py-1 pr-2 pl-3 text-left outline-none hover:bg-secondary/70 focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-expanded:bg-accent', !small ? 'w-34 shrink-0' : where === 'beside' ? 'w-32 shrink-0' : 'max-w-34 min-w-0 flex-1')} aria-label={`Day ${shown}. Type an exact time.`}>
+              <span className="grid min-w-0 flex-1">
+                <span className="tabular truncate text-[17px] leading-5 font-semibold tracking-tight">Day {shown.toLocaleString('en')}</span>
+                <span className="tabular truncate text-[11px] leading-4 text-muted-foreground group-aria-expanded:text-accent-foreground">{about(shown)}</span>
+              </span>
+              <ChevronUp className="size-4 shrink-0 text-muted-foreground max-[359px]:hidden transition-transform group-aria-expanded:rotate-180 group-aria-expanded:text-accent-foreground" aria-hidden />
             </button>} /></Hint>
-          <PopoverContent side="top" align="start" sideOffset={16} className="w-80 rounded-3xl p-4"><ExactTime /></PopoverContent>
+          <PopoverContent side="top" align="start" sideOffset={16} className="w-80 rounded-3xl p-4" initialFocus={how => how === 'touch' || (field.current ?? true)}><ExactTime field={field} /></PopoverContent>
         </Popover>
         {where === 'beside' && track}
         {small && <div className="ml-auto">{beside}</div>}

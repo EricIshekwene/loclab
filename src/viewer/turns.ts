@@ -39,6 +39,41 @@ export class Turns {
   stop() { clearTimeout(this.timer) }
 }
 
+// What can stand in front of a place are round pieces of hair in a row, each with its middle and its radius. Does piece `i` hide a
+// point from the eye?
+function hides(over: ArrayLike<number>, i: number, [px, py, pz]: number[], [ex, ey, ez]: number[], more = 0) {
+  const tx = ex - px, ty = ey - py, tz = ez - pz, way = Math.hypot(tx, ty, tz), x = over[4 * i] - px, y = over[4 * i + 1] - py, z = over[4 * i + 2] - pz, along = (x * tx + y * ty + z * tz) / way
+  return along > 0 && along < way && x * x + y * y + z * z - along * along < (over[4 * i + 3] + more) ** 2
+}
+// The pieces that hide any point of a place, or come closer to its sight than `more`.
+export const inFront = (place: number[][], over: ArrayLike<number>, eye: number[], more = 0) =>
+  Array.from({length: over.length / 4}, (_, i) => i).filter(i => place.some(p => hides(over, i, p, eye, more)))
+
+// From where one sees a place on the head best, although hair hangs over it. `place` are points of it, and the eye stands `far`
+// from the first one. Of sides that show as much the one counts that looks more straight at the skin, and then the one nearest
+// to the usual side.
+export function clearSide(place: number[][], normal: number[], over: ArrayLike<number>, far: number, usual: {yaw: number; pitch: number}, [lowest, highest]: [number, number]) {
+  const towards = (yaw: number, pitch: number) => [Math.sin(yaw) * Math.cos(pitch), -Math.cos(yaw) * Math.cos(pitch), Math.sin(pitch)], first = towards(usual.yaw, usual.pitch), [middle] = place
+  const seen = (d: number[]) => {
+    const eye = d.map((x, k) => middle[k] + far * x)
+    return place.filter(p => { for (let i = 0; i < over.length / 4; i++) if (hides(over, i, p, eye)) return false; return true }).length / place.length
+  }
+  let best = {...usual, seen: 0}, most = -Infinity
+  const look = (yaw: number, pitch: number) => {
+    const d = towards(yaw, pitch), straight = d[0] * normal[0] + d[1] * normal[1] + d[2] * normal[2]
+    // Flatter than that the skin itself is hardly seen.
+    if (straight < .22) return
+    const free = seen(d), worth = free + .1 * straight + .05 * (d[0] * first[0] + d[1] * first[1] + d[2] * first[2])
+    if (worth > most + 1e-9) { most = worth; best = {yaw, pitch, seen: free} }
+  }
+  look(usual.yaw, usual.pitch)
+  for (let pitch = lowest; pitch <= highest; pitch += .12) {
+    const steps = Math.max(1, Math.round(2 * Math.PI * Math.cos(pitch) / .16))
+    for (let k = 0; k < steps; k++) look(usual.yaw + 2 * Math.PI * k / steps, pitch)
+  }
+  return best
+}
+
 // From where one sees two locs beside each other. Of two that stand one behind the other on the head, the usual side shows only one.
 // `a` and `b` are their middle lines, `wide` what their radii add up to. What counts is the loc of which one sees less.
 // Another side has to show clearly more of it, and the nearest one wins.

@@ -73,3 +73,7 @@ export function reading(item: Item) {
   const zero = zeroOf(item), plain = (value: number) => withUnit(show(value), limits)
   return {unit, digits, show, keep, limits, zero, plain, text: (value: number) => value === 0 && zero ? zero : plain(value)}
 }
+
+// What a hand feels of a loc whose root it doesn't pull. It speeds up within a step at no more than about nine times gravity,
+// so what it feels beyond that comes from what the loc lies against.
+export const inHand = ({handN, weightN}: {handN: number; weightN: number}) => handN > 10 * weightN ? 'pressed on head or locs' : 'its weight in your hand'

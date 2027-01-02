@@ -5,11 +5,8 @@ import {ArrowRight} from 'lucide-react'
 import {cn} from 'cn'
 import {Hint} from '@/components/app/hint'
 import {force, Note, Title, whole} from '@/components/app/stats'
+import type {Tie} from '@/sim/protocol'
 import {lab, useCase, useLab, useSettings} from '@/state/lab'
-
-// hairs = hairs that lie in both, joinedMm = how far from the skin the two are
-// one, holds = pull that parts them there [N].
-interface Tie { id: string; hairs: number; joinedMm: number; holds: number }
 
 export function Ties({id}: {id: string}) {
   const settings = useSettings(), events = useCase(c => c.events), places = useCase(c => c.edits), busy = useLab(s => !!s.task), other = useCase(c => c.pair?.find(p => p !== id))

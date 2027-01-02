@@ -233,6 +233,65 @@ test('full: the floor stays put', async ({app}) => {
   await app.page.keyboard.press('1'); await app.landed(); expect((await floor()).at).toEqual(start.at)
 })
 
+// The shadow under the bust was drawn over the hair. Locs that hang lower than its foot had a dark line across them.
+test('full: the floor lies behind the hair', async ({app}) => {
+  await app.given({length: 250}, 120_000); await app.look(() => lab.face('back', true)); await app.landed()
+  const spots = await app.look(() => {
+    const {viewer} = lab, {floor: {group}, renderer: {domElement: canvas}} = viewer, low = group.children[1].getWorldPosition(group.position.clone()).z, found = []
+    for (const {id, live} of viewer.hair.locs) for (let i = 0; i < live.length; i += 6) {
+      if (live[i + 2] > low + 3 || live[i + 2] < low - 40) continue
+      const {x, y} = viewer.locate(live.subarray(i, i + 3)), hit = viewer.pick(x, y, 0)
+      if (hit?.id === id && document.elementFromPoint(x, y) === canvas) found.push([Math.round(x), Math.round(y)])
+    }
+    return found
+  })
+  expect(spots.length).toBeGreaterThan(40)
+  const colors = async shown => {
+    await app.look(shown => { const {viewer} = lab; viewer.floor.group.children.forEach(part => { part.userData.was ??= part.visible; part.visible = shown && part.userData.was }); viewer.invalidate() }, shown); await app.finished()
+    return app.page.evaluate(async ([bytes, spots]) => {
+      const image = await createImageBitmap(new Blob([Uint8Array.from(atob(bytes), c => c.charCodeAt(0))])), sheet = new OffscreenCanvas(image.width, image.height).getContext('2d'), share = image.width / innerWidth
+      sheet.drawImage(image, 0, 0); return spots.map(([x, y]) => [...sheet.getImageData(Math.round(x * share), Math.round(y * share), 1, 1).data.slice(0, 3)])
+    }, [(await app.page.screenshot()).toString('base64'), spots])
+  }
+  const [bare, whole] = [await colors(false), await colors(true)], darker = bare.map((color, i) => Math.max(...color.map((v, k) => Math.abs(v - whole[i][k]))))
+  expect(Math.max(...darker), 'levels of 255 that the floor changes on a loc').toBeLessThan(9)
+})
+
+// From straight above its root the other locs hung in front of it.
+test('full: the root of a loc lies free', async ({app}) => {
+  for (const id of ['L03.10', 'R03.04', 'L06.03']) {
+    await app.look(id => { lab.goToLoc(id); lab.viewer.focus(id, true); lab.away() }, id); await app.landed()
+    const {free, cut} = await app.look(id => {
+      const {viewer} = lab, {live, info} = viewer.hair.find(id), n = info.normal, one = Math.abs(n[2]) < .9 ? [n[1], -n[0], 0] : [0, n[2], -n[1]], size = Math.hypot(...one), a = one.map(v => v / size), b = [n[1] * a[2] - n[2] * a[1], n[2] * a[0] - n[0] * a[2], n[0] * a[1] - n[1] * a[0]]
+      let free = 0
+      for (let k = 0; k < 9; k++) {
+        const [c, s] = k ? [Math.cos(k * Math.PI / 4), Math.sin(k * Math.PI / 4)] : [0, 0], p = viewer.locate([0, 1, 2].map(i => live[i] + .8 * n[i] + 1.1 * info.radius * (c * a[i] + s * b[i]))), hit = viewer.pick(p.x, p.y, 0)
+        if (!hit || hit.kind === 'head' || hit.id === id) free++
+      }
+      return {free, cut: viewer.hair.cuts.size}
+    }, id)
+    expect(free, `of 9 places around the root of ${id}`).toBeGreaterThan(7)
+    // What is left out of the picture is told.
+    if (cut) await expect(app.page.getByRole('group', {name: 'Loc ' + id})).toContainText(`${cut} in front cut away`)
+    await app.page.keyboard.press('f'); await app.landed(); expect(await app.look(() => lab.viewer.hair.cuts.size), 'every loc is whole again').toBe(0)
+  }
+})
+
+// The label lay over the face, or over the locs that one wanted to see.
+test('full: the label of a loc leaves the face free', async ({app}) => {
+  for (const side of ['front', 'threeQuarter']) for (const id of ['L01.01', 'L04.01', 'R03.04']) {
+    await app.look(([id, side]) => { lab.face(side, true); return lab.call('choose', id) }, [id, side]); await app.landed()
+    const label = app.page.getByRole('group', {name: 'Loc ' + id}); await expect(label).toBeVisible(); await app.page.waitForTimeout(400)
+    const {x, y, width, height} = await label.boundingBox(), hidden = await app.look(([x, y, w, h]) => {
+      const {viewer} = lab, face = []
+      // The face looks to -y: skin in front, between the chin and the hairline.
+      for (let i = 0; i <= 12; i++) for (let j = 0; j <= 4; j++) { const hit = viewer.pick(x + w * i / 12, y + h * j / 4, 0); if (hit?.kind === 'head') face.push([i, j]) }
+      return face.length / 65
+    }, [x, y, width, height])
+    expect(hidden, `${id} from ${side}: share of the label over bare skin`).toBeLessThan(.12)
+  }
+})
+
 test('full: a newer change replaces an unfinished one', async ({app}) => {
   const {page} = app
   await app.openCard('Hair')
@@ -251,13 +310,16 @@ test('full: a newer change replaces an unfinished one', async ({app}) => {
 test('full: a picture can be stopped', async ({app}) => {
   const {page} = app, before = await app.camera(), saved = []
   page.on('download', d => saved.push(d.suggestedFilename()))
-  await app.menu('Save a picture')
-  const line = page.getByRole('status').filter({hasText: 'Drawing every hair in full detail'})
-  await expect(line).toBeVisible({timeout: 60_000}); await expect(line).toContainText('%')
-  await line.getByRole('button', {name: 'Cancel'}).click()
-  await expect(line).toBeHidden({timeout: 60_000}); await app.still()
-  expect(saved).toEqual([]); expect(await app.camera()).toEqual(before)
-  expect(await app.look(() => lab.viewer.hair.complete)).toBe(true)
+  const line = page.getByRole('status').filter({hasText: 'Drawing every hair in full detail'}), said = app.told('Stopped. No picture was saved.')
+  await app.look(() => { window.heard = []; lab.store.subscribe(() => { const text = lab.state.task?.text; if (text && text !== heard.at(-1)) heard.push(text) }) })
+  // By its button, and by Esc. The piece that is being drawn has to be finished first, so it says at once that it was heard.
+  for (const stop of [() => line.getByRole('button', {name: 'Cancel'}).click(), () => page.keyboard.press('Escape')]) {
+    await app.look(() => { heard.length = 0 }); await app.menu('Save a picture')
+    await expect(line).toBeVisible({timeout: 60_000}); await expect(line).toContainText('%')
+    await stop(); await expect(said).toBeVisible({timeout: 60_000}); expect(await app.look(() => heard.at(-1))).toBe('Stopping')
+    await app.still(); expect(saved).toEqual([]); expect(await app.camera()).toEqual(before); expect(await app.look(() => lab.viewer.hair.complete)).toBe(true)
+    await expect(said).toBeHidden({timeout: 15_000})
+  }
 })
 
 test('full: a case from an earlier version', async ({app}) => {

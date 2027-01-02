@@ -8,7 +8,7 @@ import {switchKey} from '#lab/hair/settings.js'
 import {hairSettings, scalpSettings, settings, squareSettings, switches} from '#lab/settings.js'
 import {Command, CommandDialog, CommandGroup, CommandInput, CommandItem, CommandList, CommandShortcut} from '@/components/ui/command'
 import * as grown from '@/panels/grown'
-import {cardOf, keysOf, locScalp, useLiving} from '@/panels/scalp'
+import {cardOf, keysOf, locScalp, useLiving, byClock} from '@/panels/scalp'
 import {flagsOf, layersOf, lights} from '@/panels/show'
 import {squareCard} from '@/panels/square'
 import {pages} from '@/panels/tests'
@@ -57,7 +57,7 @@ function Act({entry: {name, icon, keys, card, run, off}, group, found = false}: 
   return (
     <CommandItem value={[group, card, name].join(' ')} disabled={!!off} onSelect={() => { lab.store.set({menu: false}); run() }}>
       {icon}<span className="truncate">{name}</span>
-      {keys && !off ? <CommandShortcut>{keys}</CommandShortcut> : (off || card || found) && <CommandShortcut className="tracking-normal">{off ?? card ?? group}</CommandShortcut>}
+      {keys && !off ? <CommandShortcut className="pointer-coarse:hidden">{keys}</CommandShortcut> : (off || card || found) && <CommandShortcut className="tracking-normal">{off ?? card ?? group}</CommandShortcut>}
     </CommandItem>
   )
 }
@@ -85,6 +85,7 @@ function Everything() {
   const entries: [string, (Entry | false | undefined)[]][] = [
     ['This case', [
       !square && {name: 'New head…', first: true, icon: <Sprout />, words: 'start over reset preset stage starter budding teen mature rooted', run: () => lab.store.set({dialog: 'new'})},
+      {name: 'Reset everything', icon: <RotateCcw />, words: 'start over again new fresh clean default usual first head initial clear', run: () => void lab.startOver()},
       {name: 'Open a file…', first: true, icon: <FolderOpen />, words: 'load file json study', run: chooseFile},
       !!last && {name: 'Open your last case', first: true, icon: <History />, card: `${viewOf(last.view).name}, day ${Number(last.light.settings.ageDays).toLocaleString('en')}`, words: 'recent earlier before closed visit', run: () => void lab.openLast()},
       {name: 'Save this case', first: true, icon: <Save />, words: 'file json download export', run: () => void saveCase()},
@@ -138,7 +139,7 @@ function Everything() {
       !square && {name: 'Stage', icon: scale, card: 'Hair', off: ownHairs ? 'not for real hairs' : undefined, words: 'starter budding teen mature rooted age', run: () => lab.show('hair')},
       !square && {name: 'Parting pattern', icon: scale, card: 'Hair', words: 'grid aligned staggered uneven even parting', run: () => goToSetting('pattern', 'hair')},
       ...[...settings as Item[], ...living ? scalpSettings as Item[] : [], ...ownHairs || square ? grownRows : [], ...square ? squareSettings as Item[] : []]
-        .filter(s => s.key !== 'ageDays' && !(s.key === 'count' && here.view === 'pair') && (!square || !!onSquare(s.key, s.group))).map(({key, label, group, help}) => ({name: label, icon: scale, off: ownHairs && !square && grown.without(key, group) ? 'not for real hairs' : undefined, card: labelOf(homeOf(key, group)[0]), words: help, run: () => goToSetting(key, group)})),
+        .filter(s => s.key !== 'ageDays' && !(s.key === 'count' && here.view === 'pair') && (!square || !!onSquare(s.key, s.group)) && !byClock(s.key, lab.case?.settings ?? {}, square)).map(({key, label, group, help}) => ({name: label, icon: scale, off: ownHairs && !square && grown.without(key, group) ? 'not for real hairs' : undefined, card: labelOf(homeOf(key, group)[0]), words: help, run: () => goToSetting(key, group)})),
       ...(square ? [] : switches as {key: string; label: string; help: string}[]).map(({key, label, help}) => {
         const panel: PanelName = key === 'organicShaft' ? 'hair' : 'growth'
         return {name: label, icon: scale, card: labelOf(panel), words: help, off: ownHairs ? 'not for real hairs' : undefined, run: () => lab.showSetting(key, panel)}
@@ -155,7 +156,7 @@ function Everything() {
   return (
     <Command loop shouldFilter={false}>
       <CommandInput placeholder="What do you want to do?" value={search} onValueChange={setSearch} />
-      <CommandList ref={list} className="scroller max-h-[min(74dvh,36rem)]">
+      <CommandList ref={list} className="scroller max-h-[min(90dvh-7.5rem,36rem)]">
         {typed ? <CommandGroup>{found.map(({group, entry}) => <Act key={group + entry.card + entry.name} entry={entry} group={group} found />)}</CommandGroup>
           : groups.map(({group, all}) => all.some(e => e.first) && <CommandGroup key={group} heading={group}>{all.filter(e => e.first).map(entry => <Act key={group + entry.card + entry.name} entry={entry} group={group} />)}</CommandGroup>)}
         {typed && !found.length && <p role="status" className="px-4 py-6 text-center text-sm">Nothing with that name{square ? ' here. Locs and what belongs to them are in the views Full head and Two locs' : ''}.</p>}

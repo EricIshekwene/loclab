@@ -17,7 +17,7 @@ All three show the same head. What you change in one view is there in the next.
 
 ## What you can do
 
-**Let the hair grow.** Drag the time track or type an exact day. Retwists, separations and everything you planned stand on the same track. There is no last day. While hair is made, the last picture lies blurred behind a card that says what is being worked out and how far it is. Then the finished hair is there, all of it at once.
+**Let the hair grow.** Drag the time track or type an exact day. Retwists, separations and everything you planned stand on the same track. Locs of real hairs have no last day, the older kind ends after 120 years. While hair is made, the last picture lies blurred behind a card that says what is being worked out and how far it is. Then the finished hair is there, all of it at once.
 
 **Plan care for a day.** In the card Growth, add a wash, a retwist, rain, a night, a cut, a hat, bleach, swimming, two locs that become one and more, 42 kinds in all. Each has its own values and a place on the head, tells what is known about it and who says so, and can come again every few days.
 
@@ -33,7 +33,7 @@ All three show the same head. What you change in one view is there in the next.
 
 **Ask what something does.** Rest the pointer on any button, number or line.
 
-**Test.** The card Tests holds five experiments: try many heads, compare the same head with and without care, press two roots together, follow the hairs of two locs that touch over time, and find hairs that cross a parting.
+**Test.** The card Tests holds five experiments: try many heads, grow the same head once with its care and once without, press two roots together, follow the hairs of two locs that touch over time, and find hairs that cross a parting.
 
 | Key | What it does |
 | --- | --- |
@@ -87,26 +87,28 @@ Same head, same hairs, one year. Without care the new growth of neighboring locs
 
 ## Speed
 
-Measured on 2027-01-01 in a cloud container with 4 processor cores and **no graphics card**, in a window of 1440 × 900, each version on its own and right after the other. Before = commit `596a5b4`.
+Measured on 2027-01-02 in a cloud container with 4 processor cores and **no graphics card**, in a window of 1440 × 900, each version on its own and right after the other. Before = commit `596a5b4`.
 
 | | Before | Now |
 | --- | ---: | ---: |
-| Full head, first look at the shapes | 27.2 s | 2.0 s |
-| Full head, every hair there | 27.2 s | 9.5 s |
-| Full head, smooth and finished | 27.2 s | 13.5 s |
-| Full head, opened again | 29.8 s | 6.1 s |
-| Full head, pictures a second while it turns | 0.10 | 0.42, and 0.23 with every hair |
-| Full head, hair in the graphics memory | 1,690 MB | 119 MB |
-| Two locs, smooth and finished | 1.8 s | 6.1 s |
-| Two locs, pictures a second while they turn | 3.7 | 7.9, and 3.9 with every hair |
+| Full head, clear on the screen, smooth and finished | 30.9 s | 15.1 s |
+| Full head, every hair there, still behind the loader | 30.9 s | 10.8 s |
+| Full head, opened again | 31.3 s | 11.9 s |
+| Full head, pictures a second while it turns | 0.11 | 0.44, and 0.24 with every hair |
+| Full head, hair in the graphics memory | 1,690 MB | 115 MB |
+| Two locs, clear on the screen | 1.9 s | 5.7 s |
+| Two locs, smooth and finished | 1.9 s | 6.8 s |
+| Two locs, pictures a second while they turn | 3.3 | 8.0, and 4.0 with every hair |
 
-Two locs take longer than before: their skin is a body of its own now that moves with a pull, and its pictures are smoothed. Their shapes stand there after 0.8 s and every hair after 3.5 s. The drawn hair of the older kind of locs is the same as before, point for point, apart from three changes made on purpose: a loc starts as thin as the bundle of its root hairs, it weighs 230 instead of 130 kg/m³, and at rest it hangs by its own weight, where the version before drew an arch. A case that was saved before keeps its arches.
+Until the hair is clear on the screen, a loader says what is being done. An earlier version of this table named 2.0 s for a first look at the head. That was the moment when all its shapes had arrived, behind the loader, where nobody can see them clearly.
+
+Two locs take longer than before: their skin is a body of its own now that moves with a pull, and its pictures are smoothed. Every hair of them is there after 2.1 s. The drawn hair of the older kind of locs is the same as before, point for point, apart from three changes made on purpose: a loc starts as thin as the bundle of its root hairs, it weighs 230 instead of 130 kg/m³, and at rest it hangs by its own weight, where the version before drew an arch. A case that was saved before keeps its arches.
 
 Measure it on your own machine with `node e2e/measure.mjs`.
 
 ## Save, open and share
 
-**Save this case** in the menu writes a small file with every setting, lock, planned care and lost hair. Open it again in any view, or drop it on the window. Cases and studies from earlier versions still open. Pictures, motion files and tables can be saved from the same menu.
+**Save this case** in the menu writes a small file with every setting, lock, planned care and lost hair. Open it again in any view, or drop it on the window. Cases and studies from earlier versions still open. Locs of real hairs follow the growth laws, and these get better from version to version. So an older case with real hairs keeps its settings, its locks and its care, and its locs are grown anew. Pictures, motion files and tables can be saved from the same menu.
 
 Links to a day work in every view, such as [two locs after 90 days](https://loclab-iota.vercel.app/two-locs#growth-90) or [a full head after two years](https://loclab-iota.vercel.app/#growth-730).
 
@@ -143,6 +145,10 @@ Vercel builds from `main` with [vercel.json](vercel.json). `/`, `/head`, `/two-l
 - A loc of real hairs stays stiff next to the skin, up to about 28 mm after a year. In a hard pull it bends sharply there instead of straightening, and the dark body inside it can show.
 - With real hairs, one hour of sport a week locks a loc about three times as much as none. That is too much.
 - With real hairs, age changes neither white hair nor how fast hair grows, and a hair that gets thinner with age does not change the weight of its loc.
+- Older locs show too much skin after months without a retwist. Real hairs fill the parts.
+- An older loc's weight comes from its size, so it can gain more than its hairs grow.
+- On a computer that is slower than real time a quick pull is too hard: the hand moves in real time, the hair in its own. In a test the same pull reached 0.9 N at full speed and 3.2 N at a tenth of it. The card Tools shows the speed.
+- The orange mark of a chosen hair can be a few seconds late, and after a cut it still has the old length.
 - A soaked loc of 25 cm falls over in a pull, and a hand cannot bring a loc closer to the skin than about 15 mm.
 - The skin above the upper lip has a crumpled spot.
 - Two locs take a few seconds longer to open than before, see [Speed](#speed).

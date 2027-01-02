@@ -9,6 +9,7 @@ import {createRequire} from 'node:module'
 import test from 'node:test'
 import {gunzipSync} from 'node:zlib'
 import {compact, gap} from './fixtures/compact.mjs'
+import {generatorVersion} from './section-key.js'
 import {stageDiameters, stageLengths} from './settings.js'
 import {Simulation} from './simulation.js'
 
@@ -96,6 +97,9 @@ for (const [workspace, steps] of Object.entries(scenarios)) {
       // The only setting that did not exist then. Every old file gets it in this way.
       assert.equal(now.settings.hangs, false)
       delete now.settings.hangs
+      // A case names the version of the growth laws that made it. At that time none did.
+      assert.equal(now.grownBy, generatorVersion); assert.equal(before.grownBy, undefined)
+      delete now.grownBy
       const worst = gap(before, now)
       // Browsers and Node round the last digit of a sine differently. Both
       // sides are stored to 1e-6, carried hair paths to 1e-3.
@@ -200,6 +204,17 @@ test('a file of the same head opens while the locs on screen still come to rest'
   assert.ok(sim.playing && sim.resting, 'the locs are still on their way home')
   sim.restore(file)
   assert.deepEqual(sim.strands.map(h => h.line), places)
+})
+
+test('the readings of a loc in the hand tell what it weighs', () => {
+  const sim = new Simulation(engine, 'pair').open(), id = 'L01.06', loc = sim.find(id)
+  sim.play(); assert.equal(sim.readings.weightN, 0)
+  const [x, y, z] = sim.hold({kind: 'loc', id, index: 20})
+  for (let i = 1; i <= 200; i++) { sim.drag([x, y, z + 15 * Math.min(1, i / 30)]); sim.integrate() }
+  // A cylinder as thick as the loc, of its density, in newtons. The ends of a loc are thinner.
+  const {weightN, handN} = sim.readings, round = Math.PI * loc.r ** 2 * loc.L * sim.settings.density * 1e-9 * sim.settings.gravity
+  assert.ok(weightN > .6 * round && weightN < 1.05 * round, `${weightN} N beside ${round} N`)
+  assert.ok(handN > .5 * weightN && handN < 3 * weightN, `the hand feels ${handN} N of ${weightN} N`)
 })
 
 // The pointer moves in a plane as deep as the place that it took. Where this plane lies in the head, the hand goes over the skin, so that the loc stays right under the pointer.
@@ -318,4 +333,14 @@ test('another head has locs as thick as its stage, and trials over many heads ha
     seen.add(stage)
   }
   assert.equal(seen.size, 5)
+})
+
+test('a cut that is longer than its hair leaves everything as it was', () => {
+  const sim = new Simulation(engine, 'pair', {}).open({}), long = sim.hairOf(sim.find('L01.06')).userData.lengths[120]
+  sim.choose('L01.06'); const steps = sim.past.length
+  for (const arcMm of [long + 1, 0, -2, NaN]) assert.throws(() => sim.cutHair({serial: 120, arcMm}), {message: `This hair is ${long.toFixed(1)} mm long.`})
+  assert.equal(sim.past.length, steps); assert.equal(sim.released.length, 0); assert.equal(sim.changed, false)
+  // One that fits is one step, and undo gives the whole hair back.
+  assert.equal(sim.cutHair({serial: 120, arcMm: 5}).arcMm, 5); assert.equal(sim.past.length, steps + 1)
+  sim.undo(); assert.equal(sim.released.length, 0); assert.equal(sim.past.length, steps)
 })

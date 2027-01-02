@@ -37,9 +37,11 @@ export class Floor {
   private readonly lines = {uFade: {value: 0}, uEye: {value: new THREE.Vector3()}, uStep: {value: 10}}
 
   constructor() {
-    const plane = new THREE.PlaneGeometry(1, 1)
+    // Both lie on the picture before anything else, and the bust and the hair are drawn over them. Laid over hair that hangs lower
+    // than the foot they would draw a line across every long loc.
+    const plane = new THREE.PlaneGeometry(1, 1), first = {transparent: false, depthTest: false, depthWrite: false}
     this.shadow = new THREE.Mesh(plane, new THREE.ShaderMaterial({
-      glslVersion: THREE.GLSL3, uniforms: this.look, transparent: true, depthWrite: false,
+      glslVersion: THREE.GLSL3, uniforms: this.look, ...first,
       blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
       vertexShader: 'out vec2 vAt; void main() { vec4 w = modelMatrix * vec4(position, 1.); vAt = w.xy; gl_Position = projectionMatrix * viewMatrix * w; }',
       fragmentShader: /* glsl */`
@@ -52,9 +54,9 @@ void main() {
   colour = vec4(vec3(.10, .062, .04) * a, a);
 }`,
     }))
-    this.shadow.scale.setScalar(900); this.shadow.position.set(0, 8, floorAt); this.shadow.renderOrder = 0
+    this.shadow.scale.setScalar(900); this.shadow.position.set(0, 8, floorAt); this.shadow.renderOrder = -1
     this.grid = new THREE.Mesh(plane, new THREE.ShaderMaterial({
-      glslVersion: THREE.GLSL3, uniforms: this.lines, transparent: true, depthWrite: false, side: THREE.DoubleSide,
+      glslVersion: THREE.GLSL3, uniforms: this.lines, ...first, side: THREE.DoubleSide,
       blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
       vertexShader: 'out vec3 vAt; void main() { vec4 w = modelMatrix * vec4(position, 1.); vAt = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
       fragmentShader: /* glsl */`
@@ -72,7 +74,7 @@ void main() {
   colour = vec4(vec3(.42, .33, .27) * a, a);
 }`,
     }))
-    this.grid.scale.setScalar(1000); this.grid.position.set(0, 8, floorAt - .05); this.grid.renderOrder = 0
+    this.grid.scale.setScalar(1000); this.grid.position.set(0, 8, floorAt - .05); this.grid.renderOrder = -2
     this.group.add(this.grid, this.shadow)
   }
   // Lay it around the foot of the bust: the distance to its outline, once every few millimetres.

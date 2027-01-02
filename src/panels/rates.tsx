@@ -13,9 +13,9 @@ export function RateFromStudy({setting = 'rate', unit = 1}: {setting?: string; u
   const items = rates.map(r => ({value: String(r.rate), label: r.group}))
   return (
     <div className="-mt-0.5 mb-1 flex items-center gap-2">
-      <span className="flex-1 text-xs text-muted-foreground">Rate from a study</span>
+      <span className="flex-1 text-xs text-muted-foreground">Speed from a study</span>
       <Select items={items} value={known ? String(known.rate) : null} onValueChange={value => { if (value) void lab.apply({[setting]: Math.round(Number(value) * unit * 1e6) / 1e6}) }}>
-        <Hint text="Takes the average speed from a study" side="top"><SelectTrigger size="sm" className="h-7 max-w-44 text-xs" aria-label="Rate from a study"><SelectValue placeholder="My own" /></SelectTrigger></Hint>
+        <Hint text="Takes the average speed from a study" side="top"><SelectTrigger size="sm" className="h-7 max-w-44 text-xs" aria-label="Speed from a study"><SelectValue placeholder="My own" /></SelectTrigger></Hint>
         <SelectContent align="end">{rates.map(r => <SelectItem key={r.group} value={String(r.rate)}>{r.group}<span className="tabular ml-auto pl-3 text-muted-foreground">{r.rate.toFixed(3)}</span></SelectItem>)}</SelectContent>
       </Select>
     </div>

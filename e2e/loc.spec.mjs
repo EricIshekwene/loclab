@@ -79,11 +79,19 @@ test('loc: closer', async ({app}) => {
   expect(inside).toBe(1); expect(fills).toBeGreaterThan(.85)
 })
 
+// The label said again what stands on the card.
+test('loc: only its name beside its own card', async ({app}) => {
+  const id = await app.look(() => lab.case.pair[0]), words = async () => (await label(app, id).innerText()).replace(/\s+/g, ' ').trim()
+  await app.look(id => lab.goToLoc(id), id); await app.landed(); if (!app.phone) expect(await words()).toMatch(/^Loc \S+ \d+ mm/)
+  await details(app); expect(await words()).toBe('Loc ' + id)
+  await app.card.getByRole('button', {name: `Close loc ${id}`}).click(); await expect(label(app, id).getByRole('button', {name: 'Let go of this loc'})).toBeVisible()
+})
+
 test('loc: own values', async ({app}) => {
   const id = await details(app), length = () => app.look(id => lab.viewer.hair.find(id).info.length, id), before = await length(), other = await app.look(() => lab.viewer.hair.find(lab.case.pair[1]).info.length)
   const fold = await app.unfold('Values of this loc only'), apply = fold.getByRole('button', {name: 'Apply to ' + id}), back = fold.getByRole('button', {name: 'As generated'})
-  await expect(apply).toBeDisabled(); await expect(back).toBeDisabled()
-  const own = {'Length at the start': 120, Thickness: 6.5, 'Loose hair at the start': 3, 'Growth rate': .3}
+  await expect(apply).toBeDisabled(); await expect(back).toBeDisabled(); await expect(apply).toHaveAttribute('data-hint', 'No value above has changed yet')
+  const own = {'Length at the start': 120, Thickness: 6.5, 'Loose hair at the start': 3, 'Growth speed': .3}
   for (const [name, value] of Object.entries(own)) await fold.getByRole('spinbutton', {name}).fill(String(value))
   await apply.click(); await app.still()
   expect(await app.look(id => lab.case.edits[id], id)).toEqual({length: 120, diameter: 6.5, growth: 3, rate: .3})
@@ -95,6 +103,12 @@ test('loc: own values', async ({app}) => {
   await back.click(); await app.still()
   expect(await app.look(id => lab.case.edits[id], id)).toBeUndefined()
   expect(await length()).toBeCloseTo(before, 1)
+  // Randomize keeps the parting of a head whose locs have own values. Another parting takes them away, and the card says so before.
+  await expect(fold).toContainText('Another parting takes them away.')
+  await fold.getByRole('spinbutton', {name: 'Thickness'}).fill('6.5'); await apply.click(); await app.still()
+  const pattern = await app.value('pattern'); await app.look(() => lab.randomize()); await app.still(); expect(await app.value('pattern')).toBe(pattern)
+  expect(Object.keys(await app.look(() => lab.case.edits))).toHaveLength(1)
+  await app.given({pattern: pattern ? 0 : 1}); expect(await app.look(() => lab.case.edits)).toEqual({})
 })
 
 // The holes in the scalp have numbers, a hair from the surface of a loc has none of them. The card once showed the numbers of hair 1 beside it.

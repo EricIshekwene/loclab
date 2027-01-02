@@ -1,6 +1,7 @@
 // How hard the hand pulls: beside the loc or the hair, and on a small screen in the bar of the hand.
 import type {Readings} from '@/sim/protocol'
 import {useCase, useLab} from '@/state/lab'
+import {inHand} from '@/state/reading'
 import {force} from './stats'
 
 // What the hand pulls right now, or null.
@@ -16,6 +17,6 @@ export function Pulling({name, pull}: {name: string; pull: Readings}) {
   const carried = pull.kind === 'loc' && pull.pullN < .0005 && pull.handN >= .0005
   return <>
     <span className="tabular text-sm leading-5 font-semibold whitespace-nowrap">{force(carried ? pull.handN : pull.pullN)}</span>
-    <span className="tabular text-xs leading-4 whitespace-nowrap text-muted-foreground">{name} · {pull.gave ? `${pull.gave} ${pull.gave > 1 ? 'hairs' : 'hair'} lost` : carried ? 'its weight in your hand' : `skin rises ${Math.max(0, pull.liftMm).toFixed(1)} mm`}</span>
+    <span className="tabular text-xs leading-4 whitespace-nowrap text-muted-foreground">{name} · {pull.gave ? `${pull.gave} ${pull.gave > 1 ? 'hairs' : 'hair'} lost` : carried ? inHand(pull) : `skin rises ${Math.max(0, pull.liftMm).toFixed(1)} mm`}</span>
   </>
 }

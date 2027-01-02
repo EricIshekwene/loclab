@@ -1,5 +1,6 @@
-// One loc, three kinds of care. Head, hairs and speeds are the same in all
-// three, so every difference comes from the care.
+// What care does to the same hairs. Head, hairs and speeds never change with it,
+// so every difference comes from the care. Locs of the older kind show one loc
+// with three kinds of care, locs of real hairs grow the whole head twice.
 import {useEffect, useState} from 'react'
 import {cn} from 'cn'
 import {reserved} from '#lab/series.js'
@@ -11,6 +12,8 @@ import {NumberField} from '@/components/ui/number-field'
 import {save} from '@/state/files'
 import {lab, useCase, useSettings} from '@/state/lab'
 import {nextGrowth} from '../growth'
+import {ToRealHairs, useGrown} from '../grown'
+import {CaredFor} from './cared'
 
 interface Matched {
   id: string; day: number; rate: number; inactive: boolean; growing: number; hairs: number; meanNewMm: number; natural: boolean
@@ -18,7 +21,9 @@ interface Matched {
 }
 const last = 2147483646
 
-export function ComparePage() {
+export const ComparePage = () => useGrown() ? <CaredFor /> : <ThreeKinds />
+
+function ThreeKinds() {
   const settings = useSettings(), selected = useCase(c => c.selected), pair = useCase(c => c.pair.join()), settling = useCase(c => c.settling), day = Number(settings.ageDays ?? 0), rooted = !!settings.arealRoots
   const [found, setFound] = useState<Matched & {of: unknown} | null>(null), [asked, setAsked] = useState<number | null>(null), draw = Number(settings.productionKey ?? 0), [said, say] = useSaid(draw)
   useEffect(() => {
@@ -63,6 +68,8 @@ export function ComparePage() {
     </div>
     <Said text={said} />
     <Note className="mt-1.5">{reserved(draw) ? 'This number is one of those kept for the final check.' : 'Every fifth number is kept for the final check.'}</Note>
+
+    <ToRealHairs className="mt-4 border-t border-line pt-3">These older locs take one retwist. Locs of real hairs take one every few weeks, and the same head can grow with and without it.</ToRealHairs>
 
     <Ask open={asked !== null} title="Look at a growth of the final check?" yes="Open it" onYes={() => take(asked!)} onClose={() => setAsked(null)}>
       <p>Every fifth number is kept for the final check. Once you have seen growth {asked}, don’t use it to judge what you tuned.</p>

@@ -147,7 +147,7 @@ test('tools: the highest pull', async ({app}) => {
   await expect(about(other)).toBeVisible(); await expect(about(other)).not.toContainText('highest pull')
   await expect(told).toContainText(new RegExp(`Highest pull[\\d.]+ k?g · [\\d.]+ N${id}`))
   await app.given({ageDays: 20})
-  await expect(told).toContainText('Highest pull–'); await app.look(id => { lab.choose(id) }, id)
+  await expect(told).toContainText('Nothing is pulled.'); await expect(told).not.toContainText('Highest pull'); await app.look(id => { lab.choose(id) }, id)
   await expect(about(id)).toBeVisible(); await expect(about(id)).not.toContainText('highest pull')
 })
 
@@ -161,7 +161,8 @@ test('tools: hairs lost', async ({app}) => {
     // The hand hears of it while it pulls, not only afterwards.
     await expect(app.page.getByRole('group', {name: 'Loc ' + id})).toContainText(/\d hairs? lost/)
   })
-  await expect(app.told(/lost \d+ hairs?.*Highest pull/)).toBeVisible()
+  // In the order of every other place: the weight first, then newtons.
+  await expect(app.told(/lost \d+ hairs?.*Highest pull [\d.]+ k?g \([\d.]+ N\)\.$/)).toBeVisible()
   await app.openCard('Tools')
   await expect(app.card).toContainText(/Hairs lost: [\d,]+/)
   // At rest again they are still gone. More may have come out while the loc fell back.
@@ -348,6 +349,43 @@ test('tools: real physics', async ({app}) => {
   await page.getByRole('tab', {name: 'Scalp'}).click(); await app.still(); expect(await app.look(() => [lab.state.physics, lab.case.playing])).toEqual([false, false])
 })
 
+// Physics off means that the hair hangs still. A loc that had been pulled swung on for more than ten seconds.
+test('tools: physics off means still', async ({app}) => {
+  const [id] = await pair(app), start = await line(app, id)
+  await app.physics(true)
+  const [from, to] = await tight(app, id, .55)
+  await app.drag(from, to, () => expect.poll(async () => apart(await line(app, id), start)).toBeGreaterThan(20))
+  // How long it takes until the picture shows it at rest, and whether it stays there.
+  const took = await app.look(async ([id, start]) => {
+    const began = performance.now(), away = () => Math.max(...start.map((v, i) => Math.abs(v - lab.viewer.hair.find(id).live[i])))
+    let since = 0
+    void lab.physics(false)
+    const word = lab.state.physics
+    while (performance.now() - began < 12_000) { const now = performance.now(); if (away() > .1) since = 0; else if (!since) since = now; if (since && now - since > 1500) return {word, ms: since - began}; await new Promise(r => setTimeout(r, 30)) }
+    return {word, ms: 12_000, away: away()}
+  }, [id, start])
+  expect(took.word).toBe(false); expect(took.ms, JSON.stringify(took)).toBeLessThan(6000)
+  await expect(app.hand).toHaveCount(0); await still(app)
+})
+
+// The label hid the loc that fell back, and jumped along with it.
+test('tools: the label waits where the loc will hang', async ({app}) => {
+  const [id] = await pair(app), label = app.page.getByRole('group', {name: 'Loc ' + id})
+  await app.physics(true)
+  const [from, to] = await tight(app, id, .55), moved = await app.drag(from, to, () => line(app, id))
+  await expect(label).toBeVisible(); await app.page.waitForTimeout(600)
+  const places = [], seen = []
+  for (let i = 0; i < 8; i++) { const {x, y} = await label.boundingBox(); places.push([x, y]); seen.push(await line(app, id)); await app.page.waitForTimeout(150) }
+  for (const [x, y] of places) { expect(Math.abs(x - places[0][0])).toBeLessThan(1.5); expect(Math.abs(y - places[0][1])).toBeLessThan(1.5) }
+  expect(Math.max(...seen.map(now => apart(now, moved))), 'the loc has left the hand').toBeGreaterThan(5)
+})
+
+// On a small screen the card hid what the tool is for.
+test('tools: the card makes room for the hand', async ({app}) => {
+  await app.openCard('Tools'); await app.card.getByRole('button', {name: 'Pull a loc', exact: true}).click(); await expect(app.hand).toBeVisible()
+  await expect(app.card).toHaveCount(app.phone ? 0 : 1)
+})
+
 test('tools: the head', async ({app}) => {
   const {page} = app, pose = () => app.look(() => { const {model} = lab.viewer; return {turn: model.quaternion.toArray(), place: lab.viewer.offsetOf().toArray()} })
   await app.openCard('Tools')
@@ -421,10 +459,13 @@ test('tools: readings', async ({app}) => {
   // It can be saved as soon as anything has moved, also before this test.
   await expect(all.getByRole('button', {name: 'Save the last motion'})).toBeEnabled({enabled: await app.look(() => lab.case.recorded > 0)})
   await expect(pull).toContainText('they do not tell what is safe')
+  // Without a hand there is nothing to read, and no column of dashes says so.
+  await expect(pull.locator('dt')).toHaveCount(0); await expect(pull).toContainText('Nothing is pulled. While you pull a loc, its numbers stand here.')
   await app.page.keyboard.press('p')
   const [from, to] = await tight(app, id, .5)
-  await app.drag(from, to, () => expect(pull).toContainText(/Pull now(?!0 g)[\d.]+ k?g · [\d.]+ N/))
+  await app.drag(from, to, async () => { await expect(pull).toContainText(/Pull now(?!0 g)[\d.]+ k?g · [\d.]+ N/); await expect(pull.locator('dt')).toHaveCount(10) })
   await expect(pull).toContainText(/Highest pull.*[\d.]+ g · [\d.]+ N/)
+  await expect(pull.locator('dt')).toHaveText(['Highest pull']); await expect(pull).toContainText('The other numbers stand here while you pull.')
   await expect.poll(() => app.look(() => lab.case.recorded)).toBeGreaterThan(20)
   await app.card.getByRole('switch', {name: 'Real physics'}).click(); await expect.poll(() => app.look(() => lab.case.playing)).toBe(false)
   const {name, json} = await app.file(() => all.getByRole('button', {name: 'Save the last motion'}).click())

@@ -117,6 +117,26 @@ test('files: hair that still moves', async ({app}) => {
   await app.look(() => lab.ask('letGo')); await app.physics(false); await app.still()
 })
 
+// The days that the hair grew by itself went on from the file's day, so the case was another one a moment later.
+test('files: opened while the hair grows', async ({app}) => {
+  await app.given({ageDays: 90}); const {name, json} = await app.file(() => app.menu('Save this case')), before = await state(app)
+  await app.given({ageDays: 0}); await app.watchGrowth(); await expect.poll(() => app.look(() => lab.state.draft.ageDays ?? 0), {timeout: 30_000}).toBeGreaterThan(4)
+  await drop(app, name, JSON.stringify(json)); await opened(app, name)
+  expect(await app.look(() => lab.state.growing)).toBe(false); expect(await state(app)).toEqual(before)
+  await app.page.waitForTimeout(700); await app.still(); expect(await state(app)).toEqual(before)
+})
+
+// With physics off a head stands upright. A file with a turned one says so.
+test('files: a turned head', async ({app}) => {
+  await app.openCard('Tools'); await (await app.unfold('Turn or move the head')).getByRole('button', {name: 'Turn the head'}).click(); await app.still(); await app.landed()
+  const turned = () => app.look(() => 1 - Math.abs(lab.viewer.model.quaternion.w)), from = await app.beside()
+  await app.drag(from, [from[0] - 90, from[1] + 30]); await expect.poll(turned).toBeGreaterThan(.002)
+  const {json} = await app.file(() => app.menu('Save this case'))
+  await app.physics(false); await expect.poll(turned).toBeLessThan(1e-6)
+  await choose(app, 'turned.json', JSON.stringify(json)); await expect(app.told('The head was turned when this case was saved. It stands upright while physics is off.')).toBeVisible({timeout: 60_000})
+  await app.still(); expect(await turned()).toBeLessThan(1e-6)
+})
+
 test('files: grown locs', async ({app}) => {
   await app.given({'hair.on': true, 'hair.retwistEvery': 0, ageDays: 50}, 80_000)
   await app.look(() => lab.addCare({kind: 'wash', day: 20}))
@@ -139,6 +159,9 @@ test('files: open', async ({app}) => {
     ['notes.json', 'these are not the hairs you are looking for', 'This file can’t be read.'],
     ['other.json', '{"version": "Something.1", "hairs": 4}', 'This is not a LocLab case or study. Nothing was changed.'],
     ['broken.json', JSON.stringify({...JSON.parse(await read('../examples/crown-730.json')), pair: ['L01.06', 'L01.06']}), ''],
+    // One without settings got past the first look once and failed inside the simulator.
+    ['bare.json', JSON.stringify({...JSON.parse(await read('../examples/crown-730.json')), settings: undefined}), ''],
+    ['empty.json', '{"version": "LocLab.3"}', ''],
   ]) {
     await drop(app, name, text)
     const said = app.page.locator('[data-sonner-toast][data-type="warning"]').first()
@@ -149,6 +172,18 @@ test('files: open', async ({app}) => {
   }
   await drop(app, 'crown-730.json', await read('../examples/crown-730.json')); await opened(app, 'crown-730.json')
   expect(await app.value('ageDays')).toBe(730)
+})
+
+// One damaged number once kept the simulator busy for good, and nothing on the screen could end that.
+test('files: a day that nobody reaches', async ({app}) => {
+  const before = await state(app), {json} = await app.file(() => app.menu('Save this case')), {page} = app
+  json.settings['hair.on'] = true; json.settings.ageDays = 1e15
+  const stop = app.loader.getByRole('button', {name: 'Stop'}), said = app.told('Stopped. The case is as it was.')
+  for (const way of [() => stop.click(), () => page.keyboard.press('Escape')]) {
+    await drop(app, 'damaged.json', JSON.stringify(json)); await expect(app.loader).toContainText('Opening damaged.json'); await expect(app.loader).toContainText('of 1,000,000,000,000,000')
+    await expect(stop).toHaveAttribute('data-hint', 'Everything stays as it was before'); await way(); await expect(said).toBeVisible({timeout: 30_000})
+    await app.still(); expect(await state(app)).toEqual(before); await expect(said).toBeHidden()
+  }
 })
 
 test('files: motion', async ({app, browser}, {project}) => {
@@ -163,6 +198,32 @@ test('files: motion', async ({app, browser}, {project}) => {
   const {name, json} = await app.file(() => app.menu('Save the last motion'))
   expect(name).toBe(`LocLab-${await app.value('seed')}-two-locs-day-0-motion.json`)
   expect(json.format).toBe('LocLab.Motion.5')
+})
+
+// Saved by the version of 1 January 2027. Its locs grew by the laws of that time.
+test('files: real hairs from an earlier version', async ({app}) => {
+  const old = JSON.parse(await read('fixtures/grown-before.json'))
+  await choose(app, 'grown.json', JSON.stringify(old))
+  await expect(app.told('This case is from an older version.')).toBeVisible({timeout: 60_000})
+  await app.still()
+  const now = await app.look(() => { const {settings, pair, events, edits} = lab.case; return {day: settings.ageDays, pair, real: settings['hair.on'], events: events.map(e => [e.kind, e.day]), edits, locs: lab.viewer.hair.locs.length} })
+  expect(now).toEqual({day: old.settings.ageDays, pair: old.pair, real: true, events: old.events.map(e => [e.kind, e.day]), edits: old.edits, locs: 2})
+  // Saved again, it opens as it is.
+  const saved = await app.file(() => app.menu('Save this case')), lines = await app.look(() => lab.viewer.hair.locs.map(l => [...l.live]))
+  await choose(app, 'again.json', saved.body.toString()); await opened(app, 'again.json')
+  expect(await app.look(() => lab.viewer.hair.locs.map(l => [...l.live]))).toEqual(lines)
+})
+
+// Nobody knows yet what a later LocLab will write. A file that doesn't fit here says at least where it does.
+test('files: from a newer LocLab', async ({app}) => {
+  const {json} = await app.file(() => app.menu('Save this case')), before = await state(app)
+  await choose(app, 'later.json', JSON.stringify({...json, grownBy: json.grownBy + 1, settings: {...json.settings, length: 9000}}))
+  await expect(app.told('Can’t open later.json. A newer LocLab has saved this file.')).toBeVisible({timeout: 60_000})
+  await app.still(); expect(await state(app)).toEqual(before)
+  // What fits is opened, and real hairs grow as they do here.
+  await choose(app, 'grown-later.json', JSON.stringify({...JSON.parse(await read('fixtures/grown-before.json')), grownBy: json.grownBy + 1}))
+  await expect(app.told('This case is from a newer version. Its locs were grown anew and can look different.')).toBeVisible({timeout: 60_000})
+  await opened(app, 'grown-later.json')
 })
 
 // These four were saved with the interface from before the redesign.

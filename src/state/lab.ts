@@ -27,9 +27,12 @@ export type PanelName = 'hair' | 'head' | 'growth' | 'tools' | 'tests' | 'loc' |
 // `share` says how much is done. `stop` is there when it can be stopped.
 export interface Task { text: string; since: number; share?: number; stop?(): void }
 // Hair that is being made, from the request until its picture is on the page: first the simulator works, then
-// the hairs are drawn, and light and shadow come last. `grown`: locs had to grow for it, which takes longest.
-// `back`: one step back takes it back. That is offered as soon as it takes `long`.
-export interface Making { text: string; step: 'work' | 'hair' | 'light'; grown: boolean; met?: boolean; back?: boolean; long?: boolean }
+// the hairs are drawn, and light and shadow come last. `grown`, `laid`, `met`: locs had to grow for it, to find
+// their place at rest, or to get out of each other's way. `back`: one step back takes it back. Everything else
+// can be given up while the simulator works, until it is `given` up. Both are offered as soon as it takes `long`.
+export interface Making { text: string; step: 'work' | 'hair' | 'light'; grown?: boolean; laid?: boolean; met?: boolean; back?: boolean; long?: boolean; given?: boolean }
+/** Can what is being made be taken back or given up now? Before there is a first case nothing could stay as it was. */
+export const cancels = ({making, cases}: AppState) => !!making?.long && !making.given && (!!making.back || making.step === 'work' && Object.keys(cases).length > 0)
 
 export interface AppState {
   workspace: Workspace
@@ -100,6 +103,10 @@ export interface AppState {
   growing: boolean
   // Locs that are made of their own hairs are on their way to a day: the day that all of them have reached.
   rising: {day: number; from: number; to: number} | null
+  // Locs are looking for the place where they hang at rest: share of the way, and how many they are.
+  laying: {share: number; locs: number} | null
+  // How many locs are cut off in the picture, because they would hang in front of the root that is looked at.
+  parted: number
   // Changes that undo has taken back before their turn came. Redo brings them back.
   dropped: number
   // The setup of a root contact trial that came with a file.
@@ -109,7 +116,7 @@ export interface AppState {
 const store = makeStore<AppState>({
   workspace: 'head', cases: {}, draft: {}, together: false, task: null, making: null, meeting: null, freshCare: null, shapes: 0, hairs: 0, broken: '', kept: true, panel: null, tall: false, page: '', spotlight: '', plan: null,
   menu: false, dialog: '', physics: false, tool: 'look', held: 0, letGo: false, layer: 'hair', light: 'studio', alone: false, felt: true, shadows: true, grid: false, flat: false, finest: false,
-  probes: false, trace: false, facing: 'threeQuarter', away: false, under: null, over: null, shown: null, coming: null, taking: '', speed: 1, span: 365, growing: false, rising: null, dropped: 0, trial: null,
+  probes: false, trace: false, facing: 'threeQuarter', away: false, under: null, over: null, shown: null, coming: null, taking: '', speed: 1, span: 365, growing: false, rising: null, laying: null, parted: 0, dropped: 0, trial: null,
 })
 export const useLab = <R,>(pick: (state: AppState) => R) => useStore(store, pick)
 const empty: Settings = {}
@@ -266,13 +273,17 @@ class Lab {
       },
       progress: at => {
         store.set(s => ({rising: at, making: at && s.making && !s.making.grown ? {...s.making, grown: true} : s.making}))
-        // A newer change takes the place of the one that is still growing.
-        if (at && this.queue.length) this.client.stopGrowing(true)
-        else if (at && this.ending) { this.ending = false; this.client.stopGrowing() }
+        if (at && this.queue.length) this.makeWay()
+        else if (at && this.ending) { this.ending = false; this.client.stop() }
+      },
+      laying: at => {
+        store.set(s => ({laying: at, making: at && s.making && !s.making.laid ? {...s.making, laid: true} : s.making}))
+        if (at) this.makeWay()
       },
       meeting: share => {
         store.set(({making}) => ({meeting: share, making: share !== null && making && !making.met ? {...making, met: true} : making}))
         if (share === null && !this.makers && !this.viewer.veiled) this.made()
+        else if (share !== null) this.makeWay()
       },
       failed: (key, level, error) => { console.error('Hair could not be made', key, level, error); viewer.hair.failed(key, level); this.missing('Some of the hair could not be made') },
       // What it says in one breath is one message: two of them would lie over each other.
@@ -297,7 +308,7 @@ class Lab {
     this.sent = true
     try {
       if (own) markTrying(true)
-      const opened = own && await this.reopen(own)
+      const back = own && await this.reopen(own), opened = back?.given ? null : back
       if (opened) tell(!opened.whole ? 'Your case is back. What you had pulled is at rest again.' : own!.behind ? 'Your case is back, without what moved in its last seconds. Undo starts from here.' : 'Your case is back. Undo starts from here.')
       if (!opened || this.state.workspace !== own!.view) { const {workspace} = this.state; await this.client.open(workspace, opened ? undefined : change); this.front = workspace }
       if (this.case) this.first = markOf(this.case)
@@ -306,13 +317,14 @@ class Lab {
   }
   // A case that the browser has kept. Hair that is made in another way by now no longer fits a whole case. Its light part always does.
   // A whole case from before locs hung by their own weight would bring its high arches back, so there the light part has to do as well.
-  private async reopen({file: kept, light, camera, look, moving}: Kept): Promise<{whole: boolean} | null> {
-    let opened: Opened | null = null
+  private async reopen({file: kept, light, camera, look, moving}: Kept): Promise<{whole: boolean; given?: boolean} | null> {
+    let opened: Opened | null | undefined
     const file = light.settings.hangs === undefined ? null : kept
-    try { opened = file ? await this.client.file(file, moving) : null } catch { /* the light part is next */ }
+    try { if (file) opened = await this.client.file(file, moving) } catch { /* the light part is next */ }
     const whole = !!opened
-    try { opened ??= await this.client.file(light) } catch { return null }
-    if (!opened) return null
+    try { if (opened === undefined) opened = await this.client.file(light) } catch { return null }
+    // Somebody has had enough of it.
+    if (!opened) return {whole, given: true}
     const {layer, ...rest} = look
     this.setLayer(layer); this.setView(rest)
     if (camera) this.lookLike(camera as Parameters<Lab['lookLike']>[0])
@@ -324,7 +336,11 @@ class Lab {
   async openLast() {
     const {last} = this
     if (!last) return
-    await this.run('Opening your last case', async () => { if (await this.reopen(last)) this.offerUndo('Your last case is open.'); else throw Error('Your last case can’t be opened any more.') }, true)
+    await this.run('Opening your last case', async () => {
+      const opened = await this.reopen(last)
+      if (!opened) throw Error('Your last case can’t be opened any more.')
+      if (!opened.given) this.offerUndo('Your last case is open.')
+    }, true)
   }
 
   // ---- Keeping the case ---------------------------------------------------------
@@ -358,9 +374,9 @@ class Lab {
     return true
   }
   private async keepAll() {
-    const {task, growing, rising, draft, meeting} = this.state
+    const {task, growing, rising, laying, draft, meeting} = this.state
     // A file needs hairs that have met. Whatever is asked after it would wait for them as well.
-    if (task || growing || rising || meeting !== null || this.applying || this.openings || Object.keys(draft).length) { if (this.case) this.rest(1000); return }
+    if (task || growing || rising || laying || meeting !== null || this.applying || this.openings || Object.keys(draft).length) { if (this.case) this.rest(1000); return }
     this.newSince = 0
     if (!this.keep()) return
     const mark = markOf(this.case!), {layer, trace, probes} = this.state, asked = performance.now()
@@ -402,10 +418,11 @@ class Lab {
         return () => { this.tally(); for (const put of then) put?.() }
       },
       shown: () => { if (viewer.hair.progress.first === 1) for (const go of this.shownWaiters.splice(0)) go() },
-      veil: on => { if (on) { if (!this.state.making) store.set({making: {text: 'Updating the hair', step: 'hair', grown: false}}); this.step('hair') } else this.made() },
+      veil: on => { if (on) { if (!this.state.making) store.set({making: {text: 'Updating the hair', step: 'hair'}}); this.step('hair') } else this.made() },
       // The simulator still works, so the whole case is kept for the next page.
       trouble: message => { store.set({broken: message}); void this.keepAll() },
       missing: what => this.missing(what),
+      parted: parted => store.set({parted}),
     })
     return viewer
   }
@@ -437,8 +454,8 @@ class Lab {
     let task: Task = {text, since: performance.now()}
     this.tasks.push(task); store.set({task: this.tasks[0]})
     if (making) {
-      this.makers++; this.ending = false; store.set({making: {text, step: 'work', grown: false, back}})
-      clearTimeout(this.longer); this.longer = window.setTimeout(() => { const {making} = this.state; if (making?.back) store.set({making: {...making, long: true}}) }, patience)
+      this.makers++; this.ending = false; store.set({making: {text, step: 'work', back}})
+      clearTimeout(this.longer); this.longer = window.setTimeout(() => { const {making} = this.state; if (making) store.set({making: {...making, long: true}}) }, patience)
     }
     let stopping = false
     const tell = (news: Partial<Task>) => {
@@ -519,8 +536,11 @@ class Lab {
     store.set(s => ({draft: {...s.draft, ...change}, dropped: 0}))
     if (this.state.together) return Promise.resolve()
     this.queue.push(change)
+    if (this.applying) this.makeWay()
     return this.flush()
   }
+  // A newer change takes the place of the one that is still growing, being laid, or whose hairs are still on their way past each other.
+  private makeWay() { if (this.queue.length) this.client.stop(true) }
   private flush() { if (!this.applying) this.applied = this.work(); return this.applied }
   // Changes that arrive while the simulator is busy are applied in one go.
   private async work() {
@@ -727,9 +747,17 @@ class Lab {
     if (keep && day !== null) return this.apply({ageDays: day})
   }
   // Stops what runs through time, on the day that it has reached. Locs that are only about to grow stop as soon as they have begun.
-  get stoppable() { const {growing, rising, making, draft} = this.state; return growing || !!rising || making?.step === 'work' && !!{...this.case?.settings, ...draft}['hair.on'] }
+  get stoppable() { const {growing, rising, laying, making, draft} = this.state; return growing || !!rising || making?.step === 'work' && !laying && !!{...this.case?.settings, ...draft}['hair.on'] }
   private ending = false
-  stopHere() { this.stopGrowing(); if (this.state.rising) this.client.stopGrowing(); else this.ending = !!this.state.making }
+  stopHere() { this.stopGrowing(); if (this.state.rising) this.client.stop(); else this.ending = !!this.state.making }
+  // Everything stays as it was before. Whoever presses it sees at once that it was heard.
+  cancel() {
+    const {making} = this.state
+    if (!cancels(this.state) || !making) return
+    if (making.back) { this.undo(); return }
+    store.set({making: {...making, text: 'Stopping', given: true}})
+    this.client.stop()
+  }
   // When nothing is growing or waiting to be applied anymore.
   async still() {
     this.stopGrowing()
@@ -781,8 +809,12 @@ class Lab {
     else if (this.state.workspace === workspace && this.front !== workspace) this.enter(this.front)
     store.set({span: spanFor(Number(this.case?.settings.ageDays ?? 0))})
   }
-  // A saved case, or a trial plan. When something in it is wrong, nothing changes.
-  openRecord(record: unknown) { return this.begun.then(() => this.client.file(record)) }
+  // A saved case, or a trial plan. When something in it is wrong, nothing changes. Time that is running stops first, and what still
+  // waits for its turn was meant for the case before. Otherwise both would go on in the one that is opened.
+  openRecord(record: unknown) {
+    void this.stopGrowing(); this.queue.length = 0
+    return this.begun.then(() => this.client.file(record))
+  }
 
   // ---- The 3D view -----------------------------------------------------------------------------
 
@@ -791,7 +823,8 @@ class Lab {
   face(direction: Direction, now = false) { this.viewer.go(direction, now); store.set({facing: direction, away: false}) }
   fit() { this.viewer.fit(); store.set({away: false}) }
   // The camera moved by hand. Turning keeps the whole model in the middle. Zooming and moving the picture do not, and then there is a way back.
-  private look() { const {rig} = this.viewer; if (!rig.flying) store.set({facing: rig.facing(), away: rig.moved}) }
+  // While the skin is open somebody looks at that, also as long as the camera is not there yet. Hair that arrives then must not take it back.
+  private look() { const {rig} = this.viewer, {away, under} = this.state; if (!rig.flying) store.set({facing: rig.facing(), away: rig.moved || away && under !== null}) }
   setInsets(insets: Insets, now = false) { this.viewer?.setInsets(insets, now); if (this.viewer && !this.state.away) this.viewer.reframe() }
   // Longer, shorter or wider hair stays in view, unless somebody has moved the camera. A flight gets its new goal at once.
   // A hand on the model, or a turn that still runs out, goes first. The picture after it asks again.

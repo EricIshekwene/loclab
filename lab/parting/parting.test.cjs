@@ -271,6 +271,10 @@ assert.deepEqual(released.slipped,[link.id])
 assert.equal(released.links[0].reactionMagnitude,0)
 assert.equal(trackGrips(separatedDay,imposed.filter(g=>!released.slipped.includes(g.id))).links.length,0)
 assert.equal(retained.current.state,'apart')
+// Where they were stuck together nothing pulls at the grips yet. So they hold, unless they hold up to 0.
+const unloaded=trackGrips(initial,imposed)
+assert.deepEqual(solveBundle(unloaded.hairs,unloaded.links,{limit:.0001}).slipped,[])
+assert.deepEqual(solveBundle(unloaded.hairs,unloaded.links,{limit:0}).slipped,imposed.map(g=>g.id))
 console.log('Tracked independent material marks, resampling, care edits, gaps, turnover and grip slip.')
 
 // Rebuild the actual selected sections in both studios. The optional longer

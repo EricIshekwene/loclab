@@ -188,7 +188,7 @@ function Stuck({bundle, pairs, done}: {bundle: Bundle | null; pairs: number; don
           <SelectContent>{items.slice(0, 300).map(i => <SelectItem key={i.value} value={i.value}>{i.label}</SelectItem>)}</SelectContent>
         </Select>
         <Dial name="Pull" value={load} set={setLoad} max={.2} step={.005} digits={3} hint="How hard the hair is pulled. The scale from 0 to 0.2 is made up." />
-        <Dial name="Each grip holds up to" value={limit} set={setLimit} max={.2} step={.005} digits={3} help={'Above this load a grip slips. At 0 every grip slips that carries any load. ' + shared} />
+        <Dial name="Each grip holds up to" value={limit} set={setLimit} max={.2} step={.005} digits={3} help={'Above this load a grip slips. At 0 no grip holds. ' + shared} />
         <div className="grid grid-cols-2 gap-1.5">
           <Button size="sm" onClick={() => void act('pull', true)} hint="Pulls it, with all hairs that hold it">Pull this hair</Button>
           <Button size="sm" variant="secondary" onClick={() => void act('relax')} hint="Stops pulling. Grips that still hold stay.">Take the load off</Button>

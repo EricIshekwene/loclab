@@ -14,7 +14,7 @@ export function Stage({workspace, change, trials, loading, ready}: Start & {load
   useEffect(() => {
     if (!lab.start(canvas.current!, workspace, change)) return
     ready()
-    if (trials) void lab.call('setScope', 'growth').then(() => lab.act('Making twelve trials', 'buildPlan', 'growth'))
+    if (trials) void lab.call('setScope', 'growth').then(() => lab.act('Making twelve trials', 'buildPlan', 'growth', lab.anyHead()))
   }, [])
   useEffect(() => lab.viewer?.blur(loading), [loading])
   return (

@@ -3,7 +3,7 @@ import type {ComponentType} from 'react'
 import {Hand, Move3d, Rotate3d, Spline, type LucideProps} from 'lucide-react'
 import {cn} from 'cn'
 import {Hint} from '@/components/app/hint'
-import {Card, closePanel, Folds, More} from '@/components/app/panel'
+import {Card, closePanel, Folds, makeRoom, More} from '@/components/app/panel'
 import {SettingRow} from '@/components/app/setting-row'
 import {SwitchRow} from '@/components/app/switch-row'
 import {force, mm, Note, Readings, Title, whole, type Reading} from '@/components/app/stats'
@@ -35,7 +35,7 @@ function Tiles({of, label}: {of: ToolItem[]; label: string}) {
   return (
     <div className={cn('grid gap-1.5', of.length > 1 && 'grid-cols-2')} role="group" aria-label={label}>
       {of.map(({tool: id, name, help, key, icon: Icon}) => { const can = canPull(id, workspace, settings); return (
-        <Hint key={id} text={can ? help : tied} keys={can ? key : undefined} side="top"><button type="button" aria-pressed={tool === id} aria-disabled={!can} onClick={() => { if (can) lab.setTool(tool === id ? 'look' : id) }} className={cn('flex flex-col justify-center gap-1.5 rounded-2xl bg-muted px-3 text-left text-[13px] font-medium outline-none transition-colors',
+        <Hint key={id} text={can ? help : tied} keys={can ? key : undefined} side="top"><button type="button" aria-pressed={tool === id} aria-disabled={!can} onClick={() => { if (!can) return; lab.setTool(tool === id ? 'look' : id); if (tool !== id) makeRoom() }} className={cn('flex flex-col justify-center gap-1.5 rounded-2xl bg-muted px-3 text-left text-[13px] font-medium outline-none transition-colors',
           'hover:text-primary aria-disabled:cursor-default aria-disabled:opacity-50 aria-disabled:hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-pressed:bg-accent aria-pressed:text-accent-foreground aria-pressed:ring-1 aria-pressed:ring-primary/50', of.length > 1 ? 'h-16' : 'h-12 flex-row items-center justify-start gap-2.5')}>
           <Icon className="size-4.5 text-primary" strokeWidth={1.8} aria-hidden />{name}
         </button></Hint>
@@ -175,24 +175,27 @@ function LostHairs() {
 function PullReadings() {
   const r = useCase(c => c.readings), square = useSquare(), byHair = useLab(s => s.tool === 'hair') || square
   if (!r) return <Note>This case has a head that does not give way, so there is nothing to read.</Note>
-  const hair = r.kind === 'hair' || (r.kind === 'none' && byHair), held = r.kind !== 'none', now = (text: string) => held ? text : '–'
-  const rows: Reading[] = [
-    ['Pull now', now(force(r.pullN))],
-    ...(hair ? [] : [['Force of the hand', now(force(r.handN)), held ? 'with the weight of the loc' : undefined] as Reading]),
-    ['Highest pull', r.of && r.peakN > 0 ? force(r.peakN) : '–', r.of && !held ? r.of.kind ? hairName(r.of as Parameters<typeof hairName>[0]) : r.of.id : undefined],
-    ['Skin rises', now(mm(r.liftMm, 2))],
-    ['Skin slides', now(mm(r.slideMm, 2))],
+  const hair = r.kind === 'hair' || (r.kind === 'none' && byHair), held = r.kind !== 'none'
+  // Nothing of it can be read without a hand. What stays is how hard it was pulled at most, and ten dashes would only hide that.
+  const last: Reading[] = r.of && r.peakN > 0 ? [['Highest pull', force(r.peakN), r.of.kind ? hairName(r.of as Parameters<typeof hairName>[0]) : r.of.id]] : []
+  const rows: Reading[] = !held ? last : [
+    ['Pull now', force(r.pullN)],
+    ...(hair ? [] : [['Force of the hand', force(r.handN), 'with the weight of the loc'] as Reading]),
+    ['Highest pull', force(r.peakN)],
+    ['Skin rises', mm(r.liftMm, 2)],
+    ['Skin slides', mm(r.slideMm, 2)],
     ...(hair ? [
-      ['Coil opened', now(mm(r.coilMm, 1))], ['Hair stretched', now(mm(r.stretchMm, 2))], ['Root moved up', now(mm(r.slipMm, 2))],
+      ['Coil opened', mm(r.coilMm, 1)], ['Hair stretched', mm(r.stretchMm, 2)], ['Root moved up', mm(r.slipMm, 2)],
     ] as Reading[] : [
-      ['Root of the loc turns', now(`${r.turnDeg.toFixed(1)}°`)], ['Hairs that hold', now(whole(r.hairs)), held ? `${whole(r.pulling)} tight` : undefined],
-      ['Load on the tightest tenth', now(`${(100 * r.topTenthShare).toFixed(0)}%`)], ['Largest pull on one hair', now(force(r.largestN))],
-      ['Slid through the fingers', now(mm(r.gripMm, 1))],
+      ['Root of the loc turns', `${r.turnDeg.toFixed(1)}°`], ['Hairs that hold', whole(r.hairs), `${whole(r.pulling)} tight`],
+      ['Load on the tightest tenth', `${(100 * r.topTenthShare).toFixed(0)}%`], ['Largest pull on one hair', force(r.largestN)],
+      ['Slid through the fingers', mm(r.gripMm, 1)],
     ] as Reading[]),
   ]
   return (
     <>
-      <Readings rows={rows} label="What the pull does" />
+      {rows.length > 0 && <Readings rows={rows} label="What the pull does" />}
+      {!held && <p className={cn('text-[13px]', last.length > 0 && 'mt-2')}>{last.length ? 'The other numbers stand here while you pull.' : `Nothing is pulled. While you pull a ${hair ? 'hair' : 'loc'}, its numbers stand here.`}</p>}
       <Note className="mt-2">The model works these out from published measurements and estimates. They were not checked on a person, and they do not tell what is safe.</Note>
     </>
   )

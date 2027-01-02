@@ -6,7 +6,7 @@ import {ChevronDown, Plus, Repeat, Trash2, X} from 'lucide-react'
 import {cn} from 'cn'
 import {regionAt} from '#lab/hair/areas.js'
 import {regions} from '#lab/hair/events.js'
-import {useGrowable, useGrown} from '@/panels/grown'
+import {ToRealHairs, useGrown} from '@/panels/grown'
 import {useSquare} from '@/panels/square'
 import {Button} from '@/components/ui/button'
 import {NumberField} from '@/components/ui/number-field'
@@ -18,7 +18,7 @@ import {lab, useCase, useLab, useSettings} from '@/state/lab'
 import {about} from '@/state/time'
 import {again, briefly, counts, habitOf} from '@/state/reading'
 import {split} from '@/state/short'
-import {BothDays} from './both-days'
+import {BothDays, folds} from './both-days'
 import {Hint} from './hint'
 import {More, OneOf} from './panel'
 import {reveal} from './reveal'
@@ -26,6 +26,7 @@ import {Said, SettingRow, useSaid, ValueLine} from './setting-row'
 import {Note, Title, whole} from './stats'
 import {SwitchRow} from './switch-row'
 import {Told} from './told'
+import {screenNow} from './use-screen'
 
 export const useEvents = () => { const settings = useSettings(), square = useSquare(), list = useCase(c => c.events) as CareEvent[] | undefined; return eventsOf(settings, list, square) }
 function useKind(kind: string) { const settings = useSettings(), square = useSquare(); return kindsOf(settings, square).find(k => k.kind === kind) }
@@ -53,7 +54,7 @@ function Known({fact: {text, evidence, who = '', source = '', url}}: {fact: Fact
 
 const Badge = ({kind: {icon: Icon}}: {kind: EventKind}) => <span className="grid size-9 shrink-0 place-items-center rounded-full bg-accent text-primary"><Icon className="size-4.5" aria-hidden /></span>
 const Heading = ({kind, children}: {kind: EventKind; children: ReactNode}) => (
-  <div className="flex items-start gap-3"><Badge kind={kind} /><div className="grid flex-1 gap-0.5">{children}<Told text={kind.help} about={kind.name.toLowerCase()} className="text-muted-foreground">{kind.fact && <Known fact={kind.fact} />}</Told></div></div>
+  <div className="flex items-start gap-3"><Badge kind={kind} /><div className="grid flex-1 gap-0.5">{children}<div className={folds}><Told text={kind.help} about={kind.name.toLowerCase()} className="text-muted-foreground">{kind.fact && <Known fact={kind.fact} />}</Told></div></div></div>
 )
 
 // ---- Where ----------------------------------------------------------------------
@@ -134,12 +135,12 @@ function Editor({kind, event}: {kind: EventKind; event: CareEvent}) {
   const [shown, setShown] = useState(event)
   useEffect(() => setShown(event), [event.id, event.day, JSON.stringify(event)])
   return <div className="grid gap-2">
-    <Fields kind={kind} event={shown} remove={() => void lab.removeCare(event)} set={change => {
+    <div className={folds}><Fields kind={kind} event={shown} remove={() => void lab.removeCare(event)} set={change => {
       const next = {...shown, ...change}
       if (change.where === undefined && 'where' in change) delete next.where
       setShown(next)
       void lab.changeCare(next).then(done => { if (!done) setShown(event) })
-    }} />
+    }} /></div>
     <BothDays day={shown.day} />
   </div>
 }
@@ -173,7 +174,7 @@ function CareRow({event, fresh}: {event: CareEvent; fresh?: boolean}) {
 
 // First what it should be, then when, where and how.
 function Plan() {
-  const plan = useLab(s => s.plan)!, settings = useSettings(), square = useSquare(), grown = useGrown(), events = useEvents(), missing = useGrowable() && !grown && !square, kind = useKind(plan.kind), kinds = openKinds(settings, square), close = () => lab.store.set({plan: null})
+  const plan = useLab(s => s.plan)!, settings = useSettings(), square = useSquare(), grown = useGrown(), events = useEvents(), kind = useKind(plan.kind), kinds = openKinds(settings, square), close = () => lab.store.set({plan: null})
   const box = 'grid gap-2 rounded-2xl border border-primary/45 p-3 outline-none'
   // The keyboard goes on inside the form, and the card shows it from its top when it does not fit below.
   const place = useRef<HTMLElement | null>(null), enter = (el: HTMLElement | null) => { place.current = el }
@@ -183,6 +184,12 @@ function Plan() {
     if (!el.contains(document.activeElement)) el.focus({preventScroll: true})
     reveal(el)
   }, [plan.kind])
+  // On a phone the usual card has room for a third of it, and its buttons would lie below the edge.
+  useEffect(() => {
+    if (screenNow() !== 'phone' || lab.state.tall) return
+    lab.store.set({tall: true})
+    return () => lab.store.set({tall: false})
+  }, [])
   // What is done to single locs follows the loc that is clicked while the form is open.
   const selected = useCase(c => c.selected)
   useEffect(() => {
@@ -207,14 +214,15 @@ function Plan() {
         <div className="flex items-center"><p className="flex-1 text-sm font-medium">What is done?</p><Button variant="ghost" size="icon-sm" className="-my-1 -mr-1.5 rounded-full" onClick={close} aria-label="Add nothing" hint="Close this list"><X /></Button></div>
         {choices(first)}
         {groups.length > 0 && <OneOf className="-mb-2">{groups.map(group => { const list = rest.filter(k => k.group === group); return <More key={group} title={first.some(k => k.group === group) ? 'More ' + group.toLowerCase() : group} holds={list.map(k => k.name).join(', ')}>{choices(list)}</More> })}</OneOf>}
-        {missing && <div className="grid justify-items-start gap-2 pt-1"><Note>Washes, rain, nights and cuts need locs of real hairs. Those are new locs, which start short on day 0.</Note>
-          <Button variant="secondary" size="sm" onClick={() => void lab.realHairs(true)} hint="Undo brings these locs back">Change to real hairs</Button></div>}
+        {!square && <ToRealHairs className="pt-1">Washes, rain, nights and cuts need locs of real hairs. Those are new locs, which start short on day 0.</ToRealHairs>}
       </div>
     )
   }
   const event = plan as CareEvent, habit = grown && !square ? habitOf(kind.kind, settings, events, event.day) : ''
   return (
-    <form key={kind.kind} ref={enter} tabIndex={-1} aria-label={'Add: ' + kind.name.toLowerCase()} className={box} onSubmit={e => { e.preventDefault(); void lab.addCare(lab.state.plan as CareEvent | null) }}>
+    <form key={kind.kind} ref={enter} tabIndex={-1} aria-label={'Add: ' + kind.name.toLowerCase()} className={box} onSubmit={e => { e.preventDefault(); void lab.addCare(lab.state.plan as CareEvent | null) }}
+      // Enter takes the number, as everywhere. There is more to say before it is added.
+      onKeyDown={e => { if (e.key === 'Enter' && e.target instanceof HTMLInputElement) e.preventDefault() }}>
       <Heading kind={kind}><p className="text-sm font-medium">{kind.name}</p></Heading>
       {habit && <Note>{habit}</Note>}
       <Fields kind={kind} event={event} set={change => {
@@ -223,6 +231,8 @@ function Plan() {
         lab.store.set({plan: next})
       }} />
       <div className="grid grid-cols-2 gap-1.5"><Button type="submit" size="sm" disabled={!placed(kind, event)} hint="Adds it on this day" why="Choose the loc first">Add</Button><Button type="button" variant="secondary" size="sm" onClick={close} hint="Nothing is added">Cancel</Button></div>
+      {/* Once a month for a year would be twelve of them, and these locs take one. */}
+      {kind.kind === 'retwist' && !square && <ToRealHairs className="border-t border-line pt-2" then={() => { close(); lab.showSetting('hair.retwistEvery', 'growth') }}>These older locs take one retwist. Locs of real hairs take one every few weeks. Those are new locs, which start short on day 0.</ToRealHairs>}
     </form>
   )
 }

@@ -17,7 +17,7 @@ import {RootsPage} from './roots'
 export interface Test { page: string; name: string; about: string; words: string; icon: ComponentType<LucideProps>; Page: ComponentType; older?: boolean }
 export const pages: Test[] = [
   {page: 'plan', name: 'Try many heads', about: 'Twelve heads at once, six for the final check', words: 'trial plan study seeds batch development evaluation reserved baseline', icon: Dices, Page: PlanPage},
-  {page: 'compare', name: 'With and without care', about: 'The same hairs, untouched and retwisted, side by side', words: 'matched growth retwist table csv draw production', icon: Columns3, Page: ComparePage, older: true},
+  {page: 'compare', name: 'With and without care', about: 'The same hairs, cared for and left alone, in one table', words: 'matched growth retwist table csv draw production compare untouched untreated neglect maintenance monthly year', icon: Columns3, Page: ComparePage},
   {page: 'roots', name: 'Press two roots together', about: 'Which hairs touch before, during and after a press', words: 'contact trial press release friction overlap field root', icon: Minimize2, Page: RootsPage, older: true},
   {page: 'part', name: 'Hairs that touch over time', about: 'Follow every touch while two locs grow', words: 'parting scan stuck bundle grip pull contact bridge slip', icon: Unlink, Page: PartPage, older: true},
   {page: 'crossing', name: 'Hairs that cross over', about: 'Every hair that reaches the other loc', words: 'crossings excursion x01 probe f01 f02 test hairs neighbour', icon: Route, Page: CrossingPage},

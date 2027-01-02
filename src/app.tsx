@@ -52,7 +52,7 @@ export function App({start}: {start: Start}) {
       const over = innerWidth < 1480 ? 124 : 76
       setRoom(now => now.sheet === sheet && now.card === card && now.over === over && now.bottom === taken ? now : {sheet, card, over, bottom: taken})
       lab.setInsets(alone ? {left: 24, right: 24, top: 24, bottom: 24} : phone ? {left: 0, right: named ? 160 : panel ? 72 : 0, top: tooled ? 124 : 64, bottom: panel ? taken + 8 + sheet : taken}
-        : low ? {left: panel ? 80 + card : 72, right: named ? 168 : panel ? 108 : 0, top: 60, bottom: taken} : {left: panel ? 456 : 96, right: named ? 272 : innerWidth < 1100 ? 24 : 96, top: 64, bottom: 116}, first.current)
+        : low ? {left: panel ? 80 + card : 72, right: named ? 168 : panel ? 92 : 0, top: panel && tooled ? 124 : 60, bottom: taken} : {left: panel ? 456 : 96, right: named ? 272 : innerWidth < 1100 ? 24 : 96, top: 64, bottom: 116}, first.current)
       first.current = false
     }
     measure()
@@ -63,7 +63,7 @@ export function App({start}: {start: Start}) {
   }, [ready, screen, panel, alone, tooled, named])
 
   // Next to a card the days step aside on a small screen. They stay for the card about growth when there is room.
-  const track = !small ? 'beside' : Panel && (low || panel !== 'growth' || innerHeight < 620) ? 'none' : low ? 'beside' : 'below'
+  const track = !small ? 'beside' : Panel && (low || tall || panel !== 'growth' || innerHeight < 620) ? 'none' : low ? 'beside' : 'below'
   return (
     <TooltipProvider delay={patience}>
       <main className="fixed inset-0 overflow-clip bg-background" style={{'--sheet': sheet + 'px', '--side': card + 'px', '--bars': bottom + 'px'} as CSSProperties}>
@@ -80,8 +80,8 @@ export function App({start}: {start: Start}) {
               <div className={cn('grid justify-items-center gap-2', low && Panel && 'ml-[calc(var(--side)+1rem)]')}><Views />{!small && <Guard><ToolPill /></Guard>}</div>
             </header>
             {/* On a small screen the names of the layers stand where the small axes are, and the loader and a tall card need the room. */}
-            <div className={cn('absolute flex flex-col items-end gap-2', small ? 'top-16 right-2' : 'top-5 right-5', small && (named || loading || tall) && 'invisible')}>
-              <Gizmo />
+            <div id="axes" className={cn('absolute flex flex-col items-end gap-2', small ? 'top-16 right-2' : 'top-5 right-5', low && Panel && tooled && 'max-[735px]:top-32', small && (named || loading || tall) && 'invisible')}>
+              <Gizmo small={small} />
               {away && <Hint text="Bring the whole model back into the middle" keys="F" side="left"><Button variant="ghost" className="floating pointer-events-auto h-10 animate-in rounded-full bg-card px-3.5 fade-in-0" onClick={() => lab.fit()}><Focus className="text-primary" />Fit</Button></Hint>}
             </div>
             {/* On a small screen the tool in the hand stands beside the hair, not on top of it. */}
