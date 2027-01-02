@@ -120,7 +120,7 @@ another view, says so.
 | Run contact trial, Cancel | "Press the two roots", "Cancel" | tests: root contact |
 | Press and release: amount, friction, steps | "How hard and how long" | tests: root contact |
 | Start, Hold, Release, Control | "Moment to show" | tests: root contact |
-| Region | "Between which locs" | tests: root contact |
+| Region | "Between which locs", the pressed locs and their neighbours first | tests: neighbours in groups |
 | Search | "Find a hair by its name" | tests: root contact |
 | Pair | List "Hairs that touch" | tests: root contact |
 | Trace both hairs, Hide trace | "Show both hairs", "Hide them" | tests: root contact |
@@ -236,6 +236,10 @@ another view, says so.
 | A word when the graphics card stops, and no second error after it | A message | faults: the graphics card stops |
 | A mistyped address opens LocLab | By itself | start: a mistyped address |
 | A message on a touch screen goes by itself, also where the finger was last | By itself | sizes: a message goes by itself |
+| A double click means one thing. What comes to lie under the pointer with the first press is not hit by the second | Every button, list and form | start: a double click means one thing |
+| A loc lights up and has its label as soon as a hand presses on it | "Pull a loc" | tools: a loc is taken at once |
+| What the habits of the head do already | A line in the form of a wash, a retwist or an interlocking | care: what the habits do already |
+| A card that is open before its case is there shows the values of that case | By itself | start: a card before the case is there |
 | Take back and redo steps of every view in the order in which they were made | The same two buttons and keys. The view changes when the step can only be seen in another one | history: steps of all views |
 | A case stays when the page is loaded again, also with its pulled hairs | By itself. Back and Forward of the browser go through the views | history: reload and the browser’s Back |
 | The case of the visit before | Menu "Open your last case" | faults: a case that LocLab breaks on |

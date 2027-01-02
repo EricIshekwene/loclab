@@ -19,7 +19,11 @@ export function mark(name: string, drawing: Marked | null, first = 0) {
   turn(name)
   extras.clear(name)
   if (drawing) {
-    for (const side of [0, 1]) extras.lines(`${name}:${side}`, drawing.lines.filter(l => l.side === side).map(l => l.points), side === first ? orange : blue, {width: .09, least: 2.4, over: true})
+    // The first hair lies on top. Many hairs on one spot are drawn finer, so that one can follow each of them.
+    for (const side of [1 - first, first]) {
+      const lines = drawing.lines.filter(l => l.side === side).map(l => l.points)
+      extras.lines(`${name}:${side}`, lines, side === first ? orange : blue, lines.length > 12 ? {width: .05, least: 1.1, alpha: .55, over: true} : {width: .09, least: 2.4, over: true})
+    }
     // Where the two hairs touch, the blue dot sits inside the orange one.
     drawing.marks.forEach((m, i) => {
       const own = m.side === first

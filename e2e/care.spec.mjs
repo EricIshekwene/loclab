@@ -20,7 +20,8 @@ const chooser = app => app.card.getByRole('group', {name: 'What is done'})
 const form = app => app.card.getByRole('form')
 const line = (app, name, day) => app.card.getByRole('button', {name: new RegExp(`^${name}.*Day ${day}$`)})
 const choices = app => chooser(app).getByRole('button').evaluateAll(list => list.filter(b => b.textContent.trim() && !b.hasAttribute('aria-expanded')).map(b => b.textContent.trim()))
-const fold = (app, group) => chooser(app).getByRole('button', {name: new RegExp(`^${group}`), expanded: false})
+// A group whose usual kinds stand above is called "More care".
+const fold = (app, group) => chooser(app).getByRole('button', {name: new RegExp(`^(More )?${group}`, 'i'), expanded: false})
 async function choose(app, name) {
   const {kind, group} = kinds.find(k => k.label === name)
   await expect(chooser(app)).toBeVisible()
@@ -68,6 +69,15 @@ test('care: a loc without a single hair', async ({app}) => {
   await expect(app.card).toContainText('Locked–'); await expect(app.card).not.toContainText(/NaN|undefined|1000000/)
   await app.openCard('Growth'); await expect(app.card).toContainText('no hair is left'); await expect(app.card).not.toContainText(/NaN|undefined/)
   await expect(line(app, 'Clippers', 60)).toContainText('Left on the scalp 0 mm')
+})
+// Somebody who added a wash didn't know that the habits wash anyway.
+test('care: what the habits do already', async ({app}) => {
+  await app.given({...on, 'hair.washEvery': 14, 'hair.retwistEvery': 5, ageDays: 20}); await app.openCard('Growth')
+  for (const [name, said] of [['Wash', 'A wash every 14 days is planned already. This one is extra.'], ['Retwist', 'A retwist every 5 weeks is planned already. This one is extra.'], ['Cut', null]]) {
+    await plan(app, name)
+    if (said) await expect(form(app)).toContainText(said); else await expect(form(app)).not.toContainText('planned already')
+    await form(app).getByRole('button', {name: 'Cancel', exact: true}).click(); await expect(form(app)).toHaveCount(0)
+  }
 })
 test('care: only the values that count', async ({app}) => {
   await app.given({...on, ageDays: 40}); await app.openCard('Growth')
@@ -120,11 +130,12 @@ test('care: the day before, and the day itself', async ({app}) => {
 test('care: nothing came of it', async ({app}) => {
   await app.given({...on, ageDays: 40}); await app.openCard('Growth')
   await plan(app, 'Repair a loc')
-  // Two quick presses add it once. The form is gone with the first.
-  await form(app).getByRole('button', {name: 'Add', exact: true}).dblclick()
+  // Two quick presses add it once. The form is gone with the first, and the second changes nothing that lies there now.
+  const before = await app.look(() => lab.case.settings), add = form(app).getByRole('button', {name: 'Add', exact: true})
+  if (app.phone) { await add.scrollIntoViewIfNeeded(); const {x, y, width, height} = await add.boundingBox(), at = [x + width / 2, y + height / 2]; await app.tap(at); await app.page.waitForTimeout(70); await app.tap(at) } else await add.dblclick()
   // Read while it is there: the hair can take longer than a message stays.
   const said = app.told('Repair a loc on day 40 changed nothing. '); await expect(said).toBeVisible(); const text = await said.innerText()
-  await app.still(); expect((await list(app)).map(e => e.kind)).toEqual(['repair'])
+  await app.still(); expect((await list(app)).map(e => e.kind)).toEqual(['repair']); expect(await app.look(() => lab.case.settings)).toEqual(before)
   const why = await app.look(() => lab.case.grown[0].worked[0].why); expect(why).toMatch(/^[A-Z].*\.$/); expect(text.replace(/\s+/g, ' ')).toContain(why)
   await expect(line(app, 'Repair a loc', 40)).toContainText('No effect. ' + why); await expect(line(app, 'Repair a loc', 40)).toBeInViewport()
 })

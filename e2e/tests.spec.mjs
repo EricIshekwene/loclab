@@ -1,5 +1,5 @@
 // The five test pages of the Tests card.
-import {expect, lockable, test} from './app.mjs'
+import {alone, expect, lockable, test} from './app.mjs'
 
 const marks = (app, set) => app.look(set => lab.viewer.extras.shows(set), set)
 const plan = app => app.look(() => lab.case.plan)
@@ -154,6 +154,23 @@ test('tests: root contact', async ({app}) => {
   await expect(app.button('Press the two roots')).toBeVisible()
   expect(await pose()).toBe('start')
   void page
+})
+
+// A press of a full head takes minutes here, so its list of neighbours is put together from rows that nobody has measured.
+test('tests: neighbours in groups', async ({browser}, {project}) => {
+  const app = await alone(browser, project, '/two-locs', context => context.addInitScript(() => {
+    const own = Object.getOwnPropertyDescriptor(Worker.prototype, 'onmessage'), rows = ['L01.05 + L01.06', 'L01.07 + R01.06', 'L02.01 + L02.02', 'L03.04 + L03.05'].map((sections, n) => ({sections, hairPairs: n + 1, edges: n + 1, maxOverlapMm: 0}))
+    const add = part => { if (part?.matrix) part.matrix.push(...rows); else if (part && typeof part === 'object' && !ArrayBuffer.isView(part)) Object.values(part).forEach(add) }
+    Object.defineProperty(Worker.prototype, 'onmessage', {...own, set(hear) { own.set.call(this, hear && (e => { if (e.data.type === 'done') { add(e.data.result.loaded); add(e.data.result.control) } return hear.call(this, e) })) }})
+  })), {page} = app
+  await app.still(); await app.openTest('Press two roots together'); await app.button('Press the two roots').click()
+  await expect(app.card.getByRole('group', {name: 'Moment to show'})).toBeVisible({timeout: 60_000})
+  const pairs = await app.unfold('Hairs that touch'), which = pairs.getByRole('combobox', {name: 'Between which locs'})
+  await expect(which).toContainText('L01.06 and R01.06'); await which.click()
+  const groups = await page.locator('[data-slot=select-group]').evaluateAll(list => list.map(g => [g.querySelector('[data-slot=select-label]').textContent, ...[...g.querySelectorAll('[role=option]')].map(o => o.textContent)]))
+  expect(groups.map(([title, ...of]) => [title, ...of.map(text => text.replace(/, .*$/, ''))])).toEqual([['The two pressed locs', 'L01.06 and R01.06'], ['One of them with a neighbour', 'L01.05 and L01.06', 'L01.07 and R01.06'], ['Other neighbours', 'L02.01 and L02.02', 'L03.04 and L03.05']])
+  await page.getByRole('option', {name: 'L01.07 and R01.06, 2 pairs'}).click(); await expect(which).toContainText('L01.07 and R01.06, 2 pairs')
+  expect(app.trouble).toEqual([]); await app.context.close()
 })
 
 test('tests: parting', async ({app}) => {

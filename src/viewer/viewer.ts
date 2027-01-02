@@ -796,6 +796,7 @@ export class Viewer {
     if (!grip) { drag.kind = 'turn-view'; return }
     this.holdsLoc = grip.kind === 'loc'
     drag.waiting = true
+    if (loc && tool === 'pull') this.canvas.style.cursor = 'grabbing'
     drag.quaternion = this.model.quaternion.clone()
     drag.position = this.offsetOf()
     this.events.hold(grip).then(start => {

@@ -48,6 +48,21 @@ test('tools: letting go is heard at once', async ({app}) => {
   await expect(label).toContainText(/highest pull \d/)
 })
 
+// The first answer can take a second or two, and until then nothing told that the loc was in the hand.
+test('tools: a loc is taken at once', async ({app}) => {
+  const {page} = app, [a, b] = await pair(app), label = page.getByRole('group', {name: 'Loc ' + b}), cursor = () => app.look(() => lab.viewer.renderer.domElement.style.cursor)
+  await app.look(id => lab.call('choose', id), a)
+  await page.keyboard.press('p'); await app.hand.evaluate(e => Promise.all(e.getAnimations().map(a => a.finished))); await app.landed()
+  await app.look(() => { const {call} = lab; lab.call = (method, ...args) => method === 'hold' ? new Promise(go => setTimeout(go, 1800)).then(() => call.call(lab, method, ...args)) : call.call(lab, method, ...args) })
+  const at = await app.on(b, .5)
+  await app.drag(at, [at[0] + 30, at[1] - 12], async () => {
+    await expect(label).toContainText('taking hold…', {timeout: 1500}); expect(await app.look(() => [lab.viewer.chosen, lab.case.selected])).toEqual([b, a])
+    if (!app.phone) expect(await cursor()).toBe('grabbing')
+    await expect(label).toContainText(/ g · [\d.]+ N/); await expect(label).not.toContainText('taking hold')
+  })
+  expect(await app.look(() => { delete lab.call; return [lab.viewer.chosen, lab.case.selected, lab.state.taking] })).toEqual([b, b, ''])
+})
+
 // The label lay over the locs, which are small on a phone.
 test('tools: on a small screen the bar tells the force', async ({app}) => {
   if (!app.phone) return
@@ -218,6 +233,12 @@ test('tools: pull a hair', async ({app}) => {
   // A click takes it out without pulling.
   await app.tap([spot.x, spot.y])
   await expect.poll(() => app.look(() => lab.case.released.length)).toBe(1)
+  // It is bright while it is the one that counts, and no longer when another loc is taken.
+  const bright = () => app.look(() => lab.viewer.extras.chosenHair), other = (await pair(app)).find(name => name !== spot.owner)
+  expect(await bright()).toBe(await app.look(() => lab.case.hair))
+  await app.look(id => { lab.setTool('pull'); return lab.call('choose', id) }, other); await expect.poll(bright).toBe('')
+  await app.look(id => lab.call('choose', id), spot.owner); await expect.poll(bright).not.toBe('')
+  await app.look(id => { lab.setTool('hair'); return lab.call('choose', id) }, other); await expect.poll(bright).not.toBe('')
   await app.hand.getByRole('button', {name: 'Switch real physics off'}).click()
   expect(await tool(app)).toBe('look'); await expect(app.hand).toHaveCount(0)
 })

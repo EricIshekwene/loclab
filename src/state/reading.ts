@@ -35,6 +35,15 @@ export function briefly(options: readonly Item[], given: Readonly<Record<string,
 // How it comes again: "every day", "every 7 days".
 export const again = (item: Item, value: number) => value === 1 && reading(item).unit ? 'every ' + single(reading(item).unit) : 'every ' + reading(item).text(value)
 
+// What the habits of a head of real hairs do anyway around a day. Whoever adds one more should know that it comes on top.
+export function habitOf(kind: string, settings: Readonly<Record<string, unknown>>, list: readonly {kind: string; day: number; [key: string]: unknown}[], day: number): string {
+  const since = list.findLast(e => e.kind === 'habits' && e.day <= day), of = (key: string) => Number(since?.[key] ?? settings['hair.' + key] ?? 0)
+  const planned = (what: string, often: number, unit: string) => often > 0 ? `${what} every ${often === 1 ? unit : `${often} ${unit}s`} is planned already. This one is extra.` : ''
+  if (kind === 'wash') return planned('A wash', of('washEvery'), 'day')
+  const hooked = of('retwistBy') === 2
+  return kind === (hooked ? 'interlock' : 'retwist') ? planned(hooked ? 'Interlocking' : 'A retwist', of('retwistEvery'), 'week') : ''
+}
+
 // How Randomize draws a value: between two ends, or around its middle. `sd` of a
 // "logbell" is a share: one step up times 1 + sd, one step down divided by it.
 export type Spread = {law: 'even' | 'bell' | 'logbell' | 'mix' | 'given'; low?: number; high?: number; sd?: number; else?: [number, number]}

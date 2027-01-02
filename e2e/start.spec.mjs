@@ -104,6 +104,45 @@ test('start: the first moments', async ({browser}, {project}) => {
   await app.context.close()
 })
 
+// The first half of a double click closes a form or opens a card. The second half hit whatever lay under the pointer by then.
+test('start: a double click means one thing', async ({app}) => {
+  const {page} = app, twice = async what => {
+    await what.scrollIntoViewIfNeeded()
+    const {x, y, width, height} = await what.boundingBox(), at = [x + width / 2, y + height / 2]
+    if (app.phone) { await app.tap(at); await page.waitForTimeout(70); await app.tap(at) } else await page.mouse.dblclick(...at)
+  }
+  const menu = page.getByRole('dialog', {name: 'LocLab menu'})
+  await twice(page.getByRole('button', {name: 'LocLab menu'})); await page.waitForTimeout(400); await expect(menu).toBeVisible()
+  await page.keyboard.press('Escape'); await expect(menu).toHaveCount(0)
+  await app.openCard('Growth'); const before = await app.look(() => lab.case.settings)
+  const list = app.card.getByRole('group', {name: 'What is done'})
+  await twice(app.button('Add care on a certain day')); await page.waitForTimeout(400); await expect(list).toBeVisible()
+  await twice(list.getByRole('button', {name: 'Retwist', exact: true})); await page.waitForTimeout(400)
+  const form = app.card.getByRole('form', {name: 'Add: retwist'}); await expect(form).toBeVisible(); expect(await app.look(() => lab.case.settings)).toEqual(before)
+  await twice(form.getByRole('button', {name: 'Cancel', exact: true})); await page.waitForTimeout(400); await expect(form).toHaveCount(0); await expect(list).toHaveCount(0)
+  expect(await app.look(() => lab.case.settings)).toEqual(before)
+  // Two clicks on the same thing are two.
+  await app.openCard('Hair'); const fold = app.card.getByRole('heading', {level: 3}).getByRole('button').first()
+  await twice(fold); await page.waitForTimeout(400); await expect(fold).toHaveAttribute('aria-expanded', 'false'); await fold.click(); await expect(fold).toHaveAttribute('aria-expanded', 'true')
+})
+
+// The cards told values of another head, or none, until the case had arrived.
+test('start: a card before the case is there', async ({browser}, {project}) => {
+  let go, held = Promise.resolve()
+  const app = await alone(browser, project, '/two-locs', context => context.route(/\/assets\/sim\.worker-[^/]*\.js$/, async route => { await held; await route.continue() })), {page} = app
+  await app.still(); await app.look(() => lab.apply({length: 90})); await app.still()
+  await expect.poll(() => app.look(() => sessionStorage.getItem('loclab-case')?.includes('"length":90'))).toBe(true)
+  for (const [address, long] of [[page.url(), 90], [null, 151]]) {
+    held = new Promise(open => { go = open })
+    // A tab that was never there has no case of its own.
+    if (address) await page.reload({waitUntil: 'commit'}); else { await app.look(() => sessionStorage.clear()); await page.goto('about:blank'); await page.goto('/two-locs?test', {waitUntil: 'commit'}) }
+    await page.waitForFunction(() => window.lab?.viewer, null, {timeout: 30_000})
+    await app.openCard('Hair'); await expect(app.row('length').getByRole('spinbutton')).toHaveValue(String(long)); expect(await app.look(() => !!lab.case)).toBe(false)
+    go(); await app.still(); await expect(app.row('length').getByRole('spinbutton')).toHaveValue(String(long)); expect(await app.look(() => lab.state.coming)).toBe(null)
+  }
+  expect(app.trouble).toEqual([]); await app.context.close()
+})
+
 // Locs of real hairs stand as soon as the head is there, because LocLab brings along how long and
 // how wide they are. Their hairs follow, and only what has to know the hairs waits for them.
 test('start: locs of real hairs', async ({browser}, {project}) => {

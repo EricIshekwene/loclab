@@ -121,7 +121,7 @@ function Own({id, values = none, now, only}: {id: string; values?: Record<string
         <Button type="submit" size="sm" disabled={!changed} hint="Makes this loc again with the values above" why="No value above has changed yet">Apply to {id}</Button>
         <Button type="button" size="sm" variant="secondary" disabled={!Object.keys(values).length} onClick={() => void lab.act('Changing loc ' + id, 'adjust', id, {})} hint="Takes its own values away again" why="This loc has no values of its own">As generated</Button>
       </div>
-      <Note className="mt-1">An empty field uses the generated value. Own values lock the number of locs and the parting.</Note>
+      <Note className="mt-1">An empty field uses the generated value. With own values Randomize keeps the number of locs and the parting. Another parting takes them away.</Note>
     </form>
   )
 }
@@ -173,7 +173,7 @@ export function OneHair() {
       {empty && <Note>{lost ? 'This hair came out by its root. The next one grows from its hole when time goes on.' : 'No hair stands in this hole today. Its next one comes when time goes on.'}</Note>}
       {free && <>
         {current?.serial === number - 1 && <div className="grid gap-1">
-          <div className="flex items-baseline text-sm"><span className="flex-1">Hold it at</span><span className="tabular font-medium">{grip}%</span><span className="ml-1 text-xs text-muted-foreground">of its length{read?.gripMm ? `, ${read.gripMm.toFixed(1)} mm` : ''}</span></div>
+          <div className="flex items-baseline text-sm"><span className="flex-1">Hold it at</span><span className="tabular font-medium">{grip}%</span><span className="ml-1 text-xs text-muted-foreground">of its length{read?.length ? `, ${(read.length * grip / 100).toFixed(1)} mm` : ''}</span></div>
           <Slider value={grip} min={1} max={100} step={1} aria-label="Place of the grip" onValueChange={v => lab.holdAt(v as number)} />
           <Note>The dot on the hair marks this place. Drag it there.</Note>
         </div>}

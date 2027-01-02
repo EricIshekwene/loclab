@@ -9,6 +9,7 @@ import {lab, useCase, useLab} from '@/state/lab'
 import {hairName} from '@/state/names'
 import {hand} from '@/state/pointer'
 import {Hint} from './hint'
+import {useLasting} from './loader'
 import {Pulling, usePull} from './pulling'
 import {grams} from './stats'
 import {useWhole} from './layers'
@@ -27,7 +28,8 @@ const alongOf = (id: string, hair: boolean, share: number) => hair ? lab.viewer.
 
 // On a small screen the label is one short line that leads to the card of the loc, so that it hides little hair.
 export function Callout({small}: {small: boolean}) {
-  const chosen = useCase(c => c.selected) ?? '', open = useLab(s => s.panel === 'loc'), beside = useLab(s => !!s.panel), growth = useCase(c => c.growth.find(g => g.id === c.selected)), grown = useCase(c => c.grown.find(g => g.id === c.selected)), settings = useCase(c => c.settings)
+  // A loc that was just pressed on has the label at once, before the simulator has answered.
+  const taking = useLab(s => s.taking), slow = useLasting(!!taking, 250), selected = useCase(c => c.selected) ?? '', chosen = taking || selected, open = useLab(s => s.panel === 'loc'), beside = useLab(s => !!s.panel), growth = useCase(c => c.growth.find(g => g.id === chosen)), grown = useCase(c => c.grown.find(g => g.id === chosen)), settings = useCase(c => c.settings)
   // With the hair tool it is about the hair in the hand, not about its loc.
   const whole = useWhole(), square = useLab(s => s.workspace === 'scalp'), byHair = useLab(s => s.tool === 'hair' || s.workspace === 'scalp'), pulls = useLab(s => s.tool === 'pull' || s.tool === 'hair'), hair = useCase(c => c.released.find(r => r.id === c.hair)), grip = useCase(c => c.gripPercent) ?? 100
   const id = byHair ? hair?.id ?? '' : chosen, share = useRef(1)
@@ -115,7 +117,7 @@ export function Callout({small}: {small: boolean}) {
   const name = byHair ? hairName(hair!) : `Loc ${id}`, long = grown ? Number(lengthOf(grown)) : growth?.length, free = grown?.root.loose ?? growth?.loose
   // Before the first hairs hold each other, all of a young loc is loose. Pulled straight that hair is longer than the loc.
   const loose = free === undefined ? '' : grown && bald(grown) ? wide(grown) : grown && !grown.reached.bud ? 'all of it loose' : `${free.toFixed(1)} mm loose`
-  const brief = peak || (beside ? '' : byHair ? pulls ? 'drag it' : '' : long ? `${Math.round(long)} mm` : ''), told = brief && <span className="ml-1.5 text-xs font-normal text-muted-foreground">{brief}</span>
+  const brief = slow ? 'taking hold…' : peak || (beside ? '' : byHair ? pulls ? 'drag it' : '' : long ? `${Math.round(long)} mm` : ''), told = brief && <span className="ml-1.5 text-xs font-normal text-muted-foreground">{brief}</span>
   const leave = !byHair && <Button variant="ghost" size="icon-sm" className="rounded-full" onClick={() => lab.leave()} aria-label="Let go of this loc" hint="Let go of this loc" keys="Esc"><X /></Button>
   const back = byHair && <Hint text={square ? 'Put it back among the others' : 'Put it back into its loc'} side="top"><Button variant="ghost" size="icon-sm" className="rounded-full" onClick={() => void lab.call('putHairBack', id)} aria-label="Put the hair back"><CornerDownLeft /></Button></Hint>
   return (
@@ -134,7 +136,7 @@ export function Callout({small}: {small: boolean}) {
           <span className="tabular text-sm leading-5 font-semibold whitespace-nowrap">{name}</span>
           <span className="tabular text-xs leading-4 whitespace-nowrap text-muted-foreground">
             {byHair ? [square ? 'Single hair' : `of loc ${hair!.owner}`, peak || pulls && 'drag it'].filter(Boolean).join(' · ')
-              : [long && `${Math.round(long)} mm`, peak || (settings && Number(settings.ageDays) > 0 && loose || pulls && 'drag it to pull')].filter(Boolean).join(' · ')}
+              : [long && `${Math.round(long)} mm`, slow ? 'taking hold…' : peak || (settings && Number(settings.ageDays) > 0 && loose || pulls && 'drag it to pull')].filter(Boolean).join(' · ')}
           </span></>}
         </div>
         {!pull && <>{!byHair && !pulls && <Hint text="Pull it. That switches real physics on." keys="P" side="top"><Button variant="ghost" size="icon-sm" className="-mr-1 rounded-full" onClick={() => lab.setTool('pull')} aria-label="Pull this loc"><Hand /></Button></Hint>}
