@@ -132,44 +132,54 @@ test('tools: pull a loc', async ({app}) => {
   if (!app.phone) { await expect(app.button('Pull a loc')).toHaveAttribute('aria-pressed', 'true'); await app.button('Close tools').click() }
   await expect(app.hand.getByRole('button', {name: 'Pull a loc'})).toHaveAttribute('aria-pressed', 'true')
   // It follows the hand, and its label tells the force.
-  const [from, to] = await tight(app, id, .55), away = async () => apart(await line(app, id), start)
-  const pull = () => app.drag(from, to, async () => {
-    await expect(label).toContainText(/^(?!0 g)[\d.]+ k?g · [\d.]+ N/)
-    await expect(label).toContainText(/skin rises \d/)
-    await expect.poll(away).toBeGreaterThan(8)
-    // Tight over its neighbour it does not reach the hand any more and slips through the fingers, but it points at the hand.
-    await expect.poll(() => beside(app, id, to)).toBeLessThan(4)
-  })
+  const away = async () => apart(await line(app, id), start)
+  // A loc that has lost a hair rests about 2 mm beside its old place.
+  const near = async mm => expect.poll(away).toBeLessThan(await app.look(() => { const {lost} = lab.case.readings ?? {}; return !!lost && lost.release + lost.break > 0 }) ? 3 : mm)
+  // The view makes room for the bar of tools when physics goes on, so each pull looks anew where the loc is.
+  const pull = async () => {
+    const [from, to] = await tight(app, id, .55)
+    await app.drag(from, to, async () => {
+      await expect(label).toContainText(/^(?!0 g)[\d.]+ k?g · [\d.]+ N/)
+      // A hair that was ready to fall can come out. Then the label counts it in the place of the skin.
+      await expect(label).toContainText(/skin rises \d|\d hairs? lost/)
+      await expect.poll(away).toBeGreaterThan(8)
+      // Tight over its neighbour it does not reach the hand any more and slips through the fingers, but it points at the hand.
+      await expect.poll(() => beside(app, id, to)).toBeLessThan(4)
+    })
+  }
   await pull()
-  // Nothing holds it any more, so it falls and swings. Without physics it goes home, and then time stands still.
+  // Nothing holds it any more, so it falls and swings. Without physics time stands still, and the picture glides home.
   await expect(label).toContainText(/highest pull \d/)
-  await app.physics(false); await still(app)
-  expect(await away()).toBeLessThan(1)
-  // All the while the view has stayed as it was.
-  expect(await app.camera()).toEqual(view)
+  await app.physics(false); await still(app); await near(1)
+  // The view goes back to where it was before the bar came.
+  await app.landed(); expect(await app.camera()).toEqual(view)
   // Or it is put back at once, in the middle of its swing.
   await app.look(() => document.activeElement.blur()); await page.keyboard.press('p'); await expect(app.hand).toBeVisible()
+  await expect.poll(() => app.look(() => [lab.state.physics, lab.case.playing])).toEqual([true, true])
   await pull()
   await app.openCard('Tools')
   await app.press('Undo all pulls')
-  expect(await away()).toBeLessThan(2)
+  await near(2)
   await app.button('Pull a loc').click()
   expect(await tool(app)).toBe('look')
 
   // With nothing in the hand every drag turns the view, also one on the loc that was clicked.
   await app.button('Close tools').click(); await app.physics(false); await still(app)
   await app.tap(await app.on(id, .55)); await expect(label).toBeVisible()
+  // The label glides to its place, and a finger that lands on it doesn't reach the picture.
+  const place = async () => JSON.stringify(await label.boundingBox())
+  await expect.poll(async () => { const was = await place(); await page.waitForTimeout(250); return await place() === was }).toBe(true)
   const spot = await app.on(id, .55), {yaw} = await app.camera()
   await app.drag(spot, [spot[0] + 40, spot[1]]); await app.landed()
-  expect((await app.camera()).yaw).not.toBe(yaw); expect(await away()).toBeLessThan(1)
+  expect((await app.camera()).yaw).not.toBe(yaw); await near(1)
   // Its label puts it into the hand.
   if (app.phone) return
   await label.getByRole('button', {name: 'Pull this loc'}).click(); await expect(app.hand).toBeVisible(); expect(await tool(app)).toBe('pull')
-  const at = await app.on(id, .55), near = [at[0] + 40, at[1] - 20], held = await app.camera()
-  await app.drag(at, near, async () => {
+  const at = await app.on(id, .55), by = [at[0] + 40, at[1] - 20], held = await app.camera()
+  await app.drag(at, by, async () => {
     await expect.poll(away).toBeGreaterThan(5)
     // As long as it is not tight, the loc stays under the hand.
-    await expect.poll(() => beside(app, id, near)).toBeLessThan(1)
+    await expect.poll(() => beside(app, id, by)).toBeLessThan(1)
   })
   expect((await app.camera()).yaw).toBe(held.yaw)
   // Beside the hair a drag turns the view as before.

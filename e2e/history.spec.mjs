@@ -101,7 +101,8 @@ test('history: reload and the browser’s Back', async ({browser}, {project}) =>
   await page.goBack(); await app.still()
   await app.look(() => lab.setLayer('roots'))
   // The whole case is kept when nothing has happened for a second. Its first line names the state that it holds, as the light part does.
-  await page.waitForFunction(() => { const {mark} = JSON.parse(sessionStorage.getItem('loclab-case') ?? '{}'); return mark && JSON.parse(mark)[0][1] === lab.case.steps && sessionStorage.getItem('loclab-file')?.startsWith(mark + '\n') }, null, {timeout: 20_000})
+  // Two views can stand at the same step, so the view counts as well.
+  await page.waitForFunction(() => { const {mark} = JSON.parse(sessionStorage.getItem('loclab-case') ?? '{}'); if (!mark) return false; const [[, steps, view]] = JSON.parse(mark); return steps === lab.case.steps && view === lab.case.workspace && sessionStorage.getItem('loclab-file')?.startsWith(mark + '\n') }, null, {timeout: 20_000})
   const before = await lines(app)
   await page.reload(); await expect(app.told('Your case is back.')).toBeVisible({timeout: 30_000}); await begun(app); await app.still()
   expect(await app.look(() => [lab.state.workspace, lab.state.layer, lab.case.settings.length, lab.case.settings.ageDays, lab.case.released[0]?.id])).toEqual(['pair', 'roots', 120, 30, id])
