@@ -5,7 +5,9 @@ import normalUrl from '../../lab/head/normal.webp?url'
 import faceUrl from '@/generated/face.bin?url'
 import headUrl from '@/generated/head.bin?url'
 import sightUrl from '@/generated/sight.bin?url'
+import {scalpCoordinates, scalpMovement} from '#lab/scalp/shader-chunks.js'
 import {shelter} from './guides'
+import {scalpUniforms} from './scalp'
 import {joined} from '#lab/head/foot.js'
 import type {Skins} from './skin'
 
@@ -62,7 +64,7 @@ export function shelterHead(head: THREE.Mesh, lines: Float32Array[], radii: numb
   open.needsUpdate = true
 }
 
-// Brows, upper lashes and the fine hair on cheeks and chin, as thin lines.
+// Brows, upper lashes and the fine hair on cheeks and chin, as thin lines. They go along with the skin that they stand in.
 function faceHair(buffer: ArrayBuffer) {
   // Per group: number of hairs, points per hair and how opaque they are per mm.
   const groups = [[1280, 6, 4.25], [204, 5, 7.75], [3410, 2, 3.70]], total = groups.reduce((n, [count, size]) => n + count * size, 0)
@@ -78,7 +80,12 @@ function faceHair(buffer: ArrayBuffer) {
   g.setAttribute('position', new THREE.BufferAttribute(xyz, 3))
   g.setAttribute('color', new THREE.BufferAttribute(rgba, 4))
   g.setIndex(index)
-  const lines = new THREE.LineSegments(g, new THREE.LineBasicMaterial({vertexColors: true, transparent: true, depthWrite: false}))
+  const look = new THREE.LineBasicMaterial({vertexColors: true, transparent: true, depthWrite: false}), lines = new THREE.LineSegments(g, look)
+  look.onBeforeCompile = shader => {
+    Object.assign(shader.uniforms, scalpUniforms)
+    shader.vertexShader = 'uniform vec2 uUnitToMm;\n' + scalpCoordinates + scalpMovement + shader.vertexShader.replace('#include <begin_vertex>', 'vec3 transformed = position + scalpShiftAbout(position) / vec3(uUnitToMm, 1.);')
+  }
+  look.customProgramCacheKey = () => 'face-hair'
   lines.name = 'Brows, lashes and fine hair'
   lines.raycast = () => {}
   lines.renderOrder = 1

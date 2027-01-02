@@ -358,7 +358,7 @@ export class Square extends Simulation {
    */
   ungrown() { return [] }
   /** What the other views take over when one of them comes to the front: the head without the square on it.
-   * @returns {object} {settings, locks, edits, pair, care}, see `Simulation.take` [none]
+   * @returns {object} {settings, locks, edits, pair, care, cuts}, see `Simulation.take` [none]
    * @equation none, bookkeeping
    * @source this file
    * @limits none
@@ -366,7 +366,7 @@ export class Square extends Simulation {
   get shared() {
     const settings = {...this.settings}
     for (const key of squareKeys) delete settings[key]
-    return {settings, locks: this.locks, edits: this.edits, pair: this.pair, care: this.care}
+    return {settings, locks: this.locks, edits: this.edits, pair: this.pair, care: this.care, cuts: this.cuts}
   }
   /** What is done to this head on certain days. The hairs that a hand pulled out of the square are not in it: no loc has them.
    * @returns {object[]} list as `checkEvents` in lab/hair/events.js gives it [none]
@@ -1052,8 +1052,8 @@ export class Square extends Simulation {
    * @limits standing hairs are not in it, they follow from the settings
    */
   snapshot({camera, display = 'hair'} = {}, exact = false) {
-    const {settings, locks, edits, events, pair, scope, staticPose, generatedAt, changed, ticks, released, gone, hair, gripPercent, material, living, stand} = this
-    return {version: caseFormat, settings: {...settings}, locks: [...locks], edits, ...(events.length ? {events} : {}), pair: pair.slice(), scope, staticPose, generatedAt, changed, ticks, head: this.head(), camera, display,
+    const {settings, locks, edits, events, cuts, pair, scope, staticPose, generatedAt, changed, ticks, released, gone, hair, gripPercent, material, living, stand} = this
+    return {version: caseFormat, settings: {...settings}, locks: [...locks], edits, ...(events.length ? {events} : {}), ...(cuts.length ? {cuts} : {}), pair: pair.slice(), scope, staticPose, generatedAt, changed, ticks, head: this.head(), camera, display,
       hairs: stand.count, released, ...(Object.keys(gone).length ? {gone} : {}), hairIdNow: this.currentHair() ? hair : '', gripPercent, material, scalp: living.toJSON(), ...(this.resting && !exact ? {settling: true} : {})}
   }
   /** Replaces the case with a saved one. Nothing changes if any part of the file fails its check.
@@ -1065,7 +1065,7 @@ export class Square extends Simulation {
    */
   restore(record) {
     check(record?.version === caseFormat, 'This file does not hold a square of scalp.')
-    const {edits, locks, pair, events = []} = checkedCase(record), settings = this.checked(record.settings), {head, ticks, generatedAt, gripPercent = 100, material = 'illustrative', camera, display, gone = {}} = record
+    const {edits, locks, pair, events = [], cuts = []} = checkedCase(record), settings = this.checked(record.settings), {head, ticks, generatedAt, gripPercent = 100, material = 'illustrative', camera, display, gone = {}} = record
     checkGone(gone)
     const stand = this.standFor(settings, gone[censusOf(settings)] ?? [], events)
     /** Tells whether something is a list of so many usual numbers.
@@ -1081,7 +1081,7 @@ export class Square extends Simulation {
     checkOut(record.released, stand)
     const scalp = readHost(record.scalp), now = this.stand ? this.entry('Open file') : null
     this.halt()
-    Object.assign(this, {settings, locks: new Set(locks), edits, events, pair: pair.slice(), selected: '', scope: ['unlocked', 'growth', 'seeds'].includes(record.scope) ? record.scope : 'unlocked', staticPose: !!record.staticPose, generatedAt, changed: !!record.changed,
+    Object.assign(this, {settings, locks: new Set(locks), edits, events, cuts, pair: pair.slice(), selected: '', scope: ['unlocked', 'growth', 'seeds'].includes(record.scope) ? record.scope : 'unlocked', staticPose: !!record.staticPose, generatedAt, changed: !!record.changed,
       ticks, peaks: {}, carried: null, awaiting: null, inventory: [], archive: new Map(), probes: [], shift: [0, 0, 0], gone: structuredClone(gone), released: structuredClone(record.released), hair: record.hairIdNow || '', gripPercent, material})
     this.position.fromArray(head.position); this.rotation.fromArray(head.quaternion)
     this.targetPosition.copy(this.position); this.targetRotation.copy(this.rotation)

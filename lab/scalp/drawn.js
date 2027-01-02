@@ -7,6 +7,8 @@
 // `along`, `turn` and `look` in src/viewer. A test compares both.
 //
 // Lengths in mm, places in head axes.
+import {radiusAt} from './chart.js'
+
 const {abs,floor,hypot,max,min,sqrt}=Math
 
 /** Numbers of this file that are choices, not measurements.
@@ -220,11 +222,7 @@ export function movement({from,to,scalp=null}){
   * @limits root-over-skin in shader-chunks.js
   */
  function above(x,y,z){
-  const {u0,v0,du,dv,nu,nv,data}=scalp.levels[0]
-  spot[0]=x;spot[1]=y;spot[2]=z
-  scalp.built.map.placeOf(spot,uv)
-  const a=min(nu-1,max(0,(uv[0]-u0)/du)),b=min(nv-1,max(0,(uv[1]-v0)/dv)),i=min(nu-2,floor(a)),j=min(nv-2,floor(b)),r=a-i,t=b-j,k=4*(j*nu+i)+3,q=k+4*nu // not a limit: beyond the grid its edge counts
-  return hypot(x,y-8,z-53)-((1-r)*(1-t)*data[k]+r*(1-t)*data[k+4]+(1-r)*t*data[q]+r*t*data[q+4])
+  return hypot(x,y-8,z-53)-radiusAt(scalp.levels[0],x/scalp.width,(y-8)/scalp.depth,z-53)
  }
  /** How the loc has turned at one place since the hairs were made.
   * @param {number} at - place on the guide, counted in joints [none]

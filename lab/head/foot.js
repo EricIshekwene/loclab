@@ -1,7 +1,7 @@
 // The foot of the bust. The head came with a neck that is cut off slantwise: the cut lies 55 mm higher at the back
 // than at the front. So it stood on one edge, and from behind one looked at the dark cut above a shadow. Here the
 // neck is cut once more a little above that, along a clean plane, and goes on down to the floor from there.
-// It is only drawn, the simulator knows nothing of it.
+// The locs feel it as well: after a change here, `node lab/skin.mjs` puts it into the distances of lab/skin.cjs.
 const {PI, abs, ceil, cos, exp, hypot, max, min, round, sin} = Math
 
 // The bust stands on this height [mm]. It never moves with the length of the hair.

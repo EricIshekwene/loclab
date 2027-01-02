@@ -51,6 +51,32 @@ export const limits=[
  */
 function unit(v){const size=hypot(v[0],v[1],v[2]);return [v[0]/size,v[1]/size,v[2]/size]}
 
+/** Product of two turns: first q, then p.
+ * @param {ArrayLike<number>} p - unit quaternion w, x, y, z [none]
+ * @param {ArrayLike<number>} q - unit quaternion w, x, y, z [none]
+ * @param {number} way - 1 for p q, -1 for p q^-1 [none]
+ * @returns {number[]} the product, w, x, y, z [none]
+ * @equation (a, v)(b, w) = (a b - v.w, a w + b v + v x w)
+ * @source algebra of quaternions
+ * @limits none
+ */
+export function afterTurn([a,b,c,d],[w,x,y,z],way=1){
+ x*=way;y*=way;z*=way
+ return [a*w-b*x-c*y-d*z,a*x+b*w+c*z-d*y,a*y-b*z+c*w+d*x,a*z+b*y-c*x+d*w]
+}
+
+/** Turn that belongs to a matrix of turning.
+ * @param {ArrayLike<number>} M - nine numbers by rows [none]
+ * @returns {number[]} unit quaternion w, x, y, z [none]
+ * @equation the largest of the four numbers comes from the diagonal, the other three from sums and differences beside it
+ * @source geometry; the usual way that never divides by a small number
+ * @limits none
+ */
+export function quaternionOf([a,b,c,d,e,f,g,h,i]){
+ const q=a+e+i>0?[1+a+e+i,h-f,c-g,d-b]:a>=e&&a>=i?[h-f,1+a-e-i,b+d,c+g]:e>=i?[c-g,b+d,1-a+e-i,f+h]:[d-b,c+g,f+h,1-a-e+i],size=sqrt(q[0]*q[0]+q[1]*q[1]+q[2]*q[2]+q[3]*q[3])
+ return q.map(x=>x/size)
+}
+
 /** How much of a winding lies in hairs that are wound round each other.
  * @param {number} angle - winding of the loc [rad]
  * @param {Float64Array} out - receives three numbers [rad, none, 1/rad]

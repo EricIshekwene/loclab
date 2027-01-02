@@ -3,7 +3,7 @@
 // finished drawings along when the guides move.
 import * as THREE from 'three'
 import {pieces} from '../../lab/section.js'
-import {bodyAt, bodyOf, bodyRange, cutFace, endsByChance, endsOfHairs, faceAt, looseAt, ringSize} from '../../lab/scalp/cut-face.js'
+import {bodyAt, bodyOf, bodyRange, cutFace, endsByChance, endsOfHairs, faceAt, holdOf, looseAt, ringSize} from '../../lab/scalp/cut-face.js'
 import {constantsOf, defaults} from '../../lab/scalp/evidence.js'
 import {gapsOf} from '../../lab/scalp/gaps.js'
 import {scalpOf} from '../../lab/scalp/settings.js'
@@ -12,7 +12,7 @@ import type {Bare, HairPath, Level, Lost, Row, Strands} from '@/sim/protocol'
 import type {Wanted} from '@/sim/client'
 import {GuideTable, openness} from './guides'
 import {feltOn} from './felt'
-import {endsOn} from './ends'
+import {endsFor, endsOn, type End} from './ends'
 import {coreMaterial, coreShadowMaterial, faceMaterial, fatesAcross, frameUniforms, guideMaterial, lineMaterial, ribbonMaterial, tuftMaterial} from './hair-materials'
 import {lightUniforms} from './light'
 import {grownBytes, keep, shareOut} from './share'
@@ -100,6 +100,9 @@ export class HairLayer {
   private bare: Bare[] = []
   private cutOut: {id: string; serials: Uint32Array}[] = []
   private cuts = new Map<string, Cut>()
+  // Both reasons for a cut: a loc that was cut through is there only in parts, and an open window ends the locs in front of it.
+  private parted = new Map<string, Cut>()
+  private opened = new Map<string, Cut>()
   // What an older loc is made of, for the ends of hairs where it is cut through: both
   // sides of a hair in mm, and the share of the loc that is hair.
   private stuff = {long: .098, thin: .058, share: 0}
@@ -170,6 +173,13 @@ export class HairLayer {
       this.enclose(loc)
       this.locs.push(loc)
     })
+    this.parted = new Map(rows.flatMap(({id, cut}) => cut ? [[id, cut] as const] : []))
+    this.cuts = this.joined()
+    // A part that came off shows the hairs of its loc, and those are drawn already.
+    for (const loc of this.locs) {
+      const from = loc.info.of && !loc.shown ? this.byId.get(loc.info.of)?.base : null
+      if (from?.key === loc.key) { loc.base = this.make(loc, loc.key, from.level, from.section); this.pick(loc) }
+    }
     this.reopen()
     this.makeGuides()
     this.refresh()
@@ -192,9 +202,16 @@ export class HairLayer {
   private jointsOf([from, to]: Cut, length: number, points: number): Cut { const k = (points - 1) / length; return [Math.max(0, from * k), Math.min(points - 1, to * k)] }
   // The first and the last joint of a loc that is there, with a fraction.
   span(loc: Loc): Cut { const cut = this.cuts.get(loc.id), n = loc.live.length / 3; return cut ? this.jointsOf(cut, loc.info.length, n) : [0, n - 1] }
-  // Shows only a part of some locs. The rest is there for the simulation, but not in the picture.
-  setCuts(cuts: Map<string, Cut>) {
-    const same = cuts.size === this.cuts.size && [...cuts].every(([id, [a, b]]) => { const old = this.cuts.get(id); return old && Math.abs(old[0] - a) < .05 && Math.abs(old[1] - b) < .05 })
+  // What is left of each loc in the picture when it was cut and a window is open as well.
+  private joined() {
+    const all = new Map(this.parted)
+    for (const [id, [a, b]] of this.opened) { const own = all.get(id); all.set(id, own ? [Math.max(a, own[0]), Math.min(b, own[1])] : [a, b]) }
+    return all
+  }
+  // Shows only a part of some locs, for an open window. The rest is there for the simulation, but not in the picture.
+  setCuts(opened: Map<string, Cut>) { this.opened = opened; this.recut() }
+  private recut() {
+    const cuts = this.joined(), same = cuts.size === this.cuts.size && [...cuts].every(([id, [a, b]]) => { const old = this.cuts.get(id); return old && Math.abs(old[0] - a) < .05 && Math.abs(old[1] - b) < .05 })
     if (same) return
     this.cuts = cuts
     this.reopen(); this.refresh()
@@ -219,6 +236,9 @@ export class HairLayer {
         for (let c = 0; c < 3; c++) out[to++] = lines[k + c] * (1 - f) + lines[k + 3 + c] * f
       }
     })
+    // Of a loc that was cut, as much is there as of the one that is shown by it.
+    this.parted = new Map(rows.flatMap(({id, cut, length}, i) => { const k = this.locs[i].info.length / length; return cut ? [[id, [k * cut[0], k * cut[1]] as Cut] as const] : [] }))
+    this.recut()
     this.setPose(out)
     return true
   }
@@ -282,14 +302,19 @@ export class HairLayer {
 
   // Returns false when the drawing is no longer needed.
   add(key: string, level: Level, section: Section) {
-    const loc = this.locs.find(l => l.key === key && l.id === section.id) ?? this.locs.find(l => l.key === key)
-    if (!loc) return false
-    const detail = closeUp(level), old = detail ? loc.detail : loc.base
-    if (!detail && old?.key === key && plain[old.level]! > plain[level]!) return false
-    const drawn = this.make(loc, key, level, section)
-    if (detail) loc.detail = drawn; else loc.base = drawn
-    this.pick(loc)
-    if (this.only && detail && old && !loc.kept) loc.kept = old; else this.drop(old)
+    // The parts of a loc that was cut show the same hairs. A close-up goes to those that asked for it.
+    const detail = closeUp(level), all = this.locs.filter(l => l.key === key), those = all.length > 1 && detail ? all.filter(l => l.wish === level) : all
+    let used = false
+    for (const loc of those) {
+      const old = detail ? loc.detail : loc.base
+      if (!detail && old?.key === key && plain[old.level]! > plain[level]!) continue
+      const drawn = this.make(loc, key, level, section)
+      if (detail) loc.detail = drawn; else loc.base = drawn
+      this.pick(loc)
+      if (this.only && detail && old && !loc.kept) loc.kept = old; else this.drop(old)
+      used = true
+    }
+    if (!used) return false
     this.jobsKey = ''
     this.shadowChanged = true
     if (section.shade) this.onshade?.()
@@ -436,7 +461,7 @@ export class HairLayer {
 
   // Fits a drawing to the part of its loc that is there: which rings of its body are drawn, and the faces at the cuts.
   private trim(loc: Loc, d: Drawn) {
-    const cut = this.cuts.get(loc.id), of = this.fates.get(loc.id) ?? whole, {core, strands, body} = d.section
+    const cut = this.cuts.get(loc.id), of = this.fates.get(loc.info.of ?? loc.id) ?? whole, {core, strands, body} = d.section
     // A loc of real hairs begins where they have come together, as wide as it goes on. Where the hairs in front of that are gone,
     // together with their skin, it is a face with hairs in it and not the closed end of a dark body.
     const bare = !!body && d.level !== 'draft' && this.cutOut.some(c => c.id === loc.id && c.serials.length > 0)
@@ -449,14 +474,15 @@ export class HairLayer {
     const {start, count} = bodyRange(core.place, a, b), seed = loc.row + 1, {rows} = this.fateTable(loc, d)
     // Close to the skin a loc is only a bundle of hairs. What fills its middle there is not cut, it is left out.
     const form = d.body ??= bodyOf(core), solid = (joint: number) => bodyAt(form, joint, [0, 0, 0, 0])[3] >= d.radius / 2
-    geometry.setDrawRange(start, solid(b) ? count : 0)
+    // The thin tip of a loc is its own end, only a cut can lie where there is no body yet.
+    geometry.setDrawRange(start, !(cut && cut[1] < d.length) || solid(b) ? count : 0)
     if (!(b > a)) return
     const sides = [[a, -1], [b, 1]].filter(([joint, side]) => side < 0 ? joint > 0 : !!cut && cut[1] < d.length), all = body ? this.endsOf(d, sides.map(([joint, side]) => side < 0 ? joint * d.length / (points - 1) : cut![1])) : null
     sides.forEach(([joint, side], i) => {
       const face = faceAt(core.place, joint, side)
       // A loc of the growth engine shows the ends of its own hairs, an older one has no hairs inside.
       if (solid(joint)) d.face(cutFace(face, joint, body ? [] : endsByChance(face, {...this.stuff, seed}) as object[]) as Face, layers.core)
-      const own = (all?.[i]?.length ? endsOn(all[i], face) : endsOfHairs(strands, joint, face, rows)) as object[]
+      const seen = endsOfHairs(strands, joint, face, rows) as End[], own = all?.[i]?.length ? endsFor(endsOn(all[i], face), seen, holdOf(bodyAt(form, joint, [0, 0, 0, 0])[3])) : seen
       if (own.length) d.face(cutFace(face, joint, own, false) as Face, layers.hair)
     })
   }
@@ -503,7 +529,7 @@ export class HairLayer {
   // The same as a table for the graphics card, in the numbering of one drawing. A cut adds
   // the pieces of hair that nothing holds any more.
   private fateTable(loc: Loc, d: Drawn) {
-    const of = this.fates.get(loc.id) ?? whole, cut = this.cuts.get(loc.id)
+    const of = this.fates.get(loc.info.of ?? loc.id) ?? whole, cut = this.cuts.get(loc.id)
     if (d.fates?.of === of && d.fates.cut === cut) return d.fates
     const {slots} = d.section.strands, rows: number[][] = gapsOf(d.section.strands, of.bare)
     for (const [serial, {stump, kept}] of of.roots) {
@@ -668,7 +694,7 @@ export class HairLayer {
     const guidesOnly = this.layer === 'guides'
     if (this.guides) this.guides.visible = guidesOnly
     order.forEach((loc, rank) => {
-      const fates = this.fates.get(loc.id), cut = this.cuts.get(loc.id), shown = this.sketch && loc.shown === loc.detail && loc.base?.key === loc.detail?.key ? loc.base : loc.shown
+      const fates = this.fates.get(loc.info.of ?? loc.id), cut = this.cuts.get(loc.id), shown = this.sketch && loc.shown === loc.detail && loc.base?.key === loc.detail?.key ? loc.base : loc.shown
       for (const d of [loc.base, loc.detail]) {
         if (!d) continue
         const on = d === shown && !guidesOnly && (!this.only || (this.only.ids.has(loc.id) && (d.level === 'full' || d.level === 'core')))
@@ -854,12 +880,14 @@ export class HairLayer {
     }
     return {first: first / this.locs.length, done: done / all}
   }
+  // The locs that stand in the skin. A part that was cut off does not.
+  private get rooted() { return this.locs.filter(l => !l.info.of) }
   // Where the root hairs of each loc come out of the skin, and a name for that list.
   openings() {
-    const list = this.locs.flatMap(l => { const d = l.shown?.section.openings ? l.shown : l.base; return d?.section.openings ? [{id: l.id, key: d.key, openings: d.section.openings}] : [] })
+    const list = this.rooted.flatMap(l => { const d = l.shown?.section.openings ? l.shown : l.base; return d?.section.openings ? [{id: l.id, key: d.key, openings: d.section.openings}] : [] })
     return {list, key: list.map(l => l.key).join()}
   }
-  shades() { return this.locs.flatMap(l => { const d = l.shown?.section.shade ? l.shown : l.base; return d?.section.shade ? [d.section.shade] : [] }) }
+  shades() { return this.rooted.flatMap(l => { const d = l.shown?.section.shade ? l.shown : l.base; return d?.section.shade ? [d.section.shade] : [] }) }
 
   stats() {
     let bytes = 0, segments = 0, hairs = 0, shown = 0

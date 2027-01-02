@@ -49,7 +49,8 @@ export function replay(film) {
     walk(a, b)
     return most
   }
-  const pick = (r, key) => r.strands.map(h => h[key]), hairs = r => (r.released ?? []).map(({id, owner, serial, shift, state}) => ({id, owner, serial, shift: shift ?? null, line: state.line, velocity: state.velocity}))
+  // Parts of locs that were cut off and are still in the picture count like the locs on the head.
+  const pick = (r, key) => [...r.strands, ...r.loose ?? []].map(h => h[key] ?? null), hairs = r => (r.released ?? []).map(({id, owner, serial, shift, state}) => ({id, owner, serial, shift: shift ?? null, line: state.line, velocity: state.velocity}))
   return {ticks: film.frames.length, guidesMm: apart(pick(now, 'line'), pick(end, 'line')), speedMmS: apart(pick(now, 'velocity'), pick(end, 'velocity')), hairsMm: apart(hairs(now), hairs(end)),
     surfaceMm: apart(now.pulled ?? [], end.pulled ?? []), probesMm: apart(now.probes.map(p => p.line), end.probes.map(p => p.line)), scalp: JSON.stringify(now.scalp) === JSON.stringify(end.scalp)}
 }

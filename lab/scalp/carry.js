@@ -176,16 +176,18 @@ export function ownStiffness(h,settings){
  * @param {number[]} options.gravity - direction and size of the weight in head axes [m/s2]
  * @param {number} options.density - density of the loc, water included [g/cm3]
  * @param {(Float64Array|null)} options.speeding - acceleration of every point in head axes, 3 per point, or null for a loc at rest [mm/s2]
- * @param {(object|null)} options.map - result of `headMap`; null leaves the head out [none]
+ * @param {(object|null)} options.map - what the loc can lie on: {height(point, normal, radius) -> distance from the skin}, such as the result of `headMap`; null leaves the head out [mm]
  * @param {number} options.held - number of the point in a hand, 0 for none [none]
  * @param {number} options.from - first point whose weight counts [none]
  * @param {(Function|null)} options.own - result of `ownWeight`; null weighs the loc by its thickness and its density [kg/mm]
+ * @param {number[]} options.ends - shares of the first and of the last piece where a loc that was cut begins and ends [share]
+ * @param {(Float64Array|null)} options.support - receives what the head carries at every point, 3 per point; null when nobody asks [N]
  * @returns {object} {force, moment, weightN, resting}: load on the root [N, N mm], weight of the loc [N], points that lie on the head [none]
- * @equation F = sum m (g - a), half of the mass of every piece at each of its ends, less at every touching point the part of the sum so far that presses into the skin; M = sum (x - neck) x f
+ * @equation F = sum m (g - a), half of the mass of every piece at each of its ends, less at every touching point the part of the sum so far that presses into the skin; M = sum (x - neck) x f. A piece that is there from share a to share b has b - a of its mass, (a + b) / 2 of that on its outer end
  * @source statics of a hanging chain; frictionless support; the same masses as in rods.js
  * @limits carry-touch, carry-other-locs, carry-held-slack; with a hand on the loc the moment is not known from here, only the force is
  */
-export function locLoad({line,radii,neck,gravity,density,speeding=null,map=null,held=0,from=1,own=null}){
+export function locLoad({line,radii,neck,gravity,density,speeding=null,map=null,held=0,from=1,own=null,ends=[0,1],support=null}){
  const force=[0,0,0],moment=[0,0,0],n=[0,0,0],last=line.length-1
  let weightN=0,resting=0,end=last
  const g=hypot(...gravity)
@@ -241,21 +243,23 @@ export function locLoad({line,radii,neck,gravity,density,speeding=null,map=null,
   * @limits carry-touch
   */
  const lean=(p,j)=>{
-  if(map.height(p,n)>radii[j]+choices.near)return
+  if(map.height(p,n,radii[j])>radii[j]+choices.near)return
   const press=force[0]*n[0]+force[1]*n[1]+force[2]*n[2]
   if(press>=0)return
   resting++
   put(p,-press*n[0],-press*n[1],-press*n[2])
+  if(support)for(let k=0;k<3;k++)support[3*j+k]=-press*n[k]
  }
  for(let j=last;j>=from;j--){
   const p=line[j],q=line[j-1],long=hypot(p[0]-q[0],p[1]-q[1],p[2]-q[2]),r=(radii[j]+radii[j-1])/2
+  const a=j===1?ends[0]:0,b=j===last?ends[1]:1
   // Mass in kg from mm3 and g/cm3; force in N from m/s2.
-  const mass=own?own(j)*long:PI*r*r*long*density*1e-6
+  const mass=(own?own(j)*long:PI*r*r*long*density*1e-6)*(b-a),outer=(a+b)/2
   weightN+=mass*g
   if(j>end)continue
-  pull(p,j,mass/2)
+  pull(p,j,mass*outer)
   if(map)lean(p,j)
-  pull(q,j-1,mass/2)
+  pull(q,j-1,mass*(1-outer))
  }
  return {force,moment,weightN,resting}
 }

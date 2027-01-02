@@ -52,9 +52,9 @@ Point standing(vec4 place, uvec2 rest, out int who, out float open) {
   o.width = max(0., float(split(rest.x).w) / 127.) * .2;
   o.p = place.xyz;
   lieOf(rest, o.t, o.face);
-  if (uScalpBounds0.z > 0.) {
-    vec3 hole = poreAt(who, 0), up = poreAt(who, 1), a = poreAt(who, 2), b = cross(up, a), d = scalpShift(scalpUV(scalpPlain(hole)));
-    vec3 now = normalize(cross(a + scalpShift(scalpUV(scalpPlain(hole + a))) - d, b + scalpShift(scalpUV(scalpPlain(hole + b))) - d));
+  if (uScalpHalf.x > 0.) {
+    vec3 hole = poreAt(who, 0), up = poreAt(who, 1), a = poreAt(who, 2), b = cross(up, a), d = scalpShiftAbout(scalpPlain(hole));
+    vec3 now = normalize(cross(a + scalpShiftAbout(scalpPlain(hole + a)) - d, b + scalpShiftAbout(scalpPlain(hole + b)) - d));
     vec4 q = normalize(vec4(cross(up, now), 1. + dot(up, now)));
     o.p = hole + d + turned(q, o.p - hole); o.t = turned(q, o.t); o.face = turned(q, o.face);
   }

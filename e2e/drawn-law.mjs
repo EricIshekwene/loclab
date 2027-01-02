@@ -70,7 +70,8 @@ uniform mat4 modelMatrix, viewMatrix, projectionMatrix; uniform vec3 cameraPosit
   gl.uniform1i(u('isOrthographic'), 1); gl.uniform1f(u('uPixels'), 10); gl.uniform1f(u('uRadius'), 4); gl.uniform1f(u('uSwell'), 1); gl.uniform2f(u('uCut'), -1e4, 1e5); gl.uniform1f(u('uGain'), 1); gl.uniform1i(u('uRow'), 0); gl.uniform1f(u('uJoints'), joints - 1); gl.uniform1i(u('uSpan'), span); gl.uniform1i(u('uMoved'), moved)
   gl.uniform2f(u('uUnitToMm'), 1, 1); gl.uniform1i(u('uFateCount'), rows)
   picture('uGuides', open(guides), 3 * span, open(guides).length / 12 / span); picture('uFates', open(fates), across, open(fates).length / 4 / across); picture('uShadow', new Float32Array(4), 1, 1)
-  levels.forEach((g, k) => { picture('uScalpField' + k, g ? open(g.data) : new Float32Array(16), g?.nu ?? 2, g?.nv ?? 2); gl.uniform4f(u('uScalpBounds' + k), ...(g ? [g.u0, g.v0, g.du, g.dv] : [0, 0, 0, 0])) })
+  levels.forEach((g, k) => { picture('uScalpField' + k, g ? open(g.data) : new Float32Array(16), g?.n ?? 2, g?.n ?? 2) })
+  gl.uniform2f(u('uScalpHalf'), levels[0]?.half ?? 0, levels[1]?.half ?? 0); gl.uniformMatrix3fv(u('uScalpFrame'), true, levels[1]?.frame ?? levels[0].frame)
   // A piece of hair goes from each point to the next one.
   const feed = (name, data, size, whole) => { const at = gl.getAttribLocation(program, name); if (at < 0) return; gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW); gl.enableVertexAttribArray(at); if (whole) gl.vertexAttribIPointer(at, size, gl.UNSIGNED_INT, 0, 0); else gl.vertexAttribPointer(at, size, gl.FLOAT, false, 0, 0); gl.vertexAttribDivisor(at, 1) }
   const next = points.slice(); next.copyWithin(0, 4)

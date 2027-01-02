@@ -9,6 +9,7 @@ import {sameLinks} from './felting.js'
 import {checkRecords, geometryFor} from './individual.js'
 import {validateProbes} from './probes.js'
 import {checkEvents} from './hair/events.js'
+import {choices as shears, jointsRound} from './scalp/cut.js'
 import {resting} from './scalp/hang.js'
 import {on as grown} from './hair/grown.js'
 import {checkNames, gridAt} from './hair/parting.js'
@@ -44,6 +45,9 @@ function vector(a, n = 3, limit = 3000) {
   return a
 }
 const vec = a => new Vector3(...a)
+const number = (x, low, high) => check(Number.isFinite(x) && x >= low && x <= high)
+// A part that came off a loc has the name of this loc with a number behind it.
+const named = (name, id) => check(typeof name === 'string' && name.startsWith(id + '#') && /^[1-9]\d{0,8}$/.test(name.slice(id.length + 1)))
 
 // Every setting present, of the right type, in range and on its step.
 export function checkedSettings(record) {
@@ -90,7 +94,8 @@ export function checkedCase(record, legacy = false) {
   if (events) checkNames(settings, events)
   const today = sectionsToday(withShares(settings, edits), events)
   check(Array.isArray(pair) && pair.length === 2 && pair.every(id => today.some(h => h.id === id)) && adjacent(...pair.map(id => today.find(h => h.id === id))))
-  return {settings, edits, locks, pair, ...(events && {events})}
+  const cuts = record.cuts === undefined ? undefined : checkedCuts(record, today)
+  return {settings, edits, locks, pair, ...(events && {events}), ...(cuts && {cuts})}
 }
 // The sections that the head has on the day of the case. Something that was done to it can have parted it anew.
 const sectionsToday = (settings, events = []) => grown(settings) ? gridAt(settings, events, settings.ageDays) : partition(settings)
@@ -167,14 +172,14 @@ function lostIn(scalp) {
 
 // What a file says besides its pose. The pose belongs to the locs that the case was made with, so a case whose locs were grown anew is left without one.
 export const withoutPose = o => ({...o, shift: [0, 0, 0], ticks: 0, changed: false, staticPose: o.settings.gravity === 9.81, peaks: {}, feedStats: null,
-  released: [], hairIdNow: '', pulled: [], gripPercent: 100, probes: null, scalp: null, settling: false})
+  released: [], hairIdNow: '', pulled: [], loose: [], gripPercent: 100, probes: null, scalp: null, settling: false})
 
 // A complete case with its pose. `guides(settings, edits, pair, older)` makes
 // the reference guides that the file is compared with.
 export function checkedPose(o, independent, guides) {
   const legacy = o.version === 'LocLab.2'
   check(legacy || o.version === 'LocLab.3', 'This is not a LocLab case.')
-  const {settings, edits, locks, pair, events = []} = checkedCase(o, legacy), camera = checkedCamera(o.camera)
+  const {settings, edits, locks, pair, events = [], cuts = []} = checkedCase(o, legacy), camera = checkedCamera(o.camera)
   vector(o.head.position, 3, 241)
   check(abs(new Quaternion(...vector(o.head.quaternion, 4, 1.001)).length() - 1) < 1e-5)
   vector(o.shift, 3, 61)
@@ -194,7 +199,7 @@ export function checkedPose(o, independent, guides) {
   if (grown(settings) && o.grownBy !== generatorVersion) {
     if (!Object.hasOwn(o.settings, 'hangs')) settings.hangs = true
     const done = checkEvents([...events, ...handsOf(lostIn(o.scalp), settings.ageDays)])
-    return {legacy, regrown: true, older: false, rests: null, settings, edits, locks, pair, events: done, camera, gravity, formedWith, inventory: guides({...settings, gravity, ...formedWith}, edits, pair, false, done)}
+    return {legacy, regrown: true, older: false, rests: null, settings, edits, locks, pair, events: done, cuts, camera, gravity, formedWith, inventory: guides({...settings, gravity, ...formedWith}, edits, pair, false, done)}
   }
   let inventory = guides({...settings, gravity, ...formedWith}, edits, pair, false, events)
   check(Array.isArray(o.strands) && Array.isArray(o.background) &&
@@ -255,7 +260,37 @@ export function checkedPose(o, independent, guides) {
     }
     lines.set(h.id, a.line)
   }
-  return {legacy, older, rests, settings, edits, locks, pair, events, camera, gravity, formedWith, inventory, lines, velocities, rolls, feeds}
+  return {legacy, older, rests, settings, edits, locks, pair, events, camera, gravity, formedWith, inventory, lines, velocities, rolls, feeds, cuts, loose: checkedLoose(o, inventory)}
+}
+
+// Locs that scissors went through since the head was last made: each cut, with the name of the part that came off.
+function checkedCuts({cuts, scalp}, sections) {
+  check(Array.isArray(cuts) && cuts.length <= 10000 && (!!scalp || !cuts.length))
+  const list = cuts.map(({id, day, fromTipMm, part}) => {
+    check(sections.some(h => h.id === id)); named(part, id)
+    number(day, 0, 1e6); number(fromTipMm, 0, 1e6)
+    return {id, day, fromTipMm, part}
+  })
+  check(new Set(list.map(c => c.part)).size === list.length)
+  return list
+}
+// The parts that came off and have not fallen out of the picture.
+function checkedLoose({loose = [], scalp}, inventory) {
+  check(Array.isArray(loose) && loose.length <= 1000 && (!!scalp || !loose.length) && new Set(loose.map(h => h?.id)).size === loose.length)
+  return loose.map(({id, of, cut, line, velocity, roll, spin, hand}) => {
+    const whole = inventory.find(h => h.id === of)
+    check(whole && Array.isArray(cut) && cut.length === 2); named(id, of)
+    number(cut[0], 0, whole.L); number(cut[1], cut[0] + shears.least, whole.L)
+    const {first, last, step} = jointsRound(whole, ...cut), count = last - first + 1, reach = whole.L + 3000
+    check(Array.isArray(line) && line.length === count)
+    for (const p of line) vector(p, 3, reach)
+    for (let i = 1; i < count; i++) { const length = vec(line[i]).distanceTo(vec(line[i - 1])); check(length > .0001 && length < max(20, 2 * step)) }
+    if (velocity !== undefined) vector(velocity, 3 * count, 30000)
+    if (roll !== undefined) vector(roll, count, 1000)
+    if (spin !== undefined) number(spin, -1e5, 1e5)
+    if (hand !== undefined) vector(hand, 3, reach)
+    return {id, of, cut, line, ...(velocity ? {velocity} : {}), ...(roll ? {roll} : {}), ...(spin ? {spin} : {}), ...(hand ? {hand} : {})}
+  })
 }
 
 // The parts of a case that hang on the posed guides. Call after the lines are in place.

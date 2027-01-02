@@ -175,20 +175,21 @@ function LostHairs() {
 function PullReadings() {
   const r = useCase(c => c.readings), square = useSquare(), byHair = useLab(s => s.tool === 'hair') || square
   if (!r) return <Note>This case has a head that does not give way, so there is nothing to read.</Note>
-  const hair = r.kind === 'hair' || (r.kind === 'none' && byHair), held = r.kind !== 'none'
+  // A part that was cut off has no root, so nothing of the scalp belongs to it.
+  const hair = r.kind === 'hair' || (r.kind === 'none' && byHair), held = r.kind !== 'none', now = (text: string) => r.free ? '–' : text
   // Nothing of it can be read without a hand. What stays is how hard it was pulled at most, and ten dashes would only hide that.
   const last: Reading[] = r.of && r.peakN > 0 ? [['Highest pull', force(r.peakN), r.of.kind ? hairName(r.of as Parameters<typeof hairName>[0]) : r.of.id]] : []
   const rows: Reading[] = !held ? last : [
-    ['Pull now', force(r.pullN)],
-    ...(hair ? [] : [['Force of the hand', force(r.handN), 'with the weight of the loc'] as Reading]),
-    ['Highest pull', force(r.peakN)],
-    ['Skin rises', mm(r.liftMm, 2)],
-    ['Skin slides', mm(r.slideMm, 2)],
+    ['Pull now', now(force(r.pullN))],
+    ...(hair ? [] : [['Force of the hand', force(r.handN), `with the weight of the ${r.free ? 'part' : 'loc'}`] as Reading]),
+    ['Highest pull', now(force(r.peakN))],
+    ['Skin rises', now(mm(r.liftMm, 2))],
+    ['Skin slides', now(mm(r.slideMm, 2))],
     ...(hair ? [
       ['Coil opened', mm(r.coilMm, 1)], ['Hair stretched', mm(r.stretchMm, 2)], ['Root moved up', mm(r.slipMm, 2)],
     ] as Reading[] : [
-      ['Root of the loc turns', `${r.turnDeg.toFixed(1)}°`], ['Hairs that hold', whole(r.hairs), `${whole(r.pulling)} tight`],
-      ['Load on the tightest tenth', `${(100 * r.topTenthShare).toFixed(0)}%`], ['Largest pull on one hair', force(r.largestN)],
+      ['Root of the loc turns', now(`${r.turnDeg.toFixed(1)}°`)], ['Hairs that hold', now(whole(r.hairs)), r.free ? undefined : `${whole(r.pulling)} tight`],
+      ['Load on the tightest tenth', now(`${(100 * r.topTenthShare).toFixed(0)}%`)], ['Largest pull on one hair', now(force(r.largestN))],
       ['Slid through the fingers', mm(r.gripMm, 1)],
     ] as Reading[]),
   ]

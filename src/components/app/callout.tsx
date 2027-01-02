@@ -6,7 +6,7 @@ import {cn} from 'cn'
 import {Button} from '@/components/ui/button'
 import {bald, lengthOf, wide} from '@/panels/grown'
 import {lab, useCase, useLab} from '@/state/lab'
-import {hairName} from '@/state/names'
+import {hairName, pulledName} from '@/state/names'
 import {hand} from '@/state/pointer'
 import {nearestSeen, standAt, type Box} from '@/viewer/room'
 import {Hint} from './hint'
@@ -16,12 +16,12 @@ import {grams} from './stats'
 import {useWhole} from './layers'
 import {pillShown} from './tool-pill'
 
-// A place along the guide of a loc, counted in joints: where it is, or where it hangs at rest.
+// A place along the guide of a loc, counted in joints: where it is, or where it hangs at rest. A part that was cut off and is in the hand has a line of its own.
 function alongLoc(id: string, resting = false) {
-  const {hair, rig: {insets, width, height}} = lab.viewer, loc = hair.find(id)
+  const {hair, rig: {insets, width, height}} = lab.viewer, pull = lab.case?.readings, loc = (pull?.free?.loc === id ? hair.find(pull.loc) : undefined) ?? hair.find(id)
   if (!loc) return null
-  // Where it was clicked, or a third along the loc. From near that place can lie outside of the picture.
-  const line = resting ? loc.rest : loc.live, last = line.length / 3 - 1, at = Math.min(last, Math.max(0, lab.state.held || last * .35))
+  // Where it was clicked, or a third along what is there of the loc. From near that place can lie outside of the picture.
+  const line = resting ? loc.rest : loc.live, last = line.length / 3 - 1, [from, to] = hair.span(loc), at = Math.min(last, to, Math.max(from, lab.state.held || from + (to - from) * .35))
   return nearestSeen(line, at, (p, first) => {
     const {x, y, depth, inside} = lab.viewer.locate(p)
     return first ? inside : depth > 0 && x > insets.left + 16 && x < width - insets.right - 16 && y > insets.top + 16 && y < height - insets.bottom - 16
@@ -121,7 +121,7 @@ export function Callout({small}: {small: boolean}) {
   if (!id || hushed) return null
   // The card of a loc has a part about single hairs. On the square of scalp the whole card is about the hair.
   const details = () => byHair && !square ? lab.showSetting('one hair', 'loc') : lab.show(open && !small ? null : 'loc')
-  const name = byHair ? hairName(hair!) : `Loc ${id}`, long = grown ? Number(lengthOf(grown)) : growth?.length, free = grown?.root.loose ?? growth?.loose
+  const name = byHair ? hairName(hair!) : pull?.free ? pulledName(pull) : `Loc ${id}`, long = grown ? Number(lengthOf(grown)) : growth?.length, free = grown?.root.loose ?? growth?.loose
   // Before the first hairs hold each other, all of a young loc is loose. Pulled straight that hair is longer than the loc.
   const loose = free === undefined ? '' : grown && bald(grown) ? wide(grown) : grown && !grown.reached.bud ? 'all of it loose' : `${free.toFixed(1)} mm loose`
   const away = byHair || !parted ? '' : `${parted} in front cut away`

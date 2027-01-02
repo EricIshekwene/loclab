@@ -26,12 +26,12 @@ const [hanging]=caseOf('pair').strands,curved=()=>hanging.rest.map(p=>p.slice())
 
 // ---- One rod by itself ----
 
-const here={matrix:[1,0,0,0,1,0,0,0,1],origin:[0,8,53]},head={from:here,to:here},still=()=>1
+const here={matrix:[1,0,0,0,1,0,0,0,1],origin:[0,8,53]},head={from:here,to:here},still=()=>0
 /** Stiffness of a loc of the simulator with this radius. */
 const usualBend=radius=>locStiffness({radius,square:hairSquare(defaults()),density:.23},defaults())
 const alone=(line,{B=usualBend(3.7),weight=0,stem=5,density=230}={})=>{const rod=new Rod({id:'a',line,rest:line,L:0,r:3.7},stem);rod.fit(density,weight,()=>B);return rod}
 const step=(rod,dt,g,{fade=0,extra=null,rounds=6}={})=>{
- rod.begin(dt,[0,0,-g],head,still)
+ rod.begin(dt,[0,0,-g],head,0,still)
  for(let k=0;k<rounds;k++){rod.gather(dt,fade);extra?.(rod);if(rod.move()<choices.close)break}
  return rod.end(dt,head)
 }

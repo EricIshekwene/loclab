@@ -36,13 +36,17 @@ Rods.prototype.piece=function(...a){
   }
  }
 }
-/** Leads the hand for some steps. Returns how deep the loc goes into the head beyond its stiff first piece, the strongest pull and the most rounds of one step [mm, N, none]. */
+/** Leads the hand for some steps. Returns how deep the loc goes into the skin beyond its stiff first piece, the strongest pull and the most rounds of one step [mm, N, none]. */
 const lead=(sim,id,steps,to)=>{
  let deep=-Infinity,pull=0,most=0;longest=left=off=0
  for(let k=1;k<=steps;k++){
   const goal=to(k);if(goal)sim.drag(goal)
   rounds=0;sim.integrate();most=max(most,rounds);pull=max(pull,sim.living.readings.handN??0)
-  if(!sim.independent)for(const h=sim.find(id),line=h.line,j={at:4};j.at<line.length;j.at++)deep=max(deep,h.radii[j.at]-head.gap(line[j.at]))
+  // The skin itself moves by several millimetres under a tight loc, so the depth counts from where it lies now.
+  if(!sim.independent)for(let {line,radii}=sim.find(id),j=4;j<line.length;j++){
+   const p=line[j].slice();if(sim.solver.facade.lift(p,lifted))for(let c=0;c<3;c++)p[c]-=lifted[c]
+   deep=max(deep,radii[j]-head.gap(p))
+  }
  }
  assert.ok(longest<=choices.rounds&&most<2*choices.rounds,`${longest} rounds in one search, ${most} in one step`)
  assert.ok(left<=rodChoices.far,`a loc would still move by ${left} mm`)

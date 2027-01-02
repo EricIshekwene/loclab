@@ -10,7 +10,8 @@ import {surface as point} from '../grid.js'
 import {uniform} from '../cycles.js'
 import {defaults} from './evidence.js'
 import {Cap} from './cap.js'
-import {SkinSheet,limits,makeWindow,relaxation,relaxedShare,skinLaws,tipFactor} from './skin.js'
+import {SkinSheet,limits,makeWindow,relaxation,relaxedShare,skinLaws,tipFactor,wholeReach} from './skin.js'
+import {headPoint} from './regions.js'
 import {coilsOf} from './turn.js'
 
 const began=performance.now(),found={},{PI,abs,cos,exp,hypot,max,min,sign,sin,sqrt}=Math
@@ -37,7 +38,9 @@ const flatSettings={...settings,skinSoftness:kn*h*1e3,skinStretch:reference.para
 const flat=(options={})=>makeWindow({surface:(u,v,out)=>{out[0]=u;out[1]=v;out[2]=0},tissueAt:flatTissue,slideTaper:()=>1,center:[0,0],settings:flatSettings,middle:null,...options})
 const surface=(u,v,out)=>{const p=point(u,v);out[0]=p.x;out[1]=p.y;out[2]=p.z}
 const tissueAt=(u,v)=>({whole:5.8-.9*abs(u)-.4*v,dermis:1.5-.2*abs(u),fat:2.4-.5*abs(u),press:65+30*u*u})
-const slideTaper=(u,v)=>{const p=[0,0,0];surface(min(max(u,-1.339),1.339),min(max(v,-1.119),2.199),p);const t=min(1,max(0,(p[2]-30)/30));return t*t*(3-2*t)}
+const slideTaper=(u,v)=>{const t=min(1,max(0,(headPoint(u,v,[0,0,0])[2]-30)/30));return t*t*(3-2*t)}
+/** The gliding scalp of the whole head, as the simulator has it: it goes on below the last hairs. */
+const wholeCap=()=>new Cap({surface:headPoint,slideTaper,settings,reach:wholeReach})
 const head=(center,options={})=>makeWindow({surface,tissueAt,slideTaper,center,settings,...options})
 /** A curled hair: slack up to its rest length, then stiffer and stiffer, straight from 99 % on (law L8 without L9 to L11). */
 const hairs=(first,contour)=>(x,force,stiffness)=>{
@@ -165,7 +168,7 @@ const center=[.1,.2],crown=head(center)
 {
  const rest=new SkinSheet(crown,settings);solve(rest)
  under('movement of skin at rest, mm',max(...rest.d.map(abs)),1e-9)
- for(const cap of [null,new Cap({surface,slideTaper,settings})])for(const mode of ['lift','sideways','twist','wind','press and drag']){
+ for(const cap of [null,wholeCap()])for(const mode of ['lift','sideways','twist','wind','press and drag']){
   const sheet=new SkinSheet(crown,settings);if(cap){cap.turn.fill(0);sheet.cap=cap}
   const one=loc(sheet,{coiled:mode==='wind'}),{body,out,a}=one
   /** Checks the tally of all forces and moments of the present shape. */
@@ -213,14 +216,14 @@ lap()
 // ---- 4. load at A read at B = load at B read at A; work of a slow pull = stored energy
 {
  const A=[.1,.2],B=[.22,.05],p=[0,0,0]
- for(const cap of [null,new Cap({surface,slideTaper,settings})]){
+ for(const cap of [null,wholeCap()]){
   // Half the difference of push and pull: what is left of the curved laws then falls with the square of the load.
   const once=(from,to,way,look)=>{const sheet=new SkinSheet(crown,settings,{tolerance:1e-7,least:1e-11});if(cap){cap.turn.fill(0);sheet.cap=cap}sheet.loadAt(...from,way);solve(sheet);sheet.shift(...to,p);return dot(p,look)}
   const read=(from,to,way,look)=>(once(from,to,way.map(x=>1e-4*x),look)-once(from,to,way.map(x=>-1e-4*x),look))/2
   const one=unit([.2,.3,1]),two=unit([1,-.4,.2]),x=read(A,B,one,two),y=read(B,A,two,one)
   under(`exchange of load and place${cap?' with cap':''}, share`,abs(x-y)/abs(x),1e-3)
  }
- const sheet=new SkinSheet(crown,settings),one=loc(sheet);sheet.cap=new Cap({surface,slideTaper,settings})
+ const sheet=new SkinSheet(crown,settings),one=loc(sheet);sheet.cap=wholeCap()
  one.body.leash=null;solve(sheet)
  let work=0,force=[0,0,0]
  const way=unit(mix(one.out,.8,one.a)),start=sheet.energy().total
@@ -375,7 +378,7 @@ lap()
  for(const [name,place] of [['crown',[0,0]],['hairline',[.1,-1.05]],['above the ear',[1.25,.25]],['nape',[-.2,2.1]]]){
   const mesh=head(place),sheet=new SkinSheet(mesh,settings)
   assert(mesh.rest.every(Number.isFinite)&&mesh.area.every(x=>x>0)&&mesh.normal.every(Number.isFinite))
-  solve(sheet);assert(max(...sheet.d.map(abs))<1e-9);sheet.cap=new Cap({surface,slideTaper,settings})
+  solve(sheet);assert(max(...sheet.d.map(abs))<1e-9);sheet.cap=wholeCap()
   const one=loc(sheet);one.weigh(one.out);solve(sheet)
   for(let i=1;i<=8;i++){one.pull(unit(mix(one.out,.7,one.b)),2*i);solve(sheet)}
   found['nodes past the edge of the head map'][name]=mesh.beyond
@@ -399,7 +402,7 @@ lap()
  for(let n=0;n<count;n++){plain.e[3*n]=.1*rest[3*n];plain.e[3*n+1]=.02*rest[3*n+1]}
  plain.stretchForces();plain.pose();plain.shift(3.3,-2.1,p);under('read-out of stretch and place, largest error',max(abs(plain.strain(count>>1)-.1),abs(p[0]-.33),abs(p[1]+.042)),1e-12)
  const [neck]=plain.setBodies([{origin:[0,0,5]}]);neck.turn.set([cos(.2),0,0,sin(.2)]);plain.pose();plain.bodyShift(0,[10,0,0],p);assert(abs(size(p)-20*sin(.2))<1e-12)
- const sheet=new SkinSheet(crown,settings),one=loc(sheet);sheet.cap=new Cap({surface,slideTaper,settings});one.weigh(one.out)
+ const sheet=new SkinSheet(crown,settings),one=loc(sheet);sheet.cap=wholeCap();one.weigh(one.out)
  const walk=(from,to)=>{for(let i=from;i<=to;i++){one.pull(one.out,i);solve(sheet,.05)}return [sheet.report.leashN,...sheet.d]}
  walk(1,4);const saved=JSON.parse(JSON.stringify(sheet.snapshot())),x=walk(5,8);sheet.restore(saved);const y=walk(5,8)
  under('a restored sheet walks the same way, largest difference mm',max(...x.map((v,i)=>abs(v-y[i]))),1e-9)
@@ -408,7 +411,7 @@ lap()
 lap()
 // ---- a load without a balance is reported and does no harm; hard jumps are found; two necks at once
 {
- const sheet=new SkinSheet(crown,settings),one=loc(sheet),p=[0,0,0];sheet.cap=new Cap({surface,slideTaper,settings})
+ const sheet=new SkinSheet(crown,settings),one=loc(sheet),p=[0,0,0];sheet.cap=wholeCap()
  one.body.force=one.out.map(x=>-.02*x);const bad=sheet.solve(0)
  assert(!bad.converged&&bad.reason.length>5&&bad.residualN>bad.limitN,'a neck that is pushed off its hairs has no balance')
  assert(sheet.d.every(x=>x===0),'a failed solve must bring the last balance back')
@@ -427,7 +430,7 @@ lap()
 // ---- 10. speed: 60 steps of a pull from 0 to 15 N with 700 hairs and the cap
 {
  const run=()=>{
-  const sheet=new SkinSheet(crown,settings),one=loc(sheet),times=[];sheet.cap=new Cap({surface,slideTaper,settings});one.weigh(one.out);solve(sheet)
+  const sheet=new SkinSheet(crown,settings),one=loc(sheet),times=[];sheet.cap=wholeCap();one.weigh(one.out);solve(sheet)
   for(let i=1;i<=60;i++){one.pull(one.out,13.4*i/60);const t=performance.now();solve(sheet,1/60);times.push(performance.now()-t)}
   return {times,end:sheet.report.leashN}
  }

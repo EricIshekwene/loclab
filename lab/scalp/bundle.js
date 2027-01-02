@@ -21,6 +21,7 @@
 import {constantsOf} from './evidence.js'
 import {Hold} from './hold.js'
 import {gramForce,hairLaw,makeTies,readyPhase} from './strand.js'
+import {quaternionOf,Turn} from './turn.js'
 
 const {PI,abs,cos,hypot,max,min,pow,sin,sqrt}=Math
 const fixed=constantsOf()
@@ -83,7 +84,7 @@ function descend(matrix,missing,reach){
 /** All hairs between the skin and one loc.
  * @param {object} options - all inputs in one object [none]
  * @param {object} options.records - root records of the hairs of this loc: position, normal, wide, thin, holdFactor, phase, weak, u, v [mm, none, um, um, ratio, none, none, rad, rad]
- * @param {object} options.anchors - {point, origin, radius}: hair ends in the loc measured from the neck centre, 3 per hair; neck centre on the head; radius of the loc, worked out from the hair ends when left out [mm]
+ * @param {object} options.anchors - {point, origin, radius}: hair ends in the loc measured from the neck centre, 3 per hair; neck centre on the head; radius of the loc, worked out from the hair ends when left out [mm]. {axis, out}: direction of the loc and direction straight out of the skin; with them the built-in solver counts the turn of the neck as lean and winding, like skin.js, without them as one axis and one angle [none]
  * @param {Float64Array} options.contour - length of each hair between pore and loc [mm]
  * @param {Float64Array} options.chord - straight distance each hair spans in the drawn pose; worked out from the geometry when left out [mm]
  * @param {object} options.settings - scalp settings, see evidence.js [as named there]
@@ -119,6 +120,8 @@ export function createBundle({records,anchors,contour,chord=null,settings,sheetG
  const residual=new Float64Array(6),matrix=new Float64Array(36),support=new Float64Array(6),standing=new Float64Array(36)
  // stalks: the share of every single hair in `standing`. firm: `standing` without the hairs that are ready to fall. aid: spring of the prop against moving aside. rise: how far the weight has moved the neck. prop: see `hang`.
  const stalks=new Float64Array(origin?36*count:0),aid=new Float64Array(3),firm=new Float64Array(36),rise=new Float64Array(6),left=new Float64Array(6),prop={stiffness:0,turn:Float64Array.of(1,0,0,0),push:new Float64Array(6)},upright=Float64Array.of(1,0,0,0,1,0,0,0,1),leaned=new Float64Array(9)
+ // How the neck is turned, as the running scalp counts it.
+ const lay=anchors.axis?new Turn(anchors):null,moved=new Float64Array(6),own=new Float64Array(3),curl=new Float64Array(9)
  const pads=[],padPush=new Float64Array(6),padSlope=new Float64Array(6),padArm=new Float64Array(18)
  let outward=null,height=0,reach=1,padArea=0,seatN=0
  if(origin){
@@ -273,17 +276,22 @@ export function createBundle({records,anchors,contour,chord=null,settings,sheetG
  /** Adds up what is missing for balance in the present pose.
   * @param {Float64Array} load - force and moment on the neck [N, N mm]
   * @returns {number} size of what is missing, moments divided by the lever arm of the hairs [N]
-  * @equation missing = load + support + seat - standing x movement - sum(pull) ; missing moment = moment + push of the prop - sum(arm x pull); push of the prop = - k sin(angle) axis = - k/2 (Q - Q^T) as a vector, Q = turn from the pose in which it is free of load
+  * @equation missing = load + support + seat - standing x movement - sum(pull) ; missing moment = moment + push of the prop - sum(arm x pull); push of the prop = - k sin(angle) axis = - k/2 (Q - Q^T) as a vector, Q = turn from the pose in which it is free of load. With lean and winding the moments of support and standing act on these two: times map^T, see `moment` in turn.js
   * @source statics of a solid body
-  * @limits bundle-seat, bundle-prop
+  * @limits bundle-seat, bundle-prop, bundle-winding
   */
  function balance(load){
   place()
   ties.at(distance,tension,stiffness,{offset,alive});push(distance,tension,stiffness)
-  const moved=[...pose.shift,...turned()]
+  moved.set(pose.shift);moved.set(lay?lay.read(quaternionOf(pose.turn)).at:turned(),3)
   for(let a=0;a<6;a++){
    residual[a]=load[a]+support[a]
    for(let k=0;k<6;k++)residual[a]-=standing[6*a+k]*moved[k]
+  }
+  if(lay){
+   for(let a=0;a<3;a++)own[a]=residual[3+a]-load[3+a]
+   lay.moment(own,own)
+   for(let a=0;a<3;a++)residual[3+a]=load[3+a]+own[a]
   }
   if(prop.stiffness){
    const t=pose.turn,Q=leaned,half=prop.stiffness/2
@@ -353,11 +361,39 @@ export function createBundle({records,anchors,contour,chord=null,settings,sheetG
   for(let k=0;k<6;k++)if(padPush[k])add(padSlope[k],0,-padPush[k],...outward,...padArm.subarray(3*k,3*k+3))
   m[6]=m[1];m[12]=m[2];m[13]=m[8]
   for(let r=3;r<6;r++)for(let c=0;c<3;c++)m[r*6+c]=m[c*6+r]
-  // Standing stiffness. For a large turn the last three columns follow the turning axis.
-  const [x,y,z]=turned(),angle=hypot(x,y,z),bow=angle>1e-3?1/angle**2-(1+cos(angle))/(2*angle*sin(angle)):1/12
-  const follow=[1-bow*(y*y+z*z),z/2+bow*x*y,-y/2+bow*x*z,-z/2+bow*x*y,1-bow*(x*x+z*z),x/2+bow*y*z,y/2+bow*x*z,-x/2+bow*y*z,1-bow*(x*x+y*y)]
-  for(let r=0;r<6;r++)for(let c=0;c<3;c++){m[6*r+c]+=standing[6*r+c];for(let k=0;k<3;k++)m[6*r+3+c]+=standing[6*r+3+k]*follow[3*k+c]}
+  if(lay)lean(m);else follow(m)
   if(prop.stiffness){const Q=leaned,half=prop.stiffness/2,sum=Q[0]+Q[4]+Q[8];for(let r=0;r<3;r++)for(let c=0;c<3;c++)m[6*(3+r)+3+c]+=half*((r===c?sum:0)-Q[3*r+c])}
+ }
+
+ /** Adds the stiffness of the standing hairs for a turn that is counted as one axis and one angle.
+  * @param {Float64Array} m - 6 x 6 matrix by rows, changed in place [N/mm, N, N mm]
+  * @returns {undefined} adds to m
+  * @equation m += S (1, D), D = how the axis times the angle changes with a further small turn
+  * @source derivative of `turned`; for a large turn the last three columns follow the turning axis
+  * @limits none
+  */
+ function follow(m){
+  const [x,y,z]=turned(),angle=hypot(x,y,z),bow=angle>1e-3?1/angle**2-(1+cos(angle))/(2*angle*sin(angle)):1/12
+  const D=[1-bow*(y*y+z*z),z/2+bow*x*y,-y/2+bow*x*z,-z/2+bow*x*y,1-bow*(x*x+z*z),x/2+bow*y*z,y/2+bow*x*z,-x/2+bow*y*z,1-bow*(x*x+y*y)]
+  for(let r=0;r<6;r++)for(let c=0;c<3;c++){m[6*r+c]+=standing[6*r+c];for(let k=0;k<3;k++)m[6*r+3+c]+=standing[6*r+3+k]*D[3*k+c]}
+ }
+
+ /** Adds the stiffness of the standing hairs for a turn that is counted as lean and winding.
+  * @param {Float64Array} m - 6 x 6 matrix by rows, changed in place [N/mm, N, N mm]
+  * @returns {undefined} adds to m
+  * @equation m += B^T S B + bend(S movement - support), B = (1, map), see turn.js
+  * @source `springStiffness` in skin.js, the same spring
+  * @limits none
+  */
+ function lean(m){
+  const J=lay.map,B=new Float64Array(36),H=new Float64Array(36)
+  B[0]=B[7]=B[14]=1
+  for(let r=0;r<3;r++)for(let c=0;c<3;c++)B[6*(3+r)+3+c]=J[3*r+c]
+  for(let r=0;r<6;r++)for(let c=0;c<6;c++)for(let k=0;k<6;k++)H[6*r+c]+=standing[6*r+k]*B[6*k+c]
+  for(let r=0;r<6;r++)for(let c=0;c<6;c++)for(let k=0;k<6;k++)m[6*r+c]+=B[6*k+r]*H[6*k+c]
+  for(let r=0;r<3;r++){own[r]=-support[3+r];for(let k=0;k<6;k++)own[r]+=standing[6*(3+r)+k]*moved[k]}
+  lay.bend(own,curl)
+  for(let r=0;r<3;r++)for(let c=0;c<3;c++)m[6*(3+r)+3+c]+=curl[3*r+c]
  }
 
  /** Moves the neck by a small step from a given pose.
@@ -815,7 +851,7 @@ export const limits=[
  {id:'bundle-push',where:'push',what:'Hairs that are squeezed shorter than their rest shape push back with the same coil law, down to a span of zero.',why:'A loc stands up on its roots, so squeezed hairs do push. No test was found.',effect:'700 hairs push with at most 0.09 N at fresh roots and 0.24 N after 90 days of growth. The loc sinks onto the skin at 0.03 to 0.07 N, about the weight of a dry loc. The skin solver gets no pushes unless it asks for them.',evidence:'assumption'},
  {id:'bundle-standing',where:'stand, balance, tangent',what:'Every hair also resists a sideways shift of the neck like a thin rod held at both ends. This stiffness is worked out once for the drawn pose and stays the same however far the neck moves. What a prop holds against moving aside is in it, see bundle-prop.',why:'Without it a loc that presses towards the scalp would fall over at once. Hairs leave the skin at a fixed angle.',effect:'Matters for untouched locs only (forces under about 0.1 N). A loc that a hand pulls is ruled by the pull along the hairs. The skin solver can add `standing` to its own neck.',evidence:'derived'},
  {id:'bundle-seat',where:'createBundle, balance, tangent',what:'When the neck has sunk to the level of the pores, the skin pushes back by the pressing law of the crown, on six pads that stand for the flat round end of the loc. They slide sideways freely. The radius is worked out from the hair ends when it is not given.',why:'Without it a pressed loc would sink through the scalp.',effect:'One thickness (5.76 mm) for the whole head. Used by the built-in solver only.',evidence:'assumption'},
- {id:'bundle-winding',where:'settle, turned, place',what:'The built-in solver does not know whether hairs are wound round each other. It reads a turn as one axis and one angle, at most half a turn, and every hair as a straight line. Two poses that are one whole turn apart are the same to it.',why:'It is meant for the many locs that nobody touches. Their necks turn by a few degrees.',effect:'None for those. A loc that a hand pulls or winds is solved by skin.js, which counts lean and winding (see turn.js).',evidence:'derived'},
+ {id:'bundle-winding',where:'settle, turned, place',what:'The built-in solver does not know whether hairs are wound round each other. It reads a turn as at most half a turn, and every hair as a straight line. Two poses that are one whole turn apart are the same to it.',why:'It is meant for the many locs that nobody touches. Their necks turn by a few degrees.',effect:'None for those. A loc that a hand pulls or winds is solved by skin.js, which counts lean and winding (see turn.js).',evidence:'derived'},
  {id:'bundle-still-skin',where:'settle',what:'The built-in solver keeps the skin still.',why:'It is meant for the many locs that nobody touches.',effect:'Their neck moves a little less than on soft skin: 0.15 mm less under a hanging loc of 0.04 N in a trial with the skin solver.',evidence:'derived'},
  {id:'bundle-solver',where:'descend, walk, hang, settle, stepLimit',what:'At most 60 Newton steps (the caller can change that) of at most 3 mm, each cut at most 20 times. If that fails, the load is raised in six stages from the drawn pose. `converged` and `missingN` tell the outcome. The resting pose is searched in at most 80 steps for each of at most 40 pairs of stiffnesses of the prop; `restReport.missingN` tells what is left over.',why:'The hairs stiffen a thousandfold when they straighten.',effect:'The missing load at the end is below 1e-7 of the load. The start pose can change the last digits.',evidence:'derived'},
  {id:'bundle-tiny-turn',where:'move, tangent',what:'For turns below 1e-9 rad (movement) and 1e-3 rad (stiffness) the first terms of the series stand for the exact formula.',why:'The exact formula divides nothing by nothing there.',effect:'Below rounding for the movement, below one millionth for the stiffness.',evidence:'derived'},

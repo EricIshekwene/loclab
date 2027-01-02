@@ -14,8 +14,9 @@
 //
 // Lengths in mm, places (u, v) in radians, angles in degrees.
 import {shell} from '../head-data.js'
+import {headRadii} from './head-radii.js'
 import {defaults,evidence,layerTable,layoutTable,pressTable} from './evidence.js'
-const {PI,abs,atan2,cos,exp,floor,hypot,max,min,sin,sqrt}=Math
+const {PI,abs,atan2,cos,exp,floor,hypot,max,min,round,sign,sin,sqrt}=Math
 
 /** Every cap, guess and simplification in this file.
  * @returns {object[]} entries {id, where, what, why, effect, evidence} [none]
@@ -34,8 +35,10 @@ export const limits=[
   why:'The tables hold no left and right values.',effect:'No natural difference between the sides.',evidence:'assumption'},
  {id:'region-tables',where:'tissueAt, layoutAt',what:'Many cells of the tables were never measured in that region. Each cell says measured, derived or assumption.',
   why:'Skin, galea and loose layer were measured at a few places. Exit angles were measured at the back of the head only, in people without coiled hair.',effect:'Differences between regions are least sure for the exit angle.',evidence:'assumption'},
- {id:'region-map-edge',where:'scalpPoint, scalpNormal',what:'A place outside the head map takes the values of the nearest place on its edge.',
-  why:'The head map has no face, ears or neck.',effect:'Forehead, ears and neck feel like the scalp next to them.',evidence:'assumption'},
+ {id:'region-map-edge',where:'scalpPoint, scalpNormal',what:'The map of the scalp with hair ends at the hairline. A place outside it takes the values of the nearest place on its edge.',
+  why:'Hairs and locs only stand on this map. Their directions were drawn with it.',effect:'None on the skin: what moves asks `headPoint`, which goes on over the whole head.',evidence:'derived'},
+ {id:'region-beyond-map',where:'headPoint, outerRadius',what:'Outside the map of the scalp the head is known every 2.3 degrees (about 3.5 mm), and only the first surface along a ray from the middle of the head. Ears are taken off: a thin plate lies under them. Further out than 140 mm, below the neck, nothing is known.',
+  why:'The skin that glides over the skull goes on over the forehead and behind the ears.',effect:'Lids, nostrils and lips are too coarse, but the scalp is tied down above them. The ear counts as something that sits on the scalp and goes along with it.',evidence:'derived'},
  {id:'region-missing-setting',where:'tissueAt, layoutAt',what:'A setting that is not given takes its default from evidence.js.',
   why:'A picture of the layers must work without a full list of settings.',effect:'checkSettings names every setting that was filled in. This file does not.',evidence:'assumption'},
  {id:'region-fat-share',where:'tissueAt',what:'When scalpThickness is not 1 the fat takes the difference, but only inside its published range. The rest is shared by all other soft layers in proportion.',
@@ -43,8 +46,8 @@ export const limits=[
  {id:'region-skull-fixed',where:'tissueAt',what:'Skull thickness does not follow scalpThickness.',why:'No link was found in the notes.',effect:'Look of the cutaway only, the skull is rigid.',evidence:'assumption'},
  {id:'region-press-places',where:'pressSites',what:'The nape has no pressing site and uses the back of the head. The temple value was taken on skin without hair. The value between the brows is not used.',
   why:'Note 09 has eight sites.',effect:'Pressing stiffness of the nape is a guess.',evidence:'assumption'},
- {id:'region-glide',where:'slideTaper, fixedEdge',what:'The glide of the scalp grows from 0 at the fixed edge to its full size 30 mm above it, along a smooth curve. Neck, ear and brow set the height of the edge.',
-  why:'A glide of 6 mm was measured about 3 cm above the edge at the back (01-L122). The way between was not measured.',effect:'Glide close to the nape and behind the ears is a guess.',evidence:'assumption'},
+ {id:'region-glide',where:'slideTaper, fixedEdge',what:'The glide of the scalp grows from 0 at the fixed edge to its full size 30 mm above it, along a smooth curve. Neck, ear and brow set the height of the edge. In front the edge lies 14 mm under the middle of the brow, so that the brow glides half as far as the crown.',
+  why:'A glide of 6 mm was measured about 3 cm above the edge at the back (01-L122). A brow that is lifted moves 5.8 mm, 60 % of it in the glide layer (02-G15, 02-G16), the crown 12 mm (02-G01). The way between was not measured.',effect:'Glide close to the nape, over the temples and behind the ears is a guess. The upper half of an ear goes along with the scalp.',evidence:'assumption'},
  {id:'region-tight-spots',where:'slideTaper',what:'Two places where the galea is tied down more firmly are left out: the upper line of the temple muscle and the rear end of the middle seam.',
   why:'They are described, never measured.',effect:'The model glides too easily there.',evidence:'assumption'},
  {id:'region-one-whorl',where:'whorl',what:'One whorl for every head: in the middle, 68 % of the way from nose bridge to back, turning clockwise. Hairs circle at its centre and point outwards from 40 mm on.',
@@ -88,6 +91,57 @@ export function scalpPoint(u,v,out=[0,0,0]){
  out[0]=radius*sin(side)
  out[1]=middle[1]+radius*sin(back)*cos(side)
  out[2]=middle[2]+radius*cos(back)*cos(side)
+ return out
+}
+
+/** Radii of the whole head in millimetres, unpacked when they are asked for the first time.
+ * @returns {Float32Array} row by row: u from -90 to 90 degrees, v from -180 to 180 [mm]
+ * @equation two bytes per place, low one first, divided by `unit`
+ * @source head-radii.js
+ * @limits see limits: region-beyond-map
+ */
+function outer(){
+ if(!outer.radii){
+  const bytes=atob(headRadii.text),all=outer.radii=new Float32Array(bytes.length/2)
+  for(let n=0;n<all.length;n++)all[n]=(bytes.charCodeAt(2*n)+256*bytes.charCodeAt(2*n+1))/headRadii.unit
+ }
+ return outer.radii
+}
+/** Distance of the skin from the middle of the head, for the whole head.
+ * @param {number} u - place from side to side, -PI/2 to PI/2 [rad]
+ * @param {number} v - place from front to back, -PI to PI [rad]
+ * @returns {number} distance [mm]
+ * @equation straight mix of the four nearest radii
+ * @source head-radii.js
+ * @limits see limits: region-beyond-map
+ */
+function outerRadius(u,v){
+ const {steps}=headRadii,all=outer(),x=(u/PI+.5)*steps,y=(v/PI+1)*steps,i=min(steps-1,max(0,floor(x))),j=min(2*steps-1,max(0,floor(y))),r=x-i,t=y-j,k=j*(steps+1)+i,q=k+steps+1 // not a limit: the last cell holds its own end
+ return (1-t)*((1-r)*all[k]+r*all[k+1])+t*((1-r)*all[q]+r*all[q+1])
+}
+const atEdge=[0,0,0]
+/** Point of the skin in any direction from the middle of the head: on the map of the scalp the same as `scalpPoint`, beyond it the forehead, the temples, the skin behind the ears, the face and the neck.
+ * @param {number} u - place from side to side; past a quarter turn it goes on behind the side of the head [rad]
+ * @param {number} v - place from front to back, any number of turns [rad]
+ * @param {number[]} out - receives x, y, z [mm]
+ * @returns {number[]} x, y, z in head axes [mm]
+ * @equation point = middle + r (sin u, sin v cos u, cos v cos u); beyond the map r = outer radius + (map - outer radius at the nearest edge) (1 - t^2 (3 - 2t)), t = way past the edge / 0.1 rad
+ * @source lab/data.js `shell` and head-radii.js, both measured on mint.glb
+ * @limits see limits: region-beyond-map
+ */
+export function headPoint(u,v,out=[0,0,0]){
+ if(abs(u)>PI/2){u=sign(u)*PI-u;v+=PI}
+ if(abs(v)>PI)v-=2*PI*round(v/(2*PI))
+ if(u>=startU&&u<=endU&&v>=startV&&v<=endV)return scalpPoint(u,v,out)
+ const side=min(max(u,startU),endU),before=v<startV?startV-v:startV-v+2*PI,behind=v>endV?v-endV:v-endV+2*PI
+ const inside=v>=startV&&v<=endV,back=inside?v:before<behind?startV:endV
+ const past=min(1,hypot(u-side,inside?0:min(before,behind)*cos(u))/.1) // not a limit: further out the edge doesn't count
+ let radius=outerRadius(u,v)
+ if(past<1){
+  scalpPoint(side,back,atEdge)
+  radius+=(hypot(atEdge[0]-middle[0],atEdge[1]-middle[1],atEdge[2]-middle[2])-outerRadius(side,back))*(1-past*past*(3-2*past))
+ }
+ out[0]=radius*sin(u);out[1]=middle[1]+radius*sin(v)*cos(u);out[2]=middle[2]+radius*cos(v)*cos(u)
  return out
 }
 
@@ -270,7 +324,7 @@ function mix(keys,share,value){
  */
 export function tissueAt(u,v,settings=usual){
  const factor=settings.scalpThickness??usual.scalpThickness,out={whole:0}
- scalpPoint(u,v,here)
+ headPoint(u,v,here)
  const nearest=shareOut(here,tissueAnchors,tissueShare,softness.tissue)
  let whole=0
  for(const layer of softLayers)whole+=out[layer]=mix(tissueKeys,tissueShare,key=>layerTable[key][layer].mm)
@@ -427,10 +481,10 @@ export function layOn(direction,normal){
 /** Height of the line where the scalp is tied to the skull, around the head.
  * @returns {number[][]} pairs of the turn from the back (0) over the ear (90) to the face (180) and the height z [deg, mm]
  * @equation none, landmarks of this head
- * @source which edges are fixed: 01-L118 to L121 (nuchal line, mastoid, cheek arch) and the brow; heights measured on mint.glb: bony point at the back 12, bone behind the ear 4, ear canal and cheek arch 18 to 20, brow 48
+ * @source which edges are fixed: 01-L111 (nuchal line, over the mastoid, above the ear canal, top of the cheek arch, outer rim of the eye socket); in front no bone holds the scalp (01-L110), and the brow glides 0.47 times as far as the crown: 60 % of 5.8 mm (02-G15, 02-G16) against 62 % of 12 mm (02-G01, 01-L118, 01-L122). Heights measured on mint.glb: bony point at the back 12, bone behind the ear 4, ear canal and cheek arch 18 to 20, upper lid 35, middle of the brow 50
  * @limits see limits: region-glide
  */
-export const fixedEdge=[[0,12],[34,8],[67,4],[85,18],[105,20],[141,44],[180,48]]
+export const fixedEdge=[[0,12],[34,8],[67,4],[85,18],[105,20],[141,32],[180,36]]
 
 /** Share of the whole glide that a place of the scalp makes when the scalp slides over the skull.
  * @param {number} u - place from side to side [rad]
@@ -441,7 +495,7 @@ export const fixedEdge=[[0,12],[34,8],[67,4],[85,18],[105,20],[141,44],[180,48]]
  * @limits see limits: region-glide, region-tight-spots
  */
 export function slideTaper(u,v){
- scalpPoint(u,v,here)
+ headPoint(u,v,here)
  const turn=atan2(abs(here[0]),here[1]-middle[1])/radians
  let k=0
  while(k<fixedEdge.length-2&&turn>fixedEdge[k+1][0])k++
