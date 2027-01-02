@@ -13,7 +13,7 @@ import {Loc} from './loc.js'
 import {recordOf} from './record.js'
 import {crossing} from './roots.js'
 import {tanglesOf} from './tangles.js'
-import {books,checkTangles} from './test-tools.mjs'
+import {books,checkTangles,head} from './test-tools.mjs'
 import {usual} from './variables.js'
 const {abs,hypot,max}=Math
 
@@ -55,4 +55,10 @@ test('a shed hair stays in the loc as long as something holds it, and drops out 
   assert.ok(usually.stay>20&&usually.bound>.8*usually.stay,`${usually.bound} of ${usually.stay} are tangled, ${usually.gone} dropped out`);assert.ok(slippery.stay<.4*usually.stay&&slippery.gone>usually.gone,`${slippery.stay} stay without friction, ${usually.stay} with it`)
   assert.equal(quiet.gone,0,'nothing moves them out');assert.equal(quiet.bound,0)
  }
+})
+
+test('a day in the life of an old loc is not much more work than one of a young loc, although it holds many times the tangles',()=>{
+ // Once it was forty times as much, because every hook was looked at again and again, and ten years of a head took nine minutes. Time of the processor is asked for, so that other programs count little.
+ const of=head([]),work=day=>{const from=process.cpuUsage(),{tangles}=of('R02.12',day).loc,{user,system}=process.cpuUsage(from);return {ms:(user+system)/1000,tangles}}
+ const young=work(2*365),[,old]=[8,10].map(years=>work(years*365));assert.ok(old.tangles>5*young.tangles,`${young.tangles} and ${old.tangles} tangles`);assert.ok(old.ms<12*young.ms,`the first two years take ${young.ms.toFixed()} ms, the ninth and tenth ${old.ms.toFixed()}`)
 })

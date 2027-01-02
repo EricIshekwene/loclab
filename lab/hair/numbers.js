@@ -342,11 +342,11 @@ within('days.c',[
  ['enum {LIMIT,','static number c',13,'Draws at random from counters (murmur3)',maths],
  ['static void up','static int pi',7,'Places in memory and rounding',computing],
  ['static number fil','number way=0',20,'Thickness along a hair (sums of a smooth step), lengths, rounding',maths],
- ['const number o=m','tangle *t=T+j;const int m',12,'Rounding, ranks packed in eight bits',computing],
- ['static inline int b','headOf[b]=he',17,'Ranks packed in eight bits, "nothing" as a huge number',computing],
+ ['const number o=m','static int isAfter(',2,'Rounding, names of the parts of a broken hair',computing],
+ ['static int isAfter(','static word hairAt(',15,'Sorting (Shell), windings counted up to 254, "nothing" as a huge number',computing],
  ['for(int n=0;n<9&&(*x','T[j]=(tangle){(',25,'Search for a partner around an end: tries, cells, draws packed in sixteen bits',computing],
  ['void export(f','hole(RUN)[k]=hole(RUNNEXT)[k];i',18,'Tables of slipping in quarter steps, "nothing" as a huge number',computing],
- ['near+=hair[i','if(from<2){n',25,'Rounding, ranks packed in eight bits',computing],
+ ['near+=hair[i','if(from<2){n',19,'Rounding, windings counted up to 254',computing],
  ['if(rootEnd&&','const int sh',15,'Table of crossing hairs, "unknown" and "nothing"',computing],
  ['for(int i=pieceOf(f','if(h<count)h',8,'Rounding, tries, and "nothing" as a huge number',computing],
  ['number heavy=0','static number g',2,'Rounding',computing],
@@ -354,8 +354,8 @@ within('days.c',[
  ['static const number n','const number ou',7,'Places in memory, rounding, "nothing" as a huge number',computing],
  ['each(k,count)if(!(hole(OUT)[k]>0))','S[TEARAT]=((',10,'Is there hair in the piece, middle of a piece',computing],
  ['static number cuffAt(','enum {SETTLED',7,'"Nothing hangs here" and "roots enough" as a huge number, rounding',computing],
- ['each(i,n){const number a','h>>=16;if(h>',24,'Strokes as whole numbers of 1/4096, neighbours weighed 1 to 4, ranks packed in eight bits',computing],
- ['if(!hairsAre','each(g,7)for',14,'Room in lists, rounding, sorting (Shell)',computing]
+ ['each(i,n){const number a','h>>=16;if(h>',19,'Strokes as whole numbers of 1/4096, neighbours weighed 1 to 4',computing],
+ ['if(!hairsAre','each(g,7)for',12,'Room in lists, rounding, sorting (Shell)',computing]
 ])
 of('grown.js',[
  ['count*section*«1.5»/laws','Hair per mm of loc where a hand has just gathered it, for the way of a hair to its loc','',[1.2,2.6],assumption],['!v.retwistEvery?«.3»:1','Share of the way to the loc that hair runs flat on the scalp where nobody ever gathers it','share',[.1,.8],assumption,'','read off photos']

@@ -12,6 +12,7 @@
 #define each(i,n) for(int i=0;i<(n);i++)
 typedef double number;
 typedef unsigned word;
+typedef unsigned short half;
 typedef unsigned long long big;
 extern unsigned char __heap_base;
 
@@ -32,8 +33,10 @@ enum {WET,TWIST,SLICK,SUN,DRIES,SOAP,MIST,LIME,SEEPS,TUGS,DUST,EASES,STROKES,RUB
 // share of its flatness that a loc keeps, how far the loc is pulled through the same place and splits, gel and what never washes out that come with it, loc beside the skin that the tool leaves loose [mm], part of the squeeze that the rest of the loc keeps when it is drawn through its own root.
 enum {TOORDER,TOCOIL,TOSTEADY,TOOPENS,TOREACH,TOCOMB,TOROUND,TOGAP,TOGEL,TOFILM,TOLEAVES,TOSQUEEZE,WAY};
 /** One tangle. `a` = the hair that made it, with its kind (tip, root end, hook), the neighbouring loc it reaches into + 1, and in the last bit 1 when it is a knot; `b` = the hair it holds on to; `left` = how much more it stands before it slips; `x` = its place; `since` = age of the head at which it was there first.
- *  Only here: `na`, `nb` = the next tangle of each of the two hairs on the way to the skin, `pa`, `pb` = the one before; `rank` = how many tangles each of them has beyond this one, towards its tip and towards its loose root end (255 = that end is held); `piece`. */
-typedef struct {word a,b,left;float x,since;word na,nb,pa,pb,rank,piece;} tangle;
+ *  Only here: `na`, `nb` = the next tangle of each of the two hairs on the way to the skin, `pa`, `pb` = the one before; `ra`, `rb` = the how-manieth of its windings it is for each of them, from 0 at the tip on, less the `shift` of that hair; `piece`. The `left` of a hook counts from `enter` on, see `wornBy`. */
+typedef struct {word a,b,left;float x,since;word na,nb,pa,pb;half ra,rb;word piece;} tangle;
+/** A hair as it runs through its windings: drag from the tip end of the loc to its tip and to its root end, in quarters of a tangle; places of the knot that is nearest to its tip and of the one nearest to its root end (1e30 and -1e30 = it has none; the root end of a hair that stands in the skin is held as if by a knot beyond all others); its windings; what has to be added to `ra` or `rb` of each; is the order of its hooks lost? */
+typedef struct {int tip,root;float first,last;half turns,shift;int mixed;} thread;
 enum {BYTIP,BYROOT,HOOK};
 #define nothing 0xffffffffu
 #define hairBits 0xffffffu
@@ -42,10 +45,12 @@ enum {BYTIP,BYROOT,HOOK};
 #define isKnot(t) ((t)->a>>31) /* also 1 for an empty entry */
 static const number piece=2;
 static number *S,*H,*P,*F,*E,*B,*C,*G,*D;static int count,room,goneRoom,dayRoom,hairs,borders;
-static tangle *T;static int used;static word spare;
-/** So many tangles at the beginning of their list lie in the old part of the loc, which is looked at once a week (`SETTLED`): `enter` lays all of them in the order of their places. What gets free there stays empty until then, so that on all other days nobody has to go through them. */
-static int settled;
-static number *carry,*twist,*drag;static word *headOf,*tailOf,*strokes,*grips4;static int *carryOf;static int *numberOf,*acrossOf,*lastOf,*olderOf;static number *freeTo,*limitOf;static void *packed;
+static tangle *T;static thread *threads;static int used;static word spare;
+/** `enter` lays all hooks at the beginning of the list, then all windings up to the number `laid`, both in the order of their places, so that whoever wants those of a piece finds them together: they begin at `firstHook` and `firstTurn`. What gets free there stays empty. What is new comes behind them. */
+static int laid;static word *firstHook,*firstTurn;
+/** How much the hooks of each piece have borne since `enter`, and what the weakest of them bears from there on. Both count round and round, so only the difference says something. `dueOf` = what a day takes, where that is too much for it. */
+static word *wornBy,*leastOf,*dueOf;
+static number *carry,*twist,*drag;static word *headOf,*tailOf,*strokes,*grips4;static int *numberOf,*acrossOf,*lastOf,*olderOf;static number *freeTo,*limitOf;static void *packed;
 #define hole(name) (H+(name)*count)
 #define part(name) (P+(name)*room)
 #define fell(name) (F+(name)*goneRoom)
@@ -83,7 +88,7 @@ static void upTo(unsigned long byte){const unsigned long have=(unsigned long)__b
 void export(place)(int c,int r,int g,int d,int b,int m,int n){
  count=c;room=r;goneRoom=g;dayRoom=d;hairs=c+g;borders=b;number *p=(number *)(((unsigned long)&__heap_base+15)&~15ul);
  S=p;p+=SETTINGS;H=p;p+=HOLES*c;P=p;p+=ALLPIECES*r;F=p;p+=GONES*g;E=p;p+=ENDS*hairs;B=p;p+=BORDER*b;C=p;p+=m;G=p;p+=d+2;D=p;p+=DAYSIZE*d;
- freeTo=p;p+=2*hairs;limitOf=p;p+=2*hairs;headOf=(word *)p;tailOf=headOf+hairs;numberOf=(int *)(tailOf+hairs);acrossOf=numberOf+hairs;lastOf=acrossOf+hairs;olderOf=lastOf+c;strokes=(word *)(olderOf+g);grips4=strokes+2*r;carryOf=(int *)(grips4+r);carry=(number *)(((unsigned long)(carryOf+2*hairs)+15)&~15ul);twist=carry+r+1;drag=twist+r+1;T=(tangle *)(((unsigned long)(drag+r)+15)&~15ul);
+ freeTo=p;p+=2*hairs;limitOf=p;p+=2*hairs;headOf=(word *)p;tailOf=headOf+2*hairs;numberOf=(int *)(tailOf+2*hairs);acrossOf=numberOf+hairs;lastOf=acrossOf+hairs;olderOf=lastOf+c;strokes=(word *)(olderOf+g);grips4=strokes+2*r;wornBy=grips4+r;leastOf=wornBy+r;dueOf=leastOf+r;firstHook=dueOf+r;firstTurn=firstHook+r+1;threads=(thread *)(firstTurn+r+1);carry=(number *)(((unsigned long)(threads+hairs)+15)&~15ul);twist=carry+r+1;drag=twist+r+1;T=(tangle *)(((unsigned long)(drag+r)+15)&~15ul);
  upTo((unsigned long)(T+n+1));
 }
 int export(where)(int list){void *a[]={S,H,P,F,E,B,C,G,D,T,packed,part(STRONG)};return (int)(unsigned long)a[list];}
@@ -200,67 +205,75 @@ static void newEnd(int h,int which){end(SUM,which)[h]=end(MADE,which)[h]=0;limit
 static inline int isFirst(const tangle *t,int h){return (int)(t->a&hairBits)==h;}
 static inline word *nextOf(tangle *t,int h){return isFirst(t,h)?&t->na:&t->nb;}
 static inline word *lastBefore(tangle *t,int h){return isFirst(t,h)?&t->pa:&t->pb;}
-/** Counts the windings of a hair again, from its tip to its root: how many lie beyond each of its tangles on both sides, and how far its loose ends are free: up to the first winding, whichever of the two hairs made it. An end with a knot does not slide through what lies behind the knot. Hooks do not count: they come undone when the hair is pulled straight. */
-static void rank(int h){
- const int loose=h>=count;int m=0,p=0,last=-1,knot=0;number from=1e300,to=-1e300;
- if(loose)for(word j=headOf[h];j!=nothing;j=*nextOf(T+j,h))if(kindOfTangle(T+j)!=HOOK){if(isKnot(T+j))last=m;m++;}
- for(word j=headOf[h];j!=nothing;){
-  tangle *t=T+j;const int mine=isFirst(t,h),hooks=kindOfTangle(t)==HOOK;const int beyond=loose?m-p-!hooks:0;const word tips=knot?255:p<254?p:254,roots=!loose||p<last+hooks?255:beyond<254?beyond:254,r=tips|roots<<8;t->rank=mine?(t->rank&0xffff0000u)|r:(t->rank&0xffffu)|r<<16;
-  if(!hooks){if(!p)from=t->x;to=t->x;knot|=isKnot(t);p++;}j=mine?t->na:t->nb;
- }
- freeTo[2*h]=from;freeTo[2*h+1]=to;
+/** What holds a hair lies in two lists: its windings (`headOf[2h]`), which decide how it slides, always from its tip to its root end, and its hooks (`headOf[2h+1]`), of which an old loc has many times more. */
+static inline int isHook(const tangle *t){return kindOfTangle(t)==HOOK;}
+static int isAfter(word j,word k){const tangle *p=T+j,*q=T+k;return p->x!=q->x?p->x>q->x:p->a!=q->a?p->a>q->a:p->b>q->b;}
+/** Lays the hooks of hair h in the order of their places too. A new one is just hung behind the others: an old hair has a hundred of them, and hardly anything asks for their order. */
+static void inOrder(int h){
+ if(!threads[h].mixed)return;
+ threads[h].mixed=0;word *on=(word *)(T+used),before=nothing;int m=0;upTo((unsigned long)(on+numberOf[h]+1));for(word j=headOf[2*h+1];j!=nothing;j=*nextOf(T+j,h))on[m++]=j;
+ static const int gaps[]={57,23,10,4,1};each(g,5)for(int s=gaps[g],j=s;j<m;j++){const word x=on[j];int q=j;while(q>=s&&isAfter(on[q-s],x)){on[q]=on[q-s];q-=s;}on[q]=x;}
+ each(q,m){*lastBefore(T+on[q],h)=before;*(before==nothing?headOf+2*h+1:nextOf(T+before,h))=on[q];before=on[q];}
+ if(before!=nothing)*nextOf(T+before,h)=nothing;tailOf[2*h+1]=before;
 }
-/** The last tangle of hair h before the place x as seen from its tip, `nothing` when there is none. It looks from the end of the hair that is nearer. */
+/** The next one of both lists together. `at` = where each of them is. */
+static inline word nextOn(int h,word *at){const word a=at[0],b=at[1];const int w=a==nothing||(b!=nothing&&T[b].x<T[a].x);const word j=at[w];if(j!=nothing)at[w]=*nextOf(T+j,h);return j;}
+/** Goes through all that holds hair h, in the order of the places. What was passed already can be taken out on the way. */
+#define eachOn(h,j) for(word on_[2]={headOf[2*(h)],(inOrder(h),headOf[2*(h)+1])},j;(j=nextOn(h,on_))!=nothing;)
+/** Goes through its windings alone. */
+#define eachTurn(h,j) for(word j=headOf[2*(h)];j!=nothing;j=*nextOf(T+j,h))
+/** A hair without windings. */
+static inline thread bareThread(int h){return (thread){0,0,1e30f,h<count?1e30f:-1e30f,0,0,0};}
+static inline half *rowOn(tangle *t,int h){return isFirst(t,h)?&t->ra:&t->rb;}
+/** The how-manieth winding of hair h it is, from 0 at its tip on. */
+static inline int placeIn(tangle *t,int h){return (half)(*rowOn(t,h)+threads[h].shift);}
+/** Windings that lie beyond one at the place x with the number r in its row, towards the tip of the hair and towards its root end. They are counted up to 254; 255 = the hair is held there, so it does not slide out on that side. */
+static inline word tipsBeyond(const thread *s,half r,float x){const int n=(half)(r+s->shift);return x>s->first?255:n<254?n:254;}
+static inline word rootsBeyond(const thread *s,half r,float x){const int n=s->turns-1-(half)(r+s->shift);return x<s->last?255:n<254?n:254;}
+/** Counts the windings of a hair again, from its tip to its root, looks where its knots are, and how far its loose ends are free: up to the first winding, whichever of the two hairs made it. An end with a knot does not slide through what lies behind the knot. Hooks do not count: they come undone when the hair is pulled straight. */
+static void rank(int h){
+ thread *s=threads+h;const int loose=h>=count;s->turns=s->shift=0;s->first=1e30f;s->last=loose?-1e30f:1e30f;
+ eachTurn(h,j){tangle *t=T+j;*rowOn(t,h)=s->turns++;if(isKnot(t)){if(s->first==1e30f)s->first=t->x;if(loose)s->last=t->x;}}
+ freeTo[2*h]=headOf[2*h]==nothing?1e300:T[headOf[2*h]].x;freeTo[2*h+1]=tailOf[2*h]==nothing?-1e300:T[tailOf[2*h]].x;
+}
+/** The last winding of hair h before the place x as seen from its tip, `nothing` when there is none. It looks from the end of the hair that is nearer. */
 static word placeBefore(int h,float x){
- word j=headOf[h];const word root=tailOf[h];if(j==nothing||!(T[j].x<x))return nothing;if(T[root].x<x)return root;
+ word j=headOf[2*h];const word root=tailOf[2*h];if(j==nothing||!(T[j].x<x))return nothing;if(T[root].x<x)return root;
  if(x-T[j].x<T[root].x-x){for(;;){const word n=*nextOf(T+j,h);if(!(T[n].x<x))return j;j=n;}}
  for(j=root;!(T[j].x<x);)j=*lastBefore(T+j,h);
  return j;
 }
-/** The two halves of a `rank`: one byte for the tangles towards the tip (`which` 0), one for those towards the root end (1). */
-static inline int byteOf(const tangle *t,int h,int which){return (isFirst(t,h)?0:16)+8*which;}
-/** What comes next on hair h, towards its tip or towards its root end. */
-static inline word nextTo(tangle *t,int h,int which){return which?*nextOf(t,h):*lastBefore(t,h);}
-/** What lies beyond the next tangle when r lie beyond this one: one more, as long as they are counted. */
-static inline word further(word r,const tangle *t){return r==255||isKnot(t)?255:kindOfTangle(t)==HOOK||r==254?r:r+1;}
-/** Tangles that hair h has beyond this one, counted from its neighbour on that side. */
-static word beyondIt(tangle *t,int h,int which){
- if(which&&h<count)return 255;
- const word n=nextTo(t,h,which);if(n==nothing)return 0;
- const tangle *u=T+n;return further(u->rank>>byteOf(u,h,which)&255,u);
+/** One winding more (1) or less (-1) between p and n on hair h, with `at` others before it. All behind it move on by one. Either they get another number, or all get it through the `shift` and those before it get the old one back: whichever are fewer. An end winds and slips at its end, so it is nearly always one of a few. */
+static void moveOn(int h,word p,word n,int at,int more){
+ thread *s=threads+h;if(more<0)s->turns--;
+ if(2*at<=s->turns){s->shift+=more;for(word j=p;j!=nothing;j=*lastBefore(T+j,h))*rowOn(T+j,h)-=more;}
+ else for(word j=n;j!=nothing;j=*nextOf(T+j,h))*rowOn(T+j,h)+=more;
+ if(more>0)s->turns++;
 }
-/** One tangle more or less on hair h: all others behind it, seen from either end of the hair, have one more or one less to slide through. What is beyond 254 or behind a knot is not counted, so nothing changes from there on. */
-static void recount(tangle *t,int h,int more){
- each(which,h<count?1:2)for(word j=nextTo(t,h,!which);j!=nothing;){
-  tangle *u=T+j;const int at=byteOf(u,h,which);const word r=u->rank>>at&255;if(r==255||(r==254&&!isKnot(t)))break;
-  u->rank=(u->rank&~(255u<<at))|(isKnot(t)?255:(word)((int)r+more))<<at;j=nextTo(u,h,!which);
- }
-}
-/** Lays the tangle j into the list of hair h, whose tangles lie in the order of their places. */
-static void link(word j,int h){
- tangle *t=T+j;const word p=placeBefore(h,t->x);word *to=p==nothing?headOf+h:nextOf(T+p,h);const word n=*to;
- *nextOf(t,h)=n;*lastBefore(t,h)=p;*to=j;*(n==nothing?tailOf+h:lastBefore(T+n,h))=j;numberOf[h]++;
- const int at=byteOf(t,h,0);t->rank=(t->rank&~(0xffffu<<at))|(beyondIt(t,h,0)|beyondIt(t,h,1)<<8)<<at;
- if(kindOfTangle(t)==HOOK)return;
- recount(t,h,1);freeTo[2*h]=least(freeTo[2*h],t->x);freeTo[2*h+1]=most(freeTo[2*h+1],t->x);
+/** Lays the tangle j into one of the two lists of hair h: a winding behind p, as `placeBefore` gives it, a hook behind all others. */
+static void link(word j,int h,word p){
+ tangle *t=T+j;const int hooks=isHook(t),l=2*h+hooks;if(hooks){p=tailOf[l];threads[h].mixed|=p!=nothing&&!(T[p].x<t->x);}
+ word *to=p==nothing?headOf+l:nextOf(T+p,h);const word n=*to;
+ *nextOf(t,h)=n;*lastBefore(t,h)=p;*to=j;*(n==nothing?tailOf+l:lastBefore(T+n,h))=j;numberOf[h]++;
+ if(hooks)return;
+ thread *s=threads+h;const int at=p==nothing?0:placeIn(T+p,h)+1;moveOn(h,p,n,at,1);*rowOn(t,h)=(half)(at-s->shift);
+ if(isKnot(t)){if(t->x<s->first)s->first=t->x;if(t->x>s->last)s->last=t->x;}
+ freeTo[2*h]=least(freeTo[2*h],t->x);freeTo[2*h+1]=most(freeTo[2*h+1],t->x);
 }
 static void unlink(word j,int h){
- tangle *t=T+j;const word n=*nextOf(t,h),p=*lastBefore(t,h);const int hooks=kindOfTangle(t)==HOOK,again=!hooks&&(isKnot(t)||numberOf[h]>250);
- if(!hooks&&!again){
-  recount(t,h,-1);
-  if(freeTo[2*h]==t->x){word i=n;while(i!=nothing&&kindOfTangle(T+i)==HOOK)i=*nextOf(T+i,h);freeTo[2*h]=i==nothing?1e300:T[i].x;}
-  if(freeTo[2*h+1]==t->x){word i=p;while(i!=nothing&&kindOfTangle(T+i)==HOOK)i=*lastBefore(T+i,h);freeTo[2*h+1]=i==nothing?-1e300:T[i].x;}
- }
- *(p==nothing?headOf+h:nextOf(T+p,h))=n;*(n==nothing?tailOf+h:lastBefore(T+n,h))=p;numberOf[h]--;if(again)rank(h);
+ tangle *t=T+j;const word n=*nextOf(t,h),p=*lastBefore(t,h);const int hooks=isHook(t),l=2*h+hooks;
+ *(p==nothing?headOf+l:nextOf(T+p,h))=n;*(n==nothing?tailOf+l:lastBefore(T+n,h))=p;numberOf[h]--;if(hooks)return;
+ if(isKnot(t)){rank(h);return;}
+ moveOn(h,p,n,placeIn(t,h),-1);if(p==nothing)freeTo[2*h]=n==nothing?1e300:T[n].x;if(n==nothing)freeTo[2*h+1]=p==nothing?-1e300:T[p].x;
 }
-/** Is there a tangle on hair h at exactly this place? No hair has two at one place, so their order is always clear. */
-static int taken(int h,float x){const word p=placeBefore(h,x),n=p==nothing?headOf[h]:*nextOf(T+p,h);return n!=nothing&&T[n].x==x;}
+/** Is the winding of hair h behind p at exactly this place? No hair has two windings at one place, so their order is always clear. */
+static inline int takenAt(int h,word p,float x){const word n=p==nothing?headOf[2*h]:*nextOf(T+p,h);return n!=nothing&&T[n].x==x;}
 /** Takes a tangle out of the list. */
-static void untie(word j){tangle *t=T+j;const int a=(int)(t->a&hairBits),b=(int)t->b;unlink(j,a);unlink(j,b);part(TANGLES)[t->piece]-=1;part(HOOKED)[t->piece]-=kindOfTangle(t)==HOOK;acrossOf[a]-=sideOfTangle(t)>0;t->a=nothing;if((int)j>=settled){t->na=spare;spare=j;}}
+static void untie(word j){tangle *t=T+j;const int a=(int)(t->a&hairBits),b=(int)t->b;unlink(j,a);unlink(j,b);part(TANGLES)[t->piece]-=1;part(HOOKED)[t->piece]-=kindOfTangle(t)==HOOK;acrossOf[a]-=sideOfTangle(t)>0;t->a=nothing;if((int)j>=laid){t->na=spare;spare=j;}}
 /** Hair a has the number b from now on. */
 static void rename(int a,int b){
- for(word j=headOf[a];j!=nothing;){tangle *t=T+j;const word n=*nextOf(t,a);if(isFirst(t,a))t->a=(t->a&~hairBits)|(word)b;else t->b=(word)b;j=n;}
- headOf[b]=headOf[a];tailOf[b]=tailOf[a];numberOf[b]=numberOf[a];acrossOf[b]=acrossOf[a];each(f,ENDS)E[f*hairs+b]=E[f*hairs+a];each(w,2){freeTo[2*b+w]=freeTo[2*a+w];limitOf[2*b+w]=limitOf[2*a+w];}headOf[a]=tailOf[a]=nothing;numberOf[a]=acrossOf[a]=0;freeTo[2*a]=1e300;freeTo[2*a+1]=-1e300;
+ each(w,2){for(word j=headOf[2*a+w];j!=nothing;){tangle *t=T+j;const word n=*nextOf(t,a);if(isFirst(t,a))t->a=(t->a&~hairBits)|(word)b;else t->b=(word)b;j=n;}headOf[2*b+w]=headOf[2*a+w];tailOf[2*b+w]=tailOf[2*a+w];headOf[2*a+w]=tailOf[2*a+w]=nothing;}
+ numberOf[b]=numberOf[a];acrossOf[b]=acrossOf[a];threads[b]=threads[a];threads[a]=bareThread(a);each(f,ENDS)E[f*hairs+b]=E[f*hairs+a];each(w,2){freeTo[2*b+w]=freeTo[2*a+w];limitOf[2*b+w]=limitOf[2*a+w];}numberOf[a]=acrossOf[a]=0;freeTo[2*a]=1e300;freeTo[2*a+1]=-1e300;
 }
 /** The hair of hole k that lies at the place x. A hole makes one hair after the other, so there is never more than one. */
 static word hairAt(int k,number x){
@@ -285,6 +298,8 @@ static int nearby(number x,number y,word r){
  *  Where somebody made one loc out of two (`JOINS`), the hairs of both lie in one body, so the partner belongs to either of them as often as it has hairs.
  *  What stood on the head on day 0 was put into its own loc, and so was what a hand has gathered since (`CLOSED`): it holds on to hairs of its own loc alone.
  *  `who`, `row`, `c` say which draws belong to it. */
+/** A hook of piece i bears so much more from now on. */
+static inline void hangs(word i,word left){if(left<leastOf[i]-wornBy[i])leastOf[i]=wornBy[i]+left;}
 /** Neighbour + 1 into whose hair a hook draws the hair, while it does; 0 = into this loc. */
 static word into;
 static void tie(int a,word kind,number x,word who,word row,word c){
@@ -305,11 +320,12 @@ static void tie(int a,word kind,number x,word who,word row,word c){
   if(b==nothing)return;
  }
  word j=spare;if(j==nothing){j=(word)used++;upTo((unsigned long)(T+used+1));}else spare=T[j].na;
- union {float value;word bits;} at;at.value=(float)x;while(taken(a,at.value)||taken((int)b,at.value))at.bits+=at.value<0?-1:1;
+ union {float value;word bits;} at;at.value=(float)x;const int hooks=kind==HOOK;word behind[2]={nothing,nothing};
+ while(!hooks){int there=0;each(w,2){const int h=w?(int)b:a;behind[w]=placeBefore(h,at.value);there|=takenAt(h,behind[w],at.value);}if(!there)break;at.bits+=at.value<0?-1:1;}
  // A few windings of loose ends pull themselves into a knot, which does not open again.
  const word knot=kind<HOOK&&chance(who,row,c+KNOTTED)<S[KNOTS];const number stands=-ln(chance(who,row,c+STANDS))*134217728.;
- T[j]=(tangle){(word)a|kind<<24|side<<26|knot<<31,b,stands<1?1:(word)stands,at.value,(float)S[SINCE],nothing,nothing,nothing,nothing,0xffffffffu,(word)pieceOf(at.value)};
- link(j,a);link(j,(int)b);part(TANGLES)[T[j].piece]+=1;part(HOOKED)[T[j].piece]+=kind==HOOK;acrossOf[a]+=side>0;
+ T[j]=(tangle){(word)a|kind<<24|side<<26|knot<<31,b,stands<1?1:(word)stands,at.value,(float)S[SINCE],nothing,nothing,nothing,nothing,0,0,(word)pieceOf(at.value)};
+ link(j,a,behind[0]);link(j,(int)b,behind[1]);const word p=T[j].piece;part(TANGLES)[p]+=1;part(HOOKED)[p]+=hooks;acrossOf[a]+=side>0;if(hooks){hangs(p,T[j].left);T[j].left+=wornBy[p];}
 }
 
 /** The hair of hole k comes out of the skin. Its root end is loose in the loc from now on; what holds it, holds it under its new number. */
@@ -335,7 +351,7 @@ void export(relay)(void){
 
 /** Takes hair h out of all its tangles from one place to another. */
 static void loosen(int h,number from,number to){
- for(word j=headOf[h];j!=nothing;){tangle *t=T+j;const word n=*nextOf(t,h);if(t->x>=from&&t->x<=to)untie(j);j=n;}
+ each(w,2)for(word j=headOf[2*h+w];j!=nothing;){tangle *t=T+j;const word n=*nextOf(t,h);if(t->x>=from&&t->x<=to)untie(j);j=n;}
 }
 /** One hair less: the fallen hair q of hole k comes out of this loc or is cut off whole. The outer part of a hair that broke is no hair of its own. */
 static void lose(int k,int q){const number one=!(fell(BROKEN)[q]>0);S[LOST]+=one;hole(LOSTHAIRS)[k]+=one;}
@@ -378,9 +394,13 @@ static int split(int h,number x){
  const int stands=h<count,k=holeOf(h);const number tip=tipAt(h);if((stands&&(hole(OUT)[k]>0||hole(GEN)[k]<0))||!(tip<x)||!(x<=rootAt(h)))return -1;
  const int q=(int)S[FALLEN]++,n=count+q,o=h-count,old=stands?kindOf(k):(int)fell(OLD)[o];
  fell(WHO)[q]=k;fell(GENERATION)[q]=stands?hole(GEN)[k]:fell(GENERATION)[o];fell(TIP)[q]=tip;fell(ROOT)[q]=x;fell(HAIRSPEED)[q]=stands?hole(SPEED)[k]:fell(HAIRSPEED)[o];fell(BIRTH)[q]=stands?bornOf(k):fell(BIRTH)[o];fell(OLD)[q]=old;fell(PART)[q]=stands?hole(BREAKS)[k]:fell(PART)[o];fell(AGE)[q]=0;fell(BROKEN)[q]=1;fell(AGES)[q]=stands?hole(AGEING)[k]:fell(AGES)[o];
- olderOf[q]=lastOf[k];lastOf[k]=q;const word first=headOf[h];word j=first,end=nothing;const int all=numberOf[h];int m=0,across=0;
- for(;j!=nothing&&T[j].x<x;m++){tangle *t=T+j;end=j;across+=isFirst(t,h)&&sideOfTangle(t);const word more=*nextOf(t,h);if(isFirst(t,h))t->a=(t->a&~hairBits)|(word)n;else t->b=(word)n;j=more;}
- headOf[n]=m?first:nothing;tailOf[n]=end;numberOf[n]=m;acrossOf[n]=across;if(m)*nextOf(T+end,n)=nothing;headOf[h]=j;if(j==nothing)tailOf[h]=nothing;else *lastBefore(T+j,h)=nothing;numberOf[h]=all-m;acrossOf[h]-=across;each(f,ENDS)E[f*hairs+n]=E[f*hairs+h];limitOf[2*n]=limitOf[2*h];
+ olderOf[q]=lastOf[k];lastOf[k]=q;int all=0,across=0;inOrder(h);threads[n].mixed=0;
+ each(w,2){
+  const int from=2*h+w,to=2*n+w;const word first=headOf[from];word j=first,end=nothing;
+  for(;j!=nothing&&T[j].x<x;all++){tangle *t=T+j;end=j;across+=isFirst(t,h)&&sideOfTangle(t);const word more=*nextOf(t,h);if(isFirst(t,h))t->a=(t->a&~hairBits)|(word)n;else t->b=(word)n;j=more;}
+  headOf[to]=end==nothing?nothing:first;tailOf[to]=end;if(end!=nothing)*nextOf(T+end,n)=nothing;headOf[from]=j;if(j==nothing)tailOf[from]=nothing;else *lastBefore(T+j,h)=nothing;
+ }
+ numberOf[n]=all;acrossOf[n]=across;numberOf[h]-=all;acrossOf[h]-=across;each(f,ENDS)E[f*hairs+n]=E[f*hairs+h];limitOf[2*n]=limitOf[2*h];
  if(stands){hole(CUTAT)[k]=x;hole(BREAKS)[k]+=1;}else{fell(TIP)[o]=x;fell(PART)[o]=PARTS+S[HALVES];S[HALVES]+=1;fell(AGE)[o]=0;limitOf[2*h+1]=firstLimit(h,1);}
  newEnd(n,1);newEnd(h,0);rank(n);rank(h);if(stands)reachSkin(k);return n;
 }
@@ -450,13 +470,13 @@ static number *numbersBehind(word *end,int m){number *p=(number *)(((unsigned lo
  *  the tip of h slides out of the last ones, and where it is easier the other hair slides out of the first ones; the same from its root end; or only the others slide. A knot does not open. Two coils that only hook into each other come apart sideways, see `hookHolds`, and count for nothing in the way of an end. The scales make no difference for such a slow pull in one direction. `act` = do it. @returns tangles of the strongest pull on that way, 1e300 when there is none */
 static number weakest(int h,word to,int rest,int act){
  const int m=numberOf[h],loose=h>=count;word *on=(word *)(T+used);number *upTip=numbersBehind(on+m,m);int p=0,firstKnot=m,lastKnot=-1;number windings=0;const number *tight=part(TIGHT);
- for(word j=headOf[h];j!=nothing;j=*nextOf(T+j,h)){on[p]=j;if(isKnot(T+j)){if(firstKnot==m)firstKnot=p;lastKnot=p;}if(kindOfTangle(T+j)!=HOOK)windings+=tight[T[j].piece];upTip[p]=windings;p++;}
+ eachOn(h,j){on[p]=j;if(isKnot(T+j)){if(firstKnot==m)firstKnot=p;lastKnot=p;}if(!isHook(T+j))windings+=tight[T[j].piece];upTip[p]=windings;p++;}
  const number tipGrip=carried(tipAt(h)),rootGrip=carried(rootAt(h));number best=1e300,all=0;int from=0,at=-1;
  #define asked(t) (((isFirst(t,h)?sideOfTangle(t):0)==to)!=rest)
- #define other(t) ((t)->rank>>(isFirst(t,h)?16:0)&0xffff)
  #define partner(t) (isFirst(t,h)?(int)(t)->b:(int)((t)->a&hairBits))
- #define tipHolds(t) ((other(t)&255)==255?1e300:((other(t)&255)+1)*tight[(t)->piece]+carried((t)->x)-carried(tipAt(partner(t))))
- #define rootHolds(t) (other(t)>>8==255?1e300:((other(t)>>8)+1)*tight[(t)->piece]+carried(rootAt(partner(t)))-carried((t)->x))
+ #define other(which,t) which##Beyond(threads+partner(t),isFirst(t,h)?(t)->rb:(t)->ra,(t)->x)
+ #define tipHolds(t) (other(tips,t)==255?1e300:(other(tips,t)+1)*tight[(t)->piece]+carried((t)->x)-carried(tipAt(partner(t))))
+ #define rootHolds(t) (other(roots,t)==255?1e300:(other(roots,t)+1)*tight[(t)->piece]+carried(rootAt(partner(t)))-carried((t)->x))
  #define easier(t) (isKnot(t)?1e300:kindOfTangle(t)==HOOK?hookHolds((int)(t)->piece):least(tipHolds(t),rootHolds(t)))
  for(p=m-1;p>=0;p--)if(asked(T+on[p])){const number w=p>=firstKnot?1e300:most(all,most(tight[T[on[p]].piece],upTip[p])+carried(T[on[p]].x)-tipGrip);if(w<best){best=w;from=0;at=p;}all=most(all,easier(T+on[p]));}
  if(all<best){best=all;from=2;}
@@ -467,7 +487,7 @@ static number weakest(int h,word to,int rest,int act){
   if(kindOfTangle(t)==HOOK){untie(on[p]);continue;}
   const int b=partner(t),tip=tipHolds(t)<=rootHolds(t);const number x=t->x;if(tip)loosen(b,-1e300,x);else loosen(b,x,1e300);
  }
- if(from<2){number x=from?1e300:-1e300;for(word j=headOf[h];j!=nothing;j=*nextOf(T+j,h))if(asked(T+j))x=from?least(x,T[j].x):most(x,T[j].x);if(from)loosen(h,x,1e300);else loosen(h,-1e300,x);}
+ if(from<2){number x=from?1e300:-1e300;eachOn(h,j)if(asked(T+j))x=from?least(x,T[j].x):most(x,T[j].x);if(from)loosen(h,x,1e300);else loosen(h,-1e300,x);}
  return best;
 }
 /** A hand draws hair h out of what holds it in the neighbour `to`, on the weakest way. @returns what it took, as in `weakest`; 1e300 = it does not come out */
@@ -477,7 +497,7 @@ number export(release)(int h,int to){holding(1);return weakest(h,(word)to,0,1);}
 number export(gripOf)(int h,number x,int rootEnd){
  if(rootEnd&&h<count)return 1e300;
  const number tip=tipAt(h),root=rootAt(h),part=rootEnd?carried(root)-carried(most(x,tip)):carried(least(x,root))-carried(tip);const int m=numberOf[h];upTo((unsigned long)((word *)(T+used)+m+1));word *on=(word *)(T+used);int n=0,knot=0;number best=0,windings=0;const number *tight=part(TIGHT);
- for(word j=headOf[h];j!=nothing;j=*nextOf(T+j,h))if(rootEnd?T[j].x>=x:T[j].x<=x)on[n++]=j;
+ eachOn(h,j)if(rootEnd?T[j].x>=x:T[j].x<=x)on[n++]=j;
  each(p,n){const tangle *t=T+on[rootEnd?n-1-p:p];knot|=isKnot(t);if(kindOfTangle(t)!=HOOK)windings+=tight[t->piece];best=least(most(best,easier(t)),knot?1e300:most(tight[t->piece],windings)+part);}
  return most(best,part);
 }
@@ -491,10 +511,10 @@ int export(crossers)(void){
  number *rows=numbersBehind((word *)(T+used)+longest,longest+2)+longest+2;packed=rows;
  each(h,count+(int)S[FALLEN]){
   if(!acrossOf[h])continue;
-  word sides=0;for(word j=headOf[h];j!=nothing;j=*nextOf(T+j,h))if(isFirst(T+j,h)&&sideOfTangle(T+j))sides|=1u<<sideOfTangle(T+j);
+  word sides=0;eachOn(h,j)if(isFirst(T+j,h)&&sideOfTangle(T+j))sides|=1u<<sideOfTangle(T+j);
   for(word to=1;to<32;to++)if(sides>>to&1){
    number row[ROW]={h,to,weakest(h,to,0,0),h<count?1e300:weakest(h,to,1,0),0,0,0./0.,0./0.,0./0.,0};int was=-1;number x=0,firstKnot=0./0.;
-   for(word j=headOf[h];j!=nothing;j=*nextOf(T+j,h)){
+   eachOn(h,j){
     const tangle *t=T+j;const int there=isFirst(t,h)&&sideOfTangle(t)==to;row[!there?OTHERS:kindOfTangle(t)==HOOK?HOOKS:TURNS]+=1;if(there&&isKnot(t)){row[KNOT]=t->x;if(!(firstKnot==firstKnot))firstKnot=t->x;}
     if(was>=0&&was!=there){row[CROSSES]=there?t->x:x;row[STAYS]=there?x:t->x;}was=there;x=t->x;
    }
@@ -558,13 +578,13 @@ void export(combOut)(number x,number times,number damp){
  holding(1);const number *tight=part(TIGHT);const word when=2*(word)S[SINCE];
  for(int q=0;q<(int)S[FALLEN];q++){
   const int h=count+q;const number tip=fell(TIP)[q],root=fell(ROOT)[q];if(fell(AGE)[q]<0)continue;fell(AGE)[q]=0;if(!(tip<x))continue;int all=!(root>x);
-  if(!all){number in=carried(root)-carried(x);for(word j=headOf[h];j!=nothing;j=*nextOf(T+j,h))if(T[j].x>=x&&kindOfTangle(T+j)!=HOOK)in+=isKnot(T+j)?1e9:tight[T[j].piece];all=!(in*S[HOLDSWITH]*damp>S[BREAKSAT]*strongAt((int)fell(WHO)[q],pieceOf(x)));}
+  if(!all){number in=carried(root)-carried(x);eachTurn(h,j)if(T[j].x>=x)in+=isKnot(T+j)?1e9:tight[T[j].piece];all=!(in*S[HOLDSWITH]*damp>S[BREAKSAT]*strongAt((int)fell(WHO)[q],pieceOf(x)));}
   if(all)fell(AGE)[q]=-1;else{const int o=split(h,x);if(o>=0){fell(AGE)[o-count]=-1;S[COMBED]+=1;}}
  }
  each(k,count){
   if(hole(OUT)[k]>0||hole(GEN)[k]<0||hole(BORN)[k]>S[DAY]||!(tipOf(k)<x))continue;
   const word who=nameOf(k),row=rowOf(k,0);number at=-1e300;
-  for(word j=headOf[k];j!=nothing&&T[j].x<x;j=*nextOf(T+j,k))if(isKnot(T+j)&&(chance((word)(T[j].left^(word)(long long)T[j].since),when,0xfffffff2u)<.5)==isFirst(T+j,k))at=T[j].x;
+  for(word j=headOf[2*k];j!=nothing&&T[j].x<x;j=*nextOf(T+j,k))if(isKnot(T+j)&&(chance((word)(T[j].left^(word)(long long)T[j].since),when,0xfffffff2u)<.5)==isFirst(T+j,k))at=T[j].x;
   if(at>-1e299){const int o=split(k,at);if(o>=0){fell(AGE)[o-count]=-1;S[COMBED]+=1;}}
   const number tip=tipOf(k),to=least(x,rootOf(k)),mm=(to-tip)*hole(SPEED)[k];if(!(mm>0))continue;
   // The innermost of its catches that is stronger than the hair: so many in 50 mm, spread over all that the comb goes along.
@@ -666,7 +686,7 @@ static const number nothingGrips=-1e300;
 static void strength(number grip){
  holding(1);const int n=(int)S[SIZE],all_=count+(int)S[FALLEN];const number *tight=part(TIGHT),*outer=part(SOUND),*inner=part(SOUNDIN);number *strong=part(STRONG);each(i,n)strong[i]=0;
  // The windings of every hair side by side, from its tip to its root end: going along the lists would jump through the memory for each of them.
- typedef struct {float x;word piece;} turn;int *from=(int *)(T+used);upTo((unsigned long)(from+2*all_+2));int *to=from+all_+1,sum=0;each(h,all_){from[h]=to[h]=sum;sum+=numberOf[h];}from[all_]=sum;
+ typedef struct {float x;word piece;} turn;int *from=(int *)(T+used);upTo((unsigned long)(from+2*all_+2));int *to=from+all_+1,sum=0;each(h,all_){from[h]=to[h]=sum;sum+=threads[h].turns;}from[all_]=sum;
  turn *turns=(turn *)(((unsigned long)(to+all_+1)+15)&~15ul);upTo((unsigned long)(turns+sum+1));
  each(j,used){
   const tangle *t=T+j;if(t->a==nothing||kindOfTangle(t)==HOOK)continue;
@@ -690,12 +710,12 @@ static void divide(number x,number grip){
  const number *tight=part(TIGHT);
  for(int q=0;q<(int)S[FALLEN];q++){
   const int h=count+q;const number tip=fell(TIP)[q],root=fell(ROOT)[q];fell(AGE)[q]=0;if(!(tip<x))continue;
-  int away=root<=x;if(!away){number out=carried(x)-carried(tip),in=carried(root)-carried(x);for(word j=headOf[h];j!=nothing;j=*nextOf(T+j,h))if(kindOfTangle(T+j)!=HOOK){if(T[j].x<x)out+=tight[T[j].piece];else in+=tight[T[j].piece];}away=out>in;}
+  int away=root<=x;if(!away){number out=carried(x)-carried(tip),in=carried(root)-carried(x);eachTurn(h,j){if(T[j].x<x)out+=tight[T[j].piece];else in+=tight[T[j].piece];}away=out>in;}
   if(away)fell(AGE)[q]=-1;
  }
  each(k,count){
   if(hole(OUT)[k]>0||hole(GEN)[k]<0||!(tipOf(k)<x)||!(rootOf(k)>x))continue;
-  number held=carried(x)-carried(tipOf(k));for(word j=headOf[k];j!=nothing&&T[j].x<x;j=*nextOf(T+j,k))if(kindOfTangle(T+j)!=HOOK)held+=tight[T[j].piece];
+  number held=carried(x)-carried(tipOf(k));for(word j=headOf[2*k];j!=nothing&&T[j].x<x;j=*nextOf(T+j,k))held+=tight[T[j].piece];
   if(tipOf(k)<grip||held*S[HOLDSWITH]>S[BREAKSAT]*strongAt(k,pieceOf(x))){const int h=split(k,x);if(h>=0)fell(AGE)[h-count]=-1;}
  }
 }
@@ -726,9 +746,9 @@ static number besides(void){
  const int n=(int)S[SIZE];number *sum=part(MESS),all=0;each(i,n)sum[i]=0;
  each(h,count+(int)S[FALLEN]){
   if(!acrossOf[h])continue;
-  word sides=0;for(word j=headOf[h];j!=nothing;j=*nextOf(T+j,h))if(isFirst(T+j,h)&&sideOfTangle(T+j))sides|=1u<<sideOfTangle(T+j);
+  word sides=0;eachOn(h,j)if(isFirst(T+j,h)&&sideOfTangle(T+j))sides|=1u<<sideOfTangle(T+j);
   for(word to=1;to<32;to++)if(sides>>to&1){
-   number x=-1e300;for(word j=headOf[h];j!=nothing;j=*nextOf(T+j,h))if(isFirst(T+j,h)&&sideOfTangle(T+j)==to)x=most(x,T[j].x);
+   number x=-1e300;eachOn(h,j)if(isFirst(T+j,h)&&sideOfTangle(T+j)==to)x=most(x,T[j].x);
    sum[pieceOf(x)]+=2*S[TOGETHER]*least(weakest(h,to,0,0)*S[HOLDSWITH],S[BREAKSAT]*strongAt(holeOf(h),pieceOf(rootAt(h)-1e-9)));
   }
  }
@@ -759,7 +779,7 @@ static number cuffAt(void){int i=(int)S[SIZE]-1;while(i>=0&&!(part(HUNG)[i]>0))i
 /** What the hair that stands in hole k carries of the loc [N]: until it slides out of all that holds it, or breaks at the skin. Gives a negative number when it breaks first. `cuff` = see `cuffAt`. `holding(1)` comes before. */
 static number carries(int k,number cuff){
  if(hole(OUT)[k]>0||hole(GEN)[k]<0||hole(BORN)[k]>S[DAY])return 0;
- const number root=rootOf(k);number held=carried(root)-carried(tipOf(k));for(word j=headOf[k];j!=nothing;j=*nextOf(T+j,k))if(kindOfTangle(T+j)!=HOOK)held+=part(TIGHT)[T[j].piece];
+ const number root=rootOf(k);number held=carried(root)-carried(tipOf(k));eachTurn(k,j)held+=part(TIGHT)[T[j].piece];
  const number slides=held*S[HOLDSWITH],breaks=S[BREAKSAT]*strongAt(k,pieceOf(root-1e-9));return slides>breaks||tipOf(k)<cuff?-breaks:slides;
 }
 /** What its roots bear of the loc [N]. Where that is less than `enough`, its neighbours help. */
@@ -846,16 +866,27 @@ static void live(const number *day,int weekly){
  }
  each(i,n)hook(i);
  // 4. A winding slips open when the loose side of one of its two hairs is pulled through it. A hook opens when one of its two hairs is pulled aside. Each one has drawn once how much it stands.
- each(h,count+(int)S[FALLEN]){const number root=rootAt(h);if(weekly||pieceOf(root)>=young){carryOf[2*h]=(int)(4*carried(tipAt(h)));carryOf[2*h+1]=(int)(4*carried(root));}}
+ each(h,count+(int)S[FALLEN]){const number root=rootAt(h);if(weekly||pieceOf(root)>=young){threads[h].tip=(int)(4*carried(tipAt(h)));threads[h].root=(int)(4*carried(root));}}
+ slipTables(day[SLICK]);int gone=0,some=0;word *slipped=(word *)(T+used);upTo((unsigned long)(slipped+used+1));{const number *tight=part(TIGHT);each(i,n)grips4[i]=(word)(256*least(1000,tight[i])+.5);}
+ const int first=(int)S[FROM];const word *tip=slipsTip[0],*root=slipsRoot[0],*wetTip=slipsTip[1],*wetRoot=slipsRoot[1];
+ // Two coils that hook into each other come apart sideways, and that is as hard for all in a piece. Hardly any of them ever does. So a piece looks at its hooks only when a day is too much for the weakest of them.
+ each(i,n){
+  dueOf[i]=0;if(i<young&&!weekly)continue;
+  const int a=(int)(4*hookHolds(i)+.5);const big h=2*((big)tip[a<QUARTERS?a:QUARTERS-1]*strokes[2*i]+(big)wetTip[a<QUARTERS?a:QUARTERS-1]*strokes[2*i+1])>>16;
+  if(!h||h<leastOf[i]-wornBy[i])wornBy[i]+=(word)h;else{dueOf[i]=h<nothing?(word)h:nothing;leastOf[i]=nothing;some=1;}
+ }
+ if(some){
+  #define tooMuchFor(j) {const tangle *t=T+(j);if(t->a!=nothing&&isHook(t)&&dueOf[t->piece]){const word i=t->piece,l=t->left-wornBy[i];if(l<=dueOf[i])slipped[gone++]=(word)(j);else if(l<leastOf[i])leastOf[i]=l;}}
+  each(i,n)if(dueOf[i])for(word j=firstHook[i];j<firstHook[i+1];j++)tooMuchFor(j)
+  for(int j=laid;j<used;j++)tooMuchFor(j)
+  each(i,n)if(dueOf[i]){leastOf[i]+=wornBy[i];wornBy[i]+=dueOf[i];}
+ }
+ // Windings: those of the old part once a week, all others every day.
  #define beyond(n,more) ((n)+((more)>0?(more):0)<QUARTERS?(n)+((more)>0?(more):0):QUARTERS-1)
- slipTables(day[SLICK]);int gone=0;word *slipped=(word *)(T+used);upTo((unsigned long)(slipped+used+1));{const number *tight=part(TIGHT);each(i,n)grips4[i]=(word)(256*least(1000,tight[i])+.5);}
-const int first=(int)S[FROM];const word *tip=slipsTip[0],*root=slipsRoot[0],*wetTip=slipsTip[1],*wetRoot=slipsRoot[1];
- while(settled<used&&T[settled].a!=nothing&&(int)T[settled].piece<young)settled++;
- const int from=weekly?0:settled;
- for(int j=from;j<used;j++){
-  tangle *t=T+j;const word i=t->piece;if(isKnot(t)||((int)i<young&&!weekly))continue;const word r=t->rank;word a,b,c,d;
-  if(kindOfTangle(t)==HOOK){a=c=(word)beyond((int)(4*hookHolds(i)+.5),0);b=d=QUARTERS-1;} // two coils come apart sideways
-  else{const int x=(int)(4*(carry[i]+drag[i]*(t->x-(first+(int)i)*piece))),*f=carryOf+2*(t->a&hairBits),*s=carryOf+2*t->b;const word g=grips4[i];a=((r&255)+1)*g>>6;b=((r>>8&255)+1)*g>>6;c=((r>>16&255)+1)*g>>6;d=((r>>24)+1)*g>>6;a=(word)beyond((int)a,x-f[0]);b=(word)beyond((int)b,f[1]-x);c=(word)beyond((int)c,x-s[0]);d=(word)beyond((int)d,s[1]-x);}
+ each(fresh,2)for(int j=fresh?laid:(int)firstTurn[weekly?0:young],to=fresh?used:laid;j<to;j++){
+  tangle *t=T+j;const word i=t->piece;if(isKnot(t)||isHook(t)||((int)i<young&&!weekly))continue;
+  const thread *f=threads+(t->a&hairBits),*s=threads+t->b;const float at=t->x;const int x=(int)(4*(carry[i]+drag[i]*(at-(first+(int)i)*piece)));const word g=grips4[i];
+  word a=(tipsBeyond(f,t->ra,at)+1)*g>>6,b=(rootsBeyond(f,t->ra,at)+1)*g>>6,c=(tipsBeyond(s,t->rb,at)+1)*g>>6,d=(rootsBeyond(s,t->rb,at)+1)*g>>6;a=(word)beyond((int)a,x-f->tip);b=(word)beyond((int)b,f->root-x);c=(word)beyond((int)c,x-s->tip);d=(word)beyond((int)d,s->root-x);
   big h=((big)tip[a]+root[b]+tip[c]+root[d])*strokes[2*i];if(anyWet||weekly)h+=((big)wetTip[a]+wetRoot[b]+wetTip[c]+wetRoot[d])*strokes[2*i+1];
   h>>=16;if(h>=t->left)slipped[gone++]=(word)j;else t->left-=(word)h;
  }
@@ -901,23 +932,25 @@ int export(go)(number until,int hairsAreDone){
 }
 // ---- in and out. Outside a tangle is five words: a, b, left, x, since. They lie in the order of their places, so the lists of the hairs are made by going through them once.
 typedef struct {word a,b,left;float x,since;} kept;
-/** One tangle on the way along all of them, seen from the root end (`which` 1) or from the tip (0): notes what the first or the second of its hairs has passed until here, the same as `rank` does hair by hair. */
-static inline void counted(tangle *t,int h,int second,int which,word *seen){
- word *r=seen+2*h+which;const int at=16*second+8*which;t->rank=(t->rank&~(255u<<at))|*r<<at;if(kindOfTangle(t)==HOOK)return;
- number *to=freeTo+2*h+which;if(which?*to==-1e300:*to==1e300)*to=t->x;
- *r=further(*r,t);
-}
 /** Makes the lists of this loc ready for work; its n tangles lie packed at the beginning of their memory. */
 void export(enter)(int n){
- used=n;settled=0;spare=nothing;slippery=-1;each(h,hairs){headOf[h]=tailOf[h]=nothing;numberOf[h]=acrossOf[h]=0;freeTo[2*h]=1e300;freeTo[2*h+1]=-1e300;}
+ used=laid=n;spare=nothing;slippery=-1;each(l,2*hairs)headOf[l]=tailOf[l]=nothing;each(h,hairs){numberOf[h]=acrossOf[h]=0;freeTo[2*h]=1e300;freeTo[2*h+1]=-1e300;threads[h]=bareThread(h);}
  each(k,count)lastOf[k]=-1;each(q,(int)S[FALLEN]){const int k=(int)fell(WHO)[q];olderOf[q]=lastOf[k];lastOf[k]=q;}
- const kept *from=(const kept *)T;word *seen=(word *)carryOf;each(h,hairs){seen[2*h]=0;seen[2*h+1]=h<count?255:0;}
+ kept *from=(kept *)(T+n);upTo((unsigned long)(from+n+1));__builtin_memcpy(from,T,(unsigned long)n*sizeof(kept));int hooks=0;each(j,n)hooks+=(from[j].a>>24&3)==HOOK;
+ each(i,room){wornBy[i]=0;leastOf[i]=nothing;}each(i,room+1){firstHook[i]=(word)hooks;firstTurn[i]=(word)n;}
+ int turn=n,piece_=room;
  for(int j=n-1;j>=0;j--){
-  const kept k=from[j];const int a=(int)(k.a&hairBits),b=(int)k.b;T[j]=(tangle){k.a,k.b,k.left,k.x,k.since,headOf[a],headOf[b],nothing,nothing,nothing,(word)pieceOf(k.x)};
-  *(headOf[a]==nothing?tailOf+a:lastBefore(T+headOf[a],a))=*(headOf[b]==nothing?tailOf+b:lastBefore(T+headOf[b],b))=(word)j;headOf[a]=headOf[b]=(word)j;numberOf[a]++;numberOf[b]++;acrossOf[a]+=sideOfTangle(T+j)>0;
-  counted(T+j,a,0,1,seen);counted(T+j,b,1,1,seen);
+  const kept k=from[j];const int a=(int)(k.a&hairBits),b=(int)k.b,i=pieceOf(k.x),is=(k.a>>24&3)==HOOK,la=2*a+is,lb=2*b+is;const word to=(word)(is?--hooks:--turn);
+  while(piece_>i){piece_--;firstHook[piece_]=firstHook[piece_+1];firstTurn[piece_]=firstTurn[piece_+1];}(is?firstHook:firstTurn)[i]=to;
+  T[to]=(tangle){k.a,k.b,k.left,k.x,k.since,headOf[la],headOf[lb],nothing,nothing,0,0,(word)i};
+  *(headOf[la]==nothing?tailOf+la:lastBefore(T+headOf[la],a))=*(headOf[lb]==nothing?tailOf+lb:lastBefore(T+headOf[lb],b))=to;headOf[la]=headOf[lb]=to;numberOf[a]++;numberOf[b]++;acrossOf[a]+=sideOfTangle(T+to)>0;
+  if(is){hangs((word)i,k.left);continue;}
+  each(w,2){ // from the root end on, so its number is known when all have been counted
+   const int h=w?b:a;thread *s=threads+h;*rowOn(T+to,h)=(half)(-1-s->turns);s->shift=++s->turns;if(isKnot(T+to)){s->first=k.x;if(k.x>s->last)s->last=k.x;}
+   freeTo[2*h]=k.x;if(freeTo[2*h+1]==-1e300)freeTo[2*h+1]=k.x;
+  }
  }
- each(j,n){counted(T+j,(int)(T[j].a&hairBits),0,0,seen);counted(T+j,(int)T[j].b,1,0,seen);}
+ while(piece_>0){piece_--;firstHook[piece_]=firstHook[piece_+1];firstTurn[piece_]=firstTurn[piece_+1];}
  each(h,count+(int)S[FALLEN])each(w,h<count?1:2)limitOf[2*h+w]=firstLimit(h,w);
 }
 static int after(const kept *p,const kept *q){return p->x!=q->x?p->x>q->x:p->a!=q->a?p->a>q->a:p->b>q->b;}
@@ -925,7 +958,7 @@ static int after(const kept *p,const kept *q){return p->x!=q->x?p->x>q->x:p->a!=
 int export(leave)(void){
  const int n=(int)S[SIZE];int m=0;number *from=part(ROOM);each(i,n)from[i]=0;each(j,used)if(T[j].a!=nothing){from[T[j].piece]+=1;m++;}
  kept *packed_=(kept *)(T+used);packed=packed_;upTo((unsigned long)(packed_+m+1));number sum=0;each(i,n){const number c=from[i];from[i]=sum;sum+=c;}
- each(j,used){const tangle *t=T+j;if(t->a!=nothing)packed_[(int)(from[t->piece]++)]=(kept){t->a,t->b,t->left,t->x,t->since};}
+ each(j,used){const tangle *t=T+j;if(t->a!=nothing)packed_[(int)(from[t->piece]++)]=(kept){t->a,t->b,isHook(t)?t->left-wornBy[t->piece]:t->left,t->x,t->since};}
  static const int gaps[]={301,132,57,23,10,4,1};int low=0;
  each(i,n){
   const int high=(int)from[i],l=high-low;kept *p=packed_+low;low=high;
