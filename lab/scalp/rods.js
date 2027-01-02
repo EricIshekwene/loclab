@@ -20,7 +20,8 @@
 // Lengths in mm, forces in N, masses in tonnes (N s2/mm), time in s, places in head axes.
 import {constantsOf} from './evidence.js'
 import {hairSquare,locStiffness,ownStiffness,ownWeight} from './carry.js'
-import {balance,push} from './coupling.js'
+import {balance,press,push} from './coupling.js'
+import {Married} from './married.js'
 import {pullOf,slipAt,springOf} from './grip.js'
 
 const {abs,atan2,ceil,cos,exp,floor,max,min,round,sin,sqrt,PI}=Math
@@ -60,7 +61,7 @@ export const limits=[
  {id:'rod-hand',where:'Rods.outside, Rods.handAt, Rods.grip, Rods.slide',what:'A hand holds one point of a loc through a spring: the stretch of the loc between stem and hand and, when the hand holds only hairs of it, those hairs (grip.js). It has no fingers, no width and no weight. A place inside the head is moved out of it. Within a step the hand moves evenly from where it was at the end of the last one, in the first step from where it took the loc. When the pull in the loc before the fingers is larger than the pull behind them by more than the fingers can hold, the loc slips through them towards its tip. It never slips the other way.',why:'The grip of a hand on a loc was measured as a pull at which it slips, not as a shape.',effect:'At 14.8 N a loc that is held 50 mm from its stem lies 2 mm behind the hand. The hand does not stop the loc from turning about the place where it is held. Real fingers hold 10 to 16 mm of it and would bend it less sharply.',evidence:'assumption'},
  {id:'rod-pull',where:'Rods.pass',what:'A loc that a hand turns about itself, and one that has no part that bends, follows its neck. What they do to their root is worked out by the scalp alone, from the place of the hand and the stretch of the loc (index.js, carry.js).',why:'The twist of the loc between hand and root is not yet in the grip of the hand.',effect:'While a hand turns a loc, the push of its bend reaches the root up to 1/30 s late.',evidence:'derived'},
  {id:'rod-touch',where:'Rods.look, Rods.stale, Rods.pair, Rods.meet, Rods.stand, Rods.touch, choices.locs, choices.skin',what:'Locs are round. Two of them push each other apart with 0.3 N per mm of overlap, the skin pushes with 2 N per mm; softer in the first 0.2 and 0.1 mm, and more and more beyond 2 mm. Pieces that could touch are kept in a list. Once per step every loc is looked at that has moved more than 1 mm against its neighbours since it was listed, or three times its way in a step. Places that are nearer than 0.3 mm are followed within a step.',why:'How hard it is to squeeze a loc was never measured.',effect:'Two locs overlap by 0.4 mm in the picture when 0.1 N press them together, and by 1.9 mm at 1 N. A squeezed loc is not drawn flat.',evidence:'assumption'},
- {id:'rod-again',where:'Rods.again, Rods.faced, choices.again',what:'Within a piece of time the skin under a loc is a flat plane at every place that is near it. A place that a round has moved by more than 1.5 mm along this plane gets a new one, and a place that had none is looked at again when it has moved as far. After a move straight into the skin or out of it the plane stays.',why:'A tight loc that is led over a curved head moves by several millimetres in one piece of time. In a pull straight through the head it felt the skin up to 1.8 mm beside the true one with planes that were read only at the start, and up to 0.7 mm with new ones. A new plane after every move to and fro would keep the search from coming to its end.',effect:'For 1/180 s a loc can lie up to 0.7 mm deeper in the skin than the push tells. In 135 pulls of 45 locs through the head and across it no loc got deeper than 2 mm.',evidence:'derived'},
+ {id:'rod-again',where:'Rods.again, Rods.faced, choices.again',what:'Within a piece of time the skin under a loc is a flat plane at every place that is near it. A place that a round has moved by more than 1.5 mm along this plane gets a new one, and a place that had none is looked at again when it has moved as far. After a move straight into the skin or out of it the plane stays.',why:'A tight loc that is led over a curved head moves by several millimetres in one piece of time. In a pull straight through the head it felt the skin up to 1.8 mm beside the true one with planes that were read only at the start, and up to 0.7 mm with new ones. A new plane after every move to and fro would keep the search from coming to its end.',effect:'For 1/180 s a loc can lie up to 0.7 mm deeper in the skin than the push tells. In 399 pulls of 45 locs through the head and across it, on three days, no loc got deeper than 2 mm into the skin as it lay at that moment.',evidence:'derived'},
  {id:'rod-surface',where:'surfaces, widest, Rods.meet',what:'Two straight pieces of locs touch in one place: where their surfaces lie deepest in each other. Pieces are about 5 mm long.',why:'Two round, straight pieces that are not parallel have one such place.',effect:'Two locs that lie side by side carry their push at a few places, one for every piece, and not along a line.',evidence:'derived'},
  {id:'rod-slip',where:'rub, choices.slip, choices.between',what:'Friction between two locs is 0.34 times the push, taken over from the older engine; hair on hair was measured at 0.15 dry and 0.34 wet. On the skin it is the setting locFriction. It grows with the way and has reached half its size after 0.002 mm in 1/180 s.',why:'A loc is rougher than a hair, and nobody has measured by how much. A friction that sticks at once would make resting locs tremble.',effect:'A loc that leans on another creeps down until it falls asleep: by a tenth of a millimetre per second at a fifth of the largest friction, by 0.7 mm per second at two thirds.',evidence:'assumption'},
  {id:'rod-sleep',where:'Rods.doze, Rods.follow, Rods.meet, choices.sleep',what:'A loc that moves slower than 0.5 mm/s and does not change its speed is no longer worked out. It wakes when a hand takes it, when another loc dents it by more than it did at rest and 0.02 mm, when its root moves by more than 0.02 mm in a step or has turned by 0.2 degrees, or when the push on its neck has changed.',why:'Of 134 locs most stand still most of the time.',effect:'A loc within 0.02 mm of its place goes exactly there. One that rests on others, or on skin that still creeps, stops creeping.',evidence:'derived'},
@@ -70,7 +71,7 @@ export const limits=[
  {id:'rod-rounds',where:'Rods.piece, Rods.choose, choices.rounds, choices.close, choices.next',what:'A piece of time is solved up to eight times, each time with the new shapes and contacts, until no joint would move by more than 0.002 mm in the next round. How far that would be is taken from the last move m: 0.02 m + 0.4 m^2 for a loc that touches nothing, 0.1 m + 0.4 m^2 after the first round for one that touches something, m itself later and for a loc in a hand or with a free neck. A loc that is done is solved again only while one that still moves touches it or has grown together with it; for all others it is a wall.',why:'The equations are straight lines around the present shape. In a hard pull on the full head the second move was 0.5 % of the first in the middle, and less than 3 % in nine of ten cases.',effect:'In about 1 of 200 cases a loc that touches another is up to 0.015 mm off for 1/180 s. In 330 pieces of time of a hard pull none was left with more than 0.03 mm.',evidence:'derived'},
  {id:'rod-calm',where:'Rods.piece, Rod.calmer, choices.most, choices.far, choices.leap, choices.calm',what:'After eight rounds only a loc goes on that would still move by more than 0.1 mm, up to 32 rounds in all. From the third round on a move that turns back on the last one is taken only in part. From the ninth round on a move is at most 4 mm long, and half of that after every four rounds more.',why:'A free end that whips over the head, and two locs that slide across each other, can touch in two places in turn. Full moves would run to and fro between them without end, in one pull by 5 mm.',effect:'In six pulls straight through the head 78 of 432 pieces of time needed more than eight rounds, 18 more than 16, and none was left with a move of more than 0.1 mm. Where the moves had to be made short, a free end is not quite in balance for 1/180 s.',evidence:'derived'},
  {id:'rod-stiffness',where:'Rods.fit, firmness',what:'The stiffness against bending comes from the hairs in the cut, from the thickness of the loc and from the setting locBend (see `locStiffness` in carry.js). The slider of the case multiplies it by 0.34 to 2.8. A wet loc weighs more, and its hairs bend more easily. The slider for the density stands for more hair in a loc of the same size: it makes the loc heavier and stiffer alike.',why:'No one has bent a loc and wrote down the force.',effect:'How far a loc hangs down between two supports, and how fast it swings, are guesses. How a change while physics runs comes into the shape at rest: see `hang-live` in hang.js.',evidence:'assumption'},
- {id:'rod-links',where:'Rods.tie, Rods.together',what:'Locs that have grown together are held by the soft springs of the older engine, which never tear.',why:'What married locs bear was never measured.',effect:'Two married locs cannot be pulled apart.',evidence:'assumption'},
+ {id:'rod-links',where:'Rods.tie, Rods.wed, Married',what:'Locs that have grown together are held by the soft springs of the older engine, which never tear.',why:'What married locs bear was never measured.',effect:'Two married locs cannot be pulled apart.',evidence:'assumption'},
  {id:'rod-place',where:'Rods.homeward, Rods.placeOf, Rods.clip, Rods.park, choices.sleep.stay',what:'When the clock of a case that stands still is stopped by something else, a loc faster than 2 mm/s goes to its place in one step. A slower one stays where it is. Locs that were spread by hand stay as if clips held them.',why:'Without time no loc can hang in the air.',effect:'A loc jumps home when a setting is changed in the second after a pull.',evidence:'derived'},
  {id:'rod-answer',where:'Rods.answer',what:'How a held loc answers to a movement of its neck is worked out without the change of its bends on the way, and without the turning arms of the small forces that bend the loc at its stem.',why:'Only the pull in the loc is large.',effect:'The skin looks for its balance with a stiffness of the loc that differs from the true one by up to 3 % for moving the neck and 5 % for turning it (4 pulls of 0.4 to 14.8 N). The loc itself is worked out again right after.',evidence:'derived'},
  {id:'rod-neck',where:'Rod.take, Rod.moveNeck',what:'Only a loc that a hand holds or has held moves its own neck. The roots of all others stand firmly on the skin. Where the hairs of a neck would tip over, the part of their stiffness that is negative is left out for that round.',why:'The 700 root hairs of every loc cannot all be worked out 180 times per second.',effect:'A loc that nobody has held swings a little stiffer than one that was held.',evidence:'derived'},
@@ -220,14 +221,16 @@ function factor(A,count){
  * @param {Float64Array} A - result of `factor` [none]
  * @param {Float64Array} b - right side; becomes the solution [none]
  * @param {number} count - number of equations [none]
+ * @param {number} from - first equation with a right side that is not 0 [none]
+ * @param {number} to - first equation whose solution is asked for; those before it stay unsolved [none]
  * @returns {undefined} changes b
  * @equation L y = b, D z = y, L^T x = z
  * @source linear algebra
  * @limits none
  */
-function solve(A,b,count){
- for(let i=0;i<count;i++){let sum=b[i];for(let j=max(0,i-reach);j<i;j++)sum-=A[i*row+i-j]*b[j];b[i]=sum} // not a limit: the band starts at the first equation
- for(let i=count-1;i>=0;i--){
+function solve(A,b,count,from=0,to=0){
+ for(let i=from;i<count;i++){let sum=b[i];for(let j=max(from,i-reach);j<i;j++)sum-=A[i*row+i-j]*b[j];b[i]=sum} // not a limit: the band starts at the first equation
+ for(let i=count-1;i>=to;i--){
   let sum=b[i]/A[i*row]
   for(let j=min(count-1,i+reach);j>i;j--)sum-=A[j*row+j-i]*b[j] // not a limit: the band ends at the last equation
   b[i]=sum
@@ -344,8 +347,8 @@ export class Rod{
   // A free neck: its movement, how it is tied to the first rows of the band, and its own six equations.
   this.neck=null;this.shift=new Float64Array(3);this.turn=Float64Array.of(1,0,0,0);this.matrix=new Float64Array(9);this.middle=new Float64Array(3);this.extra=new Float64Array(6)
   this.edge=new Float64Array(60);this.core=new Float64Array(36);this.hold=new Float64Array(36);this.load=new Float64Array(6);this.push=new Float64Array(6);this.gives=new Float64Array(6);this.six=null;this.root=new Float64Array(36)
-  // path: no joint has moved further than this since the rod was made. worked: are its equations solved? went, took: the move that the last round asked for, and how much of it was taken, see `calmer`.
-  this.path=0;this.worked=false;this.went=new Float64Array(3*this.free);this.took=1
+  // path: no joint has moved further than this since the rod was made. worked: are its equations solved? bound: are they solved together with those of locs that it has grown into, see married.js? went, took: the move that the last round asked for, and how much of it was taken, see `calmer`.
+  this.path=0;this.worked=this.bound=false;this.went=new Float64Array(3*this.free);this.took=1
   this.x.set(this.rest)
   this.frame(this.home);this.across.set(this.home)
  }
@@ -519,7 +522,7 @@ export class Rod{
   */
  gather(dt,fade,alone=false){
   const {x,across,n,stem,long,mass,stiff,own,was,goal,pull,band:A,side:b,neck,middle:mid,edge:E,core:C,load:L}=this,rate=1/(dt*dt),late=fade/dt
-  A.fill(0);b.fill(0);this.worked=false
+  A.fill(0);b.fill(0);this.worked=this.bound=false
   if(neck){
    E.fill(0);C.fill(0);L.fill(0)
    if(!alone){neck.push(this.shift,this.turn,this.push,this.hold,false);L.set(this.push)}
@@ -614,12 +617,13 @@ export class Rod{
   }
  }
  /** Solves the equations as they are, without the forces of the locs that it is solved together with.
-  * @returns {undefined} side becomes the move of the joints, load that of a free neck [mm, rad]
+  * @returns {undefined} side becomes the move of the joints, load that of a free neck [mm, rad]; nothing happens yet for a loc that is solved together with those that it has grown into, see `Rods.wed`
   * @equation see `gather`
   * @source linear algebra
   * @limits none
   */
  work(){
+  if(this.bound)return
   const {band,side,free}=this,count=wide*free
   factor(band,count);solve(band,side,count)
   if(this.neck)this.workNeck()
@@ -732,6 +736,35 @@ export class Rod{
     M[(Q+e)*size+P+c]+=sum*way
     if(q>p)M[(P+c)*size+Q+e]+=sum*way
    }
+  }
+  return {own:list.map(one=>one.c),block:M}
+ }
+ /** As `give`, only along the directions in which the places are pushed. Enough for locs that do not rub on each other, whose stem stays where it is.
+  * @param {object[]} list - the touching places of this loc [as in `give`]
+  * @returns {object} {own: as in `give`; block: places squared numbers by rows, see `press` in coupling.js} [none, mm/N]
+  * @equation n^T J^T A^-1 J n, n = direction of a place
+  * @source linear algebra; A is factored by `work`
+  * @limits couple-straight
+  */
+ giveAlong(list){
+  const {band,free}=this,count=wide*free,size=list.length,M=new Float64Array(size*size)
+  if(columns.length<count*size)columns=new Float64Array(2*count*size)
+  list.sort((p,q)=>(p.A===this?p.i+p.s:p.j+p.u)-(q.A===this?q.i+q.s:q.j+q.u))
+  for(let p=0;p<size;p++){
+   const h=this.hang(list[p],hooks[p]??={r:[0,0,0],D:new Float64Array(18)}),X=columns.subarray(p*count,(p+1)*count),{at,high,low,sign}=h,n=h.way??=[0,0,0] // not a limit: a new work space
+   n[0]=sign*list[p].x;n[1]=sign*list[p].y;n[2]=sign*list[p].z
+   X.fill(0)
+   if(at<0)continue
+   for(let c=0;c<3;c++){X[at+c]=high*n[c];if(low)X[at-wide+c]=low*n[c]}
+   const first=low?at-wide:at
+   solve(band,X,count,first,first)
+  }
+  for(let p=0;p<size;p++)for(let q=p;q<size;q++){
+   const {at,high,low,way:n}=hooks[q],X=p*count
+   if(at<0)continue
+   let way=0
+   for(let c=0;c<3;c++)way+=n[c]*(high*columns[X+at+c]+(low?low*columns[X+at-wide+c]:0)) // not a limit: the joint before is part of the stem
+   M[q*size+p]=M[p*size+q]=way
   }
   return {own:list.map(one=>one.c),block:M}
  }
@@ -1087,6 +1120,15 @@ export function atHome({line,rest},at){
  return line.every((x,j)=>{carried(seat,rest[j],0,p);return x.every((v,c)=>abs(v-p[c])<1e-6)})
 }
 
+/** First loc of the group to which a loc belongs.
+ * @param {Rod} rod - the loc [none]
+ * @returns {Rod} the same one for all locs of a group [none]
+ * @equation follows `group` to its end and shortens the way
+ * @source union of sets with path halving (Tarjan)
+ * @limits none
+ */
+const headOf=rod=>{while(rod.group!==rod){rod.group=rod.group.group;rod=rod.group}return rod}
+
 /** All locs of a case in motion. */
 export class Rods{
  /** Makes a rod of every loc on show.
@@ -1116,7 +1158,7 @@ export class Rods{
   for(const rod of this.rods){
    const count=2*(rod.n+1)
    // Joint j has the place 2 j, the middle of the piece before it 2 j - 1.
-   Object.assign(rod,{places,safe:rod.x.slice(),reach:rod.long.reduce((sum,x)=>sum+x,0),leaning:false,awake:false,settled:false,speed:0,change:0,seat:seatOf(still),bed:still,lay:null,laid:null,list:[],meets:[],due:0,busy:false,group:null,
+   Object.assign(rod,{places,safe:rod.x.slice(),reach:rod.long.reduce((sum,x)=>sum+x,0),leaning:false,awake:false,settled:false,speed:0,change:0,body:null,seat:seatOf(still),bed:still,lay:null,laid:null,list:[],meets:[],due:0,busy:false,group:null,
     seen:rod.x.slice(),listed:rod.x.slice(),sizes:new Float64Array(4*(rod.n+1)),mean:[0,0,0],drift:[0,0,0],drifts:0,strays:0,renew:false,fresh:false,room:0,clear:new Float64Array(count).fill(-Infinity),
     sunk:new Float64Array(count),gap:new Float64Array(count).fill(Infinity),face:new Float64Array(3*count),from:new Float64Array(3*count),under:new Float64Array(3*count).fill(NaN),glide:new Float64Array(3*count),
     stemFrom:new Float64Array(3*(rod.stem+1)),stemTo:new Float64Array(3*(rod.stem+1)),stemNow:new Float64Array(3*(rod.stem+1)),edgeFrom:[0,0,0],edgeTo:[0,0,0],edgeNow:[0,0,0],shifts:false})
@@ -1125,7 +1167,9 @@ export class Rods{
   }
   // Pairs of pieces: loc, piece, loc, piece. until: they cannot touch before both locs have moved so far on their paths.
   this.pairs=new Int32Array(4096);this.until=new Float64Array(1024);this.many=0;this.close=[];this.renew=[];this.paired=false;this.ways=new Float64Array(strands.length);this.moves=new Uint8Array(strands.length);this.contacts=[];this.used=0;this.overlap=0;this.inSkin=0;this.mended=0;this.held=new Map()
-  this.ties=links.map(({a,i,s,b,j,u,stiff,ref})=>({A:this.rods[a],i,s,B:this.rods[b],j,u,stiff,ref,x:0,y:0,z:0,need:0,at:[0,0,0],way:[0,0,0],free:[0,0,0],force:[0,0,0],c:0}))
+  this.ties=links.map(({a,i,s,b,j,u,stiff,ref})=>({A:this.rods[a],i,s,B:this.rods[b],j,u,stiff,ref}))
+  // Groups of locs that have grown together, by the names of those that were in a round together. A head of three years makes about 40 of them with 10 MB.
+  this.married=new Map()
   this.fit()
   this.reset()
  }
@@ -1710,27 +1754,39 @@ export class Rods{
    for(const {A,B} of ties){const other=A===rod?B:B===rod?A:null;if(other?.awake&&other.free&&!other.busy){other.busy=true;busy.push(other)}}
   }
  }
+ /** Solves the locs of this round that have grown together, every group as one.
+  * @param {Rod[]} busy - the locs of this round, their equations are written [none]
+  * @returns {object[]} what the locs of this round are for the forces between them, each once: a loc by itself, or a group of locs that have grown together [as in rods.js and married.js]
+  * @equation see `Married`; a group = all locs of this round that hang together through ties
+  * @source this file
+  * @limits rod-links
+  */
+ wed(busy){
+  for(const rod of busy){rod.group=rod.body=rod;rod.meets.length=0}
+  const groups=new Map(),both=this.ties.filter(({A,B})=>A.busy&&A.awake&&B.busy&&B.awake)
+  for(const {A,B} of both){const p=headOf(A),q=headOf(B);if(p!==q)q.group=p}
+  for(const {A,B} of both)for(const rod of [A,B]){const g=headOf(rod);if(!groups.has(g))groups.set(g,new Set());groups.get(g).add(rod)}
+  for(const members of groups.values()){
+   // Always in the same order, so that the result does not depend on who moved first.
+   const rods=this.rods.filter(rod=>members.has(rod)),name=rods.map(rod=>rod.id).join()
+   let one=this.married.get(name)
+   if(!one)this.married.set(name,one=new Married(rods,both.filter(({A})=>members.has(A)),{wide,row}))
+   one.meets.length=0;one.work()
+   for(const rod of rods)rod.body=one
+  }
+  return [...new Set(busy.map(rod=>rod.body))]
+ }
  /** Finds the forces between the locs of this round and gives them to the locs.
-  * @param {Rod[]} busy - the locs of this round, their equations are solved without these forces [none]
+  * @param {Rod[]} busy - the locs of this round, their equations are solved without these forces, or written for those that have grown together [none]
   * @returns {undefined} changes the solutions of the locs
-  * @equation see `balance` in coupling.js; a group = all locs that hang together through places that touch now or would touch without the forces
+  * @equation see `balance` in coupling.js; a group = all locs that hang together through ties and through places that touch now or would touch without the forces
   * @source this file
   * @limits rod-touch, rod-links, couple-rounds, couple-straight
   */
  together(busy){
-  const {contacts,used,ties}=this,law={locs:choices.locs,mu:this.between,slip:choices.slip}
-  for(const rod of busy){rod.group=rod;rod.meets.length=0}
-  /** First loc of the group to which a loc belongs.
-   * @param {Rod} rod - the loc [none]
-   * @returns {Rod} the same one for all locs of a group [none]
-   * @equation follows `group` to its end and shortens the way
-   * @source union of sets with path halving (Tarjan)
-   * @limits none
-   */
-  const head=rod=>{while(rod.group!==rod){rod.group=rod.group.group;rod=rod.group}return rod}
-  const places=[]
-  for(let k=0;k<used+ties.length;k++){
-   const one=k<used?contacts[k]:ties[k-used],{A,B,i,j,s,u,at,way,free,stiff}=one
+  const {contacts,used}=this,law={locs:choices.locs,mu:this.between,slip:choices.slip},bodies=this.wed(busy),places=[]
+  for(let k=0;k<used;k++){
+   const one=contacts[k],{A,B,i,j,s,u,at,way,free}=one
    if(!A.busy||!B.busy)continue
    const a=3*i,b=3*j
    for(let c=0;c<3;c++){
@@ -1739,23 +1795,28 @@ export class Rods{
     free[c]=0
    }
    A.wayOf(one,free);B.wayOf(one,free)
-   if(!stiff){
-    const dent=one.need-one.x*at[0]-one.y*at[1]-one.z*at[2]
-    if(!(dent>0)&&!(dent-one.x*free[0]-one.y*free[1]-one.z*free[2]>0))continue
-   }
-   places.push(one);A.meets.push(one);B.meets.push(one)
-   const p=head(A),q=head(B)
+   const dent=one.need-one.x*at[0]-one.y*at[1]-one.z*at[2]
+   if(!(dent>0)&&!(dent-one.x*free[0]-one.y*free[1]-one.z*free[2]>0))continue
+   places.push(one)
+   // A loc that stays where it is has no body in this round and gives way to nothing.
+   A.body?.meets.push(one);if(B.body!==A.body)B.body?.meets.push(one)
+   const p=headOf(A),q=headOf(B)
    if(p!==q)q.group=p
   }
   if(!places.length)return
   const groups=new Map()
-  for(const one of places){const g=head(one.A);if(!groups.has(g))groups.set(g,[]);const list=groups.get(g);one.c=list.length;list.push(one)}
+  for(const one of places){const g=headOf(one.A);if(!groups.has(g))groups.set(g,[]);const list=groups.get(g);one.c=list.length;list.push(one)}
+  // Where nothing rubs, one number per place is enough.
+  const along=!law.mu&&!busy.some(rod=>rod.neck)
   for(const [group,list] of groups){
-   balance(list,busy.filter(rod=>rod.meets.length&&head(rod)===group).map(rod=>rod.give(rod.meets)),law)
+   const parts=bodies.filter(body=>body.meets.length&&headOf(body.rods?.[0]??body)===group) // not a limit: a loc by itself has no others
+   if(along)press(list,parts.map(body=>body.giveAlong(body.meets)),law)
+   else balance(list,parts.map(body=>body.give(body.meets)),law)
   }
-  for(const rod of busy){
-   if(!rod.meets.some(({force:[x,y,z]})=>x||y||z))continue
-   rod.leaning=true;rod.lean(rod.meets)
+  for(const body of bodies){
+   if(!body.meets.some(({force:[x,y,z]})=>x||y||z))continue
+   for(const rod of body.rods??[body])rod.leaning=true
+   body.lean(body.meets)
   }
  }
  /** Puts a loc back whose numbers have broken.
@@ -1928,9 +1989,9 @@ export class Rods{
    if(piece>rod.stem||rod.neck)rod.spring(piece,side>0?s:u,K,load)
   }
  }
- /** Holds a loc to the locs that it has grown into and that are not solved together with it.
+ /** Holds a loc to the locs that it has grown into. Those that are in this round as well are solved together with it, see `wed`; to the others it is tied like to something fixed.
   * @param {Rod} rod - the loc, its equations are written [none]
-  * @returns {undefined} adds springs to its equations
+  * @returns {undefined} adds springs to its equations, or marks it as bound
   * @equation force = - stiffness x (distance of the two places - distance at rest)
   * @source `sharedRoots` in sim-engine.js
   * @limits rod-links
@@ -1938,9 +1999,10 @@ export class Rods{
  tie(rod){
   for(const {A,i,s,B,j,u,stiff,ref} of this.ties){
    if(A!==rod&&B!==rod)continue
-   const side=A===rod?1:-1,piece=side>0?i:j
+   const side=A===rod?1:-1,piece=side>0?i:j,other=side>0?B:A
    rod.leaning=true
-   if((side>0?B:A).busy||piece<=rod.stem&&!rod.neck)continue
+   if(other.busy&&other.awake){rod.bound=true;continue}
+   if(piece<=rod.stem&&!rod.neck)continue
    for(let c=0,p=3*i,q=3*j;c<3;c++)load[c]=-side*stiff*(A.x[p-3+c]+s*(A.x[p+c]-A.x[p-3+c])-B.x[q-3+c]-u*(B.x[q+c]-B.x[q-3+c])-ref[c])
    K[0]=K[2]=K[5]=stiff;K[1]=K[3]=K[4]=0
    rod.spring(piece,side>0?s:u,K,load)

@@ -6,9 +6,12 @@
 //
 // Here the forces between the locs are the unknowns. Every loc says how far its touching
 // places give way when one of them is pushed (`Rod.give`). This file then finds the forces with
-// which all touching places of a group are in balance: push for the dent, friction for the way
-// along the surface, and springs for locs that have grown together. The group may be two locs or
-// thirty. Its small system of equations has three unknowns per touching place.
+// which all touching places of a group are in balance: push for the dent, and friction for the
+// way along the surface. The group may be two locs or a whole head. Its system of equations has
+// three unknowns per touching place, or one where nothing rubs (`press`).
+//
+// Locs that have grown together are one body here, see married.js. A place can also be a spring
+// that holds in all directions, as a tie between two such locs does when it is solved by itself.
 //
 // Lengths in mm, forces in N.
 
@@ -29,8 +32,8 @@ export const choices={rounds:30,again:15,close:1e-4,least:1/256}
  * @limits covers this module only
  */
 export const limits=[
- {id:'couple-rounds',where:'balance, choices',what:'The forces between locs that touch are improved up to 30 times, until no touching place moves by more than 0.0001 mm. An improvement that would cost energy is shortened, down to 1/256. After fifteen times the friction stays at the size that belongs to the push of that moment.',why:'Push and friction are no straight lines, so the forces have to be found in steps.',effect:'None so far: of 6,114 groups in a hard pull on the full head the middle one needed 3 times and the slowest 18. What is left goes into the next round of `Rods.piece`.',evidence:'derived'},
- {id:'couple-straight',where:'balance, Rod.give',what:'While the forces between the locs are worked out, every loc gives way like a spring around its present shape, and every contact keeps its place and its direction.',why:'So the forces need only a small system of equations.',effect:'The shape is worked out again with the new forces in the next round of `Rods.piece`, up to 8 times, until nothing moves by more than 0.002 mm.',evidence:'derived'},
+ {id:'couple-rounds',where:'balance, press, choices',what:'The forces between locs that touch are improved up to 30 times, until no touching place moves by more than 0.0001 mm. An improvement that would cost energy is shortened, down to 1/256. After fifteen times the friction stays at the size that belongs to the push of that moment.',why:'Push and friction are no straight lines, so the forces have to be found in steps.',effect:'None in a hard pull on the full head: of 6,114 groups the middle one needed 3 times and the slowest 18. In the search for the resting shape of a head of three years (hang.js) the first 15 of 24 rounds, each with 1,400 to 1,900 touching places, use all 30. What is left goes into the next round.',evidence:'derived'},
+ {id:'couple-straight',where:'balance, press, Rod.give, Rod.giveAlong, Married.give, Married.giveAlong',what:'While the forces between the locs are worked out, every loc gives way like a spring around its present shape, and every contact keeps its place and its direction.',why:'So the forces need only a small system of equations.',effect:'The shape is worked out again with the new forces in the next round of `Rods.piece`, up to 8 times, until nothing moves by more than 0.002 mm.',evidence:'derived'},
 ]
 
 /** How hard a dented surface pushes back.
@@ -162,15 +165,25 @@ function roomFor(size){
  * @param {Float64Array} part.block - its matrix, 3 x places squared numbers by rows [mm/N]
  * @param {number} size - sum of the unknowns of its places [none]
  * @param {Uint8Array} wide - unknowns of every place: 0, 1 or 3 [none]
- * @param {Float64Array} R - 9 numbers per place: root of its stiffness, see `resolve` [root of N/mm]
+ * @param {Float64Array} R - root of the stiffness of every place, see `resolve` [root of N/mm]
+ * @param {boolean} along - as in `resolve` [none]
  * @returns {object} {list: its places that have unknowns; at: where the block starts in `numbers`; stride: length of a row of it} [none]
  * @equation R^T M R, lower half
  * @source `balance`
  * @limits none
  */
-function blockOf({own,block},size,wide,R){
+function blockOf({own,block},size,wide,R,along){
  const at=roomFor(size*size),all=3*own.length
  let row=0
+ if(along){
+  for(let p=0;p<own.length;p++){
+   const s=R[own[p]]
+   if(!wide[own[p]])continue
+   for(let q=0,column=0;q<=p;q++)if(wide[own[q]])numbers[at+row*size+column++]=s*block[p*own.length+q]*R[own[q]]
+   row++
+  }
+  return {list:own.filter(c=>wide[c]),at,stride:size}
+ }
  for(let p=0;p<own.length;p++){
   const c=own[p],m=wide[c]
   let column=0
@@ -194,13 +207,14 @@ function blockOf({own,block},size,wide,R){
  * @param {Uint8Array} wide - unknowns of every place: 0, 1 or 3 [none]
  * @param {Float64Array} R - 9 numbers per place: root of its stiffness, 3 rows; of a place with one unknown only the first column counts [root of N/mm]
  * @param {Float64Array} g - right side, 3 numbers per place; becomes the solution [root of N mm]
+ * @param {boolean} along - true for places that only push, see `press`: block, R and g have one number where they have three directions else [none]
  * @returns {undefined} changes g
  * @equation (1 + R^T M R) g' = g with M = sum of the blocks; L L^T = front of two blocks, as far as the places between both go
  * @source Cholesky's method taken front by front (Duff and Reid, ACM Transactions on Mathematical Software 9, 1983); the pair that leaves the smallest block comes first (minimum degree)
  * @limits none
  */
-function resolve(parts,wide,R,g){
- const count=wide.length,many=parts.length,homes=new Int32Array(2*count).fill(-1),near=parts.map(()=>new Map()),total=new Float64Array(many),alone=parts.map(()=>false)
+function resolve(parts,wide,R,g,along=false){
+ const each=along?1:3,count=wide.length,many=parts.length,homes=new Int32Array(2*count).fill(-1),near=parts.map(()=>new Map()),total=new Float64Array(many),alone=parts.map(()=>false)
  top=0
  parts.forEach(({own},a)=>{for(const c of own)if(wide[c]){total[a]+=wide[c];if(homes[2*c]<0)homes[2*c]=a;else homes[2*c+1]=a}})
  for(let c=0;c<count;c++){
@@ -209,7 +223,7 @@ function resolve(parts,wide,R,g){
   if(b<0){alone[a]=true;continue}
   near[a].set(b,(near[a].get(b)??0)+wide[c]);near[b].set(a,(near[b].get(a)??0)+wide[c]) // not a limit: counts from 0
  }
- const blocks=parts.map((part,a)=>blockOf(part,total[a],wide,R))
+ const blocks=parts.map((part,a)=>blockOf(part,total[a],wide,R,along))
  const fronts=[],where=new Int32Array(count),seen=new Uint8Array(count)
  /** Makes one block of two and takes the places out that lie between them, or the places of one loc that touch nothing else.
   * @param {number} a - number of the first block; it becomes the block of both [none]
@@ -275,7 +289,7 @@ function resolve(parts,wide,R,g){
  const line=[]
  for(const {places,F,size,out} of fronts){
   line.length=0
-  for(const c of places)for(let i=0;i<wide[c];i++)line.push(3*c+i)
+  for(const c of places)for(let i=0;i<wide[c];i++)line.push(each*c+i)
   for(let i=0;i<size;i++){
    const p=F+i*size,end=min(i,out) // not a limit: the rows of the places that stay end with the last one that goes
    let sum=g[line[i]]
@@ -286,7 +300,7 @@ function resolve(parts,wide,R,g){
  for(let f=fronts.length-1;f>=0;f--){
   const {places,F,size,out}=fronts[f]
   line.length=0
-  for(const c of places)for(let i=0;i<wide[c];i++)line.push(3*c+i)
+  for(const c of places)for(let i=0;i<wide[c];i++)line.push(each*c+i)
   for(let i=size-1;i>=0;i--){
    const p=F+i*size,x=i<out?g[line[i]]/=numbers[p+i]:g[line[i]],end=i<out?i:out // not a limit: the places that stay are known already
    for(let k=0;k<end;k++)g[line[k]]-=numbers[p+k]*x
@@ -385,5 +399,76 @@ export function balance(list,M,law){
   if(part===1&&most<choices.close)break
  }
  for(let c=0;c<count;c++)for(let k=0;k<3;k++)list[c].force[k]=f[3*c+k]
+ return turns
+}
+/** As `balance`, for locs that do not rub on each other. Every place then has one unknown, its push.
+ * @param {object[]} list - touching places; way, stiff and ref are not needed [as in `balance`]
+ * @param {object[]} parts - one per loc: own = its touching places, block = how far it lets each of them go along its direction when another one is pushed along its own, places squared numbers by rows, see `giveAlong` of `Rod` [none, mm/N]
+ * @param {object} law - {locs: law of the push} [as in `push`]
+ * @returns {number} how often the pushes were improved [none]; fills force
+ * @equation f = push(need - n.at - y), y = n.free + M f; Newton's method and its energy as in `balance`
+ * @source as `balance`
+ * @limits couple-rounds, couple-straight
+ */
+export function press(list,parts,law){
+ const count=list.length,{f,next,y,then,step,g,R,wide:widths}=spaceFor(count),wide=widths.subarray(0,count),free=new Float64Array(count),room=new Float64Array(count)
+ /** Where the places go under pushes.
+  * @param {Float64Array} forces - one per place [N]
+  * @param {Float64Array} out - receives the ways along their directions [mm]
+  * @returns {undefined} fills out
+  * @equation free + sum of the blocks times f
+  * @source `giveAlong` of `Rod`
+  * @limits none
+  */
+ const move=(forces,out)=>{
+  for(let c=0;c<count;c++)out[c]=free[c]
+  for(const {own,block} of parts){
+   const all=own.length
+   for(let p=0;p<all;p++){let sum=0;for(let q=0,r=p*all;q<all;q++)sum+=block[r+q]*forces[own[q]];out[own[p]]+=sum}
+  }
+ }
+ /** Energy of the dents.
+  * @param {Float64Array} ways - one per place [mm]
+  * @returns {number} energy [N mm]
+  * @equation sum of the energies of `push`
+  * @source `heldAt`
+  * @limits none
+  */
+ const held=ways=>{let sum=0;for(let c=0;c<count;c++){const dent=room[c]-ways[c];if(dent>0){push(dent,law.locs,pushed);sum+=pushed[2]}}return sum}
+ for(let c=0;c<count;c++){
+  const {x,y:v,z,at,free:go,need}=list[c]
+  free[c]=x*go[0]+v*go[1]+z*go[2];room[c]=need-x*at[0]-v*at[1]-z*at[2];f[c]=0
+  if(room[c]>0){push(room[c],law.locs,pushed);f[c]=pushed[0]}
+ }
+ move(f,y)
+ let turns=0
+ while(turns<choices.rounds){
+  turns++
+  let energy=0
+  for(let c=0;c<count;c++){
+   const dent=room[c]-y[c],own=y[c]-free[c]
+   energy+=f[c]*own/2;wide[c]=dent>0?1:0
+   if(!(dent>0))continue
+   push(dent,law.locs,pushed)
+   const s=R[c]=sqrt(pushed[1])
+   energy+=pushed[2];g[c]=pushed[0]/s+s*own
+  }
+  resolve(parts,wide,R,g,true)
+  for(let c=0;c<count;c++)next[c]=wide[c]?R[c]*g[c]:0
+  move(next,then)
+  let slope=0,bend=0,base=0,most=0
+  for(let c=0;c<count;c++){
+   const d=next[c]-f[c],e=step[c]=then[c]-y[c],own=y[c]-free[c]
+   slope+=d*own;bend+=d*e/2;base+=f[c]*own/2;most=max(most,abs(e))
+  }
+  let part=1
+  for(;part>choices.least;part/=2){
+   for(let c=0;c<count;c++)then[c]=y[c]+part*step[c]
+   if(base+part*(slope+part*bend)+held(then)<=energy+1e-12*abs(energy)+1e-15)break
+  }
+  for(let c=0;c<count;c++){f[c]+=part*(next[c]-f[c]);y[c]+=part*step[c]}
+  if(part===1&&most<choices.close)break
+ }
+ for(let c=0;c<count;c++){const {x,y:v,z,force}=list[c];force[0]=f[c]*x;force[1]=f[c]*v;force[2]=f[c]*z}
  return turns
 }

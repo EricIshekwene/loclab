@@ -70,6 +70,17 @@ export function pullOf(gap,stiff,most,out){
  return out
 }
 
+/** Way behind the hand that belongs to a pull: `pullOf` the other way round.
+ * @param {number} pull - pull of the hand, at most `most` [N]
+ * @param {number} stiff - spring of the hand, see `springOf` [N/mm]
+ * @param {number} most - pull at which the loc slips [N]
+ * @returns {number} the way [mm]
+ * @equation with y = pull / most and r = `choices.soft`: y most / stiff up to y = 1 - r; then (1 + r - 2 r sqrt((1 - y) / r)) most / stiff
+ * @source `pullOf`, solved for the way
+ * @limits grip-soft
+ */
+export function gapAt(pull,stiff,most){const r=choices.soft,y=pull/most;return (y<=1-r?y:1+r-2*sqrt(r*max(0,1-y)))*most/stiff} // not a limit: no pull is larger than the largest hold, only rounding could make it so
+
 /** Way behind the hand at which the loc begins to slip through the fingers.
  * @param {number} stiff - spring of the hand, see `springOf` [N/mm]
  * @param {number} most - pull at which the loc slips [N]
@@ -117,7 +128,7 @@ export class Taut{
   * @param {number} now.share - share of the pull of the hand that arrives at the neck; the head takes up the rest by friction [share]
   * @param {boolean} now.straight - true when the hand holds the stiff piece itself: nothing in between can be slack [none]
   * @returns {Taut} the law
-  * @equation slack left = gap - over; it goes away as (pull now / pull)^power; power = (1 / hard - give of the hand) pull / slack, so that the law has the pull and the stiffness of the loc at this moment. more = over - gap when this is positive: by that much the way from neck to hand, which is worked out on a smooth head, is longer than the loc that spans it. It counts as length of the loc, not as pull
+  * @equation slack left = gap - over; it goes away as (pull now / pull)^power; power = (1 / hard - give of the hand) pull / slack, so that the law has the pull and the stiffness of the loc at this moment. more = over + slack - `gapAt`(pull now), so that it has them at the distance of this moment, also when less arrives here than the hand pulls with, as in a loc that is bent tightly in the hand, or when the way from neck to hand, which is worked out on a smooth head, is longer than the loc that spans it. That counts as length of the loc, not as pull
   * @source power 1/2: shortening of a stiff thread whose end leaves its clamp at an angle a, a^2 sqrt(B / T) / 4; power 2: a thread that hangs through by w L^2 / (8 T) is 8 / 3 of the square of this sag over L shorter (both established)
   * @limits grip-taut, grip-tries
   */
@@ -126,7 +137,7 @@ export class Taut{
   // How much the hand gives way per newton at this pull: the inverse of the slope of `pullOf`.
   const give=(y<=1-r?1:y<1?sqrt(r/(1-y)):Infinity)/stiff
   const [low,high]=choices.power,power=hard>0&&slack>0&&give<Infinity?(1/hard-give)*base/slack:choices.slack
-  Object.assign(this,{stiff,most,share,base,slack,more:over+slack-gap,power:power>low?min(high,power):low,slope:0,rounds:0})
+  Object.assign(this,{stiff,most,share,base,slack,more:over+slack-gapAt(base,stiff,most),power:power>low?min(high,power):low,slope:0,rounds:0})
  }
  /** Pull at the neck for another distance.
   * @param {number} over - distance from the neck to the hand - length of loc and hair between them [mm]

@@ -4,7 +4,7 @@
 //   node --test lab/scalp/grip.test.mjs
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {Taut,choices,limits,pointPull,pullOf,pushesBack,slipAt,springOf} from './grip.js'
+import {Taut,choices,gapAt,limits,pointPull,pullOf,pushesBack,slipAt,springOf} from './grip.js'
 import {uniform} from '../cycles.js'
 
 const {abs,cos,exp,hypot,log,max,min,pow,sin,sqrt}=Math
@@ -118,6 +118,17 @@ test('a way from neck to hand that is longer than the loc is no pull',()=>{
  near(law.pull(5),.4,1e-12,'pull now [N]');near(law.pull(5.1),1.2,1e-12,'0.1 mm further [N]');near(law.pull(4.9),0,1e-12,'0.1 mm back it is slack')
  // In the stiff piece at the root nothing can be slack, however the numbers of the last step differ.
  const firm=new Taut({stiff:8,most:14.8,gap:.5,over:.2,pull:4,hard:8,share:1,straight:true});near(firm.pull(.2),4,1e-12,'pull now [N]');near(firm.pull(.3),4.8,1e-12,'and as stiff as the hand [N]')
+})
+
+test('of a loc that is bent tightly in the hand only a part of the pull arrives, and the law starts there',()=>{
+ // A pull through the head on a one-year loc: the hand pulls as hard as it can hold, 0.18 N of it arrive at the root. The law once started at the 14.8 N, and the scalp looked for its balance for seconds.
+ const stiff=21.1,most=14.8
+ for(const pull of [.18,.02,3,13.9])for(const over of [-.5,-12]){
+  const gap=gapAt(most*.9999,stiff,most),law=new Taut({stiff,most,gap,over,pull,hard:.05,share:1})
+  near(law.pull(over),pull,1e-6*most,`pull now, ${over} mm before the loc is straight [N]`);assert(law.pull(over+1)>pull&&law.pull(over-1)<pull)
+ }
+ for(let i=0;i<200;i++){const stiff=wide(.5,40,draw(i,51)),most=wide(.05,15,draw(i,52)),pull=most*draw(i,53);near(pullOf(gapAt(pull,stiff,most),stiff,most,[0,0])[0],pull,1e-12*most,'there and back [N]')}
+ near(gapAt(most,stiff,most),slipAt(stiff,most),1e-12,'the largest pull belongs to the place where the loc slips [mm]')
 })
 
 test('a loc without slack is the spring of the hand alone',()=>{
