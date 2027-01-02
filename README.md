@@ -131,7 +131,7 @@ npx playwright install chromium   # once, for the next line
 npm run e2e        # every control of the built app in a real browser, on a desktop and a phone size
 ```
 
-`node lab/build.mjs --offline` also writes the two offline files, and `node e2e/pictures.mjs` takes the pictures of this page. The contact solver is WebAssembly and is included. To build it from its C source, install `ziglang==0.13.0` and run `python lab/field/compile.py`.
+`node lab/build.mjs --offline` also writes the two offline files, and `node e2e/pictures.mjs` takes the pictures of this page. The contact solver is WebAssembly and is included. To build it from its C source, run `python3 -m pip install ziglang==0.13.0` and `python3 lab/field/compile.py`.
 
 The simulator in [lab/](lab) is plain JavaScript and knows nothing of the page. [src/sim](src/sim) runs it in workers, [src/viewer](src/viewer) draws, and [src/panels](src/panels) holds the cards, made from [shadcn](https://ui.shadcn.com/) on [Base UI](https://base-ui.com/).
 
@@ -172,3 +172,7 @@ Help is welcome, also without code: say where a loc looks or moves wrong, or poi
 - Light on hair: [Marschner et al., 2003](https://doi.org/10.1145/882262.882345).
 - Names of the stages: [Dr Locs](https://drlocs.com/blogs/articles/the-5-stages-of-locs).
 - Related work: [Lifted Curls](https://www.tkim.graphics/LIFTED/), [Tuft's moving scalp demo](https://github.com/britonbaker/tuft-three/blob/main/examples/braids.mjs), [Digital Salon](https://digital-salon.github.io/), [Code My Crown](https://assets.unileversolutions.com/v1/117113827.pdf#page=63).
+
+## License
+
+LocLab is open source under the [Apache License 2.0](LICENSE). You may use, change, share and sell it, also as part of something closed, if you keep the license and the [notice](NOTICE) and say what you changed. It comes without any warranty. The work of others in it keeps [its own licenses](THIRD-PARTY.md).

@@ -34,7 +34,7 @@ Three files are made from C and are included, so you only need a compiler if you
 
 | Made file | From | Command | Needs |
 | --- | --- | --- | --- |
-| `lab/field/field.wasm` | `lab/field/field.c` | `python lab/field/compile.py` | `ziglang==0.13.0` from PyPI |
+| `lab/field/field.wasm` | `lab/field/field.c` | `python3 lab/field/compile.py` | `python3 -m pip install ziglang==0.13.0` |
 | `lab/hair/days.js` | `lab/hair/days.c` | `node lab/hair/build.mjs` | clang 18 with wasm-ld |
 | `lab/hair/strands/strands.wasm` | `lab/hair/strands/strands.c` | `node lab/hair/strands/build.mjs` | clang 18 with wasm-ld |
 
@@ -45,7 +45,7 @@ Three files are made from C and are included, so you only need a compiler if you
 ```sh
 npm run typecheck
 npm test                              # about 15 minutes
-npx playwright install chromium       # once
+npx playwright install chromium       # once. On Linux add --with-deps if the browser doesn't start
 npm run build                         # the browser tests run on the built app
 npm run e2e                           # every control, more than an hour on 4 cores
 ```
@@ -57,6 +57,7 @@ While you work, run only what your change touches, for example `node --test lab/
 - Keep one change to one pull request, and open an issue first if it is large.
 - Say what was wrong, what is different now, and which tests you ran. Add pictures from before and after when the look changes.
 - Add a test for what you fixed or built.
+- What you send is released under the [Apache License 2.0](LICENSE), like the rest of LocLab. Only send what you may give away under it.
 - Saved cases must still open. If a change makes an old case look different, say so.
 
 ## Numbers and claims
@@ -66,7 +67,7 @@ People may one day rely on what is learned here, so LocLab is strict about what 
 - Every number names where it comes from and what kind of number it is: measured, reported by people who work with locs, worked out, or assumed. An assumption is fine. An assumption that looks like a measurement is not.
 - Say on whom or what a value was measured. Most hair studies used straight hair, and a value for straight hair is not a value for 4C hair.
 - Never add a limit for what is safe or harmful to a person unless a study measured it, and never present a result of the simulator as proof that something is safe.
-- Codes in comments such as `03-FRI-091` are numbers from the project's working notes, which are not in this repository. New code should name the study itself, with a link or DOI.
+- Codes in comments such as `03-FRI-091` are numbers from the project's working notes, which are not in this repository. The same goes for a few files that comments name, such as `INTERFACE.md` or a folder `docs/`. New code should name the study itself, with a link or DOI.
 
 ## Work of others
 

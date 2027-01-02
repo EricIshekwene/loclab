@@ -29,6 +29,7 @@
     "vite": "^8.4.6",
     "vite-plugin-singlefile": "^2.3.4"
   },
+  "license": "Apache-2.0",
   "name": "loclab",
   "private": true,
   "scripts": {
