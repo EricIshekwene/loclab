@@ -74,6 +74,8 @@ export const bald = (g: Grown) => !(g.width > 0)
 export const lengthOf = (g: Grown) => bald(g) ? '0' : g.length.toFixed(0)
 export const wide = (g: Grown) => bald(g) ? 'no hair is left' : `${g.width.toFixed(1)} mm wide`
 export const share = (value: number) => Number.isFinite(value) ? `${Math.round(100 * value)}%` : '–'
+// A share of a loc that is not there is no number.
+const partOf = (g: Grown, value: number) => bald(g) ? '–' : share(value)
 const days = (n: number) => n === 0 ? 'today' : n === 1 ? 'yesterday' : `${whole(n)} days ago`
 export const sinceRetwist = ({sinceRetwist: n, day}: Grown) => day === 0 ? 'at the start' : n === null ? 'no retwist yet' : `retwist ${days(n)}`
 // Why a loc has the word for its stage: what it still waits for, as the rules in lab/hair/stages.js count it.
@@ -100,9 +102,9 @@ export const countsOf = (g: Grown): Reading[] => [
   ['New hair that no hand has laid', mm(g.fresh), 'pulled straight'],
   // Without a single hold the whole hair is free.
   ['Free hair between two holds', g.free < 1e5 ? mm(g.free) : '–', g.free < 1e5 || bald(g) ? undefined : 'nothing holds yet'],
-  ['Locked', share(g.locked), 'under 4 mm free'],
-  ['Half locked', share(g.half), '4 to 10 mm'],
-  ['Still loose', share(g.loose), 'over 10 mm'],
+  ['Locked', partOf(g, g.locked), 'under 4 mm free'],
+  ['Half locked', partOf(g, g.half), '4 to 10 mm'],
+  ['Still loose', partOf(g, g.loose), 'over 10 mm'],
   ['Washed', `${whole(g.washes)} times`, g.sinceWash === null ? undefined : `last ${days(g.sinceWash)}`],
   ['Retwisted', `${whole(g.retwists)} times`, g.sinceRetwist === null ? undefined : `last ${days(g.sinceRetwist)}`],
   ['Parted from its neighbours', `${whole(g.parted.slid)} hairs`, `${whole(g.parted.broke)} broke`],

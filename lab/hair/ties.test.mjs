@@ -88,6 +88,12 @@ test('guests get numbers of their own in the drawing, and a loc without neighbou
  assert.ok(names.length>=5);assert.equal(new Set(names).size,names.length);const own=count+grownTo(h,s,count).loc.fallen.filter(f=>f.root-f.tip>.5).length;assert.deepEqual(names,names.map((_,i)=>own+i),'they follow the numbers of the loc\'s own hairs')
  const {_beside,...rest}=h,single={...rest};assert.equal(crossersOf(single,s,count),null);assert.deepEqual(drawGrown(single,s,'near',o).guests,[]);assert.deepEqual(drawGrown(h,s,'far',o).guests,[])
 })
+test('clippers at a loc free the locs beside it, and only on that side',()=>{
+ const sim=open(365,neglected),[h,g]=sim.strands,before=sim.growthOf(h.id).neighbours;assert.ok(before.some(x=>x.id===g.id&&x.hairs>50),JSON.stringify(before))
+ sim.setEvents([{kind:'shave',day:365,leftMm:0,where:{locs:[g.id]}}]);const now=sim.growthOf(h.id);assert.ok(now.neighbours.length>=2&&now.neighbours.every(x=>x.id!==g.id),JSON.stringify(now.neighbours))
+ assert.ok(now.parted.broke>20,`${now.parted.broke} hairs were cut that had grown over to it`);assert.deepEqual(sim.growthOf(g.id).neighbours,[])
+ sim.undo();assert.deepEqual(sim.growthOf(h.id).neighbours,before,'taken back, they have grown together as before')
+})
 test('the card names the locs that it has grown together with, and the list of hairs says which ones cross',()=>{
  const sim=open(365,neglected),s=sim.settings,[h,g]=sim.strands,sum=sim.growthOf(h.id),list=sum.neighbours,row=list.find(x=>x.id===g.id),t=tiesOf(h,g,s)
  assert.ok(list.length>=3&&list.length<=9,`${list.length} neighbours`);assert.deepEqual(row,{id:g.id,hairs:t.hairs.length,joinedMm:t.joinedMm,holds:t.root});assert.ok(list.every((x,i)=>!i||x.holds<=list[i-1].holds))

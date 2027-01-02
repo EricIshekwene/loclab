@@ -171,7 +171,9 @@ export function opensTo(pair,ids,{force=hand.force,over=loaded,damp=0,speed=hand
  * @returns {{hairs:object[],hooks:number,grips:number[],most:number,root:number,joinedMm:number}} hairs = those that are wound round hairs of the other loc, with `rooted` = name of the loc they come from; hooks = hairs that only hook into the other loc with a coil; grips = force within `loaded` mm for every 5 mm of height; root = the first of them, most = the largest; joinedMm = length over which it is at least `joined.touching`
  */
 export function between(A,B,a,b,damp=0){
- const half=(loc,own,other)=>{const to=loc.plot.ids.indexOf(other);if(to<0)return {hairs:[],hooks:0,grips:[],far:0};const R=rulerOf(loc),list=crossing(loc,R,false,damp),mine=list.filter(x=>x.to===to);return {far:max(0,highest(mine)),hairs:mine.filter(x=>x.turns).map(x=>({...x,rooted:own,other})),hooks:mine.filter(x=>!x.turns).length,grips:gripsOf(loc,R,list)[to]}}
- const x=half(A,a,b),y=half(B,b,a),n=max(x.grips.length,y.grips.length),grips=Array.from({length:n},(_,i)=>(x.grips[i]??0)+(y.grips[i]??0)),close=grips.filter(f=>f>=joined.touching).length
+ // Beyond the end of the other loc there is nothing to cross into: what lay there was cut off or has come off.
+ const long=loc=>loc.body().reduce((mm,p)=>mm+p.long,0)
+ const half=(loc,own,other,end)=>{const to=loc.plot.ids.indexOf(other);if(to<0)return {hairs:[],hooks:0,grips:[],far:0};const R=rulerOf(loc),list=crossing(loc,R,false,damp).filter(x=>x.to!==to||x.height<=end),mine=list.filter(x=>x.to===to);return {far:max(0,highest(mine)),hairs:mine.filter(x=>x.turns).map(x=>({...x,rooted:own,other})),hooks:mine.filter(x=>!x.turns).length,grips:gripsOf(loc,R,list)[to]}}
+ const x=half(A,a,b,long(B)),y=half(B,b,a,long(A)),n=max(x.grips.length,y.grips.length),grips=Array.from({length:n},(_,i)=>(x.grips[i]??0)+(y.grips[i]??0)),close=grips.filter(f=>f>=joined.touching).length
  return {hairs:[...x.hairs,...y.hairs].sort((p,q)=>p.height-q.height),hooks:x.hooks+y.hooks,grips,root:grips[0]??0,most:max(0,...grips),joinedMm:close?min(5*(close-1)+loaded,max(x.far,y.far)):0}
 }

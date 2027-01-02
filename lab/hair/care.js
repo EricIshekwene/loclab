@@ -9,6 +9,8 @@ import {lasting} from './events.js'
 const {ceil,floor,max,min}=Math
 /** Kinds with which somebody separates the roots, or may do so by habit. */
 const parts=new Set(['separate','retwist','interlock','wash'])
+/** Number of the scissors among the tools that separate (`tools` in roots.js): clippers open a border as they do. */
+const scissors=3
 
 /** Shares the events of a case among the locs of a head, as long as it is parted in one way. Where that changes, see parting.js.
  * @param {object[]} events - result of `checkEvents` @param {{id:string,box:number[]}[]} sections - all locs of the head, also those that are not shown @param {(section:object)=>number} holes - how many hair holes a section has
@@ -30,8 +32,8 @@ export function careOf(events,sections,holes){
   }
   const give=(h,x)=>{if(!out.has(h.id))out.set(h.id,[]);out.get(h.id).push(Object.freeze(x))};if(e.kind==='combine'){for(const h of there){const own=there.filter(x=>adjacent(h,x)).map(x=>x.id);if(!own.length)throw new Error(`"${h.id}" does not stand beside the locs it should be combined with.`);give(h,{...item,with:own})}continue}
   there.forEach((h,i)=>{if(!shares||shares[i])give(h,shares?{...item,hairs:shares[i]}:item)})
-  // A hand that separates a loc takes hold of its neighbours too, and each loc only knows the hairs that go out from it.
-  if(where&&parts.has(e.kind))for(const h of sections){if(there.includes(h))continue;const from=there.filter(x=>adjacent(h,x)).map(x=>x.id);if(from.length)give(h,{id:e.id,day:e.day,kind:'separate',from,...(e.kind==='separate'?{force:e.force,liftMm:e.liftMm,tool:e.tool,damp:e.damp,speed:e.speed,every:e.every,times:e.times}:{after:e.kind,...(e.kind!=='wash'&&{tool:1})})})}
+  // A hand that separates a loc takes hold of its neighbours too, and clippers cut what has grown over from them. Each loc only knows the hairs that go out from it.
+  if(where&&(parts.has(e.kind)||e.kind==='shave'))for(const h of sections){if(there.includes(h))continue;const from=there.filter(x=>adjacent(h,x)).map(x=>x.id);if(from.length)give(h,{id:e.id,day:e.day,kind:'separate',from,...(e.kind==='shave'?{tool:scissors,liftMm:e.leftMm,every:e.every,times:e.times}:e.kind==='separate'?{force:e.force,liftMm:e.liftMm,tool:e.tool,damp:e.damp,speed:e.speed,every:e.every,times:e.times}:{after:e.kind,...(e.kind!=='wash'&&{tool:1})})})}
  }
  return out
 }
