@@ -1,7 +1,8 @@
 // What the locs look like on day 0.
 import type {ReactNode} from 'react'
 import {cn} from 'cn'
-import {patterns, settings, stageDiameters, stageLengths, stages} from '#lab/settings.js'
+import {unparted} from '#lab/grid.js'
+import {bounds, patterns, settings, stageDiameters, stageLengths, stages} from '#lab/settings.js'
 import {Card, closePanel, Folds, More} from '@/components/app/panel'
 import {StageMark} from '@/components/app/marks'
 import {LockButton, SettingRow, type Item} from '@/components/app/setting-row'
@@ -15,7 +16,7 @@ import {lab, useCase, useLab, useSetting} from '@/state/lab'
 // What the names of the stages and the partings mean.
 const stageHints = ['Fresh locs that have not locked yet', 'The first knots form and the locs swell', 'Mostly locked, and starting to hang', 'Firm and locked from the root to the tip', 'Years old, long and heavy']
   .map((text, i) => `${text}. ${(stageLengths as number[])[i]} mm long, ${(stageDiameters as number[])[i]} mm thick.`)
-const patternHints = ['The lines across meet, like tiles.', 'Every second column is shifted, like bricks.', 'Sections of different sizes, parted by eye.', 'Every loc gets the same number of hairs.']
+const patternHints = ['The lines across meet, like tiles.', 'Every second column is shifted, like bricks.', 'Sections of different sizes, parted by eye.', 'Every loc gets the same number of hairs.', 'No parts. Pieces differ much in size.']
 const vary = (settings as Item[]).filter(s => s.group === 'vary').map(s => s.key)
 
 export const HairPanel = ({className}: {className?: string}) => useSquare() ? <SquareHair className={className} /> : <LocHair className={className} />
@@ -34,13 +35,14 @@ function LocHair({className}: {className?: string}) {
   )
 }
 
-function Parting({children}: {children?: ReactNode}) {
-  const pattern = Number(useSetting('pattern') ?? 0)
+// The older locs always stand in parts.
+function Parting({own = false, children}: {own?: boolean; children?: ReactNode}) {
+  const pattern = Number(useSetting('pattern') ?? 0), [, last] = bounds('pattern', own)
   return (
     <More title="Parting" about="How the scalp is parted into squares">
       <div data-setting="pattern" className="mb-1 flex items-center"><span className="flex-1 text-sm">Pattern</span><LockButton name="pattern" label="Pattern" /></div>
       <ToggleGroup value={[String(pattern)]} onValueChange={([value]) => { if (value) void lab.apply({pattern: Number(value)}) }} className="w-full gap-1 rounded-full bg-muted p-1" aria-label="Parting pattern">
-        {(patterns as string[]).map((name, i) => <ToggleGroupItem key={name} value={String(i)} hint={patternHints[i]} className="h-8 flex-1 rounded-full text-muted-foreground aria-pressed:bg-accent aria-pressed:text-accent-foreground">{name}</ToggleGroupItem>)}
+        {(patterns as string[]).slice(0, last + 1).map((name, i) => <ToggleGroupItem key={name} value={String(i)} hint={patternHints[i]} className="h-8 flex-1 rounded-full text-muted-foreground aria-pressed:bg-accent aria-pressed:text-accent-foreground">{name}</ToggleGroupItem>)}
       </ToggleGroup>
       <p className={cn('mt-2 text-xs text-muted-foreground')}>Another pattern makes new locs. Values set for single locs are lost then.</p>
       {children}
@@ -48,10 +50,17 @@ function Parting({children}: {children?: ReactNode}) {
   )
 }
 
-// New parts can give a head more or fewer locs than it has started with.
+// Where there are no parts, none can be irregular.
+const Stray = () => Number(useSetting('pattern')) === unparted ? null : <SettingRow name="hair.partStray" />
+
+// Where clippers keep the hair short, their length asks for a value.
+const ShortHair = () => <><SettingRow name="hair.area" />{Number(useSetting('hair.area')) > 0 && <SettingRow name="hair.restMm" />}</>
+
+// New parts can give a head more or fewer locs than it has started with, and where the hair is kept short there are none.
 function LocsToday() {
-  const today = useCase(c => c.sections.length), start = useCase(c => Number(c.settings.count)), busy = useLab(s => !!s.making)
-  return !busy && today && today !== start ? <p className="mb-2 text-xs text-muted-foreground"><b className="tabular font-medium text-foreground">{today} locs today</b>, because of new parts. The head started with {start}.</p> : null
+  const today = useCase(c => c.sections.length), short = useCase(c => c.short) ?? 0, start = useCase(c => Number(c.settings.count)), busy = useLab(s => !!s.making)
+  if (busy || !today || today === start && !short) return null
+  return <p className="mb-2 text-xs text-muted-foreground"><b className="tabular font-medium text-foreground">{today - short} locs today</b>{today !== start && `, because of new parts. The head started with ${start}`}{short > 0 && `${today !== start ? '. On' : '. On the other'} ${short} sections the hair is kept short`}.</p>
 }
 
 // Locs that grow from day 0, hair by hair.
@@ -60,7 +69,7 @@ function GrownHair() {
   return <>
     <GrownRows on="hair" />
     {!pair && <><SettingRow name="count" /><LocsToday /></>}
-    <Folds holds={{...grownFolds('hair'), ...lies, Parting: ['pattern', 'hair.partStray', 'scatter']}}><GrownMore on="hair" /><HowTheyLie /><Parting><SettingRow name="hair.partStray" /><SettingRow name="scatter" /></Parting></Folds>
+    <Folds holds={{...grownFolds('hair'), ...lies, Parting: ['pattern', 'hair.partStray', 'hair.area', 'hair.restMm', 'scatter']}}><GrownMore on="hair" /><HowTheyLie /><Parting own><Stray /><ShortHair /><SettingRow name="scatter" /></Parting></Folds>
   </>
 }
 

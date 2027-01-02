@@ -51,7 +51,7 @@ export function checkedSettings(record) {
     const value = source[key]
     check(typeof value === typeof standard)
     if (typeof standard === 'number') {
-      const [low, high, step] = bounds(key), n = (value - low) / step
+      const [low, high, step] = bounds(key, record[switchKey] === true), n = (value - low) / step
       // Hair of the growth engine has no last day.
       if (key === 'ageDays' && record[switchKey] === true) check(Number.isSafeInteger(value) && value >= 0)
       else check(value >= low && value <= high && abs(n - round(n)) < 1e-6)

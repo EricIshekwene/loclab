@@ -14,7 +14,7 @@ import {eventsOf, kindsOf} from '@/state/events'
 import {saveJson} from '@/state/files'
 import {lab, useCase, useLab, useSettings} from '@/state/lab'
 import {about} from '@/state/time'
-import {bald, countsOf, grownFolds, GrownMore, GrownRows, lengthOf, share, sinceRetwist, useGrown, wide} from './grown'
+import {countsOf, grownFolds, GrownMore, GrownRows, lengthOf, noLoc, share, sinceRetwist, useGrown, wide} from './grown'
 import {RateFromStudy} from './rates'
 import {SquareGrowth, useSquare} from './square'
 
@@ -52,7 +52,7 @@ function GrownGrowth({className}: {className?: string}) {
       <div className="grid grid-cols-3 gap-1.5">
         <Stat label="New growth" value={loc ? loc.since.toFixed(1) : '–'} unit="mm" note={loc && sinceRetwist(loc)} hint="Hair grown since the last retwist, pulled straight" />
         <Stat label="Length" value={loc ? lengthOf(loc) : '–'} unit="mm" note={loc && wide(loc)} hint="From the skin to its end, hanging" />
-        <Stat label="Locked" value={loc && !bald(loc) ? Math.round(100 * loc.locked) : '–'} unit="%" note={loc && !bald(loc) && `${share(loc.half)} half locked`} hint="Part of the loc whose hairs hold each other. Locked: every 4 mm or closer. Half locked: every 4 to 10 mm." />
+        <Stat label="Locked" value={loc && !noLoc(loc) ? Math.round(100 * loc.locked) : '–'} unit="%" note={loc && !noLoc(loc) && `${share(loc.half)} half locked`} hint="Part of the loc whose hairs hold each other. Locked: every 4 mm or closer. Half locked: every 4 to 10 mm." />
       </div>
       <Note className="mt-1.5">{loc ? `Loc ${loc.id} on day ${day.toLocaleString('en')}. New growth counts as if it were pulled straight.` : 'Its hairs are being counted.'}{!selected && ' Choose another loc to see its growth.'}</Note>
 

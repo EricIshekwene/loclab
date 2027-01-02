@@ -42,11 +42,11 @@ export function recordOf(h,s,count=footprint(h,s).hairs){
 
 /** All locs of a head together, counted from their hairs.
  * @param {object[]} all - guides of the locs @param {object} s - settings of the case
- * @returns {{locs:object[],totals:object}} locs = `summaryOf` for each, with its id; totals: locs, holes, standing, growing, resting, empty, held, lost, lostMm [mm], grams; length and width as {least, middle, most} [mm]; stages = number of locs at each of the five stages of stages.js
+ * @returns {{locs:object[],totals:object}} locs = `summaryOf` for each section, with its id; totals: locs = how many of them are locs, short = those whose hair is kept short; of all of them together holes, standing, growing, resting, empty, held, lost, lostMm [mm], grams; of the locs alone length and width as {least, middle, most} [mm]; stages = number of locs at each of the five stages of stages.js
  */
 export function headOf(all,s){
- const locs=all.map(h=>({id:h.id,...summaryOf(h,s)})),sum=key=>locs.reduce((a,l)=>a+l[key],0),range=key=>{const l=locs.map(x=>x[key]).sort((a,b)=>a-b);return {least:l[0]??0,middle:l[l.length>>1]??0,most:l.at(-1)??0}},totals={locs:locs.length}
+ const locs=all.map(h=>({id:h.id,...summaryOf(h,s)})),sum=key=>locs.reduce((a,l)=>a+l[key],0),real=locs.filter(l=>!l.short),range=key=>{const l=real.map(x=>x[key]).sort((a,b)=>a-b);return {least:l[0]??0,middle:l[l.length>>1]??0,most:l.at(-1)??0}},totals={locs:real.length,short:locs.length-real.length}
  for(const key of ['holes','standing','growing','resting','empty','held','lost','lostMm','grams'])totals[key]=sum(key)
- totals.length=range('length');totals.width=range('width');totals.stages=Object.fromEntries(stageNames.map(n=>[n,0]));for(const l of locs)totals.stages[l.stage]++
+ totals.length=range('length');totals.width=range('width');totals.stages=Object.fromEntries(stageNames.map(n=>[n,0]));for(const l of real)totals.stages[l.stage]++
  return {locs,totals}
 }

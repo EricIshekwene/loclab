@@ -68,6 +68,7 @@ export const sources=Object.freeze({
  combed:from('three people of African descent who combed their hair every day, years after a haircut; how often it broke is calculated from its length','Khumalo 2006','https://www.healthday.com/healthpro-news/skin-health/daily-combing-of-african-hair-may-maintain-length-502431.html'),
  plucked:from('adults whose scalp was looked at every week; read in an article that quotes the study','Myers and Hamilton 1951','https://www.keratin.com/hair-biology/differences-in-human-hair-follicle-growth-rates-what-varies-why-it-varies-and-why-it-matters/'),
  counted:from('nothing to measure: length is taken away and counted','own calculation'),
+ faded:from('a style guide for men with Black hair, and a page that shows locs with a fade or an undercut','Luxe Digital; Mytour','https://luxe.digital/style/black-men-haircuts.md'),
  knots:from('three hairs of one European head, tied in knots','Chevalier 2017','http://nicochevalier.net/wp-content/uploads/2017/09/2017-NChevalier-Hair-on-Hair-Friction.pdf'),
  silk:from('80 strands of hair on silk and on cotton, tested for a seller of silk; satin was not tested','Mulberry Park Silks','https://ca.mulberryparksilks.com/blogs/mulberry/silk-pillowcases-lab-tested'),
  drying:from('a salon that dries locs, and an own calculation','Detroit House of Locs','https://detroithouseoflocs.com/blogs/how-to-dry-locs-thoroughly-prevent-dread-rot.html'),

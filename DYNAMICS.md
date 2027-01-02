@@ -32,7 +32,7 @@ The earlier base rate of 0.256 mm/day comes from the mean of a [38-person study]
 
 One day 90 retwist gathers 75% of the loose length above a 3 mm remainder. That transfers 14.868 mm into the bundle, leaving 7.956 mm loose. The fibre produced does not change. Separation adjusts lateral spread. Neither operation marks a crossing resolved.
 
-The projection, retwist fraction, remainder, 12% paused fraction, ±24% individual rate spread, synthetic root density and stage dimensions are scenario parameters. Earlier cases compare constant production rates and retain fixed pause draws. Existing saved poses made after day 90 with the former rule can have incompatible lengths. Recreate those from their settings. The current model has no measured matting kinetics, breakage, washing or schedule for maintenance. The series CSV separates the guide from the mean across all hairs, including paused hairs.
+The 12% paused fraction is the mean share of resting hairs of 427 people of African descent ([2016 study](https://doi.org/10.1684/ejd.2015.2726)). The projection, retwist fraction, remainder, ±24% individual rate spread, synthetic root density and stage dimensions are scenario parameters. Earlier cases compare constant production rates and retain fixed pause draws. Existing saved poses made after day 90 with the former rule can have incompatible lengths. Recreate those from their settings. The current model has no measured matting kinetics, breakage, washing or schedule for maintenance. The series CSV separates the guide from the mean across all hairs, including paused hairs.
 
 ## How a pulled loc, its roots and the scalp move
 

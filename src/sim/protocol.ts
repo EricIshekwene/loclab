@@ -32,6 +32,8 @@ export interface Row {
   root: [number, number, number]
   normal: [number, number, number]
   box: [number, number, number, number]
+  // Clippers keep the hair of this section short, so it is no loc.
+  short?: boolean
   // Beads, cuffs or rings on it: middle from the skin along the loc, half widths inside and outside, length [mm].
   beads?: {at: number; inner: number; outer: number; long: number}[]
   // Not a loc but a square of scalp with single hairs. Its line runs straight up to
@@ -140,6 +142,8 @@ export interface Grown {
   id: string
   day: number
   grown: number
+  // Length at which clippers keep this hair, in mm, 0 where it is a loc.
+  short: number
   length: number
   width: number
   grams: number
@@ -211,6 +215,8 @@ export interface CaseState {
   // Only in the view of the scalp.
   plot: Plot | null
   sections: string[]
+  // On so many of them clippers keep the hair short, so no loc stands there.
+  short: number
   staticPose: boolean
   playing: boolean
   changed: boolean

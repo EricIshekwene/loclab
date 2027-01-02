@@ -19,7 +19,7 @@ export const rootKeys=Object.freeze(['unitDensity','follicleTurn','hairWide','ha
 /** Does a case know the growth engine? Cases from before it have none of these settings and keep the hair they were saved with. */
 export const hasHair=settings=>settings[switchKey]!==undefined
 /** Variables that came after the first saved cases with grown locs. */
-const later=['separateBy','friction','waterUptake','before','beforeMm','sportHours','coverHours','coverWhat','headrest','flakes','sunHours','humidity','hardWater','dust','gravity','washWith','dryHow','oilWeekly','startGel','retwistGel','retwistPull','rootHold','startAbove','startAreas','whiteFrom']
+const later=['separateBy','friction','waterUptake','before','beforeMm','sportHours','coverHours','coverWhat','headrest','flakes','sunHours','humidity','hardWater','dust','gravity','washWith','dryHow','oilWeekly','startGel','retwistGel','retwistPull','rootHold','startAbove','startAreas','whiteFrom','partStray','area','restMm']
 /** Settings that have another name now. Until 1 January 2027 a case said how many hairs are white on day 0. Now it says at which age they begin to turn. */
 export const nowCalled=Object.freeze({[prefix+'whiteShare']:prefix+'whiteFrom'})
 /** Settings of a saved case with the usual value for every variable that did not exist yet when it was saved. White hair gets the age that gives as much of it on day 0; who had none gets none before the usual age. */

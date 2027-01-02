@@ -127,6 +127,10 @@ export const variables=Object.freeze([
  row('Care','start','Started as','',0,[0,9,1],{common:true,options:['Comb coils','Two-strand twists','Braids','Palm rolled','Interlocked','Left alone','Finger coils','Sponge coils','Backcombed','Crocheted'],spread:{law:'shares',shares:[.3,.25,.1,.08,.07,.07,.05,.02,.02,.04]},evidence:'input',...sources.choice,help:'How the locs were made on day 0. How often each is chosen was never counted: the shares for random heads are assumptions.'}),
  row('Care','partStray','Irregular parts','share',0,[0,1,.05],{spread:{law:'even',low:0,high:.6},evidence:assumption,...sources.nobody,
   help:'0 = clean. How far the parts stray from straight lines. At 1 a part can lie almost a third of a section beside its place, so some locs get more hair than others. Every head strays in its own way.'}),
+ row('Care','area','Locs on','',0,[0,4,1],{options:['The whole head','All but the nape','All but the sides','Only on top','All but one side'],spread:{law:'shares',shares:[.8,.04,.06,.06,.04]},evidence:'input',...sources.faded,
+  help:'Where the head has locs. The other hair is kept short by clippers. They cut along the parts, all of it to one length, so a fade from short to long is not made. How many people wear it like that was never counted: the shares for random heads are assumptions.'}),
+ row('Care','restMm','Rest of the hair','mm',3,[.5,25,.5],{spread:{law:'even',low:.5,high:13},evidence:professional,ids:'05-U03, U04',...sources.faded,
+  help:'How long the hair without locs is kept. Clippers cut it again every 17 days. A number 1 guard leaves 3 mm, and a barber is seen every two to three weeks.'}),
  row('Care','startGel','Gel for the start','g',20,[0,80,1],{spread:{law:'even',low:0,high:40},evidence:assumption,ids:'05-T40; 06-P18; 03-FRI-095, 096',...sources.startGel,
   help:'Gel that holds fresh coils and twists. For the whole head. It holds until it breaks or gets wet. That a little is used is the advice of makers of locs, how many grams is an assumption. Not for braids, interlocking, a hook, backcombing or hair that is left alone.'}),
  row('Care','washWith','Washed with','',1,[0,2,1],{options:['Water','Shampoo','Shampoo and conditioner'],spread:{law:'shares',shares:[.05,.65,.3]},evidence:assumption,ids:'03-FRI-032, 037; 07-LIF-W31, W33',...sources.knots,
@@ -146,6 +150,8 @@ export const variables=Object.freeze([
 ])
 /** The same list by name. */
 export const variable=Object.freeze(Object.fromEntries(variables.map(v=>[v.key,v])))
+/** Number of the start in which nobody does anything, in the options of `start`. */
+export const alone=variable.start.options.indexOf('Left alone')
 /** Values of the usual person: the middle of every row. */
 export const usual=Object.freeze(Object.fromEntries(variables.map(v=>[v.key,v.value])))
 /** Parts of the head against its mean: speed, density of visible hair, and growing time. @source 01-J03, J04 (427 people of African descent: crown, back at ear height, temple); growing time from the hairs at rest there, 10.1, 12.5 and 13.5 % (01-A05 to A08),

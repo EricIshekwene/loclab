@@ -13,8 +13,10 @@
 //   newpart          names of the regular grid with the new number, as in settings with that number; the same for `start` with a number
 //   combine          no name changes, and no section: both locs keep their roots. The same holds for hair from outside (`addhair`, `repair` in events.js), which has no root here
 import {adjacent,evenly,gridKey,overlap,partition,sameLocs,sectionAt,surface} from '../grid.js'
-import {careOf,until} from './care.js'
+import {keptAt,regionAt} from './areas.js'
+import {careOf,clippedTo,forLocs,until} from './care.js'
 import {countedBy} from './holes.js'
+import {valuesOf} from './settings.js'
 const {abs,cos,floor,hypot,max,min}=Math
 
 /** Can this event change how the head is parted? */
@@ -63,7 +65,7 @@ function named(cells,id,e){const c=cells.find(c=>c.id===id);if(!c)throw new Erro
  */
 export function erasOf(s,events,see){
  if(!see&&!events.some(changes))return [{event:null,cells:partition(s),own:events,before:[]}]
- const key=see?'':JSON.stringify([gridKey(s),s.width,s.depth,...(events.some(e=>sorts(e)&&e.pattern===evenly+1)?[s.seed,countedBy(s)]:[]),events]),eras=known.get(key)??[{event:null,cells:partition(s),own:[],before:[]}];if(known.has(key))return eras
+ const key=see?'':JSON.stringify([gridKey(s),s.width,s.depth,...(events.some(e=>sorts(e)&&e.pattern>evenly)?[s.seed,countedBy(s)]:[]),events]),eras=known.get(key)??[{event:null,cells:partition(s),own:[],before:[]}];if(known.has(key))return eras
  let one=new Map(),pattern=s.pattern // one: name -> names of the locs that somebody made one body with it
  const last=()=>eras.at(-1),tied=id=>[...one.get(id)??[]]
  /** Begins another parting. @param {object[]} next - its sections; one that is new has `from` = names of those it came from @param {(id:string)=>string[]} heirs - names that a loc has from now on @param {Map<string,object>} [goal] - see `moves` */
@@ -107,11 +109,11 @@ export const gridAt=(s,events=[],day=Infinity)=>events.some(changes)?erasOf(s,un
  *  the event that made it; from = those others, {cell, care, was, near, to}, each with what was done to it before; parts = cells of both halves of a split; `care` then begins with `heard` entries that were done to those others already
  */
 export function told(s,events,holes){
- let now=new Map()
+ let now=new Map();const v=valuesOf(s),kept=({box})=>keptAt(v,box)
  erasOf(s,events).forEach(({event,cells,own,before},i)=>{
-  const fresh=i?careOf(before,cells,holes):null,more=careOf(own,cells,holes),next=new Map()
+  const fresh=i?careOf(before,cells,holes,kept):null,more=careOf(own,cells,holes,kept),next=new Map()
   for(const cell of cells){
-   const old=(cell.born??0)===i?null:now.get(cell.id),begun=old?old.care:fresh?.get(cell.id)??[],add=more.get(cell.id)??[]
+   const old=(cell.born??0)===i?null:now.get(cell.id),mm=old?0:kept(cell),begun=old?old.care:[...mm?clippedTo(mm):[],...fresh?.get(cell.id)??[]],add=more.get(cell.id)??[]
    next.set(cell.id,{cell,care:add.length?[...begun,...add]:begun,was:old?old.was:i?{event,heard:begun.length,from:cell.from.map(({id,...more})=>({...now.get(id),...more})),...(cell.parts&&{parts:cell.parts.map(id=>cells.find(c=>c.id===id))})}:null})
   }
   now=next
@@ -120,6 +122,11 @@ export function told(s,events,holes){
 }
 /** Checks that every event, also one of a later day, names locs that are there on its day. @throws {Error} */
 export const checkNames=(s,events)=>{told(s,events,()=>1)}
+/** Is an event for locs aimed only at hair that is kept short? @param {object} s - settings @param {object[]} events - the whole list @param {object} e - one of them @returns {boolean} */
+export function missesLocs(s,events,e){
+ const v=valuesOf(s);if(!v.area||!e.where||!forLocs.has(e.kind))return false
+ const at=gridAt(s,events,e.day).filter(({id,box})=>e.where.locs?e.where.locs.includes(id):regionAt(box[0],box[1])===e.where.region);return at.length>0&&at.every(({box})=>keptAt(v,box)>0)
+}
 
 const sameBox=(a,b)=>a.every((x,i)=>abs(x-b[i])<1e-9),within=(box,[u,v])=>abs(u-box[0])<=abs(box[2])/2&&abs(v-box[1])<=box[3]/2
 /** What stays on a list when the head changes, or when something else on the list does. A loc is known by the piece of scalp on which it stands, so an event stays as long as the loc of that name stands on the same piece on that day. In the even parting the borders move with the hair of the head, and where parts stray with its chance: there it is enough when the middle of the loc still lies in its old section, except for single hairs. What is new on the list is not touched.

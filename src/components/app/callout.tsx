@@ -4,7 +4,7 @@ import {useEffect, useLayoutEffect, useRef} from 'react'
 import {ChevronRight, CornerDownLeft, Hand, Layers2, X, ZoomIn} from 'lucide-react'
 import {cn} from 'cn'
 import {Button} from '@/components/ui/button'
-import {bald, lengthOf, wide} from '@/panels/grown'
+import {noLoc, lengthOf, wide} from '@/panels/grown'
 import {lab, useCase, useLab} from '@/state/lab'
 import {hairName} from '@/state/names'
 import {hand} from '@/state/pointer'
@@ -116,7 +116,7 @@ export function Callout({small}: {small: boolean}) {
   const details = () => byHair && !square ? lab.showSetting('one hair', 'loc') : lab.show(open && !small ? null : 'loc')
   const name = byHair ? hairName(hair!) : `Loc ${id}`, long = grown ? Number(lengthOf(grown)) : growth?.length, free = grown?.root.loose ?? growth?.loose
   // Before the first hairs hold each other, all of a young loc is loose. Pulled straight that hair is longer than the loc.
-  const loose = free === undefined ? '' : grown && bald(grown) ? wide(grown) : grown && !grown.reached.bud ? 'all of it loose' : `${free.toFixed(1)} mm loose`
+  const loose = free === undefined ? '' : grown && noLoc(grown) ? wide(grown) : grown && !grown.reached.bud ? 'all of it loose' : `${free.toFixed(1)} mm loose`
   const brief = slow ? 'taking hold…' : peak || (beside ? '' : byHair ? pulls ? 'drag it' : '' : long ? `${Math.round(long)} mm` : ''), told = brief && <span className="ml-1.5 text-xs font-normal text-muted-foreground">{brief}</span>
   const leave = !byHair && <Button variant="ghost" size="icon-sm" className="rounded-full" onClick={() => lab.leave()} aria-label="Let go of this loc" hint="Let go of this loc" keys="Esc"><X /></Button>
   const back = byHair && <Hint text={square ? 'Put it back among the others' : 'Put it back into its loc'} side="top"><Button variant="ghost" size="icon-sm" className="rounded-full" onClick={() => void lab.call('putHairBack', id)} aria-label="Put the hair back"><CornerDownLeft /></Button></Hint>

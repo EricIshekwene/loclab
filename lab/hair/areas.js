@@ -2,7 +2,7 @@
 //
 // Three places were measured on 427 people of African descent (crown, back at ear height, temple). Everything between them is
 // a smooth change from one to the next, and at the named places it has exactly their value.
-import {areas} from './variables.js'
+import {alone,areas} from './variables.js'
 import {cos,exp,rise,sin} from './mathx.js'
 import {bell,draw,purposes as P} from './random.js'
 const {PI,abs,max,sqrt}=Math
@@ -58,6 +58,15 @@ export function regionAt(u,v){
  const x=u<0?-u:u;let best='',near=Infinity;for(const [name,a,b] of spots){const d=(x-a)**2+(v-b)**2;if(d<near){near=d;best=name}}
  return best==='temple'||best==='side'?(u<0?'left side':'right side'):best
 }
+
+/** Parts of the head on which the hair is kept short, for every choice of `area` in variables.js. */
+const short=[[],['nape'],['left side','right side'],['left side','right side','back','nape'],['right side']].map(list=>new Set(list))
+/** Length at which clippers keep the hair of a section, 0 where it is a loc. The clippers follow the parts, so a section is short when its middle lies in such a part of the head.
+ * @param {object} v - values of the person, see variables.js @param {number[]} box - of the section: u, v, width, height [rad] @returns {number} [mm]
+ */
+export const keptAt=(v,[a,b])=>short[v.area]?.has(regionAt(a,b))?v.restMm:0
+/** Values of a section whose hair is kept short. Nobody has made a loc of it, and nobody twists it or draws its roots apart; what is so short has grown since the last treatment. @param {object} v - values of the person @param {number} mm - length of this hair on day 0 */
+export const keptShort=(v,mm)=>({...v,start:alone,startMm:mm,startUneven:0,startAreas:0,startAbove:0,startGel:0,before:0,retwistEvery:0,separateBy:0})
 
 /** Share of the holes that hold no hair at a random moment.
  * @equation empty = chance x gap / (growing + resting + chance x gap), all as mean times; resting holds the days a ready hair waits (`ratesOf` in clock.js)

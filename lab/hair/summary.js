@@ -1,8 +1,10 @@
 // What a grown loc can say about itself today, in the words of the interface. Every number is counted from its hairs.
 import {footprint} from '../follicles.js'
+import {keptAt} from './areas.js'
 import {frizzOfShape} from './frizz.js'
 import {grownTo} from './grown.js'
 import {stagesOf} from './laws.js'
+import {valuesOf} from './settings.js'
 import {rootOf,stageOf} from './stages.js'
 
 const ends=new WeakMap()
@@ -12,7 +14,7 @@ function endOf(loc){const {off}=loc;if(!off)return null;if(!ends.has(off))ends.s
 /** A loc on the day of its case.
  * @param {object} h - section or guide of the loc: id, box, p, n @param {object} s - settings of the case @param {number} [count] - holes of the section
  * @returns {object}
- *  day; grown = growth of an average hair since day 0 [mm]
+ *  day; grown = growth of an average hair since day 0 [mm]; short = length at which clippers keep the hair of this section [mm], 0 where it is a loc. Of hair that is kept short nothing below says anything about a loc
  *  length, width [mm], 0 when there is no hair; grams = dry: its hair, what products and hard water have left on it, and its beads; the same weight that the motion engine moves (`gramsOf` in bending.js)
  *  holes, standing = hairs in the scalp, growing and resting among them, empty = holes without a hair today
  *  held = hairs that came out of the scalp and are still in the loc; parts = outer ends of hairs that broke, which lie in the loc beside the hair that they came from; lost = hairs that came out and fell away since day 0, lostMm = their length together [mm]; added = hairs in the loc that somebody worked in: from outside, or of an end that was put back
@@ -33,7 +35,7 @@ function endOf(loc){const {off}=loc;if(!off)return null;if(!ends.has(off))ends.s
 export function summaryOf(h,s,count=footprint(h,s).hairs){
  const {loc,shape}=grownTo(h,s,count),c=loc.counts(),day=loc.day,{washes,retwists}=loc.past,since=list=>list.length?day-list.at(-1):null
  const body=loc.body(),{name:word,stage:_,...reached}=stageOf(loc,body,c.standing),holds=c.length>0?body.reduce((sum,p)=>sum+p.holds*p.long,0)/body.reduce((sum,p)=>sum+p.long,0):Infinity
- return {day,grown:loc.skin,length:c.length>0?shape.length:0,width:c.width,grams:c.grams,holes:count,standing:c.standing,growing:c.growing,resting:c.standing-c.growing,empty:count-c.standing,held:c.held,parts:c.parts,lost:c.lost,lostMm:loc.lostMm,added:c.added,lastEnd:endOf(loc),worked:loc.worked,
+ return {day,grown:loc.skin,short:keptAt(valuesOf(s),h.box),length:c.length>0?shape.length:0,width:c.width,grams:c.grams,holes:count,standing:c.standing,growing:c.growing,resting:c.standing-c.growing,empty:count-c.standing,held:c.held,parts:c.parts,lost:c.lost,lostMm:loc.lostMm,added:c.added,lastEnd:endOf(loc),worked:loc.worked,
   fresh:shape.fresh,root:rootOf(body),washes:washes.length,retwists:retwists.length,sinceWash:since(washes),sinceRetwist:since(retwists),since:loc.skin-loc.clock.growth.at(retwists.at(-1)??0),loose:c.loose,half:c.half,locked:c.locked,parted:loc.parted,opening:loc.opening,wear:loc.wear,free:1/Math.max(1e-6,holds),stage:word,reached,limits:stagesOf}
 }
 

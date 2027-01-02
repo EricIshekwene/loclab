@@ -39,6 +39,44 @@ test('full: new parts change how many locs there are', async ({app}) => {
   expect(await locs(app)).toBe(30); await expect(today).toHaveCount(0)
 })
 
+// Where clippers keep the hair short there is no loc: the card counts the others, and what is short says so.
+test('full: locs on a part of the head only', async ({app}) => {
+  await app.given({'hair.on': true, count: 30, ageDays: 24}); await app.openCard('Hair'); await app.unfold('Parting')
+  const today = app.card.getByText('locs today'), rest = app.row('hair.restMm'), short = () => app.look(() => lab.case.short)
+  await expect(rest).toHaveCount(0); expect(await short()).toBe(0)
+  await app.row('hair.area').getByRole('combobox').click(); await app.page.getByRole('option', {name: 'Only on top'}).click(); await app.still()
+  expect(await app.value('hair.area')).toBe(3); expect(await locs(app)).toBe(30)
+  const kept = await short(); expect(kept).toBeGreaterThan(8); expect(kept).toBeLessThan(25)
+  await expect(today).toHaveText(new RegExp(`^${30 - kept} locs today`)); await expect(rest).toBeVisible()
+  await expect(app.page.getByText(new RegExp(`^${30 - kept} locs · about`))).toBeVisible({visible: !app.phone})
+  // Every section of the head is drawn, some with a loc and some with short hair.
+  const drawn = await app.look(() => lab.viewer.hair.locs.map(l => l.info.length)); expect(drawn.filter(mm => mm < 12).length).toBe(kept)
+  // Longer hair beside the locs, and back to locs all over.
+  await app.use('hair.restMm'); await app.look(() => lab.undo()); await app.look(() => lab.undo()); await app.still()
+  await expect(today).toHaveCount(0); await expect(rest).toHaveCount(0); expect(await short()).toBe(0)
+})
+
+// Somebody who leaves the hair alone has no parts, and the locs are of very different size.
+test('full: a head without parts', async ({app}) => {
+  await app.given({'hair.on': true, count: 30, ageDays: 1}); await app.openCard('Hair'); await app.unfold('Parting')
+  const none = app.card.getByRole('button', {name: 'None', exact: true})
+  await expect(app.row('hair.partStray')).toBeVisible()
+  await none.click(); await app.still()
+  expect(await app.value('pattern')).toBe(4); expect(await locs(app)).toBe(30)
+  // There is no part that could stray, and another head has other pieces.
+  await expect(app.row('hair.partStray')).toHaveCount(0)
+  // The older locs always stand in parts.
+  await app.toggle('hair.on', false); expect(await app.value('pattern')).toBe(0); await expect(none).toHaveCount(0)
+})
+
+// More locs than the older kind can have, and fewer.
+for (const count of [5, 300]) test(`full: ${count} locs`, async ({app}) => {
+  await app.given({'hair.on': true, count, ageDays: 1}); expect(await locs(app)).toBe(count)
+  await expect(app.page.getByText(new RegExp(`^${count} locs · about`))).toBeVisible({visible: !app.phone})
+  await app.openCard('Hair'); await app.toggle('hair.on', false)
+  expect(await app.value('count')).toBe(count < 24 ? 24 : 134); expect(await locs(app)).toBe(count < 24 ? 24 : 134)
+})
+
 // Full detail of 134 locs is 1,690 MB. From here nobody can see it.
 test('full: as much hair as the picture can show', async ({app}) => {
   await app.finished()

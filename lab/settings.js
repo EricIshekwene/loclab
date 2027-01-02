@@ -19,7 +19,7 @@ export const stages = ['Starter', 'Budding', 'Teen', 'Mature', 'Rooted']
 export const stageLengths = [42, 72, 109, 151, 206]
 export const stageCurls = [.8, .63, .46, .3, .21]
 export const stageDiameters = [6, 7, 7.5, 8, 9]
-export const patterns = ['Aligned', 'Staggered', 'Uneven', 'Even']
+export const patterns = ['Aligned', 'Staggered', 'Uneven', 'Even', 'None']
 
 const {rate, fibreDensity} = withTwins({'hair.growthSpeed': hairBase['hair.growthSpeed'], 'hair.density': hairBase['hair.density']}), twinsOfPerson = {rate, fibreDensity}
 // The complete set of values a new case starts from.
@@ -52,9 +52,10 @@ export const stock = (stage, patch = false) => ({
 const design = 'design', assumption = 'assumption', measured = 'measured'
 
 // The order of this list feeds the random draws of saved trial plans. Add new
-// settings to the second list, never in between.
+// settings to the second list, never in between. `older`: range of these draws and
+// of the older locs, where locs of their own hairs can have more.
 const drawn = [
-  {key: 'count', group: 'hair', label: 'Number of locs', min: 24, max: 134, step: 1, evidence: design,
+  {key: 'count', group: 'hair', label: 'Number of locs', min: 5, max: 800, step: 1, evidence: design, middle: 90, older: [24, 134],
     help: 'How many sections the scalp is parted into.', regrid: true},
   {key: 'diameter', group: 'hair', label: 'Thickness', unit: 'mm', min: 4, max: 12, step: .1, evidence: design,
     help: 'Usual width of a loc. “Thickness differences” makes some wider and some thinner.'},
@@ -141,6 +142,9 @@ export {hairBase, hairKeys, hairSettings, hasHair, withTwins}
 // And of the square in the view of the scalp, see lab/scalp/square-settings.js.
 export {places, squareKeys, squareSettings}
 export const setting = Object.fromEntries([...settings, ...scalpSettings, ...hairSettings, ...squareSettings].map(item => [item.key, item]))
+const ofOlder = Object.fromEntries(settings.filter(item => item.older).map(({older: [min, max], middle, ...item}) => [item.key, {...item, min, max}]))
+/** A setting as locs of their own hairs have it (`own`), or the older ones, which can have less of some. */
+export const settingOf = (key, own = true) => !own && ofOlder[key] || setting[key]
 
 export const switches = [
   {key: 'naturalLocking', label: 'Natural locking', help: 'Touching coils slowly bind, even without a retwist.', needs: ['arealRoots', 'coherentRoots']},
@@ -152,15 +156,19 @@ export const switches = [
 ]
 
 // [low, high, step] of everything the randomizer may draw, in the fixed order.
-export const specs = Object.fromEntries(drawn.map(({key, min, max, step}) => [key, [min, max, step]]))
+export const specs = Object.fromEntries(drawn.map(({key, min, max, step, older: [low, high] = [min, max]}) => [key, [low, high, step]]))
 export const lockable = ['stage', 'pattern', ...Object.keys(specs), ...scalpKeys, ...hairKeys]
 export const startingLocks = ['gravity', 'density', 'damping', 'stiffness', 'width', 'depth', ...startLocks]
 export const liveKeys = drawn.filter(item => item.live).map(item => item.key)
 
 const plain = {
-  cohesion: [0, 2, .05], stage: [0, 4, 1], pattern: [0, 3, 1], seed: [1, 2147483646, 1],
+  cohesion: [0, 2, .05], stage: [0, 4, 1], pattern: [0, 4, 1], seed: [1, 2147483646, 1],
   lengthKey: [0, 2147483646, 1], growthKey: [0, 2147483646, 1], productionKey: [0, 2147483646, 1],
 }
 const ofScalp = Object.fromEntries([...scalpSettings, ...hairSettings].map(({key, min, max, step}) => [key, [min, max, step]]))
-export const bounds = key => specs[key] ?? timeBounds[key] ?? wearBounds[key] ?? plain[key] ?? ofScalp[key]
+const possible = Object.fromEntries(drawn.map(({key, min, max, step}) => [key, [min, max, step]]))
+// The older locs all get nearly the same width, so they need sections of nearly the same size.
+const possibleOlder = {...specs, pattern: [0, patterns.length - 2, 1]}
+/** [low, high, step] of a setting, for locs of their own hairs or for the older ones. */
+export const bounds = (key, own = true) => (own ? possible : possibleOlder)[key] ?? timeBounds[key] ?? wearBounds[key] ?? plain[key] ?? ofScalp[key]
 export const longestDay = day[1]

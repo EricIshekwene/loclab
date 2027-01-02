@@ -33,6 +33,9 @@ const rootZone=6
 const placed2=2
 /** Hair that no hand has gathered is drawn together only slowly, because its holes stay where they are: a pelt leans in by at most this many mm per mm of height. @source assumption: then the hair at the edge runs at 45 degrees and its coils are stretched 1.4 times; in photos roots without care are a wide soft cone under a firm loc (research/PICTURES.md, new growth 21) */
 const lean=1
+/** Hair that nobody has gathered keeps its place above its own hole as long as it lies as loose as loose hair does. Tangles draw it together: from `own` of its loose width down it leaves that place, at `drawn` all of it has gone to the loc.
+ * Hair that is hardly longer than its way to the middle of the section can't get there: below `short` of these ways it stays in its place, from `long` of them on it goes wherever its loc takes it. @source assumption */
+const gathers={drawn:.6,own:.95,short:1,long:3}
 /** Where two locs have grown together their hair stays one sheet, but each loc shows in it as a ridge, further out more: so much of the way to the loc its hair has gone at the end of the sheet. @source assumption, read off photos of heads that nobody separated (joined roots 02 and 12) */
 const ridge=.25
 /** The free edge of such a sheet is no straight line: it is round, because the hair far from its loc leaves first, and ragged, because hair leaves it in tufts.
@@ -120,7 +123,7 @@ const swirlOf=({far,near,high,long})=>{let a=0,b=swirls.most;if(wayRound(far,nea
  *  fresh = loose hair next to the skin that no hand has laid and no other hair holds yet [mm of hair]
  *  gathered = place down to which a hand laid the hair last: with the last retwist or the start, -Infinity when none ever did; since = hair from the skin to there, for an average hair
  *  takes, height = place from which on the hair belongs to the loc, and how high over the skin that is [mm]. Between it and its hole a hair spans freely
- *  pelt = how much of the ungathered hair stands above its own hole instead of leaning over to the loc, 0 to 1: none while it is a free span, all of it once its neighbours hold it in place
+ *  pelt = how much of the ungathered hair stands above its own hole instead of leaning over to the loc, 0 to 1: none while it is a free span, all of it once its neighbours hold it in place, or when no hand ever gathered it
  *  phase, turns = how far the strands, and the felt that they became, have gone round the loc, seen from the skin, at every border [rad]. A twist that felts goes round less and less, and its hairs keep the side on which the twist left them. The strands of a braid swap sides, so its felt does not turn
  *  wide, rolled = width that the loc has with its pelt, and the one that it has when all hair is drawn in [mm]; joined = the locs that it has grown together with and how far from the skin [id, mm]; one = the locs that somebody has combined with it, and from where to where they are one body [id, mm, mm]; mat = where it comes out of the mat with them [mm over the skin], 0 without one
  */
@@ -140,11 +143,11 @@ export function shapeOf(loc,{at}){
  const top=min(n-1,floor(skin/piece)-floor(loc.at(0)/piece));let held=top;while(held>0&&loc.holds[held]<.1&&ord[held]<.5)held--
  const fresh=skin-min(skin,loc.at(held)+(held===top?0:piece))
  // Where the loc takes its hairs over: where a hand gathered them last, or nearer to the skin, where they hold each other.
- const {gathered}=loc,since=skin-gathered
- let takes=max(gathered,loc.at(0)),holds=0;for(let i=top;i>=0&&loc.at(i)+piece>gathered;i--){const more=loc.holds[i]*(min(skin,loc.at(i)+piece)-max(gathered,loc.at(i)));if(holds<placed2&&holds+more>=placed2)takes=max(takes,min(skin,loc.at(i)+piece-(placed2-holds)/loc.holds[i]));holds+=more}
- const pelt=rise(holds,placed2,2*placed2);held=max(0,min(top,ceil(takes/piece-1e-9)-1-floor(loc.at(0)/piece)))
+ const {gathered}=loc,alone=gathered===-Infinity,since=skin-gathered
+ let takes=max(gathered,loc.at(loc.end)),holds=0;for(let i=top;i>=0&&loc.at(i)+piece>gathered;i--){const more=loc.holds[i]*(min(skin,loc.at(i)+piece)-max(gathered,loc.at(i)));if(holds<placed2&&holds+more>=placed2)takes=max(takes,min(skin,loc.at(i)+piece-(placed2-holds)/loc.holds[i]));holds+=more}
+ const pelt=alone?1:rise(holds,placed2,2*placed2);held=max(loc.end,min(top,ceil(takes/piece-1e-9)-1-floor(loc.at(0)/piece)))
  let above=0;if(hairs.some(m=>m>.5))for(let x=takes;x<skin-1e-9;){const i=min(n-1,floor(x/piece+1e-9)-floor(loc.at(0)/piece)),end=min(skin,loc.at(i)+piece);above+=(end-x)/cont[i];x=end}
- const base=max(wide[held]/2,.5),height=max(above,.35*base)
+ const base=max(wide[held]/2,.5),height=alone?max(above,.05):max(above,.35*base)
  // The loc ends where only a few hairs go on. What is longer than that stands alone and has the free shape of a single hair.
  const last=min(held,loc.end)
  // Way from the skin to every border, and the turning of the strands that the start laid.
@@ -163,7 +166,8 @@ export function shapeOf(loc,{at}){
   }
  }
  const one=loc.plot.ids.map((id,q)=>{let from=Infinity,to=0;for(let i=n-1;i>=0;i--)if(loc.joins[i]>>>q&1&&s[i]>s[i+1]&&loc.hairs[i]>.5){from=min(from,max(height,s[i+1]));to=s[i]}return [id,from,to]}).filter(([,from,to])=>to>from)
- const S={loc,at,site,outer,inside,ridges,ridge,styleAt,n,skin,fresh,gathered,since,takes,pelt,height,base,held,swirl,s,phase,turns,wide,rolled:wide,pack,ord,cont,first,end:loc.at(last),length:s[0],one,joined:[],mat:0,windows:new Map()}
+ const S={loc,at,site,outer,inside,ridges,ridge,styleAt,n,skin,fresh,gathered,since,takes,pelt,height,base,held,swirl,s,phase,turns,wide,rolled:wide,pack,ord,cont,first,end:loc.at(last),length:s[0],one,joined:[],mat:0,calm:null,windows:new Map()}
+ if(alone)S.calm=calmOf(S)
  if(pelt>0)spread(S)
  S.beads=beadsOn(S)
  return S
@@ -174,7 +178,7 @@ function spread(S){
  for(let k=0;k<loc.count;k++){turned(S.site[k],S.turns[held],R/outer,xy);far[k]=hypot(at[2*k]-xy[0],at[2*k+1]-xy[1]);if(k<count)most=max(most,far[k])}
  S.top=heightAt(S,gathered);S.keep=keepOf(S);const high=S.joined.reduce((m,[,mm])=>max(m,mm),0)
  for(let i=0;i<n;i++){
-  const z=s[i];if(z>high+1.5*most/lean+1||!(S.first+i>gathered/piece))continue
+  const z=s[i];if(z>high+1.5*most/lean+1&&!(calmAt(S,z)>0)||!(S.first+i>gathered/piece))continue
   const r=rolled[i]/2;let sum=0;for(let k=0;k<count;k++){const e=standsAt(S,k,max(0,z));turned(S.site[k],S.turns[i],r/outer,xy);const [x,y]=xy,a=x+(at[2*k]-x)*e,b=y+(at[2*k+1]-y)*e;sum+=a*a+b*b}
   // A round loc of even density has the mean square distance R^2 / 2.
   wide[i]=max(rolled[i],2*sqrt(2*sum/count));if(wide[i]>0)pack[i]*=(rolled[i]/wide[i])**2
@@ -184,7 +188,19 @@ function spread(S){
 /** Height over the skin of a place, 0 below the skin [mm]. @param {object} S - result of `shapeOf` @param {number} x - number of the place, see loc.js */
 export function heightAt(S,x){const q=x/piece-S.first;if(!(q>0))return S.s[0];const i=min(S.n-1,floor(q));return max(0,S.s[i]+min(1,q-i)*(S.s[i+1]-S.s[i]))}
 /** How much hair k stands above its own hole at the height z, 0 to 1: in the sheet that the loc forms with its neighbours nearly all of it, above that less and less, because it leans in to the loc. */
-function standsAt(S,k,z){const keep=S.keep[k],end=min(keep+1.5*S.far[k]/lean+.5,S.top),from=max(0,min(keep,end-.6*S.far[k]));return S.pelt*(keep>0?1-ridge*min(1,z/keep):1)*(1-rise(z,from,max(end,from+.1)))}
+function standsAt(S,k,z){const keep=S.keep[k],end=min(keep+1.5*S.far[k]/lean+.5,S.top),from=max(0,min(keep,end-.6*S.far[k]));return S.pelt*max(calmAt(S,z),(keep>0?1-ridge*min(1,z/keep):1)*(1-rise(z,from,max(end,from+.1))))}
+/** How much of its place above its own hole the hair keeps that no hand has gathered, for every mm of height. @param {object} S - shape in the making
+ * @equation width against the loose width = sqrt(packing of loose hair / packing); on its way along the loc the place changes by at most `lean` mm per mm of height
+ */
+function calmOf(S){
+ const {loc,s,n}=S,across=max(.5,loc.wayIn),ways=(loc.skin-loc.at(loc.end))/across,stays=1-rise(ways,gathers.short,gathers.long),calm=new Float32Array(ceil(s[0])+2).fill(1),most=lean/across
+ for(let i=0;i<n;i++)if(s[i]>s[i+1]&&loc.hairs[i]>.5){const own=max(stays,rise(sqrt(loc.laws.packLoose/max(1e-9,loc.packing[i])),gathers.drawn,gathers.own));for(let z=floor(s[i+1]);z<=ceil(s[i]);z++)calm[z]=min(calm[z],own)}
+ for(let z=1;z<calm.length;z++)calm[z]=min(calm[z],calm[z-1]+most)
+ for(let z=calm.length-2;z>=0;z--)calm[z]=min(calm[z],calm[z+1]+most)
+ return calm
+}
+/** The same at any height, 0 for hair that a hand has gathered. */
+function calmAt(S,z){const c=S.calm;if(!c)return 0;const q=min(c.length-1.001,max(0,z)),i=floor(q);return c[i]+(q-i)*(c[i+1]-c[i])}
 /** Height up to which a loc has grown together with each of its neighbours [mm], as its own half of the hairs between them says it: `joined` of the shape, with their names.
  * @returns {Float32Array} for every hole that height, behind the borders near it; a hole in the middle follows the mean of all sides
  * @equation every 5 mm count as far as the 25 mm of loc around them hold what `joined.touching` asks for, half to twice of it gradually, and exactly that much counts half; from the skin on. Times (1 - round (far / farthest)^2) (1 - ragged tuft), see `edge`

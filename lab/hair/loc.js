@@ -312,7 +312,7 @@ export class Loc{
  twist(way,o={}){const r=retwists[way],now=twistOf(this,way,o);this.work(x=>{this.#way(way,now);x.retwist(way,0);this.#way(way,{...r,...this.#habit(way)})});strain(this,this.life.at(this.day).retwistPull??0)}
  /** Cuts so much off the end, measured along the loc [mm]. More than the loc is long leaves only what stands on the skin. @param {{keeps?:boolean}} [o] - does anybody keep the end? */
  cut(mm,{keeps=true}={}){
-  const x=this.placeFromTip(mm),g=this.clock.growth;if(keeps)this.off={day:this.day,mm:min(mm,this.tipTo(this.skin)),at:x,torn:false,was:this.#kept()};this.#bare(x);this.#with(p=>{this.#s[at.g0]=this.day;this.#g[0]=g.at(this.day);p.cut(x)});return this
+  const x=this.placeFromTip(mm),g=this.clock.growth;if(keeps)this.off={day:this.day,mm:min(mm,this.tipTo(this.skin)),at:x,torn:false,was:this.#kept()};this.#bare(x);this.#with(p=>{this.#s[at.g0]=this.day;this.#g[0]=g.at(this.day);p.cut(x)});return this.#stands()
  }
  /** It tears at a place. @param {number} x @param {number} [grip] - from this place outwards something holds every hair, see `strength` */
  rip(x,grip=-1e300){const off={day:this.day,mm:this.tipTo(x),at:x,torn:true,grip,was:this.#kept()},before=this.#s[at.cutMm];this.work(p=>p.rip(x,grip));if(this.#s[at.cutMm]>before){this.off=off;this.#bare(x)}return this}
@@ -325,7 +325,11 @@ export class Loc{
  /** The end that came off last, as a loc without roots, or null. Every hair of it is a fallen one. */
  get lastEnd(){const {off}=this;if(!off)return null;const l=this.another({care:[],state:off.was});l.#spare(l.fallenCount);l.#with(p=>p.outer(off.at,off.torn?1:0,off.grip??-1e300));return l.relay()}
  /** Clippers: every hair that stands in the skin keeps so many mm, and what was a loc is gone with all that hung on it. */
- shave(mm){this.off=null;this.#bare(Infinity);this.#with(p=>p.cut(0,mm));return this}
+ shave(mm){this.off=null;this.#bare(Infinity);this.#with(p=>p.cut(0,mm));return this.#stands()}
+ /** Hair that is now shorter than its way to the middle of the section stands above its own hole again, whatever a hand had gathered. */
+ #stands(){if(this.skin-this.at(this.end)<this.wayIn)this.#s[more.gathered]=-Infinity;return this}
+ /** Mean way of its holes to the middle of the section [mm]. */
+ get wayIn(){const {x,y}=this.plot,n=this.holes;let way=0;for(let k=0;k<n;k++)way+=sqrt(x[k]*x[k]+y[k]*y[k])/n;return way}
  /** Loose hair is made into a loc, today, in one of the ways of `starts`: what is loose along all of its length, and the looser the more. What is locked stays as it is. @param {number} way @param {{gel?:number}} [o] - gel for the whole head [g], for the ways that take some */
  begin(way,{gel=this.values.startGel??0}={}){
   const s=starts[way],mm=max(1,this.hair.subarray(0,this.size).reduce((a,b)=>a+b,0)/this.holes);if(s.order>0)this.work(x=>{this.#way(begins,{order:s.order,coil:s.coil,path:s.path,steady:s.pulled?s.steady:0,opens:s.pulled?s.opens:0,reach:1e9,comb:1,round:0,...(s.gel?gelOf(gel,this.values.density,mm):{})});x.retwist(begins,aboveOf(s,this.values))})

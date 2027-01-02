@@ -40,8 +40,8 @@ test('grown: switch', async ({app}) => {
 for (const [name, folds] of Object.entries({...cards, Hair: [...cards.Hair, 'How the locs lie']}))
   test(`grown: ${name.toLowerCase()} settings`, async ({app}) => {
     test.slow()
-    // On day 0 nothing has to grow again after each change.
-    await app.given({...on, ageDays: 0})
+    // On day 0 nothing has to grow again after each change. How short clippers keep the rest is only asked for where locs stand on a part of the head.
+    await app.given({...on, ageDays: 0, 'hair.area': 1})
     await app.openCard(name)
     for (const fold of folds) await app.unfold(fold)
     const own = key => key.startsWith('hair.') || ['variation', 'bend', 'part'].includes(key), keys = (await app.keysIn(app.card)).filter(own)
@@ -53,7 +53,7 @@ for (const [name, folds] of Object.entries({...cards, Hair: [...cards.Hair, 'How
   })
 
 test('grown: every setting has a place', async ({app}) => {
-  await app.given({...on, ageDays: 0})
+  await app.given({...on, ageDays: 0, 'hair.area': 1})
   const seen = []
   for (const [name, folds] of Object.entries(cards)) {
     await app.openCard(name)

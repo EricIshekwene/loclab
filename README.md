@@ -11,7 +11,7 @@ LocLab simulates locs on a head with tightly coiled (4C) hair: how they grow, ho
 | Full head | Two locs | Scalp |
 | --- | --- | --- |
 | [![The whole head](media/view-head.jpg)](media/view-head.jpg) | [![Two neighboring locs on a piece of scalp](media/view-locs.jpg)](media/view-locs.jpg) | [![A square of scalp with single hairs](media/view-scalp.jpg)](media/view-scalp.jpg) |
-| 24 to 134 locs. You can pull a loc. | Any two neighbors on a piece of scalp. You can pull a loc or one hair. | A square of scalp, 10 to 40 mm wide, where every hair stands in its own hole. You can pull a hair. |
+| 5 to 800 locs of real hairs, or 24 to 134 of the older kind. You can pull a loc. | Any two neighbors on a piece of scalp. You can pull a loc or one hair. | A square of scalp, 10 to 40 mm wide, where every hair stands in its own hole. You can pull a hair. |
 
 All three show the same head. What you change in one view is there in the next.
 
@@ -21,7 +21,7 @@ All three show the same head. What you change in one view is there in the next.
 
 **Plan care for a day.** In the card Growth, add a wash, a retwist, rain, a night, a cut, a hat, bleach, swimming, two locs that become one and more, 43 kinds in all. Each has its own values and a place on the head, tells what is known about it and who says so, and can come again every few days.
 
-**Change the hair and the head.** Every setting has one line that says what it does and where its value comes from. Lock what should stay, press **Randomize**, and undo it right beside the button. **Apply changes together** collects several changes and makes the hair once.
+**Change the hair and the head.** Real hairs can stand in straight parts, in parts that stray, or without any. The locs can cover the whole head or only a part of it, while clippers keep the rest short. Every setting has one line that says what it does and where its value comes from. Lock what should stay, press **Randomize**, and undo it right beside the button. **Apply changes together** collects several changes and makes the hair once.
 
 **Switch on real physics.** The hair hangs still until you press the play button beside the time track. Then it moves in real time, and a small bar says what your hand can do: pull a loc, pull a hair, turn the head. The label shows the force, and how far the skin rises. A loc swings home when you let go. A hair comes out by its root, snaps, or stays.
 

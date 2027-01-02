@@ -9,15 +9,15 @@ import {prefix} from './settings.js'
 import {variables} from './variables.js'
 const {hypot,max}=Math
 
-/** These say how much the locs of one head differ. They move no result of the head. */
-const unequal=new Set(['partStray'])
+/** These say how much the locs of one head differ, or what the hair beside them looks like. They move no result of the locs. */
+const unequal=new Set(['partStray','restMm'])
 /** Values that go into a result by their own size (bell, even), or by how many times larger they are (logbell). `count` is the number of locs of the head, the last two are the thickness of its hairs, which the living scalp keeps. */
 export const levers=Object.freeze([
  ...variables.filter(v=>movable(v)&&!unequal.has(v.key)).map(v=>({key:prefix+v.key,times:v.spread.law==='logbell'})),
  {key:'scalp.hairWide',times:true},{key:'scalp.hairThin',times:true},{key:'count',times:true},
 ])
 /** Values of which there are a few only, with their number. */
-export const choices=Object.freeze(variables.filter(v=>v.options&&v.key!=='sex').map(v=>({key:prefix+v.key,options:v.options.length})))
+export const choices=Object.freeze(variables.filter(v=>v.options&&v.key!=='sex'&&v.key!=='area').map(v=>({key:prefix+v.key,options:v.options.length})))
 /** A value in the scale in which it goes into a result. @param {{times:boolean}} lever @param {number} value */
 export const leverOf=({times},value)=>times?log(max(1e-6,value)):value
 

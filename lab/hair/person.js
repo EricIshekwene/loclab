@@ -1,7 +1,7 @@
 // A person: one value for every variable, drawn from the spreads that were measured, or locked.
 import {bellAt,draw,nameNumber,purposes as P,shareBelow} from './random.js'
 import {exp} from './mathx.js'
-import {variable,variables} from './variables.js'
+import {alone,variable,variables} from './variables.js'
 import {drawHead} from '../shape/population.js'
 const {floor,max,min,round}=Math
 
@@ -36,6 +36,15 @@ function drawn(v,seed,values,move=0){
  let n=0,x=once(0,0);while(n<40&&(x<v.min||x>v.max))x=once(++n,0)
  if(move)x=once(n,move);x=max(v.min,min(v.max,x));return v.step===1&&v.kind==='input'?round(x):x
 }
+
+/** How many locs people wear. Makers of locs count 20 to 50 thick ones on a head, 51 to 100 middle ones, up to 150 small ones and 150 to more than 400 thin ones. How many people wear which, nobody has counted. `freely` = share of those who leave their hair alone that also have no parts (assumption, nobody has counted it). */
+export const worn=Object.freeze({locs:110,spread:.45,least:5,most:800,freely:.75})
+/** Number of locs on the head of a random person.
+ * @equation 110 exp(.45 z), a whole number from 5 to 800 @param {number} seed - number of the person @returns {number} locs
+ */
+export const wornLocs=seed=>max(worn.least,min(worn.most,round(worn.locs*exp(worn.spread*bellAt(draw(seed,P.person,nameNumber('count'),0))))))
+/** Has a random person no parts? Only somebody who leaves the hair alone. @param {number} seed - number of the person @param {number} start - how the locs begin, see `start` in variables.js */
+export const partless=(seed,start)=>start===alone&&draw(seed,P.person,nameNumber('pattern'),0)<worn.freely
 
 /** The value of one row at a move of so many standard deviations, for a person whose other values are known. @param {string} key @param {number} seed @param {object} values - of the person @param {number} move */
 export const movedTo=(key,seed,values,move)=>drawn(variable[key],seed,values,move)

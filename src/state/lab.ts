@@ -226,8 +226,8 @@ class Lab {
     this.client = new SimClient({
       strands: message => {
         // Somebody has moved the camera by hand. Hair that was in the picture as a whole stays in it when it gets longer.
-        const whole = this.state.away && viewer.sees(), {rows} = message
-        store.set({shown: rows.length && !rows[0].plot ? {locs: rows.length, longMm: rows.reduce((sum, row) => sum + row.length, 0) / rows.length} : null})
+        const whole = this.state.away && viewer.sees(), {rows} = message, locs = rows.filter(row => !row.plot && !row.short)
+        store.set({shown: locs.length ? {locs: locs.length, longMm: locs.reduce((sum, row) => sum + row.length, 0) / locs.length} : null})
         if (message.preview && !rows[0]?.plot) { viewer.setStrands(message); this.follow(); return }
         const fresh = viewer.setStrands(this.onstrands(message)), scene = message.workspace + (message.settings.patch && message.workspace !== 'scalp' ? ':pair' : '')
         if (fresh) {

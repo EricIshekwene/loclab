@@ -32,7 +32,7 @@ const along=(l,name,from=0,to=Infinity)=>{let sum=0,long=0,at=0;const body=l.bod
 
 test('every input that was asked for has a place, and every place and every test that the list names exists',()=>{
  const titles=new Map(),titlesOf=file=>{if(!titles.has(file)){const text=readFileSync(new URL(`${file}.test.mjs`,import.meta.url),'utf8');titles.set(file,new Set([...text.matchAll(/^test\((['"`])(.*?)\1,/gm)].map(m=>m[2].replace(/\\'/g,"'"))))}return titles.get(file)},wrong=[]
- const there={value:([key,choice])=>{const v=variables.find(v=>v.key===key);return v&&(choice===undefined||(v.options?choice<v.options.length:choice>=v.min&&choice<=v.max))},setting:([key,choice])=>key in base&&(choice===undefined||choice<=(bounds[key]?.[1]??3)),scalp:([key])=>scalpSettings.some(x=>x.key===`scalp.${key}`),result:([key])=>results.some(r=>r.key===key),
+ const there={value:([key,choice])=>{const v=variables.find(v=>v.key===key);return v&&(choice===undefined||(v.options?choice<v.options.length:choice>=v.min&&choice<=v.max))},setting:([key,choice])=>key in base&&(choice===undefined||choice>=bounds(key)[0]&&choice<=bounds(key)[1]),scalp:([key])=>scalpSettings.some(x=>x.key===`scalp.${key}`),result:([key])=>results.some(r=>r.key===key),
   event:([kind,key,choice])=>{const k=eventKinds.find(k=>k.kind===kind&&k.ready),o=k?.options.find(o=>o.key===key);return k&&(key===undefined||o?.ready&&(choice===undefined||(o.options?choice<o.options.length:choice>=o.min&&choice<=o.max)))}}
  for(const {what,at,tests} of inputs){
   for(const [where,...rest] of at)if(!there[where]?.(rest))wrong.push(`${what}: there is no ${where} ${rest.join(' ')}`)

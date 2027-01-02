@@ -4,6 +4,7 @@ import {useState} from 'react'
 import {CircleCheck, EyeOff} from 'lucide-react'
 import {cn} from 'cn'
 import {splitFor} from '#lab/design.js'
+import {unparted} from '#lab/grid.js'
 import {lockable, patterns, stages} from '#lab/settings.js'
 import {Ask} from '@/components/app/ask'
 import {Hint} from '@/components/app/hint'
@@ -21,7 +22,7 @@ const scopes: [value: string, name: string, help: string][] = [
   ['seeds', 'Only the head', 'Twelve other heads with exactly these settings'],
   ['growth', 'Only the growth', 'This head, with other hairs resting and other speeds'],
 ]
-const place = (s: Settings) => Number(s.count) === 0 ? '' : `${whole(Number(s.count))} locs, ${String(patterns[Number(s.pattern)]).toLowerCase()}`
+const place = (s: Settings) => Number(s.count) === 0 ? '' : `${whole(Number(s.count))} locs, ${Number(s.pattern) === unparted ? 'no parts' : String(patterns[Number(s.pattern)]).toLowerCase()}`
 const source = ({input, scope, locked}: Plan) => `head ${input.seed}, day ${whole(Number(input.ageDays))}, ${place(input)}, ${input.diameter} mm thick${scope === 'growth' ? `, growth ${input.productionKey}` : ''}, ${locked} locked`
 
 // Why trials of the growth would all look the same, if they would.

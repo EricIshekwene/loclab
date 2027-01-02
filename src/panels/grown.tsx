@@ -17,7 +17,7 @@ const rows = hairSettings as (Item & {panel: string})[], name = (key: string) =>
 // Which of the engine's cards are on which card here.
 const cards: Record<string, Where> = {Head: 'head', Hair: 'hair', Growth: 'growth', Life: 'growth', Care: 'growth', Surroundings: 'growth'}
 // The first day and the parts belong to the hair, whatever card the engine puts them on.
-const firstDay = ['start', 'startMm', 'startUneven', 'startAreas', 'startAbove', 'startGel', 'partStray'].map(name)
+const firstDay = ['start', 'startMm', 'startUneven', 'startAreas', 'startAbove', 'startGel', 'partStray', 'area', 'restMm'].map(name)
 export const cardOf = (key: string): Where => firstDay.includes(key) ? 'hair' : cards[rows.find(r => r.key === key)?.panel ?? ''] ?? 'growth'
 
 const layout: Record<Where, {top: string[]; folds: Fold[]}> = {
@@ -43,8 +43,8 @@ const layout: Record<Where, {top: string[]; folds: Fold[]}> = {
     ],
   },
 }
-// The row for irregular parts stands below the pattern, in hair.tsx.
-const placed = new Set([name('partStray'), ...Object.values(layout).flatMap(({top, folds}) => [...top, ...folds.flatMap(f => f.keys)])])
+// The rows for irregular parts and for hair that is kept short stand below the pattern, in hair.tsx.
+const placed = new Set([...['partStray', 'area', 'restMm'].map(name), ...Object.values(layout).flatMap(({top, folds}) => [...top, ...folds.flatMap(f => f.keys)])])
 for (const {key, common} of rows) if (!placed.has(key)) {
   const {top, folds} = layout[cardOf(key)]
   if (common || !folds.length) top.push(key); else folds.at(-1)!.keys.push(key)
@@ -71,22 +71,24 @@ export const HowTheyLie = () => <More title="How the locs lie">{lying.map(key =>
 
 // After clippers at 0 mm, or on a bald patch, a loc can be without a single hair. Nothing can be measured on it then.
 export const bald = (g: Grown) => !(g.width > 0)
+// Hair that clippers keep short is no loc either: it has a length, but no width and no stage.
+export const noLoc = (g: Grown) => bald(g) || g.short > 0
 export const lengthOf = (g: Grown) => bald(g) ? '0' : g.length.toFixed(0)
-export const wide = (g: Grown) => bald(g) ? 'no hair is left' : `${g.width.toFixed(1)} mm wide`
+export const wide = (g: Grown) => bald(g) ? 'no hair is left' : g.short ? 'kept short, no loc' : `${g.width.toFixed(1)} mm wide`
 export const share = (value: number) => Number.isFinite(value) ? `${Math.round(100 * value)}%` : '–'
 // A share of a loc that is not there is no number.
-const partOf = (g: Grown, value: number) => bald(g) ? '–' : share(value)
+const partOf = (g: Grown, value: number) => noLoc(g) ? '–' : share(value)
 const days = (n: number) => n === 0 ? 'today' : n === 1 ? 'yesterday' : `${whole(n)} days ago`
 export const sinceRetwist = ({sinceRetwist: n, day}: Grown) => day === 0 ? 'at the start' : n === null ? 'no retwist yet' : `retwist ${days(n)}`
 // Why a loc has the word for its stage: what it still waits for, as the rules in lab/hair/stages.js count it.
-const reasonOf = (g: Grown) => bald(g) ? 'no hair is left' : reached(g)
+const reasonOf = (g: Grown) => bald(g) ? 'no hair is left' : g.short ? `clippers keep ${mm(g.short)}` : reached(g)
 const reached = ({stage, reached: {half, locked, firm, closed}}: Grown) => stage === 'Starter' ? 'no bud yet'
   : stage === 'Budding' ? `${share(half)} holds in the wash`
   : stage === 'Teen' ? closed ? `${share(locked)} locked` : 'its end is open'
   : `${share(firm)} firm`
 // Everything that a loc can say about itself, counted from its hairs.
 export const countsOf = (g: Grown): Reading[] => [
-  ['Stage', g.stage, reasonOf(g)],
+  ['Stage', g.short ? 'No loc' : g.stage, reasonOf(g)],
   ['Length', `${bald(g) ? '0' : g.length.toFixed(1)} mm`, wide(g)],
   ['Weight, dry', `${g.grams.toFixed(2)} g`],
   ['Hairs in the scalp', whole(g.standing), `${whole(g.growing)} growing`],

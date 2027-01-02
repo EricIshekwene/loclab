@@ -21,6 +21,7 @@ import {adjacent,evenly,gridKey,partition} from '../grid.js'
 import {scalpBase,scalpOf} from '../scalp/settings.js'
 import {countHoles,holeRecords,unitField,unitsInside} from '../scalp/follicle.js'
 import {countedBy,headOf} from './holes.js'
+import {keptAt,keptShort} from './areas.js'
 import {Schedule} from './care.js'
 import {Clock,phases} from './clock.js'
 import {lasting} from './events.js'
@@ -95,13 +96,13 @@ export function sectionOf(h,s,expected){
 }
 /** Holes of a section, its axes, and all that `new Loc` asks for about it. */
 function layOut(h,s,expected){
- const v=valuesOf(s),scalp=scalpOf(s),fine=refined(s)
+ const person=valuesOf(s),short=keptAt(person,h.box),v=short?keptShort(person,short):person,scalp=scalpOf(s),fine=refined(s)
  const records=holesAt(h.box,s,{refine:fine}),{count}=records;if(expected!==undefined&&expected!==count||!count)throw RangeError(`${h.id} has ${count} holes, not ${expected}`)
  know(placeOn(h,s),count)
  const n=h.n,a=across([1,0,0],n)??across([0,1,0],n),b=cross(n,a),at=new Float64Array(2*count),rise=new Float64Array(count)
  for(let k=0;k<count;k++){let x=0,y=0,z=0;for(let c=0;c<3;c++){const d=records.position[3*k+c]-h.p[c];x+=d*a[c];y+=d*b[c];z+=d*n[c]}at[2*k]=x;at[2*k+1]=y;rise[k]=z}
  let area=0;for(let k=0;k<count;k++)area+=PI/4*records.wide[k]*records.thin[k]/1e6/count
- const given={seed:s.seed,id:number(h.id),values:v,count,who:holesOf(records),wide:records.wide,thin:records.thin,run:runs(at,count,usualHalf(count,area),pulled(v)),...speedsOf(records,scalp,v,s.seed),plot:plotOf(records,h.box,around(h,s)),stiff:bendOf(s)/slide.bend,firm:firmOf(s),normal:n,life:lifeOf(s.seed,v,[])}
+ const given={seed:s.seed,id:number(h.id),values:v,count,who:holesOf(records),wide:records.wide,thin:records.thin,run:runs(at,count,usualHalf(count,area),pulled(v)),...speedsOf(records,scalp,v,s.seed),plot:plotOf(records,h.box,besideLocs(h,s)),stiff:bendOf(s)/slide.bend,firm:firmOf(s),normal:n,life:lifeOf(s.seed,v,[])}
  return {records,rows:records,given,at,axes:{side:a,along:b,out:n},dip:bowl(at,rise,count)}
 }
 /** Number of a section from its name (L01.06, R01.06 …), so that every loc has draws of its own on every parting. */
@@ -118,6 +119,8 @@ const bowl=(at,rise,count)=>fit(count,k=>{const x=at[2*k],y=at[2*k+1];return [x*
 /** Sections that share a border with this one, see `adjacent` in lab/grid.js; none when the settings do not say how the head is parted. The parting of the last case is kept. */
 let parted={key:'',all:[]}
 function around(h,s){if(h.near)return h.near;if(!(s.count>0))return [];const key=gridKey(s);if(parted.key!==key)parted={key,all:partition(s)};return parted.all.filter(x=>adjacent(h,x))}
+/** Those of them that are locs. Hair grows over to no section whose hair is kept short, and from none. */
+function besideLocs(h,s){const v=valuesOf(s),all=around(h,s);return v.area?all.filter(x=>!keptAt(v,x.box)):all}
 
 const none=Object.freeze([])
 /** Goes on with a loc for which more was asked since. Only what is new on its present day has to be done now.
@@ -177,8 +180,8 @@ export const hasBegun=(h,s)=>!h.was||!!kept.get(keyOf(h,s))?.begun
 /** Makes the loc of a section out of those that were there before. All of them are grown up to that day, each with what was done to it until then. */
 function remade(S,h,s){
  const {day,event:e,from,parts,heard}=h.was,old=from.map(p=>({loc:locOn(p,s,undefined,day).loc,id:p.id,box:p.box,near:p.near,to:p.to,body:true})),given=T=>({...T.given,life:old[0].loc.life,care:[]})
- if(old.some(p=>p.to))return sortedTo({given:given(S),box:h.box,near:h.near,parents:old,stands:box=>standOn(box,s),day,event:e,heard:h.care?.slice(0,heard)??none})
- if(!parts)return regroup({given:given(S),box:h.box,near:h.near,parents:old,takes:()=>true})
+ if(old.some(p=>p.to))return sortedTo({given:given(S),box:h.box,near:besideLocs(h,s),parents:old,stands:box=>standOn(box,s),day,event:e,heard:h.care?.slice(0,heard)??none})
+ if(!parts)return regroup({given:given(S),box:h.box,near:besideLocs(h,s),parents:old,takes:()=>true})
  // Two halves of one loc. Each gets the hairs of its own holes, and the hand pulls them apart as far as it gets. Both are needed to see how far that is. Hair without a hole in the old section goes with the half on whose side it lies.
  const [P]=old,sides=parts.map(x=>x.id===h.id?S:layOut({...x,was:h.was},s)),whose=sides.map(T=>new Set(T.given.who)),{over,cuts}=tools[e.tool],{holes,who,across,along,plot}=P.loc
  const near=k=>{const u=P.box[0]+across[k]*abs(P.box[2])/plot.width,v=P.box[1]+along[k]*P.box[3]/plot.depth,far=parts.map(({box:[p,q,w,l]})=>hypot(max(0,abs(u-p)-abs(w)/2),max(0,abs(v-q)-l/2)));return far[1]<far[0]?1:0}
