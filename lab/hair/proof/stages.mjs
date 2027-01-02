@@ -1,15 +1,14 @@
 // How a loc comes to be, and when: the five words of stages.js read off from locs of random people, with what the trade says beside it.
 //
 // Nothing in the engine knows a stage or a month. The times of the trade are experience, not measurements ("No study has measured
-// locking time", 05-T12), and the laws of growth were not set with them. One number was: how long windings of looser hair last
-// (`curlSprings` in agents.js).
+// locking time", 05-T12), and no number of the engine was set with them.
 //
 //   node lab/hair/proof/stages.mjs           nine kinds of start and hair, 24 people each, two locs of each, three years; about five minutes
 //   node lab/hair/proof/stages.mjs quick     6 people each
 import {sectionsOf} from '../../design.js'
 import {grownTo} from '../grown.js'
 import {Loc} from '../loc.js'
-import {isBud,rules,stageNames,stageOf} from '../stages.js'
+import {budOf,rules,stageNames,stageOf} from '../stages.js'
 import {apart,finish,mark,middle,personCase,table} from './tools.mjs'
 const {floor,max,min}=Math,quick=process.argv.includes('quick'),month=365.25/12,last=1110
 const curl=(turnMm,coilRise)=>({turnMm,coilRise})
@@ -46,8 +45,8 @@ function follow(kind,seed){
    if(row.long===undefined&&d>row.shortDay&&c.length>1.1*row.length0)row.long=d
    if(r.bud&&row.bud===undefined){
     // Where the first bud is, from the end (0) to the skin (1), and how wide it is against the places a few millimetres beside it.
-    const b=l.body(),all=b.reduce((a,p)=>a+p.long,0);let z=0,best=null;const at=b.map(p=>{const m=z+p.long/2;z+=p.long;return m});b.forEach((p,i)=>{if(isBud(l,p)&&(!best||p.free<best.p.free))best={p,z:at[i]}})
-    if(best){const beside=b.filter((p,i)=>Math.abs(at[i]-best.z)>2.5&&Math.abs(at[i]-best.z)<6).map(p=>p.wide);row.bud={place:best.z/all,wider:beside.length?best.p.wide/middle(beside):null}}
+    const b=l.body(),all=b.reduce((a,p)=>a+p.long,0),bud=budOf(l,b);let z=0;const at=b.map(p=>{const m=z+p.long/2;z+=p.long;return m})
+    if(bud){const beside=b.filter((p,i)=>(i<bud.from||i>bud.to)&&Math.min(Math.abs(at[i]-at[bud.from]),Math.abs(at[i]-at[bud.to]))<4).map(p=>p.wide);row.bud={place:(at[bud.from]+at[bud.to])/2/all,wider:beside.length?middle(b.slice(bud.from,bud.to+1).map(p=>p.wide))/middle(beside):null}}
    }
    for(const at of [183,365,730,1095])if(d<=at&&at-d<15){row[`at${at}`]={length:c.length,width:c.width,grams:c.grams,hairs:c.hairs,locked:c.locked,dense:c.grams/(Math.PI/4*c.width*c.width*c.length*1e-3)}}
   }
@@ -83,6 +82,8 @@ inside('comb coils, tight coils',r=>r.first[4],18,24,'rooted (05-S13)')
 inside('comb coils, 4B',r=>r.first[1],3,4,'first bud, 4A and 4B (05-T38), here 4B')
 inside('comb coils, 4A',r=>r.first[1],3,4,'first bud, 4A and 4B (05-T38), here 4A')
 inside('comb coils, 3C',r=>r.first[1],5,12,'first bud, 3C and looser (05-S03)')
+inside('comb coils, 4B',r=>r.first[3],8,12,'mature, 4A and 4B (05-T38), here 4B')
+inside('comb coils, 4A',r=>r.first[3],8,12,'mature, 4A and 4B (05-T38), here 4A')
 inside('comb coils, 3C',r=>r.first[3],12,36,'mature, 3C: "12 to 18 months or longer" (05-T39)')
 inside('left alone, tight coils',r=>r.first[1],.7,6,'first bud, left alone (05-T47, T48)')
 inside('left alone, tight coils',r=>r.first[3],12,36,'mature, left alone (05-S12)')

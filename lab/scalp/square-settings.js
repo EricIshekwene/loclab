@@ -35,7 +35,7 @@ export const squareKeys = squareSettings.map(item => item.key)
  */
 export const squareUses = [
   'width', 'depth',
-  ...['age', 'turnMm', 'coilRise', 'density', 'newHairMm', 'thinning', 'whiteShare', 'growthSpeed', 'growMonths', 'growSpread', 'shortShare', 'restMonths', 'restSpread', 'fallDays',
+  ...['age', 'turnMm', 'coilRise', 'density', 'newHairMm', 'thinning', 'whiteFrom', 'growthSpeed', 'growMonths', 'growSpread', 'shortShare', 'restMonths', 'restSpread', 'fallDays',
     'gapChance', 'gapMonths', 'gapSpread', 'holeLoss', 'speedSpread', 'speedThickness', 'season', 'startDayOfYear', 'oldSlowing'].map(key => 'hair.' + key),
 ]
 

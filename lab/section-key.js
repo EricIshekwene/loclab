@@ -16,8 +16,15 @@
 // 15: every loc hangs down to rest by its own weight (lab/scalp/hang.js), and a loc of
 // real hairs tells how far up its root hairs are fixed. 16: new laws of growth, in which a
 // firm loc goes on getting firmer and bad luck of a place passes; loose ends, added hair,
-// beads and worked roots are drawn as what was done to them asks.
-export const generatorVersion = 16
+// beads and worked roots are drawn as what was done to them asks. 17: the laws of growth
+// once more, now that a walk bends a loc less than a pillow does; a loc is white from the root,
+// falls off when its roots no longer bear it, hangs as one body with those it was made one
+// with, and holds hair from outside with its own curl. 18: each hairstyle holds a loc in its
+// own way, a crochet hook works only where it is meant to, and how stiff the hair of a head is
+// counts while it grows.
+export const generatorVersion = 18
+
+import {rootKeys, switchKey} from './hair/settings.js'
 
 // Settings that never reach the hair geometry of a section.
 const unrelated = ['patch', 'cross', 'slack', 'gravity', 'stiffness', 'density', 'damping']
@@ -87,6 +94,8 @@ export const appearanceOf = settings => {
   for (const key of unrelated) delete seen[key]
   // The living scalp moves the hairs that are there. It never changes them.
   for (const key of Object.keys(seen)) if (key.startsWith('scalp.')) delete seen[key]
+  // But a loc of real hairs is made of hairs as thick, as stiff and as steep as the skin has them.
+  if (settings[switchKey] === true) seen.roots = rootKeys.map(key => settings[key])
   // Old cases without individual roots sample a crop more finely than a head.
   if (!settings.arealRoots) seen.patch = settings.patch
   return JSON.stringify(seen)

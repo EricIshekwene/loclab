@@ -22,7 +22,7 @@ export const usualCase=(more={})=>({...all,...more})
 /** Settings of a grown case for a random person: hair, growth, life, care and scalp are drawn from the measured spreads.
  * @param {number} seed @param {{locked?:object,checking?:boolean}} [o] - `locked` = values of the person by name; `checking` = open the heads that are kept aside */
 export function personCase(seed,{locked={},checking=false,...more}={}){
- const person=drawPerson(seed,{locked,checking})
+ const person=drawPerson(seed,{locked:{area:0,...locked},checking})
  return {...all,...drawScalp(all,new Set(),seed),...settingsOf(person),seed,...more}
 }
 /** All locs of a head, as the engine gets them. */

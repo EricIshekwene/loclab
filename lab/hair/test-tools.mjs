@@ -43,7 +43,7 @@ export function checkTangles(l,what=''){
   const t=l.tangle(j),[a,b]=[t.a,t.b].map(h=>l.hairAt(h)),say=`${what} day ${l.day}, tangle ${j}: ${JSON.stringify(t)}`;assert.ok(t.a<hairs&&t.b<hairs,say);assert.notEqual(a.k,b.k,`${say}: two hairs of one hole`)
   for(const h of [a,b])assert.ok(t.place>=h.tip-1e-3&&t.place<=h.root+1e-3,`${say}: not on its hair, ${h.tip} to ${h.root}`)
   assert.ok(t.since>=0&&t.since<=l.day,`${say}: from the future`);assert.ok(t.to<l.plot.ids.length,`${say}: no such neighbour`);assert.ok(t.place>=was,`${say}: out of order`);was=t.place
-  for(const h of [t.a,t.b]){const key=h+' '+t.place;assert.ok(!on.has(key),`${say}: two at one place`);on.set(key,j)}
+  if(t.kind!=='hook')for(const h of [t.a,t.b]){const key=h+' '+t.place;assert.ok(!on.has(key),`${say}: two windings at one place`);on.set(key,j)}
   const i=Math.max(0,Math.min(l.size-1,Math.floor(t.place/2+1e-12)-l.at(0)/2));piece[i]++;hooked[i]+=t.kind==='hook';out[t.kind]++;if(t.knot){out.knots++;assert.notEqual(t.kind,'hook',`${say}: a hook with a knot`)}
  }
  for(let i=0;i<l.size;i++){assert.equal(l.tangled[i],piece[i],`${what} day ${l.day}: tangles of piece ${i}`);assert.equal(l.hooked[i],hooked[i],`${what} day ${l.day}: hooks of piece ${i}`);}

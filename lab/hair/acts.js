@@ -5,7 +5,7 @@
 // roots.js (what a hand draws apart). Where one of them takes a number of its own, it says where that comes from.
 import {lengthen,mend} from './added.js'
 import {conditioned,drying,heated,hotAir,lime,pool,products,rootPull,tension,treat,treatments,washes} from './agents.js'
-import {strokesOf,sweat,sweatMm,washing} from './life.js'
+import {strokesOf,styled,sweat,sweatMm,washing} from './life.js'
 import {hookedPerMm} from './loc.js'
 import {exp,pow} from './mathx.js'
 import {draw,purposes as P} from './random.js'
@@ -80,27 +80,33 @@ export const acts={
  // ---------------------------------------------------------------- life
  sleep(){}, // the strokes of this night take the place of the usual ones, see `#days` in loc.js
  habits(){}, // life.js
+ surroundings(){}, // life.js
  lice(){}, // life.js: weeks of scratching
  move(l,e){l.act({wet:sweat(e),seeps:sweatMm,strokes:strokesOf.moving(e)})},
  hat(l,e){l.act({strokes:strokesOf.covered(e)})},
  style(l,e){
-  l.act({strokes:strokesOf.tied(e)});strain(l,e.tightness/tension.pull*min(1,e.hours/24))
-  // A band or a pin holds the loc at one place, rubs the scales off there and presses it flat.
-  const i=l.pieceAt(l.placeFromSkin(e.what===0?bandMm:20)),rubs=60*e.hours;for(let j=max(0,i-1);j<=min(l.size-1,i+1);j++){l.worn[j]+=scales.perStroke*rubs;l.flat[j]+=max(0,.4-l.flat[j])*(1-exp(-e.hours/48))}
-  tug(l,e.tightness,l.at(i))
+  let long=0;for(let i=0;i<l.size;i++)long+=l.longAt(i)
+  // A loc that is too short for the band stays out of the hairstyle.
+  const hold=styled(e.what,l.normal,long);if(!hold)return
+  l.act({strokes:strokesOf.tied({...e,...hold})});strain(l,e.tightness/tension.pull*min(1,e.hours/24))
+  // A band holds the loc at one place, rubs the scales off there and presses it flat.
+  const {band,pulls}=hold,rubs=60*e.hours;if(band){const i=l.pieceAt(l.placeFromSkin(band));for(let j=max(0,i-1);j<=min(l.size-1,i+1);j++){l.worn[j]+=scales.perStroke*rubs;l.flat[j]+=max(0,.4-l.flat[j])*(1-exp(-e.hours/48))}}
+  tug(l,e.tightness,l.at(l.pieceAt(l.placeFromSkin(pulls))))
  },
  // ---------------------------------------------------------------- care
  separate(l,e,v){if(!e.after||v.separateBy>(e.after==='wash'?1:0)){const {over,cuts}=tools[e.tool??0];l.separate({force:e.force,lift:e.liftMm,over,cuts,damp:e.damp??0,speed:e.speed,from:e.from})}},
  retwist(l,e,v){if(v.separateBy>0)l.separate(forTwist);if(e.usual)l.retwist();else l.twist([0,1,3][e.how??0],e)},
- /** A fine hook pulls loose hair into the loc. Near the skin it now and then catches a hair of the next loc. */
+ /** A fine hook pulls loose hair into the loc. Near the skin it now and then catches a hair of the next loc, and pulls at the root. */
  crochet(l,e,v){
-  if(v.separateBy>0)l.separate(forTwist);const [from]=piecesOf(l,e.part);l.hooks(e.passes,l.at(from),l.skin,e.id??0)
+  const [from,to]=piecesOf(l,e.part),roots=to===l.size;if(roots&&v.separateBy>0)l.separate(forTwist);l.hooks(e.passes,l.at(from),roots?l.skin:l.at(to),e.id??0);if(!roots)return
   l.plot.ids.forEach((_,i)=>l.hooks(caught*e.passes,l.placeFromSkin(fresh),l.skin,(e.id??0)+1000*(i+1),{side:i+1}));strain(l,1)
  },
- /** Scissors go along the loc and take what stands out from it, of every loose tip all but the last mm before its first tangle. They see what the drawing shows, see `tipsOf`. New growth is left alone. */
+ /** Scissors go along the loc and take what stands out from it, of every loose tip all but the last mm before its first tangle. They see what the drawing shows, see `tipsOf`. A cut hair lets go of others that were wound round it, so they go along again until nothing longer is left. New growth is left alone. */
  trimfuzz(l,e){
-  const to=l.placeFromSkin(fresh/2),far=l.aside(()=>looseTips(shapeOf(l,{at:spotsOf(l.plot)}))).filter(t=>t.tip<to&&(t.shows||t.over>0&&!t.turns))
-  l.work(p=>{for(const {h,tip,held,speed,mm} of far){const off=min(held,mm)-e.mm;if(off>0)p.snip(h,tip+off/speed)}})
+  const to=l.placeFromSkin(fresh/2);for(let pass=0;pass<trims;pass++){
+   const far=l.aside(()=>looseTips(shapeOf(l,{at:spotsOf(l.plot)}))).filter(t=>t.tip<to&&(t.shows||t.over>0&&!t.turns)&&min(t.held,t.mm)>e.mm*(1+1e-6));if(!far.length)return
+   l.work(p=>{for(const {h,tip,held,speed,mm} of far)p.snip(h,tip+(min(held,mm)-e.mm)/speed)})
+  }
  },
  closetip(l,e){closed(l,e.id??0)},
  /** The loc is opened from its end on, wet and with conditioner. */
@@ -138,8 +144,6 @@ export const acts={
  snap(l,e){const left=k=>Array.isArray(e.leftMm)?e.leftMm[e.holes.indexOf(k)]:e.leftMm;l.snap(l.clock.pick(e,k=>l.lengthOf(k)>left(k)+1e-6),left,e.away??0)},
  snag(l,e){tug(l,e.force,l.placeFromTip(e.atMm))},
 }
-/** Where the band of a ponytail sits [mm along the loc]. @source assumption */
-const bandMm=100
 /** Loc that counts as its tip when somebody closes it [mm]. @source assumption */
 const tipMm=15
 /** Passes of the hook through each mm of a loose end, until the end of a loc is round. @source assumption: then it takes every loose end close to its tip */
@@ -153,7 +157,7 @@ const caught=.02
 /** What a hook makes between two locs when it makes them one: windings for each loose part of a hair, and more for each mm of it, as many as in a loc that was started with a hook (`hookedPerMm` in loc.js); and loops of held hair that it draws through the other loc, one in so many mm of hair.
  * @source with a hook two locs are one at once (06-J14): one loop in 100 mm of hair is the assumption that gives this, more than a hand pulls with (6 N) everywhere along two locs that were locked before */
 export const hooked=1,hookedLoops=.01
-/** Strokes of a bead over the same place in a day. @source assumption */
-const beadRubs=200
+/** Strokes of a bead over the same place in a day (assumption), and how often scissors go along a loc at the most. */
+const beadRubs=200,trims=6
 /** What is left of a hair that a fungus breaks [mm]. @source "black dot" ringworm: hair breaks at the skin; the length is an assumption */
 const stub=1

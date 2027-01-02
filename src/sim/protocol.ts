@@ -12,13 +12,15 @@ export const motionKeys = new Set(['gravity', 'stiffness', 'damping', 'density']
 export const layKeys = new Set(['stiffness', 'density'])
 
 // Settings of the scalp that give the hairs on screen another shape: single hairs leave the skin in another way or get another
-// width, and locs hang in another way (`hangKeys` in lab/scalp/hang.js). All others say how firmly something holds, or what the skin looks like.
+// width, and locs hang in another way (`hangKeys` in lab/scalp/hang.js). Locs of real hairs grow anew (`rootKeys` in lab/hair/settings.js).
+// All others say how firmly something holds, or what the skin looks like.
 const shaping = {
   square: new Set(['exitBlend', 'exitScatter', 'directionScatter', 'unitDensity', 'follicleTurn', 'hairWide', 'hairThin', 'hairSpread']),
   locs: new Set(['hairWide', 'hairThin', 'hairSpread', 'hairModulus', 'weakShare', 'wetness', 'locBend']),
+  own: new Set(['unitDensity', 'follicleTurn', 'hairWide', 'hairThin', 'hairSpread', 'hairModulus', 'exitBlend', 'exitScatter', 'directionScatter', 'wetness']),
 }
-/** Does a change of this setting give other hair, so that the picture of now has to wait for a new one? */
-export const redraws = (key: string, workspace: Workspace) => !key.startsWith('scalp.') || shaping[workspace === 'scalp' ? 'square' : 'locs'].has(key.slice(6))
+/** Does a change of this setting give other hair, so that the picture of now has to wait for a new one? `own` = the locs are made of their own hairs. */
+export const redraws = (key: string, workspace: Workspace, own = false) => !key.startsWith('scalp.') || shaping[workspace === 'scalp' ? 'square' : own ? 'own' : 'locs'].has(key.slice(6))
 
 // One loc as the viewer needs it. `key` names its exact hairs.
 export interface Row {
@@ -30,6 +32,8 @@ export interface Row {
   root: [number, number, number]
   normal: [number, number, number]
   box: [number, number, number, number]
+  // Clippers keep the hair of this section short, so it is no loc.
+  short?: boolean
   // Beads, cuffs or rings on it: middle from the skin along the loc, half widths inside and outside, length [mm].
   beads?: {at: number; inner: number; outer: number; long: number}[]
   // Not a loc but a square of scalp with single hairs. Its line runs straight up to
@@ -142,6 +146,8 @@ export interface Grown {
   id: string
   day: number
   grown: number
+  // Length at which clippers keep this hair, in mm, 0 where it is a loc.
+  short: number
   length: number
   width: number
   grams: number
@@ -157,6 +163,8 @@ export interface Grown {
   lostMm: number
   // Hairs in the loc that somebody worked in: from outside, or of an end that was put back.
   added: number
+  // The end that came off last: whether it tore off by itself, and whether it was all of the loc, because its roots no longer bore it.
+  lastEnd: {day: number; mm: number; torn: boolean; whole: boolean; hairs: number} | null
   worked: Worked[]
   fresh: number
   // Growth of an average hair since the last retwist, or since the start.
@@ -218,6 +226,8 @@ export interface CaseState {
   // Only in the view of the scalp.
   plot: Plot | null
   sections: string[]
+  // On so many of them clippers keep the hair short, so no loc stands there.
+  short: number
   staticPose: boolean
   playing: boolean
   changed: boolean

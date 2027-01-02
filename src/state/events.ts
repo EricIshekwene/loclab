@@ -4,11 +4,11 @@
 // is a setting. Both have the same form here, so the time track and the cards
 // do not care which one it is.
 import {
-  Baby, Bath, Brush, Bug, CalendarDays, CircleDashed, CircleDot, CloudRain, Droplets, Dumbbell, Eraser, FishingHook, Flame, FlameKindling, Gem, Grab, Grid3x3, HardHat, Leaf, Link2, Merge, Moon, Palette, Pill, Plus, Repeat, Ribbon,
+  Baby, Bath, Brush, Bug, CalendarDays, CircleDashed, CircleDot, CloudRain, CloudSun, Droplets, Dumbbell, Eraser, FishingHook, Flame, FlameKindling, Gem, Grab, Grid3x3, HardHat, Leaf, Link2, Merge, Moon, Palette, Pill, Plus, Repeat, Ribbon,
   Scissors, ScissorsLineDashed, Slice, Spline, Split, SprayCan, Sprout, SquareArrowUp, SquareSplitHorizontal, Stethoscope, Sticker, Tornado, Unlink, Waves, Wind, Bandage, type LucideIcon,
 } from 'lucide-react'
 import {daysOf} from '#lab/hair/care.js'
-import {eventKinds} from '#lab/hair/events.js'
+import {eventKinds, lasting} from '#lab/hair/events.js'
 import {switchKey} from '#lab/hair/settings.js'
 import type {Item} from './reading'
 import type {Grown, Settings} from '@/sim/protocol'
@@ -41,7 +41,7 @@ const icons: Record<string, LucideIcon> = {
   wash: Droplets, dry: Wind, deepclean: Bath, product: SprayCan,
   sleep: Moon, move: Dumbbell, style: Ribbon, hat: HardHat, swim: Waves, rain: CloudRain, lice: Bug,
   retwist: Tornado, interlock: Link2, crochet: FishingHook, separate: Split, trimfuzz: Eraser, closetip: CircleDot, brush: Brush,
-  habits: Repeat, start: Sprout, combine: Merge, split: SquareSplitHorizontal, cut: Scissors, shave: Slice, newpart: Grid3x3, addhair: Plus, repair: Bandage, combout: Spline, beads: Gem,
+  habits: Repeat, surroundings: CloudSun, start: Sprout, combine: Merge, split: SquareSplitHorizontal, cut: Scissors, shave: Slice, newpart: Grid3x3, addhair: Plus, repair: Bandage, combout: Spline, beads: Gem,
   pluck: SquareArrowUp, snap: Unlink, cutloose: ScissorsLineDashed, shed: Leaf, childbirth: Baby, medicine: Pill, bald: CircleDashed, fungus: Stethoscope, heat: Flame, colour: Palette, singe: FlameKindling, stuck: Sticker, snag: Grab,
 }
 // The ones that are needed most. Everything else stands in its group.
@@ -85,12 +85,12 @@ const least = (kind: EventKind) => kind.where !== 'locs' ? 0 : kind.kind === 'co
 export const placed = (kind: EventKind, {where}: CareEvent) => (where?.locs?.length ?? 0) >= least(kind)
 // The first of `locs` that it can be done to. They stand in the order in which they come into question.
 export const whereFor = (kind: EventKind, locs: string[]): Where | undefined => least(kind) && locs.length >= least(kind) ? {locs: locs.slice(0, least(kind))} : undefined
-// A new one, with the usual values. New habits start from those that hold now.
+// A new one, with the usual values. New habits and other surroundings start from those that hold now.
 // New parts start from as many locs as the head has.
 export function planOf(kind: EventKind, today: number, settings: Settings, list: CareEvent[] = [], locs: string[] = [], onHead = 0): CareEvent {
-  const habits = kind.kind === 'habits', now = habits ? list.findLast(e => e.kind === 'habits' && e.day <= today) : undefined, where = whereFor(kind, locs)
+  const lasts = kind.kind in lasting, now = lasts ? list.findLast(e => e.kind === kind.kind && e.day <= today) : undefined, where = whereFor(kind, locs)
   return {kind: kind.kind, day: Math.max(kind.first, today), ...(where && {where}),
-    ...Object.fromEntries(kind.options.map(({key, value}) => [key, now?.[key] ?? (habits ? settings['hair.' + key] : undefined) ?? value])), ...Object.fromEntries(kind.again.map(({key}) => [key, 0])), ...(kind.kind === 'newpart' && onHead > 0 && {count: onHead})}
+    ...Object.fromEntries(kind.options.map(({key, value}) => [key, now?.[key] ?? (lasts ? settings['hair.' + key] : undefined) ?? value])), ...Object.fromEntries(kind.again.map(({key}) => [key, 0])), ...(kind.kind === 'newpart' && onHead > 0 && {count: onHead})}
 }
 // Where an act could do nothing, and why. Only acts that bring hair into a loc tell that, and only those locs are known that have been counted.
 export function idle(event: CareEvent, rows: Grown[] = []): {all: boolean; text: string} | null {

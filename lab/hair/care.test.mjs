@@ -35,9 +35,9 @@ test('acts of one day are done in the order of the list',()=>{
 })
 test('an act takes the place of the same habit on that day, and the next one of the whole head is counted from it',()=>{
  const life=new Life({seed:5,values:usual}),first=life.before(400).washes[0],plain=make().to(first+1),asked=make([{day:first+1,kind:'wash',minutes:3,pressure:usual.washHand}]).to(first+1);assert.deepEqual(plain.past,asked.past);
- // Not the same to the last digit: the act comes after the other strokes of the day, and which hairs meet is chance. So the sum over six locs counts.
- const six=events=>[5,6,7,8,9,10].map(seed=>{const day=new Life({seed,values:usual}).before(400).washes[0]+1;return make(events(day),{seed}).to(day)}),a=six(()=>[]),b=six(day=>[{day,kind:'wash',minutes:3,pressure:usual.washHand}]),all=(list,name)=>list.reduce((s,l)=>s+total(l,name),0)
- for(const [name,far] of [['holds',.04],['order',.02],['contour',.01],['packing',.01]])assert.ok(Math.abs(all(b,name)/all(a,name)-1)<far,`${name}: ${all(b,name)} and ${all(a,name)}`)
+ // Not the same to the last digit, because which hairs meet is chance. So the sum over six locs counts. And the act comes after the night of that day, the habit before it: on the day itself the loose new tangles of an asked wash are still there (5 % more over 48 locs), after a week nobody can tell them apart (.3 %).
+ const six=(events,later)=>[5,6,7,8,9,10].map(seed=>{const day=new Life({seed,values:usual}).before(400).washes[0]+1;return make(events(day),{seed}).to(day+later)}),wash=day=>[{day,kind:'wash',minutes:3,pressure:usual.washHand}],all=(list,name)=>list.reduce((s,l)=>s+total(l,name),0)
+ for(const [later,limits] of [[0,[['holds',.1],['order',.02],['contour',.01],['packing',.01]]],[7,[['holds',.02],['order',.02],['contour',.01],['packing',.01]]]]){const a=six(()=>[],later),b=six(wash,later);for(const [name,far] of limits)assert.ok(Math.abs(all(b,name)/all(a,name)-1)<far,`${name} after ${later} days: ${all(b,name)} and ${all(a,name)}`)}
  const moved=make([{day:20,kind:'wash'}]).to(80).past.washes;assert.equal(moved[0],20);assert.ok(moved[1]>20+7&&moved[1]<20+25,`next wash on day ${moved[1]}`)
  // A single loc that is washed on its own does not move the day of the whole head.
  const own=make([{day:20,kind:'wash',where:{locs:['L01.06']}}]).to(80).past.washes;assert.deepEqual(own.filter(d=>d!==20),make().to(80).past.washes)
@@ -92,11 +92,12 @@ test('the books of every piece of the loc are the sum of its hairs, in length an
  const events=[{day:20,kind:'cut',fromTipMm:6},{day:50,kind:'pluck',hairs:40},{day:90,kind:'snap',hairs:30,leftMm:12,away:2},{day:130,kind:'cut',fromTipMm:14},{day:131,kind:'shed',share:20}],fine=.05
  for(const long of [40,151])for(const at of [0,19,20,50,90,129,130,260,600]){
   const l=make(events,{values:{...usual,startMm:long}}).to(at),c=l.clock,mm=new Float64Array(l.size),mm3=new Float64Array(l.size)
-  // From place to place along one hair; for a hair of day 0 what lies below `run` counts as it is, above it a place is `speed` mm of hair. Its thickness goes by the way from the tip it was born with.
-  const add=(k,tip,root,speed,old,born)=>{const r=l.run[k]+born,had=l.first[k],thin=!old||had>=(c.life(k,0).at(-1)?.generation===0?made0[k]:0)-1e-9;for(let x=tip;x<root-1e-12;){const edge=(Math.floor(x/2+1e-12)+1)*2,to=Math.min(root,edge,old&&x<r?r:Infinity,x+fine),s=old&&x<r?1:speed,m=(x+to)/2,from=old?had+(m<r?m-r:speed*(m-r)):speed*(m-r),i=Math.floor(m/2)-l.at(0)/2;mm[i]+=s*(to-x);mm3[i]+=s*(to-x)*l.area[k]*(thin?thickness(usual,from,0)**2:1);x=to}}
-  const made0=(()=>{const c0=make([],{values:{...usual,startMm:long}}).clock;return Float64Array.from({length:count},(_,k)=>c0.made(k))})()
-  for(let k=0;k<count;k++)if(l.lengthOf(k)>0){const old=c.generation[k]===0&&l.first[k]>0&&c.born[k]<0;add(k,l.tipOf(k),l.rootOf(k),c.speed[k],old,old?l.moved[k]:Math.max(0,l.bornAt[k]))}
-  for(const f of l.fallen)add(f.k,f.tip,f.root,f.speed,f.old,f.born)
+  // From place to place along one hair; for a hair of day 0 what lies below `run` counts as it is, above it a place is `speed` mm of hair.
+  // Its thickness goes by the hair that it had made before, also by what was cut before day 0, and by the share of its growing time that was over, whatever an event did to that time later.
+  const lives=new Map(),lifeOf=(k,gen)=>{if(!lives.has(k))lives.set(k,c.life(k,at));return lives.get(k).find(x=>x.generation===gen)},G=day=>c.growth.at(day)
+  const add=(k,gen,tip,root,speed,old,born)=>{const own=lifeOf(k,gen),all=speed*(G(own.plan)-G(own.born)),before=gen===0?Math.max(0,speed*(G(Math.min(0,own.stops))-G(own.born))):0,r=l.run[k]+born;for(let x=tip;x<root-1e-12;){const edge=(Math.floor(x/2+1e-12)+1)*2,to=Math.min(root,edge,old&&x<r?r:Infinity,x+fine),s=old&&x<r?1:speed,m=(x+to)/2,made=before+(m<r?m-r:speed*(m-r)),i=Math.floor(m/2)-l.at(0)/2;mm[i]+=s*(to-x);mm3[i]+=s*(to-x)*l.area[k]*thickness(usual,made,made/all)**2;x=to}}
+  for(let k=0;k<count;k++)if(l.lengthOf(k)>0){const old=c.generation[k]===0&&l.first[k]>0&&c.born[k]<0;add(k,c.generation[k],l.tipOf(k),l.rootOf(k),c.speed[k],old,old?l.moved[k]:Math.max(0,l.bornAt[k]))}
+  for(const f of l.fallen)add(f.k,f.gen,f.tip,f.root,f.speed,f.old,f.born)
   let far=0,wide=0;for(let i=0;i<l.size;i++){far=Math.max(far,Math.abs(mm[i]-l.hair[i]));wide=Math.max(wide,Math.abs(mm3[i]-l.volume[i]));assert.ok(l.volume[i]>-1e-9,`day ${at}: ${l.volume[i]} mm3 in piece ${i}`)}
   assert.ok(far<1e-6,`day ${at}: ${far} mm of hair are missing in a piece`);assert.ok(wide<1e-4,`day ${at}: ${wide} mm3 are missing in a piece`)
  }

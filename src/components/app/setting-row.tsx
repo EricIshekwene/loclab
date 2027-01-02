@@ -4,7 +4,8 @@ import {useEffect, useRef, useState, type PointerEvent, type ReactNode, type Ref
 import {Lock, LockOpen, RotateCcw} from 'lucide-react'
 import {cn} from 'cn'
 import {bendOf, placeOf, valueAt} from '#lab/scale.js'
-import {lockable, setting, stock, withTwins} from '#lab/settings.js'
+import {switchKey} from '#lab/hair/settings.js'
+import {lockable, settingOf, stock, withTwins} from '#lab/settings.js'
 import {NumberField} from '@/components/ui/number-field'
 import {Popover, PopoverContent, PopoverTrigger} from '@/components/ui/popover'
 import {Select, SelectContent, SelectItem, SelectTrigger, SelectValue} from '@/components/ui/select'
@@ -21,8 +22,8 @@ import {reveal} from './reveal'
 import {useSpotlight} from './spotlight'
 import {Told} from './told'
 
-const items = setting as Record<string, Item>
-export const itemOf = (key: string) => items[key]
+// A few settings have other limits for the older locs: `own` = locs of real hairs.
+export const itemOf = (key: string, own = true) => settingOf(key, own) as Item
 export type {Item}
 
 const evidenceText = {
@@ -114,7 +115,7 @@ export function LockButton({name, label}: {name: string; label: string}) {
 const lockOf = (name: string) => lockable.includes(name) ? name : Object.keys(withTwins({[name]: 1})).find(key => key !== name && lockable.includes(key)) ?? ''
 
 export function SettingRow({name, disabled}: {name: string; disabled?: boolean}) {
-  const item = itemOf(name), value = Number(useSetting(name) ?? item.value ?? item.min), stage = Number(useCase(c => c.settings.stage) ?? 3), {bright, row} = useSpotlight(name)
+  const item = itemOf(name, useSetting(switchKey) === true), value = Number(useSetting(name) ?? item.value ?? item.min), stage = Number(useCase(c => c.settings.stage) ?? 3), {bright, row} = useSpotlight(name)
   // A case from before the growth engine has none of its settings, and Randomize leaves such a value alone.
   const held = lockOf(name), known = useCase(c => held === name || held in c.settings)
   return <ValueLine name={name} item={item} value={value} usual={Number((stock(stage) as unknown as Record<string, number>)[name] ?? item.value)} disabled={disabled} bright={bright} row={row}

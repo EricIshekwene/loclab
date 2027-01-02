@@ -233,8 +233,8 @@ class Lab {
     this.client = new SimClient({
       strands: message => {
         // Somebody has moved the camera by hand. Hair that was in the picture as a whole stays in it when it gets longer.
-        const whole = this.state.away && viewer.sees(), {rows} = message
-        store.set({shown: rows.length && !rows[0].plot ? {locs: rows.length, longMm: rows.reduce((sum, row) => sum + row.length, 0) / rows.length} : null})
+        const whole = this.state.away && viewer.sees(), {rows} = message, locs = rows.filter(row => !row.plot && !row.short)
+        store.set({shown: locs.length ? {locs: locs.length, longMm: locs.reduce((sum, row) => sum + row.length, 0) / locs.length} : null})
         if (message.preview && !rows[0]?.plot) { viewer.setStrands(message); this.follow(); return }
         const fresh = viewer.setStrands(this.onstrands(message)), scene = message.workspace + (message.settings.patch && message.workspace !== 'scalp' ? ':pair' : '')
         if (fresh) {
@@ -554,7 +554,7 @@ class Lab {
       const keys = Object.keys(rest)
       if (!keys.length) { if (!stage) await this.client.look(this.state.workspace, null).catch(() => {}); continue }
       // What changes only a force or the skin leaves the hair as it is, and the picture stays sharp.
-      const making = keys.some(key => redraws(key, this.state.workspace))
+      const making = keys.some(key => redraws(key, this.state.workspace, now['hair.on'] === true))
       await (keys.every(key => growthKeys.has(key)) ? this.act(doing(rest), 'grow', rest)
         : keys.length === 1 ? this.send(making, doing(rest), 'set', keys[0], rest[keys[0]]) : this.send(making, doing(rest), 'setTogether', rest))
     }

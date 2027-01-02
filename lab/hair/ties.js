@@ -5,7 +5,7 @@ import {coil} from './fibre.js'
 import {bendOf,dampOf,grownTo,poseOf} from './grown.js'
 import {between,crossing,giveOf,rulerOf} from './roots.js'
 import {valuesOf} from './settings.js'
-import {fallenHair,middles,pieceAt} from './shape.js'
+import {fallenHair,middles,pieceAt,standingHair} from './shape.js'
 const {abs,hypot,max,min}=Math
 
 const grownIn=(h,s)=>grownTo(h,s,footprint(h,s).hairs),dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2],three=(list,k)=>[list[3*k],list[3*k+1],list[3*k+2]]
@@ -93,9 +93,9 @@ export function crossersOf(h,s,count){
   }
   for(const x of wound(loc))if(x.to===back&&x.kind!=='fallen'){
    const k=x.hole,hole=three(T.rows.position,k),one={id:g.id,hole:k,generation:x.generation,part:x.part,kind:x.kind,who:x.who,side:side(S,h.p,hole),height:x.there,loc,rows:T.rows}
-   if(x.kind==='young'&&x.skin){const zero=loc.skin+loc.run[k],tip=loc.tipOf(k),root=loc.rootOf(k),mm=loc.lengthOf(k),speed=mm/(root-tip);guests.push({...one,at:hole,exit:three(T.rows.exit,k),low:0,woundMm:0,standing:true,speed,tip:tip-zero,root:root-zero,give:zero-root+x.between/speed,cut:max(0,c.made(k)-mm)})}
-   else if(x.kind==='young'){const tip=loc.tipOf(k),mm=loc.mmOn(k,tip,x.held),speed=mm/(x.held-tip);guests.push({...one,...from(inIts,k,x.here,inMine,nearest(S,hole),x.there),woundMm:0,standing:false,speed,tip:tip-x.held,root:0,give:x.between/speed,cut:max(0,c.made(k)-loc.lengthOf(k))})}
-   else{const f=loc.fallen[x.q],{mm,cut}=fallenHair(loc,f),speed=mm/(f.root-f.tip);guests.push({...one,...from(inIts,k,x.here,inMine,nearest(S,hole),x.there),woundMm:x.own,standing:false,speed,tip:f.tip-f.root,root:0,give:(x.own+x.between)/speed,cut})}
+   if(x.kind==='young'&&x.skin){const zero=loc.skin+loc.run[k],tip=loc.tipOf(k),root=loc.rootOf(k),mm=loc.lengthOf(k),speed=mm/(root-tip);guests.push({...one,at:hole,exit:three(T.rows.exit,k),low:0,woundMm:0,standing:true,speed,tip:tip-zero,root:root-zero,give:zero-root+x.between/speed,...standingHair(loc,k)})}
+   else if(x.kind==='young'){const tip=loc.tipOf(k),mm=loc.mmOn(k,tip,x.held),speed=mm/(x.held-tip);guests.push({...one,...from(inIts,k,x.here,inMine,nearest(S,hole),x.there),woundMm:0,standing:false,speed,tip:tip-x.held,root:0,give:x.between/speed,...standingHair(loc,k)})}
+   else{const f=loc.fallen[x.q],{mm,...known}=fallenHair(loc,f),speed=mm/(f.root-f.tip);guests.push({...one,...from(inIts,k,x.here,inMine,nearest(S,hole),x.there),woundMm:x.own,standing:false,speed,tip:f.tip-f.root,root:0,give:(x.own+x.between)/speed,...known})}
   }
  }
  return {gone,until,led,guests}

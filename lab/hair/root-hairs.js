@@ -23,19 +23,21 @@ const {ceil,floor,hypot,max,min,sqrt}=Math
 
 /** Distance of the points on a hair [mm], fewest and most pieces of a hair. A coil of 4C hair of 6.3 mm gets 12 of them. Hair that is longer than 240 mm before anything holds it gets longer pieces. */
 const grain=.5,fewest=24,most=480
+/** Hair between the skin and the middle of a hold at the least, for a curvature of the hair [mm]. Half of the hair that one whole turn round another hair takes lies on each side of its middle, so nearer to the skin no turn has room. In the strand study (strands/studies/hold.mjs, after 300 rubs) the middle winding took 2.4 mm of 4C hair for .8 of a turn, 2.8 mm of 4B, 3.5 mm of 4A and 4.0 mm of 3C, which makes 1.2 to 1.4 radii of curvature for half of a turn. Straighter hair made no windings there and counts like 3C. */
+const nearest=curvature=>1.25/max(.45,curvature)
 /** Where a loc first holds the hair that stands in each hole: at its last winding before the skin, or nearer to the skin where a coil or twist carries it.
  * @param {import('./loc.js').Loc} loc @param {number} [more] - holds that a hair passes before the place that counts: 0 = the first one, 1 = the second one
  * @returns {{mm:Float64Array,loose:Uint8Array,place:Float64Array}} hair from the skin to that place [mm], the whole hair when nothing holds it there (then `loose` = 1), 0 for an empty hole; `place` = where on the loc that is, in the axis of `loc.at` [mm]
- * @equation windings: read from the list of the loc; a hook gives way and does not count. Coil or twist: it grips a hair where the order x `twistHolds` along it, from the skin on, adds up to -ln(chance of this hair), and the next time one unit further on
+ * @equation windings: read from the list of the loc; a hook gives way and does not count. None lies nearer to the skin than `nearest`. Coil or twist: it grips a hair where the order x `twistHolds` along it, from the skin on, adds up to -ln(chance of this hair), and the next time one unit further on
  */
 export function firstHolds(loc,more=0){
- const n=loc.size,{holes}=loc,sum=new Float64Array(n+1),mm=new Float64Array(holes),place=new Float64Array(holes),loose=new Uint8Array(holes),{clock:c,laws:{twistHolds}}=loc,first=loc.at(0);for(let i=0;i<n;i++)sum[i+1]=sum[i]+piece*twistHolds*max(0,loc.order[i])
+ const n=loc.size,{holes}=loc,sum=new Float64Array(n+1),mm=new Float64Array(holes),place=new Float64Array(holes),loose=new Uint8Array(holes),{clock:c,laws:{twistHolds}}=loc,first=loc.at(0),close=nearest(coil(loc.values).curvature);for(let i=0;i<n;i++)sum[i+1]=sum[i]+piece*twistHolds*max(0,loc.order[i])
  const upTo=x=>{const q=min(n,max(0,(x-first)/piece)),i=min(n-1,floor(q));return sum[i]+(q-i)*(sum[i+1]-sum[i])}
  for(let k=0;k<holes;k++){
   const long=loc.lengthOf(k);if(!(long>0))continue
   const tip=loc.tipOf(k),top=loc.rootOf(k),high=upTo(top),low=upTo(tip),by=-log(draw(loc.seed,P.hold,loc.who[k],c.generation[k])),holds=loc.lastWindings(k,more+1)
   for(let i=0;i<=more&&high-by-i>low;i++)holds.push(find(sum,high-by-i,first))
-  const x=holds.sort((a,b)=>b-a)[more];if(x>=tip){mm[k]=loc.mmOn(k,x,top);place[k]=min(x,top)}else{mm[k]=long;loose[k]=1;place[k]=tip}
+  const x=holds.sort((a,b)=>b-a)[more];if(x>=tip){place[k]=min(x,loc.placeOn(k,close));mm[k]=loc.mmOn(k,place[k],top)}else{mm[k]=long;loose[k]=1;place[k]=tip}
  }
  return {mm,loose,place}
 }

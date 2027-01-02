@@ -5,13 +5,14 @@ import {relaxExtremes} from './guide-bend.js'
 import {production,footprint} from './follicles.js'
 import {clearance} from './clearance.js'
 import {timeDefaults,growthLedger} from './growth.js'
-import {adjacent,evenly,partition,sameLocs,surface,withShares} from './grid.js'
+import {adjacent,evenly,partition,sameLocs,surface,unparted,withShares} from './grid.js'
 import {Vector3 as V} from 'three'
 import {drawScalp,hasScalp} from './scalp/settings.js'
 import {until} from './hair/care.js'
 import {dayOf,guideFor,isTold,nameOf,on as grown} from './hair/grown.js'
 import {beside,gridAt,stillRight,told} from './hair/parting.js'
 import {contentKey} from './section-key.js'
+import {partless,wornLocs} from './hair/person.js'
 import {drawHair,hasHair} from './hair/settings.js'
 const clamp=(x,a=0,b=1)=>Math.min(b,Math.max(a,x))
 const quant=(x,d)=>(Math.round(x/d)*d)
@@ -31,7 +32,7 @@ function generator(k){
 // head anew (lab/hair/parting.js): `cells` are sections of the day of the case, all of them when they are left out.
 export function describe(s,local={},cells,events=[],body=guideFor){
  s=withShares(s,local)
- const care=grown(s)&&events.length?told(s,until(events,dayOf(s)),h=>footprint(h,s).hairs):null
+ const care=grown(s)&&(events.length||s['hair.area'])?told(s,until(events,dayOf(s)),h=>footprint(h,s).hairs):null
  let all=null;const grid=()=>all??=care?[...care.values()].map(x=>x.cell):partition(s)
  cells??=grid()
  const global=generator(s.seed^0x6afe4a2)
@@ -170,10 +171,13 @@ function *building(E,s,edits,legacyRest,cells,events=[],hangs=false){
    }
  }
  if(s.arealRoots&&!legacyRest)relaxExtremes(inv,E,s)
- // So far the locs have drawn shapes. Now each of them hangs down from its root by its own weight and stiffness, over the head and the other locs.
- if(s.hangs&&hangs&&!legacyRest)yield [inv,options]
- // Locs that somebody combined hang as one body. That comes last, because everything above keeps locs apart.
- if(grown(s))E.unite(inv,slots,options)
+  // Locs that somebody combined are one body. That comes after everything that keeps locs apart.
+  const bodies=grown(s)?E.unite(inv,slots,options):[]
+  // So far the locs have drawn shapes. Now each of them hangs down from its root by its own weight and stiffness, over the head and the other locs, and those of one body hang together.
+  if(s.hangs&&hangs&&!legacyRest){
+   yield [inv,options]
+   E.comeDown(bodies)
+  }
  for(let h of inv)h.rest=h.line.map(p=>p.slice())
  neighbours(inv,E.jointStats?.(inv,s))
  // Hairs grow from one loc into the next, so the drawing of a loc has to know the locs beside it.
@@ -213,6 +217,8 @@ export function varied(s,locks,specs,key,onlySeed=false,thick=null){
  }
  // The scalp of another person, from draws of its own.
  const own=hasHair(s)?{...r,...drawHair(s,locks,key)}:r
+ // How many locs people wear, for heads that are grown, and whose hair gathers without parts.
+ if(grown(s)){if(!locks.has('count'))own.count=wornLocs(key);else if(!locks.has('hair.area'))own['hair.area']=0;if(!locks.has('pattern')&&partless(key,own['hair.start']))own.pattern=unparted}
  return hasScalp(s)?{...own,...drawScalp(s,locks,key)}:own
 }
 export function nextSeed(seed){return 1+Math.floor(generator(seed^0x1a367a)()*2147483645)}

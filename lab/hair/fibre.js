@@ -52,13 +52,13 @@ export function curl(v,seed,who,generation,from,step,count,k=new Float32Array(co
  return {curvature:k,twist:t,low}
 }
 
-/** Thickness along a hair against its full thickness.
+/** Thickness along a hair against its mean thickness.
  * @param {object} v - values of the person @param {number} m - place [mm made before it] @param {number} share - how far the growing phase had gone when this place was made [0 to 1]
  * @param {boolean} [first] - false when the tip was cut: a cut hair has no fine start any more, but keeps the thickness of the place where it was cut
- * @equation d/d_full = (0.4 + 0.6 rise(m, 0, newHairMm)) x sqrt(1 - thinning x share)
+ * @equation d/d_mean = (0.4 + 0.6 rise(m, 0, newHairMm)) x sqrt((1 - thinning x share) / (1 - thinning / 2)). The widths that people measured are those of hairs of any age, so they stand for the mean over the growing time. days.c books the same section (`lay`)
  * @source full thickness after 60 to 80 mm: 01-F01; 20 % less section at the end: 01-F02; that a new hair starts with 0.4 of its thickness is an assumption, nobody measured the first centimetre
  */
-export const thickness=(v,m,share)=>(.4+.6*rise(m,0,max(1e-6,v.newHairMm)))*sqrt(max(0,1-v.thinning*share))
+export const thickness=(v,m,share)=>(.4+.6*rise(m,0,max(1e-6,v.newHairMm)))*sqrt(max(0,1-v.thinning*share)/(1-v.thinning/2))
 
 /** The relaxed hair as a line, alone in the world: no neighbours, no weight.
  * @param {Float32Array} k - curvature [1/mm] @param {Float32Array} t - twist [rad/mm], both per place @param {number} step - distance of the places [mm]

@@ -18,11 +18,13 @@
 // Where the head was parted anew on some day, it also brings `h.was`: the locs that this one was made of (parting.js). They are grown up
 // to that day first. `h.near` = its neighbours then.
 import {adjacent,evenly,gridKey,partition} from '../grid.js'
-import {scalpOf} from '../scalp/settings.js'
+import {scalpBase,scalpOf} from '../scalp/settings.js'
 import {countHoles,holeRecords,unitField,unitsInside} from '../scalp/follicle.js'
 import {countedBy,headOf} from './holes.js'
+import {keptAt,keptShort} from './areas.js'
 import {Schedule} from './care.js'
 import {Clock,phases} from './clock.js'
+import {lasting} from './events.js'
 import {Life} from './life.js'
 import {laws} from './laws.js'
 import {Loc,startsOf} from './loc.js'
@@ -31,7 +33,7 @@ import {sortedTo} from './newparts.js'
 import {regroup} from './regroup.js'
 import {fixedIn} from './root-hairs.js'
 import {opensTo,plotOf,slide,tools} from './roots.js'
-import {valuesOf} from './settings.js'
+import {rootKeys,valuesOf} from './settings.js'
 import {guideOf,hairsOf,runs,shapeOf} from './shape.js'
 import {across,cross} from './vectors.js'
 import {bent} from './way.js'
@@ -42,6 +44,9 @@ export {countedBy} from './holes.js'
 export const bendOf=s=>{const {hairModulus:E,hairWide:w,hairThin:t}=scalpOf(s);return 1000*E*PI/4*(w/2000)*(t/2000)**3}
 /** One dry hair of this head, as the stiffness of a loc needs it, see `guideOf` in shape.js. */
 const hairOf=s=>({bend:bendOf(s),modulus:1000*scalpOf(s).hairModulus})
+/** How well a tangle of this hair stands up to a squeeze, against one of usual hair. What presses on a wad of fibres bends them between the places where they touch, and a hair bends about its flat side.
+ * @equation pressure = K E packing^3 for round fibres, with E x I / (section / 2 pi)^2 in the place of E for others, so E thickness / width @source van Wyk 1946 (04-FEL-025); that it holds for flat hairs in the same way is derived */
+const firmOf=s=>{const {hairModulus:E,hairWide:w,hairThin:t}=scalpOf(s);return E*t/w/(ordinary.hairModulus*ordinary.hairThin/ordinary.hairWide)},ordinary=scalpOf(scalpBase)
 /** How wet the hair of a case is today: 0 = dry, 1 = soaked. */
 export const dampOf=s=>scalpOf(s).wetness
 /** Is this a case of the growth engine? */
@@ -75,7 +80,7 @@ const pulled=v=>v.start===5&&!v.retwistEvery?.3:1
 const lives=new Map(),kept=new Map()
 const lifeOf=(seed,v,care)=>{const own=care.filter(e=>e.head),key=seed+JSON.stringify([v,own]);if(!lives.has(key)){while(lives.size>=8)lives.delete(lives.keys().next().value);lives.set(key,new Life({seed,values:v,care:own}))}return lives.get(key)}
 
-const keyOf=(h,s)=>{const scalp=scalpOf(s);return JSON.stringify([s.seed,h.id,h.box,h.p,h.n,s.width,s.depth,s.count,s.pattern,refined(s),valuesOf(s),scalp.unitDensity,scalp.hairWide,scalp.hairThin,scalp.hairSpread,scalp.hairModulus,scalp.follicleTurn,...(h.was?[h.was.key]:s.pattern===evenly&&h.near?[h.near.map(x=>x.box)]:[])])},refined=s=>!!(s.coherentRoots&&s.wearDays>0)
+const keyOf=(h,s)=>JSON.stringify([s.seed,h.id,h.box,h.p,h.n,s.width,s.depth,s.count,s.pattern,refined(s),valuesOf(s),rootKeys.map(key=>s[key]),...(h.was?[h.was.key]:s.pattern===evenly&&h.near?[h.near.map(x=>x.box)]:[])]),refined=s=>!!(s.coherentRoots&&s.wearDays>0)
 /** How many sections are kept with their holes, their locs and the marks of these: 2 to 4 MB each. */
 let room=300
 /** Keeps fewer or more sections from now on, for a worker that knows how many it works on. */
@@ -91,13 +96,13 @@ export function sectionOf(h,s,expected){
 }
 /** Holes of a section, its axes, and all that `new Loc` asks for about it. */
 function layOut(h,s,expected){
- const v=valuesOf(s),scalp=scalpOf(s),fine=refined(s)
+ const person=valuesOf(s),short=keptAt(person,h.box),v=short?keptShort(person,short):person,scalp=scalpOf(s),fine=refined(s)
  const records=holesAt(h.box,s,{refine:fine}),{count}=records;if(expected!==undefined&&expected!==count||!count)throw RangeError(`${h.id} has ${count} holes, not ${expected}`)
  know(placeOn(h,s),count)
  const n=h.n,a=across([1,0,0],n)??across([0,1,0],n),b=cross(n,a),at=new Float64Array(2*count),rise=new Float64Array(count)
  for(let k=0;k<count;k++){let x=0,y=0,z=0;for(let c=0;c<3;c++){const d=records.position[3*k+c]-h.p[c];x+=d*a[c];y+=d*b[c];z+=d*n[c]}at[2*k]=x;at[2*k+1]=y;rise[k]=z}
  let area=0;for(let k=0;k<count;k++)area+=PI/4*records.wide[k]*records.thin[k]/1e6/count
- const given={seed:s.seed,id:number(h.id),values:v,count,who:holesOf(records),wide:records.wide,thin:records.thin,run:runs(at,count,usualHalf(count,area),pulled(v)),...speedsOf(records,scalp,v,s.seed),plot:plotOf(records,h.box,around(h,s)),stiff:bendOf(s)/slide.bend,normal:n,life:lifeOf(s.seed,v,[])}
+ const given={seed:s.seed,id:number(h.id),values:v,count,who:holesOf(records),wide:records.wide,thin:records.thin,run:runs(at,count,usualHalf(count,area),pulled(v)),...speedsOf(records,scalp,v,s.seed),plot:plotOf(records,h.box,besideLocs(h,s)),stiff:bendOf(s)/slide.bend,firm:firmOf(s),normal:n,life:lifeOf(s.seed,v,[])}
  return {records,rows:records,given,at,axes:{side:a,along:b,out:n},dip:bowl(at,rise,count)}
 }
 /** Number of a section from its name (L01.06, R01.06 …), so that every loc has draws of its own on every parting. */
@@ -114,6 +119,8 @@ const bowl=(at,rise,count)=>fit(count,k=>{const x=at[2*k],y=at[2*k+1];return [x*
 /** Sections that share a border with this one, see `adjacent` in lab/grid.js; none when the settings do not say how the head is parted. The parting of the last case is kept. */
 let parted={key:'',all:[]}
 function around(h,s){if(h.near)return h.near;if(!(s.count>0))return [];const key=gridKey(s);if(parted.key!==key)parted={key,all:partition(s)};return parted.all.filter(x=>adjacent(h,x))}
+/** Those of them that are locs. Hair grows over to no section whose hair is kept short, and from none. */
+function besideLocs(h,s){const v=valuesOf(s),all=around(h,s);return v.area?all.filter(x=>!keptAt(v,x.box)):all}
 
 const none=Object.freeze([])
 /** Goes on with a loc for which more was asked since. Only what is new on its present day has to be done now.
@@ -122,7 +129,7 @@ const none=Object.freeze([])
 function goOn(loc,life,care){
  const day=loc.day,done=l=>l.filter(e=>e.day<=day),a=done(loc.care),b=done(care),more=b.slice(a.length),before=day>0?loc.life.on(day-1):null
  if(a.length>b.length||JSON.stringify(a)!==JSON.stringify(b.slice(0,a.length))||more.some(e=>e.day<day||e.kind==='sleep'||before?.washed&&e.kind==='wash'||before?.retwisted&&(e.kind==='retwist'||e.kind==='interlock')))return null
- const next=loc.with({life,care});for(const e of more)if(e.kind!=='habits')next.happen(e);return next
+ const next=loc.with({life,care});for(const e of more)if(!lasting[e.kind])next.happen(e);return next
 }
 /** A section leaves a mark every 30 days, later every twentieth part of its age, when its loc goes on from that day. So the day of the last mark is always near, and no loc stands beside a copy of itself. It keeps so many marks at most, and so many bytes: `mostBytes`, or 1.25 times the newest one when that is more. */
 const firstMarks=30,mostMarks=6,mostBytes=2.4e6,weight=({own,clock,off})=>[...own,...Object.values(clock)].reduce((sum,list)=>sum+(list.byteLength??0),off?weight(off.was):0)
@@ -173,8 +180,8 @@ export const hasBegun=(h,s)=>!h.was||!!kept.get(keyOf(h,s))?.begun
 /** Makes the loc of a section out of those that were there before. All of them are grown up to that day, each with what was done to it until then. */
 function remade(S,h,s){
  const {day,event:e,from,parts,heard}=h.was,old=from.map(p=>({loc:locOn(p,s,undefined,day).loc,id:p.id,box:p.box,near:p.near,to:p.to,body:true})),given=T=>({...T.given,life:old[0].loc.life,care:[]})
- if(old.some(p=>p.to))return sortedTo({given:given(S),box:h.box,near:h.near,parents:old,stands:box=>standOn(box,s),day,event:e,heard:h.care?.slice(0,heard)??none})
- if(!parts)return regroup({given:given(S),box:h.box,near:h.near,parents:old,takes:()=>true})
+ if(old.some(p=>p.to))return sortedTo({given:given(S),box:h.box,near:besideLocs(h,s),parents:old,stands:box=>standOn(box,s),day,event:e,heard:h.care?.slice(0,heard)??none})
+ if(!parts)return regroup({given:given(S),box:h.box,near:besideLocs(h,s),parents:old,takes:()=>true})
  // Two halves of one loc. Each gets the hairs of its own holes, and the hand pulls them apart as far as it gets. Both are needed to see how far that is. Hair without a hole in the old section goes with the half on whose side it lies.
  const [P]=old,sides=parts.map(x=>x.id===h.id?S:layOut({...x,was:h.was},s)),whose=sides.map(T=>new Set(T.given.who)),{over,cuts}=tools[e.tool],{holes,who,across,along,plot}=P.loc
  const near=k=>{const u=P.box[0]+across[k]*abs(P.box[2])/plot.width,v=P.box[1]+along[k]*P.box[3]/plot.depth,far=parts.map(({box:[p,q,w,l]})=>hypot(max(0,abs(u-p)-abs(w)/2),max(0,abs(v-q)-l/2)));return far[1]<far[0]?1:0}

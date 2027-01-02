@@ -14,6 +14,7 @@
 // and up to 10 mm, from its waves in the next centimetres (`turn` in shape.js).
 // Limit: a real loc comes to the middle of its new part only as far as new growth lets it, so within about a month. Here it stands there at once.
 import {forTwist,hooked,hookedLoops} from './acts.js'
+import {lasting} from './events.js'
 import {Life} from './life.js'
 import {Loc,hookedPerMm} from './loc.js'
 import {regroup} from './regroup.js'
@@ -23,7 +24,7 @@ const {abs,hypot,max,min}=Math
 /** Hair that scissors leave on the skin at least [mm]. @source assumption */
 const stub=2
 /** What loose hair hears of that is in no loc: water, products, weather and illness, but nothing that is done to a loc. */
-const hears=new Set(['wash','dry','deepclean','product','sleep','move','rain','swim','hat','lice','shed','childbirth','medicine','bald','fungus','heat','colour','brush','cut','shave','habits'])
+const hears=new Set(['wash','dry','deepclean','product','sleep','move','rain','swim','hat','lice','shed','childbirth','medicine','bald','fungus','heat','colour','brush','cut','shave',...Object.keys(lasting)])
 
 /** Hair of a few holes that belongs to no loc, on a certain day, combed free. @param {object} given - all about the section in which it stands now, as `new Loc` asks for it @param {number[]} rows - its holes there @param {number} day @param {object[]} heard - what was done to the head until then */
 function looseHair(given,rows,day,heard){

@@ -203,7 +203,7 @@ another view, says so.
 | What such a loc is made of | Card of the loc | grown: what a loc says about itself |
 | Which locs it has grown together with | Card of the loc, "Grown together with" | grown: locs that grow together |
 | Their retwist days | Track of the time card | grown: retwists on the time track |
-| Something done on a certain day, 42 kinds: washing, products, life, care, changes, hair and body | Card "Growth", "Care on a certain day", "Add". The six usual ones come first, the others lie in folds | care: every kind |
+| Something done on a certain day, 43 kinds: washing, products, life, care, changes, hair and body | Card "Growth", "Care on a certain day", "Add". The six usual ones come first, the others lie in folds | care: every kind |
 | Again and again, for ever or a number of times | Switch "Repeat" in the form. Small rings on the track of the time card | care: again and again |
 | What is known about it, and who says so | Button "More" under the sentence of each kind | care: what is known about it |
 | Two locs become one | "Combine locs", with the loc beside it | care: two locs become one |

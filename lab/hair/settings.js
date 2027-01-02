@@ -1,8 +1,9 @@
 // The variables of a head as settings of a case: `hair.growthSpeed` and so on, next to all other settings.
 import {timeBounds} from '../growth.js'
+import {whiteSince} from './clock.js'
 import {drawPerson,keptAside,wrong} from './person.js'
 import {variables,usual} from './variables.js'
-const {PI,sqrt}=Math
+const {PI,max,min,round,sqrt}=Math
 
 /** Start of the name of every setting of this folder in a case. */
 export const prefix='hair.'
@@ -13,12 +14,21 @@ export const hairKeys=hairSettings.map(v=>v.key)
 export const switchKey=prefix+'on'
 /** Starting values of a new case. */
 export const hairBase=Object.freeze({[switchKey]:false,...Object.fromEntries(hairSettings.map(v=>[v.key,v.value]))})
+/** Values of the skin and its hair (lab/scalp/settings.js) that make a loc of real hairs another one: how many hairs stand in a group, how thick and how stiff they are, and which way they leave the skin. After a change of one of them such locs grow anew. */
+export const rootKeys=Object.freeze(['unitDensity','follicleTurn','hairWide','hairThin','hairSpread','hairModulus','exitBlend','exitScatter','directionScatter'].map(key=>'scalp.'+key))
 /** Does a case know the growth engine? Cases from before it have none of these settings and keep the hair they were saved with. */
 export const hasHair=settings=>settings[switchKey]!==undefined
 /** Variables that came after the first saved cases with grown locs. */
-const later=['separateBy','friction','waterUptake','before','beforeMm','sportHours','coverHours','coverWhat','headrest','flakes','sunHours','humidity','hardWater','dust','gravity','washWith','dryHow','oilWeekly','startGel','retwistGel','retwistPull','rootHold','startAbove','startAreas']
-/** Settings of a saved case with the usual value for every variable that did not exist yet when it was saved. */
-export const completedHair=settings=>({...Object.fromEntries(later.map(key=>[prefix+key,usual[key]])),...settings})
+const later=['separateBy','friction','waterUptake','before','beforeMm','sportHours','coverHours','coverWhat','headrest','flakes','sunHours','humidity','hardWater','dust','gravity','washWith','dryHow','oilWeekly','startGel','retwistGel','retwistPull','rootHold','startAbove','startAreas','whiteFrom','partStray','area','restMm']
+/** Settings that have another name now. Until 1 January 2027 a case said how many hairs are white on day 0. Now it says at which age they begin to turn. */
+export const nowCalled=Object.freeze({[prefix+'whiteShare']:prefix+'whiteFrom'})
+/** Settings of a saved case with the usual value for every variable that did not exist yet when it was saved. White hair gets the age that gives as much of it on day 0; who had none gets none before the usual age. */
+export function completedHair(settings){
+ const all={...Object.fromEntries(later.map(key=>[prefix+key,usual[key]])),...settings},old=prefix+'whiteShare',key=prefix+'whiteFrom',share=all[old],age=all[prefix+'age']
+ if(!(share>=0&&share<=1&&age>0))return all
+ delete all[old];if(settings[key]===undefined){const {min:low,max:high}=variables.find(v=>v.key==='whiteFrom');all[key]=min(high,max(low,round(share>0?whiteSince(share,age):max(age,usual.whiteFrom))))}
+ return all
+}
 /** What is wrong with the hair settings of a case from outside, in words, or null. */
 export function wrongHair(settings){
  for(const key of Object.keys(settings))if(key.startsWith(prefix)&&!Object.hasOwn(hairBase,key))return 'Unknown setting '+key

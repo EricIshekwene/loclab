@@ -90,7 +90,7 @@ test('roots that nobody separates grow into one closed sheet, and separated ones
  const shares=[overBorder(one.places)];for(const pair of [['L04.05','L04.06'],['R02.14','R02.15']])shares.push(overBorder((await sheetOn({'hair.separateBy':0},8,14,pair)).places))
  assert.ok(shares.every(x=>x>.45)&&shares.reduce((x,y)=>x+y)/3>.55,`joined: ${shares.map(x=>x.toFixed(2))}`);assert.ok(overBorder(two.places)<.3,`separated after every wash: ${overBorder(two.places).toFixed(2)}`)
  // Each guide names the other and how far they have grown together, and they lean the same way for so long: their middle lines stay as far from each other as their roots are.
- const guide=h=>guideFor(h,one.s,footprint(h,one.s).hairs),far=(x,y)=>Math.hypot(...x.map((v,c)=>v-y[c])),[[id,mm]]=guide(a).joined.filter(([id])=>id===b.id);assert.equal(id,b.id);assert.ok(mm>20&&mm<60,`joined over ${mm} mm`)
+ const guide=h=>guideFor(h,one.s,footprint(h,one.s).hairs),far=(x,y)=>Math.hypot(...x.map((v,c)=>v-y[c])),[[id,mm]]=guide(a).joined.filter(([id])=>id===b.id);assert.equal(id,b.id);assert.ok(mm>30&&mm<100,`joined over ${mm} mm`) // 06-J10: roots that are only looked after every year or two are joined over 30 to 100 mm
  const step=h=>h.L/(h.line.length-1),at=(h,z)=>{const t=z/step(h),i=Math.floor(t);return h.line[i].map((v,c)=>v+(t-i)*(h.line[i+1][c]-v))};for(const z of [5,10,15,20])assert.ok(Math.abs(far(at(a,z),at(b,z))/far(a.p,b.p)-1)<.12,`${z} mm from the skin they are ${far(at(a,z),at(b,z)).toFixed(1)} mm apart, their roots ${far(a.p,b.p).toFixed(1)}`)
  for(const h of two.sim.strands)assert.deepEqual(guideFor(h,two.s,footprint(h,two.s).hairs).joined,[])
 })

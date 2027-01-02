@@ -13,18 +13,18 @@
 import {acts,forTwist,hoursOf,strain} from './acts.js'
 import {gramsOf} from './bending.js'
 import {Schedule} from './care.js'
-import {drying,earlier,filmOf,flaking,lime,products,sebum,surface,treat,washes} from './agents.js'
+import {airStiff,drying,earlier,filmOf,flaking,lime,loosens,products,sebum,surface,treat,washes} from './agents.js'
 import {Clock} from './clock.js'
 import {module} from './days.js'
 import {laws as usualLaws,stagesOf} from './laws.js'
-import {behind,ends,fallen,holes,isOutside,kinds,looks,more,noGuests,piece,pieces,settingRoom,settings,words} from './lists.js'
-import {Life,byHand,gate,hanging,leans,mist,nightShare,pillow,sleeping,sweatMm} from './life.js'
+import {behind,ends,fallen,holes,isOutside,kinds,looks,more,noGuests,pathsAt,piece,pieces,settingRoom,settings,words} from './lists.js'
+import {Life,bendOf,byHand,gate,hanging,leans,mist,nightShare,pillow,sleeping,sweatMm} from './life.js'
 import {coil} from './fibre.js'
 import {exp,pow,rise} from './mathx.js'
 import {bell,draw,purposes as P} from './random.js'
 import {breaks,cellsOf,drawApart,reach,rulerOf,slide,strewn} from './roots.js'
 import {usual} from './variables.js'
-import {combing,lint,loadOf,outside,pulls,scales,sunOf,wearOf} from './wear.js'
+import {combing,lint,loadOf,outside,pulls,scales,sunOf,wearOf,weight} from './wear.js'
 const {PI,ceil,floor,max,min,round,sqrt}=Math
 export {piece}
 
@@ -47,11 +47,12 @@ export const hookedPerMm=.35
  * water works on. `steady` and `opens` as in `retwists`. Two-strand twists stay in place in the rain but get almost half as long (05-D17), so nothing keeps the shortening away and hardly anything opens; a braid and an interlock are looped through themselves, so water does not open them, and they hold a part of the length (assumption).
  * `above` = share of `startAbove` that stays loose between the skin and the new loc: a comb, a finger or a sponge begins to turn the hair some way out, a braid, a hook and a needle work right at the skin (assumption, read off photos of comb coils of 3, 14 and 20 days and of interlocked starts).
  * `gel` = 1: usually done with gel (makers of locs name it for coils and twists, 05-T40; a hook, a comb that backcombs, a braid and a needle hold without it).
+ * `path` = hair per mm of loc that strands need to cross each other: hair without a coil has no more than that. It is the way of a strand that comes back to its place after three widths of a twist, after three and a half of a braid (read off photos of box braids, where a strand comes to the edge every 1 to 1.3 widths). One single bundle that is turned has no such way: straight hair springs out of it.
  * `mm` = hair per mm of loc for hair that is caught as it lies, for a hair whose free coil has `rest`. `perMm` = windings that a comb or a hook makes for each mm of hair. Each hair winds round another and is wound round, so it gets twice as many holds.
  * @source assumption, read off photos of fresh starts of 4C hair (free coil 2.59 mm of hair per mm): a comb coil has about 2.1, two-strand twists 1.6, braids 1.35, palm rolled 1.7, interlocked 1.3. Finger coils and sponge coils are less even than comb coils (assumption).
  *  Backcombing takes a quarter of the length of the hair that is combed straight (05-L01: 20 to 30 %), a hook 15 % (05-L03: 10 to 20 % of the straightened length, Afro hair). How many windings they make is not measured and was set by what comes after:
  *  a loc made with a hook has "maybe even shrunk a bit" after half a year (05-T34) and has lost about 40 % of the length of its hair after the first one (05-L07); a backcombed one goes on shrinking for months, down to half the length of its hair or less (05-L02, L04, L06) */
-export const starts=[{name:'Comb coils',order:.95,coil:.69,above:1,gel:1},{name:'Two-strand twists',order:.9,coil:.377,above:.3,pulled:1,steady:0,opens:.2,gel:1},{name:'Braids',order:.95,coil:.22,pulled:1,steady:.5,opens:0},{name:'Palm rolled',order:.8,coil:.44,above:.3,pulled:1,steady:0,opens:1,gel:1},{name:'Interlocked',order:.8,coil:.19,pulled:1,steady:.8,opens:0},{name:'Left alone',order:0,coil:.88},{name:'Finger coils',order:.8,coil:.69,above:1,gel:1},{name:'Sponge coils',order:.5,coil:.8,above:1,gel:1},{name:'Backcombed',order:0,mm:()=>1/.75,perMm:.05},{name:'Crocheted',order:0,mm:()=>1/.85,perMm:hookedPerMm}]
+export const starts=[{name:'Comb coils',order:.95,coil:.69,above:1,gel:1},{name:'Two-strand twists',order:.9,coil:.377,path:1.19,above:.3,pulled:1,steady:0,opens:.2,gel:1},{name:'Braids',order:.95,coil:.22,path:1.1,pulled:1,steady:.5,opens:0},{name:'Palm rolled',order:.8,coil:.44,above:.3,pulled:1,steady:0,opens:1,gel:1},{name:'Interlocked',order:.8,coil:.19,path:1.19,pulled:1,steady:.8,opens:0},{name:'Left alone',order:0,coil:.88},{name:'Finger coils',order:.8,coil:.69,above:1,gel:1},{name:'Sponge coils',order:.5,coil:.8,above:1,gel:1},{name:'Backcombed',order:0,mm:()=>1/.75,perMm:.05},{name:'Crocheted',order:0,mm:()=>1/.85,perMm:hookedPerMm}]
 /** What a retwist makes of loose hair. `steady` = share of the shortening in a wash that it keeps away: an interlocked root is a knot, a rolled one is a single twist that nothing holds.
  * `opens` = share of the law `untwist` that acts on it: a wash opens a roll (06-P09), but the loops of an interlock only the way back through them opens; it stays neat 4 to 8 times longer (06-I11).
  * `reach` = loc below the new growth that is rolled with it [mm]: "the new growth plus about the first inch of mature loc" (06-P03, trade article); the comb is taken to do the same,
@@ -59,7 +60,9 @@ export const starts=[{name:'Comb coils',order:.95,coil:.69,above:1,gel:1},{name:
  * together spring back in part; makers of locs say that an interlocked loc has a "tight, dense base" and gets more slender than a palm-rolled one, "thinner at the roots than at the ends" when somebody changes over to it). `comb` = combings that it equals for the loose hair: a comb twist is one, the others are parts of it (assumption). The first three are the choices of `retwistBy`; fingers twist like a comb, because no difference was found.
  * `round` = share of its flatness that a soft loc keeps: rolled between the palms it gets round again, pulled through its root it does not (assumption).
  * @source `order`, `coil` and `steady` are assumptions, read off photos of fresh retwists of 4C hair */
-export const retwists=[{name:'Palm roll',order:.9,coil:.19,steady:0,opens:1,reach:25,comb:.3,round:.3},{name:'Comb twist',order:.9,coil:.25,steady:0,opens:1,reach:25,comb:1,round:.6},{name:'Interlock',order:.9,coil:.126,steady:.8,opens:0,reach:0,comb:.5,round:1,squeezes:.5},{name:'Finger twist',order:.9,coil:.25,steady:0,opens:1,reach:25,comb:.3,round:.6}]
+export const retwists=[{name:'Palm roll',order:.9,coil:.19,steady:0,opens:1,reach:25,comb:.3,round:.3},{name:'Comb twist',order:.9,coil:.25,steady:0,opens:1,reach:25,comb:1,round:.6},{name:'Interlock',order:.9,coil:.126,path:1.19,steady:.8,opens:0,reach:0,comb:.5,round:1,squeezes:.5},{name:'Finger twist',order:.9,coil:.25,steady:0,opens:1,reach:25,comb:.3,round:.6}]
+/** Hair per mm of loc right after a start or a retwist, for hair whose free coil has `rest`. @param {object} way - one of `starts` or `retwists` @param {number} rest @equation the coil that is left, 1 + (rest - 1) coil, or the way of the strands round each other, whichever is longer */
+export const laidAs=(way,rest)=>way.mm?.(rest)??max(way.path??1,1+(rest-1)*way.coil)
 
 const fieldOf=Object.freeze(Object.fromEntries(fallen.map((name,i)=>[name,i])))
 /** Hair between two places [mm] of a hair that grew `speed` mm per mm of the average hair. What stood on the head on day 0 (below `zero`) is counted as it is. @param {boolean} old - it stood on the head on day 0 @param {number} zero - where it left the skin on day 0, see `hairAt` */
@@ -83,7 +86,7 @@ function twistOf(l,way,{turns=5,gel=0,clips=1,pattern=2,passes=0}){
  let share=1;if(passes){let loose=0;for(let i=l.size-1;i>=0&&l.holds[i]*l.half<1;i--)loose+=max(0,min(piece,l.skin-l.at(i)));share=min(1,passes/max(1,(loose-interlocking.slack)/interlocking.perPass))}
  return {...r,order:share===1?r.order:max(1e-6,r.order*share),gap:interlocking.split[pattern]*share,leaves:interlocking.slack}
 }
-const at=Object.freeze(Object.fromEntries(settings.map((name,i)=>[name,i]))),strokeSize=7,mostStrokes=8,dayStart=10,daySize=dayStart+mostStrokes*strokeSize,wayAt=140,wayRoom=12
+const at=Object.freeze(Object.fromEntries(settings.map((name,i)=>[name,i]))),strokeSize=11,mostStrokes=8,dayStart=12,daySize=dayStart+mostStrokes*strokeSize,wayAt=140,wayRoom=12
 /** Place in the list of ways behind those of `retwists`, for a start in the middle of a life. */
 const begins=retwists.length
 
@@ -106,14 +109,14 @@ export class Loc{
   * @param {number} o.count - holes in the section @param {ArrayLike<number>} [o.who] - their numbers on the head @param {ArrayLike<number>} [o.wide] @param {ArrayLike<number>} [o.thin] - width and thickness of their hair [um]
   * @param {ArrayLike<number>} [o.run] - way of every hair over the scalp to its loc [mm] @param {ArrayLike<number>} [o.area] - speed of its place and colour @param {ArrayLike<number>} [o.thick] - thickness of its hair @param {ArrayLike<number>} [o.time] - growing time at its place, all against the mean of the head, see `speedsOf` in loose.js; without `thick` the mean of these holes counts
   * @param {object} [o.plot] - where its holes stand and which neighbour lies behind which border, `plotOf` in roots.js; without it they are strewn over a square, and there is no neighbour
-  * @param {number} [o.stiff] - bending stiffness of its hair against that of the studied hair, `slide.bend` in roots.js @param {number[]} [o.normal] - direction out of the skin @param {Life} [o.life] - habits, shared by all locs of a head @param {object[]} [o.care] - what happens to this loc on certain days, see care.js @param {object} [o.laws] - other free numbers @param {object} [o.growth] - growth of the average hair, shared by all locs
+  * @param {number} [o.stiff] - bending stiffness of its hair against that of the studied hair, `slide.bend` in roots.js @param {number} [o.firm] - how well a tangle of it stands up to a squeeze, against usual hair @param {number[]} [o.normal] - direction out of the skin @param {Life} [o.life] - habits, shared by all locs of a head @param {object[]} [o.care] - what happens to this loc on certain days, see care.js @param {object} [o.laws] - other free numbers @param {object} [o.growth] - growth of the average hair, shared by all locs
   * @param {Loc} [o.same] - the same section on day 0, made before without any care: its hairs are copied instead of being drawn again (for other habits or other laws)
   * @param {Loc} [o.from] - the same loc on a later day: everything is copied as it is. What both lists of care have up to that day must be the same
   * @param {object} [o.state] - `state` of the same loc, grown somewhere else; what holds for `from` holds here too. Hair without a hole in this section comes with it (`guests`, see lists.js), the end that came off last (`off`), and what came of every act that brought hair from outside (`worked`, see added.js)
   */
  constructor(o){
-  const {seed,id=0,values,count,who,wide,thin,run,area,thick,time,long,plot,stiff=1,normal=[0,0,1],life,care=[],laws={},growth,same,from:past,state=past?.state}=o
-  this.seed=seed;this.id=id;this.values=values;this.stiff=stiff;this.long=long;
+  const {seed,id=0,values,count,who,wide,thin,run,area,thick,time,long,plot,stiff=1,firm=1,normal=[0,0,1],life,care=[],laws={},growth,same,from:past,state=past?.state}=o
+  this.seed=seed;this.id=id;this.values=values;this.stiff=stiff;this.firm=firm;this.long=long;
   /** Holes of its section. In the lists the hair that has no hole here comes behind them, so they have `count` rows. */
   this.holes=this.count=count;this.normal=normal;this.care=care;this.laws={...usualLaws,...laws};this.life=life??new Life({seed,values,care:care.filter(e=>e.head)});this.start=starts[values.start]??starts[0];this.#given={...o,from:undefined,state:undefined}
   /** Place of every bead that hangs on it, by the number of its event. */
@@ -125,11 +128,12 @@ export class Loc{
   this.guests=noGuests;this.off=null;this.worked=[];this.clock=new Clock({seed,values,count,who:this.who,area,thick:thick??Float64Array.from(section,a=>sqrt(a/mean)),time,growth,same:same?.clock})
   const first=same?same.first:startsOf(this,this.clock)
   let low=0,high=0;for(let k=0;k<count;k++){const r=run?run[k]:0;low=min(low,r-first[k]);high=max(high,r)}
-  const from=floor(low/piece)-1,L=this.laws,rest=max(1.02,1/values.coilRise),begun=this.start.mm?.(rest)??1+(rest-1)*this.start.coil,now={day:0,size:ceil(high/piece)+1-from,from,farthest:high,night:nightShare(normal,values),own:exp(L.luckLoc*bell(seed,P.loc,id)),wide:2*sqrt(mean/PI),rest,newHair:values.newHairMm,half:stagesOf.halfLocked,seed,loc:id>>>0,broad:this.plot.width,long:this.plot.depth,reachTips:reach.tips,reachRoots:reach.roots,reachHooks:reach.hooks,scalesWith:slide.friction.young,scalesAgainst:slide.friction.fallen,drag:slide.drag,dragAt:slide.at,dragPower:slide.power,wetter:slide.wet,friction:values.friction??1,...L}
+  const from=floor(low/piece)-1,L=this.laws,rest=max(1.02,1/values.coilRise),begun=laidAs(this.start,rest),now={day:0,size:ceil(high/piece)+1-from,from,farthest:high,night:nightShare(normal,values),own:exp(L.luckLoc*bell(seed,P.loc,id)),wide:2*sqrt(mean/PI),rest,newHair:values.newHairMm,half:stagesOf.halfLocked,seed,loc:id>>>0,broad:this.plot.width,long:this.plot.depth,reachTips:reach.tips,reachRoots:reach.roots,reachHooks:reach.hooks,scalesWith:slide.friction.young,scalesAgainst:slide.friction.fallen,drag:slide.drag,dragAt:slide.at,dragPower:slide.power,wetter:slide.wet,friction:values.friction??1,...L}
   this.#fit(now.size,64)
   for(const name of settings)this.#s[at[name]]=now[name]??0
   retwists.forEach((r,i)=>this.#way(i,{...r,...this.#habit(i)}))
-  const wear={outer:outside.share,wearIn:outside.inside,wearOff:scales.perStroke,bare:scales.start-scales.bare,lints:lint.perStroke*(values.dust??1),lintOut:lint.washedOut,catches:combing.catches,catchAt:combing.at,holdsWith:slide.tangle*(values.friction??1)*stiff,breaksAt:breaks.hair,together:pulls.together,pulls:pulls.mean,hangs:hanging.share(values),hangAt:hanging.at,load:loadOf(values,mean,stiff)*(values.gravity??1),slideWet:L.bundleWet,kneads:L.knead,softer:drying.soft,awake:drying.bed,grease:sebum.perDay,oiled:(values.oilWeekly??0)/7*this.plot.width*this.plot.depth/100/scalpArea/1.3e-3/products[1].at,oilStays:products[1].at*products[1].stays,greaseAt:sebum.reach,flakes:flaking*(values.flakes??0),...surface,curly:coil(values).curvature/coil(usual).curvature,...o.wear};for(const name in wear)this.#s[more[name]]=wear[name]
+  this.#s.fill(1,pathsAt,settingRoom);[[0,this.start],...retwists.map((r,i)=>[i+1,r]),...starts.map((r,i)=>[looks+i,r])].forEach(([style,r])=>{this.#s[pathsAt+style]=r.path??1})
+  const wear={outer:outside.share,wearIn:outside.inside,wearOff:scales.perStroke,bare:scales.start-scales.bare,lints:lint.perStroke,lintOut:lint.washedOut,catches:combing.catches,catchAt:combing.at,holdsWith:slide.tangle*(values.friction??1)*stiff,breaksAt:breaks.hair,together:pulls.together,pulls:pulls.mean,hangs:hanging.share(values),hangAt:hanging.at,load:loadOf(values,mean,stiff)*(values.gravity??1),slideWet:L.bundleWet/max(1e-9,L.bundleDry),kneads:L.knead,thins:values.thinning??0,newton:weight.newton*(values.gravity??1),soaks:weight.wet,softer:drying.soft,awake:drying.bed,grease:sebum.perDay,oiled:(values.oilWeekly??0)/7*this.plot.width*this.plot.depth/100/scalpArea/1.3e-3/products[1].at,oilStays:products[1].at*products[1].stays,greaseAt:sebum.reach,flakes:flaking*(values.flakes??0),...surface,curly:coil(values).curvature/coil(usual).curvature,...o.wear};for(const name in wear)this.#s[more[name]]=wear[name]
   this.run.set(run??new Float64Array(count));this.runNext.set(this.run);this.area.set(section);this.first.set(first);this.named.set(this.who);this.sound.fill(1);this.soundIn.fill(1);this.rough.fill(1);this.curled.fill(1);this.dark.fill(1);this.across.set(this.plot.x);this.along.set(this.plot.y);if(this.plot.stretch){this.stretchX.set(this.plot.stretch[0]);this.stretchY.set(this.plot.stretch[1])}else{this.stretchX.fill(1);this.stretchY.fill(1)}this.cutAt.fill(-1e18);this.#lucky(0);for(let k=0;k<count;k++)this.#hole(k)
   const above=aboveOf(this.start,values),laid=this.start.gel?gelOf(values.startGel??0,values.density,max(1,first.reduce((a,b)=>a+b,0)/count-above)):{};this.#s[more.drawnIn]=-Infinity;this.#s[more.gathered]=this.start===starts[5]?-Infinity:-above
   for(let i=0;i<now.size;i++){
@@ -144,7 +148,7 @@ export class Loc{
  /** Becomes what the lists of a loc of this section say, see `state`. */
  #restore({room,goneRoom,own,clock,beads,guests=noGuests,off=null,worked=[]}){
   const {seed,values,count,who,growth}=this.#given;this.guests=guests;this.count=count+guests.count;const mine=who??this.who.subarray(0,count);this.who=guests.count?behind(mine,guests.who,Float64Array):mine;this.plot=planOf(this.plan,guests)
-  /** The end that came off last, when it was cut or torn off: day, its length along the loc [mm], place, whether it was torn, and the loc as it was right before. */
+  /** The end that came off last, when it was cut or torn off: day, its length along the loc [mm], place, whether it was torn, `whole` = it was all of the loc, whose roots no longer bore it, and the loc as it was right before. */
   this.off=off;this.beads=new Map(beads);this.worked=worked
   this.clock=new Clock({seed,values,count:this.count,who:this.who,growth:this.clock?.growth??growth,same:clock})
   this.#own=null;this.#room=this.#goneRoom=0;this.#fit(room,goneRoom);own.forEach((l,i)=>{if(i<5)this.#own[i].set(l)});this.#own[5]=own[5].slice()
@@ -218,16 +222,17 @@ export class Loc{
  /** Hands the present hair of hole k to the fast program. `moved` = how far its places have gone along with the skin since it rests, see `hang` in days.c. */
  #hole(k){
   const c=this.clock,g=c.growth;if(this.generation[k]!==c.generation[k]||this.born[k]!==c.born[k])this.moved[k]=0;for(const name of ['born','stops','falls','next','speed','generation'])this[name][k]=c[name][k]
-  this.bornAt[k]=g.at(c.born[k])+this.moved[k];this.stopAt[k]=g.at(c.stops[k])+this.moved[k];this.full[k]=0
+  this.bornAt[k]=g.at(c.born[k])+this.moved[k];this.stopAt[k]=g.at(c.stops[k])+this.moved[k];this.full[k]=0;this.ageing[k]=c.ageing(k);if(c.generation[k]===0)this.madeAt[k]=max(0,c.made(k,0))
  }
  /** Writes one day for the fast program: see `A day` in days.c. Up to eight kinds of strokes.
-  * Hairs in a coil or twist lie side by side. What rubs over it shears them against each other, in proportion to its pressure; the laws `bundleDry` and `bundleWet` say how much of a stroke that is at the pressure of a pillow. Loose hair gives way, see step 1 in days.c. */
- #write(q,{wet=0,twist=0,slick=1,sun=0,dries=0,soap=0,mist=0,lime=0,seeps=0,tugs=0,strokes}){
-  const L=this.laws,d=this.#d,end=q+daySize;d.fill(0,q,end);[wet,twist,slick,sun,dries,soap,mist,lime,seeps,tugs].forEach((x,i)=>{d[q+i]=x});q+=dayStart
-  for(const s of strokes){const rubs=s.rubs*gate(s.grip)*(s.at==='back'?leans(this.normal):1);if(!(rubs>0))continue;if(q>=end)throw new Error('More kinds of strokes on one day than the fast program has room for');d[q]=rubs;d[q+1]=s.kPa/1000/(L.soft*.1*young*(s.wet?wetYoung:1));d[q+2]=(s.wet?L.bundleWet:L.bundleDry)*min(1,s.kPa/pillow);d[q+3]=s.deep===Infinity?0:s.deep;d[q+4]=s.kind==='night'?1:0;d[q+5]=s.wet?1:0;d[q+6]=wearOf(s);q+=strokeSize}
+  * Hairs in a coil or twist lie side by side. What rubs over it shears them against each other, in proportion to its pressure; the laws `bundleDry` and `bundleWet` say how much of a stroke that is at the pressure of a pillow. Loose hair gives way, see step 1 in days.c.
+  * Locs that swing press with their own weight: then the program gets what 1 kPa for each g would do. `dust` = how much lint there is, `air` = how stiff the air of the day makes dry hair, `eases` = how fast dry strokes open a twist in it, all against the usual. */
+ #write(q,{wet=0,twist=0,slick=1,sun=0,dries=0,soap=0,mist=0,lime=0,seeps=0,tugs=0,dust=1,air=1,eases=1,strokes}){
+  const L=this.laws,d=this.#d,end=q+daySize;d.fill(0,q,end);[wet,twist,slick,sun,dries,soap,mist,lime,seeps,tugs,dust,eases].forEach((x,i)=>{d[q+i]=x});q+=dayStart
+  for(const s of strokes){const rubs=s.rubs*gate(s.grip)*(s.at==='back'?leans(this.normal):1),load=s.g??s.kPa;if(!(rubs>0))continue;if(q>=end)throw new Error('More kinds of strokes on one day than the fast program has room for');d[q]=rubs;d[q+1]=load/1000/(L.soft*.1*young*this.firm*(s.wet?wetYoung:air));d[q+2]=(s.wet?L.bundleWet:L.bundleDry)*(s.g?load/pillow:min(1,load/pillow));d[q+3]=s.deep===Infinity?0:s.deep;d[q+4]=s.kind==='night'?1:0;d[q+5]=s.wet?1:0;d[q+6]=wearOf(s);d[q+7]=s.g?1:0;d[q+8]=bendOf(s)**2;d[q+9]=s.from??0;d[q+10]=s.to??0;q+=strokeSize}
  }
  /** Tells the fast program what one way of twisting does, see `A way of twisting` in days.c. */
- #way(i,r){const rest=this.#s[at.rest];[r.order,1+(rest-1)*r.coil,r.steady,r.opens,r.reach,r.comb,r.round??1,r.gap??0,r.gel??0,r.film??0,r.leaves??0,r.squeezes??0].forEach((x,j)=>{this.#s[wayAt+wayRoom*i+j]=x})}
+ #way(i,r){const rest=this.#s[at.rest];[r.order,laidAs(r,rest),r.steady,r.opens,r.reach,r.comb,r.round??1,r.gap??0,r.gel??0,r.film??0,r.leaves??0,r.squeezes??0].forEach((x,j)=>{this.#s[wayAt+wayRoom*i+j]=x})}
  /** Hands growth and strokes of these days to the fast program. An act on a certain day takes the place of the same habit on that day. */
  #days(from,end){
   const g=this.clock.growth;this.#s[at.g0]=from;for(let i=0;i<=end-from+1;i++)this.#g[i]=g.at(from+i)
@@ -237,7 +242,7 @@ export class Loc{
    if(retwisted&&todo.some(twists))retwisted=false
    if(night){const v=this.life.at(day),share=nightShare(this.normal,v,night.side);strokes=strokes.map(s=>s.kind==='night'?{...sleeping(v,{cover:night.cover,hours:night.hours,luck:this.life.luck(day)*share}),kind:'this night'}:s)}
    const v=this.life.at(day),p=washes[v.washWith??1],damp=(v.waterUptake??1)*mist(v.humidity??50);if(byHand(v))washed=false
-   this.#write(i*daySize,{wet:washed?1:sweat,twist:retwisted?by+1:0,sun:sunOf(v.sunHours??0),mist:damp,tugs:(v.touches??pulls.touches)/pulls.touches,...(washed?{soap:p.soap,lime:lime*(v.hardWater??0)+p.leaves,dries:hoursOf(drying.ways[v.dryHow??0],v)}:{seeps:sweatMm}),strokes})
+   this.#write(i*daySize,{wet:washed?1:sweat,twist:retwisted?by+1:0,sun:sunOf(v.sunHours??0),mist:damp,...this.#air(v),tugs:(v.touches??pulls.touches)/pulls.touches,...(washed?{soap:p.soap,lime:lime*(v.hardWater??0)+p.leaves,dries:hoursOf(drying.ways[v.dryHow??0],v)}:{seeps:sweatMm}),strokes})
   }
  }
  /** Goes to a later day. What was asked for on a day is done at its end, in the order of the list. */
@@ -252,7 +257,7 @@ export class Loc{
    this.#days(from,end);let full=false
    for(let done=0,r;(r=x.go(end,done));){
     if(r===2){full=true;break}
-    if(r===4){this.rip(this.get('tearAt'));this.#days(this.day,end);done=0;continue}
+    if(r===4||r===5){if(r===4)this.rip(this.get('tearAt'));else this.#comesOff();this.#days(this.day,end);done=0;continue}
     if(r!==1)throw new Error('The loc has outgrown its pieces')
     c.to(this.day+1,k=>{x.last(k);this.#new.push(k)});for(const k of this.#new)this.#hole(k);this.#new.length=0;done=1
    }
@@ -270,7 +275,8 @@ export class Loc{
  /** What was asked for on the present day. */
  #today(){for(const e of this.#acts.on(this.day))this.happen(e)}
  /** Strokes now, on the present day. @param {{wet?:number,slick?:number,strokes:object[]}} o - how far the hair is wet, 0 to 1; friction of hair on hair against the usual one; strokes as in life.js */
- act(o){this.#spare();this.#with(x=>{this.#write(0,o);x.act()});return this}
+ act(o){this.#spare();this.#with(x=>{this.#write(0,{...this.#air(this.life.at(this.day)),...o});x.act()});return this}
+ #air(v){const h=v.humidity??50;return {dust:v.dust??1,air:airStiff(h),eases:loosens(h)}}
  /** Room for hairs that break while something is done: one from each hole, as in `go` of days.c. */
  #spare(n=0){const need=this.#s[at.fallen]+n+this.count+64;if(need>=this.#goneRoom)this.#fit(this.#room,2*need)}
  /** Does one act now, on the present day. @param {object} e - event as in events.js: kind and options; `hairs` counts the hairs of this loc, `holes` names them */
@@ -306,21 +312,27 @@ export class Loc{
  twist(way,o={}){const r=retwists[way],now=twistOf(this,way,o);this.work(x=>{this.#way(way,now);x.retwist(way,0);this.#way(way,{...r,...this.#habit(way)})});strain(this,this.life.at(this.day).retwistPull??0)}
  /** Cuts so much off the end, measured along the loc [mm]. More than the loc is long leaves only what stands on the skin. @param {{keeps?:boolean}} [o] - does anybody keep the end? */
  cut(mm,{keeps=true}={}){
-  const x=this.placeFromTip(mm),g=this.clock.growth;if(keeps)this.off={day:this.day,mm:min(mm,this.tipTo(this.skin)),at:x,torn:false,was:this.#kept()};this.#bare(x);this.#with(p=>{this.#s[at.g0]=this.day;this.#g[0]=g.at(this.day);p.cut(x)});return this
+  const x=this.placeFromTip(mm),g=this.clock.growth;if(keeps)this.off={day:this.day,mm:min(mm,this.tipTo(this.skin)),at:x,torn:false,was:this.#kept()};this.#bare(x);this.#with(p=>{this.#s[at.g0]=this.day;this.#g[0]=g.at(this.day);p.cut(x)});return this.#stands()
  }
  /** It tears at a place. @param {number} x @param {number} [grip] - from this place outwards something holds every hair, see `strength` */
  rip(x,grip=-1e300){const off={day:this.day,mm:this.tipTo(x),at:x,torn:true,grip,was:this.#kept()},before=this.#s[at.cutMm];this.work(p=>p.rip(x,grip));if(this.#s[at.cutMm]>before){this.off=off;this.#bare(x)}return this}
+ /** Its roots no longer bear it: all that lies in it without a root falls off at the skin, and with it what hangs on it. */
+ #comesOff(){const off={day:this.day,mm:this.tipTo(this.skin),at:this.skin,torn:true,whole:true,grip:-1e300,was:this.#kept()},lay=this.fallenCount;this.work(p=>p.comeOff());if(lay-this.fallenCount>few*this.holes)this.off=off;this.#bare(Infinity)}
  /** What hung on the part below a place is gone with it. */
  #bare(x){for(const [id,at] of this.beads)if(at<x)this.beads.delete(id);for(let i=0;i<this.size&&this.at(i)+1<x;i++)this.hung[i]=0}
  /** What it is now, without the end that came off earlier. */
  #kept(){return this.aside(()=>({...this.copy(),off:null}))}
  /** The end that came off last, as a loc without roots, or null. Every hair of it is a fallen one. */
  get lastEnd(){const {off}=this;if(!off)return null;const l=this.another({care:[],state:off.was});l.#spare(l.fallenCount);l.#with(p=>p.outer(off.at,off.torn?1:0,off.grip??-1e300));return l.relay()}
- /** Clippers: every hair that stands in the skin keeps so many mm, and what was a loc is gone. */
- shave(mm){this.off=null;this.#with(p=>p.cut(0,mm));return this}
+ /** Clippers: every hair that stands in the skin keeps so many mm, and what was a loc is gone with all that hung on it. */
+ shave(mm){this.off=null;this.#bare(Infinity);this.#with(p=>p.cut(0,mm));return this.#stands()}
+ /** Hair that is now shorter than its way to the middle of the section stands above its own hole again, whatever a hand had gathered. */
+ #stands(){if(this.skin-this.at(this.end)<this.wayIn)this.#s[more.gathered]=-Infinity;return this}
+ /** Mean way of its holes to the middle of the section [mm]. */
+ get wayIn(){const {x,y}=this.plot,n=this.holes;let way=0;for(let k=0;k<n;k++)way+=sqrt(x[k]*x[k]+y[k]*y[k])/n;return way}
  /** Loose hair is made into a loc, today, in one of the ways of `starts`: what is loose along all of its length, and the looser the more. What is locked stays as it is. @param {number} way @param {{gel?:number}} [o] - gel for the whole head [g], for the ways that take some */
  begin(way,{gel=this.values.startGel??0}={}){
-  const s=starts[way],mm=max(1,this.hair.subarray(0,this.size).reduce((a,b)=>a+b,0)/this.holes);if(s.order>0)this.work(x=>{this.#way(begins,{order:s.order,coil:s.coil,steady:s.pulled?s.steady:0,opens:s.pulled?s.opens:0,reach:1e9,comb:1,round:0,...(s.gel?gelOf(gel,this.values.density,mm):{})});x.retwist(begins,aboveOf(s,this.values))})
+  const s=starts[way],mm=max(1,this.hair.subarray(0,this.size).reduce((a,b)=>a+b,0)/this.holes);if(s.order>0)this.work(x=>{this.#way(begins,{order:s.order,coil:s.coil,path:s.path,steady:s.pulled?s.steady:0,opens:s.pulled?s.opens:0,reach:1e9,comb:1,round:0,...(s.gel?gelOf(gel,this.values.density,mm):{})});x.retwist(begins,aboveOf(s,this.values))})
   else if(way!==5)this.#s[more.gathered]=this.skin
   // Only the contour is laid by a hook or a comb that is pushed up through the hair; what that makes hold comes below.
   const c=s.mm?.(this.#s[at.rest]);for(let i=0;i<this.size;i++){if(s.order>0){if(this.style[i]===begins+1)this.style[i]=looks+way;continue}const h=this.holds[i]*this.half,open=1/(1+h*h);if(c)this.contour[i]+=(c-this.contour[i])*open;if(this.hair[i]>0&&open>.5)this.style[i]=looks+way}
@@ -464,8 +476,8 @@ export class Loc{
   let parts=0,added=0;for(let q=0;q<this.fallenCount;q++)if(isOutside(this.who[this.fallenAt(q,'k')]))added++;else if(this.fallenAt(q,'broken')>0)parts++
   const b=this.body(),held=this.fallenCount-parts-added,length=b.reduce((s,p)=>s+p.long,0),c=this.clock;let standing=0,growing=0
   for(let k=0;k<this.count;k++)if(!this.out[k]&&c.generation[k]>=0&&c.born[k]<=this.day){standing++;if(this.day<c.stops[k])growing++}
-  const share=test=>b.reduce((s,p)=>s+(test(p)?p.long:0),0)/length
-  return {day:this.day,length,width:sqrt(4*b.reduce((s,p)=>s+p.wide*p.wide*PI/4*p.long,0)/PI/length),grams:gramsOf(this),hairs:standing+held+added,standing,growing,held,parts,added,lost:this.lost,
+  const per=sum=>length>0?sum/length:0,share=test=>per(b.reduce((s,p)=>s+(test(p)?p.long:0),0)) // of a place without any hair everything is 0
+  return {day:this.day,length,width:sqrt(4*per(b.reduce((s,p)=>s+p.wide*p.wide*PI/4*p.long,0))/PI),grams:gramsOf(this),hairs:standing+held+added,standing,growing,held,parts,added,lost:this.lost,
    loose:share(p=>p.free>stagesOf.halfLocked),half:share(p=>p.free<=stagesOf.halfLocked&&p.free>stagesOf.locked),locked:share(p=>p.free<=stagesOf.locked)}
  }
 }

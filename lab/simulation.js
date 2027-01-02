@@ -21,7 +21,7 @@ import {drawPlan, firstUnused, trialKey} from './draw-study.js'
 import {filamentFlexure, poseFilament, resetFilament} from './filament.js'
 import {advanceReleased, movedGuides, movedHead} from './filament-motion.js'
 import {footprint, hairId, production, sectionLedger} from './follicles.js'
-import {adjacent, evenly, gridKey, partition, sameLocs, withShares} from './grid.js'
+import {adjacent, evenly, gridKey, partition, sameLocs, shifts, withShares} from './grid.js'
 import {closestHair, free, geometryFor, gripAt, materialLength, sample, trace} from './individual.js'
 import {advance as moveProbes, anchor, makeProbes, poseTip} from './probes.js'
 import {Parting} from './parting/session.js'
@@ -31,11 +31,12 @@ import {choices as handed, Host, moveHand, readHost} from './scalp/host.js'
 import {until} from './hair/care.js'
 import {checkEvents} from './hair/events.js'
 import {countedBy, grownTo, holesAt, livesOf, on as grown} from './hair/grown.js'
-import {changes, checkNames, gridAt, told} from './hair/parting.js'
+import {changes, checkNames, gridAt, missesLocs, told} from './hair/parting.js'
 import {headOf, recordOf} from './hair/record.js'
 import {tanglesOf} from './hair/tangles.js'
 import {canHold, carrying, fixedBelow} from './hair/root-hairs.js'
-import {hairBase} from './hair/settings.js'
+import {keptAt} from './hair/areas.js'
+import {hairBase, valuesOf} from './hair/settings.js'
 import {summaryOf} from './hair/summary.js'
 import {surfaceOfGrown} from './hair/surface.js'
 import {neighboursOf} from './hair/ties.js'
@@ -48,7 +49,7 @@ import {PulledHairs, readPulled} from './scalp/surface-pull.js'
 import {coreOnRay, jointsOnRay, stretchOf, surfaceId, surfaceOf, surfaceUnder} from './scalp/surface.js'
 import {appearanceOf, generatorVersion, sectionKey} from './section-key.js'
 import {matchedRows, matchedTable} from './series.js'
-import {base, crownPair, liveKeys, lockable, specs, stageCurls, stageDiameters, stageLengths, startingLocks, stock, withTwins} from './settings.js'
+import {base, bounds, crownPair, liveKeys, lockable, specs, stageCurls, stageDiameters, stageLengths, startingLocks, stock, withTwins} from './settings.js'
 import {growthReport, looseTrend} from './timeline.js'
 import {encode, frame, install, meeting} from './transport.js'
 
@@ -265,6 +266,22 @@ export class Simulation {
   // Every section of the head. The view with two locs makes only the hair of
   // those two, but any two neighbours can be chosen there.
   get cells() { return this.independent ? this.gridOf() : this.inventory }
+  /** On how many sections of this head clippers keep the hair short, so that no loc stands there.
+   * @returns {number} sections [none]
+   * @equation none, `keptAt` in lab/hair/areas.js
+   * @source this file
+   * @limits 0 for locs of the older kind, which stand on the whole head
+   */
+  get short() { return this.cells.filter(h => this.clipped(h)).length }
+  /** Do clippers keep the hair of this section short, so that no loc stands there?
+   * @param {object} h - a section, with its `box` [rad]
+   * @param {object} [s=this.settings] - full settings of the case it belongs to [none]
+   * @returns {boolean} [none]
+   * @equation none, `keptAt` in lab/hair/areas.js
+   * @source this file
+   * @limits never for locs of the older kind, which stand on the whole head
+   */
+  clipped(h, s = this.settings) { return grown(s) && !!s['hair.area'] && keptAt(valuesOf(s), h.box) > 0 }
   /** The sections of a head on the day of the case. They are those of the settings until something that was done parts it anew: a loc that was split, or new parts.
    * @param {object} [of] - settings, events and own values of single locs of a case; this case without it [none]
    * @returns {object[]} as `partition` in lab/grid.js gives them [rad, mm]
@@ -731,11 +748,11 @@ export class Simulation {
    * @param {object} h - guide of the loc [mm]
    * @param {object} [s] - settings of the case that the guide belongs to; those of this case without it [as in lab/settings.js]
    * @returns {number} length along the loc [mm]
-   * @equation outgrowth of the first day + `stem` of lab/scalp/rods.js; of a loc made of its own hairs the part in which 95 % of its root hairs end
+   * @equation outgrowth of the first day + `stem` of lab/scalp/rods.js; of a loc made of its own hairs the part in which 95 % of its root hairs end, but of one that was made one with others only the part before it comes to them: there the roots of all hold each other like the legs of a tripod, and from there on the body hangs by its own weight and stiffness
    * @source lab/scalp/rods.js, lab/hair/root-hairs.js
    * @limits rod-stem
    */
-  stemMm(h, s = this.settings) { return grown(s) ? fixedBelow(h, s, scalpChoices.reach) : s.growth + rodChoices.stem }
+  stemMm(h, s = this.settings) { return grown(s) ? min(fixedBelow(h, s, scalpChoices.reach), h.part?.from ?? Infinity) : s.growth + rodChoices.stem }
   /** The lowest joint of a loc at which a hand can hold the loc itself.
    * @param {object} h - guide of the loc [mm]
    * @returns {number} number of the joint [none]
@@ -951,9 +968,28 @@ export class Simulation {
   // ---- Changing the case ----------------------------------------------------
 
   // A stage brings its length and its coil along, and with `thick` its thickness as well.
+  /** What changes, with what has to change along. The older locs can have fewer locs on a head and no more than 120 years. Who changes over to them gets the nearest number, and is told.
+   * @param {object} change - settings that change [as in lab/settings.js]
+   * @returns {object} the same, with the nearest number of locs and day [as in lab/settings.js]
+   * @equation none, bookkeeping
+   * @source `older` in lab/settings.js
+   * @limits none
+   */
+  within(change) {
+    const next = {...this.settings, ...change}
+    if (!grown(this.settings) || grown(next)) return change
+    for (const [key, unit] of [['count', 'on a head'], ['ageDays', 'days old'], ['pattern']]) {
+      const [low, high] = bounds(key, false), nearest = min(high, max(low, next[key]))
+      if (nearest === next[key]) continue
+      change = {...change, [key]: nearest}
+      this.notice(unit ? `The older locs are ${nearest > next[key] ? 'at least' : 'at most'} ${nearest.toLocaleString('en')} ${unit}.` : 'The older locs always stand in parts.')
+    }
+    return change
+  }
+
   set(key, value, thick = false) {
     if (value === this.settings[key]) return
-    const change = withTwins({[key]: value})
+    const change = this.within(withTwins({[key]: value}))
     this.checked({...this.settings, ...change})
     if (liveKeys.includes(key) && !this.shapes(key) && (key !== 'gravity' || this.playing || this.changed)) {
       if (key === 'gravity') this.staticPose = false
@@ -982,13 +1018,13 @@ export class Simulation {
     this.generate({resetSections: regrid})
   }
 
-  // Can the sections of the head be others with these settings, although it has the same number of locs? In an even parting they
-  // depend on the hair. And only locs of real hairs can be split, combined or parted anew, so without them such locs are gone.
-  parts(next) { return next.pattern === evenly || grown(next) !== grown(this.settings) }
+  // Can the sections of the head be others with these settings, although it has the same number of locs? In an even or irregular
+  // parting they depend on the hair. And only locs of real hairs can be split, combined or parted anew, so without them such locs are gone.
+  parts(next) { return shifts(next) || shifts(this.settings) || grown(next) !== grown(this.settings) }
 
   // Several settings at once, generated once.
   setTogether(patch) {
-    const next = this.checked({...this.settings, ...withTwins(patch)})
+    const next = this.checked({...this.settings, ...this.within(withTwins(patch))})
     if (sameValue(next, this.settings)) return
     const regrid = !sameLocs(next, this.settings)
     this.halt(); this.mark()
@@ -1139,6 +1175,7 @@ export class Simulation {
     // An entry that was there before can name a loc that is no longer there, because another one is gone. One that is new has to be right.
     const kept = eventsFor(all, s, s, checkEvents([...old, ...hands])), places = this.chosenThen(s, kept)
     checkNames(s, kept)
+    if (kept.some(e => !known.has(e.id) && missesLocs(s, kept, e))) throw Error('Clippers keep the hair short there. So there is no loc to do this to.')
     this.halt(); this.mark()
     if (!again && kept.length === all.length) { this.events = all; return }
     this.listStays(all, kept)
@@ -1233,7 +1270,7 @@ export class Simulation {
   randomize(onlySeed = this.scope === 'seeds', from = this.settings.seed, fitting = false) {
     const s = this.settings, next = varied(s, this.locks, specs, shuffleSeed(from), onlySeed, fitting ? stageDiameters : null)
     const same = sameLocs(s, next), edits = same ? this.edits : {}, events = eventsFor(this.care, withShares(s, this.edits), withShares(next, edits))
-    this.applyTrial({settings: next, edits, pair: !same ? crownPair : next.pattern === evenly ? this.chosenThen(next, events).pair : this.pair, locks: [...this.locks], events})
+    this.applyTrial({settings: next, edits, pair: !same ? crownPair : shifts(next) || shifts(s) ? this.chosenThen(next, events).pair : this.pair, locks: [...this.locks], events})
   }
 
   // ---- Trial plans ----------------------------------------------------------

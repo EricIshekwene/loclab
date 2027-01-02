@@ -22,7 +22,7 @@ export const useSquare = () => useLab(s => s.workspace === 'scalp')
 const uses = squareUses as string[], hair = (...keys: string[]) => keys.map(key => 'hair.' + key), spots = regions as {id: string; label: string; at: number[]}[]
 // Where each of them is. A new one that nobody has placed goes to the hair.
 const layout = {
-  hair: {'': ['square.hairMm', ...hair('turnMm', 'coilRise', 'density')], 'Thickness and color': hair('newHairMm', 'thinning', 'whiteShare')},
+  hair: {'': ['square.hairMm', ...hair('turnMm', 'coilRise', 'density')], 'Thickness and color': hair('newHairMm', 'thinning', 'whiteFrom')},
   head: {'': ['square.side'], 'Exact place': ['square.u', 'square.v']},
   growth: {
     'How long hairs grow and rest': hair('growMonths', 'growSpread', 'shortShare', 'restMonths', 'restSpread', 'fallDays', 'gapChance', 'gapMonths', 'gapSpread', 'holeLoss'),

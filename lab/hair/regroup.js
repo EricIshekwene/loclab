@@ -11,13 +11,14 @@
 // The numbers of a piece of loc (order, packing, wear, what lies on the hair) are those of the loc that the hair comes from, and where
 // hair of several locs lies together their mean, each with as much weight as it brings hair.
 import {overlap} from '../grid.js'
+import {lives,never} from './clock.js'
 import {behind,ends,fallen as ofFallen,holes as ofHoles,isOutside,more as M,piece,pieces as ofPieces,settings,words} from './lists.js'
 import {Loc} from './loc.js'
 const {abs,floor,hypot,max,min}=Math
 
 const index=list=>Object.freeze(Object.fromEntries(list.map((name,i)=>[name,i]))),S=index(settings),H=index(ofHoles),P=index(ofPieces),F=index(ofFallen)
 /** What a hole and its hair bring along, apart from where the hole stands in its section. */
-const ofHole=['run','area','first','born','stops','falls','next','speed','generation','out','full','bornAt','stopAt','gone','cutOff','cutAt','natural','breaks','moved','lostHairs','elsewhere']
+const ofHole=['run','area','first','born','stops','falls','next','speed','generation','out','full','bornAt','stopAt','gone','cutOff','cutAt','natural','breaks','moved','lostHairs','elsewhere','madeAt','ageing','straight']
 /** What the books of a hole count: hair that came out of the loc, hair that was cut off [mm], and hairs that are gone as a whole. */
 const books=['gone','cutOff','lostHairs']
 /** Numbers of a piece that are mixed, and those that come from the loc that brings most of the hair there; how it was twisted and when, `laid`, comes from the one that brings most of the order. */
@@ -29,7 +30,7 @@ const empty=(name,packing,rest)=>({packing,contour:rest,ownCoil:rest,sound:1,sou
 /** What the lists say of a hole that has no hair and never gets one. */
 export const shutHole=Object.freeze({cutAt:-1e18,generation:-1,born:-1,stops:-1,falls:-1,next:Infinity,out:1,stretchX:1,stretchY:1})
 /** The same for the clock of so many of them. */
-export function shutClock(day,n){const of=x=>new Float64Array(n).fill(x);return {day,factor:of(1),time:of(1),touched:[],generation:new Int32Array(n).fill(-1),born:of(-1),stops:of(-1),ready:of(-1),falls:of(-1),next:of(Infinity),speed:of(-1)}}
+export function shutClock(day,n){const of=x=>new Float64Array(n).fill(x);return {day,factor:of(1),time:of(1),touched:[],generation:new Int32Array(n).fill(-1),born:of(-1),stops:of(-1),ready:of(-1),falls:of(-1),next:of(Infinity),speed:of(-1),white:new Int32Array(n).fill(never),plan:of(-1)}}
 
 /** Middle and half size of a section on the plan, and millimetres of its plan for one radian. */
 const scaleOf=(box,plot)=>({u:box[0],v:box[1],perU:plot.width/abs(box[2]),perV:plot.depth/box[3],W:plot.width/2,L:plot.depth/2})
@@ -65,13 +66,13 @@ export function regroup({given,box,near,parents,takes,keeps=(k,p)=>p.body,split=
  const count=holes+guests.who.length;for(const p of old)for(let h=p.n;h<p.hairs;h++)if(p.to[h]>=0)p.to[h]+=count
  const from=min(...old.map(p=>p.from),begun.state.own[0][S.from]),size=max(...old.map(p=>p.from+p.size))-from,goneRoom=max(64,fallen+1),own=[begun.state.own[0].slice(),new Float64Array(ofHoles.length*count),new Float64Array(ofPieces.length*size),new Float64Array(ofFallen.length*goneRoom),new Float64Array(ends*(count+goneRoom))],set=(name,k,x)=>{own[1][H[name]*count+k]=x},get=(name,k)=>own[1][H[name]*count+k]
  // ---- holes
- const clock=shutClock(day,count),lists=['generation','born','stops','ready','falls','next','speed'],X=behind(plot.x,Float64Array.from(guests.x)),Y=behind(plot.y,Float64Array.from(guests.y));for(const name in shutHole)for(let k=0;k<count;k++)set(name,k,shutHole[name])
+ const clock=shutClock(day,count),X=behind(plot.x,Float64Array.from(guests.x)),Y=behind(plot.y,Float64Array.from(guests.y));for(const name in shutHole)for(let k=0;k<count;k++)set(name,k,shutHole[name])
  for(let k=0;k<count;k++){set('across',k,X[k]);set('along',k,Y[k]);if(k>=holes){set('named',k,guests.who[k-holes]);continue}set('named',k,who[k]);set('run',k,begun.run[k]);set('runNext',k,begun.run[k]);set('area',k,begun.area[k]);set('stretchX',k,plot.stretch?.[0][k]??1);set('stretchY',k,plot.stretch?.[1][k]??1)}
- const seen=new Set();for(const p of old){for(let k=0;k<p.loc.holes;k++){const at=p.to[k];if(at<0)continue;for(const name of ofHole)set(name,at,p.hole(name,k));clock.factor[at]=p.clock.factor[k];clock.time[at]=p.clock.time[k];for(const name of lists)clock[name][at]=p.clock[name][k]}
+ const seen=new Set();for(const p of old){for(let k=0;k<p.loc.holes;k++){const at=p.to[k];if(at<0)continue;for(const name of ofHole)set(name,at,p.hole(name,k));clock.factor[at]=p.clock.factor[k];clock.time[at]=p.clock.time[k];for(const name of lives)clock[name][at]=p.clock[name][k]}
   for(const [w,list] of p.clock.touched)if(slot.get(w)<holes&&!seen.has(w)){seen.add(w);clock.touched.push([w,[...list]])}}
  const known=new Set(Array.from({length:holes},(_,k)=>k));for(const p of old)for(let k=0;k<p.n;k++){
   const at=p.row[k];if(at<0)continue
-  if(!known.has(at)){known.add(at);for(const name of ['run','area','first'])set(name,at,p.hole(name,k));set('runNext',at,p.hole('run',k));clock.factor[at]=p.clock.factor[k];clock.time[at]=p.clock.time[k]}
+  if(!known.has(at)){known.add(at);for(const name of ['run','area','first','madeAt','straight'])set(name,at,p.hole(name,k));set('runNext',at,p.hole('run',k));clock.factor[at]=p.clock.factor[k];clock.time[at]=p.clock.time[k];clock.white[at]=p.clock.white[k]}
   // Hair that lay apart from its hole brings its books along. When it comes back to it, it is no longer elsewhere.
   if(k>=p.loc.holes&&!p.names){const mm=p.loc.guests.mm[k-p.loc.holes];for(const name of books)set(name,at,get(name,at)+p.hole(name,k));if(at<holes)set('elsewhere',at,get('elsewhere',at)-mm);else guests.mm[at-holes]+=mm}
  }

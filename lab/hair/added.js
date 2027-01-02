@@ -7,7 +7,7 @@
 // The hair comes as a loc without roots (`bundle`). Then both become one (`unite`): every piece of loc has the hair of both from then on, and its
 // numbers are their mean. What is asked for and what came of it stands in `loc.worked`.
 import {ends,fallen as ofFallen,holes as ofHoles,looks,more as M,outside,piece,pieces as ofPieces,settings,words} from './lists.js'
-import {starts} from './loc.js'
+import {laidAs,starts} from './loc.js'
 import {draw,purposes as P} from './random.js'
 import {regroup,shutClock,shutHole} from './regroup.js'
 import {cellsOf} from './roots.js'
@@ -50,9 +50,9 @@ function bundle(l,hair,lines,first,at){
  const own=[l.state.own[0].slice(),new Float64Array(ofHoles.length*n),new Float64Array(ofPieces.length*size),new Float64Array(ofFallen.length*goneRoom),new Float64Array(ends*(n+goneRoom)),new Uint32Array(0)],who=Float64Array.from({length:n},(_,j)=>first+j),u=(j,i)=>draw(l.seed,P.added,who[j],i)
  for(const [name,x] of [['size',size],['from',from],['fallen',hairs],['lost',0],['lostMm',0],['cutMm',0]])own[0][S[name]]=x
  for(const name of ['combed','wornOff','torn','tears','slid','broke','damp','dampSince','one','tension','tensionAt','openAt','openSlid','openBroke','openLeft'])own[0][M[name]]=0
- const x=Float64Array.from(who,(_,j)=>(u(j,0)-.5)*plan.width),y=Float64Array.from(who,(_,j)=>(u(j,1)-.5)*plan.depth),rows={...shutHole,area:PI/4*wide*thin/1e6,named:j=>who[j],across:j=>x[j],along:j=>y[j]}
+ const x=Float64Array.from(who,(_,j)=>(u(j,0)-.5)*plan.width),y=Float64Array.from(who,(_,j)=>(u(j,1)-.5)*plan.depth),rows={...shutHole,area:PI/4*wide*thin/1e6,straight:1-hair.curled,named:j=>who[j],across:j=>x[j],along:j=>y[j]}
  ofHoles.forEach((name,i)=>{const x=rows[name]??0;for(let j=0;j<n;j++)own[1][i*n+j]=typeof x==='function'?x(j):x})
- for(let i=0;i<size;i++){const place=(from+i)*piece,p={sound:1,soundIn:1,dark:1,curled:hair.curled,rough:hair.rough,luck:l.luckAt(place),...at(place)};ofPieces.forEach((name,q)=>{own[2][q*size+i]=p[name]??0})}
+ for(let i=0;i<size;i++){const place=(from+i)*piece,p={sound:1,soundIn:1,dark:1,curled:1,rough:hair.rough,luck:l.luckAt(place),...at(place)};ofPieces.forEach((name,q)=>{own[2][q*size+i]=p[name]??0})}
  let q=0;lines.forEach((list,j)=>list.forEach(([tip,root],gen)=>{const h={k:j,gen,tip,root,speed:1,old:1};ofFallen.forEach((name,i)=>{own[3][i*goneRoom+q]=h[name]??0});q++}))
  const guests={count:n,who,x,y,wide:new Float32Array(n).fill(wide),thin:new Float32Array(n).fill(thin),mm:new Float64Array(n),from:new Float64Array(n).fill(-1)}
  return l.another({care:[],count:0,who:new Float64Array(0),wide:[],thin:[],run:[],area:[],thick:[],time:[],long:[],plot:noHoles(plan),state:{room:size,goneRoom,own,clock:shutClock(l.day,n),beads:[],guests}}).relay()
@@ -72,7 +72,7 @@ const tooShort=l=>`The loc is ${round(l.tipTo(l.skin))} mm long. Hair can be wor
 export function lengthen(l,e){
  const long=reach(l);if(long===null){note(l,e,{why:tooShort(l)});return}
  const hair=kinds[e.hair],way=starts[ways[e.how].start],own=max(straight,1+((l.values.coilRise<1?1/l.values.coilRise:straight)-1)*hair.curled),L=l.laws
- const made=hair.ripe?{order:ripe.order,contour:1+(own-1)*ripe.coil,perMm:ripe.perMm,style:looks+ripe.start}:{order:way.order,contour:way.mm?.(own)??1+(own-1)*way.coil,perMm:way.perMm??0,twisted:way.pulled,style:looks+ways[e.how].start}
+ const made=hair.ripe?{order:ripe.order,contour:1+(own-1)*ripe.coil,perMm:ripe.perMm,style:looks+ripe.start}:{order:way.order,contour:laidAs(way,own),perMm:way.perMm??0,twisted:way.pulled,style:looks+ways[e.how].start}
  const over=min(e.overlapMm,long),top=l.placeFromTip(over),end=l.placeFromTip(0),wanted=e.wideMm||wideBetween(l,l.placeFromTip(middle[0]*long),l.placeFromTip(middle[1]*long)),first=firstName(l,e),area=PI/4*(hair.wide??l.hairOf(0)[0])*(hair.thin??l.hairOf(0)[1])/1e6
  // As dense as the hook or the twist will lay it, see `hooks` in loc.js. So many hairs side by side are as wide as that.
  const puff=L.packLoose+(L.packCoil-L.packLoose)*made.order,h=2*made.perMm,dense=puff+max(0,L.packLocked-puff)*h*h/(h*h+L.packHold*L.packHold),full=PI/4*wanted*wanted*dense,lines=max(4,round(full/(area*made.contour)))

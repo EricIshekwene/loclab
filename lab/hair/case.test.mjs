@@ -14,7 +14,7 @@ import {grownTo,livesOf} from './grown.js'
 import {insideFor} from './inside.js'
 import {firstHolds,rootHairs} from './root-hairs.js'
 import {slide} from './roots.js'
-import {valuesOf} from './settings.js'
+import {nowCalled,valuesOf} from './settings.js'
 import {usual} from './variables.js'
 const {abs,max,min}=Math
 
@@ -45,13 +45,15 @@ test('a saved case opens as it was, with its care, and grows on in the same way'
   const other=new Simulation(engine,view);other.restore(file);assert.equal(print(other),print(sim),view);for(const s of [sim,other])s.grow({ageDays:210});assert.equal(print(other),print(sim),view+', later');assert.ok(sim.events.every((e,i)=>e.day===file.events[i].day))
  }
  const file=save(open(30));assert.equal(file.events,undefined);const sim=open(5);sim.addEvent({kind:'wash'});sim.restore(file);assert.deepEqual(sim.events,[]);sim.undo();assert.equal(sim.events.length,1)
+ // From before hair turned white with age: another name, also among the locks.
+ {const now=open(30,'pair',{'hair.age':60,'hair.whiteFrom':47}),{settings,...rest}=save(now),{['hair.whiteFrom']:_,...old}=settings,sim=open(5);sim.restore({...rest,settings:{...old,'hair.whiteShare':.31},locks:['hair.whiteShare']});assert.equal(print(sim),print(now));assert.deepEqual([...sim.locks],['hair.whiteFrom'])}
  const broken={...file,events:[{kind:'wash',day:2,minutes:900}]},was=print(sim);assert.throws(()=>sim.restore(broken),/minutes|Rubbing/);assert.equal(print(sim),was)
 })
 test('a case that was grown with other laws opens with its settings and its care, and its locs are grown anew',()=>{
  // Saved by the version of 1 January 2027, before locs hung by their own weight: day 60, a wash, two retwists, another pair, one loc with a length of its own.
  const old=JSON.parse(readFileSync(new URL('../../e2e/fixtures/grown-before.json',import.meta.url),'utf8')),sim=open(5);sim.addEvent({kind:'wash'});sim.takeNotices();const was=print(sim),words=()=>sim.takeNotices().map(n=>n.text).join(' ')
  assert.notEqual(old.grownBy,generatorVersion);const view=sim.restore(old);assert.match(words(),/older version.*grown anew/);assert.deepEqual(view.camera.center,old.camera.center)
- for(const [key,value] of Object.entries(old.settings))assert.deepEqual(sim.settings[key],value,key);assert.equal(sim.settings.hangs,true)
+ for(const [key,value] of Object.entries(old.settings))if(nowCalled[key])assert.ok(Number.isFinite(sim.settings[nowCalled[key]]),key);else assert.deepEqual(sim.settings[key],value,key);assert.equal(sim.settings.hangs,true)
  assert.deepEqual([sim.pair,sim.selected,sim.edits,[...sim.locks].sort(),sim.events],[old.pair,old.selected,old.edits,[...old.locks].sort(),old.events]);assert.deepEqual([sim.released,sim.ticks,sim.changed],[[],0,false])
  // They are the locs that grow here from the same settings and the same care.
  const same=new Simulation(engine,'pair').open({},{...sim,care:sim.events});assert.deepEqual(same.owners().map(h=>[h.id,h.L,h.r,h.radii,h.line]),sim.owners().map(h=>[h.id,h.L,h.r,h.radii,h.line]));assert.notEqual(sim.owners()[0].L,old.strands.find(h=>h.id===sim.owners()[0].id).L)

@@ -24,9 +24,10 @@ import {grownTo,keepAtMost} from './grown.js'
 import {insideFor} from './inside.js'
 import {choices,leverOf,levers,placesOf,straight} from './levers.js'
 import {exp,log} from './mathx.js'
-import {keptAside,movedTo} from './person.js'
+import {keptAside,movedTo,worn} from './person.js'
 import {bellAt,draw,nameNumber,purposes as P} from './random.js'
 import {drawHair,prefix,valuesOf} from './settings.js'
+import {keptAt} from './areas.js'
 import {ages,apart,frizzAges,lines,middles,scales} from './slopes.js'
 import {rules,stageNames} from './stages.js'
 import {readLoc} from './summary.js'
@@ -63,7 +64,7 @@ const right=(w,x)=>w.key==='stage'?stageFits(w.value,x):x!==null&&abs(x-w.value)
 const mean=list=>list.reduce((a,x)=>a+x,0)/list.length
 
 /** The sections of a case that are looked at: a few that stand for the head, or all. */
-export function sectionsFor({settings,edits,events},day,n=0){const all=sectionsOf({...settings,ageDays:day},edits,events);return n?placesOf(all,n):all}
+export function sectionsFor({settings,edits,events},day,n=0){const v=valuesOf(settings),all=sectionsOf({...settings,ageDays:day},edits,events).filter(({h})=>!keptAt(v,h.box));return n?placesOf(all,n):all}
 
 /** What a head says to the wishes on one day. @param {object[]} wants @param {object[]} rows - of its locs on that day @returns {{good:number,of:number,fits:boolean,spans:object}} good = locs that are right in everything that every loc has to be; spans = by name [least, mean, most] */
 export function judge(wants,rows){
@@ -74,20 +75,21 @@ export function judge(wants,rows){
 
 // ---- The person -----------------------------------------------------------------
 
-const ofScalp=Object.fromEntries(scalpSettings.map(v=>[v.key,v])),thick={'scalp.hairWide':.12,'scalp.hairThin':.12},countSpread=.45
+const ofScalp=Object.fromEntries(scalpSettings.map(v=>[v.key,v])),thick={'scalp.hairWide':.12,'scalp.hairThin':.12}
 /** The head with which a search begins, and how it changes when it is moved. */
 function personOf({settings,locks,seed,even}){
- const base=varied(settings,locks,specs,seed);if(even&&!locks.has('pattern'))base.pattern=evenly
+ // A width for every loc asks for the same number of hairs in every loc, and for clean parts. Who locks the number of locs wants that many locs, so none of them is cut short.
+ const tidy=s=>{if(locks.has('count')&&!locks.has(prefix+'area'))s[prefix+'area']=0;if(even&&!locks.has('pattern'))s.pattern=evenly;if(even&&!locks.has(prefix+'partStray'))s[prefix+'partStray']=0;return s},base=tidy(varied(settings,locks,specs,seed))
  const values=valuesOf(base),names=new Map(levers.map((l,i)=>[l.key,i])),at=levers.map(({key})=>leverOf(levers[names.get(key)],base[key])),tight=(key,x)=>{const {min:a,max:b,step}=ofScalp[key];return min(b,max(a,round(x/step)*step))}
  /** Value of a lever at a move, in the settings. */
- const moved=(key,m)=>!m?base[key]:key==='count'?min(800,max(6,2*round(base.count*exp(countSpread*m)/2))):thick[key]?tight(key,base[key]*exp(thick[key]*m)):movedTo(key.slice(prefix.length),seed,values,m)
+ const moved=(key,m)=>!m?base[key]:key==='count'?min(800,max(6,2*round(base.count*exp(worn.spread*m)/2))):thick[key]?tight(key,base[key]*exp(thick[key]*m)):movedTo(key.slice(prefix.length),seed,values,m)
  const free=levers.map((l,i)=>!locks.has(l.key)&&base[l.key]!==undefined?i:-1).filter(i=>i>=0)
  return {base,free,at,
   /** How far a lever has come in its own scale, when it is moved. Steps of the sliders are left out, so that it is smooth. */
-  way:(i,m)=>{const {key}=levers[i];return !m?0:key==='count'?countSpread*m:thick[key]?thick[key]*m:leverOf(levers[i],moved(key,m))-at[i]},
+  way:(i,m)=>{const {key}=levers[i];return !m?0:key==='count'?worn.spread*m:thick[key]?thick[key]*m:leverOf(levers[i],moved(key,m))-at[i]},
   /** Settings of the moved person. */
   with(moves){
-   const s={...base,...drawHair(settings,locks,seed,Object.fromEntries(Object.entries(moves).filter(([k])=>k.startsWith(prefix)).map(([k,m])=>[k.slice(prefix.length),m])))}
+   const s=tidy({...base,...drawHair(settings,locks,seed,Object.fromEntries(Object.entries(moves).filter(([k])=>k.startsWith(prefix)).map(([k,m])=>[k.slice(prefix.length),m])))})
    for(const key of ['count',...Object.keys(thick)])if(moves[key])s[key]=moved(key,moves[key])
    if(s['scalp.hairThin']>s['scalp.hairWide'])s['scalp.hairThin']=s['scalp.hairWide'];return s
   },

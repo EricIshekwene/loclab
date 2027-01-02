@@ -12,7 +12,7 @@ import {checkEvents} from './hair/events.js'
 import {resting} from './scalp/hang.js'
 import {on as grown} from './hair/grown.js'
 import {checkNames, gridAt} from './hair/parting.js'
-import {completedHair, hairBase, hasHair, switchKey, wrongHair} from './hair/settings.js'
+import {completedHair, hairBase, hasHair, nowCalled, switchKey, wrongHair} from './hair/settings.js'
 import {completed, hasScalp, scalpKeys, wrongIn} from './scalp/settings.js'
 import {generatorVersion} from './section-key.js'
 import {base, bounds, lockable, olderFileDefaults, specs} from './settings.js'
@@ -52,7 +52,7 @@ export function checkedSettings(record) {
     const value = source[key]
     check(typeof value === typeof standard)
     if (typeof standard === 'number') {
-      const [low, high, step] = bounds(key), n = (value - low) / step
+      const [low, high, step] = bounds(key, record[switchKey] === true), n = (value - low) / step
       // Hair of the growth engine has no last day.
       if (key === 'ageDays' && record[switchKey] === true) check(Number.isSafeInteger(value) && value >= 0)
       else check(value >= low && value <= high && abs(n - round(n)) < 1e-6)
@@ -83,7 +83,7 @@ export function checkedCase(record, legacy = false) {
     for (const [key, n] of Object.entries(values))
       check(Object.hasOwn(fields, key) && Number.isFinite(n) && n >= fields[key][0] && n <= fields[key][1])
   }
-  const {locks, pair} = record
+  const {pair} = record, locks = Array.isArray(record.locks) ? record.locks.map(k => nowCalled[k] ?? k) : record.locks
   check(Array.isArray(locks) && new Set(locks).size === locks.length && locks.every(k => lockable.includes(k)))
   // What is done to the head on certain days. Its own sentences say what is wrong with it. Locs of the older kind carry it along.
   const events = record.events === undefined ? undefined : checkEvents(record.events)

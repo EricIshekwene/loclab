@@ -22,9 +22,9 @@ const row=(card,key,label,unit,value,[min,max,step],more)=>Object.freeze({card,k
 /** @type {object[]} order matters: a row may use the rows before it */
 export const variables=Object.freeze([
  row('Head','sex','Sex','',0,[0,1,1],{options:['Woman','Man'],spread:{law:'even',low:0,high:1},evidence:'input',...sources.choice,
-  help:'Changes head size, hairline and growing time on average.'}),
+  help:'Random draws follow what is usual for this sex. How long a hair grows differs between women and men on average. What is already set stays as it is.'}),
  row('Head','age','Age','years',30,[4,100,1],{spread:{law:'even',low:18,high:65},evidence:'input',...sources.choice,
-  help:'Hair grows slower and whiter with age. This is the age on day 0.'}),
+  help:'Hair grows slower and whiter with age. This is the age on day 0. People get older while time passes here too. See White hair begins at and Slower with age.'}),
  // ------------------------------------------------------------ hair
  row('Hair','turnMm','Hair in one coil','mm',6.34,[3,400,.1],{common:true,spread:{law:'even',low:6.3,high:9.2},evidence:derived,ids:'02-COI-001, 002; CHECK-1 correction 2',...sources.gaines,
   help:'How much hair one coil takes. 4C 6 to 9 mm, 4B 9, 4A 10, 3C about 13, waves 50 and more, straight 400. Two readings of one 4C sample differ, so 4C is drawn over both.'}),
@@ -43,9 +43,9 @@ export const variables=Object.freeze([
  row('Hair','newHairMm','New hair reaches full thickness after','mm',70,[0,120,1],{level:'along',spread:{law:'even',low:50,high:80},evidence:measured,ids:'01-F01',...sources.hutchinson,
   help:'Every new hair starts finer. It is thinner over its first centimetres.'}),
  row('Hair','thinning','Thinner towards the end of growth','share',.2,[0,.5,.01],{level:'along',spread:{law:'even',low:.1,high:.3},evidence:measured,ids:'01-F02',...sources.hutchinson,
-  help:'Hairs get thinner before they stop growing. Loss of cross-section through the growing phase of one hair.'}),
- row('Hair','whiteShare','White hair','share',0,[0,1,.01],{spread:{law:'given',of:(v,draw)=>{const onset=45+10*draw.bell();return rise(v.age,onset,onset+35)}},evidence:assumption,ids:'01-I06, 01-A33',...sources.maymone,
-  help:'How many hairs have lost their colour. Drawn from age: starts in the mid-forties on average and takes decades. White hairs grow 10 % faster.'}),
+  help:'Hairs get thinner before they stop growing. This is the cross-section that one hair loses through its growing phase. The widths that people measured are means over hairs of any age. So a young hair is thicker than they say and an old one thinner, and the weight of a whole loc changes by only a few percent.'}),
+ row('Hair','whiteFrom','White hair begins at','years',44,[10,120,1],{spread:{law:'bell',sd:10},evidence:measured,ids:'08-H03 to H07; 01-A33',...sources.anaba,
+  help:'The age at which the first hairs turn white. From then on more holes make white hair every year, and after 35 years all of them. White hair grows 10 % faster. Hair that is there keeps its color, so a long loc turns white from the root.'}),
  row('Hair','waterUptake','Takes up water','x usual hair',1,[.2,3,.05],{spread:{law:'even',low:.6,high:1.5},evidence:assumption,ids:'03-FRI-073, 076, 081',...sources.nobody,
   help:'How much water the hair takes up. Often called porosity. Hair that takes up more water dries more slowly, and rain, sweat and damp air wet it further.'}),
  row('Hair','before','Treated before day 0','',0,[0,4,1],{options:['Never','Coloured','Bleached','Relaxed or permed','Straightened with heat'],spread:{law:'shares',shares:[.6,.12,.06,.14,.08]},evidence:assumption,ids:'08-C05, C06, C09; 03-FRI-028, 036; 02-COI-085',...sources.treated,
@@ -54,7 +54,7 @@ export const variables=Object.freeze([
   help:'New growth since that treatment, on day 0. It lies between the skin and the treated part. Only counts when the hair was treated.'}),
  // ------------------------------------------------------------ growth
  row('Growth','growthSpeed','Growth speed','µm/day',298,[120,480,1],{common:true,spread:{law:'bell',sd:49},evidence:measured,ids:'01-J01',...sources.loussouarn,
-  help:'How fast hair grows, mean over the head. 0.298 mm a day is 0.9 cm a month.'}),
+  help:'How fast hair grows, mean over the head. 0.298 mm a day is 0.9 cm a month. This is the speed at the age of 30.'}),
  row('Growth','growMonths','A hair grows for','months',18,[4,84,.5],{common:true,spread:{law:'logbell',sd:.6,given:v=>1.31*(v.sex===1?.89:1.11)},evidence:derived,ids:'01-J08, J15, A05 to A08, C04',...sources.loussouarnPhase,
   help:'How long a hair grows before it rests. Mean of all growing phases. Calculated from the 12 % of hairs that rest in people of African descent and from how much that share differs between them (SD 7 points); men about 20 % shorter than women. On the crown hair grows 20 % longer than on the whole head, at the temples 14 % shorter.'}),
  row('Growth','growSpread','Growing time from hair to hair','share',.92,[.3,1.3,.01],{level:'hair',spread:{law:'even',low:.75,high:1.11},evidence:derived,ids:'01-B02, J05; CHECK-1',...sources.halloy,
@@ -117,14 +117,20 @@ export const variables=Object.freeze([
  row('Life','sunHours','Outdoors a day','h',1.8,[0,16,.1],{spread:{law:'logbell',sd:.6},evidence:measured,ids:'08-C13 for what it does',...sources.outdoors,
   help:'Sun weakens and bleaches the outer hairs. People in the United States spend 7.6 % of the day outdoors on average; how much that differs between people is an assumption.'}),
  // ------------------------------------------------------------ what surrounds the head
- row('Surroundings','humidity','Humidity of the air','%',50,[5,100,1],{spread:{law:'bell',sd:12},evidence:assumption,ids:'03-FRI-093, 02-COI-081',...sources.damp,
-  help:'Damp air slowly opens twists. Above about 60 % hair takes up so much water from the air that a twist slowly goes back into its own coil. That is measured on free hair; how little a loc feels of it is an assumption.'}),
+ row('Surroundings','humidity','Humidity of the air','%',50,[5,100,1],{spread:{law:'bell',sd:12},evidence:assumption,ids:'03-FRI-093, 02-COI-081, FIB-057',...sources.damp,
+  help:'Damp air slowly opens twists. Above about 60 % hair takes up so much water from the air that a twist slowly goes back into its own coil. That is measured on free hair; how little a loc feels of it is an assumption. Hair is a tenth stiffer in air of 20 % than at 50 %, and a fifth softer at 80 %. A retwist opens twice as fast at 85 %, because hair keeps less of the shape in which it has dried.'}),
  row('Surroundings','hardWater','Hard water','share',.3,[0,1,.05],{spread:{law:'even',low:0,high:1},evidence:measured,ids:'03-FRI-112, 113',...sources.hardWater,
   help:'Lime makes locs dull and heavier. 1 = very hard: each wash leaves lime, up to 0.8 % of the weight of the hair. It holds lint. It was not seen to change how much force combing takes.'}),
  row('Surroundings','dust','Lint and dust','x usual',1,[0,50,.1],{spread:{law:'logbell',sd:.7},evidence:assumption,ids:'08-G01, G05',...sources.nobody,help:'How much lint gets into the locs. Work with wool, towels, wood or plaster brings many times more.'}),
  row('Surroundings','gravity','Gravity while it grows','x Earth',1,[0,3,.05],{kind:input,spread:{law:'even',low:1,high:1},evidence:'input',...sources.choice,help:'How strongly the locs hang down while growing. The weight of a loc pulls the wet coils of its new growth open. 1 = on Earth.'}),
  // ------------------------------------------------------------ care
  row('Care','start','Started as','',0,[0,9,1],{common:true,options:['Comb coils','Two-strand twists','Braids','Palm rolled','Interlocked','Left alone','Finger coils','Sponge coils','Backcombed','Crocheted'],spread:{law:'shares',shares:[.3,.25,.1,.08,.07,.07,.05,.02,.02,.04]},evidence:'input',...sources.choice,help:'How the locs were made on day 0. How often each is chosen was never counted: the shares for random heads are assumptions.'}),
+ row('Care','partStray','Irregular parts','share',0,[0,1,.05],{spread:{law:'even',low:0,high:.6},evidence:assumption,...sources.nobody,
+  help:'0 = clean. How far the parts stray from straight lines. At 1 a part can lie almost a third of a section beside its place, so some locs get more hair than others. Every head strays in its own way.'}),
+ row('Care','area','Locs on','',0,[0,4,1],{options:['The whole head','All but the nape','All but the sides','Only on top','All but one side'],spread:{law:'shares',shares:[.8,.04,.06,.06,.04]},evidence:'input',...sources.faded,
+  help:'Where the head has locs. The other hair is kept short by clippers. They cut along the parts, all of it to one length, so a fade from short to long is not made. How many people wear it like that was never counted: the shares for random heads are assumptions.'}),
+ row('Care','restMm','Rest of the hair','mm',3,[.5,25,.5],{spread:{law:'even',low:.5,high:13},evidence:professional,ids:'05-U03, U04',...sources.faded,
+  help:'How long the hair without locs is kept. Clippers cut it again every 17 days. A number 1 guard leaves 3 mm, and a barber is seen every two to three weeks.'}),
  row('Care','startGel','Gel for the start','g',20,[0,80,1],{spread:{law:'even',low:0,high:40},evidence:assumption,ids:'05-T40; 06-P18; 03-FRI-095, 096',...sources.startGel,
   help:'Gel that holds fresh coils and twists. For the whole head. It holds until it breaks or gets wet. That a little is used is the advice of makers of locs, how many grams is an assumption. Not for braids, interlocking, a hook, backcombing or hair that is left alone.'}),
  row('Care','washWith','Washed with','',1,[0,2,1],{options:['Water','Shampoo','Shampoo and conditioner'],spread:{law:'shares',shares:[.05,.65,.3]},evidence:assumption,ids:'03-FRI-032, 037; 07-LIF-W31, W33',...sources.knots,
@@ -144,6 +150,8 @@ export const variables=Object.freeze([
 ])
 /** The same list by name. */
 export const variable=Object.freeze(Object.fromEntries(variables.map(v=>[v.key,v])))
+/** Number of the start in which nobody does anything, in the options of `start`. */
+export const alone=variable.start.options.indexOf('Left alone')
 /** Values of the usual person: the middle of every row. */
 export const usual=Object.freeze(Object.fromEntries(variables.map(v=>[v.key,v.value])))
 /** Parts of the head against its mean: speed, density of visible hair, and growing time. @source 01-J03, J04 (427 people of African descent: crown, back at ear height, temple); growing time from the hairs at rest there, 10.1, 12.5 and 13.5 % (01-A05 to A08),

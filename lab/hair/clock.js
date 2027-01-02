@@ -19,6 +19,20 @@ export const month=30.4375,year=365.25
 export const phases={growing:0,shrinking:1,resting:2,ready:3,empty:4}
 /** The root shrinks during the first 16 days after growth stops. @source 01-B03, C02: regression 2 to 3 weeks, counted within rest */
 export const shrinkDays=16
+/** What the clock knows of the present hair of every hole, by name: see the class. */
+export const lives=['generation','born','stops','ready','falls','next','speed','white','plan']
+/** No hair of this hole is white yet. */
+export const never=2**31-1
+/** Years from the first white hair of a head to the day on which every new hair is white. */
+const greying=35
+/** Share of the holes of a head in which a hair that is born on a day is white. @param {object} v - values of the person @param {number} day - what stood on day 0 counts as born then
+ * @equation smooth step from `whiteFrom` to `greying` years later, over the age on that day
+ * @source `whiteFrom` see variables.js. 35 years are an assumption: with them 13 % of people are at least half gray at 50, and a survey in many countries found 6 to 23 % (08-H02) */
+export const whiteAt=(v,day)=>rise(v.age+max(0,day)/year,v.whiteFrom,v.whiteFrom+greying)
+/** Age at which the first hair turns white when such a share of the holes is white at an age: `whiteAt` the other way round, by halving. */
+export function whiteSince(share,age){let a=0,b=1;for(let i=0;i<40;i++){const m=(a+b)/2;if(rise(m,0,1)<share)a=m;else b=m}return age-greying*a}
+/** Whether a hair that is born on a day is white. Every hole has drawn once how early it turns, so a hole that has turned stays white. */
+export const isWhite=(seed,who,v,day=0)=>draw(seed,P.look,who)<whiteAt(v,day)
 
 /** m and s of a log-normal with this mean and spread.
  * @equation s^2 = ln(1 + sd^2/mean^2), m = ln mean - s^2/2
@@ -44,13 +58,13 @@ export function ratesOf(v){
 
 /** Growth of an average hair of this person since day 0 [mm], for any day, also before 0.
  * One number per day is stored and the days between are joined by straight lines, so the length of any hair is one subtraction.
- * @equation mm per day = speed x (1 - 0.03 rise(age, 22, 30)) x (1 - old (age - 50)) for ages over 50, held from 100 on
+ * @equation mm per day = speed at the age of 30 x f(age) / f(30), f = (1 - 0.03 rise(age, 22, 30)) x (1 - old (age - 50)) for ages over 50, held from 100 on
  * @source speed 01-J01 (298 +- 49 um a day, 427 people); -3 % above 26 years 01-A16; slowing after 50 is an assumption (0 to 0.4 % a year)
  */
 export class Growth{
  #sum=new Float64Array(1024);#to=0
  constructor(v){this.v=v;this.first=this.rate(0)}
- rate(day){const age=min(100,this.v.age+max(0,day)/year);return this.v.growthSpeed/1000*(1-.03*rise(age,22,30))/(1-.03*rise(this.v.age,22,30))*(1-this.v.oldSlowing/100*max(0,age-50))/(1-this.v.oldSlowing/100*max(0,min(100,this.v.age)-50))}
+ rate(day){const age=min(100,this.v.age+max(0,day)/year);return this.v.growthSpeed/1000*(1-.03*rise(age,22,30))/(1-.03)*(1-this.v.oldSlowing/100*max(0,age-50))}
  at(day){
   if(day<=0)return day*this.first
   const d=floor(day);if(d>=this.#to){
@@ -84,10 +98,14 @@ export class Clock{
   this.touched=new Map();for(const t of touched){if(!this.touched.has(t.who))this.touched.set(t.who,[]);this.touched.get(t.who).push(t)}for(const l of this.touched.values())l.sort((x,y)=>x.day-y.day);this.#given=[...this.touched].map(([w,l])=>[w,[...l]])
   /** Number of the hair in its hole; day of birth, end of growth, ready, fall, next birth; own speed [mm per mm of the average hair]. */
   this.generation=new Int32Array(count);this.born=new Float64Array(count);this.stops=new Float64Array(count);this.ready=new Float64Array(count);this.falls=new Float64Array(count);this.next=new Float64Array(count);this.speed=new Float64Array(count)
-  this.day=0;if(same){this.factor.set(same.factor);this.time.set(same.time);for(const list of ['generation','born','stops','ready','falls','next','speed'])this[list].set(same[list]);this.day=same.day;for(const [w,l] of same.touched)this.touched.set(w,[...l])}else for(let k=0;k<count;k++)this.#start(k)
+  /** Number of the first white hair of each hole. */
+  this.white=new Int32Array(count).fill(never)
+  /** Day on which the present hair would stop growing by itself, whatever hands or illness did to it. */
+  this.plan=new Float64Array(count)
+  this.day=0;if(same){this.factor.set(same.factor);this.time.set(same.time);for(const list of lives)this[list].set(same[list]);this.day=same.day;for(const [w,l] of same.touched)this.touched.set(w,[...l])}else for(let k=0;k<count;k++)this.#start(k)
  }
  /** Everything that is known of these holes today, as plain lists: goes into another clock as `same`, also in another worker. */
- get state(){const {day,factor,time,touched}=this;return {day,factor,time,touched:[...touched],...Object.fromEntries(['generation','born','stops','ready','falls','next','speed'].map(list=>[list,this[list]]))}}
+ get state(){const {day,factor,time,touched}=this;return {day,factor,time,touched:[...touched],...Object.fromEntries(lives.map(list=>[list,this[list]]))}}
  /** Forgets what events did and goes back to day 0, so that they can be done again in their order. */
  forget(){this.touched=new Map(this.#given.map(([w,l])=>[w,[...l]]));return this.to(-1).to(0)}
  /** Season: growth that is due to end in summer ends a little sooner.
@@ -107,7 +125,11 @@ export class Clock{
   if(u<share){const q=draw(seed,P.total,w,g);return biased?r.a+(r.b-r.a)*q:r.a*pow(r.b/r.a,q)}
   return exp(r.grow.m+(biased?r.grow.s*r.grow.s:0)+r.grow.s*z)*mean/r.grow.mean
  }
- #own(k,g){const s=this.rates.hair;this.speed[k]=this.factor[k]*exp(s*bell(this.seed,P.speed,this.who[k],g)-s*s/2)}
+ /** Colour and speed of hair number g of hole k, which is born on the day `born`. @source 01-A33: white hair grows 10 % faster */
+ #own(k,g,born=this.born[k]){
+  const s=this.rates.hair,w=this.who[k];if(this.white[k]>=g)this.white[k]=isWhite(this.seed,w,this.values,born)?g:never
+  this.speed[k]=this.factor[k]*(g<this.white[k]?1:1.1)*exp(s*bell(this.seed,P.speed,w,g)-s*s/2)
+ }
  /** Rest, wait and gap after growth has stopped. */
  #after(k,g){
   const {seed,rates:r}=this,w=this.who[k]
@@ -135,8 +157,7 @@ export class Clock{
  #start(k){
   const {seed,rates:r}=this,w=this.who[k],means=[r.w*r.short+(1-r.w)*r.meanOf(this.time[k]),r.rest.mean,r.wait,r.hasGap*r.gap.mean],sum=means[0]+means[1]+means[2]+means[3]
   let u=draw(seed,P.phase,w)*sum,phase=0;while(phase<3&&u>=means[phase])u-=means[phase++]
-  const q=draw(seed,P.age,w),z=bell(seed,P.start,w)
-  this.#own(k,0)
+  const q=draw(seed,P.age,w),z=bell(seed,P.start,w);this.white[k]=never
   if(phase===0){const total=this.#growing(k,0,true),age=q*total;this.born[k]=this.#before(age);this.stops[k]=this.#when(this.born[k],total)
    if(this.stops[k]<0)this.stops[k]=0;this.#after(k,0)}
   else if(phase===3){ // empty: the coming hair is number 0
@@ -147,6 +168,7 @@ export class Clock{
    if(phase===1){this.ready[k]=(1-q)*rest;this.#leave(k,0)}
    else{this.ready[k]=min(-1e-3,this.stops[k]*.1);this.falls[k]=-r.wait*log(draw(seed,P.wait,w,0));this.#empty(k,0)}
   }
+  this.plan[k]=this.stops[k];this.#own(k,0,phase===3?this.next[k]:this.born[k])
   this.#touch(k)
  }
  #before(age){ // birthday of a hair whose season clock shows `age` on day 0
@@ -154,7 +176,7 @@ export class Clock{
   const goal=this.#season(0)-age;let t=-age;for(let i=0;i<12;i++){const f=this.#season(t)-goal;if(abs(f)<1e-9)break;t-=f/(1+a*cos(2*PI*(t+this.rates.summer-180)/year))}
   return t
  }
- #birth(k){const g=++this.generation[k];this.born[k]=this.next[k];this.#own(k,g);this.stops[k]=this.#when(this.born[k],this.#growing(k,g,false));this.#after(k,g)}
+ #birth(k){const g=++this.generation[k];this.born[k]=this.next[k];this.#own(k,g);this.stops[k]=this.plan[k]=this.#when(this.born[k],this.#growing(k,g,false));this.#after(k,g)}
  /** Which hairs an event of the present day takes: those of the `holes` it names, or `hairs` of them by chance. @param {(k:number)=>boolean} [able] - further condition */
  pick(e,able=()=>true){
   const {seed,day}=this,fit=k=>this.generation[k]>=0&&this.born[k]<=day&&day<this.falls[k]&&able(k);if(e.holes)return e.holes.filter(k=>k<this.count&&fit(k))
@@ -213,14 +235,16 @@ export class Clock{
  }
  /** Phase of hole k on the present day. */
  phase(k){const d=this.day;return d<this.born[k]||d>=this.falls[k]?phases.empty:d<this.stops[k]?phases.growing:d<this.stops[k]+min(shrinkDays,.5*(this.ready[k]-this.stops[k]))?phases.shrinking:d<this.ready[k]?phases.resting:phases.ready}
+ /** Share of its growing time that each mm of the hair of hole k takes [1/mm]: a hair gets thinner on the way. */
+ ageing(k){const all=this.speed[k]*(this.growth.at(this.plan[k])-this.growth.at(this.born[k]));return this.generation[k]<0||!(all>0)?0:1/all}
  /** Length of the hair of hole k as if nothing had ever been cut from it, on the present day [mm]. */
- made(k){return this.generation[k]<0?0:this.speed[k]*(this.growth.at(min(this.day,this.stops[k]))-this.growth.at(this.born[k]))}
- /** The whole life of one hole from day 0 to `day`: one entry per hair {generation, born, stops, ready, falls, speed}.
+ made(k,day=this.day){return this.generation[k]<0?0:this.speed[k]*(this.growth.at(min(day,this.stops[k]))-this.growth.at(this.born[k]))}
+ /** The whole life of one hole from day 0 to `day`: one entry per hair {generation, born, stops, ready, falls, speed, plan}.
   * @equation the same calls as `to`, for a single hole
   */
  life(k,day){
   const one=new Clock({seed:this.seed,values:this.values,count:1,who:Int32Array.of(this.who[k]),area:[this.factor[k]],time:[this.time[k]],pulls:this.pulls,touched:this.touched.get(this.who[k])??[],growth:this.growth})
-  const list=[],note=()=>{if(one.generation[0]>=0)list.push({generation:one.generation[0],born:one.born[0],stops:one.stops[0],ready:one.ready[0],falls:one.falls[0],speed:one.speed[0]})}
+  const list=[],note=()=>{if(one.generation[0]>=0)list.push({generation:one.generation[0],born:one.born[0],stops:one.stops[0],ready:one.ready[0],falls:one.falls[0],speed:one.speed[0],plan:one.plan[0]})}
   one.to(day,note);if(one.generation[0]>=0)note();return list
  }
 }

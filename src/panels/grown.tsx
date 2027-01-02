@@ -19,8 +19,8 @@ interface Fold { title: string; keys: string[] }
 const rows = hairSettings as (Item & {panel: string})[], name = (key: string) => 'hair.' + key
 // Which of the engine's cards are on which card here.
 const cards: Record<string, Where> = {Head: 'head', Hair: 'hair', Growth: 'growth', Life: 'growth', Care: 'growth', Surroundings: 'growth'}
-// The first day belongs to the hair, whatever card the engine puts it on.
-const firstDay = ['start', 'startMm', 'startUneven', 'startAreas', 'startAbove', 'startGel'].map(name)
+// The first day and the parts belong to the hair, whatever card the engine puts them on.
+const firstDay = ['start', 'startMm', 'startUneven', 'startAreas', 'startAbove', 'startGel', 'partStray', 'area', 'restMm'].map(name)
 export const cardOf = (key: string): Where => firstDay.includes(key) ? 'hair' : cards[rows.find(r => r.key === key)?.panel ?? ''] ?? 'growth'
 
 const layout: Record<Where, {top: string[]; folds: Fold[]}> = {
@@ -28,7 +28,7 @@ const layout: Record<Where, {top: string[]; folds: Fold[]}> = {
     top: ['start', 'startMm', 'turnMm', 'density'].map(name),
     folds: [
       {title: 'Shape of the coils', keys: ['coilRise', 'curlSpread', 'curlAlong', 'flipChance'].map(name)},
-      {title: 'Thickness and color', keys: ['newHairMm', 'thinning', 'whiteShare'].map(name)},
+      {title: 'Thickness and color', keys: ['newHairMm', 'thinning', 'whiteFrom'].map(name)},
       {title: 'Before the locs', keys: ['startGel', 'startUneven', 'startAreas', 'startAbove', 'before', 'beforeMm'].map(name)},
       {title: 'Grip and water', keys: ['friction', 'waterUptake'].map(name)},
     ],
@@ -46,7 +46,8 @@ const layout: Record<Where, {top: string[]; folds: Fold[]}> = {
     ],
   },
 }
-const placed = new Set(Object.values(layout).flatMap(({top, folds}) => [...top, ...folds.flatMap(f => f.keys)]))
+// The rows for irregular parts and for hair that is kept short stand below the pattern, in hair.tsx.
+const placed = new Set([...['partStray', 'area', 'restMm'].map(name), ...Object.values(layout).flatMap(({top, folds}) => [...top, ...folds.flatMap(f => f.keys)])])
 for (const {key, common} of rows) if (!placed.has(key)) {
   const {top, folds} = layout[cardOf(key)]
   if (common || !folds.length) top.push(key); else folds.at(-1)!.keys.push(key)
@@ -84,21 +85,25 @@ export const lies = {'How the locs lie': lying}
 export const HowTheyLie = () => <More title="How the locs lie">{lying.map(key => <SettingRow key={key} name={key} />)}</More>
 
 // After clippers at 0 mm, or on a bald patch, a loc can be without a single hair. Nothing can be measured on it then.
-export const bald = (g: Grown) => !Number.isFinite(g.width)
+export const bald = (g: Grown) => !(g.width > 0)
+// Hair that clippers keep short is no loc either: it has a length, but no width and no stage.
+export const noLoc = (g: Grown) => bald(g) || g.short > 0
 export const lengthOf = (g: Grown) => bald(g) ? '0' : g.length.toFixed(0)
-export const wide = (g: Grown) => bald(g) ? 'no hair is left' : `${g.width.toFixed(1)} mm wide`
+export const wide = (g: Grown) => bald(g) ? 'no hair is left' : g.short ? 'kept short, no loc' : `${g.width.toFixed(1)} mm wide`
 export const share = (value: number) => Number.isFinite(value) ? `${Math.round(100 * value)}%` : '–'
+// A share of a loc that is not there is no number.
+const partOf = (g: Grown, value: number) => noLoc(g) ? '–' : share(value)
 const days = (n: number) => n === 0 ? 'today' : n === 1 ? 'yesterday' : `${whole(n)} days ago`
 export const sinceRetwist = ({sinceRetwist: n, day}: Grown) => day === 0 ? 'at the start' : n === null ? 'no retwist yet' : `retwist ${days(n)}`
 // Why a loc has the word for its stage: what it still waits for, as the rules in lab/hair/stages.js count it.
-const reasonOf = (g: Grown) => bald(g) ? 'no hair is left' : reached(g)
+const reasonOf = (g: Grown) => bald(g) ? 'no hair is left' : g.short ? `clippers keep ${mm(g.short)}` : reached(g)
 const reached = ({stage, reached: {half, locked, firm, closed}}: Grown) => stage === 'Starter' ? 'no bud yet'
   : stage === 'Budding' ? `${share(half)} holds in the wash`
   : stage === 'Teen' ? closed ? `${share(locked)} locked` : 'its end is open'
   : `${share(firm)} firm`
 // Everything that a loc can say about itself, counted from its hairs.
 export const countsOf = (g: Grown): Reading[] => [
-  ['Stage', g.stage, reasonOf(g)],
+  ['Stage', g.short ? 'No loc' : g.stage, reasonOf(g)],
   ['Length', `${bald(g) ? '0' : g.length.toFixed(1)} mm`, wide(g)],
   ['Weight, dry', `${g.grams.toFixed(2)} g`],
   ['Hairs in the scalp', whole(g.standing), `${whole(g.growing)} growing`],
@@ -114,9 +119,9 @@ export const countsOf = (g: Grown): Reading[] => [
   ['New hair that no hand has laid', mm(g.fresh), 'pulled straight'],
   // Without a single hold the whole hair is free.
   ['Free hair between two holds', g.free < 1e5 ? mm(g.free) : '–', g.free < 1e5 || bald(g) ? undefined : 'nothing holds yet'],
-  ['Locked', share(g.locked), 'under 4 mm free'],
-  ['Half locked', share(g.half), '4 to 10 mm'],
-  ['Still loose', share(g.loose), 'over 10 mm'],
+  ['Locked', partOf(g, g.locked), 'under 4 mm free'],
+  ['Half locked', partOf(g, g.half), '4 to 10 mm'],
+  ['Still loose', partOf(g, g.loose), 'over 10 mm'],
   ['Washed', `${whole(g.washes)} times`, g.sinceWash === null ? undefined : `last ${days(g.sinceWash)}`],
   ['Retwisted', `${whole(g.retwists)} times`, g.sinceRetwist === null ? undefined : `last ${days(g.sinceRetwist)}`],
   ['Parted from its neighbours', `${whole(g.parted.slid)} hairs`, `${whole(g.parted.broke)} broke`],
@@ -124,6 +129,7 @@ export const countsOf = (g: Grown): Reading[] => [
   ['Broke in a comb or brush', `${whole(g.wear.combed)} hairs`],
   ['Worn through', `${whole(g.wear.wornOff)} hairs`],
   ...(g.wear.tears ? [['Torn off by a pull', `${whole(g.wear.tears)} times`, mm(g.wear.tornMm)] as Reading] : []),
+  ...(g.lastEnd ? [[g.lastEnd.whole ? 'Whole loc fell off' : g.lastEnd.torn ? 'Last end torn off' : 'Last end cut off', mm(g.lastEnd.mm), days(g.day - g.lastEnd.day)] as Reading] : []),
 ]
 
 export function GrownSwitch() {

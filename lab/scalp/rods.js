@@ -337,7 +337,7 @@ export class Rod{
   // Bend about both directions and twist of every joint: natural, and at the start of a piece of time.
   this.own=new Float64Array(size);this.was=new Float64Array(size)
   for(let j=0;j<=n;j++){
-   this.r[j]=strand.radii?.[j]??strand.r // not a limit: guides of old cases have one radius
+   this.r[j]=(strand.radii?.[j]??strand.r)*(strand.part?.wide[j]??1) // not a limit: guides of old cases have one radius, and a loc by itself is no part of a wider body
    for(let c=0;c<3;c++)this.rest[3*j+c]=rest[j][c]
    if(j)this.long[j]=sqrt((rest[j][0]-rest[j-1][0])**2+(rest[j][1]-rest[j-1][1])**2+(rest[j][2]-rest[j-1][2])**2)
   }

@@ -3,7 +3,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {pool,treatments,weakened} from './agents.js'
-import {eventKinds} from './events.js'
+import {eventKinds,lasting} from './events.js'
 import {Life} from './life.js'
 import {Loc} from './loc.js'
 import {plotOf} from './roots.js'
@@ -22,8 +22,8 @@ const along=(l,name)=>{let sum=0,long=0;for(const p of l.body()){sum+=l[name][p.
 
 /** What a person has to be like, or what has to be looked at, for a variable to matter. Everything else matters for the usual person within a year. */
 const needs={beforeMm:{before:2},coverWhat:{coverHours:4},oldSlowing:{age:70},separateBy:{}}
-/** These do nothing to the life of a loc. They are seen elsewhere: how hairs lie (shape.test.mjs), their colour and how many there are (case.test.mjs, loose.test.mjs, fibre.test.mjs), and where on the head hair is shorter (areas.test.mjs). */
-const elsewhere=['sex','curlSpread','curlAlong','flipChance','thinning','whiteShare','startAreas']
+/** These do nothing to the life of a loc. They are seen elsewhere: how hairs lie (shape.test.mjs), their colour and how many there are (case.test.mjs, loose.test.mjs, fibre.test.mjs), where on the head hair is shorter (areas.test.mjs), how clean the parts are (stray.test.mjs), and where clippers keep the hair short (sizes.test.mjs). */
+const elsewhere=['sex','curlSpread','curlAlong','flipChance','whiteFrom','startAreas','partStray','area','restMm']
 const another=(x,{min:low,max:high,options})=>options?(x+1)%options.length:x>0&&2*x<=high?2*x:x>low?(x+low)/2:low+(high-low)/4
 
 test('every value of a person changes what becomes of a loc',()=>{
@@ -35,16 +35,16 @@ test('every value of a person changes what becomes of a loc',()=>{
 })
 
 /** A loc that has grown for a while, as a beginning for everything that is tried on it. `open` was never separated from its neighbours, `rough` neither, and there some of its hairs hold on until they break. */
-const starts={usual:{day:200,values:{}},open:{day:700,values:{separateBy:0,retwistEvery:0}},rough:{day:1800,values:{separateBy:0,retwistEvery:0,friction:3}}},begun=Object.fromEntries(Object.entries(starts).map(([name,{day,values}])=>[name,made(values).to(day).copy()]))
+const starts={usual:{day:200,values:{}},open:{day:700,values:{separateBy:0,retwistEvery:0}},rough:{day:1800,values:{separateBy:0,retwistEvery:0,friction:3}},face:{day:200,values:{},normal:[.7,-.5,.5]}},begun=Object.fromEntries(Object.entries(starts).map(([name,{day,values,normal:n=normal}])=>[name,made(values,[],{normal:n}).to(day).copy()]))
 /** Goes on with one of them: what happens today, and what comes of it after some days. */
 function goOn(name,list,days=30){
- const {day,values}=starts[name],care=list.map(e=>({day,...e})),l=made(values,care,{state:structuredClone(begun[name])});for(const e of l.care)if(e.day===day&&e.kind!=='habits')l.happen(e)
- const now=made(values,care,{state:l.copy()});return {now,later:l.to(day+days)}
+ const {day,values,normal:n=normal}=starts[name],care=list.map(e=>({day,...e})),l=made(values,care,{normal:n,state:structuredClone(begun[name])});for(const e of l.care)if(e.day===day&&!lasting[e.kind])l.happen(e)
+ const now=made(values,care,{normal:n,state:l.copy()});return {now,later:l.to(day+days)}
 }
 /** Where an option only matters under certain conditions: another loc, something done before it, or a value of its own. `tries` = several such values: a hand that is far too weak or far too strong does the same either way, so the option has to matter for one of them. */
 const cases={
- combine:{on:'open',with:{with:['B']}},addhair:{on:'open'},repair:{on:'open',with:{atMm:60}},'repair atMm':{other:90},'repair what':{before:[{kind:'cut',fromTipMm:40}]},'repair overlapMm':{with:{what:1},before:[{kind:'cut',fromTipMm:40}],other:10},'bald backMonths':{with:{months:1},other:1},split:{on:'open',before:[{kind:'combine',how:0,upToMm:0,with:['B']}],with:{with:['B'],tool:0,force:80}},'split upToMm':{with:{force:160}},separate:{on:'open',with:{force:1.5}},'separate liftMm':{other:10},'separate speed':{on:'rough',tries:[1,2,4,8,15,30].map(force=>({force})),other:300},'separate damp':{on:'rough',tries:[1,2,4,8,15,30].map(force=>({force}))},'snag atMm':{tries:[5,15,40,80,150].map(force=>({force}))},dry:{before:[{kind:'wash',minutes:3,pressure:5,product:1}],with:{how:2}},
- 'dry minutes':{with:{how:2},other:20},'interlock passes':{on:'open',other:1},'combout minutes':{other:2},'fungus weeks':{other:2},'snag force':{other:1},'colour strength':{with:{what:0}}}
+ combine:{on:'open',with:{with:['B']}},addhair:{on:'open'},repair:{on:'open',with:{atMm:60}},'repair atMm':{other:90},'repair what':{before:[{kind:'cut',fromTipMm:40}]},'repair overlapMm':{with:{what:1},before:[{kind:'cut',fromTipMm:40}],other:10},'bald backMonths':{with:{months:1},other:1},split:{on:'open',before:[{kind:'combine',how:0,upToMm:0,with:['B']}],with:{with:['B'],tool:0,force:80}},'split upToMm':{with:{force:160}},'split tool':{tries:[60,75,90,120,160].map(force=>({force}))},separate:{on:'open',with:{force:1.5}},'separate liftMm':{tries:[1.5,3,6,12].map(force=>({force})),other:10},'separate speed':{on:'rough',tries:[1,2,4,8,15,30].map(force=>({force})),other:300},'separate damp':{on:'rough',tries:[1,2,4,8,15,30].map(force=>({force}))},'snag atMm':{tries:[5,15,40,80,150].map(force=>({force}))},dry:{before:[{kind:'wash',minutes:3,pressure:5,product:1}],with:{how:2}},
+ 'dry minutes':{with:{how:2},other:20},'interlock passes':{on:'open',other:1},'combout minutes':{other:2},'fungus weeks':{other:2},'snag force':{other:1},style:{on:'open'},'colour strength':{with:{what:0}},'sleep side':{tries:[{},{on:'face'}]},'pluck away':{with:{hairs:120}},'snap away':{with:{hairs:120}}}
 /** New parts concern the whole head and no loc by itself, and so does a start with another number of locs: see newparts.test.mjs. */
 const things=eventKinds.filter(k=>k.ready&&!['cutloose','newpart'].includes(k.kind)),ofHead=['start count']
 const ofKind=(k,o={})=>({kind:k.kind,...Object.fromEntries(k.options.map(x=>[x.key,x.value])),...(k.kind==='sleep'&&{day:starts.usual.day+1}),...o})
@@ -54,14 +54,14 @@ test('every event does something to a loc, and so does every choice it offers; n
  for(const k of things){
   const {on='usual',before=[],with:own={}}=cases[k.kind]??{},run=(o,from=on,first=before)=>goOn(from,[...first,ofKind(k,o)]),one=run(own);checkTangles(one.now,k.kind);checkTangles(one.later,k.kind)
   for(const l of [one.now,one.later]){const {far}=books(l);assert.ok(far<.01,`${k.kind}: ${far} mm of hair of one hole are missing`)}
-  const without=before.length?goOn(on,before):none[on];if(k.kind!=='habits'&&alike(one.now,without.now)&&alike(one.later,without.later))dead.push(k.kind)
+  const without=before.length?goOn(on,before):none[on];if(!lasting[k.kind]&&alike(one.now,without.now)&&alike(one.later,without.later))dead.push(k.kind)
   for(const o of k.options){if(!o.ready||ofHead.includes(`${k.kind} ${o.key}`))continue
-   const {on:from=on,with:more={},tries=[{}],before:first=before,other=o.key==='every'?7:o.key==='times'?2:o.options?((own[o.key]??o.value)+1)%o.options.length:o.value===0?min(o.max,max(o.step,10*o.step)):2*o.value<=o.max?2*o.value:o.min}=cases[k.kind+' '+o.key]??{},same=o.key!=='times'&&from===on&&first===before
-   const matters=tries.some(x=>{
-    const context={...own,...more,...x,...(o.key==='times'&&{every:7})},a=same&&!Object.keys(more).length&&!Object.keys(x).length?one:run(context,from,first),b=run({...context,[o.key]:other},from,first),{far}=books(b.later);assert.ok(far<.01,`${k.kind} ${o.key}: ${far} mm of hair of one hole are missing`)
-    return !(alike(a.now,b.now)&&alike(a.later,b.later))
-   })
-   if(!matters)dead.push(`${k.kind} ${o.key}`)
+   const {on:from=on,with:more={},tries=[{}],before:first=before,other=o.key==='every'?7:o.key==='times'?2:o.value===0?min(o.max,max(o.step,10*o.step)):2*o.value<=o.max?2*o.value:o.min}=cases[k.kind+' '+o.key]??{},same=o.key!=='times'&&from===on&&first===before
+   const contextOf=({on,...x})=>({...own,...more,...x,...(o.key==='times'&&{every:7})}),checked=(x,value)=>{const r=run({...contextOf(x),[o.key]:value},x.on??from,first),{far}=books(r.later);assert.ok(far<.01,`${k.kind} ${o.key} ${value}: ${far} mm of hair of one hole are missing`);return r},twins=(a,b)=>alike(a.now,b.now)&&alike(a.later,b.later)
+   // Of an option with choices every choice has to do something that no other one does.
+   if(o.options){let same=null;for(const x of tries){const all=o.options.map((_,i)=>checked(x,i)),pairs=all.flatMap((a,i)=>all.slice(i+1).flatMap((b,j)=>twins(a,b)?[`${o.options[i]} = ${o.options[i+1+j]}`]:[]));same=same?same.filter(p=>pairs.includes(p)):pairs;if(!same.length)break}
+    dead.push(...same.map(p=>`${k.kind} ${o.key}: ${p}`));continue}
+   if(!tries.some(x=>!twins(same&&!Object.keys(more).length&&!Object.keys(x).length?one:run(contextOf(x),from,first),checked(x,other))))dead.push(`${k.kind} ${o.key}`)
   }
  }
  assert.deepEqual(dead,[])
@@ -92,7 +92,11 @@ test('what is known about a loc before and after comes out',()=>{
  // Care.
  const kept=(e,day)=>{const l=made({retwistEvery:0},[{...ofKind(eventKinds.find(k=>k.kind==='retwist')),day:60},{...ofKind(eventKinds.find(k=>k.kind===e)),day:95}]).to(day),g=l.clock.growth;let sum=0,long=0;for(const p of l.body())if(p.place>=g.at(60)&&p.place<g.at(95)-4){sum+=p.order*p.long;long+=p.long}return sum/long}
  const lasts=e=>{const fresh=kept(e,95);let low=95,high=300;while(high-low>2){const day=floor((low+high)/2);if(kept(e,day)>fresh/2)low=day;else high=day}return high-95},roll=lasts('retwist'),knot=lasts('interlock');assert.ok(knot>3*roll,`half of the order is gone after ${roll} days in a rolled root and after ${knot} in an interlocked one`)
+ // Air. A twist opens with the part of its bend that has not set, and in damp air less has. People who make locs retwist sooner there.
+ const stays=humidity=>{const of=(seed,day)=>{const l=made({retwistEvery:0,humidity,washEvery:300},[{...ofKind(eventKinds.find(k=>k.kind==='retwist')),day:60}],{seed}).to(day),g=l.clock.growth;let sum=0,long=0;for(const p of l.body())if(p.place>=g.at(20)&&p.place<g.at(60)-4){sum+=p.order*p.long;long+=p.long}return sum/long};return [11,12,13].reduce((sum,seed)=>sum+of(seed,74)/of(seed,60)/3,0)},[mild,damp]=[50,88].map(stays);assert.ok(damp<.8*mild,`of the order of a retwist ${mild} is left after two weeks, in damp air ${damp}`)
  assert.ok(held(after([{kind:'crochet'}]).now)>1.05*held(none.now),'a hook makes a loc firmer at once')
+ const long=goOn('open',[]).now,worked=part=>{const {now}=goOn('open',[ofKind(eventKinds.find(k=>k.kind==='crochet'),{part})]),by=(from,to)=>{let sum=0;for(let i=now.pieceAt(now.placeFromSkin(to));i<now.pieceAt(now.placeFromSkin(from));i++)sum+=now.holds[i]-long.holds[i];return sum};return [by(0,10),by(length(now)-12,length(now)-2)]}
+ const [all,fresh,old,ends]=[0,1,2,3].map(worked);assert.ok(all[0]>0&&all[1]>0&&fresh[0]>0&&old[1]>0&&ends[1]>0,JSON.stringify([all,fresh,old,ends]));assert.equal(fresh[1],0,'new growth alone: the end stays as it was');assert.equal(old[0],0,'all but the new growth: the root stays as it was');assert.equal(ends[0],0,'the ends alone: the root stays as it was')
  const open=after([{kind:'combout',minutes:60}]);assert.ok(held(open.now)<.02&&open.now.counts().held===0,'what is combed out holds no longer, and the fallen hair is out');assert.ok(open.now.counts().standing===none.now.counts().standing,'the standing hair stays')
  const cut=goOn('open',[ofKind(eventKinds.find(k=>k.kind==='separate'),{tool:3,liftMm:0})]);assert.equal(cut.now.opening.left,0);assert.equal(cut.now.crossers().length,0,'scissors leave nothing that crosses');assert.ok(cut.now.opening.broke>20&&cut.now.opening.slid===0)
  const shaved=after([{kind:'shave',leftMm:6}]);for(let k=0;k<count;k++)assert.ok(shaved.now.lengthOf(k)<=6+1e-9);assert.equal(shaved.now.tangles,0);assert.ok(length(shaved.now)<6)
