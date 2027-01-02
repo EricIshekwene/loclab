@@ -367,6 +367,8 @@
   //   weight, share, turn  at every joint: how much it is a share of the body and
   //          not round by itself, how large its share is, and how far that share
   //          has turned away from `side` [rad]
+  //   wide   at every joint: half width of the body against that of the loc
+  //   pieces first and last piece of the guide that lie in the others
   //   with   the other locs of the body
   // Roots keep their places. A guide that stands aside has to come over first, in
   // an even bend of at least `bend` times that way.
@@ -384,8 +386,8 @@
   function unite(strands,slots,settings) {
     const o={width:1,depth:1,...settings};
     const bound=new Map(slots.filter(s=>s.body?.one?.length).map(s=>[s.id,s.body.one]));
-    if(!bound.size)return;
-    const place=new Map(strands.map((h,i)=>[h.id,i])),seen=new Set();
+    if(!bound.size)return [];
+    const place=new Map(strands.map((h,i)=>[h.id,i])),seen=new Set(),bodies=[];
     const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2],minus=(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]];
     const unit=v=>{const l=1/(sqrt(dot(v,v))||1);return v.map(x=>x*l)},across=(v,t)=>{const d=dot(v,t);return v.map((x,k)=>x-d*t[k])};
     const on=(line,step,x)=>{const t=clip(x/step,0,line.length-1),i=min(line.length-2,floor(t)),f=t-i;return line[i].map((v,k)=>v+f*(line[i+1][k]-v))};
@@ -458,24 +460,63 @@
           const a=path[k],d=minus(path[k+1].at,a.at),e=minus(a.at,prev),A=dot(d,d)||1,B=dot(d,e),f=(sqrt(max(0,B*B-A*(dot(e,e)-step*step)))-B)/A;
           prev=a.at.map((x,c)=>x+f*d[c]);m.line.push(prev);m.y.push(a.y+f*(path[k+1].y-a.y));
         }
-        m.weight=m.line.map((p,j)=>{let d=Infinity;for(let e=-3;e<=3;e++)d=min(d,distance(p,at(m.y[j]+e)));return j*step<.5*m.meet?0:smooth(1-max(0,d-.3)/max(.5,h.radii[j]))*smooth(1-(j*step-m.to)/max(1,h.radii[j]))});
       }
-      const wide=(m,y)=>{const q=jointAt(m.y,y);if(!q)return [0,0];const [i,f]=q,at=list=>list[i]+f*(list[i+1]-list[i]);return [at(m.h.radii)**2,at(m.weight)]};
+      shares(all,(m,p,y)=>{let d=Infinity;for(let e=-3;e<=3;e++)d=min(d,distance(p,at(y+e)));return d});
+      bodies.push(all);
+    }
+    return bodies;
+  }
+  // What every loc of a body has of it at each of its joints, for `part`. `off` = how far a joint, at the
+  // place y of the common line, lies beside the middle of the body [mm], `most` = the most that it can be of it.
+  const shares=(all,off,most=()=>1)=>{
+    for(const m of all)m.weight=m.line.map((p,j)=>{const d=off(m,p,m.y[j]),x=j*m.step,r=m.h.radii[j];return x<.5*m.meet?0:min(most(m,j),smooth(1-max(0,d-.3)/max(.5,r))*smooth(1-(x-m.to)/max(1,r)))});
+    const wide=(m,y)=>{const q=jointAt(m.y,y);if(!q)return [0,0];const [i,f]=q,at=list=>list[i]+f*(list[i+1]-list[i]);return [at(m.h.radii)**2,at(m.weight)]};
+    for(const m of all){
+      m.share=[];m.turn=[];
+      m.line.forEach((_,j)=>{
+        // What of the body belongs to each, and the middle of every share, counted round from the first one.
+        const y=m.y[j],part=all.map(o=>{const [a,w]=wide(o,y);return o===m?a:a*w}),sum=part.reduce((a,b)=>a+b,0)||1;
+        let from=0,c=0,s=0;const mid=part.map(a=>{const x=2*PI*(from+.5*a)/sum;from+=a;return x});
+        all.forEach((o,i)=>{if(part[i]>0){c+=cos(o.angle-mid[i]);s+=sin(o.angle-mid[i])}});
+        const i=all.indexOf(m),f=part[i]/sum,x=mid[i]+angleOf(c,s)-m.angle;
+        m.share.push(f);m.turn.push(x-2*PI*Math.round(x/(2*PI)));
+      });
+    }
+    for(const m of all){
+      const {h,step}=m,n=m.line.length-1,weight=m.weight.map((w,j)=>w*smooth((1-m.share[j])/.15)),wide=weight.map((w,j)=>1+w*(1/sqrt(clip(m.share[j],.01,1))-1)),last=(m.to+1.1*max(...h.radii))/step+1;
+      let first=1;while(first<n&&first*step<=m.meet-4*max(h.radii[first-1],h.radii[first]))first++;
+      h.line=m.line;h.part={from:m.meet,along:m.y,side:m.side,weight,share:m.share,turn:m.turn,wide,pieces:[first,last<n?Math.ceil(last):n],with:all.filter(x=>x!==m).map(x=>x.h.id)};
+    }
+  };
+  const angleOf=(x,y)=>Math.atan2(y,x);
+  // The locs of such bodies hang at rest now, each on its new line. `bodies` = result of `unite`.
+  function comeDown(bodies){
+    const unit=v=>{const l=1/(sqrt(v[0]*v[0]+v[1]*v[1]+v[2]*v[2])||1);return v.map(x=>x*l)},way=(p,i)=>unit(p[i].map((x,k)=>x-p[i-1][k]));
+    // Takes a direction v along by the smallest turn that brings the direction a to the direction b.
+    const turned=(v,a,b)=>{
+      const c=a[0]*b[0]+a[1]*b[1]+a[2]*b[2],x=a[1]*b[2]-a[2]*b[1],y=a[2]*b[0]-a[0]*b[2],z=a[0]*b[1]-a[1]*b[0],k=c>-.999?(x*v[0]+y*v[1]+z*v[2])/(1+c):0;
+      const to=[c*v[0]+y*v[2]-z*v[1]+k*x,c*v[1]+z*v[0]-x*v[2]+k*y,c*v[2]+x*v[1]-y*v[0]+k*z],along=to[0]*b[0]+to[1]*b[1]+to[2]*b[2];
+      return unit(to.map((q,j)=>q-along*b[j]));
+    };
+    for(const all of bodies){
       for(const m of all){
-        m.share=[];m.turn=[];
-        m.h.line.forEach((_,j)=>{
-          // What of the body belongs to each, and the middle of every share, counted round from the first one.
-          const y=m.y[j],part=all.map(o=>{const [a,w]=wide(o,y);return o===m?a:a*w}),sum=part.reduce((a,b)=>a+b,0)||1;
-          let from=0,c=0,s=0;const mid=part.map(a=>{const x=2*PI*(from+.5*a)/sum;from+=a;return x});
-          all.forEach((o,i)=>{if(part[i]>0){c+=cos(o.angle-mid[i]);s+=sin(o.angle-mid[i])}});
-          const i=all.indexOf(m),f=part[i]/sum,x=mid[i]+angleOf(c,s)-m.angle;
-          m.share.push(f);m.turn.push(x-2*PI*Math.round(x/(2*PI)));m.weight[j]*=smooth((1-f)/.15);
-        });
+        // The side on which its share lies: from where the loc comes to the body two pieces further on into it,
+        // where all its locs run alike, from there with the body, and back.
+        const before=m.line,line=m.h.line,n=line.length-1,first=min(n,Math.ceil(m.meet/m.step)),far=min(n,first+2);
+        let side=turned(m.side,way(before,first),way(before,first));
+        for(let i=first;i<far;i++)side=turned(side,way(before,i),way(before,i+1));
+        side=turned(side,way(before,far),way(line,far));
+        for(let i=far;i>first;i--)side=turned(side,way(line,i),way(line,i-1));
+        m.side=side;m.line=line;m.was=m.weight;
       }
-      for(const m of all){m.h.line=m.line;m.h.part={from:m.meet,along:m.y,side:m.side,weight:m.weight,share:m.share,turn:m.turn,with:all.filter(x=>x!==m).map(x=>x.h.id)}}
+      // Stiff roots can hold the locs apart where they were drawn as one. There they are less of a body.
+      shares(all,(m,p,y)=>{
+        const middle=[0,0,0];let sum=0;
+        for(const o of all){const q=jointAt(o.y,y);if(!q)continue;const [i,f]=q,w=o.area*(o.was[i]+f*(o.was[i+1]-o.was[i]));sum+=w;for(let k=0;k<3;k++)middle[k]+=w*(o.line[i][k]+f*(o.line[i+1][k]-o.line[i][k]))}
+        return sum>0?distance(p,middle.map(x=>x/sum)):0;
+      },(m,j)=>m.was[j]);
     }
   }
-  const angleOf=(x,y)=>Math.atan2(y,x);
   // Joint before a place of the common line, and how far it lies behind that one [share]; null where the guide is not.
   const jointAt=(along,y)=>{if(!(y>=along[0]&&y<=along[along.length-1]))return null;let i=0;while(i<along.length-2&&along[i+1]<y)i++;return [i,(y-along[i])/(along[i+1]-along[i]||1)]};
   // Springs between the guides of one body, for `links`: at every joint, without a
@@ -1688,7 +1729,7 @@
    * number is what it was before the scalp existed.
    */
   global.LabEngine={
-    generate,join,jointStats,settleOverhang,ground,links,unite,
+    generate,join,jointStats,settleOverhang,ground,links,unite,comeDown,
     pull:(strands,id,index,target,settings,scalp)=>withSkin(scalp,()=>pull(strands,id,index,target,settings)),
     metrics:(strands,scalp)=>withSkin(scalp,()=>metrics(strands)),
     settle:(strands,settings,scalp)=>withSkin(scalp,()=>settle(strands,settings)),

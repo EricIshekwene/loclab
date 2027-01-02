@@ -680,11 +680,11 @@ export class Simulation {
    * @param {object} h - guide of the loc [mm]
    * @param {object} [s] - settings of the case that the guide belongs to; those of this case without it [as in lab/settings.js]
    * @returns {number} length along the loc [mm]
-   * @equation outgrowth of the first day + `stem` of lab/scalp/rods.js; of a loc made of its own hairs the part in which 95 % of its root hairs end
+   * @equation outgrowth of the first day + `stem` of lab/scalp/rods.js; of a loc made of its own hairs the part in which 95 % of its root hairs end, but of one that was made one with others only the part before it comes to them: there the roots of all hold each other like the legs of a tripod, and from there on the body hangs by its own weight and stiffness
    * @source lab/scalp/rods.js, lab/hair/root-hairs.js
    * @limits rod-stem
    */
-  stemMm(h, s = this.settings) { return grown(s) ? fixedBelow(h, s, scalpChoices.reach) : s.growth + rodChoices.stem }
+  stemMm(h, s = this.settings) { return grown(s) ? min(fixedBelow(h, s, scalpChoices.reach), h.part?.from ?? Infinity) : s.growth + rodChoices.stem }
   /** The lowest joint of a loc at which a hand can hold the loc itself.
    * @param {object} h - guide of the loc [mm]
    * @returns {number} number of the joint [none]

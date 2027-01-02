@@ -311,7 +311,7 @@ of('shape.js',[
 within('shape.js',[
  ['const outside=','const swirlOf=',9,'Places in a honeycomb, and the length of a way round the foot of a loc',maths],
  ['const ridges=turnedBy','return S.s[j+1]+(S.s[j]',24,'Form of a loc and of its root in the picture: means over neighbours, limits, rounding',computing],
- ['const pitch=(w,R','const windowOf=q',44,'Ways of the strands, place on a middle line, rotations, rounding',maths],
+ ['const pitch=(w,R','const windowOf=q',43,'Ways of the strands, place on a middle line, rotations, rounding',maths],
  ['((q+.5)*windowMm','coilX=new Float32Array(1024)',18,'Reading of the solved hairs between their points (Catmull and Rom), choice of a block, rounding',maths],
  ['const key=(a+512)','const A=new Float64Array(12)',28,'Coil, tuft and place of a hair in its strand: numbers of cells, half turns, limits, rounding',computing],
  ['const clear=(i,least)','middle[3*i+5]=z}',16,'Points of a hair are brought to equal distances: how often, how exactly, lists',computing],

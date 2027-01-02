@@ -67,9 +67,9 @@ export function clearance(ss) {
     const {line,radii,r,L,part} = guide, rest = L/(line.length-1)
     for (let i=1;i<line.length;i++) {
       const p = line[i-1], q = line[i], d = sub(q,p), dd = dot(d,d), length = sqrt(dd)
-      const start = radii?.[i-1] ?? r, end = radii?.[i] ?? r
+      const start = (radii?.[i-1] ?? r)*(part?.wide[i-1] ?? 1), end = (radii?.[i] ?? r)*(part?.wide[i] ?? 1)
       const mid = scale(add(p,q),.5), cover = length*.5+max(start,end)
-      segments.push({guide,p,q,d,dd,length,r:start,end,dr:end-start,mid,cover,one:!!part && i*rest>part.from-4*max(start,end),next:null})
+      segments.push({guide,p,q,d,dd,length,r:start,end,dr:end-start,mid,cover,one:!!part && i>=part.pieces[0] && i<=part.pieces[1],next:null})
       largest = max(largest,cover)
       strain = max(strain,abs(length/rest-1))
     }

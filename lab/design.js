@@ -159,10 +159,13 @@ function buildInventory(E,s,edits,legacyRest,cells,events=[],lay=null){
    }
  }
  if(s.arealRoots&&!legacyRest)relaxExtremes(inv,E,s)
- // So far the locs have drawn shapes. Now each of them hangs down from its root by its own weight and stiffness, over the head and the other locs.
- if(s.hangs&&lay&&!legacyRest)lay(inv,options)
- // Locs that somebody combined hang as one body. That comes last, because everything above keeps locs apart.
- if(grown(s))E.unite(inv,slots,options)
+ // Locs that somebody combined are one body. That comes after everything that keeps locs apart.
+ const bodies=grown(s)?E.unite(inv,slots,options):[]
+ // So far the locs have drawn shapes. Now each of them hangs down from its root by its own weight and stiffness, over the head and the other locs, and those of one body hang together.
+ if(s.hangs&&lay&&!legacyRest){
+  lay(inv,options)
+  E.comeDown(bodies)
+ }
  for(let h of inv)h.rest=h.line.map(p=>p.slice())
  neighbours(inv,E.jointStats?.(inv,s))
  // Hairs grow from one loc into the next, so the drawing of a loc has to know the locs beside it.

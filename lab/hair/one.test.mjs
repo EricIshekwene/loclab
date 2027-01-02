@@ -40,6 +40,33 @@ test('from some height on both guides run on one line; roots, lengths and the di
   assert.equal(reachOf(a)(1),1);assert.equal(reachOf(before[0])(30),1)
  }
 })
+// "which stands straight up, though long wicks hang downward": https://www.curlcentric.com/wick-dreads/ about locs that were hooked together
+test('locs that were made one hang by their common weight: a short pair that was just hooked stands like a wick, a softer one leans over, a long one hangs down',async()=>{
+ const ids=pairs[0],tips=[]
+ for(const [day,how] of [[200,0],[200,1],[1100,0]]){
+  const now=await open(ids,[combine(ids,{day:day-1,how})],day),h=guides(now,ids),[a,b]=h
+  for(const g of h){
+   const z=g.line.map(p=>p[2]),top=Math.max(...z),tip=z.at(-1),i=Math.ceil(g.part.from/g.L*(g.line.length-1)),t=g.line[i].map((x,k)=>x-g.line[i-1][k])
+   if(day<1000)assert.ok(tip>top-2&&tip>z[0]+(how?.3:.6)*g.L,`${g.id} hangs at ${tip} mm, its root at ${z[0]} mm`);else assert.ok(tip<z[0]-.5*g.L,`on day ${day} ${g.id} still stands: ${z.map(Math.round).join(' ')}`)
+   tips.push(tip)
+   assert.ok(Math.abs(g.part.side.reduce((n,x,k)=>n+x*t[k],0))/Math.hypot(...t)<1e-9,'the side of its share is not square to the body');assert.ok(Math.abs(Math.hypot(...g.part.side)-1)<1e-9)
+  }
+  // The halves lie opposite to each other, also after the body has come down: seen 12 mm further on, where both run alike.
+  const [x,y]=h.map(g=>{const step=g.L/(g.line.length-1),unit=v=>v.map(q=>q/Math.hypot(...v));let v=g.part.side;for(let i=Math.ceil(g.part.from/step);i<=Math.ceil((g.part.from+12)/step);i++){const d=unit(g.line[i].map((q,k)=>q-g.line[i-1][k])),f=v.reduce((n,q,k)=>n+q*d[k],0);v=unit(v.map((q,k)=>q-f*d[k]))}return v})
+  assert.ok(x.reduce((n,q,k)=>n+q*y[k],0)<-.97,`day ${day}: the halves lie at ${x.map(q=>q.toFixed(2))} and ${y.map(q=>q.toFixed(2))}`)
+  a.part.along.forEach((y,i)=>{const p=a.part.weight[i]>.99&&i<a.line.length-2&&beside(b,y);if(p)assert.ok(apart(a.line[i],p)<1,`day ${day}: ${apart(a.line[i],p)} mm beside each other at joint ${i}`)})
+  assert.ok(engine.metrics(h).maxSkinIntrusion<.3)
+ }
+ assert.ok(tips[2]<tips[0]-10&&tips[3]<tips[1]-10,`twisted together they stand as high as hooked together: ${tips.map(Math.round)} mm`)
+})
+// Three in a row at the crown, among all others: they have a long way to fall, and the loc behind them is in the way.
+test('locs that were made one come to lie beside their neighbours and over the head, not in them',async()=>{
+ const ids=['L01.06','R01.06','L02.06']
+ for(const [how,deep] of [[0,.4],[1,2]]){
+  const sim=new Simulation(engine,'head').open({...hairBase,'hair.on':true,ageDays:1});sim.setEvents([combine(ids,{day:150,how})]);await sim.grow({ageDays:200})
+  const {overlap,ids:who}=clearance(sim.strands);assert.ok(overlap<deep,`${who} lie ${overlap.toFixed(2)} mm deep in each other`);assert.ok(engine.metrics(sim.strands).maxSkinIntrusion<.1)
+ }
+})
 test('both halves fill one round body as evenly as a loc by itself, each on its own side',async()=>{
  const ids=pairs[0],cut=async(sim,id,other)=>{
   const [h,g]=guides(sim,[id,other]),s=sim.settings,block=await insideFor(valuesOf(s)),step=h.L/(h.line.length-1),unit=v=>{const l=Math.hypot(...v)||1;return v.map(x=>x/l)},dot=(a,b)=>a.reduce((n,x,i)=>n+x*b[i],0),t=h.line.slice(1).map((p,i)=>unit(p.map((x,c)=>x-h.line[i][c]))),out=[]

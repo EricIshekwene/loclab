@@ -294,7 +294,7 @@ function inPart(part,way,L){
  }
 }
 /** How far the round body reaches from the guide of one of its locs, against the half width of that loc: 1 for a loc by itself. @param {object} h - guide @returns {(z:number)=>number} z = place along the guide [mm] */
-export const reachOf=h=>{const p=h.part;if(!p)return ()=>1;const n=p.weight.length-1;return z=>{const q=max(0,min(n-1e-6,z/h.L*n)),i=floor(q);return 1+of(p.weight,i,q-i)*(1/sqrt(max(.01,min(1,of(p.share,i,q-i))))-1)}}
+export const reachOf=h=>{const p=h.part;if(!p)return ()=>1;const n=p.wide.length-1;return z=>{const q=max(0,min(n-1e-6,z/h.L*n)),i=floor(q);return of(p.wide,i,q-i)}}
 /** Middle line of the hair of a hole at a height over the skin, without its waves. @param {object} S - result of `shapeOf` @param {{way:object,ground:object}} o - as for `hairsOf` @returns {(k:number,z:number)=>{at:number[],along:number[]}} place in space and direction of the loc there */
 export function middles(S,{way,ground,part}){
  const {put}=sheet(way,ground),D=new Float64Array(12),share=part&&inPart(part,way,S.length),xy=[0,0]
