@@ -7,7 +7,7 @@ import {cn} from 'cn'
 import {Button} from '@/components/ui/button'
 import {tools} from '@/panels/tools'
 import {lab, useCase, useLab, useSettings, type AppState} from '@/state/lab'
-import {hairName} from '@/state/names'
+import {hairName, pulledName} from '@/state/names'
 import {canPull, moves, tied, viewOf} from '@/state/views'
 import {Hint} from './hint'
 import {Pulling, usePull} from './pulling'
@@ -22,7 +22,7 @@ export function ToolPill({small = false}: {small?: boolean}) {
   const pull = usePull(), hair = useCase(c => c.released.find(r => r.id === c.hair))
   if (!shown) return null
   if (small && pull) {
-    const name = pull.kind === 'hair' && hair ? hairName(hair) : `Loc ${pull.loc}`
+    const name = pull.kind === 'hair' && hair ? hairName(hair) : pulledName(pull)
     return <div role="group" aria-label={name} className="floating grid h-14 min-w-60 content-center justify-items-center rounded-[20px] px-5"><Pulling name={name} pull={pull} /></div>
   }
   const offered = physics ? tools.filter(t => viewOf(workspace).tools.includes(t.tool) && t.tool !== 'move') : tools.filter(t => t.tool === tool), end = physics ? 'Switch real physics off' : 'Put this tool down'

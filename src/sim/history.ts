@@ -18,7 +18,7 @@ import type {KeptLoc, Settings, Standing, Workspace} from './protocol'
 
 export type Sim = InstanceType<typeof Simulation>
 // What the views have in common, in the form that `Simulation.adopt` takes.
-export interface Head { settings: Settings; locks: Iterable<string>; edits: object; pair: string[]; care: object[] }
+export interface Head { settings: Settings; locks: Iterable<string>; edits: object; pair: string[]; care: object[]; cuts: object[] }
 // A case whose locs may have to grow or to be laid, in the form that `Simulation.ungrown` and `Simulation.laying` take.
 export interface Case { settings: Settings; edits: object; pair: string[]; events: object[]; older?: boolean }
 // A case as `Simulation.entry` keeps it.
@@ -32,12 +32,12 @@ const keptStates = 4
 const crownPair = (sim: Sim): string[] => sim.homePair
 /** What another view takes over from this one. The place of the square of scalp is not part of the head, and a head that is still parted anew has the two locs of a new parting. */
 export function headOf(sim: Sim): Head {
-  const {settings, locks, edits, care, pair} = (sim as any).shared ?? sim
-  return {settings: {...settings}, locks: [...locks], edits, care, pair: (sim.due?.resetSections ? crownPair(sim) : pair).slice()}
+  const {settings, locks, edits, care, pair, cuts} = (sim as any).shared ?? sim
+  return {settings: {...settings}, locks: [...locks], edits, care, cuts, pair: (sim.due?.resetSections ? crownPair(sim) : pair).slice()}
 }
 const plain = (settings: Settings) => Object.fromEntries(Object.entries(settings).filter(([key]) => key !== 'patch' && !squareKeys.includes(key)))
 /** Is it the same head? The chosen pair only counts where it is all that is on show. */
-export const sameHead = (a: Head, b: Head, pairs = false) => sameValue(plain(a.settings), plain(b.settings)) && sameValue(a.edits, b.edits) && sameValue(a.care, b.care) && (!pairs || a.pair.every(id => b.pair.includes(id)))
+export const sameHead = (a: Head, b: Head, pairs = false) => sameValue(plain(a.settings), plain(b.settings)) && sameValue(a.edits, b.edits) && sameValue(a.care, b.care) && sameValue(a.cuts, b.cuts) && (!pairs || a.pair.every(id => b.pair.includes(id)))
 
 export class History {
   readonly past: State[] = []

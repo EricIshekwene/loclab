@@ -773,7 +773,9 @@ const papers=[
  ['Warren PB, Ball RC, Goldstein RE. Why clothes do not fall apart: tension transmission in staple yarns. Phys Rev Lett 120:158001 (arXiv 1804.07606) (2018)','https://arxiv.org/pdf/1804.07606'],
  ['Schwartz AM, Knowles DC. Frictional effects in human hair. J Soc Cosmet Chem 14:455-463 (1963)','https://library.scconline.org/v014n09/29'],
  ['Scott GV, Robbins CR. Stiffness of human hair fibers. J Soc Cosmet Chem 29:469-485 (1978)','https://library.scconline.org/v029n08/30'],
- ["Afrobella (blog), The World's Longest Locs, 20 July 2010",'https://www.afrobella.com/2010/07/20/the-worlds-longest-locs/']
+ ["Afrobella (blog), The World's Longest Locs, 20 July 2010",'https://www.afrobella.com/2010/07/20/the-worlds-longest-locs/'],
+ ['Radiology textbook chapter "Scalp", hosted copy','https://radiologykey.com/scalp/'],
+ ['Kim et al. How the lifting amount of endoscopic brow lifts is influenced by supraorbital nerve tension and brow gliding-layer mobility. Plast Reconstr Surg 152:237e-247e (2023)','https://doi.org/10.1097/prs.0000000000010210']
 ]
 
 /** Research rows used above: what was measured, the numbers found, on whom and where, and the place of the paper in `papers`.
@@ -844,6 +846,7 @@ const rows={
  '01-L102':['depth of the frontalis muscle under the skin (= skin + subcutis on the forehead)','2.5 (2.3 to 2.8) mm','Korean adults, n = 40, forehead, seven points',31],
  '01-L105':['borders of the scalp','','textbook, whole scalp',32],
  '01-L109':['where the galea starts, ends and attaches','','textbook, front, back and sides',26],
+ '01-L110':['front anchor of the scalp: the frontalis muscle has no bony attachment','','textbook, forehead',156],
  '01-L111':['border of the sliding layer','','textbook citing Tolhurst et al. 1991, whole scalp',27],
  '01-L118':['total up-and-down travel of the scalp (laxity)','19.4 (15.68 to 23.12) mm','living men, hair transplant patients of a clinic in Seoul, mean age 33 y, n = 109, occipital donor area',33],
  '01-L121':['part of the travel that is skin stretch (elasticity)','7.2 (5.45 to 8.95) mm','living women, hair transplant patients of a clinic in Seoul, mean age 31 y, n = 93, occipital donor area',33],
@@ -877,6 +880,8 @@ const rows={
  '02-G01':['Sideways travel of the intact scalp over the skull before a pressed probe starts to slip on the skin','12 (9.7 to 18) mm','5 unfixed cadaver heads, 73-86 yr, vertex',43],
  '02-G03':['Force needed for the first part of the slide','','5 unfixed cadaver heads, 73-86 yr, vertex',43],
  '02-G04':['Friction coefficient of helmet lining fabric on scalp skin','0.29 +/- 0.07','5 unfixed cadaver heads, 73 to 86 years, top of the head',43],
+ '02-G15':['Upward movement of the brow in a brow lift','5.8 +/- 1 mm','50 fresh cadaver half faces, forehead and brow',157],
+ '02-G16':['Share of the brow movement that comes from the glide layer','60 %','50 fresh cadaver half faces, galeal fat pad',157],
  '02-F21':['Resting tension of living scalp across the midline, read from the force that brings a cut edge back','0.02 (0.005 to 0.1) N/mm','10 living patients during scalp surgery, scalp, midline',40],
  '02-P01':['Lift of head skin by a light pull on a 5 mm spot','0.37 (0.37 to 0.68) mm','women, 20-70 yr, forehead',44],
  '02-P03':['Suction that lifts skin by 1 mm in a 6 mm opening, head and forearm','32.8 mbar on the head, 60.4 mbar on the forearm','5 men, 20-40 yr, forehead over the temple and forearm',46],

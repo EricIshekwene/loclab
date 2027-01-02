@@ -184,6 +184,15 @@ export const pointsOf=({pack,place,low,size})=>place
  ?(v,out)=>{out[0]=place[4*v];out[1]=place[4*v+1];out[2]=place[4*v+2];return out}
  :(v,out)=>{const a=pack[4*v];out[0]=low[0]+size[0]*((a<<16>>16)/32767*.5+.5);out[1]=low[1]+size[1]*((a>>16)/32767*.5+.5);out[2]=low[2]+size[2]*((pack[4*v+1]<<16>>16)/32767*.5+.5);return out}
 
+/** How far from its middle line a loc holds the hairs that touch it.
+ * @param {number} reach - thickness of its closed body there [mm]
+ * @returns {number} distance from the middle line [mm]
+ * @equation 1.02 reach + 0.1
+ * @source a little more than the body, because the hairs that lie on it are wider than a point
+ * @limits face-held
+ */
+export const holdOf=reach=>1.02*reach+.1
+
 /** Pieces of hair that nothing holds any more when only a part of a loc is there.
  * @param {object} strands - hairs of one drawing, result of `packHairs` in lab/strands.js, see `endsOfHairs` [none]
  * @param {object} body - result of `bodyOf` [none, mm]
@@ -191,13 +200,26 @@ export const pointsOf=({pack,place,low,size})=>place
  * @param {number} from - first joint that is there, with a fraction [none]
  * @param {number} to - last joint that is there, with a fraction [none]
  * @returns {number[][]} the pieces as entries of the same form as in `gapsOf` in gaps.js, sorted [none]
- * @equation a hair falls into pieces where it crosses `from` and `to`. A piece stays when it begins in a pore, or when one of its points lies within 1.02 x thickness + 0.1 mm of the middle line
+ * @equation a hair falls into pieces where it crosses `from` and `to`. A piece stays when it begins in a pore, or when one of its points or the place where it was cut lies within `holdOf` of the middle line
  * @source geometry
  * @limits face-held
  */
 export function looseAt(strands,body,least,from,to){
- const {pack,place,points,slots}=strands,words=place?2:4,tail=place?0:2,read=pointsOf(strands),pores=new Set(),rows=[],p=[0,0,0],m=[0,0,0,0]
+ const {pack,place,points,slots}=strands,words=place?2:4,tail=place?0:2,read=pointsOf(strands),pores=new Set(),rows=[],p=[0,0,0],q=[0,0,0],m=[0,0,0,0]
  for(let k=0;k<slots.length;k+=2)if(slots[k+1])pores.add(slots[k])
+/** Tells whether the loc holds a hair where it was cut between two of its points.
+ * @param {number} v - number of the second of them [none]
+ * @returns {boolean} true when it does [none]
+ * @equation place at the share (c - j_a) / (j_b - j_a) of the way, c = `from` or `to`, whichever lies between the joints j_a and j_b
+ * @source geometry
+ * @limits face-held; between two points a hair is straight
+ */
+ const heldAt=v=>{
+  const a=jointOf(strands,v-1),b=jointOf(strands,v),c=min(a,b)<from?from:to,f=(c-a)/(b-a)
+  if(bodyAt(body,c,m)[3]<least)return false
+  read(v-1,p);read(v,q)
+  return hypot(p[0]+f*(q[0]-p[0])-m[0],p[1]+f*(q[1]-p[1])-m[1],p[2]+f*(q[2]-p[2])-m[2])<=holdOf(m[3])
+ }
  for(let first=0,last;first<points;first=last+1){
   last=first
   while(last<points-1&&!(pack[words*last+tail+1]>>>31))last++
@@ -205,9 +227,10 @@ export function looseAt(strands,body,least,from,to){
   for(let v=first;v<=last+1;v++){
    const joint=v<=last?jointOf(strands,v):NaN,there=joint>=from&&joint<=to
    if(there){
-    if(start<0){start=v;held=v===first&&pores.has(v)}
-    if(!held&&bodyAt(body,joint,m)[3]>=least){read(v,p);held=hypot(p[0]-m[0],p[1]-m[1],p[2]-m[2])<1.02*m[3]+.1}
+    if(start<0){start=v;held=v===first?pores.has(v):heldAt(v)}
+    if(!held&&bodyAt(body,joint,m)[3]>=least){read(v,p);held=hypot(p[0]-m[0],p[1]-m[1],p[2]-m[2])<holdOf(m[3])}
    }else if(start>=0){
+    if(!held&&v<=last)held=heldAt(v)
     // A hair that no cut touches is whole.
     if(!held&&(start>first||v<=last))rows.push([start,min(v,last)+1,start-1,-v])
     start=-1

@@ -332,7 +332,7 @@ Point now(Made m, float part) { return look(m.p, m.at, m.rest, part); }
 // made in. "rise" = joints that one mm of it goes up, 0 for other hairs.
 Point lying(Made m, float part, float rise) {
   Point o = now(m, part);
-  if (rise != 0. && (uMoved || uScalpBounds0.z > 0.)) {
+  if (rise != 0. && (uMoved || uScalpHalf.x > 0.)) {
     vec3 way, face;
     lieOf(m.rest, way, face);
     vec3 ahead = look(m.p + .05 * way, max(0., m.at + .05 * rise), m.rest, part).p - o.p;

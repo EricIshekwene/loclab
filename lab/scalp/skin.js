@@ -32,8 +32,8 @@ export const limits=[
   why:'1521 points are enough for the tent of a loc.',effect:'Against the other solver: under 2 % in the middle, up to 13 % too much at 15 to 20 mm from the middle, where the lift is under a tenth. A 5 mm spot needs cells of 0.25 mm.',evidence:'derived'},
  {id:'skin-rim',where:'makeWindow, linearize',what:'The outer edge of the window does not move against the galea.',
   why:'Skin that is 55 mm away hardly feels the loc.',effect:'Pulls close to the edge of a window are held too firmly. The window should be centred on the load.',evidence:'derived'},
- {id:'skin-map-edge',where:'hold, turnedChart, point, makeWindow, setTies',what:'Skin past the edge of the head map goes on at the height of the edge. Places are kept 1e-9 inside the map. Hair roots outside the map are moved to its edge.',
-  why:'The head map has no face, ears or neck, and its last line has no neighbour.',effect:'Forehead, ears and neck are smooth stand-ins. makeWindow counts these points in `beyond`, setTies counts moved roots in tiesMoved.',evidence:'assumption'},
+ {id:'skin-map-edge',where:'hold, turnedChart, point, makeWindow, setTies',what:'Places are kept 1e-9 inside the map of the head. On a map that is smaller than the head, as in tests, skin past its edge goes on at the height of the edge, and hair roots outside it are moved to the edge.',
+  why:'The last line of a map has no neighbour.',effect:'None in the simulator, whose map is the whole head, see region-beyond-map in regions.js. makeWindow counts such points in `beyond`, setTies counts moved roots in tiesMoved.',evidence:'derived'},
  {id:'skin-springs',where:'floorForces, SkinSheet',what:'The tissue below acts on the skin points, in the directions of the resting skin.',
   why:'Simple, and exact for small tilts.',effect:'At steep tents the springs do not turn along.',evidence:'derived'},
  {id:'skin-frame',where:'SkinSheet, evaluate, forces',what:'When the scalp glides, the skin moves along but is not turned with it.',
@@ -108,6 +108,14 @@ export const headMiddle=[0,8,53]
  * @limits the outermost hair sections end 1.6 mm (side) to 4.6 mm (front) before this edge
  */
 export const headReach={u:[-1.34,1.34],v:[-1.12,2.2]}
+
+/** All directions from the middle of the head: the skin that glides over the skull goes on below the scalp with hair.
+ * @returns {object} {u:[low, high], v:[low, high]} [rad]
+ * @equation a quarter turn to both sides, half a turn forwards and backwards
+ * @source geometry
+ * @limits needs a surface that answers everywhere, such as `headPoint` in regions.js
+ */
+export const wholeReach={u:[-PI/2,PI/2],v:[-PI,PI]}
 
 /** Fixed numbers inside the skin laws that are not settings.
  * bed: spring per area under a tip for a pressing stiffness of `mean`. soft: share of the thickness that dents easily.
@@ -911,14 +919,15 @@ export class SkinSheet{
   return k>begin
  }
  /** Remembers how far the bars reach into the skin at rest. The drawn pose is a balance, so there they do not push.
+  * @param {object[]} list - the necks as they lie at rest, {bar: {from, to, radius}, origin} each, see `neckAt` [mm]
   * @returns {undefined} sets lap of every bar
   * @equation lap = largest depth of a resting skin point in the bar
   * @source assumption: the drawn pose is at rest
   * @limits skin-bar
   */
- restBars(){
+ restBars(list=this.bodies){
   const {rest,normal,count}=this.mesh
-  for(const {bar,origin} of this.bodies){
+  for(const {bar,origin} of list){
    if(!bar)continue
    const {from,to,radius}=bar,way=to.map((x,k)=>x-from[k]),long=way.reduce((sum,x)=>sum+x*x,0)
    let lap=0
@@ -972,8 +981,8 @@ export class SkinSheet{
   */
  set cap(cap){
   this.scalpCap=cap
-  const {rest,normal,taper,count}=this.mesh
-  if(cap)for(let n=0;n<count;n++)cap.matrix(rest,3*n,normal,3*n,taper[n],this.slide,9*n)
+  const {nodeU,nodeV,count}=this.mesh
+  if(cap)for(let n=0;n<count;n++)cap.matrixAt(nodeU[n],nodeV[n],this.slide,9*n)
   else this.slide.fill(0)
   this.linkTies();this.reserve()
  }
@@ -2130,22 +2139,23 @@ export class SkinSheet{
   * @param {number} u - side coordinate of the head map [rad]
   * @param {number} v - front to back coordinate of the head map [rad]
   * @param {Array} out - receives [x, y, z] [mm]
-  * @returns {boolean} true inside the window; outside, only the slide of the cap is given
+  * @param {Float64Array} from - nodal movement that is read: `d`, or `e` for the movement without the glide of the scalp [mm]
+  * @returns {boolean} true inside the window; outside, only the slide of the cap is given, and nothing for `e`
   * @equation bilinear between the four nodes around the place
   * @source none, geometry
   * @limits between nodes the skin is taken as straight: in the coarse part, 15 mm and more from the middle, small lifts read up to 13 % too high
   */
- shift(u,v,out){
-  const {mesh,d,spot,corner,scalpCap}=this
+ shift(u,v,out,from=this.d){
+  const {mesh,spot,corner,scalpCap}=this
   mesh.find(u,v,spot)
   const cell=this.locate(spot[0],spot[1],corner,0)
   if(cell<0){
-   if(scalpCap)scalpCap.slide(u,v,out)
+   if(scalpCap&&from===this.d)scalpCap.slide(u,v,out)
    else out[0]=out[1]=out[2]=0
    return false
   }
   const a=3*cell,b=a+3*mesh.nu
-  for(let k=0;k<3;k++)out[k]=corner[0]*d[a+k]+corner[1]*d[a+3+k]+corner[2]*d[b+k]+corner[3]*d[b+3+k]
+  for(let k=0;k<3;k++)out[k]=corner[0]*from[a+k]+corner[1]*from[a+3+k]+corner[2]*from[b+k]+corner[3]*from[b+3+k]
   return true
  }
  /** Movement of a point that is fixed to a neck.

@@ -115,10 +115,9 @@ vec3 skinScale=vec3(uUnitToMm*uGeometryToUnit,1.);
 vRestUnit=vec3(position.x*uGeometryToUnit.x,8.+(position.y-8.)*uGeometryToUnit.y,position.z);
 vRestMm=vec3(vRestUnit.x*uUnitToMm.x,8.+(vRestUnit.y-8.)*uUnitToMm.y,vRestUnit.z);
 vRestNormal=normalize(normal/skinScale);
-vec2 skinAt=scalpUV(vRestUnit);
-vec4 skinMove=scalpField(skinAt);
+vec4 skinMove=scalpFieldOf(normalize(vRestUnit-SCALP_CENTRE));
 vStrain=skinMove.w;
-vec3 objectNormal=normalize(scalpBent(vRestNormal,vRestUnit,skinAt,vec3(uUnitToMm,1.))*skinScale);
+vec3 objectNormal=normalize(scalpBent(vRestNormal,vRestUnit,vec3(uUnitToMm,1.))*skinScale);
 #ifdef USE_TANGENT
 vec3 objectTangent=vec3(tangent.xyz);
 #endif
@@ -623,13 +622,13 @@ const still=()=>dataTexture(new Float32Array(16),2,2)
  * @limits none
  */
 export function scalpUniforms(){
- return {uScalpField0:{value:still()},uScalpField1:{value:still()},uScalpBounds0:{value:new T.Vector4()},uScalpBounds1:{value:new T.Vector4()},
+ return {uScalpField0:{value:still()},uScalpField1:{value:still()},uScalpHalf:{value:new T.Vector2()},uScalpFrame:{value:new T.Matrix3()},
   uCutMatrix:{value:new T.Vector4()},uCutPlace:{value:new T.Vector4()},uGeometryToUnit:{value:new T.Vector2(1,1)},uUnitToMm:{value:new T.Vector2(1,1)}}
 }
 
 /** Put new movement grids into the shared uniforms.
  * @param {object} shared - result of scalpUniforms [none]
- * @param {(object|null)[]} levels - one or two grids {u0,v0,du,dv,nu,nv,data} as in INTERFACE.md, null for one that is at rest [rad, mm]
+ * @param {(object|null)[]} levels - one or two grids {frame, half, n, data} as in chart.js, null for one that is at rest [mm]
  * @returns {number} bytes sent to the graphics card [count]
  * @equation none, bookkeeping
  * @source PLAN section 5, frame data
@@ -638,12 +637,14 @@ export function scalpUniforms(){
 export function setMovement(shared,levels){
  let bytes=0
  for(let k=0;k<2;k++){
-  const grid=levels?.[k],slot=shared['uScalpField'+k],bounds=shared['uScalpBounds'+k].value
-  if(!grid||grid.nu<2||grid.nv<2){bounds.set(0,0,0,0);continue}
+  const grid=levels?.[k],slot=shared['uScalpField'+k],half=shared.uScalpHalf.value
+  if(!grid||grid.n<2){half.setComponent(k,0);continue}
   const image=slot.value.image
-  if(image.width!==grid.nu||image.height!==grid.nv){slot.value.dispose();slot.value=dataTexture(grid.data,grid.nu,grid.nv)}
+  if(image.width!==grid.n){slot.value.dispose();slot.value=dataTexture(grid.data,grid.n,grid.n)}
   else{image.data=grid.data;slot.value.needsUpdate=true}
-  bounds.set(grid.u0,grid.v0,grid.du,grid.dv);bytes+=grid.data.byteLength
+  half.setComponent(k,grid.half);bytes+=grid.data.byteLength
+  // The map of the whole head always looks up, only the fine one is turned.
+  if(k)shared.uScalpFrame.value.set(...grid.frame)
  }
  return bytes
 }
@@ -729,7 +730,7 @@ export function createSkin({settings={},shared=scalpUniforms(),tiles=skinTiles()
   shader.vertexShader='uniform vec2 uGeometryToUnit;uniform vec2 uUnitToMm;varying vec2 vSkinAt;\n'+scalpCoordinates+scalpMovement+shader.vertexShader
    .replace('#include <begin_vertex>',`vec3 skinUnit=vec3(position.x*uGeometryToUnit.x,8.+(position.y-8.)*uGeometryToUnit.y,position.z);
     vSkinAt=scalpUV(skinUnit);
-    vec3 transformed=position+scalpShift(vSkinAt)/vec3(uUnitToMm*uGeometryToUnit,1.);`)
+    vec3 transformed=position+scalpShiftAbout(skinUnit)/vec3(uUnitToMm*uGeometryToUnit,1.);`)
   shader.fragmentShader='varying vec2 vSkinAt;\n'+scalpOpening+shader.fragmentShader.replace('#include <clipping_planes_fragment>','#include <clipping_planes_fragment>\nif(scalpOpened(vSkinAt))discard;')
  }
  /** Name of this shader in the store of THREE.
@@ -834,7 +835,7 @@ export function bufferGeometry(arrays){
 // spreads out and fades on its way down.
 const tissueShare=/* glsl */`
 /** Movement of the tissue at a depth.
- * @param {vec2} uv - scalp place [rad]
+ * @param {vec3} p - place on the unscaled head [mm]
  * @param {float} depth - depth below the skin [mm]
  * @param {float} galea - lower face of the galea [mm]
  * @param {float} bone - lower face of the loose layer [mm]
@@ -843,13 +844,14 @@ const tissueShare=/* glsl */`
  * @source 01-layers: skin, fat and galea are bound into one sheet that glides on the loose layer; width of the mean: assumption
  * @limits see limits: tissue-moves
  */
-vec3 tissueShift(vec2 uv,float depth,float galea,float bone){
+vec3 tissueShift(vec3 p,float depth,float galea,float bone){
  float share=1.-clamp((depth-galea)/max(.01,bone-galea),0.,1.);
  if(share<=0.)return vec3(0.);
- vec3 moved=scalpShift(uv);
+ vec3 e=normalize(p-SCALP_CENTRE),moved=scalpFieldOf(e).xyz;
  if(depth>.05){
   float reach=1.2*depth/92.;
-  for(int i=0;i<6;i++){float a=1.0471976*float(i);moved+=scalpShift(uv+reach*vec2(cos(a),sin(a)/max(.2,cos(uv.x))));}
+  mat2x3 way=scalpBeside(e);
+  for(int i=0;i<6;i++){float a=1.0471976*float(i);moved+=scalpFieldOf(normalize(e+reach*(cos(a)*way[0]+sin(a)*way[1]))).xyz;}
   moved/=7.;
  }
  return share*moved;
@@ -1286,7 +1288,7 @@ function movingDepth(shared,name,head,share,uniforms={}){
   Object.assign(shader.uniforms,shared,uniforms)
   shader.vertexShader='uniform vec2 uGeometryToUnit;uniform vec2 uUnitToMm;\n'+scalpCoordinates+scalpMovement+tissueShare+head+shader.vertexShader
    .replace('#include <begin_vertex>',`vec3 restUnit=vec3(position.x*uGeometryToUnit.x,8.+(position.y-8.)*uGeometryToUnit.y,position.z);
-   vec3 transformed=position+tissueShift(scalpUV(restUnit),${share})/vec3(uUnitToMm*uGeometryToUnit,1.);`)
+   vec3 transformed=position+tissueShift(restUnit,${share})/vec3(uUnitToMm*uGeometryToUnit,1.);`)
  }
  /** Name of this shader in the store of THREE.
   * @returns {string} name [none]
@@ -1325,7 +1327,7 @@ export function createTissue({settings={},shared=scalpUniforms(),extend=null,nam
   shader.vertexShader='uniform vec2 uGeometryToUnit;uniform vec2 uUnitToMm;\n'+attributes+'varying vec3 vCut;varying vec4 vNear;varying vec4 vFar;\n'+scalpCoordinates+scalpMovement+tissueShare+shader.vertexShader
    .replace('#include <begin_vertex>',`vCut=aCut;vNear=aNear;vFar=aFar;
    vec3 restUnit=vec3(position.x*uGeometryToUnit.x,8.+(position.y-8.)*uGeometryToUnit.y,position.z);
-   vec3 transformed=position+tissueShift(scalpUV(restUnit),aCut.z,aNear.w,aFar.x)/vec3(uUnitToMm*uGeometryToUnit,1.);`)
+   vec3 transformed=position+tissueShift(restUnit,aCut.z,aNear.w,aFar.x)/vec3(uUnitToMm*uGeometryToUnit,1.);`)
   shader.fragmentShader=shader.fragmentShader
    .replace('#include <lights_physical_pars_fragment>','#include <lights_physical_pars_fragment>\n'+tissueFragmentHead+wetLight)
    .replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
@@ -1435,7 +1437,7 @@ export function createRoots({settings={},shared=scalpUniforms(),hair=[.0125,.008
   shader.vertexShader='uniform vec2 uGeometryToUnit;uniform vec2 uUnitToMm;\n'+attributes+'varying vec3 vOffset;varying vec3 vAxis;varying vec2 vAlong;varying float vCore;varying float vPart;varying vec3 vRestMm;\n'+scalpCoordinates+scalpMovement+tissueShare+shader.vertexShader
    .replace('#include <begin_vertex>',`vOffset=normalize(normalMatrix*aOffset)*length(aOffset);vAxis=mat3(modelViewMatrix)*aAxis;vAlong=aAlong;vCore=aCore;vPart=aPart;vRestMm=position;
    vec3 restUnit=vec3(position.x*uGeometryToUnit.x,8.+(position.y-8.)*uGeometryToUnit.y,position.z);
-   vec3 transformed=position+tissueShift(scalpUV(restUnit),aDepth,uRootDepths.x,uRootDepths.y)/vec3(uUnitToMm*uGeometryToUnit,1.);`)
+   vec3 transformed=position+tissueShift(restUnit,aDepth,uRootDepths.x,uRootDepths.y)/vec3(uUnitToMm*uGeometryToUnit,1.);`)
   shader.fragmentShader=shader.fragmentShader
    .replace('#include <lights_physical_pars_fragment>','#include <lights_physical_pars_fragment>\n'+rootFragmentHead+wetLight)
    .replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>

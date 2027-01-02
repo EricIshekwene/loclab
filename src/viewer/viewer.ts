@@ -367,10 +367,10 @@ export class Viewer {
     else { this.settings = settings; this.arrange() }
     this.invalidate()
   }
-  // The pieces of scalp under the locs, with the openings that are known by now.
+  // The pieces of scalp under the locs, with the openings that are known by now. A part that was cut off has none.
   private ground() {
     const {list} = this.hair.openings()
-    this.patch.show(this.strands!.rows.map(({id, box}) => ({id, box, openings: list.find(l => l.id === id)?.openings ?? null})), this.settings, !!this.plot)
+    this.patch.show(this.strands!.rows.filter(row => !row.of).map(({id, box}) => ({id, box, openings: list.find(l => l.id === id)?.openings ?? null})), this.settings, !!this.plot)
   }
   private open() {
     const {list, key} = this.hair.openings()
@@ -430,7 +430,7 @@ export class Viewer {
     return second?.length && (!first.length || this.locate(second[0].point).x > this.locate(first[0].point).x) ? second : first
   }
   // Where each of them is on screen. A pull takes the layers along.
-  layerSpots(list = this.layerNames) { return list.map(label => this.locate(layerNow(label, list, p => this.onScalp(b.fromArray(p))))) }
+  layerSpots(list = this.layerNames) { return list.map(label => this.locate(layerNow(label, list))) }
   // The cut face: a point at its upper edge, the way out of it, and the way out of the skin there.
   private get cutSide() {
     const {view} = this.window, at = new THREE.Vector3(), out = new THREE.Vector3(), up = new THREE.Vector3()

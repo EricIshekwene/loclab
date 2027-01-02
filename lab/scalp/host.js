@@ -174,19 +174,22 @@ export class Host{
   * @param {number} options.density - density of the dry locs when they came to rest [kg/m3]
   * @param {(object|null)} options.saved - result of `snapshot`, or null for rest [none]
   * @param {(Function|null)} options.stemOf - stemOf(h) -> length of the first piece of a loc that moves with its neck, see the constructor in index.js [mm]
-  * @returns {undefined} fills scalp
+  * @param {(Function|null)} options.reach - reach(h, scalp) -> guide of what cuts have left of a loc on this scalp, or h itself, see cuts.js; null when nothing was cut [mm]
+  * @returns {object[]} what is left of each loc on the head, in the order of `strands`; fills scalp [mm]
   * @equation none, bookkeeping
   * @source index.js
   * @limits none
   */
- plant({strands,plots=[],settings,gravity,density=settings.density,saved=null,stemOf=null}){
-  const old=this.scalp,scalp=createScalp({settings:scalpOf(settings),width:settings.width,depth:settings.depth,seed:settings.seed,day:settings.ageDays,gravity,density,drawn:this.hairs,ledger:old?.ledger,cuts:old?.cuts,stemOf})
+ plant({strands,plots=[],settings,gravity,density=settings.density,saved=null,stemOf=null,reach=null}){
+  const old=this.scalp,scalp=createScalp({settings:scalpOf(settings),width:settings.width,depth:settings.depth,seed:settings.seed,day:settings.ageDays,gravity,density,drawn:this.hairs,ledger:old?.ledger,stemOf})
   if(old)scalp.inherit(old)
-  scalp.plant(strands,plots)
+  scalp.plant(strands,plots,reach&&(h=>reach(h,scalp)))
   this.scalp=scalp;this.slipMm=0;this.revision++
-  if(!saved)return
-  scalp.restore(saved.scalp)
-  this.pieces=structuredClone(saved.pieces);this.away=new Set(saved.away);this.count=saved.count;this.peakN=saved.peakN;this.since=structuredClone(saved.since)
+  if(saved){
+   scalp.restore(saved.scalp)
+   this.pieces=structuredClone(saved.pieces);this.away=new Set(saved.away);this.count=saved.count;this.peakN=saved.peakN;this.since=structuredClone(saved.since)
+  }
+  return strands.map(h=>scalp.locs.get(h.id).strand)
  }
  /** Forgets every lost hair, every cut and every loose piece.
   * @returns {undefined} empties the diary
@@ -195,7 +198,7 @@ export class Host{
   * @limits used when hairs are counted anew: another seed, another grid
   */
  forget(){
-  if(this.scalp){this.scalp.ledger=createLedger();this.scalp.cuts={}}
+  if(this.scalp)this.scalp.ledger=createLedger()
   this.pieces=[];this.away.clear();this.since={release:0,break:0,cut:0,first:null};this.peakN=0;this.revision++
  }
  /** Takes back what pulls did to single hairs: one that came out with its root, or snapped, stands in its hole again. What was cut stays cut.
@@ -221,7 +224,7 @@ export class Host{
   const {scalp}=this,before=scalp.seats()
   if(!scalp.moved)return false
   scalp.rest()
-  for(const h of strands)if(before.has(h.id)&&atHome(h,before.get(h.id))){h.line=h.rest.map(p=>p.slice());before.delete(h.id)}
+  for(const h of strands)if(before.has(h.id)&&atHome(h,before.get(h.id))){h.rest.forEach((p,j)=>h.line[j].splice(0,3,...p));before.delete(h.id)}
   this.engine?.follow(strands,before,this.facade)
   return true
  }
@@ -466,8 +469,7 @@ export class Host{
  rootFacts(owner,serial){
   const {scalp,told}=this,hair=scalp.nameOf(owner,serial)
   if(told.scalp===scalp&&told.hair===hair)return told.facts
-  // not a limit: the owner is a loc, or else a plot of single hairs
-  const slot=scalp.locs.get(owner)?.strand??scalp.plots.get(owner),{points,stride,steps,lengths}=scalp.drawn(slot),j=serial*(steps+1)*stride,pore=Array.from(points.subarray(j,j+3))
+  const slot=scalp.slotOf(owner),{points,stride,steps,lengths}=scalp.drawn(slot),j=serial*(steps+1)*stride,pore=Array.from(points.subarray(j,j+3))
   const root=scalp.hairRoot({owner,serial,pore,end:pore,contour:lengths[serial]}),{records}=scalp.learn(owner),one={u:[root.uv[0]],v:[root.uv[1]]}
   for(const key of rootKeys)one[key]=[root[key]]
   const law=hairLaw(one,scalp.settings,{contour:[root.contour],generation:[root.generation]})

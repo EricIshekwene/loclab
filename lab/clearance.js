@@ -64,14 +64,17 @@ export function clearance(ss) {
   let strain = 0, largest = 0, best = Infinity, ids = []
   const segments = []
   for (const guide of ss) {
-    const {line,radii,r,L,part} = guide, rest = L/(line.length-1)
-    for (let i=1;i<line.length;i++) {
-      const p = line[i-1], q = line[i], d = sub(q,p), dd = dot(d,d), length = sqrt(dd)
-      const start = (radii?.[i-1] ?? r)*(part?.wide[i-1] ?? 1), end = (radii?.[i] ?? r)*(part?.wide[i] ?? 1)
+    // The first and the last piece of a part that was cut off a loc reach beyond the cuts: see `ends` in lab/scalp/cut.js. Its bodies with other locs are counted along the whole loc.
+    const {line,radii,r,L,part,skip=0,ends:[head,tail]=[0,1]} = guide, last = line.length-1, rest = L/last
+    for (let i=1;i<=last;i++) {
+      const from = i===1 ? head : 0, to = i===last ? tail : 1, whole = sub(line[i],line[i-1])
+      const p = from ? add(line[i-1],scale(whole,from)) : line[i-1], q = to<1 ? add(line[i-1],scale(whole,to)) : line[i]
+      const d = sub(q,p), dd = dot(d,d), length = sqrt(dd)
+      const a = (radii?.[i-1] ?? r)*(part?.wide[i-1+skip] ?? 1), b = (radii?.[i] ?? r)*(part?.wide[i+skip] ?? 1), start = from ? a+from*(b-a) : a, end = to<1 ? a+to*(b-a) : b
       const mid = scale(add(p,q),.5), cover = length*.5+max(start,end)
-      segments.push({guide,p,q,d,dd,length,r:start,end,dr:end-start,mid,cover,one:!!part && i>=part.pieces[0] && i<=part.pieces[1],next:null})
+      segments.push({guide,p,q,d,dd,length,r:start,end,dr:end-start,mid,cover,one:!!part && i+skip>=part.pieces[0] && i+skip<=part.pieces[1],next:null})
       largest = max(largest,cover)
-      strain = max(strain,abs(length/rest-1))
+      strain = max(strain,abs(norm(whole)/rest-1))
     }
   }
   const cells = new Array(32768), size = 2*largest+band+1e-10

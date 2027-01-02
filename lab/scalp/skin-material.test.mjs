@@ -2,6 +2,7 @@
 // Pictures, colour and movement on a graphics card: node lab/scalp/preview.mjs --check
 import assert from 'node:assert/strict'
 import * as T from 'three'
+import {chartAbout,towards} from './chart.js'
 import {limits,skinLook,patchLights,skinTiles,plainTiles,scalpUniforms,setMovement,setOpening,createSkin,createTissue,createRoots,bufferGeometry} from './skin-material.js'
 import {cutaway,poreMap,hexToLinear} from './geometry.js'
 import {defaults} from './evidence.js'
@@ -35,8 +36,8 @@ for(const look of [skin,face]){
  for(const word of ['skinMove.xyz/skinScale','scalpBent(vRestNormal'])assert.ok(s.vertexShader.includes(word),word)
  for(const word of ['#define RE_Direct RE_Direct_Skin','skinShadow=(','openingsAt(P,N0,at,pixel)','reflectedLight.indirectDiffuse*=mix(','getHemisphereLightIrradiance(hemisphereLights[ i ],mirror)'])assert.ok(s.fragmentShader.includes(word),word)
  assert.ok(!s.fragmentShader.includes('directLight.color *= ('),'grey shadow lines are gone')
- for(const name of ['uScalpField0','uScalpField1','uScalpBounds0','uScalpBounds1','uCutPlace','uSkinBase','uPoreMap'])assert.ok(s.uniforms[name],name)
- const d=compile(look.depthMaterial,'depth');assert.ok(d.vertexShader.includes('scalpShift(vSkinAt)'));assert.ok(d.fragmentShader.includes('if(scalpOpened(vSkinAt))discard;'))
+ for(const name of ['uScalpField0','uScalpField1','uScalpHalf','uScalpFrame','uCutPlace','uSkinBase','uPoreMap'])assert.ok(s.uniforms[name],name)
+ const d=compile(look.depthMaterial,'depth');assert.ok(d.vertexShader.includes('scalpShiftAbout(skinUnit)'));assert.ok(d.fragmentShader.includes('if(scalpOpened(vSkinAt))discard;'))
 }
 assert.ok(extended,'the page can add its own changes');assert.ok(skin.material.isMeshPhysicalMaterial);assert.notEqual(skin.material.customProgramCacheKey(),face.material.customProgramCacheKey())
 for(const [look,word] of [[tissue,'Tissue here=tissueAt(q)'],[roots,'vec3 sheath=']]){
@@ -53,9 +54,11 @@ for(const [look,word] of [[tissue,'Tissue here=tissueAt(q)'],[roots,'vec3 sheath
 
 // 4. One set of movement uniforms drives all of them.
 assert.equal(skin.uniforms.uScalpField1,tissue.uniforms.uScalpField1);assert.equal(roots.uniforms.uCutPlace,face.uniforms.uCutPlace)
-const level=(u0,n)=>({u0,v0:0,du:.1,dv:.2,nu:n,nv:n,data:new Float32Array(4*n*n).fill(u0)})
-assert.equal(setMovement(shared,[level(1,5),level(2,3)]),16*(25+9));assert.deepEqual(skin.uniforms.uScalpBounds1.value.toArray(),[2,0,.1,.2]);assert.equal(skin.uniforms.uScalpField0.value.image.data[0],1)
-const kept=shared.uScalpField0.value;setMovement(shared,[level(3,5)]);assert.equal(shared.uScalpField0.value,kept,'same size keeps its texture');assert.equal(kept.image.data[0],3);assert.equal(shared.uScalpBounds1.value.z,0,'missing window is off')
+const level=(x,n)=>({frame:chartAbout(.1*x,.2),half:.3*x,n,data:new Float32Array(4*n*n).fill(x)})
+assert.equal(setMovement(shared,[level(1,5),level(2,3)]),16*(25+9));assert.deepEqual(skin.uniforms.uScalpHalf.value.toArray(),[.3,.6]);assert.equal(skin.uniforms.uScalpField0.value.image.data[0],1)
+// The matrix of the fine grid takes the middle of its map to straight up.
+assert.deepEqual(new T.Vector3(...towards(.2,.2)).applyMatrix3(shared.uScalpFrame.value).toArray().map(x=>Number(x.toFixed(12))+0),[0,0,1])
+const kept=shared.uScalpField0.value;setMovement(shared,[level(3,5)]);assert.equal(shared.uScalpField0.value,kept,'same size keeps its texture');assert.equal(kept.image.data[0],3);assert.equal(shared.uScalpHalf.value.y,0,'missing window is off')
 
 // 5. Openings, cut and switches.
 const ball=(u,v,out)=>{out[0]=90*sin(u);out[1]=8+90*sin(v)*cos(u);out[2]=53+90*cos(v)*cos(u)},cut=cutaway({surface:ball,tissueAt:()=>({horn:.015,epidermis:.06,dermis:1.5,fat:2.5,galea:.5,loose:1,muscle:0,lining:.15,skull:6}),halfWidth:12,depth:18})

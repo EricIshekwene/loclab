@@ -2,7 +2,8 @@
 // numbers. Text only: no THREE, no DOM. The page puts these strings into a
 // WebGL 2 shader. A plain JavaScript copy of the movement function is here
 // too, so a test can check the maths without a graphics card.
-const {floor,min,max,hypot,atan2,sqrt}=Math
+import {beside,movementAt,spotOn,towards} from './chart.js'
+const {atan2,hypot,sqrt}=Math
 
 /** Every simplification in the shared shader functions.
  * @returns {object[]} one entry per simplification [none]
@@ -11,16 +12,10 @@ const {floor,min,max,hypot,atan2,sqrt}=Math
  * @limits a reviewer should find nothing missing here
  */
 export const limits=[
- {id:'shift-fade-outside',where:'scalpField, scalpShiftAt',what:'Beyond the edge of the wide movement grid the movement fades to zero over 0.20 rad (about 18 mm).',
-  why:'The grid stops at the hairline, but forehead and neck skin must not tear.',effect:'Forehead and neck follow a pull only within about 18 mm of the hairline.',evidence:'assumption'},
- {id:'shift-window-blend',where:'scalpField, scalpShiftAt',what:'The fine window takes over from the wide grid across its two outermost cells.',
-  why:'Two grids of different spacing never agree to the last digit.',effect:'A small blend band at the window edge. Nothing when both grids agree there.',evidence:'assumption'},
- {id:'shift-linear',where:'scalpField, scalpShiftAt, scalpBent',what:'Movement is straight-line interpolation between grid points. The skin angle uses a difference across two cells.',
-  why:'It matches the solver mesh and needs no float filtering, which many phones lack.',effect:'A tent top narrower than one cell (1.4 mm) is flattened.',evidence:'derived'},
  {id:'root-over-skin',where:'rootPlace',what:'A root hair that the moving loc would push into the skin is lifted to 0.05 mm over it, or to its own height at rest if that is less. Heights are taken along the line from the middle of the head. The skin under a hair is looked for four times.',
   why:'Hair does not go through skin, and a million points cannot be solved one by one.',effect:'Such hairs lie flat on the skin. On the steepest parts of the head 0.05 mm is 0.04 mm.',evidence:'derived'},
  {id:'normal-guard',where:'scalpBent, scalpBentAt',what:'The bent normal is only computed where the skin faces outward from the head centre by more than 0.15 (cosine).',
-  why:'Inside the ears and nostrils the (u, v) map folds over.',effect:'Those folds keep their rest normal.',evidence:'assumption'}
+  why:'Inside the ears and nostrils one direction from the middle of the head meets the skin several times.',effect:'Those folds keep their rest normal.',evidence:'assumption'}
 ]
 
 /** Names of the uniforms that carry the scalp movement, for both shaders.
@@ -29,7 +24,7 @@ export const limits=[
  * @source INTERFACE.md, agreed with the interface work
  * @limits renaming one breaks the hair shader of the page
  */
-export const shiftUniforms=['uScalpField0','uScalpField1','uScalpBounds0','uScalpBounds1']
+export const shiftUniforms=['uScalpField0','uScalpField1','uScalpHalf','uScalpFrame']
 
 /** GLSL: from a point on the head to scalp coordinates and back to directions.
  * @returns {string} GLSL text [none]
@@ -52,115 +47,135 @@ vec2 scalpUV(vec3 p){
 }
 `
 
-/** GLSL: how far the skin has moved at a scalp point, and how it is bent there.
- * @returns {string} GLSL text with scalpRadius, scalpField, scalpShift, scalpStrain, scalpBent and scalpTurn [none]
- * @equation shift = mix(wide(u,v), fine(u,v), inside); normal = (Pu + du shift) x (Pv + dv shift)
- * @source PLAN section 5 (field levels: xyz movement in mm, w strain)
- * @limits see limits: shift-fade-outside, shift-window-blend, shift-linear, normal-guard
+/** GLSL: how far the skin has moved at a place of the head, and how it is bent there.
+ * @returns {string} GLSL text with scalpSpot, scalpLevel, scalpRadius, scalpFieldOf, scalpField, scalpShiftAbout, scalpShift, scalpBeside, scalpBent and scalpTurn [none]
+ * @equation see chart.js: D = mix(whole head, fine grid, inside); normal = (Pa + Da) x (Pb + Db) for two directions a and b along the skin
+ * @source PLAN section 5 (grids: xyz movement in mm, w strain)
+ * @limits see limits: normal-guard, and in chart.js: chart-rim, chart-blend, chart-linear
  */
 export const scalpMovement=/* glsl */`
-uniform highp sampler2D uScalpField0;
-uniform highp sampler2D uScalpField1;
-uniform vec4 uScalpBounds0; // u0, v0, du, dv of the wide grid. du = 0 means no movement.
-uniform vec4 uScalpBounds1; // the same for the fine window
+uniform highp sampler2D uScalpField0; // the whole head, on a flat map round the crown
+uniform highp sampler2D uScalpField1; // the fine grid round the place that a hand pulls
+uniform vec2 uScalpHalf; // half the width of both maps. 0 means no movement.
+uniform mat3 uScalpFrame; // turns a direction so that the middle of the fine map looks up
+/** Place of a direction on a map.
+ * @param {vec3} e - unit vector from the middle of the unscaled head, turned so that the middle of the map looks up [none]
+ * @param {float} wide - half the width of the map, 0 when it is not there [none]
+ * @param {ivec2} size - places along each side [count]
+ * @returns {vec3} place in cells, and the share with which the map counts there, 0 beside it [none]
+ * @equation e.xy sqrt(2 / (1 + e.z)), Lambert's equal-area map; the share runs from 0 to 1 over the two outermost cells
+ * @source function mix in chart.js
+ * @limits see limits in chart.js: chart-rim, chart-blend
+ */
+vec3 scalpSpot(vec3 e,float wide,ivec2 size){
+ if(wide<=0.||e.z<-.99)return vec3(0.);
+ float last=float(size.x-1);
+ vec2 grid=(e.xy*sqrt(2./(1.+e.z))/wide+1.)*.5*last,edge=min(grid,last-grid);
+ return vec3(grid,smoothstep(0.,2.,min(edge.x,edge.y)));
+}
 /** Reads one movement grid between its points.
  * @param {sampler2D} field - grid as a texture [mm]
- * @param {vec4} bounds - u0, v0, du, dv [rad]
- * @param {vec2} uv - scalp place, u and v [rad]
+ * @param {vec2} grid - place in cells [none]
  * @returns {vec4} movement [mm] and strain [none]
  * @equation straight-line mix of the four nearest points
  * @source PLAN section 5
- * @limits see limits: shift-linear
+ * @limits see limits in chart.js: chart-linear
  */
-vec4 scalpLevel(highp sampler2D field,vec4 bounds,vec2 uv){
- ivec2 size=textureSize(field,0);
- vec2 grid=clamp((uv-bounds.xy)/bounds.zw,vec2(0.),vec2(size-1));
- ivec2 low=min(ivec2(grid),size-2);
+vec4 scalpLevel(highp sampler2D field,vec2 grid){
+ ivec2 low=min(ivec2(grid),textureSize(field,0)-2);
  vec2 part=grid-vec2(low);
  vec4 a=mix(texelFetch(field,low,0),texelFetch(field,low+ivec2(1,0),0),part.x);
  vec4 b=mix(texelFetch(field,low+ivec2(0,1),0),texelFetch(field,low+ivec2(1,1),0),part.x);
  return mix(a,b,part.y);
 }
-/** Distance of the resting skin from the middle of the head.
- * @param {vec2} uv - scalp place, u and v [rad]
- * @returns {float} distance [mm]; 0 when nothing moves
- * @equation fourth number of the wide grid
- * @source function wide in index.js
- * @limits see limits: shift-linear; beyond the edge of the grid the value of the edge
+/** Movement and strain of the skin in a direction.
+ * @param {vec3} e - unit vector from the middle of the unscaled head [none]
+ * @returns {vec4} movement [mm] and strain [none]
+ * @equation fine grid over that of the whole head; only the fine one knows a strain
+ * @source movementAt in chart.js, number for number
+ * @limits see limits in chart.js: chart-rim, chart-blend
  */
-float scalpRadius(vec2 uv){return uScalpBounds0.z>0.?scalpLevel(uScalpField0,uScalpBounds0,uv).w:0.;}
-/** Movement and strain of the skin at a place.
+vec4 scalpFieldOf(vec3 e){
+ vec4 moved=vec4(0.);
+ vec3 spot=scalpSpot(e,uScalpHalf.x,textureSize(uScalpField0,0));
+ if(spot.z>0.){moved=spot.z*scalpLevel(uScalpField0,spot.xy);moved.w=0.;}
+ spot=scalpSpot(uScalpFrame*e,uScalpHalf.y,textureSize(uScalpField1,0));
+ if(spot.z>0.)moved=mix(moved,scalpLevel(uScalpField1,spot.xy),spot.z);
+ return moved;
+}
+/** Movement and strain of the skin at a scalp place.
  * @param {vec2} uv - scalp place, u and v [rad]
  * @returns {vec4} movement [mm] and strain [none]
- * @equation fine window over wide grid; only the window knows a strain
- * @source PLAN section 5
- * @limits see limits: shift-fade-outside, shift-window-blend
+ * @equation scalpFieldOf in the direction (sin u, sin v cos u, cos v cos u)
+ * @source surface(x, a) in lab/grid.js
+ * @limits as scalpFieldOf
  */
-vec4 scalpField(vec2 uv){
- vec4 wide=vec4(0.);
- if(uScalpBounds0.z>0.){
-  vec2 last=uScalpBounds0.xy+uScalpBounds0.zw*vec2(textureSize(uScalpField0,0)-1);
-  vec2 beyond=max(vec2(0.),max(uScalpBounds0.xy-uv,uv-last));
-  wide=scalpLevel(uScalpField0,uScalpBounds0,uv)*(1.-smoothstep(0.,.20,length(beyond)));
-  wide.w=0.;
- }
- if(uScalpBounds1.z>0.){
-  vec2 grid=(uv-uScalpBounds1.xy)/uScalpBounds1.zw;
-  vec2 edge=min(grid,vec2(textureSize(uScalpField1,0)-1)-grid);
-  float inside=smoothstep(0.,2.,min(edge.x,edge.y));
-  if(inside>0.)wide=mix(wide,scalpLevel(uScalpField1,uScalpBounds1,uv),inside);
- }
- return wide;
-}
-/** Movement of the skin at a place.
+vec4 scalpField(vec2 uv){return scalpFieldOf(vec3(sin(uv.x),sin(uv.y)*cos(uv.x),cos(uv.y)*cos(uv.x)));}
+/** Movement of the skin at a scalp place.
  * @param {vec2} uv - scalp place, u and v [rad]
  * @returns {vec3} movement [mm]
  * @equation first three numbers of scalpField
  * @source PLAN section 5
- * @limits as scalpField
+ * @limits as scalpFieldOf
  */
 vec3 scalpShift(vec2 uv){return scalpField(uv).xyz;}
-/** Largest stretch of the skin at a place, minus 1.
- * @param {vec2} uv - scalp place, u and v [rad]
- * @returns {float} strain [none]
- * @equation fourth number of scalpField
+/** Movement of the skin under or over a place.
+ * @param {vec3} p - place on the unscaled head [mm]
+ * @returns {vec3} movement [mm]
+ * @equation first three numbers of scalpFieldOf along the line from the middle of the head through p
  * @source PLAN section 5
- * @limits as scalpField
+ * @limits as scalpFieldOf
  */
-float scalpStrain(vec2 uv){return scalpField(uv).w;}
+vec3 scalpShiftAbout(vec3 p){return scalpFieldOf(normalize(p-SCALP_CENTRE)).xyz;}
+/** Distance of the resting skin from the middle of the head.
+ * @param {vec3} e - unit vector from the middle of the unscaled head [none]
+ * @returns {float} distance [mm]; 0 when nothing moves, and beyond the map
+ * @equation fourth number of the grid of the whole head
+ * @source radiusAt in chart.js
+ * @limits see limits in chart.js: chart-rim, chart-linear
+ */
+float scalpRadius(vec3 e){
+ vec3 spot=scalpSpot(e,uScalpHalf.x,textureSize(uScalpField0,0));
+ return spot.z>0.?scalpLevel(uScalpField0,spot.xy).w:0.;
+}
+/** Two directions along the head, square to a third one and to each other.
+ * @param {vec3} e - unit vector from the middle of the head [none]
+ * @returns {mat2x3} both as unit vectors: near the crown to the side and to the back [none]
+ * @equation the shortest turn that takes the upward axis to e, used on the two other axes
+ * @source beside in chart.js, number for number
+ * @limits none on the head: only straight down it has no answer
+ */
+mat2x3 scalpBeside(vec3 e){
+ vec3 s=vec3(e.xy,e.z+1.)/max(1e-3,1.+e.z);
+ return mat2x3(vec3(1.,0.,0.)-e.x*s,vec3(0.,1.,0.)-e.y*s);
+}
 // Outward normal of the moved skin. n and the answer are in millimetre space,
 // p is on the unscaled head, toMm holds the head width and depth factors.
 /** Outward normal of the moved skin.
  * @param {vec3} n - rest normal in millimetre space [none]
  * @param {vec3} p - rest place on the unscaled head [mm]
- * @param {vec2} uv - scalp place, u and v [rad]
  * @param {vec3} toMm - width, depth and height factors of the head [none]
  * @returns {vec3} unit normal [none]
- * @equation (Pu + du shift) x (Pv + dv shift)
- * @source derived from the map in lab/grid.js
- * @limits see limits: normal-guard, shift-linear
+ * @equation (Pa + Da) x (Pb + Db), changes of place and movement when the direction turns by 1 rad towards a and b
+ * @source derived from p = c + r(e) e, with the change of r taken from the rest normal
+ * @limits see limits: normal-guard; in chart.js: chart-linear
  */
-vec3 scalpBent(vec3 n,vec3 p,vec2 uv,vec3 toMm){
- if(uScalpBounds0.z<=0.&&uScalpBounds1.z<=0.)return n;
- vec2 cell=uScalpBounds0.z>0.?uScalpBounds0.zw:uScalpBounds1.zw;
- if(uScalpBounds1.z>0.){
-  vec2 grid=(uv-uScalpBounds1.xy)/uScalpBounds1.zw;
-  vec2 edge=min(grid,vec2(textureSize(uScalpField1,0)-1)-grid);
-  if(min(edge.x,edge.y)>0.)cell=uScalpBounds1.zw;
- }
- vec3 du=(scalpShift(uv+vec2(cell.x,0.))-scalpShift(uv-vec2(cell.x,0.)))/(2.*cell.x);
- vec3 dv=(scalpShift(uv+vec2(0.,cell.y))-scalpShift(uv-vec2(0.,cell.y)))/(2.*cell.y);
- if(dot(du,du)+dot(dv,dv)<1e-8)return n;
+vec3 scalpBent(vec3 n,vec3 p,vec3 toMm){
+ if(uScalpHalf.x<=0.&&uScalpHalf.y<=0.)return n;
  vec3 q=p-SCALP_CENTRE,flat3=normalize(n*toMm);
  float r=length(q);
  vec3 e=q/r;
  float facing=dot(flat3,e);
  if(facing<.15)return n;
- float su=sin(uv.x),cu=cos(uv.x),sv=sin(uv.y),cv=cos(uv.y);
- vec3 eu=vec3(cu,-sv*su,-cv*su),ev=vec3(0.,cv*cu,-sv*cu);
- vec3 pu=r*(eu-e*dot(flat3,eu)/facing)*toMm+du;
- vec3 pv=r*(ev-e*dot(flat3,ev)/facing)*toMm+dv;
- return normalize(cross(pu,pv));
+ bool fine=scalpSpot(uScalpFrame*e,uScalpHalf.y,textureSize(uScalpField1,0)).z>0.;
+ float cell=fine?2.*uScalpHalf.y/float(textureSize(uScalpField1,0).x-1):2.*uScalpHalf.x/float(textureSize(uScalpField0,0).x-1);
+ mat2x3 way=scalpBeside(e);
+ vec3 da=(scalpFieldOf(normalize(e+cell*way[0])).xyz-scalpFieldOf(normalize(e-cell*way[0])).xyz)/(2.*cell);
+ vec3 db=(scalpFieldOf(normalize(e+cell*way[1])).xyz-scalpFieldOf(normalize(e-cell*way[1])).xyz)/(2.*cell);
+ if(dot(da,da)+dot(db,db)<1e-8)return n;
+ vec3 pa=r*(way[0]-e*dot(flat3,way[0])/facing)*toMm+da;
+ vec3 pb=r*(way[1]-e*dot(flat3,way[1])/facing)*toMm+db;
+ return normalize(cross(pa,pb));
 }
 // Turn a direction with the skin: the shortest rotation from n0 to n1.
 /** Turns a direction with the skin.
@@ -200,7 +215,7 @@ vec3 scalpPlain(vec3 p){return vec3(p.x/uUnitToMm.x,8.+(p.y-8.)/uUnitToMm.y,p.z)
  * @param {vec3} p - place in head axes [mm]
  * @param {vec3} up - receives the direction of that line [none]
  * @returns {float} height, negative inside the head [mm]
- * @equation |p - c| - R(u, v)
+ * @equation |p - c| - R, R the distance of the resting skin from the middle on the unscaled head, seen in the direction of p
  * @source geometry
  * @limits see limits: root-over-skin
  */
@@ -208,7 +223,7 @@ float scalpHeight(vec3 p,out vec3 up){
  vec3 q=p-SCALP_CENTRE;
  float far=length(q);
  up=q/far;
- return far-scalpRadius(scalpUV(scalpPlain(p)));
+ return far-scalpRadius(normalize(scalpPlain(p)-SCALP_CENTRE));
 }
 /** Place of a point of a root hair now.
  * @param {vec3} p - where the loc alone would carry it [mm]
@@ -221,11 +236,11 @@ float scalpHeight(vec3 p,out vec3 up){
  * @limits see limits: root-over-skin; beyond 6 joints from the pore the skin is not looked at
  */
 vec3 rootPlace(vec3 p,vec3 rest,float at,float share){
- bool still=uScalpBounds0.z<=0.;
- if(share<1.)p=mix(still?rest:rest+scalpShift(scalpUV(scalpPlain(rest))),p,share);
+ bool still=uScalpHalf.x<=0.;
+ if(share<1.)p=mix(still?rest:rest+scalpShiftAbout(scalpPlain(rest)),p,share);
  if(still||at>6.)return p;
- vec3 up,d=scalpShift(scalpUV(scalpPlain(p)));
- for(int look=0;look<3;look++)d=scalpShift(scalpUV(scalpPlain(p-d)));
+ vec3 up,d=scalpShiftAbout(scalpPlain(p));
+ for(int look=0;look<3;look++)d=scalpShiftAbout(scalpPlain(p-d));
  float low=min(scalpHeight(rest,up),.05),high=scalpHeight(p-d,up);
  return high<low?p+(low-high)*up:p;
 }
@@ -376,61 +391,30 @@ export function scalpUV(x,y,z){
 }
 
 /** JavaScript copy of scalpField: movement and strain at a scalp point.
- * @param {object[]} levels - one or two grids {u0,v0,du,dv,nu,nv,data}, wide first [rad, mm]
+ * @param {(object|null)[]} levels - the grid of the whole head and the fine one, see chart.js, null for one that is not there [mm]
  * @param {number} u - side angle [rad]
  * @param {number} v - front to back angle [rad]
  * @param {number[]} out - receives x, y, z movement [mm] and strain [none]
  * @returns {number[]} the same array [mm]
- * @equation same as the GLSL: bilinear, fine window blended in over two cells
+ * @equation same as the GLSL
  * @source PLAN section 5
- * @limits same as the GLSL, listed in limits
+ * @limits same as the GLSL, see limits in chart.js
  */
-export function scalpShiftAt(levels,u,v,out=[0,0,0,0]){
- out[0]=out[1]=out[2]=out[3]=0
- for(let level=0;level<2;level++){
-  const grid=levels[level]
-  if(!grid||!(grid.du>0))continue
-  const {u0,v0,du,dv,nu,nv,data}=grid
-  let weight
-  if(level===0){
-   const far=hypot(max(0,u0-u,u-u0-du*(nu-1)),max(0,v0-v,v-v0-dv*(nv-1)))
-   const t=min(1,far/.20)
-   weight=1-t*t*(3-2*t)
-  }else{
-   const a=(u-u0)/du,b=(v-v0)/dv,t=min(1,max(0,min(a,nu-1-a,b,nv-1-b)/2))
-   weight=t*t*(3-2*t)
-   if(weight===0)continue
-  }
-  const x=min(nu-1,max(0,(u-u0)/du)),y=min(nv-1,max(0,(v-v0)/dv))
-  const i=min(nu-2,floor(x)),j=min(nv-2,floor(y)),p=x-i,q=y-j,k=4*(j*nu+i)
-  for(let axis=0;axis<4;axis++){
-   const near=data[k+axis]*(1-p)+data[k+4+axis]*p
-   const far=data[k+4*nu+axis]*(1-p)+data[k+4*nu+4+axis]*p
-   const value=level===0&&axis===3?0:near*(1-q)+far*q // The wide grid has a distance there, not a strain.
-   out[axis]=level===0?value*weight:out[axis]*(1-weight)+value*weight
-  }
- }
- return out
-}
+export const scalpShiftAt=(levels,u,v,out=[0,0,0,0])=>movementAt(levels,...towards(u,v),out)
 
 /** JavaScript copy of scalpBent: outward normal of the moved skin.
- * @param {object[]} levels - movement grids, wide first [rad, mm]
+ * @param {(object|null)[]} levels - movement grids as for `scalpShiftAt` [mm]
  * @param {number[]} n - rest normal in millimetre space [none]
  * @param {number[]} p - rest point on the unscaled head [mm]
  * @param {number[]} toMm - head width, depth and height factors [none]
  * @returns {number[]} unit normal of the moved skin [none]
- * @equation (Pu + du shift) x (Pv + dv shift), with P = C + r e(u,v) and r from the rest normal
- * @source derived from the map in lab/grid.js
+ * @equation (Pa + Da) x (Pb + Db), with P = C + r(e) e and the change of r from the rest normal
+ * @source derived, see the GLSL
  * @limits returns the rest normal where the skin faces away from the head centre
  */
 export function scalpBentAt(levels,n,p,toMm=[1,1,1]){
- const [u,v]=scalpUV(...p),grid=levels[1]?.du>0?levels[1]:levels[0]
- if(!grid)return n
- const du=[],dv=[],hu=grid.du,hv=grid.dv
- for(const [step,target,h] of [[[hu,0],du,hu],[[0,hv],dv,hv]]){
-  const a=scalpShiftAt(levels,u+step[0],v+step[1]),b=scalpShiftAt(levels,u-step[0],v-step[1],[0,0,0,0])
-  for(let k=0;k<3;k++)target.push((a[k]-b[k])/(2*h))
- }
+ const fine=levels[1],wide=levels[0]
+ if(!fine&&!wide)return n
  const q=[p[0],p[1]-8,p[2]-53],r=hypot(...q),e=q.map(x=>x/r)
  let flat3=n.map((x,k)=>x*toMm[k]);const size=hypot(...flat3);flat3=flat3.map(x=>x/size)
 /** Scalar product of two vectors.
@@ -444,9 +428,11 @@ export function scalpBentAt(levels,n,p,toMm=[1,1,1]){
  const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2]
  const facing=dot(flat3,e)
  if(facing<.15)return n
- const su=Math.sin(u),cu=Math.cos(u),sv=Math.sin(v),cv=Math.cos(v)
- const eu=[cu,-sv*su,-cv*su],ev=[0,cv*cu,-sv*cu],fu=dot(flat3,eu)/facing,fv=dot(flat3,ev)/facing
- const a=eu.map((x,k)=>r*(x-e[k]*fu)*toMm[k]+du[k]),b=ev.map((x,k)=>r*(x-e[k]*fv)*toMm[k]+dv[k])
- const c=[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],length=sqrt(dot(c,c))
+ const within=fine&&spotOn(fine.frame,...e,[0,0]).every(x=>Math.abs(x)<fine.half),grid=within||!wide?fine:wide,cell=2*grid.half/(grid.n-1),sides=[]
+ for(const way of beside(e)){
+  const a=movementAt(levels,e[0]+cell*way[0],e[1]+cell*way[1],e[2]+cell*way[2],[0,0,0,0]),b=movementAt(levels,e[0]-cell*way[0],e[1]-cell*way[1],e[2]-cell*way[2],[0,0,0,0]),f=dot(flat3,way)/facing
+  sides.push(way.map((x,k)=>r*(x-e[k]*f)*toMm[k]+(a[k]-b[k])/(2*cell)))
+ }
+ const [a,b]=sides,c=[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],length=sqrt(dot(c,c))
  return c.map(x=>x/length)
 }

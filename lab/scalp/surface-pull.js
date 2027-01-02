@@ -345,6 +345,7 @@ export class PulledHairs{
   * @param {number} stretch - number of the stretch [none]
   * @param {object} world - what it needs to know [see below]
   * @param {object} world.guide - guide for which the hairs were made [mm]
+  * @param {number} world.end - where a cut has left the loc, see `endOf` in cuts.js; Infinity for a whole loc [none]
   * @param {object} world.grown - {rate, share}, see `rootingOf` [mm/day, ratio]
   * @param {object} world.records - root records of the loc [none]
   * @param {object} world.settings - scalp settings [as in evidence.js]
@@ -353,9 +354,10 @@ export class PulledHairs{
   * @source surface.js for hold and strength
   * @limits as `rootingOf`
   */
- loosen(surface,stretch,{guide,grown,records,settings}){
+ loosen(surface,stretch,{guide,end:cut=Infinity,grown,records,settings}){
   const {points,joint,from,to,hair,kinds,numbers,id:owner,seed}=surface,first=from[stretch],last=to[stretch],which=hair[stretch]
-  const {ends,root,widthMm,areaMm2,bending,breakN,soundN}=rootingOf(surface,stretch,{length:guide.L,joints:guide.line.length-1},grown,records,settings)
+  // Beyond a cut nothing of it lies in the loc any more.
+  const n=guide.line.length-1,joints=min(n,cut),{ends,root,widthMm,areaMm2,bending,breakN,soundN}=rootingOf(surface,stretch,{length:joints<n?guide.L*joints/n:guide.L,joints},grown,records,settings)
   const list=[]
   for(let i=first;i<=last;i++){const p=[points[3*i],points[3*i+1],points[3*i+2]];if(!list.length||hypot(...less(p,list.at(-1)))>1e-4)list.push(p)}
   // The hand needs a point between both ends.
@@ -379,7 +381,7 @@ export class PulledHairs{
   */
  radiusAt(radii,joint){const i=min(radii.length-2,Math.floor(joint));return radii[i]+(joint-i)*(radii[i+1]-radii[i])} // not a limit: the tip lies on the last piece of the guide
  /** The locs as a pulled hair meets them.
-  * @param {object[]} strands - guides now, {id, line, radii} [mm]
+  * @param {object[]} strands - guides now, or what cuts have left of them: {id, line, radii} [mm]
   * @param {object} record - see `loosen` [none]
   * @param {object} end - end of the part whose axes are wanted [mm]
   * @param {object} here - where that end is now, result of `seat` [mm, none]
@@ -744,6 +746,7 @@ export class PulledHairs{
  /** Lets one step pass for all pulled hairs.
   * @param {object} world - the case [see below]
   * @param {object[]} world.strands - guides now [mm]
+  * @param {object[]} world.around - everything that a hair can touch: the same, or what cuts have left of them and the parts that came off [mm]
   * @param {object} world.head - {position, quaternion} of the head in the room [mm, none]
   * @param {number} world.gravity - weight per mass [m/s2]
   * @param {number} world.dt - length of the step [s]
@@ -753,7 +756,7 @@ export class PulledHairs{
   * @source lab/filament.js
   * @limits pull-live, pull-back, pull-alone
   */
- step({strands,head,gravity,dt},snag=null){
+ step({strands,around=strands,head,gravity,dt},snag=null){
   if(!this.records.length)return false
   // A hand can take the next hair before a step has passed without the one it had.
   if(this.records.some(r=>r.held&&r.id!==snag?.id))this.open(id=>strands.find(h=>h.id===id)?.line,this.records.filter(r=>r.id!==snag?.id))
@@ -774,7 +777,7 @@ export class PulledHairs{
     const here=seat(end,move),frame=carrier(end,here,head),arm=record.held?.find(a=>a.part===k)
     if((rank<live||home)&&!record.held){resetFilament(state,frame);continue}
     const held=arm?{index:arm.index,target:inward(end,here,snag.target)}:other?{index:state.line.length-1,target:inward(end,here,seat(other,move).at)}:null
-    advanceHair(state,frame,gravity,held,this.bodies(strands,record,end,here),dt)
+    advanceHair(state,frame,gravity,held,this.bodies(around,record,end,here),dt)
    }
    if(record.held||home)return !home||record.last||this.gone()
    record.age+=dt

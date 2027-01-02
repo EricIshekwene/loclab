@@ -6,16 +6,17 @@
 // weight and damping, so it swings back when a loc is let go.
 //
 // Units: mm, N, s, rad, kg. A turning moment is in N mm.
+import {beside,placeTo,towards} from './chart.js'
 import {headMiddle,headReach,hold} from './skin.js'
 const {ceil,max,sqrt}=Math
 
 /** Fixed numbers of the cap that are not settings.
- * @returns {object} {spacing [mm], test [mm], crown [rad]}
- * @equation none, numerical choices: spacing of the sample points; slide past the free one at which the lock is matched; place where the settings are meant
+ * @returns {object} {spacing [mm], test [mm], crown [rad], slope [rad]}
+ * @equation none, numerical choices: spacing of the sample points; slide past the free one at which the lock is matched; place where the settings are meant; how far to each side the direction of the skull is taken from
  * @source PLAN.md L6 names the crown; the rest was chosen here and is checked in cap.test.mjs
- * @limits see limits: cap-samples, cap-lock-shape
+ * @limits see limits: cap-samples, cap-lock-shape, cap-slope
  */
-export const capNumbers={spacing:8,test:2,crown:[0,0]}
+export const capNumbers={spacing:8,test:2,crown:[0,0],slope:.15}
 
 /** Names of the numbers that carry the swing of the cap from one time step to the next.
  * @type {string[]} [none]
@@ -48,7 +49,9 @@ export const limits=[
  {id:'cap-time-steps',where:'begin',what:'Two-step time rule. When a step is more than twice the one before, one step of the simpler rule is taken.',why:'The two-step rule can swing up when steps grow by more than 2.4 times.',effect:'Steps longer than about 0.02 s damp the swing too much. The place of rest does not change.',evidence:'derived'},
  {id:'cap-at-once',where:'begin',what:'A step of zero or endless time leaves out mass and damping and stops the swing.',why:'Both ask for the balance, not for the way to it.',effect:'After such a step the cap is at rest. A balance that is found once more within a step, because a hair has failed in it, keeps both, see `again`.',evidence:'derived'},
  {id:'cap-solve',where:'solve',what:'At most 60 Newton steps and 40 shortenings of a step when the cap is moved without skin.',why:'A loop needs an end.',effect:'If it is reached, `converged` is false and the left-over moment is returned.',evidence:'derived'},
- {id:'cap-map-edge',where:'matrixAt',what:'A place outside the head map takes the glide of the nearest place on its edge.',why:'The head map has no face, ears or neck.',effect:'There the scalp is tied down, so this is close to no glide.',evidence:'assumption'}
+ {id:'cap-slope',where:'look',what:'The direction along the skull is taken from the skin 0.15 rad (14 mm) to each side.',why:'The scalp glides over bone. The scan also shows things that lie on the bone, such as a step of a few mm at the hairline, and along those the glide would jump from place to place.',
+  effect:'Over the brow and other narrow ridges the glide runs straighter than the skin. With 0.02 rad the skin at the hairline would be squeezed by up to 1.3 in a glide of 7 mm, with 0.15 by 0.33 at most.',evidence:'assumption'},
+ {id:'cap-map-edge',where:'matrixAt',what:'A place outside `reach` takes the glide of the nearest place on its edge.',why:'A surface that is only known on a part of the head has no neighbours there.',effect:'None in the simulator, which gives the whole head. Tests with a smaller map.',evidence:'derived'}
 ]
 
 /** The sliding scalp: three turns, a spring that locks, weight and damping.
@@ -107,19 +110,20 @@ export class Cap{
   * @param {number} u - side coordinate [rad]
   * @param {number} v - front to back coordinate [rad]
   * @returns {object} {point [mm], normal [none]}, the same object every time
-  * @equation normal = Pu x Pv from differences over 0.04 rad, over 0.02 rad at the edge of the head map
+  * @equation normal = Pa x Pb from the places `slope` to both sides, along two directions square to each other; at the edge of the map from there to one side
   * @source none, geometry
-  * @limits see limits: cap-map-edge
+  * @limits see limits: cap-map-edge, cap-slope
   */
  look(u,v){
-  const {surface,frame}=this,{point,normal,a,b}=frame,[low,high]=this.reach.u,[first,last]=this.reach.v,x=[0,0,0],y=[0,0,0]
+  const {surface,frame}=this,{point,normal,a,b}=frame,[low,high]=this.reach.u,[first,last]=this.reach.v,far=capNumbers.slope
   // First to the edge of the map, then to both sides of it: so one of the two places always lies inside.
   u=hold(u,low,high);v=hold(v,first,last)
-  surface(hold(u+.02,low,high),v,a);surface(hold(u-.02,low,high),v,b)
-  for(let k=0;k<3;k++)x[k]=a[k]-b[k]
-  surface(u,hold(v+.02,first,last),a);surface(u,hold(v-.02,first,last),b)
-  for(let k=0;k<3;k++)y[k]=a[k]-b[k]
-  this.across(x,y,normal);surface(u,v,point)
+  const e=towards(u,v),along=[]
+  for(const way of beside(e)){
+   for(const [side,out] of [[far,a],[-far,b]]){const [p,q]=placeTo(e.map((t,k)=>t+side*way[k]));surface(hold(p,low,high),hold(q,first,last),out)}
+   along.push([a[0]-b[0],a[1]-b[1],a[2]-b[2]])
+  }
+  this.across(...along,normal);surface(u,v,point)
   return frame
  }
  /** Squared distance of two points.

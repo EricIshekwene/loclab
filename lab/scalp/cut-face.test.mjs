@@ -4,7 +4,7 @@ import {createRequire} from 'node:module'
 import test from 'node:test'
 import {buildSection} from '../section.js'
 import {Simulation} from '../simulation.js'
-import {bodyAt,bodyOf,bodyRange,cutFace,endsByChance,endsOfHairs,faceAt,hiddenBy,looseAt,pointsOf,rimAt,ringSize} from './cut-face.js'
+import {bodyAt,bodyOf,bodyRange,cutFace,endsByChance,endsOfHairs,faceAt,hiddenBy,holdOf,looseAt,pointsOf,rimAt,ringSize} from './cut-face.js'
 import {jointOf} from './gaps.js'
 createRequire(import.meta.url)('../../sim-engine.js')
 
@@ -115,4 +115,21 @@ test('the shape of a face has the right size and looks outwards',()=>{
   assert.ok(abs(ground/area(face.rim)-1)<1e-4);const wanted=ends.reduce((s,e)=>s+PI*e.a*e.b,0);assert.ok(abs(hair/wanted-1)<1e-3,hair+' '+wanted)
   assert.equal(only.index.length,shape.index.length-3*face.rim.length/2);assert.ok(only.tone.every((t,i)=>t>0),'no ground');for(let v=0;v<shape.place.length/4;v++)assert.ok(abs(shape.place[4*v+3]-places[1])<1e-5)
  }
+})
+
+test('of a loc of real hairs no end stands in front of a cut without its hair',async()=>{
+ const [{insideAll},{drawGrown,endsAt},{footprint},{endsFor,endsOn}]=await Promise.all([import('../hair/inside.js'),import('../hair/drawing.js'),import('../follicles.js'),import('../../src/viewer/ends.ts')]),block=await insideAll()
+ const real=new Simulation(globalThis.LabEngine,'pair');real.open({'hair.on':true,ageDays:200})
+ const loc=real.find('L01.06'),count=footprint(loc,real.settings).hairs,joints=loc.radii.length-1,heights=[40],options={block,count,shade:()=>null},{core,strands}=drawGrown(loc,real.settings,'full',options),body=bodyOf(core)
+ const lists=endsAt(loc,real.settings,heights,{block,count});let gone=0,far=0
+ heights.forEach((mm,i)=>{
+  const joint=mm/loc.L*joints,hold=holdOf(bodyAt(body,joint,[])[3]),all=endsOn(lists[i],faceAt(core.place,joint))
+  for(const [from,to,side] of [[0,joint,1],[joint,1e5,-1]]){
+   const face=faceAt(core.place,joint,side),seen=endsOfHairs(strands,joint,face,looseAt(strands,body,loc.r/2,from,to)),shown=endsFor(endsOn(lists[i],face),seen,hold)
+   // Full detail draws every hair, so every end that is shown has a hair there that is drawn up to the cut.
+   for(const e of shown)assert.ok(Math.min(...seen.map(d=>hypot(d.x-e.x,d.y-e.y)))<.01,`an end stands ${hypot(e.x,e.y).toFixed(2)} mm from the middle without its hair`)
+   assert.ok(shown.length>.8*all.length);gone+=all.length-shown.length;far+=shown.filter(e=>hypot(e.x,e.y)>hold).length
+  }
+ })
+ assert.ok(gone>0,'some hairs are only touched by the cut and fall');assert.ok(far>20,'ends of hairs that stand off are still shown')
 })

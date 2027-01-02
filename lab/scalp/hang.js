@@ -62,13 +62,13 @@ export const hangKeys=['hairWide','hairThin','hairSpread','hairModulus','weakSha
  */
 export const restKeys=own=>own?['gravity','stiffness','scalp.wetness',...rootKeys]:['gravity','stiffness','density',...hangKeys]
 
-/** Leaves the speed of a loc as it is: between two rounds it has none.
- * @returns {number} share of the speed that is left [ratio]
- * @equation 1
+/** The air takes nothing from the speed of a loc: between two rounds it has none.
+ * @returns {number} share of the speed that the air takes per second [1/s]
+ * @equation 0
  * @source every round starts from rest
  * @limits none
  */
-const still=()=>1
+const still=()=>0
 
 /** All locs of a head on their way to rest: the rods of rods.js without friction, without a hand and without speed. */
 export class Hanging extends Rods{
@@ -188,7 +188,7 @@ export class Hanging extends Rods{
   if(this.paired&&moving.length<rods.length){for(const rod of rods)rod.renew=rod.awake;this.pair(t,moving)}
   else{this.paired=false;this.look(t)}
   for(const rod of moving){
-   rod.begin(t,weight,both,still);rod.due=rod.free?Infinity:0;rod.leaning=false // not a limit: a loc without free joints cannot move
+   rod.begin(t,weight,both,0,still);rod.due=rod.free?Infinity:0;rod.leaning=false // not a limit: a loc without free joints cannot move
    rod.speed=most/t;this.feel(rod,t,1)
   }
   this.meet();this.choose(busy)

@@ -6,6 +6,8 @@ import {Simulation} from '../../lab/simulation.js'
 import {insideAll} from '../../lab/hair/inside.js'
 import {hairBase, switchKey} from '../../lab/hair/settings.js'
 import {summaryOf} from '../../lab/hair/summary.js'
+import {wholeOf} from '../../lab/scalp/cut.js'
+import {spread} from '../../lab/scalp/cuts.js'
 import {unpackShapes} from '../../lab/scalp/hang.js'
 import {caseFormat as squareFormat, readyHair, regions, Square} from '../../lab/scalp/square.js'
 import {heights, widerOf} from '../../lab/square-drawing.js'
@@ -13,7 +15,7 @@ import {Crew, type Watch} from './growing'
 import {headOf, History, type Case, type Head, type Sim} from './history'
 import {lightFormat, motionKeys, remakes} from './protocol'
 import {unchanged, wordsFor} from './words'
-import type {Bare, Care, CaseState, FromSim, Grown, HairPath, Helper, Light, Lost, Opened, Plot, Pose, Readings, Row, Settings, Standing, Stop, Strands, ToSim, Workspace} from './protocol'
+import type {Bare, Care, CaseState, Cutting, FromSim, Grown, HairPath, Helper, Light, Lost, Opened, Plot, Pose, Readings, Row, Settings, Standing, Stop, Strands, ToSim, Workspace} from './protocol'
 
 type Port = {postMessage(message: unknown, transfer?: Transferable[]): void; onmessage: ((e: MessageEvent) => void) | null}
 
@@ -21,7 +23,7 @@ type Port = {postMessage(message: unknown, transfer?: Transferable[]): void; onm
 const actions = new Set(['set', 'setTogether', 'grow', 'toggleLock', 'lockAll', 'loadPreset', 'adjust', 'redrawLengths', 'randomize',
   'setScope', 'buildPlan', 'trialWarnings', 'openTrial', 'holdBaseline', 'swapBaseline', 'growBeside', 'keptGrowth', 'studyRecord', 'choose', 'deselect',
   'isolate', 'crownPair', 'play', 'pause', 'standStill', 'earth', 'releasePulls', 'settleContact', 'spread', 'hold', 'letGo', 'straighten',
-  'hairAt', 'pullHair', 'pluck', 'cutHair', 'putAllBack', 'takeHair', 'pickHair', 'showHair', 'selectHair', 'putHairBack', 'setHairMaterial', 'setGrip', 'hairReadings', 'hairRecord', 'crossings',
+  'hairAt', 'pullHair', 'pluck', 'cutHair', 'cutLoc', 'putAllBack', 'takeHair', 'pickHair', 'showHair', 'selectHair', 'putHairBack', 'setHairMaterial', 'setGrip', 'hairReadings', 'hairRecord', 'crossings',
   'crossingRecord', 'nextCrossing', 'showCrossing', 'part', 'contactSetup', 'growthOf', 'growthReport', 'growthSummary', 'hairsOf', 'tanglesOf', 'setEvents', 'addEvent', 'removeEvent', 'matched', 'matchedFile', 'undo', 'redo',
   'snapshot', 'motionRecord', 'moveTo', 'leftOut'])
 
@@ -82,7 +84,7 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
     const bare = sim.pulled.bare as Bare[], bared = whole || bare !== sent.bare
     sent.lost = lost; sent.bare = bare
     return {
-      kind: 'pose', workspace: sim.workspace as Workspace, build, lines: withLines && !(sim instanceof Square) ? flat(sim.strands).lines : null,
+      kind: 'pose', workspace: sim.workspace as Workspace, build, lines: withLines && !(sim instanceof Square) ? flat([...sim.strands, ...sim.loose.map(h => ({line: spread(h as any)}))]).lines : null,
       position: sim.position.toArray(), quaternion: sim.rotation.toArray(),
       targetPosition: sim.targetPosition.toArray(), targetQuaternion: sim.targetRotation.toArray(),
       probes: sim.probes.map((p: any) => ({id: p.id, owner: p.owner, line: p.line})),
@@ -103,22 +105,28 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
     build++
     if (!preview) held = null
     // For a look at other values the hairs on screen are laid along the new guides. Only a square of scalp is drawn for it.
+    const cutOf = (h: any, i: number) => { const cut = preview || h.plot ? h.cut : (sim.bodyOf(sim.strands[i]) as any).cut; return cut && {cut} }
     const plot = strands.some(h => h.plot), keys: string[] = strands.map((h, i) => h.plot ? h.key : preview ? '' : sim.sections[i].key)
     const rows: Row[] = strands.map((h, i) => ({
-      id: h.id, key: keys[i], joints: h.line.length, length: h.L, radius: h.r, root: h.p, normal: h.n, box: h.box, ...(h.plot ? {plot: widerOf(h, settings)} : sim.clipped(h, settings) && {short: true}), ...(h.beads && {beads: h.beads}),
+      id: h.id, key: keys[i], joints: h.line.length, length: h.L, radius: h.r, root: h.p, normal: h.n, box: h.box, ...(h.plot ? {plot: widerOf(h, settings)} : sim.clipped(h, settings) && {short: true}), ...(h.beads && {beads: h.beads}), ...cutOf(h, i),
     }))
+    // Free parts come after the locs. Each has the joints and the hairs of its loc, and only shows its own stretch of them.
+    const loose = (plot ? [] : sim.loose as any[]).flatMap(h => { const i = strands.findIndex(s => s.id === (wholeOf(h) as any).id); return i < 0 ? [] : [{h, i}] })
+    for (const {h, i} of loose) { const {cut: _, ...row} = rows[i]; rows.push({...row, id: h.id, of: row.id, cut: h.cut}) }
+    // A bead stays on the part that it sits on.
+    for (const row of rows) if (row.cut && row.beads) { const [from, to] = row.cut; row.beads = row.beads.filter(b => b.at > from && b.at < to) }
     // Each worker gets the inputs of its own sections before the page asks for them.
     if (!preview || plot) builders.forEach((target, w) => {
       const items = strands.flatMap((h, i) => i % builders.length === w ? [{key: keys[i], h: plain(h)}] : [])
       if (items.length) target.postMessage({kind: 'sources', settings, items})
     })
-    const {lines, starts} = flat(strands), pose = {...poseOf(sim, false, true), skin: null}
+    const {lines, starts} = flat([...strands, ...loose.map(({h, i}) => preview ? {line: spread(h)} : strands[i])]), pose = {...poseOf(sim, false, true), skin: null}
     const message: Strands = {kind: 'strands', workspace: sim.workspace as Workspace, build, preview, anew, settings: {...settings}, pair: sim.pair.slice(), rows, lines, starts, pose}
     post(message, [lines.buffer, starts.buffer])
     sent.pose = sim.revision.pose
     tellMeeting()
     // The hairs are made for locs in their places. Where the skin or a loc has moved, they follow it from the first picture on.
-    if (!preview && sim.living && (sim.living.scalp?.moved || sim.changed || !sim.staticPose)) postPose(poseOf(sim, true, true))
+    if (!preview && sim.living && (sim.living.scalp?.moved || sim.changed || !sim.staticPose || sim.cuts.length)) postPose(poseOf(sim, true, true))
   }
   // The guides that the hairs on show are made for.
   const shown = (sim: Sim) => sim instanceof Square ? [squareAt(sim.stand, sim.settings as Settings)] : sim.living ? sim.drawnFrom : sim.strands
@@ -161,14 +169,14 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
   function readingsOf(sim: Sim): Readings | null {
     const now = sim.readings as Omit<Readings, 'of' | 'gave'> | null, lost = {release: 0, break: 0, cut: 0}
     if (!now) return null
-    const {since} = sim.living as any, gave = now.kind === 'loc' || now.kind === 'twist' ? since.release + since.break : 0
+    const {since} = sim.living as any, gave = !now.free && (now.kind === 'loc' || now.kind === 'twist') ? since.release + since.break : 0
     for (const {state, stubMm} of (sim.living as any).lost() as Lost[]) if (stubMm < Infinity) lost[counts[state]]++
     // That list is about roots. A hair from the surface of a loc leaves its root where it was.
     for (const {id, gone} of sim.freed as CaseState['released']) if (gone && id.includes('/S')) lost[counts[gone]]++
     if (now.kind === 'hair') {
       const hair = (sim.freed as CaseState['released']).find(r => r.id === now.hair)
       if (hair) pulls.set(sim, {steps: history.steps, of: {id: hair.id, kind: hair.kind, serial: hair.serial}})
-    } else if (now.kind !== 'none') pulls.set(sim, {steps: history.steps, of: {id: now.loc}})
+    } else if (now.kind !== 'none' && !now.free) pulls.set(sim, {steps: history.steps, of: {id: now.loc}})
     const last = pulls.get(sim)
     return {...now, lost, gave, of: last?.steps === history.steps ? last.of : null}
   }
@@ -178,7 +186,7 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
     const {settings: s} = sim, plot = sim instanceof Square ? plotOf(sim) : null, own = s[switchKey] === true && !plot
     return {
       kind: 'state', workspace: sim.workspace as Workspace, settings: {...s}, locks: [...sim.locks] as string[], edits: sim.edits, pair: sim.pair.slice(),
-      selected: sim.selected, neighbours: plot ? [] : sim.neighbours(), sections: sim.cells.map((h: any) => h.id), short: plot ? 0 : sim.short, plot,
+      cuts: sim.cuts as Cutting[], selected: sim.selected, neighbours: plot ? [] : sim.neighbours(), sections: sim.cells.map((h: any) => h.id), short: plot ? 0 : sim.short, plot,
       staticPose: sim.staticPose, playing: alive, changed: sim.changed, stale: sim.stale, ticks: sim.ticks, steps: history.steps, canUndo: sim.canUndo, canRedo: sim.canRedo,
       held: sim.grip?.kind ?? '', info: sim.info, peaks: sim.peaks,
       carried: sim.carried && {...sim.carried, residuals: undefined}, settling: !!sim.awaiting,
@@ -291,8 +299,8 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
   }
   // The light part of a case, checked like a file. Its hair is made anew, so its locs hang by their own weight, also when it was kept before they did.
   function checkedHead(record: Light): Head {
-    const settings = {hangs: true, ...record.settings}, {locks, edits, pair, events = []} = checkedCase({...record, settings}) as Light
-    return {settings, locks, edits, pair, care: events}
+    const settings = {hangs: true, ...record.settings}, {locks, edits, pair, events = [], cuts = []} = checkedCase({...record, settings, scalp: true}) as Light
+    return {settings, locks, edits, pair, care: events, cuts}
   }
 
   // Opens a saved case or trial plan in the view that it belongs to. When something in it is wrong, nothing has changed.

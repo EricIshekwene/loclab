@@ -1,12 +1,15 @@
 // Test of regions.js. Run: node lab/scalp/regions.test.mjs
-// Compares with: the head surface of lab/grid.js, the head mesh mint.glb (nose, back, ears),
-// the tables of evidence.js, and 04-W09 (whorl 62.5 mm behind the ear canal).
+// Compares with: the head surface of lab/grid.js, the head mesh mint.glb (nose, back, ears, forehead),
+// the tables of evidence.js, 04-W09 (whorl 62.5 mm behind the ear canal), and 02-G15 with 02-G16 (glide of the brow).
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
+import '../skin.cjs'
 import {surface} from '../grid.js'
+import {ear,onEar,radii} from './check/head-radii.mjs'
 import {checkSettings,defaults,layerTable,layoutTable,pressTable} from './evidence.js'
-import {fixedEdge,frontEdgeAt,layoutAt,layoutRegions,limits,pressSites,regionName,scalpNormal,scalpPoint,slideTaper,tissueAt,tissueRegions,turnAbout,whorl} from './regions.js'
-const {PI,abs,acos,atan2,cos,hypot,max,min,sin}=Math
+import {headRadii} from './head-radii.js'
+import {fixedEdge,frontEdgeAt,headPoint,layoutAt,layoutRegions,limits,pressSites,regionName,scalpNormal,scalpPoint,slideTaper,tissueAt,tissueRegions,turnAbout,whorl} from './regions.js'
+const {PI,abs,acos,atan2,cos,floor,hypot,max,min,sin}=Math
 const degrees=180/PI,dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2],minus=(a,b)=>a.map((x,k)=>x-b[k]),length=a=>hypot(...a)
 const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]]
 const settings=defaults()
@@ -144,8 +147,66 @@ assert(last===0&&slideTaper(0,0)===1&&slideTaper(...whorl.place)===1&&slideTaper
 const placeAbove=height=>{let low=1.2,high=2.1;for(let k=0;k<50;k++){const v=(low+high)/2;if(scalpPoint(0,v)[2]-fixedEdge[0][1]>height)low=v;else high=v}return low}
 assert(abs(slideTaper(0,placeAbove(30))-1)<1e-6&&abs(slideTaper(0,placeAbove(15))-.5)<1e-6&&slideTaper(0,placeAbove(0))<1e-6)
 
+// 9. The whole head: the map of the scalp goes on over the forehead, the temples and behind the ears.
+// The stored radii are the ones that the script makes from the distance volume of the head.
+const again=radii(globalThis.LocLabSkin),stored=Buffer.from(headRadii.text,'base64')
+assert.equal(stored.length,2*again.length)
+assert(again.every((r,n)=>abs(r-stored.readUInt16LE(2*n)/headRadii.unit)<.005),'head-radii.js is not what check/head-radii.mjs makes of the head')
+// On the map of the scalp nothing changes, so every hair keeps its place.
+for(let u=-1.34;u<=1.34;u+=.031)for(let v=-1.12;v<=2.2;v+=.037)assert.deepEqual(headPoint(u,v),scalpPoint(u,v))
+// Beyond it the skin lies on the head mesh, down to the lids, and the ears are gone.
+const forehead=[],brows=[]
+let sitting=0
+for(const p of mesh){
+ const q=minus(p,[0,8,53]),r=length(q),u=Math.asin(q[0]/r),v=atan2(q[1],q[2]),onMap=abs(u)<=1.34&&v>=-1.12&&v<=2.2
+ if(onMap||p[2]<36||r<60)continue
+ const skin=length(minus(headPoint(u,v),[0,8,53]))
+ if(onEar(p[1],p[2],1.3)&&abs(p[0])>50)sitting=max(sitting,r-skin)
+ else(p[2]>55?forehead:brows).push(abs(r-skin))
+}
+brows.sort((a,b)=>a-b)
+const usual=max(...forehead),coarse=brows[floor(.95*brows.length)]
+assert(forehead.length>300&&usual<.3,`forehead and temples lie ${usual} mm from the head mesh`)
+// The map knows a place every 3.5 mm, which rounds the brows and lids a little.
+assert(brows.length>300&&coarse<1,`brows and lids lie ${coarse} mm from the head mesh, 19 of 20 places`)
+// Nothing tears: not at the edge of the map, not where the lines of u and v run together above the ears, not after a full turn.
+let tear=0
+for(let u=-PI/2;u<=PI/2;u+=.02)for(let v=-PI;v<PI;v+=.02){
+ const a=headPoint(u,v)
+ if(a[2]<40)continue
+ for(const b of [headPoint(u+.001,v),headPoint(u,v+.001)])tear=max(tear,length(minus(a,b)))
+}
+assert(tear<.25,`a step of ${tear} mm within a thousandth of a radian`)
+for(const [u,v] of [[1.5,.3],[-1.45,2],[1.3,-2.9]]){
+ assert(length(minus(headPoint(PI/2+u-1.4,v),headPoint(PI/2-u+1.4,v+PI)))<1e-9,'past the side of the head the map goes on behind it')
+ assert(length(minus(headPoint(u,v),headPoint(u,v+2*PI)))<1e-9&&length(minus(headPoint(u,v),headPoint(u,v-2*PI)))<1e-9)
+}
+// Under the ears the skin is as even as the skin round them: no dent, no bump.
+let bump=0
+for(const side of [-1,1])for(let y=ear.y-ear.long;y<=ear.y+ear.long;y+=2)for(let z=max(0,ear.z-ear.high);z<=ear.z+ear.high;z+=2){
+ if(!onEar(y,z))continue
+ const at=(b,c)=>{let x=70;for(let k=0;k<20;k++){const d=[x,b-8,c-53],r=length(d);x*=length(minus(headPoint(Math.asin(side*x/r),atan2(d[1],d[2])),[0,8,53]))/r}return x}
+ bump=max(bump,abs(at(y-4,z)+at(y+4,z)-2*at(y,z)),abs(at(y,z-4)+at(y,z+4)-2*at(y,z)))
+}
+assert(bump<1.2,`the skin under an ear bends by ${bump} mm over 8 mm`)
+
+// 10. Glide beyond the map. The brow goes half as far as the crown, lids, ear canal and nape stay.
+const browShare=.6*5.8/(.62*12),browAt=u=>{let low=-1.2,high=-1.9;for(let k=0;k<40;k++){const v=(low+high)/2;if(headPoint(u,v)[2]>50)low=v;else high=v}return low}
+for(const u of [0,.2,-.2,.4,-.4]){
+ const brow=slideTaper(u,browAt(u))
+ assert(abs(brow-browShare)<.13,`the brow glides ${brow} times as far as the crown, measured ${browShare}`)
+ let before=1
+ for(let v=-1;v>-1.9;v-=.01){const t=slideTaper(u,v);assert(t<=before+1e-12,'the glide only falls on the way down');before=t}
+}
+for(const [name,u,v,low,high] of [['hairline',0,-1.03,1,1],['forehead',0,-1.3,.95,1],['temple',.95,-1.3,.9,1],['above the ear',1.45,2.3,.95,1],['lid',.33,-1.77,0,.1],['bridge of the nose',0,-1.8,0,0],['ear canal',1.15,2.8,0,.2],['nape',0,2.1,0,0]])for(const side of [1,-1]){
+ const t=slideTaper(side*u,v)
+ assert(t>=low&&t<=high,`${name}: glide ${t}`)
+ assert(layers.every(key=>tissueAt(side*u,v)[key]>=0)&&tissueAt(side*u,v).whole>2)
+}
+
 for(const entry of limits)for(const key of ['id','where','what','why','effect','evidence'])assert(entry[key]?.length>2,entry.id+' '+key)
 assert(new Set(limits.map(x=>x.id)).size===limits.length)
 console.log(`Regions pass: map = engine surface (difference ${worst.toExponential(0)} mm) and lies ${gap.toFixed(3)} mm (RMS) from the head mesh; nose at y ${nose[1].toFixed(0)}, so -y is front and +x the wearer's left; `
  +`largest miss at an anchor ${(100*missed[0][1]).toFixed(0)} % (${missed[0][0]}); per mm at most ${wholeMost.toFixed(2)} mm thickness, ${exitMost.toFixed(1)} deg exit, ${turnMost.toFixed(0)} deg direction (${skipped} of ${seen} places near the whorl left out); `
- +`crown ${crown.whole.toFixed(2)} mm, at factor 0.6 ${thin.whole.toFixed(2)} mm with ${thin.fat.toFixed(2)} fat; whorl clockwise, ${behindEar.toFixed(0)} mm behind the ear canal (measured 62.5).`)
+ +`crown ${crown.whole.toFixed(2)} mm, at factor 0.6 ${thin.whole.toFixed(2)} mm with ${thin.fat.toFixed(2)} fat; whorl clockwise, ${behindEar.toFixed(0)} mm behind the ear canal (measured 62.5); `
+ +`forehead and temples within ${usual.toFixed(2)} mm of the head mesh, brows and lids within ${coarse.toFixed(2)}, ears up to ${sitting.toFixed(0)} mm thick taken off, skin under them bends ${bump.toFixed(2)} mm over 8 mm; the brow glides ${slideTaper(.2,browAt(.2)).toFixed(2)} times as far as the crown (measured ${browShare.toFixed(2)}).`)

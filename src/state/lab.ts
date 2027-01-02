@@ -233,8 +233,8 @@ class Lab {
     this.client = new SimClient({
       strands: message => {
         // Somebody has moved the camera by hand. Hair that was in the picture as a whole stays in it when it gets longer.
-        const whole = this.state.away && viewer.sees(), {rows} = message, locs = rows.filter(row => !row.plot && !row.short)
-        store.set({shown: locs.length ? {locs: locs.length, longMm: locs.reduce((sum, row) => sum + row.length, 0) / locs.length} : null})
+        const whole = this.state.away && viewer.sees(), {rows} = message, locs = rows.filter(row => !row.plot && !row.short && !row.of)
+        store.set({shown: locs.length ? {locs: locs.length, longMm: locs.reduce((sum, {length, cut = [0, length]}) => sum + cut[1] - cut[0], 0) / locs.length} : null})
         if (message.preview && !rows[0]?.plot) { viewer.setStrands(message); this.follow(); return }
         const fresh = viewer.setStrands(this.onstrands(message)), scene = message.workspace + (message.settings.patch && message.workspace !== 'scalp' ? ':pair' : '')
         if (fresh) {
@@ -400,7 +400,7 @@ class Lab {
         if (grip.aim) { store.set({letGo: false}); return this.holdHair(grip.aim) }
         // The label of a loc goes where the hand is, and the loc lights up at once: the first answer can take a second or two.
         const loc = grip.kind === 'loc' ? grip.id : undefined
-        store.set({letGo: false, ...(loc && {held: grip.index, taking: loc})})
+        store.set({letGo: false, ...(loc && {held: grip.index, taking: this.viewer.hair.find(loc)?.info.of ?? loc})})
         if (!loc) return this.call('hold', grip)
         viewer.choose(loc)
         return this.call('hold', grip).finally(() => { store.set({taking: ''}); viewer.choose(this.case?.selected ?? '') })
@@ -903,9 +903,11 @@ class Lab {
       return
     }
     if (hit?.kind === 'loc') {
-      this.choose(hit.id, hit.at)
+      // A part that was cut off belongs to its loc.
+      const id = this.viewer.hair.find(hit.id)?.info.of ?? hit.id
+      this.choose(id, hit.at)
       // The opening goes along to the other loc.
-      if (this.state.under !== null && this.whole) this.lookUnder(hit.id)
+      if (this.state.under !== null && this.whole) this.lookUnder(id)
     }
     else if (this.case?.selected) this.leave()
   }

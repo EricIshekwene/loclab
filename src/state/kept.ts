@@ -17,7 +17,7 @@ export interface Kept { view: Workspace; time: number; mark: string; camera: obj
 const about = 'loclab-case', whole = 'loclab-file', trying = 'loclab-trying'
 const stores = () => { try { return [sessionStorage, localStorage] } catch { return [] } }
 
-export const lightOf = ({workspace, settings, locks, edits, pair, events}: CaseState): Light => ({version: lightFormat, view: workspace, settings, locks, edits, pair, events})
+export const lightOf = ({workspace, settings, locks, edits, pair, events, cuts}: CaseState): Light => ({version: lightFormat, view: workspace, settings, locks, edits, pair, events, ...(cuts.length && {cuts})})
 // Every page counts its steps from the start, so its own name belongs to them.
 const page = Math.round(performance.timeOrigin)
 /** Names a state: which change it was, then how far its clock has run and whether physics was on. */

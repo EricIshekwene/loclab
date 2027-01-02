@@ -40,6 +40,11 @@ export interface Row {
   // the ends of the hair, `radius` reaches from its middle to a corner. The number says
   // how many times as wide as the square its hair is.
   plot?: number
+  // A loc that scissors went through, of the older kind: the part of it that is there, from and to in mm along the loc.
+  // Its line has all joints. Those beyond the cut are not to be drawn.
+  cut?: [number, number]
+  // The free part that came off. `of` names its loc: it is drawn with the hairs of that loc, from `cut[0]` on.
+  of?: string
 }
 // Where a hair was taken: on the way from the scalp into a loc, or on the surface of a loc, wound round it or loose.
 export type HairKind = 'root' | 'wound' | 'loose'
@@ -51,9 +56,9 @@ export interface HairPath { id: string; kind: HairKind; owner: string; serial: n
 // hair: kind (1 wound, 2 loose) and number, as in lab/strands.js. From joint to joint of its guide, or the whole hair.
 export interface Bare { owner: string; kind: number; number: number; from: number; to: number; whole: boolean }
 
-// How the skin has moved: 4 numbers per place of an even grid over the angles u
-// and v of lab/grid.js, x fastest. Movement x, y, z in mm, then how much it is stretched.
-export interface SkinGrid { u0: number; v0: number; du: number; dv: number; nu: number; nv: number; data: Float32Array }
+// How the skin has moved: 4 numbers per place of a flat map of the head, see lab/scalp/chart.js,
+// x fastest. Movement x, y, z in mm, then how much it is stretched.
+export interface SkinGrid { frame: number[]; half: number; n: number; data: Float32Array }
 // A hair or loc that came off. It lies in the hand or falls.
 export interface Piece { id: string; kind: 'hair' | 'loc'; owner: string; serial: number; line: number[][]; radiusMm: number; bulb: boolean }
 // A hair that is no longer whole: out with its root, snapped or cut. `stubMm` still
@@ -85,6 +90,8 @@ export interface Readings {
   lost: {release: number; break: number; cut: number}
   // Hairs that came out or snapped since the hand took hold of this loc.
   gave: number
+  // In the hand is a part that was cut off. It has no root to pull at: the name of its loc, and of the locs that carry it because it has grown into them.
+  free?: {loc: string; tied: string[]}
 }
 
 // A new set of guides to draw. Hairs are generated for exactly this pose.
@@ -214,6 +221,9 @@ export interface Care {
   where?: {locs?: string[]; region?: string}
   [option: string]: unknown
 }
+// Scissors went through a loc with a solid body: on which day, how far from the tip it would have had, and the name of the part that came off.
+// The cuts of locs that are made of their own hairs stand in the list of care.
+export interface Cutting { id: string; day: number; fromTipMm: number; part: string }
 export interface CaseState {
   kind: 'state'
   workspace: Workspace
@@ -221,6 +231,7 @@ export interface CaseState {
   locks: string[]
   edits: Record<string, Record<string, number>>
   pair: string[]
+  cuts: Cutting[]
   selected: string
   neighbours: string[]
   // Only in the view of the scalp.
@@ -265,7 +276,7 @@ export interface CaseState {
 export interface Notice { text: string; kind: 'info' | 'warning' }
 // What makes a head, without what hands did to it. It is small and always at hand, so it can be kept in the moment in which the page goes away.
 export const lightFormat = 'LocLab.Light.1'
-export interface Light { version: typeof lightFormat; view: Workspace; settings: Settings; locks: string[]; edits: CaseState['edits']; pair: string[]; events: Care[] }
+export interface Light { version: typeof lightFormat; view: Workspace; settings: Settings; locks: string[]; edits: CaseState['edits']; pair: string[]; events: Care[]; cuts?: Cutting[] }
 // What a file says about the screen, and the view that it belongs to. A trial plan leaves the case as it is.
 export interface Opened { view: Workspace; study: boolean; camera?: any; display?: string; trace?: boolean; showProbes?: boolean }
 

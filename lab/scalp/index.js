@@ -17,26 +17,29 @@
 import {pointPull,pushesBack,springOf,Taut} from './grip.js'
 import {Cap} from './cap.js'
 import {hairSquare,headMap,locLoad,locStiffness,ownStiffness,ownWeight,pullWay,wetDensity} from './carry.js'
+import {chartAbout,crown,movementAt,placesOf,sameMap,spotOn,wayOn} from './chart.js'
+import {scissorsAt,wholeOf} from './cut.js'
 import {checkSettings,constantsOf} from './evidence.js'
 import {rootRecords} from './follicle.js'
 import {createLedger} from './ledger.js'
-import {blocksOf,scalpPoint,slideTaper,tissueAt} from './regions.js'
+import {blocksOf,headPoint,slideTaper,tissueAt} from './regions.js'
 import {pointAt,reachOf,rootsOf} from './roots.js'
 import {Neck} from './neck.js'
-import {Site,hairTies} from './site.js'
+import {Site,bundleOf,hairTies} from './site.js'
 import {rootKeys} from './strand.js'
-import {headMiddle,headReach} from './skin.js'
+import {headMiddle,headReach,wholeReach} from './skin.js'
+import {afterTurn} from './turn.js'
 
 const {abs,floor,hypot,max,min}=Math
 const fixed=constantsOf()
 
 /** Numbers of this file that are choices, not measurements.
- * @returns {object} {tick: step of the loc engine [s]; every: engine steps between two balances [none]; coarse: places of the wide movement grid [none]; fine: places along each side of the fine window [none]; half: half the width of that window [mm]; blade: bluntness at which the force of scissors was measured [um]; above: height over the highest place of the scalp beyond which no contact is looked for [mm]; unknown: square of the movement that counts when the new field of the skin lies on another grid than the one before [mm2]; wake: change of a load that wakes a resting scalp [N]; calm: movement per 1/30 s below which the scalp counts as at rest [mm]; rest: engine steps between two looks at a place that the hand has left, and between two balances while only the skin creeps back [none]; slow: movement per 1/30 s below which the skin only creeps back [mm]; places: places that go on settling at the same time [none]; rouse: change of the push on the neck of a loc that sleeps away from its place at which it wakes, {force [N], moment [N mm]}; twist: stiffness of a hand that turns a loc [N mm/rad]; reach: share of the root hairs that end before the pull takes hold [share]; tip: way of a fingertip in one balance [mm]; pad: stiffness of a fingertip per area [N/mm3]; edge: rounding of its rim [mm]; pull: speed of a hand that plucks a hair [mm/s]; takeOver: way of a hand along which it takes over the weight of a loc [mm]; share: distance from the middle of a window within which it serves single hairs [mm]; close: half the width of the fine window round a single hair [mm]; peak: width of the small tent round a pulled hair, where it has fallen to 37 % [mm]; settles: rounds in which a stopped case looks for its balance [none]; hurry: change of the pull of a hand after which the next balance comes at once, {leastN: at least so much [N], share: and at least this part of the pull [share]}; full: part of the largest hold of a hand from which on a loc may slip through it [share]; stock: built places that wait for another use [none]; bow: length of loc beyond its root hairs whose direction tells how the loc bends [mm]}
+ * @returns {object} {tick: step of the loc engine [s]; every: engine steps between two balances [none]; coarse: places along each side of the movement grid of the whole head [none]; rim: half the width of that grid on its map, see chart.js [none]; fine: places along each side of the fine window [none]; half: half the width of that window [mm]; blade: bluntness at which the force of scissors was measured [um]; above: height over the highest place of the scalp beyond which no contact is looked for [mm]; unknown: square of the movement that counts when the new field of the skin lies on another grid than the one before [mm2]; wake: change of a load that wakes a resting scalp [N]; calm: movement per 1/30 s below which the scalp counts as at rest [mm]; rest: engine steps between two looks at a place that the hand has left, and between two balances while only the skin creeps back [none]; slow: movement per 1/30 s below which the skin only creeps back [mm]; places: places that go on settling at the same time [none]; rouse: change of the push on the neck of a loc that sleeps away from its place at which it wakes, {force [N], moment [N mm]}; twist: stiffness of a hand that turns a loc [N mm/rad]; reach: share of the root hairs that end before the pull takes hold [share]; tip: way of a fingertip in one balance [mm]; pad: stiffness of a fingertip per area [N/mm3]; edge: rounding of its rim [mm]; pull: speed of a hand that plucks a hair [mm/s]; takeOver: way of a hand along which it takes over the weight of a loc [mm]; share: distance from the middle of a window within which it serves single hairs [mm]; close: half the width of the fine window round a single hair [mm]; peak: width of the small tent round a pulled hair, where it has fallen to 37 % [mm]; settles: rounds in which a stopped case looks for its balance [none]; hurry: change of the pull of a hand after which the next balance comes at once, {leastN: at least so much [N], share: and at least this part of the pull [share]}; full: part of the largest hold of a hand from which on a loc may slip through it [share]; stock: built places that wait for another use [none]; bow: length of loc beyond its root hairs whose direction tells how the loc bends [mm]}
  * @equation none, choices
  * @source pad: gives the 16 mm fingertip of the press law about 1 mm of squash at 10 N
  * @limits scalp-every, scalp-hurry, scalp-asleep, scalp-old-places, scalp-press-speed, scalp-pluck, scalp-take-over, scalp-still, scalp-bow, scalp-hair-window, scalp-tent
  */
-export const choices={tick:1/90,every:3,coarse:[65,81],fine:97,half:48,wake:2e-4,calm:1e-4,slow:.01,rest:45,places:8,rouse:{force:3e-4,moment:1e-3},hurry:{leastN:.5,share:.25},full:.999,twist:200,reach:.95,tip:.25,pad:.6,edge:3,pull:20,blade:.5,above:20,unknown:1e6,takeOver:2,share:14.2,close:20,peak:.9,settles:12,stock:8,bow:15,still:1e-4,looks:4,near:.01}
+export const choices={tick:1/90,every:3,coarse:97,rim:1.85,fine:97,half:54,wake:2e-4,calm:1e-4,slow:.01,rest:45,places:8,rouse:{force:3e-4,moment:1e-3},hurry:{leastN:.5,share:.25},full:.999,twist:200,reach:.95,tip:.25,pad:.6,edge:3,pull:20,blade:.5,above:20,unknown:1e6,takeOver:2,share:14.2,close:20,peak:.9,settles:12,stock:8,bow:15,still:1e-4,looks:4,near:.01}
 
 /** Everything this module cuts, freezes, fills in or assumes.
  * @returns {object[]} entries {id, where, what, why, effect, evidence} [none]
@@ -126,16 +129,15 @@ export class Scalp{
   * @param {number} options.density - density of the dry locs when they came to rest, which also says how much hair is in them [kg/m3]
   * @param {Function} options.drawn - drawn(h) -> {points, stride, steps, lengths, loose, generation, phaseOf, holes, hold}: hairs of a loc in the resting pose and how it holds them, see `rootsOf` in roots.js; `phaseOf` and `holes` see `recordsOf` [mm, none]
   * @param {(object|null)} options.ledger - diary of lost hairs, or null for an empty one [none]
-  * @param {object} options.cuts - cut locs, {id: {arcMm, day}} [mm, day]
   * @param {(Function|null)} options.stemOf - stemOf(h) -> length of the first piece of a loc that moves with its neck in the loc engine; root hairs end there. null when they end where they are drawn to end [mm]
   * @returns {Scalp} scalp at rest
   * @equation none, it puts the parts together
   * @source this folder
   * @limits scalp-one-loc
   */
- constructor({settings={},width=1,depth=1,seed=2026,day=0,gravity=9.81,density=1000*fixed.locDensity,drawn,ledger=null,cuts={},stemOf=null}){
+ constructor({settings={},width=1,depth=1,seed=2026,day=0,gravity=9.81,density=1000*fixed.locDensity,drawn,ledger=null,stemOf=null}){
   this.settings=checkSettings(settings).settings;this.width=width;this.depth=depth;this.seed=seed;this.day=day;this.restGravity=gravity;this.restDensity=this.dense=density;this.drawn=drawn
-  this.ledger=ledger??createLedger();this.cuts={...cuts};this.stemOf=stemOf
+  this.ledger=ledger??createLedger();this.stemOf=stemOf
   /** Point of this head.
    * @param {number} u - side coordinate [rad]
    * @param {number} v - front to back coordinate [rad]
@@ -143,16 +145,16 @@ export class Scalp{
    * @returns {number[]} out [mm]
    * @equation x width, 8 + (y - 8) depth, z
    * @source `surface` in lab/grid.js and the head factors of the simulator
-   * @limits as `scalpPoint`
+   * @limits as `headPoint`
    */
-  this.surface=(u,v,out)=>{scalpPoint(u,v,out);out[0]*=width;out[1]=8+(out[1]-8)*depth;return out}
+  this.surface=(u,v,out)=>{headPoint(u,v,out);out[0]*=width;out[1]=8+(out[1]-8)*depth;return out}
   this.parts=null;this.boxes=null
   this.locs=new Map();this.plots=new Map();this.sites=new Map();this.ready=[];this.records=new Map();this.active=null
   this.moved=false;this.most=0;this.swept=0;this.part=0;this.span=choices.every;this.slow=false;this.rising=false;this.owed=0;this.solved=0;this.quiet=true
   this.events=[];this.poses=[];this.finger=null
   this.levels=[null,null];this.next=[null,null];this.last=[null,null]
   this.readings=this.blank()
-  this.at=[0,0];this.spot=[0,0,0];this.slid=0
+  this.at=[0,0,0,0];this.spot=[0,0,0];this.slid=0
  }
  /** Numbers of a scalp at rest.
   * @returns {object} readings, see `tell` [N, mm, none]
@@ -174,7 +176,7 @@ export class Scalp{
   if(!this.parts){
    const {surface,settings,width,depth}=this
    const map=headMap({surface,middle:headMiddle,reach:headReach,width,depth,boxes:this.boxes,deep:this.boxes&&blocksOf([{patch:true,patchBoxes:this.boxes}],settings)})
-   const cap=new Cap({surface,slideTaper,settings,reach:headReach,middle:headMiddle})
+   const cap=new Cap({surface,slideTaper,settings,reach:wholeReach,middle:headMiddle})
    this.parts={map,cap,fresh:cap.snapshot()}
    // Further out than this no loc can touch the skin.
    this.far=(map.radius.reduce((a,b)=>max(a,b),0)+choices.above)**2 // not a limit: the place of the scalp that is furthest from the middle
@@ -187,12 +189,13 @@ export class Scalp{
  /** Learns which locs stand on this scalp. Everything is at rest after this.
   * @param {object[]} strands - guides of the loc engine: id, p, n, rest, line, radii, r, L [mm]
   * @param {object[]} plots - pieces of scalp with single hairs and no loc: id, box = middle and size in u and v [rad]
+  * @param {(Function|null)} reach - reach(h) -> guide of what cuts have left of a loc, or h itself, see cuts.js; null when nothing was cut [mm]
   * @returns {undefined} fills locs and plots, forgets all movement
   * @equation resting load = load of the resting pose, head upright
   * @source carry.js
   * @limits none
   */
- plant(strands,plots=[]){
+ plant(strands,plots=[],reach=null){
   this.locs.clear();this.plots=new Map(plots.map(plot=>[plot.id,plot]));this.sites.clear();this.born=null
   this.still0()
   // Only the drawn pieces of scalp are there in the view with two locs.
@@ -200,11 +203,14 @@ export class Scalp{
   if(this.parts&&!same)this.parts=null
   if(this.parts)this.parts.cap.restore(this.parts.fresh)
   this.boxes=boxes
-  // A place made for a loc fits only that loc in that shape. Bare skin fits every case on this head.
-  const here=new Set([...strands,...plots])
-  this.ready=this.ready.filter(({kind,strand,feed})=>kind==='hair'||same&&here.has(strand)&&strand.feed===feed)
-  for(const [id,{slot}] of this.records)if(!here.has(slot))this.records.delete(id)
+  // A place made for a loc fits only that loc in that shape. Bare skin fits every case on this head. The roots of a loc are the same before and after a cut.
+  const slots=new Set([...strands.map(wholeOf),...plots])
+  for(const [id,{slot}] of this.records)if(!slots.has(slot))this.records.delete(id)
   for(const h of strands)this.locs.set(h.id,{id:h.id,root:h.p,normal:h.n,origin:h.p,strand:h,rest:null,uv:null,shift:[0,0,0],turn:[1,0,0,0],matrix:Float64Array.of(1,0,0,0,1,0,0,0,1),from:null,to:null,moved:false,stays:null,held:null})
+  // What is left of a loc finds its rest on the roots of the whole one, so all of them have to be here first.
+  if(reach)for(const loc of this.locs.values())loc.strand=reach(loc.strand)
+  const here=new Set([...this.locs.values()].map(loc=>loc.strand))
+  this.ready=this.ready.filter(({kind,strand,feed})=>kind==='hair'||same&&here.has(strand)&&strand.feed===feed)
  }
  /** Numbers of a scalp that nobody has touched yet.
   * @returns {undefined} no active place, no movement, no time owed
@@ -276,7 +282,7 @@ export class Scalp{
   */
  loadOf(loc,line,gravity,density,speeding,held=0,shift=loc.shift){
   const h=loc.strand,radii=h.radii??h.line.map(()=>h.r),neck=loc.origin.map((x,k)=>x+shift[k]) // not a limit: guides of old cases have one radius
-  return locLoad({line,radii,neck,gravity,density:wetDensity(this.settings.wetness,density/1000),speeding,map:this.built.map,held,own:ownWeight(h,this.settings)})
+  return locLoad({line,radii,neck,gravity,density:wetDensity(this.settings.wetness,density/1000),speeding,map:this.built.map,held,own:ownWeight(h,this.settings),ends:h.ends})
  }
  /** Places and forces that the last two balances saw, for the swing of the locs.
   * @param {object[]} strands - guides now [mm]
@@ -323,7 +329,7 @@ export class Scalp{
   */
  frame(center){
   const {surface,settings}=this
-  return {surface,tissueAt,slideTaper,settings,center,middle:headMiddle,reach:headReach}
+  return {surface,tissueAt,slideTaper,settings,center,middle:headMiddle,reach:wholeReach}
  }
  /** The place under the hand, built when the hand comes to it for the first time.
   * @param {object} hand - what the hand does, see `step` [none]
@@ -348,14 +354,7 @@ export class Scalp{
   if(!place){
    place=kind==='press'?{kind,key,center:hand.at.slice(),site:new Site(this.frame(hand.at))}:this.takeReady(key)
    this.sites.set(key,place)
-   if(kind==='loc'){
-    this.seat(place);this.thin(place)
-    const loc=this.locs.get(place.id)
-    // Its neck goes on from where it lies at this moment: the gliding scalp has carried it along, and the way to the last balance may not be walked to its end yet.
-    if(loc.stays){place.site.body.shift.set(loc.shift);place.site.body.turn.set(loc.turn);loc.stays=null}
-    // Its hairs hang in it as the last hand has left them.
-    if(loc.held){place.site.bundle.ties.relax(loc.held);loc.held=null}
-   }
+   if(kind==='loc')this.enter(place)
   }
   if(root&&!(place.id===hand.id&&place.site.hair?.alive&&place.site.hair.held)){
    Object.assign(place,{id:hand.id,owner:hand.owner,serial:hand.serial,pore:hand.pore.slice(),root})
@@ -366,6 +365,20 @@ export class Scalp{
    this.active=key;this.window(place)
   }
   return place
+ }
+ /** Puts a loc into the place that was made for it, as it lies and with the hairs that it still has.
+  * @param {object} place - entry of `sites` for a loc, at rest [none]
+  * @returns {undefined} changes the place and the entry of the loc
+  * @equation the neck goes on from where it lies at this moment: the gliding scalp has carried it along, and the way to the last balance may not be walked to its end yet
+  * @source this file
+  * @limits scalp-away
+  */
+ enter(place){
+  this.seat(place);this.thin(place)
+  const loc=this.locs.get(place.id)
+  if(loc.stays){place.site.put(loc.shift,loc.turn);loc.stays=null}
+  // Its hairs hang in it as the last hand has left them.
+  if(loc.held){place.site.bundle.ties.relax(loc.held);loc.held=null}
  }
  /** Distance between two places of the resting scalp.
   * @param {number[]} a - one place, u and v [rad]
@@ -410,7 +423,24 @@ export class Scalp{
   // A window that a file names without its skin is built again when it is needed.
   if(known?.give)place.site.give=known.give
   place.key=key;place.fresh=place.site.snapshot()
+  if(place.kind==='loc'){
+   const {strand}=this.locs.get(place.id)
+   if(place.strand!==strand){this.fit(place,strand);place.site.restore(place.fresh)}
+  }
   return place
+ }
+ /** Gives the place of a loc to what a cut has left of it. Skin and root hairs stay as they are, only the load and the place of rest change.
+  * @param {object} place - its place, made for the whole loc or for what an earlier cut had left [none]
+  * @param {object} h - guide of the part that is left, result of `sectionOf` in cut.js [mm]
+  * @returns {undefined} changes strand, feed, load, origin and fresh of the place, and what its skin and its neck are counted from
+  * @equation see `reseat` in site.js
+  * @source cut.js, site.js
+  * @limits cut-skin, site-tilt
+  */
+ fit(place,h){
+  const {neck}=h,origin=place.roots.neck.map((x,k)=>x+neck.shift[k]),load=this.loadOf({strand:h,origin},h.rest,[0,0,-this.restGravity],this.restDensity,null,0,[0,0,0])
+  place.fresh=place.site.reseat(neck,load,place.fresh)
+  Object.assign(place,{strand:h,feed:h.feed,load,origin})
  }
  /** Puts a place aside at rest, for another use.
   * @param {object} place - entry of `sites` [none]
@@ -440,12 +470,12 @@ export class Scalp{
   * @limits none
   */
  seat(place){
-  const loc=this.locs.get(place.id),r=place.roots.neck.map((x,k)=>x-loc.origin[k]),M=new Float64Array(9)
+  const loc=this.locs.get(place.id),r=place.origin.map((x,k)=>x-loc.origin[k]),M=new Float64Array(9)
   for(const at of new Set([loc.from,loc.to,loc]))if(at){
    turnMatrix(at.turn,M)
    at.shift=at.shift.map((x,k)=>x+M[3*k]*r[0]+M[3*k+1]*r[1]+M[3*k+2]*r[2]-r[k])
   }
-  loc.origin=place.roots.neck;loc.rest=place.load
+  loc.origin=place.origin;loc.rest=place.load
  }
  /** Takes the hairs that the diary knows as lost out of the place of a loc.
   * @param {object} place - entry of `sites`, at rest [none]
@@ -494,7 +524,7 @@ export class Scalp{
   this.gridOf(place);this.ready.push(place)
   return true
  }
- /** Roots of a loc, as if no hair had ever been lost.
+ /** Roots of a loc, as if no hair had ever been lost and nothing had ever been cut off.
   * @param {object} h - guide of the loc [none]
   * @returns {object} result of `rootsOf`, with `id`
   * @equation none, bookkeeping
@@ -502,8 +532,19 @@ export class Scalp{
   * @limits roots-drawn-length, roots-caught, roots-within
   */
  rootsUnder(h){
-  const {points,stride,steps,lengths,loose,generation=null,phaseOf=null,holes=null,hold=null}=this.drawn(h),records=this.recordsOf(h,lengths.length,phaseOf,holes) // not a limit: null means that nobody counts them, see recordsOf
-  return {id:h.id,...rootsOf({points,stride,steps,lengths,loose,records,generation,hold,placeOf:this.built.map.placeOf,line:h.rest,within:this.stemOf?.(h)??Infinity})} // not a limit: without a loc engine the hairs end where they are drawn to end
+  const whole=wholeOf(h),{points,stride,steps,lengths,loose,generation=null,phaseOf=null,holes=null,hold=null}=this.drawn(whole),records=this.recordsOf(whole,lengths.length,phaseOf,holes) // not a limit: null means that nobody counts them, see recordsOf
+  return {id:h.id,...rootsOf({points,stride,steps,lengths,loose,records,generation,hold,placeOf:this.built.map.placeOf,line:whole.rest,within:this.stemOf?.(whole)??Infinity})} // not a limit: without a loc engine the hairs end where they are drawn to end
+ }
+ /** What a name of the scalp stands for, as far as its roots go.
+  * @param {string} owner - name of a loc or of a plot [none]
+  * @returns {(object|undefined)} guide of the whole loc, or the plot: id and box [none, rad]; undefined when nothing has that name
+  * @equation none, bookkeeping
+  * @source this file
+  * @limits none
+  */
+ slotOf(owner){
+  const loc=this.locs.get(owner)
+  return loc?wholeOf(loc.strand):this.plots.get(owner)
  }
  /** Name of a hair, the same as everywhere in the simulator.
   * @param {string} id - name of the loc [none]
@@ -514,21 +555,16 @@ export class Scalp{
   * @limits none
   */
  nameOf(id,serial){return id+'/H'+String(serial+1).padStart(4,'0')}
- /** Prepares the place under a loc: a window of skin and all its root hairs.
-  * @param {string} id - name of the loc [none]
-  * @returns {object} entry {kind, id, strand, feed, center, site, roots, top, topArc, load}: strand and feed = what it was made for; load = resting load about the middle of the neck
-  * @equation the pull takes hold where 95 % of the root hairs have joined
-  * @source roots.js, site.js
+ /** The piece of a loc in which its root hairs end. It is stiff and moves with the neck.
+  * @param {object} h - guide of the whole loc [mm]
+  * @param {object} roots - its roots, result of `rootsUnder` [as named there]
+  * @returns {object} {topArc: where it ends along the loc [mm]; top: that place at rest [mm]; bar: {from, to, radius}, both ends from the middle of the neck, and how thick the loc is there [mm]; middle: mean of the pores, u and v [rad]}
+  * @equation from where 5 % of the root hairs have joined to where 95 % have
+  * @source roots.js
   * @limits scalp-hand-place
   */
- buildLoc(id){
-  const h=this.locs.get(id).strand,roots=this.rootsUnder(h)
-  if(!roots.count)throw RangeError('No hair of '+id+' holds it to the scalp')
-  const topArc=reachOf(h.rest,roots.end,choices.reach),top=pointAt(h.rest,topArc),center=[0,0]
-  this.built.map.placeOf(roots.neck,center)
-  const load=this.loadOf({strand:h,origin:roots.neck},h.rest,[0,0,-this.restGravity],this.restDensity,null,0,[0,0,0])
-  const middle=[0,1].map(a=>{let sum=0;for(let i=0;i<roots.count;i++)sum+=roots.uv[2*i+a];return sum/roots.count})
-  // The piece of the loc in which its root hairs end is stiff and moves with the neck.
+ pieceOf(h,roots){
+  const topArc=reachOf(h.rest,roots.end,choices.reach),top=pointAt(h.rest,topArc)
   /** A place as seen from the middle of the neck.
    * @param {number[]} x - the place [mm]
    * @returns {number[]} vector from the neck to it [mm]
@@ -538,8 +574,42 @@ export class Scalp{
    */
   const measured=x=>x.map((v,k)=>v-roots.neck[k])
   const radius=h.radii?.[Math.round(topArc*(h.line.length-1)/h.L)]??h.r // not a limit: guides of old cases have one radius
-  const site=new Site({...this.frame(middle),loc:{roots,neck:roots.neck,load,bar:{from:measured(pointAt(h.rest,reachOf(h.rest,roots.end,1-choices.reach))),to:measured(top),radius}}})
-  return {kind:'loc',id,strand:h,feed:h.feed,center:middle,site,roots,top,topArc,load}
+  const middle=[0,1].map(a=>{let sum=0;for(let i=0;i<roots.count;i++)sum+=roots.uv[2*i+a];return sum/roots.count})
+  return {topArc,top,bar:{from:measured(pointAt(h.rest,reachOf(h.rest,roots.end,1-choices.reach))),to:measured(top),radius},middle}
+ }
+ /** What a loc stands on when its skin does not move: the middle of its neck and its root hairs.
+  * @param {object} h - guide of the loc [mm]
+  * @returns {object} {neck: middle of the neck at rest [mm], bundle(load): its root hairs when that load {force [N], moment [N mm]} hangs on them, result of `createBundle`, map: the head, result of `headMap` [mm]}
+  * @equation the same hairs, ties and directions as in `buildLoc`, without the sheet of skin
+  * @source roots.js, bundle.js
+  * @limits cut-skin
+  */
+ standOf(h){
+  const roots=this.rootsUnder(h),{neck}=roots,{bar,middle:[u,v]}=this.pieceOf(wholeOf(h),roots),axis=bar.to.map((x,k)=>x-bar.from[k])
+  const s=.01,[p,a,b]=[[u,v],[u+s,v],[u,v+s]].map(([x,y])=>this.surface(x,y,[0,0,0])),x=a.map((t,k)=>t-p[k]),y=b.map((t,k)=>t-p[k]),out=[x[1]*y[2]-x[2]*y[1],x[2]*y[0]-x[0]*y[2],x[0]*y[1]-x[1]*y[0]],{settings}=this
+  /** Root hairs under a load.
+   * @param {object} load - {force [N], moment [N mm]} that hangs on the neck in the drawn pose [see there]
+   * @returns {object} result of `createBundle` [as named there]
+   * @equation none, it only passes things on
+   * @source bundle.js
+   * @limits none
+   */
+  const bundle=load=>bundleOf({roots,neck,load,settings,axis,out}).bundle
+  return {neck,bundle,map:this.built.map}
+ }
+ /** Prepares the place under a loc: a window of skin and all its root hairs.
+  * @param {string} id - name of the loc [none]
+  * @returns {object} entry {kind, id, strand, feed, center, site, roots, top, topArc, load, origin} for the whole loc: strand and feed = what it was made for; load = resting load about the middle of the neck, which lies at origin
+  * @equation the pull takes hold where 95 % of the root hairs have joined
+  * @source roots.js, site.js
+  * @limits scalp-hand-place
+  */
+ buildLoc(id){
+  const h=wholeOf(this.locs.get(id).strand),roots=this.rootsUnder(h)
+  if(!roots.count)throw RangeError('No hair of '+id+' holds it to the scalp')
+  const {topArc,top,bar,middle}=this.pieceOf(h,roots)
+  const load=this.loadOf({strand:h,origin:roots.neck},h.rest,[0,0,-this.restGravity],this.restDensity,null,0,[0,0,0])
+  return {kind:'loc',id,strand:h,feed:h.feed,center:middle,site:new Site({...this.frame(middle),loc:{roots,neck:roots.neck,load,bar}}),roots,top,topArc,load,origin:roots.neck}
  }
  /** Root records of a loc or of a plot, worked out once.
   * @param {object} slot - guide of the loc, or the plot: id and box [none, rad]
@@ -585,7 +655,7 @@ export class Scalp{
   * @limits none
   */
  learn(owner){
-  const slot=this.locs.get(owner)?.strand??this.plots.get(owner) // not a limit: a place on the scalp is a loc or a plot
+  const slot=this.slotOf(owner)
   if(!slot)throw RangeError('No such place on the scalp: '+owner)
   if(this.born?.owner!==owner){
    const {lengths,generation=null,phaseOf=null,holes=null}=this.drawn(slot) // not a limit: null means that nobody counts them, see recordsOf
@@ -608,10 +678,20 @@ export class Scalp{
   place.site.sheet.cap=null;place.site.sheet.evaluate();place.site.follow()
   place.owed=0
   if(place.kind==='loc'){const {uv}=this.locs.get(place.id),at=this.built.cap.slide(uv[0],uv[1],[0,0,0]);place.glide={from:at,to:at.slice()}}
-  // The place that was left first is forgotten first. One whose loc moves or lies elsewhere stays as long as there are others, and the one that the hand leaves now is the last to go: its loc has yet to swing home.
+  this.room(place)
+ }
+ /** Forgets places until there is room again. The place that was left first is forgotten first. One whose loc moves or lies elsewhere stays as long as there are others.
+  * @param {object} place - the one that has to stay: its loc has yet to swing home [none]
+  * @returns {undefined} changes sites
+  * @equation at most `choices.places` at the same time
+  * @source this file
+  * @limits scalp-old-places
+  */
+ room(place){
   while(this.sites.size>choices.places){
-   const old=[...this.sites.values()].filter(one=>one!==place)
-   this.drop((old.find(one=>!one.lead)??old[0]??place).key)
+   const old=[...this.sites.values()].filter(one=>one!==place&&one.key!==this.active)
+   if(!old.length)break
+   this.drop((old.find(one=>!one.lead)??old[0]).key) // not a limit: the first of those that still move
   }
  }
  /** Forgets how a place has moved. When its loc does not lie at home, the neck stays as it is and only glides along with the scalp. How far the loc has let out its hairs is kept.
@@ -666,7 +746,7 @@ export class Scalp{
   * @limits scalp-hand-place, scalp-loc-thin, scalp-turn-hand, carry-way
   */
  holdLoc(place,{id,index=0,target=null,angle=0,noSlip=false,rope=null,stem=0},now,g){
-  const {site,roots,topArc}=place,{strand:h}=this.locs.get(id),{settings}=this,{body}=site,{map}=this.built
+  const {site,roots,topArc}=place,h=wholeOf(this.locs.get(id).strand),{settings}=this,{body}=site,{map}=this.built
   let way=null,out={way,share:1,maxN:0}
   if(target){
    const free=index*h.L/(h.line.length-1)-topArc,low=free<0||index<=stem,j=min(h.rest.length-2,floor(index)),near=[0,0,0] // not a limit: the last piece ends at the tip
@@ -1060,7 +1140,7 @@ export class Scalp{
   * @limits scalp-hand-place, scalp-loc-thin, carry-way
   */
  tether(place,{id,index,target,rope=null,stem=0}){ // not a limit: fingers on the loc itself; without the loc engine nothing is stiff
-  const {site:{sheet,body},roots}=place,{strand:h}=this.locs.get(id),{settings}=this,near=[0,0,0]
+  const {site:{sheet,body},roots}=place,h=wholeOf(this.locs.get(id).strand),{settings}=this,near=[0,0,0]
   const free=max(0,(index-stem)*h.L/(h.line.length-1)),low=index<=stem,held=min(index,stem),j=min(h.rest.length-2,floor(held)),top=h.rest[j].map((x,k)=>x+(held-j)*(h.rest[j+1][k]-x)),local=top.map((x,k)=>x-roots.neck[k]) // not a limit: a hand on the stiff piece has no free loc between itself and the neck; the last piece ends at the tip
   sheet.bodyShift(0,local,near)
   const at=near.map((x,k)=>x+top[k]),way=pullWay(at,target,this.built.map,h.r,settings.locFriction),spring=springOf(free,settings,rope),{long,stiff,most}=spring,to=way.first.map((x,k)=>x-at[k])
@@ -1230,9 +1310,9 @@ export class Scalp{
   * @limits scalp-old-places
   */
  shiftAt(u,v,out){
-  const place=this.sites.get(this.active),q=[0,0,0]
-  if(place)place.site.sheet.shift(u,v,out);else this.built.cap.slide(u,v,out)
-  for(const old of this.sites.values())if(old!==place&&old.site.sheet.shift(u,v,q))for(let k=0;k<3;k++)out[k]+=q[k]
+  const q=[0,0,0]
+  this.built.cap.slide(u,v,out)
+  for(const {site:{sheet}} of this.sites.values())if(sheet.shift(u,v,q,sheet.e))for(let k=0;k<3;k++)out[k]+=q[k]
   return out
  }
  /** Reads the new place of every root and of the skin after a balance.
@@ -1249,7 +1329,6 @@ export class Scalp{
    const own=this.sites.get('loc:'+loc.id),[u,v]=loc.uv
    let shift,turn
    if(own){
-    const {body}=own.site
     if(own===place)d.fill(0);else cap.slide(u,v,d)
     own.glide={from:own.glide?.to??d.slice(),to:d.slice()} // not a limit: the first look has nothing before it
     if(own.lead){
@@ -1258,7 +1337,8 @@ export class Scalp{
      loc.to={shift:own.sleeps?loc.shift.map((x,k)=>x+d[k]-from[k]):loc.shift.slice(),turn:loc.turn.slice()}
      continue
     }
-    shift=Array.from(body.shift,(x,k)=>x+d[k]);turn=Array.from(body.turn)
+    const {neck}=own.site
+    shift=neck.shift.map((x,k)=>x+d[k]);turn=neck.turn
    }else if(loc.stays){
     const {shift:s,turn:t,glide}=loc.stays
     cap.slide(u,v,d);shift=s.map((x,k)=>x+d[k]-glide[k]);turn=t.slice()
@@ -1289,32 +1369,71 @@ export class Scalp{
   this.next[0]=this.wide()
   this.next[1]=place?this.fine(place):null
   const now=this.next[1],before=this.last[1]
-  if(now&&before&&now.u0===before.u0&&now.v0===before.v0)for(let k=0;k<now.data.length;k++)if((k&3)<3)most=max(most,abs(now.data[k]-before.data[k]))
+  if(now&&before&&sameMap(now,before))for(let k=0;k<now.data.length;k++)if((k&3)<3)most=max(most,abs(now.data[k]-before.data[k]))
   return most
  }
- /** Movement of the whole scalp on a wide grid.
-  * @returns {object} {u0, v0, du, dv, nu, nv, data}: grid of the head map; four numbers per place: movement [mm] and distance of the resting skin from the middle of the head [mm]
-  * @equation glide of the scalp + own movement of places that the hand has left
-  * @source cap.js; the distance tells the hair shader how high a hair is over the skin
-  * @limits the places are about 3 mm apart
+ /** Movement of the skin of the whole head on a wide grid.
+  * @returns {object} {frame, half, n, data}, see chart.js: four numbers per place: movement [mm] and distance of the resting skin from the middle of the unscaled head [mm]
+  * @equation glide of the scalp + own movement of the skin round every place that a hand holds or has left
+  * @source cap.js, skin.js; the distance tells the hair shader how high a hair is over the skin
+  * @limits the places are about 3.5 mm apart at the crown, see chart-linear in chart.js
   */
  wide(){
-  const [nu,nv]=choices.coarse,{cap}=this.built,u0=headReach.u[0],v0=headReach.v[0],du=(headReach.u[1]-u0)/(nu-1),dv=(headReach.v[1]-v0)/(nv-1),data=new Float32Array(4*nu*nv)
+  const n=choices.coarse,half=choices.rim,{cap}=this.built,data=new Float32Array(4*n*n),{width,depth}=this
   let S=this.parts.glide
   if(!S){
    // How every place glides when the cap turns by one radian.
-   S=this.parts.glide=new Float64Array(9*nu*nv)
-   for(let j=0,n=0;j<nv;j++)for(let i=0;i<nu;i++,n+=9)cap.matrixAt(u0+i*du,v0+j*dv,S,n)
-   const far=this.parts.far=new Float32Array(nu*nv),p=[0,0,0]
-   for(let n=0;n<nu*nv;n++){this.surface(u0+(n%nu)*du,v0+floor(n/nu)*dv,p);far[n]=hypot(p[0]-headMiddle[0],p[1]-headMiddle[1],p[2]-headMiddle[2])}
+   S=this.parts.glide=new Float64Array(9*n*n)
+   const uv=this.parts.places=placesOf(crown,half,n),far=this.parts.far=new Float32Array(n*n),p=[0,0,0]
+   for(let k=0;k<n*n;k++){
+    const u=uv[2*k],v=uv[2*k+1]
+    cap.matrixAt(u,v,S,9*k);this.surface(u,v,p);far[k]=hypot((p[0]-headMiddle[0])/width,(p[1]-headMiddle[1])/depth,p[2]-headMiddle[2])
+   }
   }
-  const [x,y,z]=cap.turn,old=Array.from(this.sites.values()).filter(p=>p.key!==this.active),q=[0,0,0]
-  for(let n=0;n<nu*nv;n++){
-   const s=9*n,k=4*n
-   data[k]=S[s]*x+S[s+1]*y+S[s+2]*z;data[k+1]=S[s+3]*x+S[s+4]*y+S[s+5]*z;data[k+2]=S[s+6]*x+S[s+7]*y+S[s+8]*z;data[k+3]=this.parts.far[n]
-   for(const p of old)if(p.site.sheet.shift(u0+(n%nu)*du,v0+floor(n/nu)*dv,q)){data[k]+=q[0];data[k+1]+=q[1];data[k+2]+=q[2]}
+  const [x,y,z]=cap.turn,{far}=this.parts
+  for(let k=0,s=0;k<n*n;k++,s+=9){
+   const a=4*k
+   data[a]=S[s]*x+S[s+1]*y+S[s+2]*z;data[a+1]=S[s+3]*x+S[s+4]*y+S[s+5]*z;data[a+2]=S[s+6]*x+S[s+7]*y+S[s+8]*z;data[a+3]=far[k]
   }
-  return {u0,v0,du,dv,nu,nv,data}
+  for(const place of this.sites.values()){
+   if(!place.under)place.under=this.cellsUnder(place,this.parts.places)
+   this.spread(place,place.under,data)
+  }
+  return {frame:crown,half,n,data}
+ }
+ /** Lays the own movement of the skin sheet of a place onto a grid.
+  * @param {object} place - entry of `sites` [none]
+  * @param {object} under - result of `cellsUnder` for that grid [none]
+  * @param {Float32Array} data - numbers of the grid, changed here [mm]
+  * @returns {undefined} nothing
+  * @equation + straight-line mix of the four nodes of the skin cell
+  * @source skin.js
+  * @limits skin-mesh
+  */
+ spread(place,under,data){
+  const {at,cell,weight}=under,{e}=place.site.sheet,row=3*place.site.mesh.nu
+  for(let k=0;k<at.length;k++){
+   const to=4*at[k],a=3*cell[k],b=a+row,w=4*k
+   for(let c=0;c<3;c++)data[to+c]+=weight[w]*e[a+c]+weight[w+1]*e[a+3+c]+weight[w+2]*e[b+c]+weight[w+3]*e[b+3+c]
+  }
+ }
+ /** Which cell of the skin sheet of a place lies under every place of a grid.
+  * @param {object} place - entry of `sites` [none]
+  * @param {Float64Array} uv - u and v of every place of the grid [rad]
+  * @returns {object} {at: numbers of the places over the sheet, cell: lower left node, weight: four per place} [none]
+  * @equation see `locate` in skin.js
+  * @source skin.js
+  * @limits none
+  */
+ cellsUnder(place,uv){
+  const {mesh,sheet}=place.site,spot=[0,0],w=[0,0,0,0],at=[],cell=[],weight=[]
+  for(let k=0;k<uv.length/2;k++){
+   mesh.find(uv[2*k],uv[2*k+1],spot)
+   const c=sheet.locate(spot[0],spot[1],w,0)
+   if(c<0)continue
+   at.push(k);cell.push(c);weight.push(...w)
+  }
+  return {at:Int32Array.from(at),cell:Int32Array.from(cell),weight:Float32Array.from(weight)}
  }
  /** Starts the fine level of a place that a hand comes to.
   * @param {object} place - entry of `sites` [none]
@@ -1327,56 +1446,52 @@ export class Scalp{
   this.gridOf(place)
   this.last[1]=this.fine(place)
  }
- /** Prepares the fine grid of a place: which skin cell every grid point lies in.
+ /** Prepares the fine grid of a place: how every grid point glides, and which skin cell it lies in.
   * @param {object} place - entry of `sites` [none]
   * @returns {undefined} fills grid of the place, once
-  * @equation even steps in u and v that span 2 `choices.half` at the middle of the window, 2 `choices.close` for a single hair
+  * @equation a map round the middle of the window, see chart.js, 2 `choices.half` wide, 2 `choices.close` for a single hair; an angle of 1 rad is as long as the distance from the middle of the head
   * @source this file
-  * @limits none
+  * @limits the glide is worked out at every second place and runs in straight lines between them: at most 0.15 mm off at a glide of 10 mm
   */
  gridOf(place){
   if(place.grid)return
-  const [u,v]=place.center,n=choices.fine,half=place.kind==='hair'?choices.close:choices.half,p=[0,0,0],a=[0,0,0],b=[0,0,0],s=.01,{surface}=this
-  surface(u,v,p);surface(u-Math.sign(u||1)*s,v,a);surface(u,v+s,b) // not a limit: at the middle line either side will do
-  const across=hypot(a[0]-p[0],a[1]-p[1],a[2]-p[2])/s,along=hypot(b[0]-p[0],b[1]-p[1],b[2]-p[2])/s
-  const du=2*half/across/(n-1),dv=2*half/along/(n-1),u0=u-du*(n-1)/2,v0=v-dv*(n-1)/2,cell=new Int32Array(n*n),weight=new Float32Array(4*n*n),spot=[0,0],w=[0,0,0,0]
-  const {mesh,sheet}=place.site
-  for(let j=0,k=0;j<n;j++)for(let i=0;i<n;i++,k++){
-   mesh.find(u0+i*du,v0+j*dv,spot);cell[k]=sheet.locate(spot[0],spot[1],w,0)
-   for(let c=0;c<4;c++)weight[4*k+c]=w[c]
-  }
-  place.grid={u0,v0,du,dv,nu:n,nv:n,cell,weight}
+  const [u,v]=place.center,n=choices.fine,frame=chartAbout(u,v),p=this.surface(u,v,[0,0,0]),half=wayOn((place.kind==='hair'?choices.close:choices.half)/hypot(...p.map((x,k)=>x-headMiddle[k]))),uv=placesOf(frame,half,n),glide=new Float32Array(9*n*n),S=new Float64Array(9),row=9*n
+  for(let j=0;j<n;j+=2)for(let i=0;i<n;i+=2){const k=j*n+i;glide.set(this.built.cap.matrixAt(uv[2*k],uv[2*k+1],S,0),9*k)}
+  for(let j=0;j<n;j+=2)for(let i=1;i<n;i+=2)for(let k=9*(j*n+i),end=k+9;k<end;k++)glide[k]=(glide[k-9]+glide[k+9])/2
+  for(let k=row;k<glide.length;k+=2*row)for(let c=0;c<row;c++)glide[k+c]=(glide[k+c-row]+glide[k+c+row])/2
+  place.grid={frame,half,n,uv,glide,under:this.cellsUnder(place,uv),others:new WeakMap()}
  }
  /** Movement and stretch of the skin on the fine grid of a place.
   * @param {object} place - entry of `sites` [none]
-  * @returns {object} {u0, v0, du, dv, nu, nv, data}: four numbers per place: movement [mm] and stretch [ratio]
-  * @equation straight-line mix of the four nodes of the skin cell; outside the skin window the wide grid
-  * @source skin.js
+  * @returns {object} {frame, half, n, data}, see chart.js: four numbers per place: movement [mm] and stretch [ratio]
+  * @equation glide of the scalp + own movement of the skin round every place that a hand holds or has left
+  * @source cap.js, skin.js
   * @limits skin-mesh
   */
  fine(place){
-  const {u0,v0,du,dv,nu,nv,cell,weight}=place.grid,{sheet,mesh}=place.site,{d}=sheet,data=new Float32Array(4*nu*nv),row=mesh.nu,out=[0,0,0],old=Array.from(this.sites.values()).filter(p=>p!==place)
-  for(let n=0;n<cell.length;n++){
-   const c=cell[n],k=4*n
-   if(c<0){
-    this.built.cap.slide(u0+(n%nu)*du,v0+floor(n/nu)*dv,out)
-    data[k]=out[0];data[k+1]=out[1];data[k+2]=out[2];continue
-   }
-   const a=3*c,b=a+3*row,w0=weight[k],w1=weight[k+1],w2=weight[k+2],w3=weight[k+3]
-   for(let i=0;i<3;i++)data[k+i]=w0*d[a+i]+w1*d[a+3+i]+w2*d[b+i]+w3*d[b+3+i]
-   data[k+3]=w0*sheet.strain(c)+w1*sheet.strain(c+1)+w2*sheet.strain(c+row)+w3*sheet.strain(c+row+1)
-   for(const p of old)if(p.site.sheet.shift(u0+(n%nu)*du,v0+floor(n/nu)*dv,out)){data[k]+=out[0];data[k+1]+=out[1];data[k+2]+=out[2]}
+  const {frame,half,n,uv,glide:S,under,others}=place.grid,{sheet,mesh}=place.site,data=new Float32Array(4*n*n),row=mesh.nu,[x,y,z]=this.built.cap.turn,{at,cell,weight}=under
+  for(let k=0,s=0;k<data.length;k+=4,s+=9)for(let c=0;c<3;c++)data[k+c]=S[s+3*c]*x+S[s+3*c+1]*y+S[s+3*c+2]*z
+  this.spread(place,under,data)
+  for(let k=0;k<at.length;k++){
+   const c=cell[k],w=4*k
+   data[4*at[k]+3]=weight[w]*sheet.strain(c)+weight[w+1]*sheet.strain(c+1)+weight[w+2]*sheet.strain(c+row)+weight[w+3]*sheet.strain(c+row+1)
+  }
+  for(const old of this.sites.values()){
+   if(old===place)continue
+   if(!others.has(old))others.set(old,this.cellsUnder(old,uv))
+   this.spread(old,others.get(old),data)
   }
   const tent=this.tentOf(place)
   if(tent){
-   const [pu,pv]=place.root.uv,q=this.surface(pu,pv,[0,0,0]),p=[0,0,0],reachU=6*choices.peak/(2*choices.close)*(nu-1),i0=(pu-u0)/du,j0=(pv-v0)/dv
-   for(let j=max(0,Math.ceil(j0-reachU));j<=min(nv-1,j0+reachU);j++)for(let i=max(0,Math.ceil(i0-reachU));i<=min(nu-1,i0+reachU);i++){
-    this.surface(u0+i*du,v0+j*dv,p)
-    const w=Math.exp(-hypot(p[0]-q[0],p[1]-q[1],p[2]-q[2])/choices.peak),k=4*(j*nu+i)
-    for(let c=0;c<3;c++)data[k+c]+=w*tent[c]
+   const [pu,pv]=place.root.uv,q=this.surface(pu,pv,[0,0,0]),p=[0,0,0],far=6*choices.peak/(2*choices.close)*(n-1),scale=(n-1)/(2*half),[i0,j0]=spotOn(frame,Math.sin(pu),Math.sin(pv)*Math.cos(pu),Math.cos(pv)*Math.cos(pu),[0,0]).map(x=>(x+half)*scale)
+   for(let j=max(0,Math.ceil(j0-far));j<=min(n-1,j0+far);j++)for(let i=max(0,Math.ceil(i0-far));i<=min(n-1,i0+far);i++){
+    const at=j*n+i
+    this.surface(uv[2*at],uv[2*at+1],p)
+    const w=Math.exp(-hypot(p[0]-q[0],p[1]-q[1],p[2]-q[2])/choices.peak)
+    for(let c=0;c<3;c++)data[4*at+c]+=w*tent[c]
    }
   }
-  return {u0,v0,du,dv,nu,nv,data}
+  return {frame,half,n,data}
  }
  /** The small tent of skin right round a pulled hair, which the skin sheet cannot show.
   * @param {object} place - entry of `sites` [none]
@@ -1388,8 +1503,8 @@ export class Scalp{
  tentOf(place){
   const hair=place.site?.hair
   if(!hair?.held||!hair.alive||!(hair.tension>0))return null
-  const {body,sheet}=place.site,{root}=place,at=this.surface(root.uv[0],root.uv[1],[0,0,0]),d=[0,0,0]
-  sheet.shift(root.uv[0],root.uv[1],d)
+  const {body}=place.site,{root}=place,at=this.surface(root.uv[0],root.uv[1],[0,0,0]),d=[0,0,0]
+  this.shiftAt(root.uv[0],root.uv[1],d)
   const way=at.map((x,k)=>body.origin[k]+body.shift[k]-x-d[k]),far=hypot(...way)||1,height=hair.chain.parts(0,hair.tension).tent // not a limit: guards 0/0
   return way.map(x=>x/far*height)
  }
@@ -1426,13 +1541,13 @@ export class Scalp{
    const a=this.last[i],b=this.next[i],old=this.levels[i]
    if(!b){if(old)swept=choices.unknown;this.levels[i]=null;continue}
    let {data}=b
-   if(!a||a.u0!==b.u0||a.v0!==b.v0||a.du!==b.du)this.levels[i]=b
+   if(!a||!sameMap(a,b))this.levels[i]=b
    else{
     data=new Float32Array(b.data.length)
     for(let k=0;k<data.length;k++)data[k]=a.data[k]+part*(b.data[k]-a.data[k])
     this.levels[i]={...b,data}
    }
-   const known=old&&old.u0===b.u0&&old.v0===b.v0&&old.du===b.du&&old.data.length===data.length
+   const known=old&&sameMap(old,b)
    if(!known)swept=choices.unknown
    for(let k=0;k<data.length;k+=4){
     most=max(most,data[k]**2+data[k+1]**2+data[k+2]**2)
@@ -1447,7 +1562,7 @@ export class Scalp{
   * @returns {boolean} false when the skin there has not moved
   * @equation D(q) with q + D(q) = p, found by q <- p - D(q)
   * @source geometry of a surface that is carried along
-  * @limits scalp-under, shift-fade-outside, shift-window-blend, shift-linear
+  * @limits scalp-under, chart-blend, chart-rim, chart-linear
   */
  lift(p,out){
   if(!this.skinAt(p,out))return false
@@ -1466,36 +1581,17 @@ export class Scalp{
   * @param {number[]} p - x, y, z of the resting place in head axes [mm]
   * @param {number[]} out - receives the movement [mm]
   * @returns {boolean} false when the skin there has not moved
-  * @equation the same mix of wide grid and fine window as `scalpField` in shader-chunks.js
-  * @source shader-chunks.js
-  * @limits shift-fade-outside, shift-window-blend, shift-linear
+  * @equation see `movementAt` in chart.js, on the unscaled head
+  * @source chart.js
+  * @limits chart-blend, chart-rim, chart-linear
   */
  skinAt(p,out){
   out[0]=out[1]=out[2]=0
-  if(!this.moved)return false
   const {levels,at}=this,x=p[0],y=p[1]-8,z=p[2]-53
-  if(x*x+y*y+z*z>this.far||!levels[0])return false
-  this.built.map.placeOf(p,at)
-  let a=0,b=0,c=0
-  for(let level=0;level<2;level++){
-   const g=levels[level]
-   if(!g)continue
-   const s=(at[0]-g.u0)/g.du,t=(at[1]-g.v0)/g.dv
-   let weight=1
-   if(level){
-    const e=min(1,max(0,min(s,g.nu-1-s,t,g.nv-1-t)/2)) // not a limit: outside the window the wide grid counts
-    weight=e*e*(3-2*e)
-    if(weight===0)continue
-   }else{
-    const e=min(1,hypot(max(0,-s,s-g.nu+1)*g.du,max(0,-t,t-g.nv+1)*g.dv)/.2) // not a limit: see shift-fade-outside
-    weight=1-e*e*(3-2*e)
-   }
-   const i=min(g.nu-2,max(0,floor(s))),j=min(g.nv-2,max(0,floor(t))),m=min(1,max(0,s-i)),n=min(1,max(0,t-j)),k=4*(j*g.nu+i),q=k+4*g.nu,w0=(1-m)*(1-n),w1=m*(1-n),w2=(1-m)*n,w3=m*n,{data}=g // not a limit: keeps the reading inside the grid
-   const e=w0*data[k]+w1*data[k+4]+w2*data[q]+w3*data[q+4],f=w0*data[k+1]+w1*data[k+5]+w2*data[q+1]+w3*data[q+5],h=w0*data[k+2]+w1*data[k+6]+w2*data[q+2]+w3*data[q+6]
-   if(level){a+=weight*(e-a);b+=weight*(f-b);c+=weight*(h-c)}else{a=weight*e;b=weight*f;c=weight*h}
-  }
-  out[0]=a;out[1]=b;out[2]=c
-  return a!==0||b!==0||c!==0
+  if(!this.moved||!levels[0]||x*x+y*y+z*z>this.far)return false
+  movementAt(levels,x/this.width,y/this.depth,z,at)
+  out[0]=at[0];out[1]=at[1];out[2]=at[2]
+  return at[0]!==0||at[1]!==0||at[2]!==0
  }
  /** How the root of a loc has moved.
   * @param {string} id - name of the loc [none]
@@ -1545,7 +1641,7 @@ export class Scalp{
   */
  tell(place,hand,pull,by=null){
   const out=this.readings=this.blank(),count=this.ledger.counts(this.day)
-  out.lost={release:count.release,break:count.break,cut:count.cut+Object.keys(this.cuts).length}
+  out.lost={release:count.release,break:count.break,cut:count.cut}
   out.kind=hand?.kind??'none' // not a limit: the word for no hand
   if(!place)return
   const {site,center}=place,{sheet}=site,{report,e,mesh}=sheet,{normal}=mesh,d=[0,0,0],s=[0,0,0]
@@ -1556,7 +1652,7 @@ export class Scalp{
   out.slideMm=hypot(d[0]-up*n[0],d[1]-up*n[1],d[2]-up*n[2]);out.capMm=hypot(...s)
   out.balanceN=report.balanceN;out.failed=site.failed
   if(place.kind==='loc'){
-   const {bundle,body,patch}=site,share=bundle.loadShare()
+   const {bundle,neck,patch}=site,share=bundle.loadShare()
    out.loc=place.id;out.hairs=share.hairs;out.pulling=share.pulling;out.topTenthShare=share.topTenth;out.largestN=share.largest
    out.looseHairs=place.roots.left.loose;out.rootN=pull?.led?pull.tension*pull.share:report.leashN;out.pullN=pull?pull.led?pull.tension:report.leashN/pull.share:0 // not a limit: without a hand there is no pull
    if(pull?.led)out.handN=hypot(...pull.force)
@@ -1566,8 +1662,8 @@ export class Scalp{
     out.handN=hypot(...way.map((x,k)=>out.pullN*x/size+place.carried[k]))
    }
    out.standingN=hypot(...site.standing.subarray(0,3))
-   out.neckMm=[0,1,2].reduce((sum,k)=>sum+(body.shift[k]-patch.shift[k])*n[k],0)
-   out.turnDeg=2*Math.acos(max(-1,min(1,body.turn[0])))*180/Math.PI // not a limit: keeps rounding out of acos
+   out.neckMm=[0,1,2].reduce((sum,k)=>sum+(neck.shift[k]-patch.shift[k])*n[k],0)
+   out.turnDeg=2*Math.acos(max(-1,min(1,neck.turn[0])))*180/Math.PI // not a limit: keeps rounding out of acos
    out.gripMm=pull?.led?place.pulled?.slipMm??0:report.leashSlipMm;out.slipping=out.gripMm>0 // not a limit: before the first step of the loc engine nothing has slipped
   }else if(place.kind==='hair'){
    const {hair}=site
@@ -1606,7 +1702,7 @@ export class Scalp{
 
  // ---- Cutting and plucking ------------------------------------------------
 
- /** Cuts one hair or a whole loc.
+ /** Cuts one hair, or puts the scissors through a whole loc. What is left of the loc comes with `recut`.
   * @param {object} at - what is cut, and where
   * @param {string} at.kind - 'hair' or 'loc' [none]
   * @param {string} at.loc - name of the loc, or of the plot for a hair that stands in one [none]
@@ -1630,15 +1726,44 @@ export class Scalp{
    const place=this.sites.get('loc:'+loc),i=place?.roots.place[serial]??-1 // not a limit: not a root of the place under the hand
    if(i>=0)place.site.bundle.drop(i)
   }else{
-   const h=entry.strand
-   if(arcMm>=h.L)throw RangeError(loc+' is only '+h.L.toFixed(1)+' mm long')
-   const step=h.L/(h.line.length-1),r=h.radii?.[min(h.line.length-1,Math.round(arcMm/step))]??h.r // not a limit: guides of old cases have one radius
-   const area=Math.PI*r*r*this.restDensity/1000/fixed.fibreDensity,forceN=fixed.bundleCutBase+fixed.bundleCutScale*area**fixed.bundleCutExponent
-   event={type:'cut',loc,serial:null,hair:null,forceN,arcMm,day:this.day}
-   this.cuts={...this.cuts,[loc]:{arcMm,day:this.day}}
+   const h=entry.strand,long=h.cut?.[1]??h.L // not a limit: a loc that was never cut is as long as its guide
+   if(arcMm>=long)throw RangeError(loc+' is only '+long.toFixed(1)+' mm long')
+   event={type:'cut',loc,serial:null,hair:null,forceN:scissorsAt(wholeOf(h),arcMm,this.restDensity),arcMm,day:this.day}
   }
   this.events.push(event);this.quiet=false
   return event
+ }
+ /** Lets a loc go on with what a cut has left of it. Nothing moves at that moment: the root hairs still push with the weight of the longer loc, and from then on they lift the shorter one.
+  * @param {string} id - name of the loc [none]
+  * @param {object} h - guide of the part that is left on the head, result of `sectionOf` in cut.js [mm]
+  * @returns {undefined} the loc has a place of its own from now on, and all its poses are counted from its new place of rest
+  * @equation neck: o2 + s2 = o1 + s1 with o = m + r, so s2 = s1 + r1 - r2; q2 = q1 p1 p2^-1; m = middle of the neck of the whole loc, r and p = movement and turn from there to the place of rest before (1) and after (2) the cut
+  * @source geometry, site.js
+  * @limits cut-skin, site-tilt, scalp-old-places
+  */
+ recut(id,h){
+  this.weigh()
+  const key='loc:'+id,loc=this.locs.get(id)
+  let place=this.sites.get(key)
+  if(!place){
+   place=this.takeReady(key);this.sites.set(key,place);this.enter(place)
+   const at=this.built.cap.slide(loc.uv[0],loc.uv[1],[0,0,0]);place.glide={from:at,to:at.slice()}
+   place.owed=0
+   this.room(place)
+  }
+  const {shift:r,turn:p}=loc.strand.neck??{shift:[0,0,0],turn:[1,0,0,0]},{neck}=h,old=loc.rest // not a limit: a loc that was never cut rests where its hairs were tied
+  for(const at of new Set([loc.from,loc.to,loc]))if(at){
+   at.shift=at.shift.map((x,k)=>x+r[k]-neck.shift[k])
+   at.turn=afterTurn(afterTurn(at.turn,p),neck.turn,-1)
+  }
+  turnMatrix(loc.turn,loc.matrix);loc.moved=this.moved=true
+  this.fit(place,h)
+  Object.assign(loc,{strand:h,origin:place.origin,rest:place.load,before:null})
+  place.sleeps=null;place.home=false
+  // What the scalp carried while it slept was the longer loc at its own rest.
+  const kept=this.kept?.get(id)
+  if(kept)this.kept.set(id,kept.map((x,k)=>x-old.force[k]+loc.rest.force[k]))
+  this.quiet=false
  }
  /** Pulls one hair along its own direction until something gives.
   * @param {object} world - the case without a hand [as in `step`]
@@ -1671,10 +1796,10 @@ export class Scalp{
   * @limits none; the hand is stored as well, so a run goes on exactly, but the next step decides whether it still holds
   */
  snapshot(){
-  const {parts,locs,sites,active,moved,part,owed,solved,quiet,kept,poses,last,next,cuts,ledger,readings,finger}=this
+  const {parts,locs,sites,active,moved,part,owed,solved,quiet,kept,poses,last,next,ledger,readings,finger}=this
   // Which bare windows there are decides where the next single hair is pulled.
   const windows=this.ready.filter(place=>place.kind==='hair').map(({key,center,give,site})=>({kind:'hair',key,center,give:site?site.give:give}))
-  if(!parts)return {ledger:ledger.toJSON(),cuts:{...cuts},windows}
+  if(!parts)return {ledger:ledger.toJSON(),windows}
   /** Copy of one grid of movements.
    * @param {(object|null)} level - entry of `levels` [mm]
    * @returns {(object|null)} the same with numbers of its own [mm]
@@ -1683,7 +1808,7 @@ export class Scalp{
    * @limits none
    */
   const copy=level=>level&&{...level,data:level.data.slice()}
-  return {ledger:ledger.toJSON(),cuts:{...cuts},windows,active,moved,part,span:this.span,slow:this.slow,owed,solved,quiet,slid:this.slid,finger:structuredClone(finger),readings:structuredClone(readings),kept:kept?Array.from(kept,([id,f])=>[id,f.slice()]):null,
+  return {ledger:ledger.toJSON(),windows,active,moved,part,span:this.span,slow:this.slow,owed,solved,quiet,slid:this.slid,finger:structuredClone(finger),readings:structuredClone(readings),kept:kept?Array.from(kept,([id,f])=>[id,f.slice()]):null,
    poses:poses.map(p=>p&&{dt:p.dt,now:Array.from(p.now,([id,x])=>[id,x.slice()])}),cap:parts.cap.snapshot(),last:last.map(copy),next:next.map(copy),
    locs:Array.from(locs.values(),({id,origin,rest,from,to,now,before=null,stays=null,held=null})=>({id,origin:Array.from(origin),rest:structuredClone(rest),from:structuredClone(from),to:structuredClone(to),now:now?.slice()??null,before:structuredClone(before),stays:structuredClone(stays),held:structuredClone(held)})), // not a limit: before the first balance nothing is known
    sites:Array.from(sites.values(),({key,kind,id=null,owner=null,serial=null,center,pore=null,site,root=null,took=null,owed:late,lead=false,asked=false,snap=false,home=false,sleeps=null,glide=null,pulled=null,known=null,full=false})=>({key,kind,id,owner,serial,center,pore,root:site.hair?structuredClone(root):null,give:site.give,took:structuredClone(took),owed:late,lead,asked,snap,home,sleeps:structuredClone(sleeps),glide:structuredClone(glide),pulled:structuredClone(pulled),known:structuredClone(known),full,state:site.snapshot()}))}
@@ -1696,7 +1821,7 @@ export class Scalp{
   * @limits needs the same locs, settings and head
   */
  restore(saved){
-  this.rest();this.ledger=createLedger(saved.ledger);this.cuts={...saved.cuts}
+  this.rest();this.ledger=createLedger(saved.ledger)
   this.ready=[...this.ready.filter(place=>place.kind==='loc'),...(saved.windows??[]).map(stub=>this.ready.find(place=>place.key===stub.key&&place.site)??{...stub})] // not a limit: files from before the windows were named have none
   if(!saved.cap)return
   const {cap}=this.built
@@ -1728,6 +1853,8 @@ export class Scalp{
    const loc=this.locs.get(id);if(loc)Object.assign(loc,{origin:origin.slice(),rest:structuredClone(rest),from:structuredClone(from),to:structuredClone(to),now:now&&now.slice(),before:structuredClone(before),stays:structuredClone(stays),held:structuredClone(held)})}
   const place=this.sites.get(this.active)
   if(place){const before=this.last[1];this.window(place);this.last[1]=before}
+  // Before the movement of the skin had maps of its own, files held it on a map of u and v. It is read off the skin once more.
+  if([...this.last,...this.next].some(level=>level&&!level.half)){this.next=[this.wide(),place?this.fine(place):null];this.last=this.next.slice()}
   this.blend(this.part?this.part/this.span:1) // not a limit: part 0 means that the last balance is reached
   this.rising=this.part>0
  }
