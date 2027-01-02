@@ -51,9 +51,9 @@ test('full: locs on a part of the head only', async ({app}) => {
   await expect(app.page.getByText(new RegExp(`^${30 - kept} locs · about`))).toBeVisible({visible: !app.phone})
   // Every section of the head is drawn, some with a loc and some with short hair.
   const drawn = await app.look(() => lab.viewer.hair.locs.map(l => l.info.length)); expect(drawn.filter(mm => mm < 12).length).toBe(kept)
-  // Longer hair beside the locs, and back to locs all over.
-  await app.use('hair.restMm'); await app.look(() => lab.undo()); await app.look(() => lab.undo()); await app.still()
-  await expect(today).toHaveCount(0); await expect(rest).toHaveCount(0); expect(await short()).toBe(0)
+  // One step back there are locs all over again, and one step on the hair is short again. Then its length can be chosen.
+  await app.look(() => lab.undo()); await app.still(); await expect(today).toHaveCount(0); await expect(rest).toHaveCount(0); expect(await short()).toBe(0)
+  await app.look(() => lab.redo()); await app.still(); expect(await short()).toBe(kept); await app.use('hair.restMm')
 })
 
 // Somebody who leaves the hair alone has no parts, and the locs are of very different size.
@@ -66,7 +66,7 @@ test('full: a head without parts', async ({app}) => {
   // There is no part that could stray, and another head has other pieces.
   await expect(app.row('hair.partStray')).toHaveCount(0)
   // The older locs always stand in parts.
-  await app.toggle('hair.on', false); expect(await app.value('pattern')).toBe(0); await expect(none).toHaveCount(0)
+  await app.toggle('hair.on', false); expect(await app.value('pattern')).toBe(3); await expect(none).toHaveCount(0)
 })
 
 // More locs than the older kind can have, and fewer.
