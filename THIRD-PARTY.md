@@ -6,11 +6,11 @@ Everything listed here stays under its own license. The rest of LocLab is under 
 
 | What | Where | License |
 | --- | --- | --- |
-| [African Man Head](https://mint.gg/free-3d-models/african-man-head) by Mint, made with its model generator | `mint.glb`, and everything worked out from its shape or its pictures: `sim-engine.js`, and in `lab/` `data.js`, `skin.cjs`, `skin-correction.js`, `fuzz.js`, `previous-engine.cjs`, `head/color.webp`, `head/normal.webp`, `scalp/head-radii.js`, `shape/template-data.js` | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| [African Man Head](https://mint.gg/free-3d-models/african-man-head) by Mint, made with its model generator | `mint.glb`, and everything worked out from its shape or its pictures: `sim-engine.js`, and in `lab/` `data.js`, `skin.cjs`, `skin-correction.js`, `fuzz.js`, `previous-engine.cjs`, `head/color.webp`, `head/normal.webp`, `scalp/head-radii.js`, `shape/template-data.js`. A few other files hold single measurements of it | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
 | Components from [shadcn/ui](https://ui.shadcn.com/), changed | `src/components/ui/` | MIT, [text below](#shadcnui) |
 | Means, spreads and correlations of head sizes from [ANSUR II](https://apps.dtic.mil/sti/pdfs/ADA611869.pdf), a survey of US Army personnel (NATICK/TR-15/007). No values of single people | `lab/shape/population-data.js` | Approved for public release, distribution unlimited |
 | MurmurHash3 by Austin Appleby, in JavaScript and C | `lab/hair/random.js`, `lab/hair/checksum.js`, `lab/hair/days.c`, `lab/shape/population.js`, its last step in `lab/section-key.js` | Public domain |
-| Other short published formulas for mixing numbers: PCG 3D (Jarzynski and Olano, [Hash Functions for GPU Rendering](https://jcgt.org/published/0009/03/02/), 2020), FNV-1a (Fowler, Noll and Vo), mulberry32 | `lab/scalp/shader-chunks.js`, `lab/scalp/evidence.js`, `lab/scalp/ledger.js`, `src/viewer/camera.test.mjs` | A few lines each, written from the published formulas |
+| Other short published formulas for mixing numbers: PCG 3D (Jarzynski and Olano, [Hash Functions for GPU Rendering](https://jcgt.org/published/0009/03/02/), 2020), FNV-1a (Fowler, Noll and Vo), mulberry32 | `lab/scalp/shader-chunks.js`, `lab/scalp/evidence.js`, `lab/scalp/ledger.js`. mulberry32 is in several files, such as `sim-engine.js` and `lab/design.js` | A few lines each, written from the published formulas |
 | Everything that is built into the two offline files | `LocLab.html`, `TwoLocs.html` | See the next part |
 
 The pictures and films in `media/` were made with LocLab and with Blender.
