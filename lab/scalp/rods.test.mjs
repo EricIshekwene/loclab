@@ -9,7 +9,7 @@ import '../../sim-engine.js'
 import {Simulation} from '../simulation.js'
 import {hairSquare,locStiffness} from './carry.js'
 import {defaults} from './evidence.js'
-import {springOf} from './grip.js'
+import {slipAt,springOf} from './grip.js'
 import {Rod,Rods,atHome,carryAcross,choices,firmness,limits,strain} from './rods.js'
 
 const {abs,atan2,cos,hypot,max,min,sin,sqrt,PI}=Math
@@ -148,6 +148,15 @@ test('a loc whose numbers break stands still for one step and spoils nothing els
 
 // ---- The locs of the simulator ----
 
+test('a loc whose weight or stiffness is no number is refused by its name',()=>{
+ const {make,strands:[h]}=caseOf('pair'),own=()=>({mass:h.line.map(()=>1e-2),bend:h.line.map(()=>10)})
+ assert.ok(make([{...h,inside:own()}]).massKg>0)
+ for(const [key,word] of [['mass','weight'],['bend','stiffness']])for(const wrong of [NaN,Infinity,-1]){
+  const inside=own();inside[key][9]=wrong
+  assert.throws(()=>make([{...h,inside}]),RangeError(`The ${word} of loc ${h.id} is not a number.`))
+ }
+})
+
 test('all 134 locs hold their drawn shape, and every one swings back after a push',()=>{
  const {strands,settings}=caseOf('head')
  for(const h of strands){
@@ -187,6 +196,84 @@ test('a saved moment goes on in the same way, number for number',()=>{
  const copy=structuredClone(strands.map(({_mat,_start,...rest})=>rest)),other=make(copy)
  for(let i=0;i<60;i++){rods.step(1/90);other.step(1/90)}
  assert.deepEqual(copy.map(s=>s.line),strands.map(s=>s.line))
+})
+
+test('the last small move of a loc that falls asleep reaches its line, also right after a saved moment',()=>{
+ // Heavier than when it was laid, a loc falls asleep beside its place. A saved moment wakes it, and in the next step it sleeps again after a move of less than a thousandth of a millimetre.
+ const {strands,settings,make}=caseOf('pair'),rods=make(strands),h=strands[0],rod=rods.byId.get(h.id),beside=()=>max(...h.line.map((p,j)=>max(...p.map((x,c)=>abs(x-rod.x[3*j+c])))))
+ settings.gravity=13
+ let steps=0,slept=0,again=0
+ while(slept<12&&steps++<3000){
+  const saved=slept>0;if(saved)rods.checkpoint()
+  const was=rod.awake;rods.step(1/90)
+  if(was&&!rod.awake){slept++;if(saved)again++}
+  assert.equal(beside(),0,'the line is not where the loc is, step '+steps+', fallen asleep '+slept+' times')
+ }
+ assert.ok(slept===12&&again>4&&!rod.settled,`fallen asleep ${slept} times, ${again} times in the step after a saved moment`)
+})
+
+test('within a step the hand goes evenly from where it was to where it is',()=>{
+ // A hand that jumps to its new place at the start of every step tugs at the loc 90 times a second. In a hard pull its free end then whips four times as fast.
+ const halves=even=>{
+  const {strands,settings}=caseOf('pair'),h=strands[0],count=strands.reduce((s,t)=>s+2*t.line.length,0),start=h.rest[20],places=[];let last=null
+  // Without "handOf" nobody tells the rods where the hand was: it jumps.
+  const facade={lift:()=>false,rootOf:()=>null,neckOf:()=>null,stirs:()=>false,...even?{handOf:id=>id===h.id?last:null}:{},most:0,swept:0}
+  const rods=new Rods({strands,settings,base:{gravity:9.81,stiffness:settings.stiffness,density:settings.density},scalp:defaults(),facade,ground:engine.ground(strands,null,count),links:engine.links(strands,settings),stemOf:()=>settings.growth+choices.stem}),rod=rods.byId.get(h.id),{piece}=rods
+  const held=()=>Array.from(rod.x.subarray(60,63)),before=held()
+  rods.piece=(...now)=>{piece.apply(rods,now);places.push(held())}
+  for(let i=1;i<=12;i++){const target=start.map((x,c)=>x+[2,0,.5][c]*i);rods.step(1/90,undefined,undefined,{id:h.id,index:20,target});last=target}
+  assert.equal(rods.mended,0);assert.equal(places.length,12*choices.parts)
+  // How far the held point goes in the first and in the second half of a step, once the pull is steady, and in the very first step.
+  const way=k=>hypot(...places[k].map((x,c)=>x-(places[k-1]??before)[c]))
+  return [0,1].map(half=>[6,7,8,9,10].reduce((sum,i)=>sum+way(2*i+half),0)/5).concat(way(0),way(1))
+ }
+ const jumps=halves(false),even=halves(true),told=list=>list.map(x=>x.toFixed(2)).join(' and ');console.log(`way of the held point in the halves of a step: ${told(jumps.slice(0,2))} mm behind a hand that jumps, ${told(even.slice(0,2))} behind an even one. In the first step: ${told(jumps.slice(2))}, and ${told(even.slice(2))}`)
+ assert.ok(jumps[0]>3*jumps[1],'with jumps: '+jumps);assert.ok(even[0]<1.3*even[1]&&even[1]<1.3*even[0],'evenly: '+even)
+ // A hand that has just taken the loc starts where it took it, not where it goes.
+ assert.ok(even[2]<.6*jumps[2]&&even[2]<1.3*even[3],'in the first step: '+even.slice(2)+', with a jump '+jumps.slice(2))
+})
+
+test('the skin is read again at a place that has moved along it, and only there',()=>{
+ // Under a loc the skin counts as flat. A tight loc moves by millimetres in one piece of time, and there the head has turned away.
+ const {strands,make}=caseOf('head'),rods=make(strands),{ground}=rods,free=p=>ground.gap(p)
+ let moved=0,same=0,worst=0
+ for(const rod of rods.byId.values()){
+  rods.feel(rod,1/180,.5)
+  const near=[];for(let p=2*rod.stem+1;p<=2*rod.n;p++)if(rod.gap[p]<.5)near.push(p)
+  if(!near.length)continue
+  const old=rod.gap.slice(),p=near[0],n=Array.from(rod.face.subarray(3*p,3*p+3)),side=unit([n[1],-n[0],0]),home=rod.x.slice()
+  /** Shifts the loc as a whole, looks again and puts it back. Gives the largest difference between what was read and the true distance at the places that are near. */
+  const shift=way=>{
+   for(let i=0;i<rod.x.length;i+=3)for(let c=0;c<3;c++)rod.x[i+c]=home[i+c]+way[c]
+   rod.path+=hypot(...way);rods.again(rod)
+   let off=0;for(const q of near){const spot=rods.spotOf(rod,rod.x,q,[0,0,0]),far=free(spot)-rods.radiusOf(rod,q);if(far<.8)off=max(off,rod.gap[q]===Infinity?9:abs(rod.gap[q]-far))}
+   rod.x.set(home);return off
+  }
+  // 1 mm along the skin: still the old planes. 6 mm: new ones, which tell the true distance.
+  shift(side);assert.deepEqual(rod.gap,old,rod.id+': read again after 1 mm');same++
+  worst=max(worst,shift(side.map(v=>6*v)));moved++
+  rods.feel(rod,1/180,.5)
+  // Straight out of the plane by 3 mm the plane stays the same.
+  const q=near[0],a=Array.from(rod.face.subarray(3*q,3*q+3)),gap=rod.gap[q];shift(a.map(v=>-3*v));assert.equal(rod.gap[q],gap,rod.id+': read again straight below')
+ }
+ assert.ok(moved>10&&same===moved,moved+' locs lie on the head');assert.ok(worst<.5,'the distance read is off by '+worst+' mm')
+})
+
+test('a loc slips through the fingers as far as they cannot hold what pulls before them against what pulls behind them',()=>{
+ const {strands,make}=caseOf('pair'),rods=make(strands),h=strands[0],rod=rods.byId.get(h.id),{n}=rod,at=Array.from(rod.x.subarray(60,63)),{most}=rods.handAt(rod,{index:20,target:at})
+ /** The hand is 3 mm further away than it can pull the loc. Gives the way that slips, and the joint in the hand after it. */
+ const slip=(before,behind,index=20,way=[1,0,0])=>{
+  const i=3*index,much=slipAt(rods.handAt(rod,{index,target:at}).stiff,most),grab={index,target:[0,1,2].map(c=>rod.x[i+c]+(much+3)*way[c]),slid:0,all:0,slips:true}
+  rod.pull.fill(0);rod.pull[index-1]=before*most;if(index<n)rod.pull[index+1]=behind*most
+  const told=rods.slide(rod,grab);assert.ok(abs(told-grab.slid)<1e-12);return [grab.slid,grab.index]
+ }
+ // All of the pull arrives before the fingers: 3 mm slip, whichever way the loc points behind them, also when it is folded in the hand.
+ const along=unit([0,1,2].map(c=>rod.x[60+c]-rod.x[57+c]))
+ for(const way of [along,along.map(v=>-v),[0,0,1]]){const [mm,index]=slip(1,0,20,way);near(mm,3,1e-9,'slip [mm]');near((index-20)*rod.long[20],3,1e-9,'joint in the hand')}
+ // As tight behind the hand as before it: nothing for the fingers to hold. Half of it behind them: half of the way.
+ assert.deepEqual(slip(1,1),[0,20]);near(slip(1,.5)[0],1.5,1e-9,'half the slip [mm]')
+ // It never slips towards the root, and at the tip there is nothing left that could slip.
+ assert.deepEqual(slip(0,1),[0,20]);assert.deepEqual(slip(1,0,n),[0,n])
 })
 
 // ---- The pull of the video ----

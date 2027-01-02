@@ -71,8 +71,26 @@ export const limits = [
   {id: 'square-file', where: 'Square.restore, checkOut', what: 'A file may leave out what was not used: loose hairs, lost hairs, the thickness of the hand. Names, sizes, lengths and numbers of every hair that was out are checked.', why: 'Small files stay readable.', effect: 'A file that says something impossible is turned down as a whole.', evidence: 'derived'},
   {id: 'square-most', where: 'Square.others, checkOut', what: 'One hair is out at a time. When the next one is taken, the hair before goes back among the others. A file may hold up to 32.', why: 'It stands in its own place by then, and a hair that lies among its neighbours needs no solver.', effect: 'A hair that still swings when the next one is taken is in its place at once. It swings for less than a second after a hand has let go. What happened to it, a cut or a snap, stays.', evidence: 'derived'},
 ]
+/** The same for somebody who looks at the view: only what can be seen or felt there, in plain words. `limits` has the whole list, with the reasons.
+ * @type {object[]} entries {id, of, what, effect}; of = the entries of `limits` that it sums up [none]
+ * @equation none, bookkeeping
+ * @source this file
+ * @limits see limits
+ */
+const told = [
+  {id: 'hold', of: ['square-single'], what: 'The hairs don’t hook or hold each other.', effect: 'A pulled hair takes no neighbour along, except through the skin. On a real head with tight coils some would come along, and the root would feel less of the pull.'},
+  {id: 'patch', of: ['square-solved', 'square-repeat', 'square-flat'], what: 'How the hairs lie was worked out for one kind of tight coil at a usual density, on a flat patch of 8 mm that repeats.', effect: 'Looser, thinner or denser hair is the same hair made wider or lower. Here and there two hairs run through each other.'},
+  {id: 'short', of: ['square-lower'], what: 'Short and cut hair lies like the lower part of long hair.', effect: 'It stands a little more upright than it should.'},
+  {id: 'still', of: ['square-rest', 'square-ride'], what: 'Only the hair in your hand and loose hairs hang and swing.', effect: 'Standing hairs move with the skin under them. They keep their shape when the head turns or the gravity changes.'},
+  {id: 'gap', of: ['square-gap'], what: 'The neighbours stay where they are when a hair has gone.', effect: 'Its place stays open.'},
+  {id: 'rise', of: ['square-tent'], what: 'Nobody has measured on a scalp how high the skin rises under one pulled hair.', effect: 'The height follows from hairs that were pulled on forearms, and from a suction test on the head. At the crown it is 0.4 mm for a pull of 2 g and 1.4 mm for 10 g.'},
+  {id: 'even', of: ['square-cut'], what: 'All hair has the same length on day 0.', effect: 'From then on every hole keeps its own time, so the ends get uneven.'},
+  {id: 'care', of: ['square-care'], what: 'Of the care on certain days, only cutting, a sudden shedding and the birth of a child change this hair.', effect: 'After a wash or a night it lies as before.'},
+  {id: 'square', of: ['square-place'], what: 'A hair that was pulled out is missing only in the square where it was pulled.', effect: 'Another square over the same place shows it. Back in the first one, its hole is still empty.'},
+  {id: 'one', of: ['square-most', 'square-over'], what: 'One hair is out at a time.', effect: 'When you take another one, the first goes back to its place. If it was cut or has snapped, it stays so.'}
+]
 
-const {abs, floor, hypot, max, min, round, sqrt} = Math
+const {PI, abs, floor, hypot, max, min, round, sqrt} = Math
 const step = 1 / 90
 // Names of the phases as lab/cycles.js has them, in the order of lab/hair/clock.js.
 const phaseWords = ['anagen', 'catagen', 'telogen', 'telogen', 'empty']
@@ -325,8 +343,9 @@ export class Square extends Simulation {
   checked(settings) {
     const all = super.checked(settings)
     for (const {key, label, unit: of, value, min: low, max: high, step: pace} of squareSettings) {
-      const x = settings[key] ?? value, n = (x - low) / pace
-      check(Number.isFinite(x) && x >= low && x <= high && abs(n - round(n)) < 1e-6, `${label} can be ${low} to ${high} ${of}.`)
+      const x = settings[key] ?? value, n = (x - low) / pace, angle = of === 'rad', range = angle ? `${round(low * 180 / PI)}° to ${round(high * 180 / PI)}°` : `${low} to ${high} ${of}`
+      // A place may lie anywhere between the ends, the slider only goes to it in whole degrees. The page sends six decimals, so its ends can lie that much outside.
+      check(Number.isFinite(x) && x > low - 1e-6 && x < high + 1e-6 && (angle || abs(n - round(n)) < 1e-6), `${label} can be ${range}.`)
       all[key] = x
     }
     return all
@@ -404,18 +423,19 @@ export class Square extends Simulation {
    */
   adopt(other) {
     const next = this.dressed({...other.settings, patch: true}), same = Object.keys(next).every(key => next[key] === this.settings[key])
-    if (!same) { this.halt(); this.mark(); this.keepCare(next) }
+    // The list of care comes from the other view. Only the hairs that are missing here belong to the square.
+    if (!same) { this.halt(); this.mark(); this.keepLost() }
     this.take(other)
     if (same) this.touch('state'); else this.generate()
     return !same
   }
   /** What this view leaves out, for the screen.
-   * @returns {object[]} `limits` of this file [none]
+   * @returns {object[]} `told`, in plain words [none]
    * @equation none, bookkeeping
    * @source this file
    * @limits none
    */
-  leftOut() { return limits }
+  leftOut() { return told }
   /** Starts again with usual values, those of the square included.
    * @param {number} stage - stage of the locs of this head, see lab/settings.js [none]
    * @param {boolean} everything - as in `Simulation.loadPreset` [none]
@@ -436,7 +456,7 @@ export class Square extends Simulation {
   /** Moves the square to another place of the head. One step to undo.
    * @param {(string|number[])} place - name of one of `regions`, or its middle from side to side and from front to back [rad]
    * @returns {undefined} changes the case
-   * @equation rounded to the steps of the two settings, 0.01 rad or about 1 mm
+   * @equation rounded to 0.01 rad, which is about 1 mm
    * @source this file
    * @limits square-place
    */
@@ -982,17 +1002,21 @@ export class Square extends Simulation {
     const head = this.head()
     living.carry(released)
     advanceReleased(released, [{id: squareId}], head, gravity, hair)
-    /** Keeps a loose hair out of the head.
-     * @param {number[]} x - place of a point [mm]
-     * @param {number} r - its radius [mm]
-     * @returns {(number[]|null)} as `touch` of the loc engine [mm]
-     * @equation none, bookkeeping
-     * @source sim-engine.js
-     * @limits none
-     */
-    const touch = (x, r) => this.engine.touch([], x, r, this.facade)
-    living.fall({before, head, gravity, dt: step, hand: piece, touch})
+    living.fall({before, head, gravity, dt: step, hand: piece, touch: this.clearOf.bind(this)})
     return lost
+  }
+  /** Moves a round thing out of the head, as far as it is in it.
+   * @param {number[]} x - its middle, changed in place [mm]
+   * @param {number} r - its radius; 0 for a single hair in a hand [mm]
+   * @returns {number} how deep it was in the skin, 0 when it did not touch it [mm]
+   * @equation as `Simulation.clearOf`, on the whole head around the square
+   * @source sim-engine.js
+   * @limits none
+   */
+  clearOf(x, r = 0) {
+    // Only the size of the head: the whole settings would be taken for a loc on a cut-out piece.
+    const {width, depth} = this.settings
+    return this.engine.touch([{width, depth}], x, r, this.facade)
   }
 
   // ---- Undo and saved cases -------------------------------------------------------------

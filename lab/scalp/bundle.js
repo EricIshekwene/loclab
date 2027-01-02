@@ -574,7 +574,7 @@ export function createBundle({records,anchors,contour,chord=null,settings,sheetG
   * @param {number[]} options.moment - its moment about the neck centre [N mm]
   * @param {number} options.handN - pull of the hand [N]
   * @param {number} options.gripN - pull at which the hand slips along the loc [N]
-  * @param {Function} options.resolve - own solver, called with the events so far after every failure; returns {extension, handN}: distance of every hair in its balance and pull of the hand [mm, N]
+  * @param {Function} options.resolve - own solver, called with the events so far after every failure; returns {extension, handN, enough}: distance of every hair in its balance, pull of the hand, and true when no further hair shall fail in this call [mm, N, none]
   * @param {Float64Array} options.extension - distance of every hair in the balance your solver stands in now; without it the pulls of the last call of `law` count [mm]
   * @param {number} options.most - largest number of events [none]
   * @param {number} options.perSolve - failures between two solves [none]
@@ -596,6 +596,7 @@ export function createBundle({records,anchors,contour,chord=null,settings,sheetG
    if(resolve){
     const told=resolve(events)??{} // not a limit: a solver may return nothing
     handN=told.handN??handN // not a limit: a solver without a hand keeps the number it was given
+    events.capped=!!told.enough
     if(told.extension)ties.at(told.extension,tension,stiffness,{offset,alive})
    }else{
     if(settle(force,moment).missingN>rough*hypot(...force))events.unsettled++
@@ -620,8 +621,8 @@ export function createBundle({records,anchors,contour,chord=null,settings,sheetG
     if(Number.isNaN(tension[i]))throw Error(`The pull of hair ${i} is not a number`)
     if(alive[i]&&tension[i]>strength[i])over.push(i)
    }
-   if(!over.length)return events
-   if(events.length>=most){events.capped=true;events.stillOver=over.length;return events}
+   if(!over.length){events.capped=false;return events}
+   if(events.length>=most||events.capped){events.capped=true;events.stillOver=over.length;return events}
    over.sort((a,b)=>tension[b]/strength[b]-tension[a]/strength[a]||a-b)
    for(const i of over.slice(0,perSolve)){
     const snaps=hairs.breakN[i]<hairs.hold[i]
@@ -820,7 +821,7 @@ export const limits=[
  {id:'bundle-tiny-turn',where:'move, tangent',what:'For turns below 1e-9 rad (movement) and 1e-3 rad (stiffness) the first terms of the series stand for the exact formula.',why:'The exact formula divides nothing by nothing there.',effect:'Below rounding for the movement, below one millionth for the stiffness.',evidence:'derived'},
  {id:'bundle-fail-order',where:'fail',what:'The hair with the largest pull over strength fails first. Slip of the hand is judged before the hairs.',why:'Under a growing pull this is the first one to reach its strength when all pulls grow in step.',effect:'With a large overload in one step the order of two close hairs may be swapped. `tear` finds the exact order.',evidence:'derived'},
  {id:'bundle-rough',where:'fail, tear, rough',what:'While hairs fail one after another, a balance within 1 % of the load is good enough. `unsettled` counts the solves that missed even that.',why:'When only the last hair or two hold, the loc can spin round them freely and no exact pose exists.',effect:'Concerns the last hairs of a root that is torn out completely. In all other cases the balance is met to 1e-7.',evidence:'derived'},
- {id:'bundle-fail-count',where:'fail',what:'`most` and `perSolve` cap the failures per call and per solve. As delivered there is no cap: one failure per solve until nothing is overloaded.',why:'A caller may have to keep a frame short.',effect:'When the cap stops the call, `capped` is true and `stillOver` tells how many hairs are still overloaded.',evidence:'derived'},
+ {id:'bundle-fail-count',where:'fail',what:'`most` and `perSolve` cap the failures per call and per solve, and a solver of the caller can end the call with `enough`. As delivered there is no cap: one failure per solve until nothing is overloaded.',why:'A caller may have to keep a frame short.',effect:'When the cap stops the call, `capped` is true and `stillOver` tells how many hairs are still overloaded.',evidence:'derived'},
  {id:'bundle-jerk',where:'fail, tear',what:'After a failure the load is shared anew in balance. The short jerk of a snapping hair is left out.',why:'The jerk lasts milliseconds and was not measured.',effect:'Real failures may come in slightly larger bursts.',evidence:'assumption'},
  {id:'bundle-reach',where:'createBundle',what:'The lever arm used to compare moments with forces is at least 1 mm.',why:'It must not be zero when all hairs end in one point.',effect:'Changes when the solver stops, not what it finds.',evidence:'derived'},
  {id:'bundle-small',where:'loadShare',what:'A hair counts as pulling from 0.1 mN on.',why:'A sum needs a line between loaded and loose.',effect:'Changes the count of pulling hairs only.',evidence:'assumption'}

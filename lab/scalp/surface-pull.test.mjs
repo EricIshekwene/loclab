@@ -55,6 +55,20 @@ for(let n=0;n<8;n++){
  const next=pulled.loosen(surface,k+1,world);pulled.put(next.id,next);assert.ok(next.last&&!record.last);pulled.step({strands:[h],head,gravity:9.81,dt:1/90});assert.deepEqual(pulled.records.map(r=>r.id),[next.id])
 }
 
+// 3a. A hand that is quicker than a step of the simulation: it takes the next hair, or the same one again, before a step has passed in which it was open.
+for(let n=0;n<4;n++){
+ const k=Math.floor((n+.5)/4*surface.from.length),{pulled,record:first,middle}=take(k),whole=free(first),step=snag=>pulled.step({strands:[h],head,gravity:9.81,dt:1/90},snag)
+ const one=pulled.grab(first,0,middle,h.line),parts=first.parts.length,hands=first.held.length;step({id:first.id,target:one.place})
+ const again=pulled.grab(first,parts-1,1,h.line)
+ assert.equal(first.parts.length,parts,'a loop stays one loop, also when it is taken twice');assert.equal(first.held.length,hands);near(free(first),whole,1e-6,'length of the hair after the second grip')
+ step({id:first.id,target:again.place});assert.equal(first.held.length,hands)
+ const next=pulled.loosen(surface,k+1,world);pulled.put(next.id,next)
+ const two=pulled.grab(next,0,next.parts[0].state.line.length>>1,h.line),held=next.held.length;assert.ok(first.held,'no step has passed yet')
+ step({id:next.id,target:two.place})
+ assert.equal(first.held,null,'the hand has left the first hair');assert.equal(first.parts.length,1);assert.equal(next.held?.length,held,'the hand keeps the hair that it took last')
+ assert.ok(pulled.plan(next,two.place,{h,settings,lifts:()=>.01,readings:still}).snag)
+}
+
 // 3b. A hair that is pulled across its loc, or right round it, lies on the loc. No point of it gets inside, and the hand has it all the time.
 {
  let most=0,turned=0

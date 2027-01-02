@@ -14,13 +14,13 @@
 //
 // Lengths in mm, forces in N, time in s, places in head axes. Nothing here is a
 // statement about what is good or bad for a person.
-import {pointPull,springOf,Taut} from './grip.js'
+import {pointPull,pushesBack,springOf,Taut} from './grip.js'
 import {Cap} from './cap.js'
 import {hairSquare,headMap,locLoad,locStiffness,ownStiffness,ownWeight,pullWay,wetDensity} from './carry.js'
 import {checkSettings,constantsOf} from './evidence.js'
 import {rootRecords} from './follicle.js'
 import {createLedger} from './ledger.js'
-import {scalpPoint,slideTaper,tissueAt} from './regions.js'
+import {blocksOf,scalpPoint,slideTaper,tissueAt} from './regions.js'
 import {pointAt,reachOf,rootsOf} from './roots.js'
 import {Neck} from './neck.js'
 import {Site,hairTies} from './site.js'
@@ -173,7 +173,7 @@ export class Scalp{
  get built(){
   if(!this.parts){
    const {surface,settings,width,depth}=this
-   const map=headMap({surface,middle:headMiddle,reach:headReach,width,depth,boxes:this.boxes})
+   const map=headMap({surface,middle:headMiddle,reach:headReach,width,depth,boxes:this.boxes,deep:this.boxes&&blocksOf([{patch:true,patchBoxes:this.boxes}],settings)})
    const cap=new Cap({surface,slideTaper,settings,reach:headReach,middle:headMiddle})
    this.parts={map,cap,fresh:cap.snapshot()}
    // Further out than this no loc can touch the skin.
@@ -424,7 +424,9 @@ export class Scalp{
   const {site}=place
   site.sheet.cap=null
   if(place.kind==='hair'){site.untieHair();place.id=place.owner=place.serial=place.pore=place.root=null}
-  site.regain();site.restore(place.fresh);place.took=null;place.owed=0
+  site.regain();site.restore(place.fresh);place.owed=0
+  // Nothing of the hand that held it last stays, or the next hand would start from where that one was.
+  place.took=place.carried=place.pulled=place.known=null;place.full=false
   place.lead=place.asked=place.calls=place.snap=place.home=false;place.sleeps=place.neck=null
   this.ready.push(place)
   const alike=this.ready.filter(other=>other.kind===place.kind)
@@ -1028,6 +1030,14 @@ export class Scalp{
   place.pulled=pull
   if(readings.kind==='loc'&&readings.loc===id)Object.assign(readings,{pullN:pull.tension,handN:hypot(...pull.force),gripMm:pull.slipMm,slipping:pull.slipMm>0})
  }
+ /** Where was the hand that holds a loc at the end of the last step?
+  * @param {string} id - name of the loc [none]
+  * @returns {(number[]|null)} its place; null when it has just taken the loc, or when the loc does not lead its neck [mm]
+  * @equation none, what `pulls` was told
+  * @source rods.js
+  * @limits none
+  */
+ handOf(id){return this.sites.get('loc:'+id)?.pulled?.target??null} // not a limit: nobody held the loc
  /** May a loc slip through the fingers in this step?
   * @param {string} id - name of the loc [none]
   * @returns {boolean} true when the skin has found its balance with the hand in this very step, or when it has found one in which the loc slips
@@ -1076,9 +1086,9 @@ export class Scalp{
   * @param {object} hand - what the hand does now [as in `step`]
   * @param {number} dt - time since the last balance [s]
   * @returns {object} {way, share, maxN, led, tension, force, rod}: way, share and maxN as from `holdLoc`; tension = pull in the loc at the hand, force = force of the hand on the loc at the end of the last step [N]; rod = {leash, load, stiff, to, far}, or null as long as the loc has not told how it pulls: the leash of `tether` with its `law`, see `Taut` in grip.js; load = what the loc puts on its neck besides the leash [N, N mm]; stiff = how that changes when the neck moves, 6 x 6 [N/mm, N, N mm]
-  * @equation the loc as a whole puts load L on its neck and answers a movement of it with -S times the movement (`answer` in rods.js). The leash gets the part along the line to the hand: pull T = L . d and stiffness d^T S d. What is left, L - its load and S - its stiffness, stays as it is during the balance. So the skin feels exactly L and S at the start, and the law of the hand on the way
+  * @equation the loc as a whole puts load L on its neck and answers a movement of it with -S times the movement (`answer` in rods.js). The leash gets the part along the line to the hand: pull T = L . d and stiffness d^T S d. What is left of the load, L - its load, stays as it is during the balance. Of what is left of the stiffness, S - its stiffness, only the part that pushes back takes part (`pushesBack`). So the skin feels exactly L at the start, and the law of the hand on the way
   * @source splitting of a load into two parts that add up to the whole; without S skin and loc would take turns and each would answer the other too late
-  * @limits scalp-hand-place, grip-taut
+  * @limits scalp-hand-place, grip-taut, grip-strut
   */
  follows(place,hand,dt){
   const {pulled=null,site}=place,now=this.tether(place,hand),out={way:now.way,share:now.way.share,maxN:now.leash.maxN,led:true,tension:pulled?pulled.tension:0,force:pulled?pulled.force:[0,0,0],rod:null},stiff=pulled&&site.under&&hand.answer?.(dt)
@@ -1088,12 +1098,12 @@ export class Scalp{
   let hard=0
   for(let r=0;r<3;r++)for(let c=0;c<3;c++)hard+=dir[r]*stiff[6*r+c]*dir[c]
   // Between the fingers and the stiff piece there is no loc that could be slack.
-  const over=far-leash.length,law=new Taut({...spring,gap:low?max(0,over):pulled.gap,over,pull:(load[0]*dir[0]+load[1]*dir[1]+load[2]*dir[2])/share,hard:hard/share,share})
+  const over=far-leash.length,law=new Taut({...spring,gap:pulled.gap,straight:low,over,pull:(load[0]*dir[0]+load[1]*dir[1]+load[2]*dir[2])/share,hard:hard/share,share})
   const own=pointPull({size:law.pull(over),hard:law.slope,far,way:dir,arm})
   for(let i=0;i<6;i++)load[i]-=own.load[i]
   for(let i=0;i<36;i++)stiff[i]-=own.stiff[i]
   Object.assign(law,{share:now.way.share,stiff:now.spring.stiff,most:now.spring.most})
-  out.rod={leash:{...now.leash,law},load,stiff,to:now.to,far:now.far}
+  out.rod={leash:{...now.leash,law},load,stiff:pushesBack(stiff,10),to:now.to,far:now.far}
   return out
  }
  /** The neck of a loc for rods.js, when the loc moves it.

@@ -152,7 +152,7 @@ test('under: what moves takes its names along', async ({app}) => {
   await page.getByRole('tab', {name: 'Scalp'}).click(); await app.still(); await app.landed()
   await app.look(() => lab.lookUnder('')); await open(app); await leads(app)
   await app.given({'square.side': 34}); await app.landed(); await leads(app)
-  await app.given({'square.u': (await app.value('square.u')) + 12}); await app.landed(); await leads(app)
+  await app.given({'square.u': (await app.value('square.u')) + .2}); expect(await app.value('square.u')).toBeGreaterThan(.1); await app.landed(); await leads(app)
 })
 
 for (const [view, tab] of [['pair', 'Two locs'], ['scalp', 'Scalp']])

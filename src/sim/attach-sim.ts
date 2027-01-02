@@ -7,6 +7,7 @@ import {Simulation} from '../../lab/simulation.js'
 import {insideAll} from '../../lab/hair/inside.js'
 import {hairBase, switchKey} from '../../lab/hair/settings.js'
 import {summaryOf} from '../../lab/hair/summary.js'
+import {unpackShapes} from '../../lab/scalp/hang.js'
 import {caseFormat as squareFormat, readyHair, regions, Square} from '../../lab/scalp/square.js'
 import {heights, widerOf} from '../../lab/square-drawing.js'
 import {Crew, type Watch} from './growing'
@@ -177,7 +178,7 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
     return {
       kind: 'state', workspace: sim.workspace as Workspace, settings: {...s}, locks: [...sim.locks] as string[], edits: sim.edits, pair: sim.pair.slice(),
       selected: sim.selected, neighbours: plot ? [] : sim.neighbours(), sections: sim.cells.map((h: any) => h.id), plot,
-      staticPose: sim.staticPose, playing: alive, changed: sim.changed, ticks: sim.ticks, steps: history.steps, canUndo: sim.canUndo, canRedo: sim.canRedo,
+      staticPose: sim.staticPose, playing: alive, changed: sim.changed, stale: sim.stale, ticks: sim.ticks, steps: history.steps, canUndo: sim.canUndo, canRedo: sim.canRedo,
       held: sim.grip?.kind ?? '', info: sim.info, peaks: sim.peaks,
       carried: sim.carried && {...sim.carried, residuals: undefined}, settling: !!sim.awaiting,
       growth: own || plot ? [] : sim.pair.map((id: string) => sim.growthOf(id)), grown: own && !early ? sim.pair.map((id: string) => grownOf(sim, id)) : [], events: sim.events as Care[], traits: plot ? {} : sim.traitsOf(),
@@ -215,6 +216,9 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
     const file = () => fetch(address).then(answer => answer.ok ? answer.json() : {}).then(known => { crew.known = known }, () => {})
     return guides.here ??= Promise.race([file(), new Promise(resolve => setTimeout(resolve, 1500))])
   }
+  // How the locs of the opening head hang comes with LocLab too. Without this file it is worked out here, and is the same.
+  const loadHung = (address: string | null) => !address ? null
+    : Promise.race([fetch(address).then(async answer => { if (answer.ok) unpackShapes(await answer.arrayBuffer()) }).catch(() => {}), new Promise(resolve => setTimeout(resolve, 1500))])
   // The head that LocLab opens with. To stand, its locs only need their guides.
   const opens = (message: ToSim | Stop | Helper) => message.kind === 'open' && !showing && message.workspace !== 'scalp'
   // Only the square of scalp needs the solved patches of loose hair.
@@ -271,10 +275,10 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
     report(sim)
     return sim
   }
-  // The light part of a case, checked like a file.
+  // The light part of a case, checked like a file. Its hair is made anew, so its locs hang by their own weight, also when it was kept before they did.
   function checkedHead(record: Light): Head {
-    const {locks, edits, pair, events = []} = checkedCase(record) as Light
-    return {settings: record.settings, locks, edits, pair, care: events}
+    const settings = {hangs: true, ...record.settings}, {locks, edits, pair, events = []} = checkedCase({...record, settings}) as Light
+    return {settings, locks, edits, pair, care: events}
   }
 
   // Opens a saved case or trial plan in the view that it belongs to. When something in it is wrong, nothing has changed.
@@ -325,7 +329,9 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
     if (message.kind === 'start') {
       guides = {address: message.guides}
       try {
+        const hung = loadHung(message.hung)
         engine = await headData(message.scalp).then(loadEngine)
+        await hung
         post({kind: 'ready'})
       } catch (error) { post({kind: 'ready', error: wordsFor(error, 'The simulator could not start. Reload the page to try again.')}) }
       return
@@ -513,6 +519,8 @@ export function attachSim(port: Port, breathe: () => Promise<void>) {
     wake(false)
     if (!sim.playing || sim.resting) return
     if (!sim.living) { sim.pause(); return }
+    // After a change of gravity, stiffness or weight the locs have no place to swing back to. They are laid anew at once.
+    if (sim.stale) { anew = true; park(sim); return }
     sim.letGo()
     sim.targetPosition.set(0, 0, 0); sim.targetRotation.identity()
     leaving = sim

@@ -433,6 +433,26 @@ export class PulledHairs{
   * @limits a hair in the very middle of the loc gets (0, 0, 1)
   */
  outOf(line,{joint,place}){const way=less(place,along(line,joint)),size=hypot(...way);return size>1e-6?way.map(x=>x/size):[0,0,1]}
+ /** Puts a hair together that a hand has let go and takes again before a step has passed, in which it would have opened.
+  * @param {object} record - see `loosen`; changed in place [none]
+  * @param {number} part - number of the part at which the hand closes [none]
+  * @param {number} index - number of the point in it [none]
+  * @param {number[][]} now - guide of the loc now [mm]
+  * @returns {number[]} part and point of the same place in the hair that is put together [none]
+  * @equation the point that lies nearest to where the old one was
+  * @source this file
+  * @limits none
+  */
+ together(record,part,index,now){
+  const move=movement({from:record.line,to:now}),{end,state}=record.parts[part],place=outward(end,seat(end,move),state.line[index])
+  this.open(()=>now,[record])
+  let best=Infinity,at=null
+  for(const [k,{end:own,state:{line}}] of record.parts.entries()){
+   const here=seat(own,move)
+   for(const [i,p] of line.entries()){const far=hypot(...less(outward(own,here,p),place));if(far<best){best=far;at=[k,i]}}
+  }
+  return at
+ }
  /** Closes the hand on a point of a pulled hair.
   * @param {object} record - see `loosen`; changed in place: a loop becomes two lengths that meet in the hand; sets held [none]
   * @param {number} part - number of the part [none]
@@ -444,6 +464,7 @@ export class PulledHairs{
   * @limits none
   */
  grab(record,part,index,now){
+  if(record.held)[part,index]=this.together(record,part,index,now)
   const one=record.parts[part],{end,other,state}=one,last=state.line.length-1,at=max(1,min(other?last-1:last,index)),move=movement({from:record.line,to:now}),here=seat(end,move) // not a limit: the ends themselves are in the loc
   const out={arcMm:upTo(state.lengths,at),place:outward(end,here,state.line[at])}
   record.main=part;record.age=0
@@ -463,14 +484,15 @@ export class PulledHairs{
  }
  /** Opens the hand. A hair with both ends in the loc is one loop again.
   * @param {Function} lineOf - lineOf(owner): guide of a loc now, or nothing [mm]
+  * @param {object[]} records - the hairs that it lets go; all of them when left out [none]
   * @returns {boolean} true when a hair was held
   * @equation inverse of `grab`
   * @source this file
   * @limits a hair that was stretched in the hand has its true length again
   */
- open(lineOf){
+ open(lineOf,records=this.records){
   let any=false
-  for(const record of this.records){
+  for(const record of records){
    if(!record.held)continue
    any=true
    const [a,b]=record.held,now=lineOf(record.owner)
@@ -733,7 +755,8 @@ export class PulledHairs{
   */
  step({strands,head,gravity,dt},snag=null){
   if(!this.records.length)return false
-  if(this.records.some(r=>r.held&&r.id!==snag?.id))this.open(id=>strands.find(h=>h.id===id)?.line)
+  // A hand can take the next hair before a step has passed without the one it had.
+  if(this.records.some(r=>r.held&&r.id!==snag?.id))this.open(id=>strands.find(h=>h.id===id)?.line,this.records.filter(r=>r.id!==snag?.id))
   const live=this.records.length-choices.live
   /** Lets the step pass for one of them.
    * @param {object} record - pulled hair, see `loosen`; moves [none]

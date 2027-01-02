@@ -157,11 +157,11 @@ test('a loc that is made of single hairs is calm in the hand and comes home, how
   let reachOut=0,mass=0,bend=0;for(let j=rod.stem+1;j<=rod.n;j++){reachOut+=rod.long[j];mass+=rod.mass[j]}
   for(let k=rod.stem;k<rod.n;k++)bend+=rod.stiff[k]*(k===rod.stem?rod.long[k+1]/2:(rod.long[k]+rod.long[k+1])/2)/(rod.n-rod.stem)
   const swing=3.516/reachOut**2*Math.sqrt(bend/(mass/reachOut)),gone=lost()
-  // And it must not start up by itself: no step is much larger than the one before.
+  // And it must not start up by itself: no step is much larger than the one before. Only when the hand has just opened: a loc that a steady push sets going from rest goes 1, 2, 3, 4 parts in the first pieces of time, two of them in a step, so 7/3 times as far in the second step as in the first.
   let last=shape(sim,id),steps=0,fastest=0,start=0,before=Infinity
   while(sim.playing&&steps<4000){
    sim.integrate();const now=shape(sim,id),away=far(last,first),way=far(now,last)
-   fastest=max(fastest,way/(.3+Math.sqrt(2*9810*away+(swing*away)**2)/90));start=max(start,(way-.5)/(before+.5));before=way;last=now;steps++
+   fastest=max(fastest,way/(.3+Math.sqrt(2*9810*away+(swing*away)**2)/90));start=max(start,(way-.5)/((steps===1?7/3/1.6:1)*before+.5));before=way;last=now;steps++
   }
   assert.ok(!sim.playing,'the clock never stopped');assert.ok(fastest<1,`${name}: a step ${fastest} times as large as weight and spring allow`);assert.ok(start<1.6,`${name}: a step ${start} times as large as the one before`)
   // A hair that is ready to fall carries no weight at rest. Once one did, came out at the first touch, and the loc stayed half a degree askew.

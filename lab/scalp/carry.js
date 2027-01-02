@@ -33,7 +33,7 @@ export const choices={columns:97,rows:121,near:.9,beads:40,rounds:60}
  */
 export const limits=[
  {id:'carry-map',where:'headMap',what:'The head is read once into a map of radii and directions with 97 x 121 places. Between them the map is straight. A place beyond the map counts as its edge.',why:'The question "how far is this point from the skin" is asked thousands of times per second.',effect:'The skin is off by 0.01 mm on average and by up to 0.6 mm at the sharpest edges. Below the ears and on the neck there is no map: a loc there never counts as touching.',evidence:'derived'},
- {id:'carry-crop',where:'headMap',what:'In the view with two locs the head ends where the drawn piece of scalp ends. A loc next to the piece hangs free. Below the piece the head is solid.',why:'The loc engine lets locs hang past the piece as well, because nothing else is there.',effect:'A loc pulled right under the piece goes round its edge. On a full head the same loc would lie on the head and could be pulled sideways and up only.',evidence:'derived'},
+ {id:'carry-crop',where:'headMap',what:'In the view with two locs the head ends where the drawn piece of scalp ends. The piece is a block with sides and an underside, see `blocksOf` in regions.js. Next to it and below it a loc hangs free.',why:'The loc engine lets locs hang past the piece as well, because nothing else is there.',effect:'A loc pulled right under the piece goes round its edge. On a full head the same loc would lie on the head and could be pulled sideways and up only.',evidence:'derived'},
  {id:'carry-touch',where:'locLoad',what:'A loc lies on the head where its surface is closer than 0.9 mm to the skin. There the head takes the whole part of the load that presses into it, and nothing sideways.',why:'The engine keeps a small gap and has no contact forces that could be read.',effect:'Friction between a resting loc and the head is left out, so its root carries a little too much. The weight of a whole dry loc is about 0.02 N.',evidence:'assumption'},
  {id:'carry-other-locs',where:'locLoad',what:'A loc that lies on other locs is treated as if it hung free of them.',why:'At rest every loc carries its own weight, see `hang-alone` in hang.js. What locs push on each other while they move is not handed to the scalp.',effect:'Lower locs get too little load and upper ones too much, by at most the weight of one loc.',evidence:'assumption'},
  {id:'carry-own-hairs',where:'ownWeight, ownStiffness',what:'A loc of real hairs takes its weight and its stiffness from its own hairs. The sliders for the weight of a loc (`density`) and for its felt (`locBend`) do nothing to it. Water makes it as much heavier, and as much softer, as it does to any other loc.',why:'The growth of the loc already says how much hair lies at every place and how firmly it is held there.',effect:'Two locs of the same thickness can weigh and bend differently. How stiff the felt in such a loc is was never measured either, see lab/hair/bending.js.',evidence:'assumption'},
@@ -51,12 +51,13 @@ export const limits=[
  * @param {number} options.width - factor on the width of the head [ratio]
  * @param {number} options.depth - factor on the length of the head [ratio]
  * @param {(number[][]|null)} options.boxes - pieces of scalp that are there: [u, v, width, length] of each; null for a whole head [rad]
+ * @param {(object[]|null)} options.deep - {thick} of every piece, see `blocksOf` in regions.js; null for a head that is solid below its skin [mm]
  * @returns {object} {columns, rows, reach, radius (one per place), normal (3 per place), placeOf(point, out) -> inside, height(point, normal) -> distance from the skin or Infinity} [mm, none]
- * @equation height = (|p - c| - radius) (n . direction), for a head on which every ray from the middle meets the skin once
+ * @equation height = (|p - c| - radius) (n . direction), for a head on which every ray from the middle meets the skin once; inside a block the nearest of its faces counts
  * @source geometry
  * @limits carry-map, carry-crop
  */
-export function headMap({surface,middle,reach,width=1,depth=1,boxes=null}){
+export function headMap({surface,middle,reach,width=1,depth=1,boxes=null,deep=null}){
  const {columns,rows}=choices,radius=new Float32Array(columns*rows),normal=new Float32Array(3*columns*rows),du=(reach.u[1]-reach.u[0])/(columns-1),dv=(reach.v[1]-reach.v[0])/(rows-1)
  const p=[0,0,0],a=[0,0,0],b=[0,0,0],c=[0,0,0],d=[0,0,0]
  for(let j=0,n=0;j<rows;j++)for(let i=0;i<columns;i++,n++){
@@ -81,21 +82,59 @@ export function headMap({surface,middle,reach,width=1,depth=1,boxes=null}){
   out[0]=atan2(x,sqrt(y*y+z*z));out[1]=atan2(y,z)
   return out[0]>=reach.u[0]&&out[0]<=reach.u[1]&&out[1]>=reach.v[0]&&out[1]<=reach.v[1]
  }
+ /** Does a scalp place lie on a piece?
+  * @param {number[]} box - the piece: [u, v, width, length] [rad]
+  * @param {number} a - place from side to side [rad]
+  * @param {number} b - place from front to back [rad]
+  * @returns {boolean} true on it and on its edge [none]
+  * @equation none, comparison
+  * @source geometry
+  * @limits none
+  */
+ const over=([u,v,wide,long],a,b)=>abs(a-u)<=abs(wide)/2&&abs(b-v)<=abs(long)/2
+ /** Distance of a point under the skin of a piece from the nearest face of the block.
+  * @param {number} piece - number of the piece over which the point lies [none]
+  * @param {number} high - height over the resting skin, negative [mm]
+  * @param {number} x - the point seen from the middle of the head, its width taken out [mm]
+  * @param {number} y - the same from front to back, its length taken out [mm]
+  * @param {number} z - the same upwards [mm]
+  * @param {number[]} out - holds the outward direction of the skin and receives the one of the nearest face [none]
+  * @returns {number} distance, negative inside the block, positive below it [mm]
+  * @equation the nearest of skin, underside (at the thickness of the block) and those sides behind which no other piece goes on; way to a side = angle left x distance from the axis of that angle
+  * @source geometry
+  * @limits carry-crop
+  */
+ function below(piece,high,x,y,z,out){
+  const [u,v,wide,long]=boxes[piece],low=deep[piece].thick+high,rho=hypot(y,z),d=hypot(x,rho),[a,b]=place
+  let side=Infinity,sx=0,sy=0,sz=0
+  for(const sign of [-1,1])for(const across of [true,false]){
+   const left=across?(abs(wide)/2-sign*(a-u))*d:(abs(long)/2-sign*(b-v))*rho
+   if(left>=side||boxes.some(box=>over(box,across?u+sign*(abs(wide)/2+.002):a,across?b:v+sign*(abs(long)/2+.002))))continue
+   side=left
+   if(across){sx=sign*rho/d;sy=-sign*x*y/(d*rho);sz=-sign*x*z/(d*rho)}else{sx=0;sy=sign*z/rho;sz=-sign*y/rho}
+  }
+  if(low>0&&-high<=low&&-high<=side)return high
+  if(low<=side){for(let c=0;c<3;c++)out[c]=-out[c];return -low}
+  out[0]=sx;out[1]=sy;out[2]=sz
+  return -side
+ }
  /** Distance of a point from the resting skin.
   * @param {number[]} point - x, y, z in head axes [mm]
   * @param {number[]} out - receives the outward direction of the skin [none]
-  * @returns {number} height over the skin, negative inside, Infinity where the map ends [mm]
-  * @equation (|p - c| - radius) (n . direction)
+  * @returns {number} height over the skin, negative inside, Infinity where the map ends; under the skin of a block the distance from its nearest face [mm]
+  * @equation (|p - c| - radius) (n . direction), see `below` for a block
   * @source geometry
   * @limits carry-map, carry-crop
   */
  function height(point,out){
-  if(!placeOf(point,place)||boxes&&!boxes.some(([u,v,wide,long])=>abs(place[0]-u)<=abs(wide)/2&&abs(place[1]-v)<=abs(long)/2))return Infinity
+  const piece=placeOf(point,place)?boxes?boxes.findIndex(box=>over(box,place[0],place[1])):0:-1
+  if(piece<0)return Infinity
   const x=(place[0]-reach.u[0])/du,y=(place[1]-reach.v[0])/dv,i=min(floor(x),columns-2),j=min(floor(y),rows-2),r=x-i,t=y-j,k=j*columns+i // not a limit: the last cell holds its own end
   const w0=(1-r)*(1-t),w1=r*(1-t),w2=(1-r)*t,w3=r*t,q=k+columns,near=w0*radius[k]+w1*radius[k+1]+w2*radius[q]+w3*radius[q+1]
   for(let c=0;c<3;c++)out[c]=w0*normal[3*k+c]+w1*normal[3*k+3+c]+w2*normal[3*q+c]+w3*normal[3*q+3+c]
   const dx=point[0]-middle[0],dy=point[1]-middle[1],dz=point[2]-middle[2],far=sqrt(dx*dx+dy*dy+dz*dz)
-  return (far-near)*(dx*out[0]+dy*out[1]+dz*out[2])/far
+  const high=(far-near)*(dx*out[0]+dy*out[1]+dz*out[2])/far
+  return deep&&high<0?below(piece,high,dx/width,dy/depth,dz,out):high
  }
  return {columns,rows,reach,radius,normal,placeOf,height}
 }

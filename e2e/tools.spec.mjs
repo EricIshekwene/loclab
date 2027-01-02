@@ -40,7 +40,8 @@ test('tools: letting go is heard at once', async ({app}) => {
   await page.keyboard.press('p'); await expect(app.hand).toBeVisible()
   const [from, to] = await tight(app, id, .55)
   await app.drag(from, to, async () => {
-    await expect(label).toContainText(/skin rises \d/)
+    // A hair that was ready to fall can come out. Then the label counts it in the place of the skin.
+    await expect(label).toContainText(/skin rises \d|\d hairs? lost/)
     await app.look(() => { const {sim} = lab.client; window.late = []; window.hear = sim.onmessage; sim.onmessage = e => { window.late.push(e) } })
   })
   await expect(label).toContainText(/highest pull \d/); await expect(label).not.toContainText('skin rises')
@@ -241,7 +242,9 @@ test('tools: hairs everywhere on a loc', async ({app}) => {
   for (const side of ['threeQuarter', 'front', 'left', 'back', 'right', 'below']) {
     await from(side); await app.still()
     const {asked, none, behind} = await app.look(async () => {
-      const {viewer} = lab, canvas = viewer.renderer.domElement, none = []
+      const {viewer} = lab, canvas = viewer.renderer.domElement, none = [], dot = (a, b) => a.reduce((sum, v, k) => sum + v * b[k], 0)
+      // Does the way from the eye to a place lead through the middle of the head, which this view leaves out?
+      const passes = ({origin, direction}, place) => { const size = Math.hypot(...direction), way = direction.map(v => v / size), to = [0, 8, 53].map((v, k) => v - origin[k]), along = dot(to, way); return Math.hypot(...to.map((v, k) => v - along * way[k])) < 60 && along < dot([...place].map((v, k) => v - origin[k]), way) }
       let asked = 0, behind = null
       for (const {live, info} of viewer.hair.locs) for (let i = 4; i < live.length / 3 - 2; i += 3) for (const beside of [-.6, 0, .6]) {
         const p = viewer.locate(live.subarray(3 * i, 3 * i + 3)), x = p.x + beside * info.radius * viewer.rig.density(p.depth), {y} = p
@@ -250,7 +253,7 @@ test('tools: hairs everywhere on a loc', async ({app}) => {
         if (hit?.kind !== 'loc') continue
         asked++
         if (!await lab.ask('hairAt', aim.ray, aim.tolerance, aim.pixel, aim.skin)) none.push([info.id, i, beside])
-        else if (!behind && !await lab.ask('hairAt', aim.ray, aim.tolerance, aim.pixel)) behind = [x, y]
+        else if (!behind && passes(aim.ray, live.subarray(3 * i, 3 * i + 3))) behind = [x, y]
       }
       return {asked, none, behind}
     })
@@ -288,7 +291,10 @@ test('tools: real physics', async ({app}) => {
   await flip.click(); await expect.poll(on).toBe(false)
   await app.press('Let the hair hang')
   await expect.poll(() => app.value('gravity')).toBeCloseTo(9.81, 1); await expect.poll(on).toBe(true)
-  await flip.click(); await expect.poll(on).toBe(false); await app.press('Back to rest')
+  // Switched off, the hair hangs at rest under the gravity of now, so nothing is left to bring back. While physics is on there can be, and it stays on.
+  await flip.click(); await expect.poll(on).toBe(false); await expect(app.card.getByRole('button', {name: 'Back to rest'})).toBeDisabled(); expect(await away()).toBeLessThan(.01)
+  await flip.click(); await expect.poll(on).toBe(true); await app.press('Back to rest'); expect(await away()).toBeLessThan(.01); expect(await on()).toBe(true)
+  await flip.click(); await expect.poll(on).toBe(false)
   // It stays on through a change of the hair, and another view starts with hair that hangs still.
   await flip.click(); await expect.poll(on).toBe(true)
   await app.given({ageDays: 30}); expect(await on()).toBe(true); await expect(flip).toBeChecked()

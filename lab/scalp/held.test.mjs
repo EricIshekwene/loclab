@@ -6,6 +6,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import '../../sim-engine.js'
 import {replay} from '../replay.mjs'
+import {insideAll} from '../hair/inside.js'
+import {hairBase} from '../hair/settings.js'
 import {Simulation} from '../simulation.js'
 
 const engine=globalThis.LabEngine,{hypot,max,min}=Math,plain=x=>JSON.parse(JSON.stringify(x))
@@ -30,6 +32,12 @@ test('a moment in which a hand pulls a loc hard is saved, and the opened case go
  assert.deepEqual(all(other),all(sim));assert.ok(sim.playing&&other.playing)
 })
 
+test('a loc that is pulled again in a case opened anew goes the same way, number for number',()=>{
+ // The scalp keeps the roots of a pulled loc ready. Once they still knew where the last hand was, and the loc jumped there first, by up to 50 mm.
+ const sim=new Simulation(engine,'pair'),id='R01.06',pull=()=>{const ways=[];sim.open();sim.putAllBack();sim.play();const at=sim.hold({kind:'loc',id,index:18}).slice();for(let i=1;i<=14;i++){sim.drag(at.map((v,c)=>v+[40,10,30][c]*min(1,i/12)));sim.integrate();ways.push(lines(sim))}sim.letGo();return ways}
+ const first=pull();assert.deepEqual(pull(),first)
+})
+
 test('a hard pull is undone and done again, and its recording ends the same when it is played again',()=>{
  const id='R01.06',sim=new Simulation(engine,'pair').open(),places=()=>all(sim)[0],before=places()
  const pull=()=>{const at=jerk(sim,id,3,[28,8,15],20);for(let i=19;i>=0;i--){sim.drag(at.map((v,c)=>v+[28,8,15][c]*i/20));sim.integrate()}}
@@ -42,6 +50,19 @@ test('a hard pull is undone and done again, and its recording ends the same when
  sim.redo();assert.deepEqual(all(sim),after);assert.deepEqual(sim.living.lost(),lost)
  // Undone for good: the same pull again takes out the same hairs and ends in the same place.
  sim.undo();pull();sim.pause();assert.deepEqual(places(),after[0]);assert.deepEqual(sim.living.lost(),lost)
+})
+
+test('"Undo all pulls" gives back what pulls took out, and a hair that was cut stays cut',async()=>{
+ const id='R01.06',sim=new Simulation(engine,'pair').open(),before=all(sim)[0],lost=()=>sim.living.lost().map(({owner,serial,state})=>`${owner} ${serial} ${state}`)
+ sim.selected=id;sim.cutHair({serial:50,arcMm:12});while(sim.playing)sim.integrate()
+ const cut=lost();assert.deepEqual(cut,[`${id} 50 cut`])
+ jerk(sim,id,3,[28,8,15],20);const out=lost();assert.ok(out.length>6,`${out.length} hairs lost`)
+ sim.releasePulls();assert.deepEqual(lost(),cut);assert.deepEqual(all(sim)[0],before);assert.equal(sim.living.pieces.length,0)
+ sim.undo();assert.deepEqual(lost(),out);sim.redo();assert.deepEqual(lost(),cut)
+ // The same with real hairs: what came out today is no entry in the list of care any more.
+ await insideAll()
+ const grown=new Simulation(engine,'pair').open({...hairBase,'hair.on':true,ageDays:100});grown.play();jerk(grown,id,4,[40,8,15],20);grown.letGo()
+ assert.ok(grown.care.length>0,'the list of care knows the lost hairs');grown.releasePulls();assert.equal(grown.care.length,0);assert.equal(grown.living.lost().length,0)
 })
 
 // Where the locs hang, this way is as far as the loc reaches: the hand pulls with 4.7 N, where they were only drawn with 0.9 N. Then the skin takes longer to creep back.

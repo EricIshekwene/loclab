@@ -48,13 +48,13 @@ export const ToolsPanel = ({className}: {className?: string}) => useSquare() ? <
 
 // What the hand can take hold of, and how to undo it.
 function Pulls({of}: {of: ToolItem[]}) {
-  const tool = useLab(s => s.tool), workspace = useLab(s => s.workspace), settings = useSettings(), changed = useCase(c => c.changed || !c.staticPose), physics = useLab(s => s.physics)
+  const tool = useLab(s => s.tool), workspace = useLab(s => s.workspace), settings = useSettings(), changed = useCase(c => c.changed || !c.staticPose), out = useCase(c => !!(c.readings?.lost?.release || c.readings?.lost?.break)), physics = useLab(s => s.physics)
   const free = tool === 'turn' ? 'A drag turns the head now.' : tool === 'move' ? 'A drag moves the head now.' : 'A drag turns the view now. ' + (physics ? 'Choose above what the hand takes.' : 'Choose what to pull. That switches real physics on.')
   return <>
     <Tiles of={of} label="Pull" />
     <Note className="mt-1.5">{of.find(t => t.tool === tool)?.help ?? free}{of.some(t => !canPull(t.tool, workspace, settings)) && ' ' + tied}</Note>
     <div className="mt-2 grid grid-cols-2 gap-1.5">
-      <Button variant="secondary" size="sm" disabled={!changed} onClick={() => void lab.act('Letting go of all pulls', 'releasePulls')} hint="Everything hangs as before the first pull" why="Nothing has been pulled yet">Undo all pulls</Button>
+      <Button variant="secondary" size="sm" disabled={!changed && !out} onClick={() => void lab.act('Letting go of all pulls', 'releasePulls')} hint="Everything hangs as before the first pull. Hairs that came out today are back. Cut ones stay cut." why="Nothing has been pulled yet">Undo all pulls</Button>
       <Button variant="secondary" size="sm" disabled={!changed} onClick={() => void lab.act('Settling the hair', 'standStill')} hint="Locs hang still again, under normal gravity. Hairs that you took out stay out." why="The hair hangs at rest already">Back to rest</Button>
     </div>
     <LostHairs />

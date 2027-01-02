@@ -7,7 +7,7 @@ import {relations} from '#lab/scalp/evidence.js'
 import {squareUses} from '#lab/scalp/square-settings.js'
 import {setting} from '#lab/settings.js'
 import {SimClient} from '@/sim/client'
-import {motionKeys, redraws, remakes, type CaseState, type HairKind, type Opened, type Settings, type Strands, type Workspace} from '@/sim/protocol'
+import {layKeys, motionKeys, redraws, remakes, type CaseState, type HairKind, type Opened, type Settings, type Strands, type Workspace} from '@/sim/protocol'
 import {wordsFor} from '@/sim/words'
 import type {Direction, Insets, View} from '@/viewer/camera'
 import type {Layer} from '@/viewer/hair'
@@ -285,8 +285,10 @@ class Lab {
     } finally { this.openings--; this.arrived() }
   }
   // A case that the browser has kept. Hair that is made in another way by now no longer fits a whole case. Its light part always does.
-  private async reopen({file, light, camera, look, moving}: Kept): Promise<{whole: boolean} | null> {
+  // A whole case from before locs hung by their own weight would bring its high arches back, so there the light part has to do as well.
+  private async reopen({file: kept, light, camera, look, moving}: Kept): Promise<{whole: boolean} | null> {
     let opened: Opened | null = null
+    const file = light.settings.hangs === undefined ? null : kept
     try { opened = file ? await this.client.file(file, moving) : null } catch { /* the light part is next */ }
     const whole = !!opened
     try { opened ??= await this.client.file(light) } catch { return null }
@@ -466,8 +468,8 @@ class Lab {
     if (this.state.together) return
     const keys = Object.keys(change)
     if (keys.every(key => motionKeys.has(key))) {
-      if (this.case?.playing) for (const key of keys) void this.call('set', key, change[key])
-      return
+      if (this.case?.playing) { for (const key of keys) void this.call('set', key, change[key]); return }
+      if (!keys.some(key => layKeys.has(key))) return
     }
     if (keys.every(ofScalp)) { if (this.case) this.viewer.dress({...this.case.settings, ...draft}, true); return }
     void this.client.look(this.state.workspace, draft).catch(() => {})
@@ -634,7 +636,8 @@ class Lab {
     if (on === physics) { if (tool) this.take(tool); return }
     this.switched(on, tool)
     this.switching++
-    await this.call(on ? 'play' : 'pause')
+    if (!on && this.case?.stale) await this.run('Updating the hair', () => this.ask('pause'), true)
+    else await this.call(on ? 'play' : 'pause')
     if (--this.switching || this.state.workspace !== workspace) return
     const playing = !!this.case?.playing
     if (playing !== this.state.physics) this.switched(playing)

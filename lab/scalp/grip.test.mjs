@@ -4,11 +4,11 @@
 //   node --test lab/scalp/grip.test.mjs
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import {Taut,choices,limits,pointPull,pullOf,slipAt,springOf} from './grip.js'
+import {Taut,choices,limits,pointPull,pullOf,pushesBack,slipAt,springOf} from './grip.js'
 import {uniform} from '../cycles.js'
 
 const {abs,cos,exp,hypot,log,max,min,pow,sin,sqrt}=Math
-const draw=(i,salt)=>uniform('grip',i,salt),wide=(low,high,x)=>low*pow(high/low,x),near=(a,b,limit,what)=>assert(abs(a-b)<=limit,`${what}: ${a} against ${b}`)
+const draw=(i,salt)=>uniform('grip',i,salt),wide=(low,high,x)=>low*pow(high/low,x),spread=x=>wide(.01,20,x),near=(a,b,limit,what)=>assert(abs(a-b)<=limit,`${what}: ${a} against ${b}`)
 const settings={locPull:4,gripLimit:14.8}
 
 test('a loc in the fingers is a spring, and a hair between loc and hand makes it softer',()=>{
@@ -88,6 +88,36 @@ test('from one moment the law finds the whole way of a stiff thread and of a han
   near(law.power,power,1e-5,`power of a ${name} thread`)
   for(const pull of others)near(law.pull(pull/stiff-slack(pull)),pull,2e-4*pull,`pull of a ${name} thread [N]`)
  }
+})
+
+test('of a pressed loc the root gets only the part of the stiffness that pushes back',()=>{
+ const arm=10,wide=[1,1,1,arm,arm,arm],times=(S,x)=>x.map((_,r)=>x.reduce((sum,y,c)=>sum+S[6*r+c]*y,0))
+ for(let i=0;i<40;i++){
+  // Six directions at right angles to each other, with turns measured at the arm, and a stiffness along each: some pull the root on.
+  const ways=[]
+  for(let k=0;k<6;k++){
+   const v=Array.from({length:6},(_,c)=>draw(i,40+6*k+c)-.5)
+   for(const w of ways){const dot=v.reduce((sum,x,c)=>sum+x*w[c],0);for(let c=0;c<6;c++)v[c]-=dot*w[c]}
+   const size=hypot(...v);ways.push(v.map(x=>x/size))
+  }
+  const hard=ways.map((_,k)=>(i%4&&draw(i,90+k)<.4?-1:1)*spread(draw(i,100+k))),S=new Float64Array(36),top=max(...hard.map(abs))
+  for(let r=0;r<6;r++)for(let c=0;c<6;c++)for(let k=0;k<6;k++)S[6*r+c]+=hard[k]*ways[k][r]*ways[k][c]*wide[r]*wide[c]
+  const own=pushesBack(S,arm)
+  for(let k=0;k<6;k++){
+   // A small way along one of the six: the answer is its own stiffness, or nothing where that is negative.
+   const answer=times(own,ways[k].map((x,c)=>x/wide[c]))
+   answer.forEach((x,r)=>near(x/wide[r],max(0,hard[k])*ways[k][r],1e-10*top,`direction ${k} of stiffness ${i}, ${hard[k]} N/mm`))
+  }
+  if(hard.every(x=>x>0))own.forEach((x,k)=>near(x,S[k],1e-10*top*arm*arm,'a root that only pushes back keeps all of it'))
+ }
+})
+
+test('a way from neck to hand that is longer than the loc is no pull',()=>{
+ // The way over a head that was guessed 5 mm too long: the loc pulls with 0.4 N, not with the 5 mm times 8 N/mm.
+ const law=new Taut({stiff:8,most:14.8,gap:.05,over:5,pull:.4,hard:8,share:1})
+ near(law.pull(5),.4,1e-12,'pull now [N]');near(law.pull(5.1),1.2,1e-12,'0.1 mm further [N]');near(law.pull(4.9),0,1e-12,'0.1 mm back it is slack')
+ // In the stiff piece at the root nothing can be slack, however the numbers of the last step differ.
+ const firm=new Taut({stiff:8,most:14.8,gap:.5,over:.2,pull:4,hard:8,share:1,straight:true});near(firm.pull(.2),4,1e-12,'pull now [N]');near(firm.pull(.3),4.8,1e-12,'and as stiff as the hand [N]')
 })
 
 test('a loc without slack is the spring of the hand alone',()=>{
