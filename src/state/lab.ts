@@ -477,6 +477,8 @@ class Lab {
   // Like call, but the one who asks deals with a failure.
   async ask(method: string, ...args: unknown[]): Promise<any> { await this.begun; return this.client.call(this.state.workspace, method, ...args) }
   act(text: string, method: string, ...args: unknown[]) { return this.send(makes(method), text, method, ...args) }
+  // Normal gravity and real physics. Locs of an older file still stand in the arches of their time, so they are laid anew before.
+  hang() { return this.case?.settings.hangs || this.case?.plot ? this.call('earth') : this.send(true, 'Letting the locs hang', 'earth') }
   private send(making: boolean, text: string, method: string, ...args: unknown[]) {
     return this.run(text, async () => { await this.begun; return this.client.call(this.state.workspace, method, ...args) }, making, steps.has(method))
   }

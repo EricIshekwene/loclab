@@ -174,6 +174,13 @@ test('files: from earlier versions', async ({app}) => {
   // Every loc lies exactly where it lay.
   const lines = await app.look(() => Object.fromEntries(lab.viewer.hair.locs.map(l => [l.info.id, [...l.live]])))
   for (const h of old.strands) h.line.flat().forEach((v, i) => expect(lines[h.id][i]).toBeCloseTo(v, 3))
+  // They stand in the arches of that time until somebody lets them hang. The loader then says that, and no longer that a file is opened.
+  expect(await app.value('hangs')).not.toBe(true)
+  await app.look(() => { window.said = []; window.unhear = lab.store.subscribe(() => { const text = lab.state.making?.text; if (text && !said.includes(text)) said.push(text) }) })
+  await app.openCard('Tools'); await app.unfold('Other ways back'); await app.press('Let the hair hang')
+  expect(await app.look(() => { unhear(); return said })).toEqual(['Letting the locs hang'])
+  expect(await app.value('hangs')).toBe(true); await expect.poll(() => app.look(() => lab.state.physics)).toBe(true)
+  await app.physics(false); await app.still()
 
   // The first format did not keep how a loc came about.
   const {generatedAt, probes, archive, peaks, scalp, ...first} = old

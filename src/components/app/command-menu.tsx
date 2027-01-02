@@ -115,7 +115,7 @@ function Everything() {
       {name: 'Undo all pulls', icon: <RotateCcw />, words: 'let go release reset back hang', off: pulled || out ? undefined : 'nothing was pulled', run: () => void lab.act('Letting go of all pulls', 'releasePulls')},
       {name: 'Back to rest', icon: <RotateCcw />, words: 'hang still settle stop calm', off: pulled ? undefined : 'hangs at rest already', run: () => void lab.act('Settling the hair', 'standStill')},
       {name: 'Put lost hairs back', icon: <RotateCcw />, words: 'came out snapped cut plucked', off: gone ? undefined : 'no hair is missing', run: () => void lab.act('Putting the hairs back', 'putAllBack')},
-      {name: 'Let the hair hang', icon: <ArrowDown />, words: 'earth normal gravity physics fall', run: () => void lab.call('earth')},
+      {name: 'Let the hair hang', icon: <ArrowDown />, words: 'earth normal gravity physics fall', run: () => void lab.hang()},
       {name: 'Head upright', icon: <RotateCcw />, keys: 'R', words: 'tilt turn straight', run: () => void lab.upright()},
       !square && {name: 'Push locs apart where they overlap', icon: <MoveHorizontal />, words: 'contact touch room', run: () => void lab.makeRoom()},
     ]],

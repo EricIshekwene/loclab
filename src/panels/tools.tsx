@@ -65,7 +65,7 @@ function WaysBack() {
     <More title="Other ways back" about="Stop the motion, or let the hair fall">
       <div className="grid grid-cols-2 gap-1.5">
         <Button variant="secondary" size="sm" disabled={!changed} onClick={() => void lab.act('Settling the hair', 'standStill')} hint="Locs hang still again, under normal gravity" why="The hair hangs at rest already">Back to rest</Button>
-        <Button variant="secondary" size="sm" onClick={() => void lab.call('earth')} hint="Switches on normal gravity and real physics">Let the hair hang</Button>
+        <Button variant="secondary" size="sm" onClick={() => void lab.hang()} hint="Switches on normal gravity and real physics">Let the hair hang</Button>
       </div>
       <Note className="mt-2">Both leave lost hairs out. “Undo all pulls” above brings back those that came out or snapped today.</Note>
     </More>
