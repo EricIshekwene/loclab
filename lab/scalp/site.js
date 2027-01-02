@@ -17,7 +17,7 @@ const {PI,abs,ceil,cos,exp,hypot,max,min,sin,sqrt}=Math
  * @source spread: about the depth of a root, see `site-one-hair`; drag: see `site-drag`
  * @limits site-steps, site-batch, site-one-hair, site-moment, site-drag
  */
-export const choices={halves:4,batch:.125,most:200,hand:50,handTurn:5000,spread:2.6,test:.02,bar:.2,exact:.002,tries:12,drag:.1}
+export const choices={rounds:120,halves:4,batch:.125,most:200,hand:50,handTurn:5000,spread:2.6,test:.02,bar:.2,exact:.002,tries:12,drag:.1}
 
 /** Everything this module cuts, freezes, fills in or assumes.
  * @returns {object[]} entries {id, where, what, why, effect, evidence} [none]
@@ -28,6 +28,7 @@ export const choices={halves:4,batch:.125,most:200,hand:50,handTurn:5000,spread:
 export const limits=[
  {id:'site-window',where:'Site.constructor',what:'Skin, hairs and neck are solved in a window of about 110 mm around the loc. At its edge the skin only glides with the whole scalp.',why:'The whole head at 1.4 mm would need 30 times as many unknowns.',effect:'At 15 N the lift at the edge would be below 1 % of the lift in the middle.',evidence:'derived'},
  {id:'site-steps',where:'Site.solve',what:'When a step finds no balance, it is cut into 2, 4, 8 and at most 16 parts. If that fails too, the scalp stays where it was and `failed` counts it.',why:'A hand can jump further than a real hand moves in a thirtieth of a second.',effect:'A failed step is shown as a pause of the scalp, never as a made-up shape.',evidence:'derived'},
+ {id:'site-rounds',where:'Site.find, Site.solve, Site.breakHairs, Site.stopAt',what:'One balance may take 120 rounds of Newton in all: the first search at most half of them, the searches with halved steps and the ones after hairs that have failed in it what is left. Hairs that are overloaded even then fail in the next balance. When no balance was found, the scalp stays where it was, as in `site-steps`. A stopped case, for which endless time passes, has no such limit, and the moment at which a single hair fails has 120 rounds of its own.',why:'A search needs an end, or the picture stands still.',effect:'In 14 hard pulls the first search needed 5 rounds in the middle and 36 at most, so none was cut. Where more than about ten groups of hairs fail one after another in one balance, the last of them hold on for 1/90 to 1/30 s longer.',evidence:'derived'},
  {id:'site-batch',where:'Site.breakHairs',what:'When many hairs are overloaded at once, an eighth of them fails before the balance is found again, and at most 200 fail in one step of 1/30 s.',why:'Every failure needs a new balance of the skin.',effect:'With fewer than nine overloaded hairs the order is exact. In a violent pull it is not.',evidence:'derived'},
  {id:'site-standing',where:'Site.solve, Site.follow',what:'The bending stiffness of the root hairs holds the neck against the skin as it was one step ago.',why:'The skin solver does not know this stiffness.',effect:'A delay of 1/30 s for forces under about 0.1 N.',evidence:'derived'},
  {id:'site-drag',where:'Site.brace',what:'The root hairs under a loc slow it down when it tips over: without a pull its neck comes to rest within about 0.1 s.',why:'Some hundred curled hairs rub on each other when they bend. How much was never measured for a loc.',effect:'A loc that is let go tips a few hundredths of a second later. Under a pull of the hand (more than about 0.1 N) it makes no difference. While fingers hold the neck itself it is left out: together with the delay of `site-standing` it made the force at a resting hand swing by up to a fifth.',evidence:'assumption'},
@@ -90,7 +91,7 @@ export class Site{
   this.settings=settings;this.surface=surface;this.center=center
   this.mesh=makeWindow({surface,tissueAt,slideTaper,center,settings,middle,reach})
   this.sheet=new SkinSheet(this.mesh,settings);this.sheet.cap=cap
-  this.loc=loc;this.bundle=null;this.body=null;this.hair=null;this.goal=null;this.give=null;this.failed=0
+  this.loc=loc;this.bundle=null;this.body=null;this.hair=null;this.goal=null;this.give=null;this.failed=0;this.left=choices.rounds
   this.report={converged:true,parts:1,residualN:0,reason:''}
   this.restLoads=new Float64Array(3*this.mesh.count)
   this.patch=null;this.before=null;this.tipBefore=null;this.clamp=null;this.under=null;this.led=null;this.reins=null;this.stood=new Float64Array(6);this.extra=new Float64Array(6)
@@ -507,12 +508,25 @@ export class Site{
   this.lead(0,this.extra);this.pushOn(shift,turn,push,new Float64Array(36));this.swayed()
   return push
  }
+ /** Looks for a balance with what is left of the rounds that one balance may take.
+  * @param {number} dt - time that passes, see `solve` in skin.js [s]
+  * @param {boolean} again - true finds the end of the last step once more, see `solve` in skin.js [none]
+  * @returns {boolean} true when the balance was found; takes the rounds off `left`
+  * @equation none, bookkeeping
+  * @source this file
+  * @limits site-rounds
+  */
+ find(dt,again=false){
+  const {left}=this,{rounds}=choices,{converged,newton}=this.sheet.solve(dt,again,left<Infinity?min(rounds/2,left):rounds)
+  this.left-=newton
+  return converged
+ }
  /** Finds the new balance after a time step.
   * @param {number} dt - time since the last step; 0 = at once, Infinity = when all has eased [s]
   * @returns {boolean} false when no balance was found and everything stayed where it was
   * @equation the way of hand and tip is cut into 1, 2, 4 ... parts until every part converges
   * @source skin.js
-  * @limits site-steps
+  * @limits site-steps, site-rounds
   */
  solve(dt){
   const {sheet,body,report,hair}=this,leash=body?.leash,tip=sheet.tip,from=this.before,tipFrom=this.tipBefore
@@ -520,17 +534,18 @@ export class Site{
   const at=hair&&body.spring.at,clampFrom=hair&&at.slice(),clampGoal=hair&&(this.goal??Array.from(at)),sway=this.sway?.slice() // not a limit: a hand that was not moved stays
   // Halving a step helps when hand or time move within it. When nothing does, it would be the same task again.
   const halves=goal&&from||tipGoal&&tipFrom||hair||dt>0&&dt<Infinity?choices.halves:0
-  let cut=0
-  for(;cut<=halves;cut++){
+  let fine=false
+  this.left=dt<Infinity?choices.rounds:Infinity
+  for(let cut=0;cut<=halves&&this.left>0;cut++){
    const parts=2**cut
-   let fine=true
+   fine=true
    for(let k=1;k<=parts&&fine;k++){
     const share=k/parts
     if(goal&&from){for(let a=0;a<3;a++)leash.point[a]=from.point[a]+(goal.point[a]-from.point[a])*share;leash.length=from.length+(goal.length-from.length)*share}
     if(tipGoal&&tipFrom)for(let a=0;a<3;a++)tip.point[a]=tipFrom[a]+(tipGoal[a]-tipFrom[a])*share
     if(hair)for(let a=0;a<3;a++)at[a]=clampFrom[a]+(clampGoal[a]-clampFrom[a])*share
     this.brace(dt/parts)
-    fine=sheet.solve(dt/parts).converged
+    fine=this.find(dt/parts)
     // How far a loc that leads its neck lets out its hairs is noted where the loc moves, see `end` in neck.js.
     if(fine){this.swayed();if(!this.led)this.slip()}
    }
@@ -540,7 +555,7 @@ export class Site{
    if(held)this.bundle.ties.relax(held)
   }
   report.residualN=sheet.report.residualN;report.reason=sheet.report.reason
-  if(cut>halves){
+  if(!fine){
    this.failed++;report.converged=false
    if(goal&&from){leash.point.splice(0,3,...from.point);leash.length=from.length}
    if(tipGoal&&tipFrom)for(let a=0;a<3;a++)tip.point[a]=tipFrom[a]
@@ -572,17 +587,18 @@ export class Site{
   * @returns {undefined} the sheet stands at that moment; tension of the hair is its pull then, and late the time of the step that is left [N, s]
   * @equation share of the step with pull(share) = strength, by closing a bracket along straight lines
   * @source root finding (established)
-  * @limits site-moment
+  * @limits site-moment, site-rounds
   */
  stopAt(start,from,goal,dt){
   const {sheet,body,hair}=this,{at}=body.spring,{strength}=hair
   let low=0,high=1,lowN=min(hair.before??0,strength),highN=hair.tension,share=1 // not a limit: a hair that was not pulled before starts at 0
+  this.left=choices.rounds
   for(let k=0;k<choices.tries&&abs(hair.tension-strength)>choices.exact*strength;k++){
    // The pull rises ever faster, so the straight line is mixed with halving.
    share=low+(high-low)*(k%3===2?.5:max(.05,min(.95,(strength-lowN)/(highN-lowN)))) // not a limit: keeps the next try inside the bracket
    sheet.restore(start)
    for(let a=0;a<3;a++)at[a]=from[a]+(goal[a]-from[a])*share
-   if(!sheet.solve(dt*share).converged){high=share;continue}
+   if(!this.find(dt*share)){high=share;continue}
    hair.tension=this.hairPull()
    if(hair.tension>strength){high=share;highN=hair.tension}else{low=share;lowN=hair.tension}
   }
@@ -605,7 +621,7 @@ export class Site{
   * @returns {Array} events {type, hair, forceN, arcMm}, hair = place in the list of roots [none, none, N, mm]
   * @equation see `fail` in bundle.js
   * @source bundle.js
-  * @limits site-batch
+  * @limits site-batch, site-rounds
   */
  breakHairs(){
   const {bundle,sheet,hair}=this
@@ -615,18 +631,22 @@ export class Site{
    const {law,tension}=hair,out=law.hold[0]<=law.breakN[0]
    hair.alive=false
    // The rest of the step passes without the hair. When there is none left, the same end is found once more.
-   sheet.solve(hair.late,!(hair.late>0));hair.tension=hair.before=hair.late=0;hair.due=false
+   this.left=choices.rounds;this.find(hair.late,!(hair.late>0));hair.tension=hair.before=hair.late=0;hair.due=false
    return [{type:out?'release':'break',hair:0,forceN:tension,arcMm:out?0:law.breakAt[0]}]
   }
   const over=this.overloaded
   if(!over)return []
   /** Finds the balance again after some hairs have gone.
-   * @returns {object} {extension}: distance of every hair's end from its pore then [mm]
+   * @returns {object} {extension, enough}: distance of every hair's end from its pore then, and true when no balance was found or no round is left [mm, none]
    * @equation balance of the skin without time passing
    * @source `solve` in skin.js
-   * @limits none
+   * @limits site-rounds
    */
-  const resolve=()=>{sheet.solve(0,true);if(!this.led)this.slip();return {extension:sheet.tieExtension}}
+  const resolve=()=>{
+   const found=this.find(0,true)
+   if(!this.led)this.slip()
+   return {extension:sheet.tieExtension,enough:!found||this.left<=0}
+  }
   return bundle.fail({handN:0,gripN:Infinity,extension:sheet.tieExtension,most:choices.most,perSolve:max(1,ceil(choices.batch*over)),resolve})
  }
  /** Force that the loc puts on the skin through its hairs.

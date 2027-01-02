@@ -74,7 +74,7 @@ export function CommandMenu() {
 function Everything() {
   const small = useScreen() !== 'wide'
   const growing = useLab(s => s.growing), physics = useLab(s => s.physics), undo = useCase(c => c.canUndo), redo = useCase(c => c.canRedo) || lab.state.dropped > 0, {last} = lab, baseline = useCase(c => c.baseline), sections = useCase(c => c.sections) ?? [], living = useLiving()
-  const pulled = useCase(c => c.changed || !c.staticPose), lost = useCase(c => c.readings?.lost), gone = !!lost && lost.release + lost.break + lost.cut > 0
+  const pulled = useCase(c => c.changed || !c.staticPose), lost = useCase(c => c.readings?.lost), out = !!lost && lost.release + lost.break > 0, gone = out || !!lost?.cut
   const now = useSettings(), ownHairs = now[switchKey] === true, growable = now[switchKey] !== undefined, square = useLab(s => s.workspace === 'scalp')
   const together = useLab(s => s.together), state = useLab(s => s), here = viewOf(state.workspace), {tool, layer: shown} = state
   const [search, setSearch] = useState(''), typed = search.trim(), list = useRef<HTMLDivElement>(null)
@@ -112,7 +112,7 @@ function Everything() {
       ...openKinds(now, square).map(({kind, name, help, icon: Icon}) => ({name: `${name} on a certain day…`, icon: <Icon />, words: 'care event plan ' + help, run: () => lab.plan(kind)})),
       // What only locs of real hairs know leads to the switch for them.
       ...(growable && !ownHairs && !square ? grownKinds.filter(k => !kindsOf(now).some(o => o.kind === k.kind)) : []).map(({name, help, icon: Icon}) => ({name: `${name} on a certain day`, icon: <Icon />, card: 'needs real hairs', words: 'care event plan ' + help, run: () => lab.showSetting(switchKey, 'hair')})),
-      {name: 'Undo all pulls', icon: <RotateCcw />, words: 'let go release reset back hang', off: pulled ? undefined : 'nothing was pulled', run: () => void lab.act('Letting go of all pulls', 'releasePulls')},
+      {name: 'Undo all pulls', icon: <RotateCcw />, words: 'let go release reset back hang', off: pulled || out ? undefined : 'nothing was pulled', run: () => void lab.act('Letting go of all pulls', 'releasePulls')},
       {name: 'Back to rest', icon: <RotateCcw />, words: 'hang still settle stop calm', off: pulled ? undefined : 'hangs at rest already', run: () => void lab.act('Settling the hair', 'standStill')},
       {name: 'Put lost hairs back', icon: <RotateCcw />, words: 'came out snapped cut plucked', off: gone ? undefined : 'no hair is missing', run: () => void lab.act('Putting the hairs back', 'putAllBack')},
       {name: 'Let the hair hang', icon: <ArrowDown />, words: 'earth normal gravity physics fall', run: () => void lab.call('earth')},

@@ -15,7 +15,7 @@ import {Simulation} from '../simulation.js'
 import {locStiffness} from './carry.js'
 import {defaults} from './evidence.js'
 import {hairSquare} from './carry.js'
-import {Hanging,carried,choices,hang,hangKeys} from './hang.js'
+import {Hanging,carried,choices,hang,hangKeys,packShapes,restKeys,unpackShapes} from './hang.js'
 import {strain} from './rods.js'
 import {scalpOf} from './settings.js'
 
@@ -44,6 +44,12 @@ test('a loc that sticks out sideways bends like a beam under its own weight',()=
   assert.ok(want>.1&&want<2.5&&abs(sinks/want-1)<.06,`${free} mm free, ${radius} mm thick: the tip sinks by ${sinks.toFixed(3)} mm, beam theory says ${want.toFixed(3)}`)
   for(let j=0;j<=2;j++)assert.deepEqual(h.line[j],[400+j*step,0,0],'the stem stays')
  }
+})
+
+test('a loc without a proper weight is refused before the search for its shape begins',()=>{
+ // A loc that clippers had taken off once had a weight that was no number, and the search for it did not come to an end.
+ const sim=open('pair'),[h]=sim.strands,mass=h.line.map(()=>NaN)
+ assert.throws(()=>hang([{...h,inside:{mass,bend:h.line.map(()=>1)}}],{engine,settings:sim.settings,scalp:scalpOf(sim.settings),stemOf:h=>sim.stemMm(h)}),/The weight of loc .* is not a number/)
 })
 
 for(const [day,deep] of [[0,.3],[240,.4]])test(`day ${day}: all locs of a head hang clear of each other and of the skin, lower than they were drawn, with their length and their stem`,()=>{
@@ -141,6 +147,21 @@ test('what makes a loc stiffer or heavier lays the locs anew, other settings of 
  assert.equal(hangKeys.length,7);for(const key of hangKeys)assert.ok(key in sim.settings,key)
 })
 
+test('shapes from a file are the ones that were found, and count only for the same case',()=>{
+ const sim=open('pair',{seed:4711}),shape=linesOf(sim),{settings}=sim,{buffer}=packShapes(),known=unpackShapes(buffer);assert.ok(known>0)
+ // The drawn lines once more, as another browser may work them out: other last digits.
+ const fresh=(by,change={})=>{const list=sim.strands.map(h=>({...h,line:h.line.map(p=>p.slice())}));sim.lay(drawn(by,list),{...settings,...change});return list},lines=new Map()
+ const drawn=(by,list)=>{for(const h of list)h.line=lines.get(h.id).map(p=>p.map(x=>x*(1+by)));return list}
+ const before=new Simulation(engine,'pair').open({seed:4711,hangs:false});for(const h of before.strands)lines.set(h.id,h.line.map(p=>p.slice()))
+ for(const by of [0,1e-15,-3e-15]){const list=fresh(by);assert.ok(list.every(h=>h._laid.buffer===buffer),'taken from the file');assert.equal(apart(list.map(h=>h.line),shape),0)}
+ const other=fresh(0,{stiffness:.53});assert.ok(other.every(h=>h._laid.buffer!==buffer)&&apart(other.map(h=>h.line),shape)>1e-3,'another stiffness is looked for')
+ const further=fresh(1e-6);assert.ok(further.every(h=>h._laid.buffer!==buffer),'locs that are drawn elsewhere are laid anew')
+})
+test('the page lays still hair anew for everything by which the locs hang',()=>{
+ assert.deepEqual(restKeys(false),['gravity','stiffness','density',...hangKeys]);assert.deepEqual(restKeys(true),['gravity','stiffness','scalp.wetness'])
+ const sim=open('pair');for(const key of restKeys(false))assert.ok(key in sim.settings&&sim.shapes(key),key)
+ for(const key of ['damping','scalp.locFriction','scalp.skinStretch'])assert.ok(!sim.shapes(key),key)
+})
 test('without weight a loc takes the shape of its own small bends',()=>{
  const sim=open('pair',{gravity:0});for(const h of sim.strands)for(const p of h.line)assert.ok(p.every(Number.isFinite))
  assert.ok(sim.strands.every(h=>h.line.at(-1)[2]>h.line[0][2]-20),'nothing pulls them down')

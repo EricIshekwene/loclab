@@ -39,8 +39,9 @@ import {hairBase} from './hair/settings.js'
 import {summaryOf} from './hair/summary.js'
 import {surfaceOfGrown} from './hair/surface.js'
 import {neighboursOf} from './hair/ties.js'
-import {hang, hangKeys, resting} from './scalp/hang.js'
+import {hang, resting, restKeys} from './scalp/hang.js'
 import {choices as scalpChoices} from './scalp/index.js'
+import {blocksOf} from './scalp/regions.js'
 import {choices as rodChoices, firmness, Rods, stiffPart} from './scalp/rods.js'
 import {hasScalp, scalpBase, scalpKeys, scalpOf, withoutScalp} from './scalp/settings.js'
 import {PulledHairs, readPulled} from './scalp/surface-pull.js'
@@ -371,8 +372,10 @@ export class Simulation {
     const used = withoutScalp(settings)
     for (const key of ['patch', 'cross', 'slack', 'damping']) delete used[key]
     // Only locs that hang are laid with their own weight and stiffness, and the pair of older cases.
-    if (!this.independent && !settings.hangs) for (const key of ['stiffness', 'density']) delete used[key]
-    if (settings.hangs) for (const key of hangKeys) if (key in settings) used[key] = settings[key]
+    if (settings.hangs || !this.independent) for (const key of ['stiffness', 'density']) delete used[key]
+    if (settings.hangs) for (const key of restKeys(grown(settings))) if (key in settings) used[key] = settings[key]
+    // Two locs can hang against the side of their piece, which is as deep as the scalp is thick.
+    if (settings.hangs && this.independent && 'scalp.scalpThickness' in settings) used['scalp.scalpThickness'] = settings['scalp.scalpThickness']
     // What comes later than today changes nothing yet.
     const done = grown(settings) ? until(events, settings.ageDays) : []
     const key = JSON.stringify([used, edits, this.independent ? pair : null, older, ...(done.length ? [done] : [])])
@@ -424,14 +427,14 @@ export class Simulation {
       laid = true
     }
   }
-  /** Does a scalp setting decide how stiff the locs are, and so how they hang at rest?
+  /** Does a setting decide how the locs hang at rest, so that they have to be laid anew after a change of it?
    * @param {string} key - full name of the setting [none]
-   * @returns {boolean} true when the locs have to be laid again after a change of it
+   * @returns {boolean} true for gravity and for what makes a loc stiffer or heavier; not while physics runs, when all of these act on the swinging locs [none]
    * @equation none, bookkeeping
-   * @source `hangKeys` in lab/scalp/hang.js
-   * @limits none
+   * @source `restKeys` in lab/scalp/hang.js
+   * @limits hang-live
    */
-  shapes(key) { return this.settings.hangs && hangKeys.includes(key) }
+  shapes(key) { return this.settings.hangs && this.inventory.length > 0 && restKeys(grown(this.settings)).includes(key) && !(liveKeys.includes(key) && this.playing && !this.resting) }
   // The same guides, back in the pose that they were generated in.
   guides(settings, edits, pair, older, events) {
     const inventory = this.drawn(settings, edits, pair, older, events)
@@ -503,6 +506,8 @@ export class Simulation {
     // A square of scalp has no locs that could meet.
     this.awaiting = meets(this.settings) && this.owners().length ? {} : null
     if (this.settings.gravity !== 9.81) this.staticPose = false
+    // On a living scalp the locs stand still in the place where they hang now.
+    else if (this.living) this.staticPose = true
     this.halt()
     this.ticks = 0; this.shift = [0, 0, 0]; this.peaks = {}; this.changed = false
     this.generatedAt = this.settings.gravity
@@ -904,7 +909,7 @@ export class Simulation {
     if (value === this.settings[key]) return
     const change = withTwins({[key]: value})
     this.checked({...this.settings, ...change})
-    if (liveKeys.includes(key) && (key !== 'gravity' || this.playing || this.changed)) {
+    if (liveKeys.includes(key) && !this.shapes(key) && (key !== 'gravity' || this.playing || this.changed)) {
       if (key === 'gravity') this.staticPose = false
       this.settings[key] = value
       this.measure(); this.touch('state')
@@ -1479,13 +1484,27 @@ export class Simulation {
    * @limits rod-stem
    */
   rods() {
-    const {engine, strands, settings: s, facade} = this
-    return new Rods({strands, settings: s, base: {gravity: this.generatedAt, ...this.formedWith}, scalp: scalpOf(s), facade, ground: engine.ground(strands, facade, strands.reduce((sum, h) => sum + 2 * h.line.length, 0)),
+    const {engine, strands, settings: s, facade} = this, scalp = scalpOf(s), places = strands.reduce((sum, h) => sum + 2 * h.line.length, 0)
+    return new Rods({strands, settings: s, base: {gravity: this.generatedAt, ...this.formedWith}, scalp, facade, ground: engine.ground(strands, facade, places, blocksOf(strands, scalp)),
       links: engine.links(strands, s), stemOf: h => this.stemMm(h)})
   }
+  /** Have gravity, stiffness or weight changed since the locs were laid, so that their shape at rest is no longer that of the settings?
+   * @returns {boolean} true after such a change while physics ran
+   * @equation none, bookkeeping
+   * @source `restKeys` in lab/scalp/hang.js
+   * @limits hang-live
+   */
+  get stale() {
+    const {settings} = this, laid = {...this.formedWith, gravity: this.generatedAt}
+    return settings.hangs && this.inventory.length > 0 && restKeys(grown(settings)).some(key => key in laid && laid[key] !== settings[key])
+  }
+
   pause() {
     if (!this.playing) return
+    const still = this.resting
     this.halt()
+    // What was changed while time ran decides from here on how the locs hang.
+    if (still && this.stale) { this.generate(); return }
     this.moved(); this.measure(); this.touch('state')
   }
   /** Stops the clock and opens the hand.
@@ -1617,8 +1636,20 @@ export class Simulation {
       }
       pulled.step({strands, head, gravity, dt: step}, snag)
     }
-    living?.fall({before, head, gravity, dt: step, hand: piece, touch: (x, r) => this.engine.touch(strands, x, r, this.facade)})
+    living?.fall({before, head, gravity, dt: step, hand: piece, touch: this.clearOf.bind(this)})
     return lost
+  }
+  /** Moves a round thing out of the head, as far as it is in it.
+   * @param {number[]} x - its middle, changed in place [mm]
+   * @param {number} r - its radius; 0 for a single hair in a hand [mm]
+   * @returns {number} how deep it was in the skin, 0 when it did not touch it [mm]
+   * @equation see `ground` in sim-engine.js: the skin where it is now, and in a view of two locs the sides and the underside of the piece
+   * @source sim-engine.js
+   * @limits none
+   */
+  clearOf(x, r = 0) {
+    const {ground} = this.solver
+    return ground.run(() => ground.touch(x, r, -1))
   }
   /** A loc as it belongs to the case. In a case that stands still that is its place, not where a hand has drawn it.
    * @param {object} h - guide [mm]
@@ -1648,15 +1679,27 @@ export class Simulation {
     this.settings.gravity = 9.81
     this.generate()
   }
+  // The locs of a file from before they hung by their own weight still stand in the arches that were drawn. Here they come down as well.
   earth() {
+    if (this.living && this.inventory.length && !this.settings.hangs) {
+      this.halt(); this.mark()
+      Object.assign(this.settings, {hangs: true, gravity: 9.81})
+      this.generate()
+    }
     this.settings.gravity = 9.81
     this.settings.freeHang = true
     this.play()
     this.measure(); this.touch('state')
   }
-  // Undoes every pull. Single hairs go back as well. Those that are lost stay lost, `putAllBack` brings them back.
+  /** Undoes every pull: the hair hangs as before the first one. Single hairs go back, also those that pulls took out or snapped today. What was cut stays cut, `putAllBack` brings that back as well.
+   * @returns {undefined} one step to undo
+   * @equation none, bookkeeping
+   * @source this file
+   * @limits none
+   */
   releasePulls() {
     this.halt(); this.mark()
+    this.living?.unpull()
     this.released = []; this.pulled.clear(); this.hair = ''
     this.generate()
   }
@@ -1781,7 +1824,7 @@ export class Simulation {
   /** What the hand does in the next step, for every solver that needs to know.
    * @param {number} dt - time that passes [s]
    * @returns {object} {loc, probe, hair, piece, hand, snag}: {id, index, target} for the locs, the test hairs, the single hairs and the loose pieces [none, none, mm]; hand for the scalp, see `step` in lab/scalp/index.js; snag for a hair from the surface of a loc, see `plan` in lab/scalp/surface-pull.js; null where the hand is not
-   * @equation the hand goes straight to the pointer, at most `speed` (single hairs `hairSpeed`) of lab/scalp/host.js, but not into the head with a loc, see `outside` in lab/scalp/rods.js; it turns by at most `turnSpeed` dt
+   * @equation the hand goes straight to the pointer, at most `speed` (single hairs `hairSpeed`) of lab/scalp/host.js, but never into the head: there it slides over the skin, see `clearOf`, and `outside` in lab/scalp/rods.js for a hand that holds a loc; it turns by at most `turnSpeed` dt
    * @source this file
    * @limits host-hand-speed, case-turn-speed
    */
@@ -1799,7 +1842,11 @@ export class Simulation {
       return out
     }
     if (!grip.at) return out
-    const target = moveHand(grip.at, grip.target, dt, kind === 'hair' ? handed.hairSpeed : handed.speed).slice()
+    moveHand(grip.at, grip.target, dt, kind === 'hair' ? handed.hairSpeed : handed.speed)
+    // A hand slides over the head: from its place on the skin it goes on with the next step, and never through the head.
+    if (kind === 'loc' || kind === 'twist') grip.at = this.solver.outside(id, index, grip.at)
+    else this.clearOf(grip.at)
+    const target = grip.at.slice()
     if (grip.surface) {
       // The hand holds only a hair. Through it the hand pulls the loc along, and the loc pulls its root.
       const record = this.pulled.find(id), h = this.strands.find(t => t.id === record?.owner), world = this.bearing
@@ -1811,9 +1858,8 @@ export class Simulation {
     if (kind === 'hair') { out.hair = {id, index, target}; out.hand = {...grip.hand, target} }
     if (kind === 'piece') out.piece = {id, index, target}
     if (kind === 'loc' || kind === 'twist') {
-      const place = this.solver.outside(id, index, target)
-      out.loc = {id, index, target: place}
-      out.hand = {kind, id, index, target: place.slice()}
+      out.loc = {id, index, target}
+      out.hand = {kind, id, index, target: target.slice()}
       if (kind === 'twist') {
         const most = handed.turnSpeed * dt
         grip.angle = abs(grip.wanted - grip.angle) <= most ? grip.wanted : grip.angle + most * Math.sign(grip.wanted - grip.angle)
@@ -2715,6 +2761,7 @@ export class Simulation {
     }
     if (now) { if (!now.due) this.remember(now); this.future.length = 0 }
     if (plain) this.notice('This file is from before the living scalp. It got the usual scalp, and all its settings are locked.')
+    else if (this.living && !Object.hasOwn(record.settings, 'hangs')) this.notice('This file is from before locs hung by their own weight, so they stand in the arches of that time. “Let the hair hang” in the Tools card brings them down.')
     this.publish(); this.measure(); this.noteOpened(); this.touch('state')
     if (this.living && record.settling) { this.stir(); this.runOut() }
     return {camera: c.camera, display: ['hair', 'roots', 'guide'].includes(record.display) ? record.display : 'hair',

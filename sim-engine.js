@@ -164,6 +164,23 @@
     at[k]=p[0];at[k+1]=p[1];at[k+2]=p[2];by[k]=lifted[0];by[k+1]=lifted[1];by[k+2]=lifted[2];known[i]=moved?2:1;
     return moved;
   }
+  /** How far the tissue at a point of a cut-out block goes along with the skin above it.
+   * @param {number[]} p - the point, where the tissue is now [mm]
+   * @param {number[]} moved - movement of the skin there [mm]
+   * @param {object} shape - crop with `deep`, see `ground` [none]
+   * @returns {number} 1 from the skin down to the lower face of the galea, 0 from the loose layer down [share]
+   * @equation 1 - (depth - galea) / (loose - galea); depth along the line to the middle of the head, below the skin where it is now
+   * @source `tissueShift` in lab/scalp/skin-material.js, which draws the cut faces by the same rule
+   * @limits the drawn movement also spreads out sideways on its way down, this one does not
+   */
+  function goesAlong(p,moved,shape){
+    const x=(p[0]-moved[0])/shape.width,y=(p[1]-moved[1]-8)/shape.depth,z=p[2]-moved[2]-53,rho=sqrt(x*x+y*y)||1e-6,d=sqrt(rho*rho+z*z)||1e-6;
+    const scale=40/PI,u=(Math.atan2(y,x)*scale+80)%80,v=min(39.999999,Math.atan2(rho,z)*scale),i=floor(u),j=floor(v),f=u-i,g=v-j,k=i+j*80,h=i===79?k-79:k+1;
+    const l=shell[k]+f*(shell[h]-shell[k]),m=shell[k+80]+f*(shell[h+80]-shell[k+80]),depth=(l+g*(m-l))*.25-d;
+    const across=Math.atan2(x,sqrt(y*y+z*z)),back=Math.atan2(y,z),far=([a,b])=>(across-a)**2+(back-b)**2;
+    const {galea,loose}=shape.deep[shape.patchBoxes.reduce((best,box,n,all)=>far(box)<far(all[best])?n:best,0)];
+    return 1-clip((depth-galea)/(loose-galea),0,1);
+  }
   /** Contact of a round piece of hair with the skin, where the skin is now.
    * @param {number[]} p - middle of the piece, moved out when `move` is set [mm]
    * @param {number} r - its radius with any margin [mm]
@@ -171,7 +188,7 @@
    * @param {boolean} move - true to push the piece out [none]
    * @param {number} i - number of the joint in a running case, see `liftAt`, or -1 [none]
    * @returns {number} how deep it was in the skin [mm]
-   * @equation depth(p) = depth on the resting head at p - D, D = movement of the skin that now lies under p
+   * @equation depth(p) = depth on the resting head at p - D, D = movement of the skin that now lies under p, or of the deeper tissue at the side of a block, see `goesAlong`
    * @source a surface that is carried along by a movement field (geometry)
    * @limits the push goes along the direction of the resting skin, not of the tilted one; the difference is below 1 mm for tilts up to 30 degrees at the depths of one step. Movements of less than 0.01 mm everywhere count as none: contacts keep a margin of 0.025 to 0.22 mm
    */
@@ -179,7 +196,7 @@
     if(!skin||!(skin.most>.01))return headSupport(p,r,shape,move);
     if(!inReach(p,r,shape,skin.most,i))return 0;
     if(!liftAt(p,i))return headSupport(p,r,shape,move);
-    const [x,y,z]=lifted;
+    const share=shape.deep?goesAlong(p,lifted,shape):1,x=share*lifted[0],y=share*lifted[1],z=share*lifted[2];
     resting[0]=p[0]-x;resting[1]=p[1]-y;resting[2]=p[2]-z;
     const depth=headSupport(resting,r,shape,move);
     if(move&&depth>0){p[0]=resting[0]+x;p[1]=resting[1]+y;p[2]=resting[2]+z}
@@ -193,9 +210,9 @@
     const x=p[0]/shape.width, y=(p[1]-8)/shape.depth, z=p[2]-53;
     let nx,ny,nz,gap;
     const boxes=shape.patchBoxes;
-    // The crop is a finite 2.5 mm shell. Give a contact sphere a rounded
-    // transition from the scalp normal to the side or underside of the cut.
-    let side=Infinity,sx=0,sy=0,sz=0;
+    // The crop is a finite 2.5 mm shell, or a block as thick as `deep` tells. Give a contact
+    // sphere a rounded transition from the scalp normal to the side or underside of the cut.
+    let side=Infinity,sx=0,sy=0,sz=0,thick=2.5;
     if(boxes?.length){
       const rho=sqrt(y*y+z*z)||.001,d=sqrt(rho*rho+x*x)||.001;
       if(d<40-r)return 0;
@@ -207,11 +224,31 @@
         const ax=max(0,ux),by=max(0,ay),dist=sqrt(ax*ax+by*by);
         if(dist<side){
           side=dist;
+          if(shape.deep)thick=shape.deep[boxes.indexOf(box)].thick;
           const m=(u<box[0]?-1:1)*ax/(dist||1),n=(da<0?-1:1)*by/(dist||1);
           sx=m*rho/d;sy=(n*z-m*x*y/d)/rho;sz=(-n*y-m*x*z/d)/rho;
         }
       }
       if(side>r*1.25)return 0;
+      if(shape.deep&&side===0){
+        // From inside a block the nearest way out can lead through one of its sides, where no other piece goes on.
+        side=-Infinity;
+        for(const box of boxes){
+          let da=a-box[1];
+          if(da>PI)da-=2*PI;if(da<-PI)da+=2*PI;
+          const du=u-box[0],hu=abs(box[2])*.5,ha=abs(box[3])*.5;
+          if(abs(du)>hu||abs(da)>ha)continue;
+          for(let k=0;k<4;k++){
+            const sign=k&1?1:-1,left=k<2?(hu-sign*du)*d:(ha-sign*da)*rho;
+            if(-left<=side)continue;
+            const U=k<2?box[0]+sign*(hu+.002):u,A=k<2?a:box[1]+sign*(ha+.002);
+            if(boxes.some(o=>o!==box&&abs(U-o[0])<=abs(o[2])*.5&&abs(A-o[1])<=abs(o[3])*.5))continue;
+            side=-left;
+            const m=k<2?sign:0,n=k<2?0:sign;
+            sx=m*rho/d;sy=(n*z-m*x*y/d)/rho;sz=(-n*y-m*x*z/d)/rho;
+          }
+        }
+      }
     }
     if(shape.patch && !boxes?.length) {
       if(abs(x)>20+r || abs(y-13)>12+r || z<82)return 0;
@@ -227,7 +264,7 @@
       const a=shell[k], b=shell[h], c=shell[k+80], e=shell[h+80];
       const l=a+f*(b-a),m=c+f*(e-c);
       gap=d-(l+g*(m-l))*.25;
-      if(boxes?.length && gap<-(r+3)*2)return 0;
+      if(boxes?.length && gap<-(r+.5+thick)*2)return 0;
       // A conservative curved ear pad catches grazing paths at the lateral
       // overhang, where a single radial hit can miss an outer surface.
       if(!boxes?.length && abs(x)>59 && abs(y-14)<26+r && abs(z+32)<36+r) {
@@ -252,7 +289,17 @@
       ny=(y-po*z*dy)/d-az*dx;
       nz=(z+po*rho)/d;
     }
-    if(boxes?.length){
+    if(shape.deep){
+      // Distance to the surface of the block: to its top, its underside or its nearest side.
+      const size=sqrt(nx*nx+ny*ny+nz*nz)||1,g=gap/size;
+      nx/=size;ny/=size;nz/=size;
+      if(side>0){
+        const v=g>0?g:max(0,-g-thick),s=g>0?v:-v,sigma=sqrt(side*side+v*v);
+        nx=(sx*side+nx*s)/sigma;ny=(sy*side+ny*s)/sigma;nz=(sz*side+nz*s)/sigma;gap=sigma;
+      }else if(g>=0||g>=-thick/2&&g>=side)gap=g;
+      else if(g<=-thick||-thick-g>=side){gap=-g-thick;nx=-nx;ny=-ny;nz=-nz}
+      else{gap=side;nx=sx;ny=sy;nz=sz}
+    }else if(boxes?.length){
       if(gap<-1.25){gap=-gap-2.5;nx=-nx;ny=-ny;nz=-nz}
       if(side>0){
         const dn=max(gap,0),sigma=sqrt(side*side+dn*dn),k=dn/(sqrt(nx*nx+ny*ny+nz*nz)||1);
@@ -1653,13 +1700,15 @@
    * @param {object[]} strands - guides on show: width, depth, patch, patchBoxes [ratio, none, rad]
    * @param {(object|null)} scalp - the living scalp, or null [none]
    * @param {number} count - how many places ask, each with its own number [none]
+   * @param {(object[]|null)} deep - for a crop: {thick, galea, loose} of every piece, see `blocksOf` in lab/scalp/regions.js. The pieces are then blocks with sides and an underside, as they are drawn. null for a shell of 2.5 mm [mm]
    * @returns {object} {run(work): while it works the scalp is at hand; touch(p, r, i): moves p out of the skin and tells how deep it was; rest(p, r): depth on the resting head; gap(p): distance from the resting head, see `restingGap`, or 0 for a crop, which can't tell} [mm]
    * @equation see `support`
    * @source this file
-   * @limits movements of the skin that were noted for a place count until it has moved by 0.15 mm, see `liftAt`; the notes are thrown away before every run
+   * @limits movements of the skin that were noted for a place count until it has moved by 0.15 mm, see `liftAt`; the notes are thrown away before every run. The sides of a block run towards the middle of the head, the drawn ones along the direction out of the skin: in the pair of the crown they lie 0.1 mm apart on average, 1.4 mm at most
    */
-  function ground(strands,scalp,count){
-    const shape=wholeHead(strands),book=scalp?{at:new Float64Array(3*count),by:new Float64Array(3*count),known:new Uint8Array(count),from:new Float64Array(3*count),free:new Float64Array(count)}:null;
+  function ground(strands,scalp,count,deep=null){
+    const head=wholeHead(strands),shape=deep&&head.patchBoxes?.length?{width:head.width,depth:head.depth,patch:true,patchBoxes:head.patchBoxes,deep}:head;
+    const book=scalp?{at:new Float64Array(3*count),by:new Float64Array(3*count),known:new Uint8Array(count),from:new Float64Array(3*count),free:new Float64Array(count)}:null;
     return {
       run:work=>withSkin(scalp,()=>{
         const before=notes;

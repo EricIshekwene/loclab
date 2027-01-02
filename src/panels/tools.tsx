@@ -48,17 +48,28 @@ export const ToolsPanel = ({className}: {className?: string}) => useSquare() ? <
 
 // What the hand can take hold of, and how to undo it.
 function Pulls({of}: {of: ToolItem[]}) {
-  const tool = useLab(s => s.tool), workspace = useLab(s => s.workspace), settings = useSettings(), changed = useCase(c => c.changed || !c.staticPose), physics = useLab(s => s.physics)
+  const tool = useLab(s => s.tool), workspace = useLab(s => s.workspace), settings = useSettings(), changed = useCase(c => c.changed || !c.staticPose), out = useCase(c => !!(c.readings?.lost?.release || c.readings?.lost?.break)), physics = useLab(s => s.physics)
   const free = tool === 'turn' ? 'A drag turns the head now.' : tool === 'move' ? 'A drag moves the head now.' : 'A drag turns the view now. ' + (physics ? 'Choose above what the hand takes.' : 'Choose what to pull. That switches real physics on.')
   return <>
     <Tiles of={of} label="Pull" />
     <Note className="mt-1.5">{of.find(t => t.tool === tool)?.help ?? free}{of.some(t => !canPull(t.tool, workspace, settings)) && ' ' + tied}</Note>
-    <div className="mt-2 grid grid-cols-2 gap-1.5">
-      <Button variant="secondary" size="sm" disabled={!changed} onClick={() => void lab.act('Letting go of all pulls', 'releasePulls')} hint="Everything hangs as before the first pull" why="Nothing has been pulled yet">Undo all pulls</Button>
-      <Button variant="secondary" size="sm" disabled={!changed} onClick={() => void lab.act('Settling the hair', 'standStill')} hint="Locs hang still again, under normal gravity. Hairs that you took out stay out." why="The hair hangs at rest already">Back to rest</Button>
-    </div>
+    <Button variant="secondary" size="sm" className="mt-2 w-full" disabled={!changed && !out} onClick={() => void lab.act('Letting go of all pulls', 'releasePulls')} hint="Everything hangs as before the first pull. Hairs that came out today are back. Cut ones stay cut." why="Nothing has been pulled yet">Undo all pulls</Button>
     <LostHairs />
   </>
+}
+
+// After a pull nobody should have to weigh four buttons against each other. So one way back stands above, and these two apart from it.
+function WaysBack() {
+  const changed = useCase(c => c.changed || !c.staticPose)
+  return (
+    <More title="Other ways back" about="Stop the motion, or let the hair fall">
+      <div className="grid grid-cols-2 gap-1.5">
+        <Button variant="secondary" size="sm" disabled={!changed} onClick={() => void lab.act('Settling the hair', 'standStill')} hint="Locs hang still again, under normal gravity" why="The hair hangs at rest already">Back to rest</Button>
+        <Button variant="secondary" size="sm" onClick={() => void lab.call('earth')} hint="Switches on normal gravity and real physics">Let the hair hang</Button>
+      </div>
+      <Note className="mt-2">Both leave lost hairs out. “Undo all pulls” above brings back those that came out or snapped today.</Note>
+    </More>
+  )
 }
 
 // The same switch as the round button beside the time track.
@@ -68,7 +79,6 @@ function Physics() {
   return <>
     <SwitchRow name="Real physics" help={told} on={on} set={value => void lab.physics(value)} />
     <SettingRow name="gravity" />
-    <Button variant="secondary" size="sm" className="w-full" onClick={() => void lab.call('earth')} hint="Switches on normal gravity and real physics">Let the hair hang</Button>
   </>
 }
 
@@ -90,6 +100,7 @@ function SquareTools({className}: {className?: string}) {
       <PullReadings />
       <Folds holds={{'Real physics': ['gravity'], [handScalp.title]: keysOf(handScalp)}}>
         <More title="One single hair" about="Pick one hair to pull, pluck or cut"><OneHair /></More>
+        <WaysBack />
         <More title="Real physics" about="Switch it on and off, and set gravity"><Physics /><Note className="mt-2">Hairs that stand in the skin keep their shape. Gravity acts on the hair in your hand and on hairs that are out.</Note></More>
         {living && <More title={handScalp.title}><ScalpGroups fold={handScalp} /></More>}
         <More title="Recording" about="Save what has moved as a file"><Recording /></More>
@@ -108,6 +119,7 @@ function LocTools({className}: {className?: string}) {
       <div className="mt-3 border-t border-line pt-3"><Physics /></div>
       <Folds holds={{[locScalp.title]: ['stiffness', 'damping', 'density', ...keysOf(locScalp)], [handScalp.title]: keysOf(handScalp)}}>
         <More title="What the pull does" about="How hard you pull, and what gives way"><PullReadings /></More>
+        <WaysBack />
         {head.length > 0 && <More title="Turn or move the head" about="The head follows your hand, the hair swings">
           <Tiles of={head} label="The head" />
           <Note className="mt-1.5">{head.find(t => t.tool === tool)?.help ?? 'The hair swings along with the head.'}</Note>

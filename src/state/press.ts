@@ -15,9 +15,10 @@ window.addEventListener('pointerdown', e => {
   last = now
   if (!stray) first = now
 }, true)
-// The browser counts the clicks of a mouse as its owner has set it. Two that it takes for single ones are two.
+// The browser counts the clicks of a mouse as its owner has set it. Two that it takes for single ones are two. It only tells its
+// count after the pointer was heard, and not at all when `preventDefault` was called there.
 window.addEventListener('mousedown', e => { if (stray && !finger && e.detail < 2) { stray = false; first = last } }, true)
-for (const name of ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click', 'dblclick']) window.addEventListener(name, e => { if (stray && e.isTrusted) { e.stopImmediatePropagation(); e.preventDefault() } }, true)
+for (const name of ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'click', 'dblclick']) window.addEventListener(name, e => { if (stray && e.isTrusted) { e.stopImmediatePropagation(); if (!name.startsWith('pointer')) e.preventDefault() } }, true)
 
 // While a button or a finger is down, nothing may move on a card: what is
 // pressed has to be under the pointer when it is let go, or the press is lost.

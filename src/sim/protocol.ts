@@ -6,8 +6,11 @@ export type Settings = Record<string, number | boolean>
 export type Level = 'draft' | 'far' | 'near' | 'mid' | 'full' | 'core'
 // What makes the hair anew. It does not wait until the locs of an older change have grown.
 export const remakes = new Set(['set', 'setTogether', 'grow', 'adjust', 'redrawLengths', 'randomize', 'loadPreset', 'setEvents', 'addEvent', 'removeEvent', 'undo', 'redo', 'swapBaseline'])
-// These settings act on motion only. They need no new hair.
+// These settings act on hair that moves. Then they need no new hair.
 export const motionKeys = new Set(['gravity', 'stiffness', 'damping', 'density'])
+// Two of them lay hair anew that hangs still. Gravity decides as well how locs hang, but a change of it switches real physics on.
+export const layKeys = new Set(['stiffness', 'density'])
+
 // Settings of the scalp that give the hairs on screen another shape: single hairs leave the skin in another way or get another
 // width, and locs hang in another way (`hangKeys` in lab/scalp/hang.js). All others say how firmly something holds, or what the skin looks like.
 const shaping = {
@@ -207,6 +210,8 @@ export interface CaseState {
   staticPose: boolean
   playing: boolean
   changed: boolean
+  // The locs got another stiffness or weight while physics ran. They are laid anew when it goes off.
+  stale: boolean
   ticks: number
   steps: number
   canUndo: boolean
@@ -243,7 +248,7 @@ export interface Opened { view: Workspace; study: boolean; camera?: any; display
 
 export type ToSim =
   // `scalp` is the address of the head's data. Without it locs have nothing to lie on.
-  | {kind: 'start'; scalp: string | null; guides: string | null; ports: MessagePort[]}
+  | {kind: 'start'; scalp: string | null; guides: string | null; hung: string | null; ports: MessagePort[]}
   // All views show one head, so a view takes over the head of the one before it.
   | {kind: 'open'; workspace: Workspace; change?: Settings; ticket: number}
   // A saved case, the light part of one, or a trial plan. It opens in the view that it belongs to. When something in it is wrong, nothing changes.

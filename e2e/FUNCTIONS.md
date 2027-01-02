@@ -38,8 +38,8 @@ another view, says so.
 | Fit loc | Card of the loc: "Show the whole loc" | loc: closer |
 | Dismiss selection | X on the label ("Let go of this loc"), or Esc | loc: details |
 | Play | Play button beside the time track, Space, or the switch "Real physics" in the card "Tools" | tools: real physics |
-| Static | The same button or switch. "Back to rest" in the card "Tools" brings everything home | tools: real physics |
-| Earth | Card "Tools": "Let the hair hang" | tools: real physics |
+| Static | The same button or switch. "Back to rest" in the card "Tools", under "Other ways back", brings everything home | tools: real physics |
+| Earth | Card "Tools", under "Other ways back": "Let the hair hang" | tools: real physics |
 | Tabs Hair, Growth, Vary, Inspect, Trials | Cards Hair, Head, Growth, Tools, Tests, and the card of a loc | start: cards |
 | Reset all | Card "Hair": "Reset everything" | hair: start again |
 | Presets, Apply | Menu "New head…" | hair: new head |

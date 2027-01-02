@@ -32,6 +32,7 @@ export const limits=[
  {id:'grip-near',where:'springOf, choices.near',what:'The piece of loc that gets longer between neck and hand counts as at least 10 mm long.',why:'The stretch of a shorter piece was never measured, and with no length at all it would be stiff without end.',effect:'A hand that holds the loc right above its root hairs is a spring of 40 N per mm: at 14 N it lies a third of a millimetre further out than the place it holds.',evidence:'assumption'},
  {id:'grip-soft',where:'pullOf, slipAt, choices.soft',what:'The fingers do not let go all at once. From 90 % of the largest hold on the pull grows more and more slowly, and the loc slips when it would have to be 110 % without that.',why:'Only the largest hold was measured. A sharp corner in this law makes the search for a balance jump to and fro: with it one step took 509 rounds and failed.',effect:'Just before it slips, a held loc lies up to a tenth further behind the hand than with a sharp corner. The largest hold itself is not changed.',evidence:'assumption'},
  {id:'grip-taut',where:'Taut, choices.power, choices.slack',what:'How the slack of a bent loc goes away under a growing pull is written as a power of the pull. The power is the one that gives the stiffness of the loc at that moment, but at least 0.3 and at most 3.',why:'A stiff thread that leaves its clamp at an angle loses slack with the power 1/2, one that hangs through or is curved by nature with the power 2. A loc does both.',effect:'While the skin looks for its balance, the pull for a distance other than the present one is a guess. Its size and its change at the present distance are right, and the loc itself is worked out again right after.',evidence:'derived'},
+ {id:'grip-strut',where:'pushesBack, Scalp.follows',what:'A loc that is pressed between hand and root like a strut pushes its root on in the direction in which the root gives way. The skin looks for its balance without this part. It comes with the next step of the loc.',why:'A push that grows with the way has no balance: two pressed locs of a year sent the root 400 m away, and the skin law, which grows exponentially, to 1e55 N.',effect:'In the 1/90 to 1/30 s until the next balance a root under a pressed loc gives way a little less than it would.',evidence:'derived'},
  {id:'grip-tries',where:'Taut.pull, choices.tries, choices.least',what:'The pull that belongs to a distance is looked for in at most 80 rounds, between a give of a billionth of a millimetre and the one at which the loc slips. Slack is related to a pull of at least 0.001 N.',why:'The equation has no solution in closed form.',effect:'None: in 2,735 tried cases the search ended after 2 to 52 rounds.',evidence:'derived'}
 ]
 
@@ -114,27 +115,29 @@ export class Taut{
   * @param {number} now.pull - pull along this line, as the hand feels it [N]
   * @param {number} now.hard - how fast that pull grows with the distance [N/mm]
   * @param {number} now.share - share of the pull of the hand that arrives at the neck; the head takes up the rest by friction [share]
+  * @param {boolean} now.straight - true when the hand holds the stiff piece itself: nothing in between can be slack [none]
   * @returns {Taut} the law
-  * @equation slack left = gap - over; it goes away as (pull now / pull)^power; power = (1 / hard - give of the hand) pull / slack, so that the law has the pull and the stiffness of the loc at this moment
+  * @equation slack left = gap - over; it goes away as (pull now / pull)^power; power = (1 / hard - give of the hand) pull / slack, so that the law has the pull and the stiffness of the loc at this moment. more = over - gap when this is positive: by that much the way from neck to hand, which is worked out on a smooth head, is longer than the loc that spans it. It counts as length of the loc, not as pull
   * @source power 1/2: shortening of a stiff thread whose end leaves its clamp at an angle a, a^2 sqrt(B / T) / 4; power 2: a thread that hangs through by w L^2 / (8 T) is 8 / 3 of the square of this sag over L shorter (both established)
   * @limits grip-taut, grip-tries
   */
- constructor({stiff,most,gap,over,pull,hard,share}){
-  const base=max(choices.least,min(most,pull)),slack=max(0,gap-over),r=choices.soft,y=base/most // not a limit: a loc cannot be longer than the way it spans and the hand together
+ constructor({stiff,most,gap,over,pull,hard,share,straight=false}){
+  const base=max(choices.least,min(most,pull)),slack=straight?0:max(0,gap-over),r=choices.soft,y=base/most // not a limit: a loc cannot be longer than the way it spans and the hand together
   // How much the hand gives way per newton at this pull: the inverse of the slope of `pullOf`.
   const give=(y<=1-r?1:y<1?sqrt(r/(1-y)):Infinity)/stiff
   const [low,high]=choices.power,power=hard>0&&slack>0&&give<Infinity?(1/hard-give)*base/slack:choices.slack
-  Object.assign(this,{stiff,most,share,base,slack,power:power>low?min(high,power):low,slope:0,rounds:0})
+  Object.assign(this,{stiff,most,share,base,slack,more:over+slack-gap,power:power>low?min(high,power):low,slope:0,rounds:0})
  }
  /** Pull at the neck for another distance.
   * @param {number} over - distance from the neck to the hand - length of loc and hair between them [mm]
   * @returns {number} pull at the neck [N]; `slope` holds afterwards how fast it grows with the distance [N/mm], `rounds` in how many rounds it was found [none]
-  * @equation g - slack (base / T(g))^power = over, solved for the gap g of the hand, T = `pullOf`; pull = share T(g). Newton's method for log g inside a bracket
+  * @equation g - slack (base / T(g))^power = over - more, solved for the gap g of the hand, T = `pullOf`; pull = share T(g). Newton's method for log g inside a bracket
   * @source `pullOf`; root finding (established)
   * @limits grip-tries
   */
  pull(over){
   const {stiff,most,slack,base,power,share}=this,at=[0,0]
+  over-=this.more
   this.rounds=0
   if(!(slack>0)){pullOf(over,stiff,most,at);this.slope=share*at[1];return share*at[0]}
   let low=log(1e-9),high=log(slipAt(stiff,most)),w=min(high,log(base/stiff)),rate=0,rounds=0
@@ -167,4 +170,32 @@ export class Taut{
   this.slope=share*at[1]/rate;this.rounds=rounds
   return share*at[0]
  }
+}
+
+/** The part of a stiffness that pushes back. A loc that is pressed against its root like a strut pushes its neck on in the direction in which it gives way, and no balance can be looked for along such a push: it only grows.
+ * @param {Float64Array} stiff - 6 x 6 by rows, for three shifts and three small turns [N/mm, N, N mm]
+ * @param {number} arm - distance at which a turn counts like a shift [mm]
+ * @returns {Float64Array} 6 x 6 by rows, symmetric, without a direction in which it is negative [N/mm, N, N mm]
+ * @equation S = sum of s_i v_i v_i^T with turns measured at the arm; result = the same sum over s_i > 0
+ * @source turns of Jacobi (established); the part that pushes on is left to the next step
+ * @limits grip-strut
+ */
+export function pushesBack(stiff,arm){
+ const A=new Float64Array(36),V=new Float64Array(36),out=new Float64Array(36),wide=[1,1,1,arm,arm,arm]
+ for(let r=0;r<6;r++){V[7*r]=1;for(let c=0;c<6;c++)A[6*r+c]=(stiff[6*r+c]+stiff[6*c+r])/2/(wide[r]*wide[c])}
+ for(let round=0;round<30;round++){
+  let off=0,all=0
+  for(let r=0;r<6;r++)for(let c=0;c<6;c++){all+=A[6*r+c]**2;if(r!==c)off+=A[6*r+c]**2}
+  if(off<=1e-24*all)break
+  for(let p=0;p<5;p++)for(let q=p+1;q<6;q++){
+   const b=A[6*p+q]
+   if(b===0)continue
+   const lean=(A[7*q]-A[7*p])/(2*b),t=(lean<0?-1:1)/(abs(lean)+sqrt(lean*lean+1)),c=1/sqrt(t*t+1),s=t*c
+   for(let k=0;k<6;k++){const x=A[6*k+p],y=A[6*k+q];A[6*k+p]=c*x-s*y;A[6*k+q]=s*x+c*y}
+   for(let k=0;k<6;k++){const x=A[6*p+k],y=A[6*q+k];A[6*p+k]=c*x-s*y;A[6*q+k]=s*x+c*y}
+   for(let k=0;k<6;k++){const x=V[6*k+p],y=V[6*k+q];V[6*k+p]=c*x-s*y;V[6*k+q]=s*x+c*y}
+  }
+ }
+ for(let i=0;i<6;i++)if(A[7*i]>0)for(let r=0;r<6;r++)for(let c=0;c<6;c++)out[6*r+c]+=A[7*i]*V[6*r+i]*V[6*c+i]*wide[r]*wide[c]
+ return out
 }

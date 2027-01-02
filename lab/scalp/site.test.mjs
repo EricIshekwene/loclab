@@ -95,6 +95,28 @@ test('a hair that is pulled further than it can bear ends at that force',()=>{
  }
 })
 
+test('a search ends after a number of rounds: the place stays as it was and goes on with the next step',()=>{
+ const usually=choices.rounds
+ for(const step of [1,6]){
+  const one=place([.1,.2]),{site,end,out}=one;for(let i=1;i<=6;i++)one.to(i*step,1/30)
+  const kept=structuredClone(site.snapshot()),pull=site.hair.tension,height=one.up();let rounds=0
+  const {solve}=site.sheet;site.sheet.solve=function(...a){const r=solve.apply(this,a);rounds+=r.newton;return r}
+  try{
+   // No search ends within two rounds: the skin, the hair and the hand are where they were.
+   choices.rounds=2;site.moveHair(end.map((x,k)=>x+7*step*out[k]));assert.equal(site.solve(1/30),false)
+   assert(rounds<=2,`${rounds} rounds`);assert.equal(site.failed,1);assert.equal(site.hair.tension,pull);assert.equal(one.up(),height)
+   assert.deepEqual(site.sheet.snapshot().d,kept.sheet.d)
+  }finally{choices.rounds=usually}
+  // The next step finds its balance and carries more.
+  rounds=0;one.to(7*step,1/30);assert(rounds>0&&rounds<=usually&&site.hair.tension>pull);assert.equal(site.failed,1)
+ }
+ // A hair that reaches what it can bear within a step: the search for that moment has an end too, and then the hair fails in the next step.
+ const one=place([.1,.2]),{site}=one;let way=0
+ while(!(site.hair.tension>.97*site.hair.strength))one.to(way+=.5,1/30)
+ let rounds=0;const {solve}=site.sheet;site.sheet.solve=function(...a){const r=solve.apply(this,a);rounds+=r.newton;return r}
+ one.to(way+6,1/30);assert(rounds<=2*usually,`${rounds} rounds`);assert.equal(site.breakHairs().length,1)
+})
+
 test('a stored place goes the same way again',()=>{
  const one=place([.1,.2]),walk=(from,to)=>{const list=[];for(let i=from;i<=to;i++)list.push(one.to(i,1/30),one.up());return list}
  walk(1,8);const saved=structuredClone(one.site.snapshot()),first=walk(9,20);one.site.restore(saved)

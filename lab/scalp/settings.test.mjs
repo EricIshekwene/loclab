@@ -3,12 +3,19 @@
 import assert from 'node:assert/strict'
 import {relations} from './evidence.js'
 import {completed,drawScalp,hasScalp,limits,prefix,scalpBase,scalpGroups,scalpKeys,scalpOf,scalpSettings,startLocks,withoutScalp,wrongIn} from './settings.js'
+import {squareSettings} from './square-settings.js'
 const began=performance.now()
 
 // 1. Every setting stands in one group of at most six, and has a name, a sentence, a range and a source.
 assert.deepEqual(scalpGroups.flatMap(g=>g.keys).sort(),[...scalpKeys].sort());assert.ok(scalpGroups.every(g=>g.label&&g.help&&g.keys.length>0&&g.keys.length<=6))
 for(const s of scalpSettings){assert.ok(s.key.startsWith(prefix)&&s.label&&s.help&&s.source&&s.step>0,s.key);assert.ok(s.min<=s.value&&s.value<=s.max,s.key);assert.equal(scalpBase[s.key],s.value);assert.ok(['measured','derived','assumption'].includes(s.evidence),s.key)}
 assert.equal(new Set(scalpSettings.map(s=>s.label)).size,scalpSettings.length,'two settings have the same name')
+// The page shows the first sentence of an explanation at once and the rest only when it is asked for. So that sentence is short and plain, and says what the setting does.
+// A start like "0 = off." stands in front of it and is no sentence.
+for(const {key,id,help} of [...scalpGroups,...scalpSettings,...squareSettings]){
+ const first=help.replace(/^-?[0-9.]+ = [^.]*\. /,'').match(/^.*?\.(?= |$)/)?.[0]??'',words=first.split(' ').length
+ assert.ok(words>1&&words<10,`${key??id}: "${first||help}" has ${words} words`);assert.ok(!/[():;]/.test(first),`${key??id}: "${first}" is no plain sentence`)
+}
 
 // 2. A case without scalp settings stays without. Short and full names belong together.
 assert.equal(hasScalp({length:150}),false);assert.equal(hasScalp({length:150,...scalpBase}),true);assert.deepEqual(withoutScalp({length:150,...scalpBase}),{length:150})

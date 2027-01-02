@@ -250,8 +250,16 @@ for(const [n,trials,wanted,tolerance] of [[2,6000,daniels(2,5),.01],[5,5000,dani
  const own=pulled.fail({handN:20,resolve:list=>{if(list.at(-1)?.type==='slip')hand2=settings.gripLimit;pulled.settle([0,0,hand2]);return {handN:hand2}}})
  assert(own[0].type==='slip'&&own.slice(1).every(e=>e.type!=='slip')&&roots.phase.length===700)
  pulled.restore(fresh);pulled.settle(hand)
- const outside=pulled.fail({extension:pulled.distance.slice(),resolve:()=>{pulled.settle(hand);const extension=pulled.distance.slice();pulled.law(extension.map(()=>0),new Float64Array(700),new Float64Array(700));return {extension}}})
+ const answer=()=>{pulled.settle(hand);const extension=pulled.distance.slice();pulled.law(extension.map(()=>0),new Float64Array(700),new Float64Array(700));return {extension}}
+ const outside=pulled.fail({extension:pulled.distance.slice(),resolve:answer})
  assert.deepEqual(outside.map(e=>e.hair),events.map(e=>e.hair),'an outside solver finds the same failures')
+ // It can also end a call early. The hairs that are overloaded even then fail in the next call, and in the end the same ones have gone.
+ const early=[],ends=[];let calls=0;pulled.restore(fresh);pulled.settle(hand)
+ do{
+  const some=pulled.fail({extension:pulled.distance.slice(),resolve:()=>({...answer(),enough:++calls%2===0})})
+  assert(some.length&&some.capped===some.stillOver>0);early.push(...some);ends.push(some.capped)
+ }while(ends.at(-1)&&ends.length<99)
+ assert(ends.length>1&&!ends.at(-1),`${ends.length} calls`);assert.deepEqual(early.map(e=>e.hair),events.map(e=>e.hair),'the same hairs, in the same order')
  // Two locs in one list, as the skin solver holds them.
  const second=loc(300,22,{days:30}).bundle,both=new Float64Array(1000),pulls=new Float64Array(1000),slopes=new Float64Array(1000),alone=[new Float64Array(300),new Float64Array(300)]
  both.set(pulled.distance.map(d=>d+2));both.set(second.distance.map(d=>d+2),700)

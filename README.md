@@ -54,7 +54,7 @@ On a phone or tablet one finger turns the view, two fingers move it and zoom.
 
 There are two kinds of locs. The switch **Real hairs only** in the card Hair changes between them.
 
-- **Locs of nothing but their own hairs.** Every hair is followed from its hole to its tip, day by day: it grows, rests, falls, winds, tangles and locks. The pictures on this page show them. They are new and still have faults: their tips are too pointed, short locs stand in a bend that was drawn for them instead of hanging by their weight, and single hairs can't be pulled or picked in them yet.
+- **Locs of nothing but their own hairs.** Every hair is followed from its hole to its tip, day by day: it grows, rests, falls, winds, tangles and locks. The pictures on this page show them. They are new and still have faults: their tips are too pointed, and single hairs can't be pulled or picked in them yet.
 - **The older kind.** A solid core follows one line, and about 230 wound hairs and the loose hairs lie over it. LocLab opens with this kind, and so do saved cases from before.
 
 What the picture leaves out or assumes:
@@ -100,7 +100,7 @@ Measured on 2027-01-01 in a cloud container with 4 processor cores and **no grap
 | Two locs, smooth and finished | 1.8 s | 6.1 s |
 | Two locs, pictures a second while they turn | 3.7 | 7.9, and 3.9 with every hair |
 
-Two locs take longer than before: their skin is a body of its own now that moves with a pull, and its pictures are smoothed. Their shapes stand there after 0.8 s and every hair after 3.5 s. The drawn hair of the older kind of locs is the same as before, point for point, apart from two changes made on purpose: a loc starts as thin as the bundle of its root hairs, and it weighs 230 instead of 130 kg/m³.
+Two locs take longer than before: their skin is a body of its own now that moves with a pull, and its pictures are smoothed. Their shapes stand there after 0.8 s and every hair after 3.5 s. The drawn hair of the older kind of locs is the same as before, point for point, apart from three changes made on purpose: a loc starts as thin as the bundle of its root hairs, it weighs 230 instead of 130 kg/m³, and at rest it hangs by its own weight, where the version before drew an arch. A case that was saved before keeps its arches.
 
 Measure it on your own machine with `node e2e/measure.mjs`.
 
@@ -139,8 +139,7 @@ Vercel builds from `main` with [vercel.json](vercel.json). `/`, `/head`, `/two-l
 
 ## Known faults
 
-- Locs of real hairs: pointed tips, short locs that arch instead of hanging, and no pulling of single hairs, as said above.
-- In the view Two locs a loc that is dragged below the small piece of skin can get stuck at its edge. **Undo all pulls** in the card Tools frees it.
+- Locs of real hairs: pointed tips, and no pulling of single hairs, as said above.
 - A loc of real hairs stays stiff next to the skin, up to about 28 mm after a year. In a hard pull it bends sharply there instead of straightening, and the dark body inside it can show.
 - With real hairs, one hour of sport a week locks a loc about three times as much as none. That is too much.
 - With real hairs, age changes neither white hair nor how fast hair grows, and a hair that gets thinner with age does not change the weight of its loc.

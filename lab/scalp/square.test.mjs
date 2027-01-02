@@ -211,6 +211,7 @@ test('a hair that was pulled out is missing until the clock of its hole brings t
   // All hairs can be put back at once.
   other.restore(empty)
   assert.equal(other.standing(k), 0)
+  other.releasePulls(); assert.equal(other.standing(k), other.stand.steps); other.undo(); assert.equal(other.standing(k), 0)
   other.putAllBack(); assert.equal(other.standing(k), other.stand.steps); other.undo(); assert.equal(other.standing(k), 0)
   other.restore(file)
   other.putAllBack(); assert(other.stand.lengths[k] > 0); other.undo(); assert.equal(other.stand.lengths[k], 0)
@@ -235,6 +236,13 @@ test('a stub grows on, and what is done to loose hair on certain days reaches th
   // Two to three months after a sudden shedding many holes are empty.
   head.setEvents([{day: 0, kind: 'shed', share: 40}]); head.grow({ageDays: 100}); cut.adopt(head)
   assert(standing(cut) < .9 * standing(fresh({ageDays: 100, 'square.v': 1.95})), `${standing(cut)} hairs`)
+})
+
+test('a head from another view brings its own list of care, and nothing is said about the old one', () => {
+  const square = fresh({'hair.on': true, ageDays: 60}), head = new Simulation(engine, 'pair').open({ageDays: 60, count: 40})
+  square.setEvents([{day: 20, kind: 'cut', fromTipMm: 5, where: {locs: ['L01.06']}}]); square.takeNotices()
+  assert(square.adopt(head)); assert.deepEqual(square.takeNotices(), []); assert.deepEqual(square.events, [])
+  square.undo(); assert.equal(square.events.length, 1)
 })
 
 test('care on a certain day works in the square on every head, and the head carries its list along', () => {
@@ -329,6 +337,43 @@ test('a file with a wrong hair is turned down, and the case stays as it was', ()
   assert.deepEqual(everything(square), now)
 })
 
+test('the square can lie at any angle, and its sliders go in whole degrees', () => {
+  const degree = Math.PI / 180, angles = squareSettings.filter(s => s.unit === 'rad'); assert.equal(angles.length, 2)
+  for (const {key, min: low, max: high, step} of angles) {
+    for (const end of [low / step, high / step]) assert(abs(end - Math.round(end)) < 1e-9 && abs(step - degree) < 1e-12)
+    const square = fresh({[key]: .1234})
+    // What a slider on the page sends: a whole degree, with six decimals.
+    for (const n of [0, 1, 40, Math.round((high - low) / step)]) { square.set(key, Number((low + n * step).toFixed(6))); assert(abs(square.settings[key] / degree - Math.round(square.settings[key] / degree)) < 1e-4) }
+    for (const wrong of [low - .02, high + .02, NaN]) assert.throws(() => new Square(engine).open({[key]: wrong}), key === 'square.u' ? /From side to side can be -69° to 69°/ : /From front to back can be -58° to 121°/)
+  }
+  // The ends of before, in files: 1.2 rad to both sides, 1 to the front and 2.1 to the back.
+  for (const at of [[1.2, .35], [-1.2, .35], [0, -1], [0, 2.1]]) new Square(engine).open({'square.u': at[0], 'square.v': at[1]})
+})
+
+test('a hand, and a hair that falls, stop at the skin of the very head that the square is cut from', () => {
+  for (const size of [{}, {width: 1.08, depth: .92}]) {
+    const square = fresh({'square.hairMm': 20, ...size}), {plot} = square.stand, middle = square.lineOf(0)[0], up = plot.n
+    for (const deep of [.5, 2, 6]) {
+      const x = middle.map((v, c) => v - deep * up[c]), told = square.clearOf(x)
+      assert(abs(told - deep) < .15 * deep + .1, `${deep} mm under the skin it says ${told} mm`); assert(abs(far(x, middle)) < .15 * deep + .1, `it comes out ${far(x, middle)} mm beside the pore`)
+    }
+    assert.equal(square.clearOf(middle.map((v, c) => v + .5 * up[c])), 0, 'over the skin nothing is in the way')
+    // A hand with a hair that is led into the head slides over the skin.
+    const serial = free(square), got = square.pullHair(aim(square, serial), .02, .02); let most = 0
+    for (let i = 1; i <= 40; i++) { square.drag(got.at.map((x, c) => x - i * up[c])); square.integrate(); if (square.grip) most = max(most, square.clearOf(square.grip.at.slice())) }
+    assert(square.grip && far(square.grip.target, square.grip.at) > 20, 'the pointer goes on into the head'); assert(most < .2, `the hand is ${most} mm in the skin`)
+  }
+})
+
+test('the roots belong to the hair they were asked for, also when the case has gone on to another head', () => {
+  const square = fresh(), known = () => square.living.scalp.learn(squareId).records.count, first = known()
+  // The hair of a head is kept for undo, and its roots are only worked out when something needs them.
+  square.set('seed', 4242); square.set('seed', 99); square.undo()
+  assert.equal(known(), square.stand.count)
+  while (square.prepareNext());
+  square.undo(); assert.equal(known(), square.stand.count); assert.equal(square.stand.count, first)
+})
+
 test('the other views get the head without the square, and the square keeps its own four settings', () => {
   const head = new Simulation(engine, 'pair').open({seed: 7, ageDays: 20}), square = new Square(engine).open({'square.side': 14}, head)
   assert.equal(square.settings.seed, 7); assert.equal(square.settings.ageDays, 20); assert.equal(square.settings['square.side'], 14)
@@ -372,6 +417,16 @@ test('every limit is a full entry', () => {
   assert.equal(new Set(limits.map(l => l.id)).size, limits.length)
 })
 
+test('what the view leaves out is told in plain words, with full entries behind them', () => {
+  const told = fresh().leftOut(), ids = limits.map(l => l.id), covered = told.flatMap(t => t.of)
+  for (const {id, of, what, effect} of told) {
+    assert(of.length && of.every(x => ids.includes(x)), id)
+    assert(what.length < 180 && effect.length < 220 && !/\.js\b|this file|entry|solver|serial|undefined/.test(what + effect), id)
+  }
+  assert.equal(new Set(covered).size, covered.length); assert.equal(new Set(told.map(t => t.id)).size, told.length)
+  // The rest can't be seen: less than half a hair or half a millimetre, or how squares are kept and files are read.
+  assert.deepEqual(ids.filter(id => !covered.includes(id)), ['square-sides', 'square-edge', 'square-curve', 'square-cover', 'square-stub', 'square-kept', 'square-usual', 'square-file'])
+})
 test('opening the square a second time answers at once', () => {
   const head = new Simulation(engine, 'pair').open(), square = new Square(engine).open(undefined, head)
   // The quickest of five, because other programs may be running at the same time.

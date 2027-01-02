@@ -121,6 +121,14 @@ export class Host{
     * @limits none
     */
    stirs:id=>host.scalp.stirs(id),
+   /** Where was the hand that holds a loc at the end of the last step?
+    * @param {string} id - name of the loc [none]
+    * @returns {(number[]|null)} its place, null when it has just taken the loc [mm]
+    * @equation none, passes the question on
+    * @source `handOf` in index.js
+    * @limits none
+    */
+   handOf:id=>host.scalp.handOf(id),
    /** Tells how a hand pulls at a loc that leads its neck, after a step of the rods.
     * @param {string} id - name of the loc [none]
     * @param {object} pull - result of `pullOn` in rods.js [N, mm]
@@ -189,6 +197,18 @@ export class Host{
  forget(){
   if(this.scalp){this.scalp.ledger=createLedger();this.scalp.cuts={}}
   this.pieces=[];this.away.clear();this.since={release:0,break:0,cut:0,first:null};this.peakN=0;this.revision++
+ }
+ /** Takes back what pulls did to single hairs: one that came out with its root, or snapped, stands in its hole again. What was cut stays cut.
+  * @returns {undefined} starts a new diary with the cuts of the old one; changes pieces, away and since. The next `plant` builds the scalp with it
+  * @equation none, bookkeeping
+  * @source ledger.js
+  * @limits none
+  */
+ unpull(){
+  const {scalp}=this,events=scalp.ledger.toJSON().events.filter(e=>e.type==='cut'),cut=new Set(events.map(e=>e.hair))
+  scalp.ledger=createLedger({events})
+  this.pieces=[];this.away=new Set([...this.away].filter(hair=>cut.has(hair)))
+  this.begin();this.revision++
  }
  /** Brings the skin back to rest at once, and the roots of the locs with it.
   * @param {object[]} strands - guides now; changed in place [mm]

@@ -71,6 +71,15 @@ function facing(shape){
  for(const l of cut.labels)near(depthOf(l.point),l.depthMm,1e-6,'label depth')
 }
 
+// The muscle has the name of the one that lies there: of the temple at the side, of the neck at the nape. Where it fades out between two areas nobody is told about it.
+{
+ const muscle=(u,v)=>cutaway({surface:scalpPoint,tissueAt,center:[u,v],axis:0,halfWidth:3,depth:4}).labels.find(l=>l.layer==='muscle')
+ for(const [u,v] of [[1.2,-.5],[-1.2,-.5],[1.2,0],[-1.1,1.1]])assert.equal(muscle(u,v)?.title,'Temple muscle',`${u}, ${v}`)
+ for(const [u,v] of [[0,2.05],[.3,2.1],[-.3,2.1]])assert.equal(muscle(u,v)?.title,'Neck muscles',`${u}, ${v}`)
+ for(const [u,v] of [[0,-.9],[0,0],[0,.8],[0,1.5],[.5,1.5]])assert.equal(muscle(u,v),undefined,`${u}, ${v}`)
+ assert.ok(muscle(1.2,0).thicknessMm>1.5&&muscle(0,2.1).thicknessMm>5)
+}
+
 // 3. The free block is closed and holds the right volume (divergence theorem against the exact ball sector).
 {
  const box=[.1,.2,.2,.24],cut=cutaway({surface:ball,tissueAt:flat,style:'block',box,center:[.1,.2],step:.4})

@@ -37,7 +37,7 @@ export function Loader() {
   const aside = Math.min(Math.max(x, insets.left + 8 + wide / 2 - half), half - 8 - wide / 2)
   const of = workspace === 'scalp' ? plot ? `${plot.toLocaleString('en')} single hairs` : 'the single hairs' : workspace === 'pair' ? 'the hair of both locs' : `the hair of ${locs ?? 'all'} locs`
   const doing = step === 'light' ? 'Adding light and shadow' : step === 'hair' ? `Drawing ${of}`
-    : rising ? `Growing every hair: day ${rising.day.toLocaleString('en')} of ${rising.to.toLocaleString('en')}` : meeting !== null ? 'Moving apart hairs that overlap' : started ? 'Working out how the hair lies' : 'Starting the simulator'
+    : rising ? `Growing every hair: day ${rising.day.toLocaleString('en')} of ${rising.to.toLocaleString('en')}` : meeting !== null ? 'Moving apart hairs that overlap' : started ? workspace === 'head' && locs ? `Working out how ${locs} locs hang` : 'Working out how the hair lies' : 'Starting the simulator'
   return (
     <div data-slot="loader" className="pointer-events-none absolute top-1/2 left-1/2" style={{translate: `calc(-50% + ${Math.round(aside)}px) calc(-50% + ${Math.round(y)}px)`}}>
       <div style={{width: wide}} className="floating pointer-events-auto grid animate-in gap-2.5 rounded-3xl px-4 pt-3.5 pb-4 duration-300 fade-in-0 zoom-in-95">

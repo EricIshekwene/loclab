@@ -3,7 +3,7 @@ import {createRequire} from 'node:module'
 import {faults} from './faults.mjs'
 import {alone, expect, setting, test} from './app.mjs'
 
-const {limits} = createRequire(import.meta.url)('../lab/scalp/square.js'), {regions, squareUses} = createRequire(import.meta.url)('../lab/scalp/square-settings.js')
+const {Square} = createRequire(import.meta.url)('../lab/scalp/square.js'), {regions, squareUses} = createRequire(import.meta.url)('../lab/scalp/square-settings.js')
 test.use({workspace: 'scalp'})
 
 const plot = app => app.look(() => lab.case.plot), out = app => app.look(() => lab.case.released.map(r => r.id))
@@ -273,7 +273,7 @@ test('scalp: places', async ({app}) => {
   }
   await app.type('square.side', 30)
   expect((await plot(app)).areaMm2).toBeGreaterThan(700)
-  await app.unfold('Exact place'); await app.type('square.u', .2)
+  await app.unfold('Exact place'); await app.type('square.u', 12)
   expect((await plot(app)).place ?? '').toBe('')
   await line(app, /^30 × 30 mm of the scalp · /)
 })
@@ -367,8 +367,10 @@ test('scalp: menu', async ({app}) => {
 test('scalp: what is left out', async ({app}) => {
   await app.openCard('Hair')
   const part = await app.unfold('What is left out here')
-  await expect(part.getByRole('listitem')).toHaveCount(limits.length)
-  for (const {what} of limits) await expect(part.getByText(what)).toBeVisible()
+  // The list in plain words. A test in lab/scalp/square.test.mjs checks that it covers all limits of this view.
+  const told = Square.prototype.leftOut()
+  await expect(part.getByRole('listitem')).toHaveCount(told.length)
+  for (const {what} of told) await expect(part.getByText(what)).toBeVisible()
 })
 
 test('scalp: layers and light', async ({app}) => {
