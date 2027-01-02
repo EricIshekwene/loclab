@@ -12,6 +12,7 @@
 // that is bent for weeks takes on most of the bend; and a loc without any weight would not be straight, but
 // has small bends of its own.
 import {uniform} from '../cycles.js'
+import {rootKeys} from '../hair/settings.js'
 import {contentKey} from '../section-key.js'
 import {blocksOf} from './regions.js'
 import {Rods,stiffPart,strain} from './rods.js'
@@ -55,11 +56,11 @@ export const hangKeys=['hairWide','hairThin','hairSpread','hairModulus','weakSha
 /** All settings of a case by which its locs hang: after a change of one of them they have to be laid anew.
  * @param {boolean} own - true for locs of real hairs, which bring their own weight and stiffness [none]
  * @returns {string[]} full names [none]
- * @equation for locs of real hairs only gravity, how firm all locs are and how wet they are
- * @source `locStiffness`, `ownStiffness` and `ownWeight` in carry.js, `firmness` in rods.js
+ * @equation for locs of real hairs gravity, how firm all locs are, how wet they are, and everything that makes their hairs other ones, because these locs grow anew then
+ * @source `locStiffness`, `ownStiffness` and `ownWeight` in carry.js, `firmness` in rods.js, `rootKeys` in lab/hair/settings.js
  * @limits carry-own-hairs
  */
-export const restKeys=own=>own?['gravity','stiffness','scalp.wetness']:['gravity','stiffness','density',...hangKeys]
+export const restKeys=own=>own?['gravity','stiffness','scalp.wetness',...rootKeys]:['gravity','stiffness','density',...hangKeys]
 
 /** Leaves the speed of a loc as it is: between two rounds it has none.
  * @returns {number} share of the speed that is left [ratio]

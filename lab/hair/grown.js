@@ -18,7 +18,7 @@
 // Where the head was parted anew on some day, it also brings `h.was`: the locs that this one was made of (parting.js). They are grown up
 // to that day first. `h.near` = its neighbours then.
 import {adjacent,evenly,gridKey,partition} from '../grid.js'
-import {scalpOf} from '../scalp/settings.js'
+import {scalpBase,scalpOf} from '../scalp/settings.js'
 import {countHoles,holeRecords,unitField,unitsInside} from '../scalp/follicle.js'
 import {countedBy,headOf} from './holes.js'
 import {Schedule} from './care.js'
@@ -32,7 +32,7 @@ import {sortedTo} from './newparts.js'
 import {regroup} from './regroup.js'
 import {fixedIn} from './root-hairs.js'
 import {opensTo,plotOf,slide,tools} from './roots.js'
-import {valuesOf} from './settings.js'
+import {rootKeys,valuesOf} from './settings.js'
 import {guideOf,hairsOf,runs,shapeOf} from './shape.js'
 import {across,cross} from './vectors.js'
 import {bent} from './way.js'
@@ -43,6 +43,9 @@ export {countedBy} from './holes.js'
 export const bendOf=s=>{const {hairModulus:E,hairWide:w,hairThin:t}=scalpOf(s);return 1000*E*PI/4*(w/2000)*(t/2000)**3}
 /** One dry hair of this head, as the stiffness of a loc needs it, see `guideOf` in shape.js. */
 const hairOf=s=>({bend:bendOf(s),modulus:1000*scalpOf(s).hairModulus})
+/** How well a tangle of this hair stands up to a squeeze, against one of usual hair. What presses on a wad of fibres bends them between the places where they touch, and a hair bends about its flat side.
+ * @equation pressure = K E packing^3 for round fibres, with E x I / (section / 2 pi)^2 in the place of E for others, so E thickness / width @source van Wyk 1946 (04-FEL-025); that it holds for flat hairs in the same way is derived */
+const firmOf=s=>{const {hairModulus:E,hairWide:w,hairThin:t}=scalpOf(s);return E*t/w/(ordinary.hairModulus*ordinary.hairThin/ordinary.hairWide)},ordinary=scalpOf(scalpBase)
 /** How wet the hair of a case is today: 0 = dry, 1 = soaked. */
 export const dampOf=s=>scalpOf(s).wetness
 /** Is this a case of the growth engine? */
@@ -76,7 +79,7 @@ const pulled=v=>v.start===5&&!v.retwistEvery?.3:1
 const lives=new Map(),kept=new Map()
 const lifeOf=(seed,v,care)=>{const own=care.filter(e=>e.head),key=seed+JSON.stringify([v,own]);if(!lives.has(key)){while(lives.size>=8)lives.delete(lives.keys().next().value);lives.set(key,new Life({seed,values:v,care:own}))}return lives.get(key)}
 
-const keyOf=(h,s)=>{const scalp=scalpOf(s);return JSON.stringify([s.seed,h.id,h.box,h.p,h.n,s.width,s.depth,s.count,s.pattern,refined(s),valuesOf(s),scalp.unitDensity,scalp.hairWide,scalp.hairThin,scalp.hairSpread,scalp.hairModulus,scalp.follicleTurn,...(h.was?[h.was.key]:s.pattern===evenly&&h.near?[h.near.map(x=>x.box)]:[])])},refined=s=>!!(s.coherentRoots&&s.wearDays>0)
+const keyOf=(h,s)=>JSON.stringify([s.seed,h.id,h.box,h.p,h.n,s.width,s.depth,s.count,s.pattern,refined(s),valuesOf(s),rootKeys.map(key=>s[key]),...(h.was?[h.was.key]:s.pattern===evenly&&h.near?[h.near.map(x=>x.box)]:[])]),refined=s=>!!(s.coherentRoots&&s.wearDays>0)
 /** How many sections are kept with their holes, their locs and the marks of these: 2 to 4 MB each. */
 let room=300
 /** Keeps fewer or more sections from now on, for a worker that knows how many it works on. */
@@ -98,7 +101,7 @@ function layOut(h,s,expected){
  const n=h.n,a=across([1,0,0],n)??across([0,1,0],n),b=cross(n,a),at=new Float64Array(2*count),rise=new Float64Array(count)
  for(let k=0;k<count;k++){let x=0,y=0,z=0;for(let c=0;c<3;c++){const d=records.position[3*k+c]-h.p[c];x+=d*a[c];y+=d*b[c];z+=d*n[c]}at[2*k]=x;at[2*k+1]=y;rise[k]=z}
  let area=0;for(let k=0;k<count;k++)area+=PI/4*records.wide[k]*records.thin[k]/1e6/count
- const given={seed:s.seed,id:number(h.id),values:v,count,who:holesOf(records),wide:records.wide,thin:records.thin,run:runs(at,count,usualHalf(count,area),pulled(v)),...speedsOf(records,scalp,v,s.seed),plot:plotOf(records,h.box,around(h,s)),stiff:bendOf(s)/slide.bend,normal:n,life:lifeOf(s.seed,v,[])}
+ const given={seed:s.seed,id:number(h.id),values:v,count,who:holesOf(records),wide:records.wide,thin:records.thin,run:runs(at,count,usualHalf(count,area),pulled(v)),...speedsOf(records,scalp,v,s.seed),plot:plotOf(records,h.box,around(h,s)),stiff:bendOf(s)/slide.bend,firm:firmOf(s),normal:n,life:lifeOf(s.seed,v,[])}
  return {records,rows:records,given,at,axes:{side:a,along:b,out:n},dip:bowl(at,rise,count)}
 }
 /** Number of a section from its name (L01.06, R01.06 …), so that every loc has draws of its own on every parting. */

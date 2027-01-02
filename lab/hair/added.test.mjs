@@ -108,5 +108,5 @@ test('an option that is said to count only for some choices changes nothing for 
  }
 })
 test('the forms offer the hair and the ways that the engine has',()=>{
- const of=(kind,key)=>eventKinds.find(k=>k.kind===kind).options.find(o=>o.key===key).options.map(o=>o.label??o);for(const kind of ['addhair','repair']){assert.deepEqual(of(kind,'hair'),kinds.map(k=>k.name));assert.deepEqual(of(kind,'how'),ways.map(w=>w.name))}
+ const of=(kind,key)=>eventKinds.find(k=>k.kind===kind).options.find(o=>o.key===key).options.map(o=>o.label??o);for(const kind of ['addhair','repair']){assert.deepEqual(of(kind,'hair'),kinds.filter(k=>kind==='addhair'||!k.ripe).map(k=>k.name));assert.deepEqual(of(kind,'how'),ways.map(w=>w.name))}
 })

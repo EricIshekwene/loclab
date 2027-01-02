@@ -534,7 +534,7 @@ class Lab {
       const keys = Object.keys(rest)
       if (!keys.length) { if (!stage) await this.client.look(this.state.workspace, null).catch(() => {}); continue }
       // What changes only a force or the skin leaves the hair as it is, and the picture stays sharp.
-      const making = keys.some(key => redraws(key, this.state.workspace))
+      const making = keys.some(key => redraws(key, this.state.workspace, now['hair.on'] === true))
       await (keys.every(key => growthKeys.has(key)) ? this.act(doing(rest), 'grow', rest)
         : keys.length === 1 ? this.send(making, doing(rest), 'set', keys[0], rest[keys[0]]) : this.send(making, doing(rest), 'setTogether', rest))
     }

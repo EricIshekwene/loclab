@@ -86,7 +86,7 @@ function twistOf(l,way,{turns=5,gel=0,clips=1,pattern=2,passes=0}){
  let share=1;if(passes){let loose=0;for(let i=l.size-1;i>=0&&l.holds[i]*l.half<1;i--)loose+=max(0,min(piece,l.skin-l.at(i)));share=min(1,passes/max(1,(loose-interlocking.slack)/interlocking.perPass))}
  return {...r,order:share===1?r.order:max(1e-6,r.order*share),gap:interlocking.split[pattern]*share,leaves:interlocking.slack}
 }
-const at=Object.freeze(Object.fromEntries(settings.map((name,i)=>[name,i]))),strokeSize=9,mostStrokes=8,dayStart=12,daySize=dayStart+mostStrokes*strokeSize,wayAt=140,wayRoom=12
+const at=Object.freeze(Object.fromEntries(settings.map((name,i)=>[name,i]))),strokeSize=11,mostStrokes=8,dayStart=12,daySize=dayStart+mostStrokes*strokeSize,wayAt=140,wayRoom=12
 /** Place in the list of ways behind those of `retwists`, for a start in the middle of a life. */
 const begins=retwists.length
 
@@ -109,14 +109,14 @@ export class Loc{
   * @param {number} o.count - holes in the section @param {ArrayLike<number>} [o.who] - their numbers on the head @param {ArrayLike<number>} [o.wide] @param {ArrayLike<number>} [o.thin] - width and thickness of their hair [um]
   * @param {ArrayLike<number>} [o.run] - way of every hair over the scalp to its loc [mm] @param {ArrayLike<number>} [o.area] - speed of its place and colour @param {ArrayLike<number>} [o.thick] - thickness of its hair @param {ArrayLike<number>} [o.time] - growing time at its place, all against the mean of the head, see `speedsOf` in loose.js; without `thick` the mean of these holes counts
   * @param {object} [o.plot] - where its holes stand and which neighbour lies behind which border, `plotOf` in roots.js; without it they are strewn over a square, and there is no neighbour
-  * @param {number} [o.stiff] - bending stiffness of its hair against that of the studied hair, `slide.bend` in roots.js @param {number[]} [o.normal] - direction out of the skin @param {Life} [o.life] - habits, shared by all locs of a head @param {object[]} [o.care] - what happens to this loc on certain days, see care.js @param {object} [o.laws] - other free numbers @param {object} [o.growth] - growth of the average hair, shared by all locs
+  * @param {number} [o.stiff] - bending stiffness of its hair against that of the studied hair, `slide.bend` in roots.js @param {number} [o.firm] - how well a tangle of it stands up to a squeeze, against usual hair @param {number[]} [o.normal] - direction out of the skin @param {Life} [o.life] - habits, shared by all locs of a head @param {object[]} [o.care] - what happens to this loc on certain days, see care.js @param {object} [o.laws] - other free numbers @param {object} [o.growth] - growth of the average hair, shared by all locs
   * @param {Loc} [o.same] - the same section on day 0, made before without any care: its hairs are copied instead of being drawn again (for other habits or other laws)
   * @param {Loc} [o.from] - the same loc on a later day: everything is copied as it is. What both lists of care have up to that day must be the same
   * @param {object} [o.state] - `state` of the same loc, grown somewhere else; what holds for `from` holds here too. Hair without a hole in this section comes with it (`guests`, see lists.js), the end that came off last (`off`), and what came of every act that brought hair from outside (`worked`, see added.js)
   */
  constructor(o){
-  const {seed,id=0,values,count,who,wide,thin,run,area,thick,time,long,plot,stiff=1,normal=[0,0,1],life,care=[],laws={},growth,same,from:past,state=past?.state}=o
-  this.seed=seed;this.id=id;this.values=values;this.stiff=stiff;this.long=long;
+  const {seed,id=0,values,count,who,wide,thin,run,area,thick,time,long,plot,stiff=1,firm=1,normal=[0,0,1],life,care=[],laws={},growth,same,from:past,state=past?.state}=o
+  this.seed=seed;this.id=id;this.values=values;this.stiff=stiff;this.firm=firm;this.long=long;
   /** Holes of its section. In the lists the hair that has no hole here comes behind them, so they have `count` rows. */
   this.holes=this.count=count;this.normal=normal;this.care=care;this.laws={...usualLaws,...laws};this.life=life??new Life({seed,values,care:care.filter(e=>e.head)});this.start=starts[values.start]??starts[0];this.#given={...o,from:undefined,state:undefined}
   /** Place of every bead that hangs on it, by the number of its event. */
@@ -229,7 +229,7 @@ export class Loc{
   * Locs that swing press with their own weight: then the program gets what 1 kPa for each g would do. `dust` = how much lint there is, `air` = how stiff the air of the day makes dry hair, `eases` = how fast dry strokes open a twist in it, all against the usual. */
  #write(q,{wet=0,twist=0,slick=1,sun=0,dries=0,soap=0,mist=0,lime=0,seeps=0,tugs=0,dust=1,air=1,eases=1,strokes}){
   const L=this.laws,d=this.#d,end=q+daySize;d.fill(0,q,end);[wet,twist,slick,sun,dries,soap,mist,lime,seeps,tugs,dust,eases].forEach((x,i)=>{d[q+i]=x});q+=dayStart
-  for(const s of strokes){const rubs=s.rubs*gate(s.grip)*(s.at==='back'?leans(this.normal):1),load=s.g??s.kPa;if(!(rubs>0))continue;if(q>=end)throw new Error('More kinds of strokes on one day than the fast program has room for');d[q]=rubs;d[q+1]=load/1000/(L.soft*.1*young*(s.wet?wetYoung:air));d[q+2]=(s.wet?L.bundleWet:L.bundleDry)*(s.g?load/pillow:min(1,load/pillow));d[q+3]=s.deep===Infinity?0:s.deep;d[q+4]=s.kind==='night'?1:0;d[q+5]=s.wet?1:0;d[q+6]=wearOf(s);d[q+7]=s.g?1:0;d[q+8]=bendOf(s)**2;q+=strokeSize}
+  for(const s of strokes){const rubs=s.rubs*gate(s.grip)*(s.at==='back'?leans(this.normal):1),load=s.g??s.kPa;if(!(rubs>0))continue;if(q>=end)throw new Error('More kinds of strokes on one day than the fast program has room for');d[q]=rubs;d[q+1]=load/1000/(L.soft*.1*young*this.firm*(s.wet?wetYoung:air));d[q+2]=(s.wet?L.bundleWet:L.bundleDry)*(s.g?load/pillow:min(1,load/pillow));d[q+3]=s.deep===Infinity?0:s.deep;d[q+4]=s.kind==='night'?1:0;d[q+5]=s.wet?1:0;d[q+6]=wearOf(s);d[q+7]=s.g?1:0;d[q+8]=bendOf(s)**2;d[q+9]=s.from??0;d[q+10]=s.to??0;q+=strokeSize}
  }
  /** Tells the fast program what one way of twisting does, see `A way of twisting` in days.c. */
  #way(i,r){const rest=this.#s[at.rest];[r.order,laidAs(r,rest),r.steady,r.opens,r.reach,r.comb,r.round??1,r.gap??0,r.gel??0,r.film??0,r.leaves??0,r.squeezes??0].forEach((x,j)=>{this.#s[wayAt+wayRoom*i+j]=x})}

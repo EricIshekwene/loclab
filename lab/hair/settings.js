@@ -14,6 +14,8 @@ export const hairKeys=hairSettings.map(v=>v.key)
 export const switchKey=prefix+'on'
 /** Starting values of a new case. */
 export const hairBase=Object.freeze({[switchKey]:false,...Object.fromEntries(hairSettings.map(v=>[v.key,v.value]))})
+/** Values of the skin and its hair (lab/scalp/settings.js) that make a loc of real hairs another one: how many hairs stand in a group, how thick and how stiff they are, and which way they leave the skin. After a change of one of them such locs grow anew. */
+export const rootKeys=Object.freeze(['unitDensity','follicleTurn','hairWide','hairThin','hairSpread','hairModulus','exitBlend','exitScatter','directionScatter'].map(key=>'scalp.'+key))
 /** Does a case know the growth engine? Cases from before it have none of these settings and keep the hair they were saved with. */
 export const hasHair=settings=>settings[switchKey]!==undefined
 /** Variables that came after the first saved cases with grown locs. */

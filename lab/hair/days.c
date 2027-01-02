@@ -26,8 +26,8 @@ enum {WHO,GENERATION,TIP,ROOT,HAIRSPEED,BIRTH,OLD,PART,AGE,BROKEN,AGES,GONES};
 enum {SUM,MADE,ENDS=4};
 // A day: how far its water wets the hair (0 to 1), how the hair is twisted at its end (0 = not, else number of the way + 1), friction of hair on hair against the usual one, what the sun takes from hair that lies outside (as the exponent of e),
 // hours after which a loc of 8 mm is dry again, share of grease and dirt that the wash takes out, how far damp air wets the hair, lime that hard water leaves (share of the weight of the hair), way from the skin over which the water fades (0 = it reaches all of the loc) [mm], how often hands and collars pull at the loc, how much lint there is and how fast dry strokes open a twist in the air of this day, all three against the usual, strokes.
-// A stroke: how many, how hard, share of it that works in a coil, way along the hair over which it fades, is it one of the night, is the hair wet, and how much it wears the outside of a loc against one that rubs over cotton at night.
-enum {WET,TWIST,SLICK,SUN,DRIES,SOAP,MIST,LIME,SEEPS,TUGS,DUST,EASES,STROKES,RUBS=0,PRESS,SLIDE,FADE,ATNIGHT,ISWET,WEARS,SWINGS,BENDS,STROKE,DAYSIZE=STROKES+8*STROKE};
+// A stroke: how many, how hard, share of it that works in a coil, way along the hair over which it fades, is it one of the night, is the hair wet, how much it wears the outside of a loc against one that rubs over cotton at night, is it the loc's own weight that presses, how far it bends the loc, and the stretch of loc that it reaches, from the skin (the end 0 = all of it) [mm].
+enum {WET,TWIST,SLICK,SUN,DRIES,SOAP,MIST,LIME,SEEPS,TUGS,DUST,EASES,STROKES,RUBS=0,PRESS,SLIDE,FADE,ATNIGHT,ISWET,WEARS,SWINGS,BENDS,BEGINS,REACHES,STROKE,DAYSIZE=STROKES+8*STROKE};
 // A way of twisting: order, hair per mm of loc, share of the shortening in water that it keeps away, share of it that water opens, loc below the new growth that is twisted too [mm], combings that it equals for the loose hair,
 // share of its flatness that a loc keeps, how far the loc is pulled through the same place and splits, gel and what never washes out that come with it, loc beside the skin that the tool leaves loose [mm], part of the squeeze that the rest of the loc keeps when it is drawn through its own root.
 enum {TOORDER,TOCOIL,TOSTEADY,TOOPENS,TOREACH,TOCOMB,TOROUND,TOGAP,TOGEL,TOFILM,TOLEAVES,TOSQUEEZE,WAY};
@@ -815,6 +815,7 @@ static void live(const number *day,int weekly){
  for(const number *s=day+STROKES;s<day+DAYSIZE&&s[RUBS]>0;s+=STROKE){
   const number rubs=s[RUBS]*S[OWN],rub=s[WEARS]*S[OWN],atNight=s[ATNIGHT]>0?1:0,press=s[PRESS],slide=s[SLIDE],fade=s[FADE],q2=S[SQUASH]*S[SQUASH],k2=S[KNEADS]*S[KNEADS]*s[BENDS],isWet=s[ISWET];anyWet|=isWet>0;
   if(fade>0)pieces2(i,n)keep[i]=power(-deep[i]/fade);else pieces2(i,n)keep[i]=1;
+  if(s[REACHES]>0){const number begins=s[BEGINS],ends=s[REACHES];each(i,n)if(deep[i]<begins||deep[i]>ends)keep[i]=0;}
   const number stuck=S[GELS];const int swings=s[SWINGS]>0;
   if(swings!=hung){hung=swings;if(swings)pieces2(i,n){const number mm2=volume[i]*contour[i]/piece;weighs[i]=9.81*.0013*1.7724538509055159*__builtin_sqrt((mm2>0?mm2:0)*packing[i]);}else pieces2(i,n)weighs[i]=1;}
   if(!damp||isWet>0)pieces2(i,n){const number p=packing[i],give=press*weighs[i]/(p*p*p),g2=give*give+k2,o=order[i],share=keep[i]*(1+atNight*(night[i]-1)),f=rubs*(g2/(g2+q2)*(1-o)+slide*weighs[i]*o)*share*(1-stuck*gel[i]);force[i]+=f*(1-isWet);wetForce[i]+=f*isWet;rubbed[i]+=rub*weighs[i]*share;}

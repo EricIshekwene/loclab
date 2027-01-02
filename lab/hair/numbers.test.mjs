@@ -6,7 +6,7 @@ import {bare,numbers,numbersOf,physical,stretches} from './numbers.js'
 
 const here=new URL('./',import.meta.url),sourceOf=new Map(),read=file=>{if(!sourceOf.has(file))sourceOf.set(file,readFileSync(new URL(file,here),'utf8'));return sourceOf.get(file)}
 // Lists of their own, in which every row already has its source and its range; texts; files that a program wrote; tests.
-const own=['variables.js','laws.js','events.js','sources.js','numbers.js','days.js','slopes.js','build.mjs']
+const own=['variables.js','laws.js','events.js','inputs.js','sources.js','numbers.js','days.js','slopes.js','build.mjs']
 const files=readdirSync(here).filter(f=>/\.(js|mjs|c)$/.test(f)&&!/\.test\.mjs$|^test-tools/.test(f)&&!own.includes(f))
 const placeOf=r=>read(r.file).indexOf(r.text)+r.at
 

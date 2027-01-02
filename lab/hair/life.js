@@ -8,8 +8,8 @@
 // when the head is D days old, so it comes at the end of day D - 1. A night on day D is the night that ends then.
 import {lasting} from './events.js'
 import {bell,purposes as P} from './random.js'
-import {exp,pow,rise} from './mathx.js'
-const {floor,max,min}=Math
+import {angle,exp,pow,rise} from './mathx.js'
+const {floor,max,min,sqrt}=Math
 
 /** Days between two separations that are counted for somebody who separates every day. */
 const weekly=7
@@ -57,26 +57,43 @@ export const leans=([,y])=>rise(y,.2,.8)
  * @equation A loc of 57 mm and .46 g with a stiffness of 8 to 13 N mm2 (bending.js), held at one end and moved with 1 g, is bent round 235 mm in the mean of its length: with its half width of 3.5 mm a shear of .015, .17 of the law `knead`. @source assumption; longer locs bend more near the skin and less further out
  */
 export const bends={way:13,swings:.17},bendOf=s=>s.g?bends.swings*s.g:min(1,s.reach/bends.way)
+/** Where the band of a ponytail or a bun sits: at the back of the head, a little over the middle, as a direction from the middle of the head. And the way to there. @source assumption: a ponytail can sit anywhere; the radius is the mean of half the width and half the length of a head (09) */
+const tiedAt=[0,.8,.6],round=90,slack=10
+/** How a hairstyle holds a loc, all in mm from the skin along the loc.
+ * Ponytail          a band at the back of the head. The way to it goes round the head, so it is long for a loc at the forehead; beyond the band the locs hang side by side
+ * Bun               the same band, and all that comes after it is wound up and pinned
+ * Barrel twist      several locs rolled into one thick roll that lies on the scalp: pressed from the skin to the end, no band
+ * Two strand twist  two locs wound round each other from a finger's width over the skin on, with a small band at the end
+ * @param {number} what - number of the style in events.js @param {number[]} normal - direction out of the skin at the root @param {number} long - length of the loc [mm]
+ * @returns {{from:number,to:number,pulls:number,band?:number}|null} from, to = stretch on which the locs lie pressed against each other; pulls = where the style takes hold of the loc and pulls at its root; band = where a band squeezes it. null when the loc is too short to be held
+ * @source what the styles are: professional (un-ruly.com, "Barrel Twist Locs": "wrapping or twisting several smaller locs together", they "should hug your scalp"). All lengths are assumptions
+ */
+export function styled(what,[x,y,z],long){
+ if(what===2)return {from:0,to:1e9,pulls:min(20,long/2)}
+ if(what===3)return long>40?{from:15,to:1e9,pulls:20,band:long-15}:null
+ const cos=max(-1,min(1,(x*tiedAt[0]+y*tiedAt[1]+z*tiedAt[2])/sqrt(x*x+y*y+z*z))),band=round*angle(cos,sqrt(1-cos*cos))+slack
+ return band+10<long?{from:band-20,to:what===1?1e9:band+20,pulls:band,band}:null
+}
 /** Strokes of other things that happen to hair.
  * moving     sport or a walk: hanging locs swing with every step and knock against each other. Steps 07-M08, M10; `g` = acceleration (M09, M11). Each piece of a loc presses with its own weight times that, see step 1 in days.c
  * covered    a cap, a wool hat, a helmet or a scarf: it goes along with the head and drags over the hair when it is put on, pushed into place or taken off, and with a few of the turns of the head: 3 of 1,000 (07-M04: 1,640 an hour at work), which makes 5 an hour (assumption). Makers of locs name just these moments,
- *            and say that hours under a snug hat rather slow the matting of new locs down. Pressure: helmet 07-H01 (3 kPa), the others assumptions. It reaches what lies within 60 mm of the skin
+ *            and say that hours under a snug hat rather slow the matting of new locs down. Pressure: helmet 07-H01 (3 kPa), the others assumptions. It reaches what lies within 60 mm of the skin; a turban is wound round all of the hair
  * swimming   the water pulls hanging hair to and fro with every stroke of the arms, about 30 a minute (assumption); pressure between the locs: assumption
  * leaning    the back of the head against a headrest: as many small moves an hour as in bed (07-S06), and as many of them slip
  * scratching nails on the scalp: 10 rubs for each time (assumption), pressure of a hard hand (07-D14)
  * towel      a towel after a wash, pressed like a washing hand
  * brushing   a brush or a comb over the whole length, with the force of a washing hand
- * tied       locs are held together by a band or wound round each other: small moves under it, one a minute (assumption). Each counts for as much of a roll in bed as its way is long
+ * tied       locs are held together by a band or wound round each other: small moves under it, one a minute (assumption). Each counts for as much of a roll in bed as its way is long. They work where the style presses the locs against each other, see `styled`
  */
 export const strokesOf={
  moving:({minutes,what})=>{const [hz,g]=[[1.86,.3],[2.7,1.35],[2,.6]][what]??[1.86,.3];return [{kind:'move',rubs:minutes*60*hz,g,reach:10,grip:grips.hair,wet:false,deep:Infinity}]},
- covered:({hours,what})=>{const [kPa,grip]=[[1,grips.cotton],[1.5,grips.wool],[3,grips.foam],[1,grips.satin],[1,grips.cotton]][what]??[1,grips.cotton];return [{kind:'cover',rubs:1640*.003*hours,kPa,reach:10,grip,wet:false,deep:60}]},
+ covered:({hours,what})=>{const [kPa,grip]=[[1,grips.cotton],[1.5,grips.wool],[3,grips.foam],[1,grips.satin],[1,grips.cotton]][what]??[1,grips.cotton];return [{kind:'cover',rubs:1640*.003*hours,kPa,reach:10,grip,wet:false,deep:what===4?Infinity:60}]},
  swimming:({minutes})=>[{kind:'swim',rubs:30*minutes,kPa:.3,reach:20,grip:grips.hair,wet:true,deep:Infinity}],
  leaning:(hours,v)=>[{kind:'lean',rubs:v.nightMoves*v.nightSlip*hours/7.5,kPa:3,reach:13,grip:grips.cotton,wet:false,deep:Infinity,at:'back'}],
  scratching:times=>[{kind:'scratch',rubs:10*times,kPa:8.2,reach:10,grip:grips.hand,wet:false,deep:10}],
  towel:rubs=>[{kind:'towel',rubs,kPa:4.7,reach:30,grip:grips.cotton,wet:true,deep:Infinity}],
  brushing:({strokes})=>[{kind:'brush',rubs:strokes,kPa:pillow,reach:50,grip:grips.hand,wet:false,deep:Infinity}],
- tied:({hours})=>[{kind:'tied',rubs:60*hours*3/bends.way,kPa:2,reach:3,grip:grips.touch,wet:false,deep:Infinity}]}
+ tied:({hours,from,to})=>[{kind:'tied',rubs:60*hours*3/bends.way,kPa:2,reach:3,grip:grips.touch,wet:false,deep:Infinity,from,to}]}
 /** Sweat on the scalp after so many minutes of hard sport, as a share of what wets the roots through. @source 50 g in 45 minutes (07-D20), and 40 g are a third of the weight of the hair of a head, which is what hair can take up. Walking brings a tenth of it (assumption) */
 export const sweat=({minutes,what})=>1-exp(-(what===0?.1:1)*50*minutes/45/40)
 /** Way from the skin over which sweat wets a loc [mm along the loc]. @source assumption */

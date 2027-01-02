@@ -12,13 +12,15 @@ export const motionKeys = new Set(['gravity', 'stiffness', 'damping', 'density']
 export const layKeys = new Set(['stiffness', 'density'])
 
 // Settings of the scalp that give the hairs on screen another shape: single hairs leave the skin in another way or get another
-// width, and locs hang in another way (`hangKeys` in lab/scalp/hang.js). All others say how firmly something holds, or what the skin looks like.
+// width, and locs hang in another way (`hangKeys` in lab/scalp/hang.js). Locs of real hairs grow anew (`rootKeys` in lab/hair/settings.js).
+// All others say how firmly something holds, or what the skin looks like.
 const shaping = {
   square: new Set(['exitBlend', 'exitScatter', 'directionScatter', 'unitDensity', 'follicleTurn', 'hairWide', 'hairThin', 'hairSpread']),
   locs: new Set(['hairWide', 'hairThin', 'hairSpread', 'hairModulus', 'weakShare', 'wetness', 'locBend']),
+  own: new Set(['unitDensity', 'follicleTurn', 'hairWide', 'hairThin', 'hairSpread', 'hairModulus', 'exitBlend', 'exitScatter', 'directionScatter', 'wetness']),
 }
-/** Does a change of this setting give other hair, so that the picture of now has to wait for a new one? */
-export const redraws = (key: string, workspace: Workspace) => !key.startsWith('scalp.') || shaping[workspace === 'scalp' ? 'square' : 'locs'].has(key.slice(6))
+/** Does a change of this setting give other hair, so that the picture of now has to wait for a new one? `own` = the locs are made of their own hairs. */
+export const redraws = (key: string, workspace: Workspace, own = false) => !key.startsWith('scalp.') || shaping[workspace === 'scalp' ? 'square' : own ? 'own' : 'locs'].has(key.slice(6))
 
 // One loc as the viewer needs it. `key` names its exact hairs.
 export interface Row {

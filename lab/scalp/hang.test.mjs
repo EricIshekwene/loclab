@@ -10,6 +10,7 @@ import {makeInventory} from '../design.js'
 import {grownTo} from '../hair/grown.js'
 import {insideAll} from '../hair/inside.js'
 import {fixedIn} from '../hair/root-hairs.js'
+import {rootKeys} from '../hair/settings.js'
 import {footprint} from '../follicles.js'
 import {Simulation} from '../simulation.js'
 import {locStiffness} from './carry.js'
@@ -158,7 +159,7 @@ test('shapes from a file are the ones that were found, and count only for the sa
  const further=fresh(1e-6);assert.ok(further.every(h=>h._laid.buffer!==buffer),'locs that are drawn elsewhere are laid anew')
 })
 test('the page lays still hair anew for everything by which the locs hang',()=>{
- assert.deepEqual(restKeys(false),['gravity','stiffness','density',...hangKeys]);assert.deepEqual(restKeys(true),['gravity','stiffness','scalp.wetness'])
+ assert.deepEqual(restKeys(false),['gravity','stiffness','density',...hangKeys]);assert.deepEqual(restKeys(true),['gravity','stiffness','scalp.wetness',...rootKeys])
  const sim=open('pair');for(const key of restKeys(false))assert.ok(key in sim.settings&&sim.shapes(key),key)
  for(const key of ['damping','scalp.locFriction','scalp.skinStretch'])assert.ok(!sim.shapes(key),key)
 })
