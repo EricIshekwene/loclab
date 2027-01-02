@@ -437,7 +437,9 @@ test('tools: the head', async ({app}) => {
   const roots = () => app.look(() => lab.viewer.hair.locs.map(({live}) => { const p = lab.viewer.locate(live.subarray(0, 3)); return [p.x, p.y] }))
   // How many degrees the last joints of each loc hang beside straight down.
   const slant = () => app.look(() => lab.viewer.hair.locs.map(({live}) => { const a = live.length - 39, [x, y, z] = [0, 1, 2].map(k => live[live.length - 3 + k] - live[a + k]); return Math.atan2(Math.hypot(x, y), -z) * 180 / Math.PI })), hung = await slant()
-  await fold.getByRole('button', {name: 'Turn the head'}).click(); await app.still(); await app.landed()
+  // On a phone the card makes room for the hair whenever a tool is taken.
+  const again = async () => { if (app.phone) { await app.openCard('Tools'); await app.unfold('Turn or move the head') } await app.still(); await app.landed() }
+  await fold.getByRole('button', {name: 'Turn the head'}).click(); await again()
   const stood = await roots()
   await expect(app.card).toContainText('A drag turns the head now.'); await expect(app.card.getByText('Real physics', {exact: true})).toHaveCount(1)
   const from = await app.beside(), camera = await app.camera()
@@ -449,7 +451,7 @@ test('tools: the head', async ({app}) => {
   // The skin under a loc that swings takes a moment to come to rest.
   const beside = async () => { const stand = await roots(); return Math.max(...stood.map(([x, y], i) => Math.hypot(stand[i][0] - x, stand[i][1] - y))) }
   await app.still(); await expect.poll(beside, {message: 'roots on the screen'}).toBeLessThan(2)
-  await fold.getByRole('button', {name: 'Move the head'}).click(); await expect(app.card).toContainText('A drag moves the head now.')
+  await fold.getByRole('button', {name: 'Move the head'}).click(); await again(); await expect(app.card).toContainText('A drag moves the head now.')
   await app.drag(from, [from[0] - 60, from[1] + 20])
   await expect.poll(moved).toBeGreaterThan(5)
   await fold.getByRole('button', {name: 'Head to the middle'}).click(); await expect.poll(moved).toBeLessThan(.01)
