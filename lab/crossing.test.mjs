@@ -47,7 +47,8 @@ test('a loc that is pulled away leaves it taut, and let go it lies as before', (
   for (let i = 0; i < 90; i++) {
     sim.integrate()
     const {line} = sim.crossing, apart = far(line[0], line.at(-1))
-    assert(long(line) < Math.max(whole * 1.0201, apart * 1.001), `${i}: ${long(line) / whole}`)
+    // Where the skin is in the way of the straight line between both locs it goes round it, and is a little longer than that line.
+    assert(long(line) < Math.max(whole * 1.0201, apart * 1.01), `${i}: ${long(line) / whole}, ${long(line) / apart}`)
   }
   sim.letGo(); sim.releasePulls()
   assert(Math.max(...sim.crossing.line.map((p, k) => far(p, lies[k]))) < .05)

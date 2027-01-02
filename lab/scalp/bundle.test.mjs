@@ -134,7 +134,7 @@ for(const [times,moment] of [[1,[0,0,0]],[1,[.02,-.03,.01]],[1,[.3,.2,-.05]],[1,
  load.forEach((x,k)=>near(parts.hairs[k]+parts.bent[k]+parts.prop[k],x,1e-5*size(k),`load ${k} at rest under a moment of ${moment} N mm`))
  assert(report.missingN<1e-9*heavy,'the resting pose was found')
  // Turning the neck and moving it aside both tilt the hairs. Each may do it by 15 degrees, and a prop helps only where that is not enough.
- const most=leanLimit*180/PI,long=hung.contour.reduce((sum,x)=>sum+x,0)/hung.count,tilts=[report.riseMm/long*180/PI,report.leanDeg]
+ const most=leanLimit.guessed*180/PI,long=hung.contour.reduce((sum,x)=>sum+x,0)/hung.count,tilts=[report.riseMm/long*180/PI,report.leanDeg]
  for(const [k,held] of [report.propN,report.propNmm].entries())assert(held?held>0&&abs(tilts[k]/most-1)<1e-8:tilts[k]<=most*(1+1e-8),`tilt of ${tilts[k]} degrees by ${k?'turning':'moving aside'}, the prop holds ${held}`)
  assert(report.propN>0===parts.prop.slice(0,3).some(x=>abs(x)>1e-9),'what the prop holds of the weight is told');assert(report.propNmm>0===prop.stiffness>0)
  assert(report.propN>0===times>1,'the hairs carry the whole weight of a dry loc, and not that of a soaked one')

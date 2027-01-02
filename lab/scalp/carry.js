@@ -370,6 +370,23 @@ export function locStiffness({radius,square,density=fixed.locDensity},settings){
  return (1+(settings.locBend-1)*(radius/usualRadius)**2)*fibreState(settings).modulus*PI*radius*radius*density/fixed.fibreDensity*square/32
 }
 
+/** How firmly the root hairs of a loc hold its stem against turning, and about which point of it they let it turn.
+ * @param {object} root - the root of the loc [see below]
+ * @param {number} root.hairs - number of its root hairs [none]
+ * @param {number} root.stem - how far up the loc they reach [mm]
+ * @param {boolean} root.own - true for a loc of real hairs [none]
+ * @param {object} settings - scalp settings: hairWide, hairThin, hairSpread, hairModulus, weakShare, wetness [um, um, share, GPa, share, share]
+ * @returns {object} {at: how far up the stem that point lies [mm]; tip: turning moment per angle when the stem falls over to a side [N mm/rad]; spin: the same when it turns about itself [N mm/rad]}; null for stubble, where no root hair reaches up the loc: every hair stands in its own pore there, and the stem stands still
+ * @equation B = E pi w t^3 / 64 exp(7.4 s^2), the mean bending stiffness of one hair; at = 0.32 l, tip = n B (1.7 / l + 0.064 per mm), spin = n B 15.5 mm / l^2, l = length of the stem. The first part of `tip` are hairs that bend, the second is the star of hairs around the stem that pull and push
+ * @source the numbers were fitted to real bundles of root hairs (bundle.js) that were turned by 10 to 60 degrees: 19 roots with 530 to 653 hairs, stems of 10.6, 15.6 and 24.6 mm. Below 0.3 l the hairs of the far side get straight and hold ten times as firmly, above it the moment stays the same, and the weight of the loc draws it to the lowest of these points
+ * @limits rod-root
+ */
+export function rootHold({hairs,stem,own=false},settings){
+ if(!(stem>0))return null
+ const {hairWide,hairThin,hairSpread}=settings,one=fibreState(settings).modulus*PI*hairWide*hairThin**3*1e-12/64*exp(7.4*hairSpread**2),all=hairs*one
+ return own?{at:0,tip:43*all/stem,spin:45*all/stem}:{at:.32*stem,tip:all*(1.7/stem+.064),spin:15.5*all/stem**2}
+}
+
 /** Density of a loc with its water.
  * @param {number} wetness - 0 dry, 1 soaked [share]
  * @param {number} dry - density of the dry loc [g/cm3]

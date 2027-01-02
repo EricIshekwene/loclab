@@ -27,7 +27,7 @@ import {advance as moveProbes, anchor, makeProbes, poseTip} from './probes.js'
 import {Parting} from './parting/session.js'
 import {releasePose} from './release-pose.js'
 import {fit, hairNow, hairUnder, movement, nearest, skinOnRay} from './scalp/drawn.js'
-import {choices as handed, Host, moveHand, readHost} from './scalp/host.js'
+import {choices as handed, Host, moveHand, readHost, slideHand} from './scalp/host.js'
 import {choices as fallen} from './scalp/pieces.js'
 import {until} from './hair/care.js'
 import {checkEvents} from './hair/events.js'
@@ -42,11 +42,13 @@ import {summaryOf} from './hair/summary.js'
 import {surfaceOfGrown} from './hair/surface.js'
 import {neighboursOf} from './hair/ties.js'
 import {choices as shears, inherit, scissorsAt, sectionOf, wholeOf} from './scalp/cut.js'
+import {layBed} from './scalp/bed.js'
 import {beyond, endOf, firstCut, giveBack, hairBelow, layDown, leftOf, lend, liesAt, motionOf, outlined, shares, stumpOf, tiesOf, trail} from './scalp/cuts.js'
+import {rootHold} from './scalp/carry.js'
 import {hanging, resting, restKeys} from './scalp/hang.js'
 import {choices as scalpChoices} from './scalp/index.js'
 import {blocksOf} from './scalp/regions.js'
-import {choices as rodChoices, firmness, Rods, stiffPart} from './scalp/rods.js'
+import {choices as rodChoices, firmness, Rod, Rods, stiffPart} from './scalp/rods.js'
 import {hasScalp, scalpBase, scalpKeys, scalpOf, withoutScalp} from './scalp/settings.js'
 import {PulledHairs, readPulled} from './scalp/surface-pull.js'
 import {coreOnRay, jointsOnRay, stretchOf, surfaceId, surfaceOf, surfaceUnder} from './scalp/surface.js'
@@ -475,7 +477,7 @@ export class Simulation {
    * @limits none
    */
   *settling(locs, settings, from = {}) {
-    for (const share of hanging(locs, {engine: this.engine, settings, scalp: {...scalpOf(scalpBase), ...scalpOf(settings)}, stemOf: h => this.stemMm(h, settings), ...from})) yield {share, locs: locs.length}
+    for (const share of hanging(locs, {engine: this.engine, settings, scalp: {...scalpOf(scalpBase), ...scalpOf(settings)}, stemOf: h => this.stemMm(h, settings), holdOf: h => this.holdOf(h, settings), ...from})) yield {share, locs: locs.length}
   }
   // The same in one go.
   lay = (...of) => inOneGo(this.settling(...of))
@@ -726,9 +728,7 @@ export class Simulation {
    * @limits in the head view a loc finds its rest on the whole head, also while only the pair is on show
    */
   makeup(h, scalp = this.living.scalp) {
-    const {engine, settings: s, independent, strands} = this, skin = scalpOf(s)
-    const ground = independent ? engine.ground(strands, null, 0, blocksOf(strands, skin)) : engine.ground([{width: h.width, depth: h.depth}], null, 0)
-    return {base: {gravity: this.generatedAt, ...this.formedWith}, scalp: skin, stemMm: this.stemMm(h), stand: t => scalp.standOf(t), ground}
+    return {base: {gravity: this.generatedAt, ...this.formedWith}, scalp: scalpOf(this.settings), stemMm: this.stemMm(h), stand: t => scalp.standOf(t), ground: this.bareGround(h), hold: this.holdOf(h), bed: this.bedOf(h), others: () => this.inventory.filter(t => t !== h).map(t => { const rod = new Rod(t, this.stemMm(t)); rod.plant(this.holdOf(t)); return rod })}
   }
   // The part without a root that this hand holds, if it holds one.
   partOf(grip) { return grip?.kind === 'loc' && this.loose.find(h => h.id === grip.id) || null }
@@ -936,7 +936,7 @@ export class Simulation {
     const census = JSON.stringify([s.seed, gridKey(withShares(s, this.edits)), s.fibreDensity, s.arealRoots, ...(grown(s) ? [...countedBy(s), until(this.events, s.ageDays).filter(changes)] : [])])
     if (!saved && this.census && census !== this.census) living.forget()
     this.census = census
-    const options = {strands, settings: s, gravity: this.generatedAt, density: this.formedWith.density, saved, stemOf: h => stiffPart(h.rest, this.stemMm(h)).arc}
+    const options = {strands, settings: s, gravity: this.generatedAt, density: this.formedWith.density, saved, stemOf: h => stiffPart(h.rest, this.stemMm(h)).arc, borne: h => this.bedOf(h)?.support ?? null}
     const old = this.bodies, was = h => old.find(body => wholeOf(body) === h) ?? h
     for (const h of old) if (shares(h)) giveBack(h)
     if (!this.cuts.length && old.every(h => wholeOf(h) === h)) { living.plant(options); this.bodies = strands; return false }
@@ -959,6 +959,43 @@ export class Simulation {
    * @limits rod-stem
    */
   stemMm(h, s = this.settings) { const whole = wholeOf(h); return grown(s) ? min(fixedBelow(whole, s, scalpChoices.reach), whole.part?.from ?? Infinity) : s.growth + rodChoices.stem }
+  /** How firmly the root hairs of a loc hold its stem, and about which point of it they let it turn.
+   * @param {object} h - guide of the loc [mm]
+   * @param {object} [s] - settings of the case that the guide belongs to; those of this case without it [as in lab/settings.js]
+   * @returns {(object|null)} {at, tip, spin}, or null for stubble, see `rootHold` in lab/scalp/carry.js [mm, N mm/rad]
+   * @equation see `rootHold`, with the number of hairs that stand in its plot
+   * @source lab/scalp/carry.js, `footprint` in lab/follicles.js
+   * @limits rod-root
+   */
+  holdOf(h, s = this.settings) { return rootHold({hairs: footprint(wholeOf(h), s).hairs, stem: this.stemMm(h, s), own: grown(s)}, {...scalpOf(scalpBase), ...scalpOf(s)}) }
+  /** What carries a loc while it lies at rest: the head, and the locs beside and below it.
+   * @param {object} h - guide of the loc [mm]
+   * @returns {(object|null)} {support, rests, skin}, see `layBed` in lab/scalp/bed.js; null for a loc that was cut, for one whose stem stands still, and for all locs of a case in which they do not hang [N, mm]
+   * @equation see `layBed`, for all locs that were laid together, under the weight that they had then. Worked out once and kept with the guides, hidden
+   * @source lab/scalp/bed.js
+   * @limits bed-fit, bed-place
+   */
+  bedOf(h) {
+    const {settings: now, inventory} = this
+    if (now.hangs && !Object.hasOwn(h, '_bed') && inventory.includes(h)) {
+      const base = {gravity: this.generatedAt, ...this.formedWith}, settings = {...now, ...base}
+      const {beds} = layBed(new Rods({strands: inventory, settings, base, scalp: scalpOf(now), ground: this.bareGround(h, inventory.reduce((sum, t) => sum + 2 * t.line.length, 0)), stemOf: t => this.stemMm(t), holdOf: t => this.holdOf(t)}))
+      for (const t of inventory) Object.defineProperty(t, '_bed', {value: beds.get(t) ?? null, configurable: true}) // not a limit: see above
+    }
+    return now.hangs ? h._bed ?? null : null // not a limit: see above
+  }
+  /** The head, or the two pieces of it that are on show, before anybody has moved its skin.
+   * @param {object} h - guide of one of the locs [mm]
+   * @param {number} [places] - how many places of locs are asked for, see `ground` in lab/sim-engine.js [none]
+   * @returns {object} skin contact, result of `ground` in lab/sim-engine.js [none]
+   * @equation none, bookkeeping
+   * @source lab/sim-engine.js
+   * @limits in the head view a loc finds its rest on the whole head, also while only the pair is on show
+   */
+  bareGround(h, places = 0) {
+    const {engine, strands, independent} = this
+    return independent ? engine.ground(strands, null, places, blocksOf(strands, scalpOf(this.settings))) : engine.ground([{width: h.width, depth: h.depth}], null, places)
+  }
   /** The lowest joint of a loc at which a hand can hold the loc itself.
    * @param {object} h - guide of the loc [mm]
    * @returns {number} number of the joint [none]
@@ -1066,16 +1103,17 @@ export class Simulation {
 
   /** Gives the locs of a file their scalp, and checks that both belong together.
    * @param {(object|null)} saved - result of `readHost` in lab/scalp/host.js, or null for a scalp at rest with all its hair [none]
+   * @param {boolean} [stays] - false for locs that were grown or laid anew, so that one that was cut still has to lie down [none]
    * @returns {undefined} fills living; throws when a loc does not stand where its root is
    * @equation first point of the guide = root + movement of the root, for a loc that was cut counted from the rest of what is left of it. A loc that stands at most `besideRoot` beside it is moved onto it as a whole
    * @source this file
    * @limits none
    */
-  replantFile(saved) {
+  replantFile(saved, stays = true) {
     const {living} = this
     if (!living) return
     if (!saved) living.forget()
-    this.plant(saved, true)
+    this.plant(saved, stays)
     for (const h of this.bodies) {
       // A loc that was cut stands a little straighter than the whole one, so its first joint rests elsewhere.
       const foot = wholeOf(h) === h ? h.p : h.rest[0]
@@ -1790,7 +1828,7 @@ export class Simulation {
   rods() {
     const {engine, strands, bodies, loose, allBodies: parts, settings: s, facade} = this, scalp = scalpOf(s), places = parts.reduce((sum, h) => sum + 2 * h.line.length, 0)
     return new Rods({strands: parts, settings: s, base: {gravity: this.generatedAt, ...this.formedWith}, scalp, facade, ground: engine.ground(strands, facade, places, blocksOf(strands, scalp)),
-      links: tiesOf(engine.links(strands, s), strands, bodies, loose), stemOf: h => this.stemMm(h)})
+      links: tiesOf(engine.links(strands, s), strands, bodies, loose), stemOf: h => this.stemMm(h), holdOf: h => s.hangs ? this.holdOf(h) : null, bedOf: h => this.bedOf(h)})
   }
   /** Have gravity, stiffness or weight changed since the locs were laid, so that their shape at rest is no longer that of the settings?
    * @returns {boolean} true after such a change while physics ran
@@ -2145,9 +2183,9 @@ export class Simulation {
   /** What the hand does in the next step, for every solver that needs to know.
    * @param {number} dt - time that passes [s]
    * @returns {object} {loc, probe, hair, piece, hand, snag}: {id, index, target} for the locs, the test hairs, the single hairs and the loose pieces [none, none, mm]; hand for the scalp, see `step` in lab/scalp/index.js; snag for a hair from the surface of a loc, see `plan` in lab/scalp/surface-pull.js; null where the hand is not
-   * @equation the hand goes straight to the pointer, at most `speed` (single hairs `hairSpeed`) of lab/scalp/host.js, but never into the head: there it slides over the skin, see `clearOf`, and `outside` in lab/scalp/rods.js for a hand that holds a loc; it turns by at most `turnSpeed` dt
+   * @equation the hand goes straight to the pointer, at most `speed` (single hairs `hairSpeed`) of lab/scalp/host.js, but never into the head: there it slides over the skin, see `clearOf`, and `slideHand` for a hand that holds a loc; it turns by at most `turnSpeed` dt
    * @source this file
-   * @limits host-hand-speed, case-turn-speed
+   * @limits host-hand-speed, host-hand-skin, case-turn-speed
    */
   hands(dt) {
     const {grip, living} = this, out = {loc: null, probe: null, hair: null, piece: null, hand: null, snag: null}
@@ -2163,10 +2201,9 @@ export class Simulation {
       return out
     }
     if (!grip.at) return out
-    moveHand(grip.at, grip.target, dt, kind === 'hair' ? handed.hairSpeed : handed.speed)
     // A hand slides over the head: from its place on the skin it goes on with the next step, and never through the head.
-    if (kind === 'loc' || kind === 'twist') grip.at = this.solver.outside(id, index, grip.at)
-    else this.clearOf(grip.at)
+    if (kind === 'loc' || kind === 'twist') grip.at = slideHand(grip.at, grip.target, dt, p => this.solver.outside(id, index, p))
+    else this.clearOf(moveHand(grip.at, grip.target, dt, kind === 'hair' ? handed.hairSpeed : handed.speed))
     const target = grip.at.slice()
     if (grip.surface) {
       // The hand holds only a hair. Through it the hand pulls the loc along, and the loc pulls its root.
@@ -3100,7 +3137,7 @@ export class Simulation {
     let c, archive, scalp = null, pulled = []
     try {
       c = checkedPose(record, this.independent, make)
-      if (c.regrown) { record = withoutPose(record); archive = new Map() }
+      if (c.regrown) { record = withoutPose(record, !grown(c.settings)); archive = new Map() }
       else for (const h of c.inventory) {
         h.line = c.lines.get(h.id).map(p => p.slice())
         if (c.velocities.has(h.id)) h.velocity = c.velocities.get(h.id)
@@ -3129,13 +3166,13 @@ export class Simulation {
     this.pulled.restore(pulled)
     this.probes = legacy || regrown ? makeProbes(this.owners()) : record.probes
     if (legacy || regrown) anchor(this.probes, this.owners(), this.head())
-    try { this.replantFile(scalp); this.bringParts(c.loose) } catch (error) {
+    try { this.replantFile(scalp, !regrown); this.bringParts(c.loose) } catch (error) {
       if (now) this.bringBack(now)
       throw error
     }
     if (now) { if (!now.due) this.remember(now); this.future.length = 0 }
     if (plain) this.notice('This file is from before the living scalp. It got the usual scalp, and all its settings are locked.')
-    else if (regrown) this.notice('This case is from ' + (record.grownBy > generatorVersion ? 'a newer' : 'an older') + ' version. Its locs were grown anew and can look different.' + (changed ? ' What you had pulled is at rest again.' : ''))
+    else if (regrown) this.notice('This case is from ' + (record.grownBy > generatorVersion ? 'a newer' : 'an older') + ' version. Its locs ' + (grown(settings) ? 'were grown anew and can look different.' : 'lie on the head by their own weight now.') + (changed ? ' What you had pulled is at rest again.' : ''))
     else if (this.living && !Object.hasOwn(record.settings, 'hangs')) this.notice('This file is from before locs hung by their own weight, so they stand in the arches of that time. “Let the hair hang” in the Tools card brings them down.')
     this.publish(); this.measure(); this.noteOpened(); this.touch('state')
     if (this.living && record.settling) { this.stir(); this.runOut() }

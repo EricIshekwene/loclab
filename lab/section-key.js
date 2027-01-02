@@ -21,8 +21,8 @@
 // falls off when its roots no longer bear it, hangs as one body with those it was made one
 // with, and holds hair from outside with its own curl. 18: each hairstyle holds a loc in its
 // own way, a crochet hook works only where it is meant to, and how stiff the hair of a head is
-// counts while it grows.
-export const generatorVersion = 18
+// counts while it grows. 19: a loc turns on its root hairs and lies on the head by its own weight.
+export const generatorVersion = 19
 
 import {rootKeys, switchKey} from './hair/settings.js'
 

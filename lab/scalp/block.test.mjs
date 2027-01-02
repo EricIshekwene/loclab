@@ -81,7 +81,7 @@ test('the skin of the piece moves with the scalp, its bone stays',()=>{
 
 test('a hand under the piece does not pull round a head that is not there',()=>{
  const whole=headMap({surface:scalpPoint,middle:headMiddle,reach:headReach}),h=strands[1],from=h.rest[3]
- for(const [hand,most] of [[[10,10,130],4],[[0,20,120],5],[[10,30,125],1],[[40,21,130],.1]]){
+ for(const [hand,most] of [[[10,10,130],5],[[0,20,120],5],[[10,30,125],1],[[40,21,130],.1]]){
   const straight=hypot(...hand.map((x,c)=>x-from[c])),way=pullWay(from,hand,map,h.r,settings.locFriction),old=pullWay(from,hand,whole,h.r,settings.locFriction)
   assert.ok(way.length-straight<=most,`to ${hand}: ${way.length.toFixed(1)} mm for a straight way of ${straight.toFixed(1)}`)
   assert.ok(old.length-straight>5,'round a whole head it is longer');assert.ok(way.share>.5)

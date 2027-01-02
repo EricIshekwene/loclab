@@ -15,17 +15,17 @@ import {uniform} from '../cycles.js'
 import {rootKeys} from '../hair/settings.js'
 import {contentKey} from '../section-key.js'
 import {blocksOf} from './regions.js'
-import {Rods,stiffPart,strain} from './rods.js'
+import {pinOf,Rods,stiffPart,strain} from './rods.js'
 
-const {abs,ceil,cos,floor,max,min,round,sin,sqrt,PI}=Math
+const {abs,ceil,cos,floor,hypot,max,min,round,sin,sqrt,PI}=Math
 
 /** Numbers of this file.
- * @returns {object} {keep: part of its stiffness with which a loc comes to rest [ratio]; plan: groups of rounds, each {number of rounds [none], longest way of a place in one round [mm], time for which a round stands [s]}; brief: the same for a preview; apart: distance that locs keep from each other [mm]; near: pieces closer than this are followed [mm]; pressed: a loc that stays gives way when another one is this far inside of the room round it [mm]; moved: a loc looks for its place anew when its stem is drawn further than this from where it was [mm]; turns: how often more locs may have to give way [none]; still, again: where locs were made one, the whole plan is gone through up to `again` times while one of their joints still moves further than `still` in a round [mm, none]; grain: steps in which places are compared when a shape is looked up [1/mm]; waves: small bends of a loc without weight, see `Hanging.wave`: {long, spread: number of waves and how far it differs [rad/mm]; short: number of ripples [rad/mm]; ripple: their size against the waves [ratio]; lump: distance of irregular bends [mm]; lumps: their size against the waves [ratio]; size, least, more: size of the waves at the settings of the case [ratio]}}
+ * @returns {object} {keep: part of its stiffness with which a loc comes to rest [ratio]; plan: groups of rounds, each {number of rounds [none], longest way of a place in one round [mm], time for which a round stands [s], where two locs are closer than this every joint beside a piece of the other one counts as a place where they can touch [mm]}; brief: the same for a preview; apart: distance that locs keep from each other [mm]; near: pieces closer than this are followed [mm]; pressed: a loc that stays gives way when another one is this far inside of the room round it [mm]; moved: a loc looks for its place anew when its stem is drawn further than this from where it was [mm]; turns: how often more locs may have to give way [none]; still, again: where locs were made one, the whole plan is gone through up to `again` times while one of their joints still moves further than `still` in a round [mm, none]; grain: steps in which places are compared when a shape is looked up [1/mm]; waves: small bends of a loc without weight, see `Hanging.wave`: {long, spread: number of waves and how far it differs [rad/mm]; short: number of ripples [rad/mm]; ripple: their size against the waves [ratio]; lump: distance of irregular bends [mm]; lumps: their size against the waves [ratio]; size, least, more: size of the waves at the settings of the case [ratio]}}
  * @equation keep = 1 - 0.66
  * @source keep: bent hair keeps 0.66 of its bend 24 h after it is let go, 0.49 to 0.76 depending on the humidity, worked out from the recovery law of Wortmann et al. 2010, J Cosmet Sci 61:31 (https://library.scconline.org/v061n01/34). waves: the number and the size of the bends that the generator draws (`preset` in sim-engine.js). The rest are choices
  * @limits hang-keep, hang-waves, hang-rounds, hang-apart, hang-own
  */
-export const choices={keep:.34,plan:[[16,4,.1],[8,4,.015]],brief:[[3,6,.1],[2,4,.015]],apart:.1,near:.3,pressed:.15,moved:.05,turns:6,still:.3,again:6,grain:1e7,
+export const choices={keep:.34,plan:[[24,4,.1,0],[8,4,.015,1]],brief:[[3,6,.1,0],[2,4,.015,1]],apart:.1,near:.3,pressed:.15,moved:.05,turns:6,still:.3,again:6,grain:1e7,
  waves:{long:.095,spread:.039,short:.32,ripple:.35,lump:20,lumps:.55,size:.7,least:.24,more:.22}}
 
 /** Everything this module cuts, freezes, fills in or assumes.
@@ -79,19 +79,20 @@ export class Hanging extends Rods{
   * @param {object} options.settings - settings of the case: gravity, stiffness, damping, density, bend, variation [as in lab/settings.js]
   * @param {object} options.scalp - scalp settings [as in settings.js]
   * @param {Function} options.stemOf - how far up the root hairs of a loc reach, stemOf(h) [mm]
+  * @param {Function} options.holdOf - how firmly they hold it, holdOf(h) = {at, tip, spin}, see `rootHold` in carry.js [mm, N mm/rad]
   * @param {object[]} options.links - ties between locs that have grown together, as they are in the drawn lines [as in rods.js]
   * @returns {Hanging} the locs, each with a part of its stiffness and with its small natural bends
-  * @equation stiffness x keep; natural bend from `wave`
+  * @equation stiffness x keep, of the loc and of its root; natural bend from `wave`, and none at the root: without any weight the root hairs would hold the stem as it is drawn
   * @source this file
   * @limits hang-keep, hang-alone, hang-stem
   */
- constructor(strands,{engine,settings,scalp,stemOf,links=engine.links(strands,settings)}){
+ constructor(strands,{engine,settings,scalp,stemOf,holdOf,links=engine.links(strands,settings)}){
   const {gravity,stiffness,density}=settings,places=strands.reduce((sum,h)=>sum+2*h.line.length,0)
-  super({strands,settings,base:{gravity,stiffness,density},scalp,ground:engine.ground(strands,null,places,blocksOf(strands,scalp)),links,stemOf})
+  super({strands,settings,base:{gravity,stiffness,density},scalp,ground:engine.ground(strands,null,places,blocksOf(strands,scalp)),links,stemOf,holdOf})
   this.between=this.onSkin=0;this.weight=[0,0,-gravity*1000]
   for(const rod of this.rods){
-   rod.strand.line.forEach((p,j)=>rod.x.set(p,3*j));rod.frame(rod.across)
-   rod.sunk.fill(0);rod.stays=!!rod.strand.stays
+   rod.sunk.fill(0);rod.stays=!!rod.strand.stays;rod.swing(true)
+   rod.stiff[0]*=choices.keep;rod.own.fill(0,0,3)
    for(let k=rod.stem;k<rod.n;k++)rod.stiff[k]*=choices.keep
    this.wave(rod)
   }
@@ -137,41 +138,12 @@ export class Hanging extends Rods{
  }
  /** Gives a loc the small bends that it would have without any weight.
   * @param {object} rod - the loc [none]
-  * @returns {undefined} fills its natural bends
-  * @equation slopes of the line across its mean direction, at the distance y from the tip: size (sin(k y + p) + 0.35 sin(0.32 y + q) + lump(y)), and the same with a cosine and other numbers to the second side; size = 0.7 bend (0.24 + 0.22 variation) (1 +- 0.46 variation), k = 0.095 +- 0.039 per mm; lump = smooth line through a chance number every 20 mm; p, q, r and the numbers belong to the seed of the loc
-  * @source form and size as in `preset` of sim-engine.js
+  * @returns {undefined} fills its natural bends from the stem on
+  * @equation see `wavesOf`
+  * @source this file
   * @limits hang-waves
   */
- wave(rod){
-  const {n,stem,x,own,long,strand:{seed}}=rod,{bend,variation}=this.settings,{waves:w}=choices
-  /** A chance number of this loc.
-   * @param {number} k - which one [none]
-   * @returns {number} between 0 and 1 [none]
-   * @equation see `uniform` in lab/cycles.js
-   * @source the seed of the loc
-   * @limits none
-   */
-  const draw=k=>uniform(seed,k,0x5f3a91c7)
-  const turn=2*PI*min(1,4*variation),size=w.size*bend*(w.least+w.more*variation)*(1+.46*variation*(2*draw(0)-1)),wave=w.long+w.spread*(2*draw(1)-1),[p,q,r]=[2,3,4].map(k=>turn*draw(k)) // not a limit: without variation all locs bend alike
-  /** Irregular bend at one place.
-   * @param {number} y - distance from the tip [mm]
-   * @param {number} salt - which of the two sides [none]
-   * @returns {number} slope against that of the waves [ratio]
-   * @equation smooth step between two chance numbers, one every 20 mm
-   * @source this file
-   * @limits hang-waves
-   */
-  const lump=(y,salt)=>{const t=y/w.lump,i=floor(t),f=t-i,s=f*f*(3-2*f),a=w.lumps*(2*uniform(seed,i,salt)-1),b=w.lumps*(2*uniform(seed,i+1,salt)-1);return a+s*(b-a)}
-  const line=new Float64Array(x.length),across=new Float64Array(x.length)
-  let y=0;for(let j=1;j<=n;j++)y+=long[j]
-  for(let j=1;j<=n;j++){
-   const z=y-long[j]/2,a=size*(sin(wave*z+p)+w.ripple*sin(w.short*z+q)+lump(z,0x2b7e1516)),b=size*(cos(.84*wave*z+r)+w.ripple*cos(w.short*z+p)+lump(z,0x28aed2a6)),l=long[j]/sqrt(1+a*a+b*b)
-   line[3*j]=line[3*j-3]+a*l;line[3*j+1]=line[3*j-2]+b*l;line[3*j+2]=line[3*j-1]+l
-   y-=long[j]
-  }
-  rod.x=line;rod.frame(across);rod.x=x
-  for(let k=stem;k<n;k++){const S=strain(line,across,k);for(let c=0;c<3;c++)own[3*k+c]=S[c]}
- }
+ wave(rod){rod.own.set(wavesOf(rod,this.settings).subarray(3*rod.stem),3*rod.stem)}
  /** One round of the search: all locs take one step towards their place, each with everything that it touches.
   * @param {number} t - time for which the round stands: a long one leaves weight and bend alone to say where a loc goes, a short one holds it by its mass, so that only what overlaps moves [s]
   * @param {number} most - longest way of any place [mm]
@@ -204,13 +176,14 @@ export class Hanging extends Rods{
   * @param {number} count - how many [none]
   * @param {number} most - longest way of any place in one of them [mm]
   * @param {number} t - time for which each of them stands [s]
+  * @param {number} corner - how close two locs have to be so that every joint beside the other one counts, see `corners` in rods.js [mm]
   * @param {(object[]|null)} log - see `hang` [as in `hang`]
   * @returns {Generator<undefined>} moves the locs by one round each time; what it gives says nothing [none]
   * @equation see `round`
   * @source this file
   * @limits hang-rounds
   */
- *rounds(count,most,t,log){for(let k=0;k<count;k++){const way=this.ground.run(()=>this.round(t,most));log?.push({way,overlap:this.overlap,touch:this.used,mended:this.mended});yield}}
+ *rounds(count,most,t,corner,log){this.corner=corner||-Infinity;for(let k=0;k<count;k++){const way=this.ground.run(()=>this.round(t,most));log?.push({way,overlap:this.overlap,touch:this.used,mended:this.mended});yield}}
  /** Are locs that somebody made one still on their way?
   * @returns {boolean} true when one of their joints moved further than `choices.still` in the last round; false when no locs were made one [none]
   * @equation largest change of a coordinate
@@ -258,6 +231,46 @@ export class Hanging extends Rods{
    for(let all=false;!all;){all=true;for(const {A,B} of this.ties)if(A.stays!==B.stays){A.stays=B.stays=all=false}}
   }
  }
+}
+
+/** The small bends that a loc would have without any weight.
+ * @param {object} rod - the loc [none]
+ * @param {object} settings - settings of the case: bend, variation [as in lab/settings.js]
+ * @returns {Float64Array} bend about two directions and twist of every joint from the stem on, 3 numbers each, for directions across its pieces that start at the root as in `frame` of rods.js [none]
+ * @equation slopes of the line across its mean direction, at the distance y from the tip: size (sin(k y + p) + 0.35 sin(0.32 y + q) + lump(y)), and the same with a cosine and other numbers to the second side; size = 0.7 bend (0.24 + 0.22 variation) (1 +- 0.46 variation), k = 0.095 +- 0.039 per mm; lump = smooth line through a chance number every 20 mm; p, q, r and the numbers belong to the seed of the loc
+ * @source form and size as in `preset` of sim-engine.js
+ * @limits hang-waves
+ */
+export function wavesOf(rod,{bend,variation}){
+ const {n,stem,x,long,strand:{seed}}=rod,{waves:w}=choices,own=new Float64Array(3*(n+1))
+ /** A chance number of this loc.
+  * @param {number} k - which one [none]
+  * @returns {number} between 0 and 1 [none]
+  * @equation see `uniform` in lab/cycles.js
+  * @source the seed of the loc
+  * @limits none
+  */
+ const draw=k=>uniform(seed,k,0x5f3a91c7)
+ const turn=2*PI*min(1,4*variation),size=w.size*bend*(w.least+w.more*variation)*(1+.46*variation*(2*draw(0)-1)),wave=w.long+w.spread*(2*draw(1)-1),[p,q,r]=[2,3,4].map(k=>turn*draw(k)) // not a limit: without variation all locs bend alike
+ /** Irregular bend at one place.
+  * @param {number} y - distance from the tip [mm]
+  * @param {number} salt - which of the two sides [none]
+  * @returns {number} slope against that of the waves [ratio]
+  * @equation smooth step between two chance numbers, one every 20 mm
+  * @source this file
+  * @limits hang-waves
+  */
+ const lump=(y,salt)=>{const t=y/w.lump,i=floor(t),f=t-i,s=f*f*(3-2*f),a=w.lumps*(2*uniform(seed,i,salt)-1),b=w.lumps*(2*uniform(seed,i+1,salt)-1);return a+s*(b-a)}
+ const line=new Float64Array(x.length),across=new Float64Array(x.length)
+ let y=0;for(let j=1;j<=n;j++)y+=long[j]
+ for(let j=1;j<=n;j++){
+  const z=y-long[j]/2,a=size*(sin(wave*z+p)+w.ripple*sin(w.short*z+q)+lump(z,0x2b7e1516)),b=size*(cos(.84*wave*z+r)+w.ripple*cos(w.short*z+p)+lump(z,0x28aed2a6)),l=long[j]/sqrt(1+a*a+b*b)
+  line[3*j]=line[3*j-3]+a*l;line[3*j+1]=line[3*j-2]+b*l;line[3*j+2]=line[3*j-1]+l
+  y-=long[j]
+ }
+ rod.x=line;rod.frame(across);rod.x=x
+ for(let k=stem;k<n;k++){const S=strain(line,across,k);for(let c=0;c<3;c++)own[3*k+c]=S[c]}
+ return own
 }
 
 /** The shapes found last, by everything that decides them: going back to a case costs nothing, and the locs of the first day, by which the hairs of every later day are measured, hang only once.
@@ -308,13 +321,14 @@ export function unpackShapes(file){
  * @param {object} options.scalp - scalp settings, all of them [as in settings.js]
  * @param {object[]} links - ties between locs that have grown together [as in rods.js]
  * @param {number[]} stems - how far up the root hairs of each loc reach [mm]
+ * @param {object[]} holds - how firmly they hold it, see `rootHold` in carry.js [mm, N mm/rad]
  * @param {(Map<string, object>|null)} among - see `hang` [mm]
  * @returns {string} name [none]
  * @equation see `contentKey` in lab/section-key.js; places and radii in steps of 1e-7 mm, because two browsers can differ in the last digits of a drawn line
  * @source this file
  * @limits none
  */
-function nameOf(strands,{settings,scalp},links,stems,among){
+function nameOf(strands,{settings,scalp},links,stems,holds,among){
  const {gravity,stiffness,density,bend,variation}=settings
  /** A length without its last digits.
   * @param {number} x - the length [mm]
@@ -324,7 +338,7 @@ function nameOf(strands,{settings,scalp},links,stems,among){
   * @limits none
   */
  const rough=x=>round(x*choices.grain)+0
- return contentKey(JSON.stringify([gravity,stiffness,density,bend,variation,hangKeys.map(key=>scalp[key.slice(6)]),blocksOf(strands,scalp),choices,links,strands.map((h,i)=>[h.seed,h.width,h.depth,h.patch?h.patchBoxes:0,rough(stems[i])])]),
+ return contentKey(JSON.stringify([gravity,stiffness,density,bend,variation,hangKeys.map(key=>scalp[key.slice(6)]),blocksOf(strands,scalp),choices,links,strands.map((h,i)=>[h.seed,h.width,h.depth,h.patch?h.patchBoxes:0,rough(stems[i]),Object.values(holds[i]??{}).map(rough)])]),
   ...strands.flatMap(h=>[h.line.flat().map(rough),Array.from(h.radii,rough),h.inside?.mass??[],h.inside?.bend??[],among?.get(h.id)?._laid??[]].map(list=>Float64Array.from(list)))) // not a limit: an older loc doesn't know its hairs
 }
 /** The places of a line, joint by joint.
@@ -346,17 +360,47 @@ const pointsOf=x=>Array.from({length:x.length/3},(_,j)=>[x[3*j],x[3*j+1],x[3*j+2
 const equal=(a,b)=>a===b||!!a&&!!b&&a.length===b.length&&Array.prototype.every.call(a,(x,i)=>x===b[i])
 /** Did the generator draw the stem of a loc at another place than before?
  * @param {number[][]} line - points of the loc as it is drawn now [mm]
- * @param {Float64Array} laid - where its joints lay before, 3 numbers each [mm]
+ * @param {number[][]} before - points of the loc as it was drawn then [mm]
  * @param {number} stemMm - how far up its root hairs reach [mm]
  * @returns {boolean} true when a joint of the stem is further than `choices.moved` from its old place [none]
  * @equation distance of two points
  * @source geometry
  * @limits hang-own
  */
-function moved(line,laid,stemMm){
+function moved(line,before,stemMm){
  const {stem}=stiffPart(line,stemMm)
- for(let j=0;j<=stem;j++)if((line[j][0]-laid[3*j])**2+(line[j][1]-laid[3*j+1])**2+(line[j][2]-laid[3*j+2])**2>choices.moved**2)return true
+ for(let j=0;j<=stem;j++)if(hypot(...line[j].map((v,c)=>v-before[j][c]))>choices.moved)return true
  return false
+}
+/** The stem of a loc: the first part, up to which its root hairs reach, and the joint of it about which they let it turn.
+ * @param {number[][]} line - points of the loc [mm]
+ * @param {number} stemMm - how far up its root hairs reach [mm]
+ * @param {number} at - how far up it turns, see `rootHold` in carry.js [mm]
+ * @returns {object} {stem, pin: numbers of both joints [none]; long: length of the piece before every joint of the stem [mm]}
+ * @equation see `stiffPart` and `pinOf` in rods.js
+ * @source rods.js
+ * @limits rod-root
+ */
+function stemOf(line,stemMm,at){
+ const {stem}=stiffPart(line,stemMm),long=Array.from({length:stem+1},(_,j)=>j?hypot(...line[j].map((v,c)=>v-line[j-1][c])):0)
+ return {stem,long,pin:pinOf(long,stem,at)}
+}
+/** The line of a loc whose stem is one stiff, straight body from the point on about which it turns.
+ * @param {number[][]} line - points of the loc as drawn [mm]
+ * @param {number} stemMm - how far up its root hairs reach [mm]
+ * @param {number} at - how far up it turns [mm]
+ * @param {number[][]} like - a line whose stem points the right way; the same line when left out [mm]
+ * @returns {number[][]} new points: every piece keeps its length, and what comes after the stem is moved along [mm]
+ * @equation joint j of the stem = pin + length from there up to it x direction from the pin to the last joint of the stem
+ * @source geometry
+ * @limits hang-stem
+ */
+export function straight(line,stemMm,at,like=line){
+ const {stem,long,pin}=stemOf(line,stemMm,at),other=like===line?{stem,pin}:stemOf(like,stemMm,at),far=like[other.stem].map((v,c)=>v-like[other.pin][c]),size=hypot(...far),out=line.slice(0,pin+1).map(p=>p.slice())
+ let arc=0
+ for(let j=pin+1;j<=stem;j++){arc+=long[j];out.push(line[pin].map((v,c)=>v+arc*far[c]/size))}
+ for(let j=stem+1;j<line.length;j++)out.push(line[j].map((v,c)=>v+out[stem][c]-line[stem][c]))
+ return out
 }
 /** Which locs of a head are the same as without the own values of single locs, and can stay where they lie there.
  * @param {object[]} strands - guides as drawn, some of them with own values [mm]
@@ -369,7 +413,7 @@ function moved(line,laid,stemMm){
  * @limits hang-own
  */
 function staying(strands,among,links,stems){
- const stay=new Set(strands.filter((h,i)=>{const g=among.get(h.id);return !!g?._laid&&g.seed===h.seed&&g.L===h.L&&g._laid.length===3*h.line.length&&h.line[0].every((x,c)=>abs(x-g._laid[c])<1e-6)&&equal(h.radii,g.radii)&&equal(h.inside?.mass,g.inside?.mass)&&equal(h.inside?.bend,g.inside?.bend)&&!moved(h.line,g._laid,stems[i])}))
+ const stay=new Set(strands.filter((h,i)=>{const g=among.get(h.id);return !!g?._laid&&g.seed===h.seed&&g.L===h.L&&g._laid.length===3*h.line.length&&h.line[0].every((x,c)=>abs(x-g._laid[c])<1e-6)&&equal(h.radii,g.radii)&&equal(h.inside?.mass,g.inside?.mass)&&equal(h.inside?.bend,g.inside?.bend)&&!moved(h.line,g._drawn,stems[i])}))
  for(let size=-1;size!==stay.size;){size=stay.size;for(const {a,b} of links){const A=strands[a],B=strands[b];if(stay.has(A)!==stay.has(B)){stay.delete(A);stay.delete(B)}}}
  return stay
 }
@@ -377,15 +421,15 @@ function staying(strands,among,links,stems){
  * @param {object} h - guide as drawn for the new day: line, L, seed [mm]
  * @param {(object|undefined)} seen - guide of the same loc in the shape that was seen last: rest, L, seed [mm]
  * @param {number} stem - how far up its root hairs reach [mm]
+ * @param {number} at - how far up it turns on them [mm]
  * @returns {number[][]} places of its joints [mm]
- * @equation direction of a piece = direction of the piece that had the same distance from the tip; the stem, and what is longer than the loc was, as drawn
+ * @equation direction of a piece = direction of the piece that had the same distance from the tip; of the stem the direction that it had; what is longer than the loc was, as drawn
  * @source hair grows at the root only
  * @limits hang-brief
  */
-export function carried(h,seen,stem){
- const {line,L}=h
- if(!seen||seen.seed!==h.seed)return line.map(p=>p.slice())
- const before=seen.rest,step=L/(line.length-1),last=before.length-1,was=seen.L/last,out=[line[0].slice()]
+export function carried(h,seen,stem,at){
+ if(!seen||seen.seed!==h.seed)return straight(h.line,stem,at)
+ const {L}=h,line=straight(h.line,stem,at,seen.rest),before=seen.rest,step=L/(line.length-1),last=before.length-1,was=seen.L/last,out=[line[0].slice()]
  for(let j=1;j<line.length;j++){
   const from=seen.L-(L-(j-.5)*step),old=from>stem&&j*step>stem,l=old?before:line,i=old?min(last,floor(from/was)+1):j,a=l[i-1],b=l[i],s=old?step/was:1,o=out[j-1] // not a limit: the last piece ends at the tip
   out.push(o.map((v,c)=>v+s*(b[c]-a[c])))
@@ -395,17 +439,18 @@ export function carried(h,seen,stem){
 /** Where the search begins with a loc.
  * @param {object} h - guide as drawn now [mm]
  * @param {number} stemMm - how far up its root hairs reach [mm]
+ * @param {number} at - how far up it turns on them [mm]
  * @param {boolean} stays - true when it lies in its place already [none]
  * @param {(object|undefined)} before - the same loc in the head without own values, see `hang` [mm]
  * @param {(object|undefined)} seen - the same loc as it was seen last, see `hang` [mm]
- * @returns {object} the guide with the line from which it starts, and with the drawn stem as its rest: what `Hanging` takes [mm]
+ * @returns {object} the guide with the line from which it starts, and with the way in which its stem is drawn as its rest: what `Hanging` takes [mm]
  * @equation see `carried`
  * @source this file
  * @limits hang-own, hang-brief
  */
-function begin(h,stemMm,stays,before,seen){
- const laid=before?._laid&&pointsOf(before._laid)
- return stays?{...h,line:laid,rest:laid,stays}:{...h,line:carried(h,laid?{...before,rest:laid}:seen,stemMm),rest:h.line}
+function begin(h,stemMm,at,stays,before,seen){
+ const laid=before?._laid&&pointsOf(before._laid),rest=straight(h.line,stemMm,at)
+ return stays?{...h,line:laid,rest,stays}:{...h,line:carried(h,laid?{...before,rest:laid}:seen,stemMm,at),rest}
 }
 /** Lets the locs of a case hang down until they are at rest, one round at a time. Between two rounds somebody else can have the processor, or give up: nothing has changed then.
  * @param {object[]} strands - fresh guides, all of one case: id, seed, L, r, radii, line = as drawn, width, depth; they get their lines at rest [mm]
@@ -414,21 +459,22 @@ function begin(h,stemMm,stays,before,seen){
  * @param {object} options.settings - settings of the case [as in lab/settings.js]
  * @param {object} options.scalp - scalp settings, all of them [as in settings.js]
  * @param {Function} options.stemOf - how far up the root hairs of a loc reach, stemOf(h) [mm]
+ * @param {Function} options.holdOf - how firmly they hold it, holdOf(h) = {at, tip, spin}, see `rootHold` in carry.js [mm, N mm/rad]
  * @param {(Map<string, object>|null)} options.seen - for a preview: guides in the shape that was seen last, by name of the loc; null for the shape of the case [mm]
  * @param {(Map<string, object>|null)} options.among - for a head in which single locs have their own values: the guides of the same head without these values, at rest, by name of the loc; null when no loc has any [mm]
  * @param {(object[]|null)} log - receives one entry per round: longest way, deepest overlap of two locs, number of places that touch, locs whose numbers broke [mm, mm, none, none]
- * @returns {Generator<number>} gives the part of the rounds that is done after each of them, see `search`; at the end it changes `line` of every guide, and keeps the same places in the hidden `_laid` of each, 3 per joint. A shape that is known already needs no round [share]
- * @equation least of bending energy + weight x height, with no two bodies in the same place; every loc keeps its root, its stem and its length
+ * @returns {Generator<number>} gives the part of the rounds that is done after each of them, see `search`; at the end it changes `line` of every guide, and keeps the same places in the hidden `_laid` of each, 3 per joint, and the line as it was drawn in `_drawn`. A shape that is known already needs no round [share]
+ * @equation least of bending energy + weight x height, with no two bodies in the same place; every loc keeps its first point and its length
  * @source elastic rods under their own weight (rods.js). The result depends on nothing but the case: the same case hangs the same way again, whatever was open before
  * @limits hang-alone, hang-keep, hang-rounds, hang-stem, hang-brief, hang-own; for a head that stands upright
  */
-export function *hanging(strands,{engine,settings,scalp,stemOf,seen=null,among=null},log=null){
+export function *hanging(strands,{engine,settings,scalp,stemOf,holdOf,seen=null,among=null},log=null){
  if(!strands.length)return
- const stems=strands.map(stemOf),links=engine.links(strands,settings),name=nameOf(strands,{settings,scalp},links,stems,among),known=ready.get(name)??found.get(name) // not a limit: a shape that nobody knows yet is looked for now
+ const stems=strands.map(stemOf),holds=strands.map(holdOf),links=engine.links(strands,settings),name=nameOf(strands,{settings,scalp},links,stems,holds,among),known=ready.get(name)??found.get(name) // not a limit: a shape that nobody knows yet is looked for now
  let lines=known
  if(!lines){
-  const stay=among?staying(strands,among,links,stems):new Set(),starts=strands.map((h,i)=>begin(h,stems[i],stay.has(h),among?.get(h.id),seen?.get(h.id))),places=new Map(starts.map((h,i)=>[h,stems[i]]))
-  const rods=new Hanging(starts,{engine,settings,scalp,stemOf:places.get.bind(places),links})
+  const stay=among?staying(strands,among,links,stems):new Set(),starts=strands.map((h,i)=>begin(h,stems[i],holds[i]?.at??0,stay.has(h),among?.get(h.id),seen?.get(h.id))),places=new Map(starts.map((h,i)=>[h,i]))
+  const rods=new Hanging(starts,{engine,settings,scalp,stemOf:h=>stems[places.get(h)],holdOf:h=>holds[places.get(h)],links})
   yield* rods.search(seen?choices.brief:choices.plan,log)
   lines=rods.rods.map(rod=>rod.x)
  }
@@ -437,7 +483,7 @@ export function *hanging(strands,{engine,settings,scalp,stemOf,seen=null,among=n
   while(found.size>=mostFound)found.delete(found.keys().next().value)
   found.set(name,lines)
  }
- strands.forEach((h,i)=>{h.line=pointsOf(lines[i]);Object.defineProperty(h,'_laid',{value:lines[i],configurable:true})})
+ strands.forEach((h,i)=>{Object.defineProperties(h,{_drawn:{value:h.line,configurable:true},_laid:{value:lines[i],configurable:true}});h.line=pointsOf(lines[i])})
 }
 /** The same in one go.
  * @param {object[]} strands - as in `hanging` [mm]
@@ -476,6 +522,8 @@ export function resting(strands,rests){
  const laid=h=>{
   const own=Object.defineProperties({},Object.getOwnPropertyDescriptors(h))
   own.rest=copy(h.id);own.line=copy(h.id)
+  // What carried them where they lay before.
+  delete own._bed
   if(h._beside)Object.defineProperty(own,'_beside',{value:h._beside.map(g=>rests.has(g.id)?{...g,line:copy(g.id)}:g)})
   return own
  }

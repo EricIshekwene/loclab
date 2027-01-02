@@ -170,9 +170,10 @@ function lostIn(scalp) {
   return [...last].map(([hair, {type, arcMm = 0}]) => { const at = hair.lastIndexOf('/H'); return {owner: hair.slice(0, at), serial: Number(hair.slice(at + 2)) - 1, state: type === 'release' ? 'out' : 'cut', stubMm: arcMm, kept: !away.has(hair)} })
 }
 
-// What a file says besides its pose. The pose belongs to the locs that the case was made with, so a case whose locs were grown anew is left without one.
-export const withoutPose = o => ({...o, shift: [0, 0, 0], ticks: 0, changed: false, staticPose: o.settings.gravity === 9.81, peaks: {}, feedStats: null,
-  released: [], hairIdNow: '', pulled: [], loose: [], gripPercent: 100, probes: null, scalp: null, settling: false})
+// What a file says besides its pose. The pose belongs to the locs that the case was made with, so a case whose locs were grown or laid anew is left without one.
+// `diary`: keep the record of the hairs that came out, tore or were cut. Locs of real hairs have them in their list of events.
+export const withoutPose = (o, diary = false) => ({...o, shift: [0, 0, 0], ticks: 0, changed: false, staticPose: o.settings.gravity === 9.81, peaks: {}, feedStats: null,
+  released: [], hairIdNow: '', pulled: [], loose: [], gripPercent: 100, probes: null, scalp: diary && o.scalp?.scalp?.ledger ? {...o.scalp, pieces: [], scalp: {ledger: o.scalp.scalp.ledger}} : null, settling: false})
 
 // A complete case with its pose. `guides(settings, edits, pair, older)` makes
 // the reference guides that the file is compared with.
@@ -202,6 +203,8 @@ export function checkedPose(o, independent, guides) {
     return {legacy, regrown: true, older: false, rests: null, settings, edits, locks, pair, events: done, cuts, camera, gravity, formedWith, inventory: guides({...settings, gravity, ...formedWith}, edits, pair, false, done)}
   }
   let inventory = guides({...settings, gravity, ...formedWith}, edits, pair, false, events)
+  // Before version 19 the first part of every loc stood in the skin as it was drawn, and the loc hung from there. Nothing of such a pose fits locs that turn on their root hairs, so they are laid anew.
+  if (settings.hangs && !(o.grownBy >= 19)) return {legacy, regrown: true, older: false, rests: null, settings, edits, locks, pair, events, cuts, camera, gravity, formedWith, inventory}
   check(Array.isArray(o.strands) && Array.isArray(o.background) &&
     o.strands.length === (settings.patch ? 2 : sectionsToday(settings, events).length) && o.background.length === inventory.length - o.strands.length)
   const saved = new Map([...o.strands, ...o.background].map(h => [h.id, h]))

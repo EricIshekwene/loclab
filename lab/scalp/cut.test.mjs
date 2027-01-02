@@ -10,6 +10,7 @@ import {hairBase} from '../hair/settings.js'
 import {replay} from '../replay.mjs'
 import {Simulation} from '../simulation.js'
 import {endOf,hairBelow} from './cuts.js'
+import {surfaces} from './rods.js'
 
 const engine=globalThis.LabEngine,{abs,hypot,max,min}=Math,plain=x=>JSON.parse(JSON.stringify(x)),id='L01.06'
 const view={camera:{center:[0,0,0],height:90,yaw:.3,pitch:.2}},same={guidesMm:0,speedMmS:0,hairsMm:0,surfaceMm:0,probesMm:0,scalp:true}
@@ -33,13 +34,15 @@ test('both parts of a cut loc weigh together what the loc weighed, and nothing m
  assert.ok(far(body(sim).line,line.slice(0,body(sim).line.length))<1e-9&&far(lower.line,line.slice(lower.skip,lower.skip+lower.line.length))<1e-9)
 })
 
-test('the part on the head springs up, comes to rest in its own balance, and its roots carry only what is left',()=>{
+test('the part on the head lifts its end, comes to rest in its own balance, and its roots carry only what is left and what the head does not carry',()=>{
  const sim=opened(),loc=()=>{const {scalp}=sim.living;scalp.weigh();return scalp.locs.get(id)},before=hypot(...loc().rest.force),last=()=>body(sim).line[21][2],low=last(),{forceN,arcMm,part}=sim.cutLoc({id,arcMm:106})
  // Scissors for a whole loc: 0.3 + 10 A^0.74 with the area of its hairs.
  const r=sim.find(id).radii[Math.round(arcMm*(sim.find(id).line.length-1)/sim.find(id).L)],area=Math.PI*r*r*sim.living.scalp.restDensity/1320;assert.ok(abs(forceN-.3-10*area**.74)<1e-9&&part===id+'#1',`${forceN} N, ${part}`)
  rest(sim)
- assert.ok(far(body(sim).line,body(sim).rest)<.02,'at rest in its balance');assert.ok(last()>low+10,`the last joint before the cut: ${low} -> ${last()} mm`)
- const now=hypot(...loc().rest.force);assert.ok(now<.75*before&&now>.3*before,`${before} -> ${now} N`)
+ // It lies on the head. Friction may hold it a little before its balance.
+ const off=far(body(sim).line,body(sim).rest);assert.ok(off<.2,`${off} mm from its balance`);assert.ok(last()>low+5,`the last joint before the cut: ${low} -> ${last()} mm`)
+ const {force,weightN}=loc().rest,now=hypot(...force),{support}=sim.bedOf(body(sim));assert.ok(now<.75*before&&now>.3*before,`${before} -> ${now} N`)
+ let up=0;for(let i=2;i<support.length;i+=3)up+=support[i];assert.ok(up>weightN&&abs(up-weightN-force[2])<1e-12,`the head carries ${up} N, the loc weighs ${weightN} N, the root pulls with ${force[2]} N`)
  assert.equal(sim.loose.length,0,'what came off has fallen out of the picture')
 })
 
@@ -159,7 +162,26 @@ test('single hairs end at the cut of their loc, and none is found beyond it',()=
 
 test('on a whole head the part falls over the locs below it and over the head, and goes into neither',()=>{
  const sim=opened('head'),name='L02.01';sim.play();const {part}=sim.cutLoc({id:name,arcMm:60});let deep=0,most=0
- for(let k=0;k<120&&sim.loose.length;k++){sim.integrate();most=max(most,sim.solver.overlap)
+ // In the first step the two faces of the cut still lie against each other.
+ for(let k=0;k<120&&sim.loose.length;k++){sim.integrate();if(k)most=max(most,sim.solver.overlap)
   const own=sim.loose.find(h=>h.id===part);if(own)for(let j=1;j<own.line.length-1;j++)deep=max(deep,own.radii[j]-sim.solver.ground.gap(own.line[j]))}
  assert.ok(deep<.6&&most<.6,`${deep} mm in the head, ${most} mm in another loc`);assert.equal(sim.solver.mended,0)
+})
+
+test('on a whole head a shorter loc finds its rest on the skin and on the other locs, goes into none of them, and lies still there',()=>{
+ const sim=opened('head'),near=[0,0,0,0,0,0,0],depth=(...pair)=>{const far=surfaces(...pair,near);return near[5]+near[6]-far},cuts=[['L02.06',.75,20],['L03.05',.5,5],['R01.05',.3,.5]]
+ // The cuts as a file knows them: nothing falls, and every loc lies where its search has put it.
+ for(const [name,part] of cuts)sim.cuts.push({id:name,day:0,fromTipMm:(1-part)*sim.find(name).L})
+ sim.plant();sim.play()
+ const {rods}=sim.solver,poses=new Map(cuts.map(([name])=>[name,sim.solver.byId.get(name).x.slice()])),off=(x,y)=>{let most=0;for(let i=0;i<x.length;i+=3)most=max(most,hypot(x[i]-y[i],x[i+1]-y[i+1],x[i+2]-y[i+2]));return most}
+ for(const [name,,least] of cuts){
+  const rod=sim.solver.byId.get(name),moved=off(rod.x,sim.find(name).rest.flat());let deep=0
+  for(const other of rods)if(other!==rod&&!poses.has(other.id))for(let i=1;i<=rod.n;i++)for(let j=i<=rod.solid?other.solid+1:1;j<=other.n;j++)deep=max(deep,depth(rod,i,other,j))
+  // L02.06 falls off the loc that carried it, the others stay on theirs.
+  assert.ok(rod.cut&&moved>least&&deep<.2,`${name}: ${moved} mm from where the whole loc lay, ${deep} mm deep in another loc`)
+  sim.solver.wake(rod)
+ }
+ for(let k=0;k<60;k++)sim.integrate()
+ // The search takes the other locs as they lay. Here they give way under the weight that is new to them.
+ for(const [name,x] of poses){const way=off(sim.solver.byId.get(name).x,x);assert.ok(way<2,`${name} moves by ${way} mm from its rest`)}
 })

@@ -54,14 +54,17 @@ const lead=(sim,id,steps,to)=>{
 }
 const way=(a,b,t)=>a.map((x,c)=>x+(b[c]-x)*min(1,t)),failed=sim=>max(0,...[...sim.living.scalp.sites.values()].map(place=>place.site?.failed??0))
 
-for(const [name,end,pullN,lost] of [
- // The pointer went from the temple over the forehead, in the plane of the screen and so through the head.
- ['over the forehead',at=>[at[0]+82,at[1]+49,at[2]+25],2,0],
- // To the very place on the other side of the head.
- ['straight through the head',at=>[-at[0],16-at[1],106-at[2]],16,40]
+for(const [name,end,pullN,lost,arrives] of [
+ // The pointer lifted the loc off the temple and went over the forehead, in the plane of the screen and so through the head.
+ ['over the forehead',()=>[[-64,-93,61],[18,-44,86]],2,0,true],
+ // Along the temple into the corner of the eye, where the nose stops it. The loc is tight over the brow then.
+ ['across the face',()=>[[38,-30,66]],14,4,true],
+ // To the very place on the other side of the head. The hand is still on its way around the head at the end.
+ ['straight through the head',at=>[[-at[0],16-at[1],106-at[2]]],16,40,false]
 ])test(`a loc that is pulled ${name} stays on the skin`,()=>{
- const sim=new Simulation(engine,'head').open(),id='L02.01',at=sim.hold({kind:'loc',id,index:round(.6*(sim.find(id).line.length-1))}).slice(),goal=end(at)
- const {deep,pull}=lead(sim,id,24,k=>way(at,goal,k/12))
+ const sim=new Simulation(engine,'head').open(),id='L02.01',at=sim.hold({kind:'loc',id,index:round(.6*(sim.find(id).line.length-1))}).slice(),led=[]
+ let from=at;for(const goal of end(at)){const start=from;led.push(lead(sim,id,24,k=>way(start,goal,k/12)));from=goal}
+ const deep=max(...led.map(l=>l.deep)),pull=max(...led.map(l=>l.pull))
  // A tight loc is pressed flat by up to half its width, which the contact shows as depth.
  assert.ok(deep<2,`${deep} mm in the head`);assert.ok(pull<pullN,`${pull} N`);assert.ok(sim.living.lost().length<=lost,`${sim.living.lost().length} hairs lost`);assert.equal(failed(sim),0)
  // The loc presses the skin in under the hand. A hand is moved out of the skin as it lies when the step begins, and within the step the skin can rise again.
@@ -69,6 +72,9 @@ for(const [name,end,pullN,lost] of [
  assert.ok(head.gap(hand)>-.5,`the hand is ${-head.gap(hand)} mm in the skin`)
  // A tight loc moves by millimetres in one piece of time. Where it has gone along the skin it has to look at it again.
  assert.ok(off<1,`it lies ${off} mm deeper in the skin than it feels, or less deep`)
+ // The pointer stands still now, and so does a hand that has arrived. The skin sinks and rises with the pull, and a hand that followed each of these dents went to and fro by a millimetre in every step.
+ const stood=sim.grip.at.slice();let moved=0;for(let k=0;arrives&&k<6;k++){const was=sim.grip.at.slice();sim.integrate();moved=max(moved,...sim.grip.at.map((x,c)=>abs(x-was[c])))}
+ assert.ok(moved<.1,`the hand still moves by ${moved} mm in a step, and stood at ${stood}`)
 })
 
 test('two locs that are drawn across each other cost no search without end',()=>{

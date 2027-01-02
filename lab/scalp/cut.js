@@ -13,18 +13,18 @@
 import {locLoad,ownStiffness,ownWeight} from './carry.js'
 import {push} from './coupling.js'
 import {constantsOf} from './evidence.js'
-import {carryAcross,choices as rodChoices,makeup,matrixOf,Rod} from './rods.js'
+import {apartDrawn,carryAcross,choices as rodChoices,elsewhere,makeup,matrixOf,restPush,Rod,surfaces} from './rods.js'
 
 const {abs,atan2,ceil,floor,max,min,sqrt,PI}=Math
 const fixed=constantsOf()
 
 /** Numbers of this file that are choices, not measurements.
- * @returns {object} {least: shortest part of a loc that can be cut off [mm]; long: length of a piece of time in which inertia plays no part [s]; rounds: most pieces of time in the search for the balance [none]; counts: what the head carries of the weight is worked out anew in the first so many of them [none]; inner: most rounds within one of them [none]; tries: how often one of them is made four times shorter [none]; close: no joint moves further than this at the balance [mm]; fine: the slope of the head is read from places that far to each side [mm]; near: the head is looked for up to this far from the surface of a loc [mm]}
+ * @returns {object} {least: shortest part of a loc that can be cut off [mm]; long: length of a piece of time in which inertia plays no part [s]; rounds: most pieces of time in the search for the balance [none]; counts: what the head carries of the weight is worked out anew in the first so many of them [none]; inner: most rounds within one of them [none]; tries: how often one of them is made four times shorter [none]; close: no joint moves further than this at the balance [mm]; fine: the slope of the head is read from places that far to each side [mm]; near: the head and other locs are looked for up to this far from the surface of a loc [mm]; leap: longest way of a joint in one round where other locs are in the way [mm]}
  * @equation none, choices
  * @source this file
  * @limits cut-least, cut-search, cut-head, cut-carried
  */
-export const choices={least:1,long:10,rounds:200,counts:30,inner:30,tries:12,close:1e-5,fine:1.5,near:4}
+export const choices={least:1,long:10,rounds:200,counts:30,inner:30,tries:12,close:1e-5,fine:1.5,near:4,leap:3}
 
 /** Everything this module cuts, freezes, fills in or assumes.
  * @returns {object[]} entries {id, where, what, why, effect, evidence} [none]
@@ -134,23 +134,71 @@ export class Foot{
  * @param {number[][]} whole.rest - its joints at rest [mm]
  * @param {number} whole.r - its mean radius [mm]
  * @param {(number[]|undefined)} whole.radii - its radius at every joint; guides of old cases have none [mm]
- * @param {number} last - number of the last joint that is left [none]
- * @param {number} share - how much of the piece before that joint is left [share]
- * @param {Function} height - distance of a point from the skin, height(point, normal, radius), see `skinUnder` [mm]
- * @returns {object[]} {piece, share: where on that piece [none, share], radius [mm], low: height of the loc's surface over the skin at which the head begins to push [mm]}
- * @equation 0, or less where the whole loc lay deeper: what touches at rest carries nothing, as in `stand` of rods.js
+ * @param {object} rod - what is left of it: {n: number of its last joint [none]; last: how much of the piece before that one is left [share]; solid: joint up to which it is no body yet [none]}
+ * @param {Function} height - distance of a point from the skin, height(point, normal, radius), see `skinOf` [mm]
+ * @param {(object|null)} bed - what carried the whole loc at rest, see `layBed` in bed.js, or null [N, mm]
+ * @returns {object[]} {p: number of the place, see `spotOf` in rods.js [none]; piece, share: where on that piece [none, share]; radius [mm]; low: height of the loc's surface over the skin at which the head begins to push [mm]}
+ * @equation 0, or less where the whole loc lay deeper; where the skin carried it, the height from which it pushed as hard as it did. Without a bed only the joints count, with one also the middles of the pieces, as in the moving loc. At a cut in a straight line between both places of the whole loc beside it
  * @source this file
  * @limits cut-head
  */
-function bedOf({rest,r,radii},last,share,height){
- const out=[],n=[0,0,0]
- for(let j=1;j<=last;j++){
-  const s=j===last?share:1,radius=radii?radii[j-1]+s*(radii[j]-radii[j-1]):r
-  const over=height(rest[j].map((x,c)=>rest[j-1][c]+s*(x-rest[j-1][c])),n,radius)-radius
-  out.push({piece:j,share:s,radius,low:min(over,0)}) // not a limit: a loc that was drawn in the skin may stay as deep
+function landings({rest,r,radii},{n:last,last:share,solid},height,bed){
+ const out=[],n=[0,0,0],dents=new Map(bed?.skin.map(({p,dent})=>[p,dent])),step=bed?1:2 // not a limit: without a bed nothing carried the loc
+ /** Radius of the whole loc.
+  * @param {number} j - piece [none]
+  * @param {number} s - share along it [share]
+  * @returns {number} radius [mm]
+  * @equation straight between both joints
+  * @source geometry
+  * @limits none
+  */
+ const wide=(j,s)=>radii?radii[j-1]+s*(radii[j]-radii[j-1]):r
+ /** Height at which the head begins to push at a place of the whole loc.
+  * @param {number} j - piece [none]
+  * @param {number} s - share along it [share]
+  * @returns {number} height [mm]
+  * @equation - dent where the skin carried it, otherwise min(0, height at rest)
+  * @source this file
+  * @limits none
+  */
+ const lowAt=(j,s)=>{
+  const dent=dents.get(2*(j-1+s)),radius=wide(j,s)
+  return dent===undefined?min(0,height(rest[j].map((x,c)=>rest[j-1][c]+s*(x-rest[j-1][c])),n,radius)-radius):-dent // not a limit: a loc that was drawn in the skin may stay as deep
+ }
+ for(let p=bed?2*solid+1:2;p<=2*last;p+=step){
+  const piece=(p+1)>>1,s=(p&1?.5:1)*(piece===last?share:1),half=2*s-floor(2*s),near=floor(2*s)/2
+  out.push({p,piece,share:s,radius:wide(piece,s),low:bed&&half?(1-half)*lowAt(piece,near)+half*lowAt(piece,near+.5):lowAt(piece,s)})
  }
  return out
 }
+
+/** Pieces of other locs that a loc could touch soon.
+ * @param {Rod} rod - the loc as it is now [none]
+ * @param {Rod[]} others - the others, which stay where they are [none]
+ * @returns {Array[]} pairs, each [number of its piece, the other loc, number of the other's piece] [none]
+ * @equation middles of both pieces closer than half their lengths + their thicker radii + `choices.near`; never two stems, as in `listNear` of rods.js
+ * @source this file
+ * @limits none: the list is made again as soon as a joint has moved by half of that
+ */
+function within(rod,others){
+ const out=[],low=[Infinity,Infinity,Infinity],high=[-Infinity,-Infinity,-Infinity],{x,long,r,n,solid}=rod,size=(at,j)=>at.long[j]/2+max(at.r[j],at.r[j-1]),mine=[]
+ for(let i=1;i<=n;i++){const m=[0,1,2].map(c=>(x[3*i+c]+x[3*i-3+c])/2),s=size(rod,i)+choices.near;mine.push([...m,s]);for(let c=0;c<3;c++){low[c]=min(low[c],m[c]-s);high[c]=max(high[c],m[c]+s)}} // not a limit: the box round the loc
+ for(const other of others)for(let j=1,{x:y}=other;j<=other.n;j++){
+  const s=size(other,j),p=(y[3*j]+y[3*j-3])/2,q=(y[3*j+1]+y[3*j-2])/2,w=(y[3*j+2]+y[3*j-1])/2
+  if(p<low[0]-s||p>high[0]+s||q<low[1]-s||q>high[1]+s||w<low[2]-s||w>high[2]+s)continue
+  for(let i=j<=other.solid?solid+1:1;i<=n;i++){const [a,b,c,t]=mine[i-1];if((a-p)**2+(b-q)**2+(c-w)**2<(s+t)**2)out.push([i,other,j])}
+ }
+ return out
+}
+/** How far apart are two poses of a loc?
+ * @param {Float64Array} x - joints in the first pose, 3 per joint [mm]
+ * @param {Float64Array} y - joints in the second pose [mm]
+ * @returns {number} largest change of a coordinate [mm]
+ * @equation largest |x - y|
+ * @source geometry
+ * @limits none
+ */
+const farthest=(x,y)=>x.reduce((most,v,i)=>max(most,abs(v-y[i])),0)
 
 /** The head as a loc that lies on it feels it, with the same skin as in the running simulator.
  * @param {object} ground - skin contact, result of `ground` in sim-engine.js [none]
@@ -159,7 +207,7 @@ function bedOf({rest,r,radii},last,share,height){
  * @source sim-engine.js
  * @limits cut-head
  */
-const skinUnder=ground=>(point,normal,radius)=>{
+const skinOf=ground=>(point,normal,radius)=>{
  const reach=radius+choices.near,at=[point[0],point[1],point[2]],deep=ground.rest(at,reach)
  if(!(deep>0))return Infinity
  let size=0
@@ -190,46 +238,65 @@ const jointsOf=x=>Array.from({length:x.length/3},(_,j)=>[x[3*j],x[3*j+1],x[3*j+2
  * @param {object} options.base - gravity, stiffness and density of the resting pose [as in `makeup`]
  * @param {object} options.scalp - settings of the scalp [as in `makeup`]
  * @param {number} options.stemMm - length that belongs to the neck [mm]
- * @param {Function} options.stand - stand(guide) gives {neck: middle of the neck [mm], bundle(load): its root hairs under that load, result of `createBundle`, map: the head as the scalp sees it, result of `headMap`}, see `standOf` in index.js [as named there]
+ * @param {Function} options.stand - stand(guide) gives {neck: middle of the neck [mm], load: what hangs on it at rest [N, N mm], bundle(load): its root hairs under a load, result of `createBundle`, map: the head as the scalp sees it, result of `headMap`}, see `standOf` in index.js [as named there]
  * @param {object} options.ground - skin contact of the resting head, result of `ground` in sim-engine.js [none]
- * @returns {object} {rest: joints 0 to `last` [mm]; turn: angle per piece from its own direction across to the one that is carried along this pose without twist [rad]; neck: {shift, turn} of the neck since the whole loc hung there [mm, unit quaternion w, x, y, z]; rounds: pieces of time that it took [none]}
+ * @param {(object|null)} options.hold - how firmly its root hairs hold it, see `rootHold` in carry.js; null for stubble, whose stem stands still [mm, N mm/rad]
+ * @param {Function} options.others - others() gives the other locs of the head at rest, each a `Rod`; asked only when there is a bed [mm]
+ * @param {(object|null)} options.bed - what carries the whole loc at rest: {support, rests, skin}, see `layBed` in bed.js; null for a loc that carries its own weight [N, mm]
+ * @returns {object} {rest: joints 0 to `last` [mm]; turn: angle per piece from its own direction across to the one that is carried along this pose without twist [rad]; neck: {shift, turn} of the neck since the whole loc hung there [mm, unit quaternion w, x, y, z]; bed: the same as `options.bed` for what is left; rounds: pieces of time that it took [none]}
  * @equation bending of the joints + push of the head = weight beyond them, push of the root hairs + what the head takes off the neck = weight of the loc; natural bend and root hairs are those of the whole loc. What the head takes off = load of `locLoad` with the head - the same without it, in the pose of the moment. Found by steps of time so long that inertia plays no part; shorter ones while the loc comes off the head or lies down on it
  * @source the same equations as the moving loc, `Rod.gather` in rods.js
  * @limits cut-skin, cut-head, cut-carried, cut-balance, cut-search
  */
-export function balanced(whole,last,share,{base,scalp,stemMm,stand,ground}){
- const {density,gravity,bending}=makeup({base,scalp}),{neck,bundle,map}=stand(whole),radii=whole.radii??whole.rest.map(()=>whole.r),own=ownWeight(whole,scalp),firm=ownStiffness(whole,scalp) // not a limit: guides of old cases have one radius
- const height=skinUnder(ground),weigh={radii,gravity:[0,0,-gravity],density:density/1000,own},load=locLoad({...weigh,line:whole.rest,neck,map})
+export function balanced(whole,last,share,{base,scalp,stemMm,stand,ground,hold,others,bed=null}){
+ const {density,gravity,bending}=makeup({base,scalp}),{neck,bundle,map,load}=stand(whole),radii=whole.radii??whole.rest.map(()=>whole.r),own=ownWeight(whole,scalp),firm=ownStiffness(whole,scalp) // not a limit: guides of old cases have one radius
+ const height=skinOf(ground),weigh={radii,gravity:[0,0,-gravity],density:density/1000,own}
  const all=new Rod(whole,stemMm),rod=new Rod({...whole,ends:[0,share],rest:whole.rest.slice(0,last+1)},stemMm)
- all.fit(density,gravity,bending,own,firm);rod.fit(density,gravity,bending,own,firm)
+ // Above its root hairs the stem is a body as well.
+ if(bed&&hold)rod.plant(hold)
+ all.fit(density,gravity,bending,own,firm,bed?.support);rod.fit(density,gravity,bending,own,firm)
  // The material is the same as before: every joint bends by itself as it did in the whole loc.
  rod.own.set(all.own.subarray(0,rod.own.length))
  const foot=new Foot(bundle(load),neck)
  rod.take(foot)
- const head={matrix:[1,0,0,0,1,0,0,0,1],origin:[0,0,0]},still={from:head,to:head},down=[0,0,-gravity*1000],{long,rounds,counts,inner,tries,close}=choices,bed=bedOf(whole,last,share,height)
- const at=[0,0,0],n=[0,0,0],force=[0,0,0],K=[0,0,0,0,0,0],state=[rod.x,rod.across,rod.pull,rod.shift,rod.turn]
- /** Adds the push of the head in the pose that the loc has now.
-  * @returns {undefined} changes the equations of the rod
-  * @equation `push` of coupling.js along the normal of the skin, no friction
-  * @source the same contact as in `Rods.stand`
-  * @limits cut-head
+ const head={matrix:[1,0,0,0,1,0,0,0,1],origin:[0,0,0]},still={from:head,to:head},down=[0,0,-gravity*1000],{long,rounds,counts,inner,tries,close}=choices
+ const lands=landings(whole,rod,height,bed),rests=bed?bed.rests.filter(({j,s})=>j<last||j===last&&s<=share):[] // not a limit: without a bed nothing carried the loc
+ const n=[0,0,0],force=[0,0,0],K=[0,0,0,0,0,0],gap=[0,0,0,0,0,0,0],state=[rod.x,rod.across,rod.pull,rod.shift,rod.turn],beside=bed?others():[],leap=bed?choices.leap:Infinity // not a limit: see cut-search
+ let around=[],listed=null
+ /** All that pushes on the loc in the pose that it has now.
+  * @param {Function} to - to(piece, share, K, f, place, p) hears of every push: where it is on the loc [none, share], its stiffness [N/mm] and its force [N], where that is [mm], and for the skin the number of the place, otherwise -1 [none]
+  * @returns {undefined} nothing
+  * @equation skin and other locs: `push` of coupling.js, straight away from them, no friction; what neighbours carried at rest: `restPush`
+  * @source the same contacts as in `stand`, `touch` and `carry` of `Rods`
+  * @limits cut-head, bed-place
   */
- const lie=()=>{
-  for(const {piece,share:s,radius,low} of bed){
-   const i=3*piece
-   for(let c=0;c<3;c++)at[c]=rod.x[i-3+c]+s*(rod.x[i+c]-rod.x[i-3+c])
-   const dent=low+radius-height(at,n,radius)
+ const pushes=to=>{
+  for(const {p,piece,share:s,radius,low} of lands){
+   const i=3*piece,at=[0,1,2].map(c=>rod.x[i-3+c]+s*(rod.x[i+c]-rod.x[i-3+c])),dent=low+radius-height(at,n,radius)
    if(!(dent>0))continue
    push(dent,rodChoices.skin,force)
    const [f,k]=force,[x,y,z]=n
    K[0]=k*x*x;K[1]=k*x*y;K[2]=k*y*y;K[3]=k*x*z;K[4]=k*y*z;K[5]=k*z*z
-   rod.spring(piece,s,K,[f*x,f*y,f*z])
+   to(piece,s,K,[f*x,f*y,f*z],at,p)
+  }
+  for(const one of rests)if(restPush(one,rod.x,force,K))to(one.j,one.s,K,force,one.at,-1)
+  if(!beside.length)return
+  if(!listed||farthest(rod.x,listed)>choices.near/2){around=within(rod,beside);listed=rod.x.slice()}
+  for(const [i,other,j] of around){
+   const far=surfaces(rod,i,other,j,gap),[s,u,x,y,z,a,b]=gap
+   if(far>=a+b||far<1e-6||elsewhere(rod,i,other,j,far,gap))continue
+   const dent=min(a+b,apartDrawn(rod,i,s,other,j,u))-far
+   if(!(dent>0))continue
+   push(dent,rodChoices.locs,force)
+   const f=force[0]/far,k=force[1]/far/far
+   K[0]=k*x*x;K[1]=k*x*y;K[2]=k*y*y;K[3]=k*x*z;K[4]=k*y*z;K[5]=k*z*z
+   to(i,s,K,[f*x,f*y,f*z],null,-1)
   }
  }
  let most=Infinity,round=0,t=long,lay=-1,turns=0
  for(;round<rounds&&!(most<=min(close,1e-3*gravity*t*t));round++){ // not a limit: a short piece of time proves rest only when the loc moves far less than it would fall
   const before=state.map(list=>list.slice())
-  if(round<counts){
+  if(!bed&&round<counts){
    const now={...weigh,line:jointsOf(rod.x),neck:neck.map((x,k)=>x+rod.shift[k]),ends:[0,share]},lying=locLoad({...now,map}),free=locLoad(now)
    // A loc that stands right at the border comes down and goes up in turn. Then the head carries the part that keeps it there.
    if(lay>=0&&lying.resting!==lay)turns++
@@ -240,18 +307,27 @@ export function balanced(whole,last,share,{base,scalp,stemMm,stand,ground}){
   for(let again=0;;again++){
    let way=Infinity
    rod.begin(t,down,still,0,()=>0)
-   for(let i=0;i<inner&&way>close/10;i++){rod.gather(t,0);lie();way=rod.move()}
+   for(let i=0;i<inner&&way>close/10;i++){rod.gather(t,0);pushes((j,s,k,f)=>rod.spring(j,s,k,f));way=rod.move(leap)}
    if(way<=close/10||again===tries)break
    // Too far for one step: from the same pose again, for a shorter time.
    state.forEach((list,k)=>list.set(before[k]));rod.stand();t/=4
   }
   rod.end(t,still);rod.v.fill(0)
-  most=0;for(let i=0;i<rod.x.length;i++)most=max(most,abs(rod.x[i]-rod.o[i])) // not a limit: the largest way of a joint
+  most=farthest(rod.x,rod.o)
  }
  const flat=new Float64Array(rod.x.length),turn=new Float64Array(last+1)
  rod.frame(flat)
  for(let j=1;j<=last;j++)turn[j]=turnAbout(rod.across,flat,3*j,rod.x)
- return {rest:jointsOf(rod.x),turn,neck:{shift:Array.from(rod.shift),turn:Array.from(rod.turn)},rounds:round}
+ const out={rest:jointsOf(rod.x),turn,neck:{shift:Array.from(rod.shift),turn:Array.from(rod.turn)},bed:null,rounds:round}
+ if(!bed)return out
+ // What carries it now. The skin and the neighbours are the same as before, they only push in another way.
+ const support=new Float64Array(3*last+3),skin=new Map(lands.map(({p,low})=>[p,{p,at:null,push:[0,0,0],dent:-low}]))
+ pushes((j,s,k,f,at,p)=>{
+  for(let c=0;c<3;c++){support[3*j-3+c]+=(1-s)*f[c];support[3*j+c]+=s*f[c]}
+  if(p>=0)Object.assign(skin.get(p),{at,push:f})
+ })
+ out.bed={support,rests,skin:[...skin.values()]}
+ return out
 }
 
 /** Force that scissors need to go through a whole loc.
@@ -294,6 +370,7 @@ const known=new WeakMap()
  * @param {object} options.base - gravity, stiffness and density of the resting pose [as in `makeup`]
  * @param {object} options.scalp - settings of the scalp [as in `makeup`]
  * @param {number} options.stemMm - length that belongs to the neck [mm]
+ * @param {(object|null)} options.bed - what carries the whole loc at rest, or null [N, mm]
  * @param {string} id - name of the part; what stays on the head keeps the name of the loc [none]
  * @returns {object} guide at rest: `rest` and `line` = joints round the part, `L` = their whole length [mm], `ends` = where the part begins on its first piece and ends on its last one [share], `cut` = the two places on the whole loc [mm], `drawn` = the pose before any cut [mm], `loose` = true without a root, `neck` = how its neck has moved since the whole loc hung there, {shift, turn} [mm, unit quaternion w, x, y, z], null when nothing was cut off below it, and the whole guide as a note, see `wholeOf`
  * @equation joints from floor(from / step) to ceil(to / step); the resting pose is the one of a loc that ends at `to`, so that a part hangs together with the same natural bend as before
@@ -303,11 +380,11 @@ const known=new WeakMap()
 export function sectionOf(whole,[from,to],options,id=whole.id){
  const {n,step,first,last,end,ends}=jointsRound(whole,from,to)
  if(!(from>=0&&end-from>=choices.least))throw RangeError('A part of a loc has to be at least '+choices.least+' mm long')
- const key=JSON.stringify([end,options.base,options.scalp,options.stemMm])
+ const key=JSON.stringify([end,options.base,options.scalp,options.stemMm,!!options.bed])
  let poses=known.get(whole)
  if(!poses||poses.feed!==whole.feed)known.set(whole,poses={feed:whole.feed,by:new Map()})
  if(end<whole.L&&!poses.by.has(key))poses.by.set(key,balanced(whole,last,ends[1],options))
- const {rest,turn,neck=null}=end<whole.L?poses.by.get(key):{rest:whole.rest,turn:null} // not a limit: a part with the tip hangs where the whole loc did
+ const {rest,turn,neck=null,bed=null}=end<whole.L?poses.by.get(key):{rest:whole.rest,turn:null} // not a limit: a part with the tip hangs where the whole loc did
  /** Copies the joints round the part.
   * @param {number[][]} line - joints of the whole loc or of a pose of it [mm]
   * @returns {number[][]} those round the part [mm]
@@ -323,6 +400,8 @@ export function sectionOf(whole,[from,to],options,id=whole.id){
  for(const name of ['_mat','_start','_beside'])if(name in whole)note(h,name,whole[name])
  note(h,'_whole',whole)
  h.neck=neck
+ // Only what stays on the head lies on it.
+ if(!from)note(h,'_bed',bed)
  // How its directions across lie against those of the whole loc, see `inherit`.
  const at=new Float64Array(3*(last-first+1)),across=new Float64Array(at.length),kept=new Float64Array(last-first+1)
  if(from>0){

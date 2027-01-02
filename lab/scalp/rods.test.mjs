@@ -123,13 +123,15 @@ test('friction holds a loc on a slope until the slope is too steep',()=>{
  const slide=(lean,mu)=>{
   const line=level(12,60,3.7),h=guide('A',line),q=[sin(-lean/2),0,0,cos(lean/2)],rods=rodsOf([h],{ground:floor,base:bare,scalp:{...limp(.02),locFriction:mu}})
   rods.reset(undefined,q,true)
-  for(let i=0;i<90;i++)rods.step(1/90,undefined,q)
-  return abs(h.line.at(-1)[1])
+  const way=[0,1].map(()=>{for(let i=0;i<90;i++)rods.step(1/90,undefined,q);return abs(h.line.at(-1)[1])})
+  return {first:way[0],then:way[1]-way[0]}
  }
- const free=slide(.1,0),held=slide(.1,.3),steep=slide(.6,.3)
- assert.ok(free>4,'without friction it must slide, not '+free)
- assert.ok(held<.4,'a third of the largest friction must hold it, it moved by '+held+' mm in a second')
- assert.ok(steep>4,'twice the largest friction must let it slide, not '+steep)
+ const free=slide(.1,0),held=slide(.1,.3),close=slide(.25,.3),steep=slide(.6,.3)
+ assert.ok(free.first>4,'without friction it must slide, not '+free.first)
+ // It gives way by a hair's breadth until friction has taken over, and then it stands. Once it crept on for ever.
+ assert.ok(held.first<.02&&held.then<1e-4,`a third of the largest friction must hold it, it moved by ${held.first} mm in a second and by ${held.then} mm in the next one`)
+ assert.ok(close.first<.1&&close.then<1e-3,`nine tenths of the largest friction must hold it, it moved by ${close.first} mm in a second and by ${close.then} mm in the next one`)
+ assert.ok(steep.first>4,'twice the largest friction must let it slide, not '+steep.first)
 })
 
 test('a loc whose numbers break stands still for one step and spoils nothing else',()=>{
@@ -303,21 +305,24 @@ test('a light pull: with the hand back at its start the loc is back too, and so 
  assert.ok(far(copy(sim),first)<.3,'at the end it lies '+far(copy(sim),first)+' mm from its old place')
 })
 
-test('the pull that once made the loc jump by 107 mm in one step: calm in the hand, calm after it, and home',()=>{
+test('the pull that once made the loc jump by 107 mm in one step: calm in the hand, calm after it, and back on the head',()=>{
  const sim=new Simulation(engine,'pair').open(),first=copy(sim)
  sim.play()
  for(let i=0;i<30;i++)sim.integrate()
  assert.ok(far(copy(sim),first)<1e-6,'time alone moves nothing')
- const {slid,gap}=pulled(sim,4,25)
+ // The loc lies on the head. The hand first stands its stem up, and then it pulls.
+ const {slid,gap}=pulled(sim,4,32)
  assert.ok(slid>.2&&slid<3,'at 14.8 N the hand slides along the loc, here by '+slid+' joints')
  assert.ok(gap<.5,'the loc is '+gap+' mm away from the hand')
  sim.letGo()
  // No point may be faster than a fall from as far as the loc hangs away, and the swing has to die down.
- const largest=[];let last=copy(sim),away=far(last,first)
+ const largest=[],{mass}=sim.solver.byId.get('L01.06');let last=copy(sim),away=far(last,first)
  for(let s=0;s<4;s++){let most=0;for(let i=0;i<90;i++){sim.integrate();const now=copy(sim);most=max(most,far(now,last));away=max(away,far(now,first));last=now}largest.push(most)}
  assert.ok(largest[0]<sqrt(2*9810*away)/90,`largest step ${largest[0]} mm, ${away} mm away from its place`)
  for(let s=1;s<4;s++)assert.ok(largest[s]<max(.05,largest[s-1]*.7),'the swing must die down, largest steps per second: '+largest)
- assert.ok(far(last,first)<4,'after 4 s only the skin still creeps, the tip is '+far(last,first)+' mm away')
+ // After 4 s only the skin still creeps. Friction holds the loc beside its place, but it lies on the head as low as before.
+ const up=last.reduce((sum,p,j)=>sum+mass[j]*(p[2]-first[j][2]),0)/mass.reduce((a,m)=>a+m,0)
+ assert.ok(far(last,first)<30&&up<1,`the tip is ${far(last,first)} mm away, the weight lies ${up} mm higher`)
  sim.pause()
  assert.ok(far(copy(sim),last)<1e-6,'stopping the clock must not move it')
 })

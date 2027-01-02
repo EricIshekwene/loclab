@@ -188,8 +188,18 @@ export class Married{
    starts.set(rod,start)
    for(let k=0;k<rod.free;k++){near.push([]);for(const back of [2,1])if(k>=back)link(start+k-back,start+k)}
   }
-  // Joints of the stem have no unknowns of their own.
-  const held=ties.map(({A,i,s,B,j,u})=>[[A,i-1,1-s],[A,i,s],[B,j-1,u-1],[B,j,-u]].filter(([rod,joint,share])=>joint>rod.stem&&share).map(([rod,joint,share])=>({node:starts.get(rod)+joint-rod.stem-1,share})))
+  /** The joints that carry a place of a loc.
+   * @param {object} rod - the loc [none]
+   * @param {number} i - its piece, named after its outer joint [none]
+   * @param {number} s - share along this piece [share]
+   * @param {number} side - 1 for the first loc of a tie, -1 for the second [none]
+   * @returns {object[]} {node, share}: number of a joint, and its share with the sign of the loc; joints of a stem have no unknowns of their own, only the last one of a stem that turns on its root hairs has [none]
+   * @equation see `hang` of `Rod` in rods.js
+   * @source geometry
+   * @limits none
+   */
+  const carry=(rod,i,s,side)=>(rod.swings&&i<=rod.stem?[[rod.stem,rod.partAt(i,s)]]:[[i-1,1-s],[i,s]]).filter(([joint,share])=>joint>=rod.lead&&share).map(([joint,share])=>({node:starts.get(rod)+joint-rod.lead,share:side*share}))
+  const held=ties.map(({A,i,s,B,j,u})=>[...carry(A,i,s,1),...carry(B,j,u,-1)])
   for(const joints of held)for(let a=1;a<joints.length;a++)for(let b=0;b<a;b++)link(joints[a].node,joints[b].node)
   for(const list of near)list.sort((a,b)=>a-b)
   const place=new Int32Array(near.length).fill(-1),line=[]

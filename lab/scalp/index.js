@@ -130,14 +130,15 @@ export class Scalp{
   * @param {Function} options.drawn - drawn(h) -> {points, stride, steps, lengths, loose, generation, phaseOf, holes, hold}: hairs of a loc in the resting pose and how it holds them, see `rootsOf` in roots.js; `phaseOf` and `holes` see `recordsOf` [mm, none]
   * @param {(object|null)} options.ledger - diary of lost hairs, or null for an empty one [none]
   * @param {(Function|null)} options.stemOf - stemOf(h) -> length of the first piece of a loc that moves with its neck in the loc engine; root hairs end there. null when they end where they are drawn to end [mm]
+  * @param {(Function|null)} options.borne - borne(h) -> what carries a loc at rest, as a force at every point of its line, 3 numbers each, or null for a loc of which nothing is known; left out without a loc engine [N]
   * @returns {Scalp} scalp at rest
   * @equation none, it puts the parts together
   * @source this folder
   * @limits scalp-one-loc
   */
- constructor({settings={},width=1,depth=1,seed=2026,day=0,gravity=9.81,density=1000*fixed.locDensity,drawn,ledger=null,stemOf=null}){
+ constructor({settings={},width=1,depth=1,seed=2026,day=0,gravity=9.81,density=1000*fixed.locDensity,drawn,ledger=null,stemOf=null,borne=null}){
   this.settings=checkSettings(settings).settings;this.width=width;this.depth=depth;this.seed=seed;this.day=day;this.restGravity=gravity;this.restDensity=this.dense=density;this.drawn=drawn
-  this.ledger=ledger??createLedger();this.stemOf=stemOf
+  this.ledger=ledger??createLedger();this.stemOf=stemOf;this.borne=borne
   /** Point of this head.
    * @param {number} u - side coordinate [rad]
    * @param {number} v - front to back coordinate [rad]
@@ -255,7 +256,7 @@ export class Scalp{
  }
  /** Works out the resting load of all locs, once.
   * @returns {undefined} fills rest and uv of every loc
-  * @equation see `locLoad`
+  * @equation see `restOf`
   * @source carry.js
   * @limits none
   */
@@ -264,7 +265,7 @@ export class Scalp{
   for(const loc of this.locs.values()){
    if(loc.rest)continue
    const uv=[0,0];map.placeOf(loc.root,uv);loc.uv=uv
-   loc.rest=this.loadOf(loc,loc.strand.rest,[0,0,-this.restGravity],this.restDensity,null,0,[0,0,0])
+   loc.rest=this.restOf(loc.strand,loc.origin)
   }
  }
  /** Load of one loc on its root.
@@ -276,13 +277,35 @@ export class Scalp{
   * @param {number} held - number of its point in a hand, 0 for none [none]
   * @param {number[]} shift - movement of the middle of its neck since rest [mm]
   * @returns {object} {force, moment, weightN, resting} about the middle of its neck, where that is now [N, N mm]
-  * @equation see `locLoad`
+  * @equation see `locLoad`; a loc that nobody holds keeps the difference between that and `restOf` in every pose
   * @source carry.js
   * @limits carry-touch, carry-other-locs
   */
  loadOf(loc,line,gravity,density,speeding,held=0,shift=loc.shift){
   const h=loc.strand,radii=h.radii??h.line.map(()=>h.r),neck=loc.origin.map((x,k)=>x+shift[k]) // not a limit: guides of old cases have one radius
-  return locLoad({line,radii,neck,gravity,density:wetDensity(this.settings.wetness,density/1000),speeding,map:this.built.map,held,own:ownWeight(h,this.settings),ends:h.ends})
+  const load=locLoad({line,radii,neck,gravity,density:wetDensity(this.settings.wetness,density/1000),speeding,map:this.built.map,held,own:ownWeight(h,this.settings),ends:h.ends}),more=held?null:loc.rest?.more
+  if(more)for(let k=0;k<3;k++){load.force[k]+=more.force[k];load.moment[k]+=more.moment[k]}
+  return load
+ }
+ /** Load of a loc on its root while it lies at rest: its weight, less what the head and the locs beside it carry.
+  * @param {object} h - guide of the loc [mm]
+  * @param {number[]} origin - middle of its neck at rest [mm]
+  * @returns {object} {force, moment, weightN, resting} as from `loadOf`; known: is it known what carries it [none]; more: {force, moment} by which that one is wrong for this loc at rest, null where nothing is known [N, N mm]
+  * @equation F = weight + sum f, M = sum (x - origin) x (weight + f), f = force that carries the loc at every joint; without these forces the result of `loadOf`
+  * @source `layBed` in bed.js
+  * @limits bed-fit, carry-touch, carry-other-locs
+  */
+ restOf(h,origin){
+  const gravity=[0,0,-this.restGravity],guess=this.loadOf({strand:h,origin},h.rest,gravity,this.restDensity,null,0,[0,0,0]),f=this.borne?.(h)
+  if(!f)return {...guess,known:false,more:null}
+  const {force,moment,weightN}=locLoad({line:h.rest,radii:h.radii??h.line.map(()=>h.r),neck:origin,gravity,density:wetDensity(this.settings.wetness,this.restDensity/1000),own:ownWeight(h,this.settings),ends:h.ends}) // not a limit: guides of old cases have one radius
+  let resting=0
+  h.rest.forEach((p,j)=>{
+   const x=p[0]-origin[0],y=p[1]-origin[1],z=p[2]-origin[2],u=f[3*j],v=f[3*j+1],w=f[3*j+2]
+   if(u||v||w)resting++
+   force[0]+=u;force[1]+=v;force[2]+=w;moment[0]+=y*w-z*v;moment[1]+=z*u-x*w;moment[2]+=x*v-y*u
+  })
+  return {force,moment,weightN,resting,known:true,more:{force:force.map((x,k)=>x-guess.force[k]),moment:moment.map((x,k)=>x-guess.moment[k])}}
  }
  /** Places and forces that the last two balances saw, for the swing of the locs.
   * @param {object[]} strands - guides now [mm]
@@ -438,7 +461,7 @@ export class Scalp{
   * @limits cut-skin, site-tilt
   */
  fit(place,h){
-  const {neck}=h,origin=place.roots.neck.map((x,k)=>x+neck.shift[k]),load=this.loadOf({strand:h,origin},h.rest,[0,0,-this.restGravity],this.restDensity,null,0,[0,0,0])
+  const {neck}=h,origin=place.roots.neck.map((x,k)=>x+neck.shift[k]),load=this.restOf(h,origin)
   place.fresh=place.site.reseat(neck,load,place.fresh)
   Object.assign(place,{strand:h,feed:h.feed,load,origin})
  }
@@ -579,13 +602,13 @@ export class Scalp{
  }
  /** What a loc stands on when its skin does not move: the middle of its neck and its root hairs.
   * @param {object} h - guide of the loc [mm]
-  * @returns {object} {neck: middle of the neck at rest [mm], bundle(load): its root hairs when that load {force [N], moment [N mm]} hangs on them, result of `createBundle`, map: the head, result of `headMap` [mm]}
+  * @returns {object} {neck: middle of the neck at rest [mm], load: what hangs on it at rest, see `restOf` [N, N mm], bundle(load): its root hairs when a load {force [N], moment [N mm]} hangs on them, result of `createBundle`, map: the head, result of `headMap` [mm]}
   * @equation the same hairs, ties and directions as in `buildLoc`, without the sheet of skin
   * @source roots.js, bundle.js
   * @limits cut-skin
   */
  standOf(h){
-  const roots=this.rootsUnder(h),{neck}=roots,{bar,middle:[u,v]}=this.pieceOf(wholeOf(h),roots),axis=bar.to.map((x,k)=>x-bar.from[k])
+  const whole=wholeOf(h),roots=this.rootsUnder(h),{neck}=roots,{bar,middle:[u,v]}=this.pieceOf(whole,roots),axis=bar.to.map((x,k)=>x-bar.from[k])
   const s=.01,[p,a,b]=[[u,v],[u+s,v],[u,v+s]].map(([x,y])=>this.surface(x,y,[0,0,0])),x=a.map((t,k)=>t-p[k]),y=b.map((t,k)=>t-p[k]),out=[x[1]*y[2]-x[2]*y[1],x[2]*y[0]-x[0]*y[2],x[0]*y[1]-x[1]*y[0]],{settings}=this
   /** Root hairs under a load.
    * @param {object} load - {force [N], moment [N mm]} that hangs on the neck in the drawn pose [see there]
@@ -595,7 +618,7 @@ export class Scalp{
    * @limits none
    */
   const bundle=load=>bundleOf({roots,neck,load,settings,axis,out}).bundle
-  return {neck,bundle,map:this.built.map}
+  return {neck,load:this.restOf(whole,neck),bundle,map:this.built.map}
  }
  /** Prepares the place under a loc: a window of skin and all its root hairs.
   * @param {string} id - name of the loc [none]
@@ -608,7 +631,7 @@ export class Scalp{
   const h=wholeOf(this.locs.get(id).strand),roots=this.rootsUnder(h)
   if(!roots.count)throw RangeError('No hair of '+id+' holds it to the scalp')
   const {topArc,top,bar,middle}=this.pieceOf(h,roots)
-  const load=this.loadOf({strand:h,origin:roots.neck},h.rest,[0,0,-this.restGravity],this.restDensity,null,0,[0,0,0])
+  const load=this.restOf(h,roots.neck)
   return {kind:'loc',id,strand:h,feed:h.feed,center:middle,site:new Site({...this.frame(middle),loc:{roots,neck:roots.neck,load,bar}}),roots,top,topArc,load,origin:roots.neck}
  }
  /** Root records of a loc or of a plot, worked out once.
@@ -1849,8 +1872,14 @@ export class Scalp{
   // Files from before the slow creep have no span of their own: every balance then lasted `choices.every` steps.
   Object.assign(this,{slid:saved.slid,active:saved.active,moved:saved.moved,part:saved.part,span:saved.span??choices.every,slow:!!saved.slow,owed:saved.owed,solved:saved.solved,quiet:saved.quiet,finger:structuredClone(saved.finger),readings:structuredClone(saved.readings),kept:saved.kept&&new Map(saved.kept.map(([id,f])=>[id,f.slice()])), // not a limit: see above
    poses:saved.poses.map(p=>p&&{dt:p.dt,now:new Map(p.now.map(([id,x])=>[id,Float64Array.from(x)]))}),last:saved.last.map(copy),next:saved.next.map(copy)})
-  for(const {id,origin,rest,from,to,now,before,stays=null,held=null} of saved.locs){ // not a limit: null means that it does not lie elsewhere, and that nothing was drawn out of it
-   const loc=this.locs.get(id);if(loc)Object.assign(loc,{origin:origin.slice(),rest:structuredClone(rest),from:structuredClone(from),to:structuredClone(to),now:now&&now.slice(),before:structuredClone(before),stays:structuredClone(stays),held:structuredClone(held)})}
+  for(const {id,origin,rest:was,from,to,now,before:old,stays=null,held=null} of saved.locs){ // not a limit: null means that it does not lie elsewhere, and that nothing was drawn out of it
+   const loc=this.locs.get(id)
+   if(!loc)continue
+   // What a loc puts on its root at rest is worked out anew: another version may have counted it in another way. Then the loads that were counted from there go along.
+   const rest=this.restOf(loc.strand,origin),{force,moment}=rest,kept=this.kept?.get(id),before=structuredClone(old)
+   if(was)force.forEach((x,k)=>{const d=x-was.force[k];if(kept)kept[k]+=d;if(before){before.force[k]+=d;before.moment[k]+=moment[k]-was.moment[k]}})
+   Object.assign(loc,{origin:origin.slice(),rest,from:structuredClone(from),to:structuredClone(to),now:now&&now.slice(),before,stays:structuredClone(stays),held:structuredClone(held)})
+  }
   const place=this.sites.get(this.active)
   if(place){const before=this.last[1];this.window(place);this.last[1]=before}
   // Before the movement of the skin had maps of its own, files held it on a map of u and v. It is read off the skin once more.

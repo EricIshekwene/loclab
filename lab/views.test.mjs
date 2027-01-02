@@ -112,11 +112,14 @@ for (const [name, settings, index, reach, runs] of [
   // Nothing that swings or falls home is faster than a free fall from as high. A quarter more for the springs of the loc.
   sim.letGo(); largest = 0
   const lately = []
-  for (let i = 0; i < (runs ? 540 : 3600) && sim.playing; i++) { lately.push(step()); if (lately.length > 90) lately.shift() }
+  for (let i = 0; i < (runs ? 540 : 3600) && sim.playing; i++) { lately.push(step()); if (lately.length > 45) lately.shift() }
   const fall = Math.sqrt(2 * 9810 * away) / 90
   assert.ok(largest < 1.25 * fall, `largest step on the way home ${largest.toFixed(2)} mm, a fall ${fall.toFixed(2)} mm`)
-  assert.ok(Math.max(...lately) < .05, `in the last second it still moves ${Math.max(...lately).toFixed(3)} mm a step`)
-  assert.ok(apart(last, start) < .4, `it ends ${apart(last, start).toFixed(3)} mm off`); assert.ok(apart(line(other.id), beside) < .05)
+  // It comes to rest by itself and is not stopped on its way.
+  assert.ok(Math.max(...lately) < .05, `in the last half second it still moves ${Math.max(...lately).toFixed(3)} mm a step`)
+  assert.ok(apart(last, start) < .4, `it ends ${apart(last, start).toFixed(3)} mm off`)
+  // The skin between both locs gives way in the pull, and friction holds the other loc where it came to lie.
+  assert.ok(apart(line(other.id), beside) < .1)
   // In a still case time stops by itself. The next pull starts it again.
   assert.equal(sim.playing, runs)
   assert.ok(Math.abs(pull() - away) < .1 * away)

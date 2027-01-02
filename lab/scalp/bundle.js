@@ -90,7 +90,7 @@ function descend(matrix,missing,reach){
  * @param {object} options.settings - scalp settings, see evidence.js [as named there]
  * @param {(number|Float64Array)} options.sheetGive - rise of the mesh node under one hair [mm/N]
  * @param {Float64Array} options.generation - number of the hair in its pore, 0 for the first [none]
- * @param {object} options.weight - {force, moment} that already hang on the neck in the drawn pose, or null [N, N mm]
+ * @param {object} options.weight - {force, moment, known} that already hang on the neck in the drawn pose, or null; known: true when all that carries the loc at rest has been counted [N, N mm, none]
  * @param {(object|null)} options.hold - how the loc holds every hair, what `Hold` in hold.js takes; null for hairs that are fixed in the loc [N, mm, mm, N]
  * @returns {object} the bundle: law, settle, drop, fail, tear, loadShare, energy, reaction, rigidity, snapshot, restore and the arrays hairs, tension, alive, offset, standing. `atRest` is the force and moment to put on the neck in a solver that knows pulls only, so that the drawn pose stays where it is: add every further load to it. `support` is the push of the standing hairs on the neck in the drawn pose, which the weight has bent; it changes when hairs are lost. `prop` = {stiffness, turn, push} is the spring that helps them: its stiffness, the turn of the neck in which it is free of load as a unit quaternion w, x, y, z, and its push in the drawn pose, three forces (zero) and three moments. A solver that lets hairs push and stand puts weight, `support` and the push of `prop` on the neck [N, 0/1, mm, N/mm, N mm, N mm/rad, none]
  * @equation pull on the neck = sum of all pulls; moment = sum of arm x pull; each pull by laws L8, L9 and L10 in series
@@ -497,15 +497,16 @@ export function createBundle({records,anchors,contour,chord=null,settings,sheetG
  }
 
  /** Hangs the loc's own weight on its root hairs: finds the pose from which the weight has moved the neck into the drawn one.
-  * The hairs carry everything they can. They tilt when the neck turns, and also when it moves aside. When one of the two would have to be more than `leanLimit`, a prop beside them helps against it, just as much as it takes to keep that angle.
+  * The hairs carry everything they can. They tilt when the neck turns, and also when it moves aside. When one of the two would have to be more than `most`, a prop beside them helps against it, just as much as it takes to keep that angle.
   * @param {number[]} force - weight of the loc and other steady loads [N]
   * @param {number[]} moment - their moment about the neck centre [N mm]
+  * @param {number} most - largest angle of each kind, from `leanLimit` [rad]
   * @returns {object} {stretchMm, way, riseMm, leanDeg, propNmm, propN, missingN}: largest stretch or squeeze of a hair under the weight; movement of the neck from the pose without weight into the drawn one, three shifts and three angles, and the size of both; moment and force that the prop holds; what the search has left over, which a constant push then holds [mm; mm, rad; mm, deg; N mm, N; N]
-  * @equation lowest energy over q = (shift, turn) of sum U_i(J_i . q) + q^T S q / 2 - weight . q under |turn| <= leanLimit and |shift| / l <= leanLimit, l = mean length of the root hairs; so sum f_i J_i + S q + (p shift / l^2, p' turn) = weight with p, p' >= 0, each 0 below its limit. f = law of a hair, J = (direction, arm x direction) and 0 for a hair that is ready to fall, S = sideways stiffness of the other hairs. The prop is a spring p / l^2 against moving aside, and k sin(angle) against turning with k = p' |turn| / sin|turn|
-  * @source scalp plan, rule "rest state is the pose we see"; p and p' in turns by Newton's method on 1/angle - 1/leanLimit, as for the step of a trust region (More and Sorensen 1981, Argonne ANL-81-83, https://inldigitallibrary.inl.gov/Reports/ANL-81-83.pdf)
+  * @equation lowest energy over q = (shift, turn) of sum U_i(J_i . q) + q^T S q / 2 - weight . q under |turn| <= most and |shift| / l <= most, l = mean length of the root hairs; so sum f_i J_i + S q + (p shift / l^2, p' turn) = weight with p, p' >= 0, each 0 below its limit. f = law of a hair, J = (direction, arm x direction) and 0 for a hair that is ready to fall, S = sideways stiffness of the other hairs. The prop is a spring p / l^2 against moving aside, and k sin(angle) against turning with k = p' |turn| / sin|turn|
+  * @source scalp plan, rule "rest state is the pose we see"; p and p' in turns by Newton's method on 1/angle - 1/most, as for the step of a trust region (More and Sorensen 1981, Argonne ANL-81-83, https://inldigitallibrary.inl.gov/Reports/ANL-81-83.pdf)
   * @limits bundle-rest-lean, bundle-prop, bundle-ready-loose
   */
- function hang(force,moment){
+ function hang(force,moment,most){
   const load=[...force,...moment],J=new Float64Array(6*count),goal=1e-12+1e-11*hypot(...force,...moment.map(x=>x/reach))
   place()
   // A hair that is ready to fall has slid out until it was slack: it keeps its row of zeros.
@@ -574,17 +575,17 @@ export function createBundle({records,anchors,contour,chord=null,settings,sheetG
   /** Does this kind of tilt need more help, or less?
    * @param {number} kind - as in `tilt` [none]
    * @returns {boolean} false when it is below its limit without help, or right at it with help
-   * @equation |angle / leanLimit - 1| > 1e-9
+   * @equation |angle / most - 1| > 1e-9
    * @source as `hang`
    * @limits bundle-solver
    */
-  const wrong=kind=>help[kind]>0?abs(tilt(kind)/leanLimit-1)>1e-9:tilt(kind)>leanLimit
+  const wrong=kind=>help[kind]>0?abs(tilt(kind)/most-1)>1e-9:tilt(kind)>most
   let missing=sink()
   // The hairs alone would tilt too far: find the help that keeps them at the largest angle.
   for(let round=0;round<40&&(wrong(0)||wrong(1));round++)for(const kind of [1,0])if(wrong(kind)){
    slope()
    const push=Float64Array.from(rise,(x,a)=>(a/3|0)===kind?share[a]*x:0),{step}=descend(matrix,push,reach),soft=step.reduce((sum,x,a)=>sum+x*push[a],0),angle=tilt(kind) // not a limit: picks the three numbers of this kind
-   help[kind]=max(0,help[kind]+(angle/leanLimit-1)*angle*angle/soft)
+   help[kind]=max(0,help[kind]+(angle/most-1)*angle*angle/soft)
    missing=sink()
   }
   left.set(residual)
@@ -757,7 +758,7 @@ export function createBundle({records,anchors,contour,chord=null,settings,sheetG
   return sum
  }
 
- const hung=weight&&origin?hang(weight.force,weight.moment??[0,0,0]):{stretchMm:0,way:[0,0,0,0,0,0],riseMm:0,leanDeg:0,propNmm:0,propN:0,missingN:0} // not a limit: no moment was given
+ const hung=weight&&origin?hang(weight.force,weight.moment??[0,0,0],weight.known?leanLimit.known:leanLimit.guessed):{stretchMm:0,way:[0,0,0,0,0,0],riseMm:0,leanDeg:0,propNmm:0,propN:0,missingN:0} // not a limit: no moment was given
  const atRest=origin?pulledAtRest():null
  return {count,hairs,ties,hold,atRest,support,prop,strength,contour:length,rest,offset,alive,tension,distance,standing,law,take,settle,drop,fail,tear,loadShare,reaction,rigidity,
   restReport:{...hung,lengthened,loose:rest.reduce((n,x,i)=>n+Number(span[i]<x*length[i]*(1-1e-9)),0)},
@@ -804,13 +805,13 @@ export function createBundle({records,anchors,contour,chord=null,settings,sheetG
  * @limits bundle-solver
  */
 const stepLimit=3
-/** Largest angle by which the weight of a loc alone may have tilted its root hairs in the drawn pose. What they cannot hold within it, something beside them holds.
- * @returns {number} angle, of each of the two kinds in `hang` [rad]
- * @equation 15 degrees
+/** Largest angle by which the load of a resting loc may have tilted its root hairs in the drawn pose. What they cannot hold within it, something beside them holds.
+ * @returns {object} of each of the two kinds in `hang` {guessed: for a loc of which nobody has worked out what carries it; known: for one of which that is known, see `layBed` in bed.js [rad]}
+ * @equation 15 and 120 degrees
  * @source assumption
  * @limits bundle-rest-lean, bundle-prop
  */
-export const leanLimit=PI/12
+export const leanLimit={guessed:PI/12,known:2*PI/3}
 
 /** Missing load, as a share of the whole, at which a balance is good enough while hairs fail one after another.
  * @returns {number} share of the load [ratio]

@@ -20,12 +20,12 @@ const {hypot,max,min}=Math
 const phaseNames=['growing','shrinking','resting','ready to fall']
 
 /** Numbers of this file that are choices, not measurements.
- * @returns {object} {speed: fastest movement of a hand [mm/s]; hairSpeed: the same for a hand that holds a single hair [mm/s]; turnSpeed: fastest turn of a hand [rad/s]; press: push of a fingertip when nobody says how hard [N]; stepsBelow: points that the drawn root of a pulled-out hair gets [none]; taut: way that a drawn hair may be stretched beyond what its law says [mm]; shortest: shortest rest of a hair that is still kept as a hair of its own [mm]}
+ * @returns {object} {speed: fastest movement of a hand [mm/s]; hairSpeed: the same for a hand that holds a single hair [mm/s]; turnSpeed: fastest turn of a hand [rad/s]; dent: how far the skin under a hand with a loc may come up before the hand gives way [mm]; slides: least share of its way along the skin by which such a hand has to come nearer to the pointer [none]; press: push of a fingertip when nobody says how hard [N]; stepsBelow: points that the drawn root of a pulled-out hair gets [none]; taut: way that a drawn hair may be stretched beyond what its law says [mm]; shortest: shortest rest of a hair that is still kept as a hair of its own [mm]}
  * @equation none, choices
  * @source this file
- * @limits host-hand-speed, host-stretch, host-stub
+ * @limits host-hand-speed, host-hand-skin, host-stretch, host-stub
  */
-export const choices={speed:1000,hairSpeed:440,turnSpeed:6,press:5,stepsBelow:8,taut:.5,shortest:.05}
+export const choices={speed:1000,hairSpeed:440,turnSpeed:6,dent:.5,slides:.05,press:5,stepsBelow:8,taut:.5,shortest:.05}
 
 /** Everything this module cuts, freezes, fills in or assumes.
  * @returns {object[]} entries {id, where, what, why, effect, evidence} [none]
@@ -35,6 +35,7 @@ export const choices={speed:1000,hairSpeed:440,turnSpeed:6,press:5,stepsBelow:8,
  */
 export const limits=[
  {id:'host-hand-speed',where:'moveHand',what:'A hand moves at most 1000 mm per second, with a single hair in it 440.',why:'A pointer can jump across the screen in one step. A real hand cannot. The solver of single hairs moves its held point no faster than 440.',effect:'After a jump of the pointer the hand arrives a few tenths of a second later.',evidence:'assumption'},
+ {id:'host-hand-skin',where:'slideHand',what:'A hand with a loc that reaches for a place in the head slides over the skin as long as at least a twentieth of its way brings it nearer. Skin that comes up under it by up to half a millimetre does not push it away.',why:'The skin under a tight loc sinks and rises with the pull. A hand that followed every one of these dents went to and fro by a millimetre in each step.',effect:'The hand rests at most some millimetres beside the place on the skin that is nearest to the pointer, and presses the skin in by up to 0.5 mm. How easily a finger slides over hair and skin was not looked up.',evidence:'assumption'},
  {id:'host-paused',where:'Host.still',what:'When a case is stopped while its skin still moves, skin, roots and locs go at once to where they would come to rest.',why:'The clock stands still from then on.',effect:'A picture of a stopped case shows the end of the movement, not the moment.',evidence:'derived'},
  {id:'host-stretch',where:'Host.lineOf',what:'A taut hair is drawn stretched evenly between its pore and the hand.',why:'The hair solver keeps every hair at its length. The law of the hair says how much longer it is.',effect:'In truth it stretches most where it is thinnest. The force does not depend on the drawing.',evidence:'derived'},
  {id:'host-stub',where:'Host.shorten',what:'A rest of a hair shorter than 0.05 mm is not kept as a hair.',why:'It is shorter than it is thick.',effect:'The pore looks empty. The diary still knows the hair.',evidence:'derived'},
@@ -56,6 +57,21 @@ export function moveHand(at,target,dt,speed=choices.speed){
  const way=target.map((x,k)=>x-at[k]),far=hypot(...way),share=far>0?min(1,speed*dt/far):0
  for(let k=0;k<3;k++)at[k]=share===1?target[k]:at[k]+share*way[k]
  return at
+}
+
+/** Moves a hand that holds a loc, and keeps it out of the head: there it slides over the skin.
+ * @param {number[]} at - place of the hand [mm]
+ * @param {number[]} target - wanted place, also inside the head [mm]
+ * @param {number} dt - time that has passed [s]
+ * @param {Function} outside - outside(p): moves the place p out of the skin as it lies now, and returns it [mm]
+ * @returns {number[]} new place of the hand [mm]
+ * @equation goes = outside(straight step towards the target); stays = the old place, or outside of it once the skin has come up by `dent`; it goes when distance(stays) - distance(goes) > slides |goes - stays|, with the distance from the target
+ * @source this file; the second part is what friction does to a finger that is pressed against the head and drawn along it
+ * @limits host-hand-speed, host-hand-skin
+ */
+export function slideHand(at,target,dt,outside){
+ const between=(a,b)=>hypot(...a.map((x,c)=>x-b[c])),risen=outside(at.slice()),stays=between(risen,at)<choices.dent?at:risen,goes=outside(moveHand(at.slice(),target,dt))
+ return between(stays,target)-between(goes,target)>choices.slides*between(goes,stays)?goes:stays
 }
 
 /** Length of a hair up to one of its points.
@@ -174,14 +190,15 @@ export class Host{
   * @param {number} options.density - density of the dry locs when they came to rest [kg/m3]
   * @param {(object|null)} options.saved - result of `snapshot`, or null for rest [none]
   * @param {(Function|null)} options.stemOf - stemOf(h) -> length of the first piece of a loc that moves with its neck, see the constructor in index.js [mm]
+  * @param {(Function|null)} options.borne - borne(h) -> what carries a loc at rest, see there [N]
   * @param {(Function|null)} options.reach - reach(h, scalp) -> guide of what cuts have left of a loc on this scalp, or h itself, see cuts.js; null when nothing was cut [mm]
   * @returns {object[]} what is left of each loc on the head, in the order of `strands`; fills scalp [mm]
   * @equation none, bookkeeping
   * @source index.js
   * @limits none
   */
- plant({strands,plots=[],settings,gravity,density=settings.density,saved=null,stemOf=null,reach=null}){
-  const old=this.scalp,scalp=createScalp({settings:scalpOf(settings),width:settings.width,depth:settings.depth,seed:settings.seed,day:settings.ageDays,gravity,density,drawn:this.hairs,ledger:old?.ledger,stemOf})
+ plant({strands,plots=[],settings,gravity,density=settings.density,saved=null,stemOf=null,borne=null,reach=null}){
+  const old=this.scalp,scalp=createScalp({settings:scalpOf(settings),width:settings.width,depth:settings.depth,seed:settings.seed,day:settings.ageDays,gravity,density,drawn:this.hairs,ledger:old?.ledger,stemOf,borne})
   if(old)scalp.inherit(old)
   scalp.plant(strands,plots,reach&&(h=>reach(h,scalp)))
   this.scalp=scalp;this.slipMm=0;this.revision++
